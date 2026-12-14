@@ -11,7 +11,7 @@ Use the path of any Python script under this directory, with or without `.py`:
 ```bash
 embodichain run-example --list
 embodichain run-example sim/motion/planners/curobo_planner --help
-embodichain run-example ods/simple_bc_demo/train --help
+embodichain run-example learning/act/train --help
 embodichain run-example learning/nerd --help
 embodichain run-example learning/lewm/cube --help
 embodichain run-example learning/rwm --help
@@ -48,7 +48,7 @@ them. Private files and `__init__.py` are omitted from the list.
 
 Examples keep their existing command-line options and dependency requirements.
 The launcher preserves the caller's working directory, so relative input and
-output arguments resolve there. Package imports such as `examples.ods...`,
+output arguments resolve there. Package imports such as `examples.learning.act`,
 relative imports, sibling imports, exit codes and Ctrl+C reach the selected script.
 
 Add new examples and their resources anywhere in this tree. There is no catalog,
@@ -80,6 +80,11 @@ It records the DexUni rollouts, payload welds, and foot contacts.
 The [SL data-source example](learning/sl_data_source/README.md) connects resident
 causal windows to explicit action or state-transition encoders, and describes
 caller-owned online sampling and the limits of exact recovery.
+
+The [standard DAgger example](learning/dagger/README.md) trains a CPU policy with
+an analytic feedback expert, complete historical aggregation and round recovery.
+It documents optional ODS transport, ACT label adapters and streaming DAgger
+execution.
 
 The [differentiable FK example](learning/differentiable_fk/README.md) trains a local
 Franka joint predictor through fixed FK using TCP pose supervision and the shared
@@ -141,6 +146,8 @@ fixed table/cube inputs and executes the same binding/deployment workflow,
 preserving the measured pickup/placement verdict, graph frontend and wall time.
 The [RoboHome cup-on-tray example](gensim/robohome_pick_place/README.md) runs
 scene generation and native pick-and-place with the optional RoboHome provider.
+The [RP1 room pick-and-place example](gensim/rp1_room_pick_place/README.md)
+uses a prepared room to reproduce four contact-driven pick, carry, and place tasks.
 
 The [differentiable retiming showcase](learning/differentiable_toppra/README.md)
 compares a stopped duration objective with autograd optimization of free path

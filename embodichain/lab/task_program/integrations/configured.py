@@ -1426,6 +1426,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
     if kind == "move_held_object":
         _mapping(value, path=path, required=frozenset({"kind"}))
         return MoveHeldObjectOptions()
+    if kind == "observed_cartesian_control":
+        _mapping(value, path=path, required=frozenset({"kind"}))
+        return SkillOptions()
     if kind == "move_joints":
         config = _mapping(
             value,
@@ -2596,7 +2599,7 @@ def _decode_grasp_generator(
         ]
     _validate_gripper_transform(defaults["default_root_from_tcp"])
     center_mode = config.get("center_mode")
-    tcp_symmetry = config.get("tcp_symmetry", "none")
+    tcp_symmetry = config.get("tcp_symmetry", "z_roll_180")
     if tcp_symmetry not in ("none", "z_roll_180"):
         raise ValueError(f"{path}.tcp_symmetry must be 'none' or 'z_roll_180'.")
     if "center_mode" in config and center_mode not in ("bounds", "centroid"):
@@ -2851,6 +2854,20 @@ def _decode_registered_lowerer(
     """Decode one allowlisted registered semantic lowerer factory."""
     if isinstance(value, Mapping) and value.get("kind") == "joint_trajectory_phase":
         return _decode_trajectory_phase(value, path=path)
+    if isinstance(value, Mapping) and value.get("kind") in {
+        "stack_cube_feedback",
+        "push_cube_feedback",
+    }:
+        from .simulation.observed_cartesian import (
+            _StackCubeFeedbackFactory,
+            _PushCubeFeedbackFactory,
+        )
+
+        config = _mapping(value, path=path, required=frozenset({"kind"}))
+        return {
+            "stack_cube_feedback": _StackCubeFeedbackFactory,
+            "push_cube_feedback": _PushCubeFeedbackFactory,
+        }[config["kind"]]()
     if isinstance(value, Mapping) and value.get("kind") == "kinematic_joint_replay":
         return _decode_kinematic_replay(value, path=path)
     if isinstance(value, Mapping) and value.get("kind") == "material_slice":

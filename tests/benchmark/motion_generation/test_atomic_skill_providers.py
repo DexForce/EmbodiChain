@@ -621,7 +621,7 @@ def test_door_poses_cover_approach_grasp_every_arc_keyframe_and_retract() -> Non
     )
 
     assert poses.shape == (1, 4 + 3, 4, 4)
-    assert torch.allclose(poses[0, 0, :3, 3], torch.tensor([1.0, 0.1, 0.0]), atol=1e-6)
+    assert torch.allclose(poses[0, 0, :3, 3], torch.tensor([1.0, 0.0, -0.1]), atol=1e-6)
     assert torch.allclose(poses[0, 1], grasp_pose[0])
     angle = math.pi / 6
     assert torch.allclose(
@@ -689,7 +689,6 @@ def test_axis_align_geometry_matches_the_axis_align_primitive(twist, offset) -> 
     poses = providers._axis_align_poses(
         object_pose,
         grasp,
-        torch.tensor([0.0, 0.0, -1.0]),
         pre_grasp_distance=0.15,
         lift_height=0.16,
         internal_axis=internal,
@@ -698,6 +697,9 @@ def test_axis_align_geometry_matches_the_axis_align_primitive(twist, offset) -> 
         alignment_offset_m=offset,
     )
     assert torch.allclose(poses[:, 1], expected_grasp, atol=1.0e-6)
+    torch.testing.assert_close(
+        poses[:, 1, :3, 3] - poses[:, 0, :3, 3], 0.15 * expected_grasp[:, :3, 2]
+    )
     object_to_eef = torch.bmm(pose_inv(object_pose), expected_grasp)
     lifted_object = torch.bmm(poses[:, 2], pose_inv(object_to_eef))
     expected_aligned = AxisAlign._axis_alignment_eef_keyframes(
@@ -758,7 +760,6 @@ def test_axis_offset_rule_keeps_original_envs_and_first_reachable_offset(
         return providers._axis_align_poses(
             obj,
             grasp,
-            torch.tensor([0.0, 0.0, -1.0]),
             pre_grasp_distance=0.15,
             lift_height=0.16,
             internal_axis=torch.tensor([0.0, 0.0, 1.0]),
@@ -796,9 +797,8 @@ def test_axis_offset_rule_keeps_original_envs_and_first_reachable_offset(
         seed=43001,
     )
     sampler.assert_called_once()
-    assert sampler.call_args.kwargs["alignment_max_angle_deg"] == (
-        10.0 if early_filter else None
-    )
+    assert sampler.call_args.kwargs["alignment_max_angle_deg"] == 10.0
+    assert sampler.call_args.kwargs["filter_alignment_before_ranking"] is early_filter
     torch.testing.assert_close(chosen, grasps)
     torch.testing.assert_close(
         offsets, torch.tensor([[-0.025, 0.0, 0.0], [0.0, -0.1, 0.0]])
@@ -1002,11 +1002,10 @@ def test_pour_approach_choices_preserve_elevation_budget_and_frozen_rows() -> No
     )
     scenario._ranked_antipodal_grasp_pools = pools
 
-    def build(obj, grasp, *, approach_direction):
+    def build(obj, grasp):
         return providers._pour_poses(
             obj,
             grasp,
-            approach_direction,
             pre_grasp_distance=0.15,
             lift_height=0.16,
             internal_axis=torch.tensor([1.0, 0.0, 0.0]),
@@ -1042,7 +1041,7 @@ def test_pour_approach_choices_preserve_elevation_budget_and_frozen_rows() -> No
         math.pi / 2,
     ]
     assert evidence["rows"][1]["rejected"][0]["available_candidates"] == 0
-    targets = build(objects, grasp, approach_direction=directions)
+    targets = build(objects, grasp)
     relative = pose_inv(objects) @ grasp
     poured = targets[:, 3] @ pose_inv(relative)
     returned = targets[:, 4] @ pose_inv(relative)
@@ -1094,7 +1093,6 @@ def test_pour_poses_rotate_the_held_object_about_its_axis_and_return() -> None:
     poses = providers._pour_poses(
         object_pose,
         grasp,
-        torch.tensor([0.0, 0.0, -1.0]),
         pre_grasp_distance=0.15,
         lift_height=0.16,
         internal_axis=internal,

@@ -224,6 +224,12 @@ only confirms the declared backend; it cannot rewrite it. Each variant still
 owns exactly one backend in a separate environment file. Backend selection
 does not rename the deployment's Gym `id`.
 
+For configured Task Program and RL deployments, the environment's declared
+`max_episode_steps` sets the registered time limit. An `expansion.runtime.max_episode_steps`
+override applies to the launched instance. Pass the keyword arguments returned
+by `build_env_cfg_from_args()` to `gymnasium.make()` so its `TimeLimit` wrapper
+uses the same limit as the instance.
+
 `renderer: auto` resolves from environment render demand before World creation.
 For cameras or native visual resources created by custom Python code, select
 an explicit native renderer or extend `BaseEnv._requires_native_renderer()`

@@ -512,7 +512,10 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         self._link_com_scratch: torch.Tensor | None = None
         self._root_velocity_snapshot: torch.Tensor | None = None
         self._root_pose_scratch: torch.Tensor | None = None
+        self._root_pose_stream = None
+        self._joint_apply_stream: int | None = None
         self._joint_apply_scratch: dict[str, torch.Tensor] = {}
+        self._dof_perm_cache: dict[tuple[int, ...], torch.Tensor | None] = {}
 
     def _validate_homogeneous_layout(self) -> None:
         """Require the uniform topology promised by one EC Articulation."""
@@ -713,22 +716,59 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         Each call reads current simulation data, including writes since the
         previous call; the reusable scratch buffer stores no cached state.
         """
-        scratch = self._root_pose_scratch
-        if scratch is None or scratch.shape != root_pose.shape:
-            scratch = torch.empty_like(
-                root_pose, dtype=torch.float32, device=self.device
-            )
-            self._root_pose_scratch = scratch
+        scratch = self._pose_read_buffer(root_pose)
         _checked_batch_call(
             self.batch, "fetch_state", qpos, qvel, scratch, root_lin_vel, root_ang_vel
         )
-        root_pose[..., :3].copy_(scratch[..., 4:])
-        root_pose[..., 3:].copy_(scratch[..., :4])
+        self._copy_root_pose(scratch, root_pose)
+
+    def _pose_read_buffer(self, output: torch.Tensor) -> torch.Tensor:
+        stream = (
+            torch.cuda.current_stream(self.device)
+            if self.device.type == "cuda"
+            else None
+        )
+        scratch = self._root_pose_scratch
+        if (
+            scratch is None
+            or scratch.shape != output.shape
+            or stream != self._root_pose_stream
+        ):
+            with torch.inference_mode(False):
+                scratch = torch.empty_like(
+                    output, dtype=torch.float32, device=self.device
+                )
+            self._root_pose_scratch = scratch
+            self._root_pose_stream = stream
+        return scratch
+
+    @staticmethod
+    def _copy_root_pose(source: torch.Tensor, output: torch.Tensor) -> None:
+        if (
+            torch.is_inference_mode_enabled()
+            and output.device == source.device
+            and output.dtype == source.dtype
+            and output.is_contiguous()
+            and output.data_ptr() != source.data_ptr()
+        ):
+            torch.cat((source[..., 4:], source[..., :4]), dim=-1, out=output)
+        else:
+            output[..., :3].copy_(source[..., 4:])
+            output[..., 3:].copy_(source[..., :4])
 
     def fetch_root_pose(self, data: torch.Tensor) -> torch.Tensor:
-        batch_pose = torch.empty_like(data, dtype=torch.float32, device=self.device)
-        _checked_batch_call(self.batch, "fetch_root_pose", batch_pose)
-        data.copy_(_embodichain_pose(batch_pose).to(data.device, data.dtype))
+        if (
+            self.device.type == "cuda"
+            and self.is_newton_backend
+            and torch.is_inference_mode_enabled()
+        ):
+            batch_pose = self._pose_read_buffer(data)
+            _checked_batch_call(self.batch, "fetch_root_pose", batch_pose)
+            self._copy_root_pose(batch_pose, data)
+        else:
+            batch_pose = torch.empty_like(data, dtype=torch.float32, device=self.device)
+            _checked_batch_call(self.batch, "fetch_root_pose", batch_pose)
+            data.copy_(_embodichain_pose(batch_pose).to(data.device, data.dtype))
         return data
 
     def fetch_root_linear_velocity(self, data: torch.Tensor) -> torch.Tensor:
@@ -767,6 +807,11 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         batch_pose = torch.empty_like(data, dtype=torch.float32, device=self.device)
         _checked_batch_call(self.batch, "fetch_link_pose", batch_pose)
         data.copy_(_embodichain_pose(batch_pose).to(data.device, data.dtype))
+        return data
+
+    def fetch_link_linear_velocity(self, data: torch.Tensor) -> torch.Tensor:
+        """Read the world linear velocity of every link into the supplied buffer."""
+        _checked_batch_call(self.batch, "fetch_link_linear_velocity", data)
         return data
 
     def fetch_link_velocity(
@@ -946,6 +991,66 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
             if value is not None
         }
         columns = self._joint_columns(joint_ids) if fields else None
+        if fields and self.device.type == "cuda":
+            stream = torch.cuda.current_stream(self.device).cuda_stream
+            if stream != self._joint_apply_stream:
+                # Native reads complete in caller-stream order. A different
+                # caller can prepare its command while those reads are pending.
+                self._joint_apply_scratch.clear()
+                self._dof_perm_cache.clear()
+                self._joint_apply_stream = stream
+        if (
+            fields
+            and root_pose is None
+            and root_velocity is None
+            and not clear_dynamics
+            and rows is None
+            and isinstance(columns, tuple)
+            and len(columns) == self.dof
+            and self.dof > 0
+        ):
+            inv_perm = self._dof_perm_cache.get(columns, False)
+            if inv_perm is False:
+                if len(set(columns)) == self.dof:
+                    inv = [0] * self.dof
+                    for src_idx, dst_col in enumerate(columns):
+                        inv[dst_col] = src_idx
+                    with torch.inference_mode(False):
+                        inv_perm = torch.tensor(
+                            inv, dtype=torch.long, device=self.device
+                        )
+                else:
+                    inv_perm = None
+                if len(self._dof_perm_cache) >= 32:
+                    self._dof_perm_cache.clear()
+                self._dof_perm_cache[columns] = inv_perm
+            if inv_perm is not None:
+                expected = (self._row_count, self.dof)
+                for name, value in fields.items():
+                    if tuple(value.shape) != expected:
+                        raise ValueError(
+                            f"Expected {name} shape {expected}, got {tuple(value.shape)}."
+                        )
+                for name, value in tuple(fields.items()):
+                    converted = value.to(self.device, torch.float32)
+                    scratch = self._joint_apply_scratch.get(name)
+                    if torch.is_grad_enabled() and (
+                        converted.requires_grad
+                        or (scratch is not None and scratch.requires_grad)
+                    ):
+                        fields[name] = converted.index_select(1, inv_perm)
+                        continue
+                    if scratch is None:
+                        with torch.inference_mode(False):
+                            scratch = torch.empty(
+                                expected,
+                                dtype=torch.float32,
+                                device=self.device,
+                            )
+                        self._joint_apply_scratch[name] = scratch
+                    torch.index_select(converted, 1, inv_perm, out=scratch)
+                    fields[name] = scratch
+                columns = None
         if (
             fields
             and root_pose is None
@@ -972,16 +1077,19 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
             for name, value in tuple(fields.items()):
                 scratch = self._joint_apply_scratch.get(name)
                 if scratch is None:
-                    scratch = torch.empty(
-                        (self._row_count, self.dof),
-                        dtype=torch.float32,
-                        device=self.device,
-                    )
+                    with torch.inference_mode(False):
+                        scratch = torch.empty(
+                            (self._row_count, self.dof),
+                            dtype=torch.float32,
+                            device=self.device,
+                        )
                     self._joint_apply_scratch[name] = scratch
                 _checked_batch_call(self.batch, f"fetch_{name}", scratch)
-                scratch[selected_rows[:, None], selected_columns] = value.to(
-                    self.device, torch.float32
-                )
+                converted = value.to(self.device, torch.float32)
+                if rows is None:
+                    scratch.index_copy_(1, selected_columns, converted)
+                else:
+                    scratch[selected_rows[:, None], selected_columns] = converted
                 fields[name] = scratch
             rows = columns = None
         if root_pose is not None:

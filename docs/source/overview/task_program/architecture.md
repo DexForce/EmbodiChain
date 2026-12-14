@@ -140,6 +140,17 @@ for how root and segment instructions are recorded.
 
 ## Load and compile
 
+```{figure} /_static/report_figures/task-program.svg
+:alt: Task Program compilation and execution, with pick-and-place and drawer storage examples.
+:class: dark-light
+:target: ../../_static/report_figures/task-program.svg
+:width: 100%
+
+A drawer task illustrates compilation, scene binding, and placement
+verification. The dashed recovery path applies when enabled (technical
+report, Figure 11).
+```
+
 1. **Normalize and decode.** Expand shorthand, bind the supplied integration,
    and validate typed call arguments, targets, and structural bounds. Diagnostics
    map back to the source YAML or JSON paths.

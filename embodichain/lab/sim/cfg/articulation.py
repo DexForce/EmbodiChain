@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import MISSING, field, fields
+from enum import Enum
 import numbers
 from typing import Any, Dict, List, Literal, Sequence
 
@@ -275,6 +276,12 @@ def link_attrs_from_dict(
     return link_attrs
 
 
+class _RobotDriveDefault(float, Enum):
+    """Numeric fallback for robot drives without a configured effort limit."""
+
+    MAX_EFFORT = 1e10
+
+
 @configclass
 class JointDrivePropertiesCfg:
     """Portable joint-drive and joint-dynamics properties.
@@ -465,9 +472,19 @@ class JointDrivePropertiesCfg:
                 )
         return cfg
 
+    @property
+    def has_explicit_max_effort(self) -> bool:
+        """Whether the caller supplied an override for a source-authored limit."""
+        return (
+            self.max_effort is not None
+            and self.max_effort is not _RobotDriveDefault.MAX_EFFORT
+        )
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize joint properties with their backend subtype."""
         data = {item.name: getattr(self, item.name) for item in fields(self)}
+        if self.max_effort is _RobotDriveDefault.MAX_EFFORT:
+            del data["max_effort"]
         if isinstance(self, NewtonJointDrivePropertiesCfg):
             data["backend"] = "newton"
         return data

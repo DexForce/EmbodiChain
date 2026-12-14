@@ -968,3 +968,71 @@ def test_planner_rejects_joint_bound_overshoot_and_retains_candidate(
         assert not result.velocities[1].any()
         assert not result.accelerations[1].any()
         torch.testing.assert_close(result.positions[0], candidate.positions[0])
+
+
+def test_retime_joint_paths_edge_cases_and_batched_cpu_dispatch(monkeypatch) -> None:
+    """Retain live toppra_planner.retime_joint_paths validation and dtype promotion coverage."""
+    from embodichain.lab.sim.motion.planners import toppra_planner as toppra_module
+    from embodichain.lab.sim.motion.planners.toppra_planner import retime_joint_paths
+
+    dofs = 7
+    positions = torch.zeros(1, 4, dofs)
+    limits = {"velocity": 1.0, "acceleration": 2.0}
+    with pytest.raises(ValueError, match="TIME sampling"):
+        retime_joint_paths(
+            positions,
+            constraints=limits,
+            sample_method=TrajectorySampleMethod.TIME,
+        )
+
+    # B=1 path_lengths prefix slicing matches pre-sliced path.
+    path = torch.zeros(1, 4, dofs, dtype=torch.float64)
+    path[0, :, 0] = torch.tensor([0.0, 0.05, 0.1, 0.1])
+    sliced = retime_joint_paths(
+        path, constraints=limits, path_lengths=torch.tensor([3]), sample_interval=17
+    )
+    trimmed = retime_joint_paths(path[:, :3], constraints=limits, sample_interval=17)
+    torch.testing.assert_close(sliced.positions, trimmed.positions)
+    torch.testing.assert_close(sliced.dt, trimmed.dt)
+
+    # Single-CPU bfloat16 and float16 promotion.
+    bf_path = torch.zeros(1, 3, dofs)
+    bf_path[0, :, 0] = torch.tensor([0.0, 0.125, 0.25])
+    bf_limits = {
+        "velocity": torch.ones(dofs, dtype=torch.bfloat16),
+        "acceleration": torch.full((dofs,), 2.0, dtype=torch.bfloat16),
+    }
+    bf_ref = retime_joint_paths(
+        bf_path,
+        constraints={
+            "velocity": torch.ones(dofs),
+            "acceleration": torch.full((dofs,), 2.0),
+        },
+        sample_interval=17,
+    )
+    bf_res = retime_joint_paths(
+        bf_path.to(torch.bfloat16), constraints=bf_limits, sample_interval=17
+    )
+    assert bf_res.success.tolist() == [True]
+    torch.testing.assert_close(bf_res.positions, bf_ref.positions)
+
+    f16_paths = torch.zeros(2, 6, dofs, dtype=torch.float16)
+    f16_paths[:, :, 0] = torch.linspace(0.0, 1.0, 6, dtype=torch.float16)
+    f16_res = retime_joint_paths(f16_paths, constraints=limits)
+    assert f16_res.success.tolist() == [True, True]
+    assert f16_res.positions.dtype == torch.float64
+
+    # Batched CPU dispatch invokes _retime_toppra_warp once for the whole batch.
+    batch_paths = torch.zeros(3, 6, dofs, dtype=torch.float64)
+    batch_paths[:, :, 0] = torch.linspace(0.0, 1.0, 6)
+    calls = []
+    original = toppra_module._retime_toppra_warp
+    monkeypatch.setattr(
+        toppra_module,
+        "_retime_toppra_warp",
+        lambda *args, **kwargs: calls.append(args[0].shape)
+        or original(*args, **kwargs),
+    )
+    batched = retime_joint_paths(batch_paths, constraints=limits)
+    assert calls == [batch_paths.shape]
+    assert bool(batched.success.all())

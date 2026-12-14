@@ -1,0 +1,10 @@
+schema_version: 1
+id: rp1_loaded_step_up
+description: RP1 humanoid carries a 1.5 kg crate welded to both wrists onto a 0.48 m step (PartyMimic policy).
+prepare: ../prepare/rp1_loaded_step_up.py
+entrypoint: embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter
+roles: {robot: articulation, crate: dynamic_body, platform: static_box}
+timing: {physics_dt: 0.005, sim_steps_per_control: 4}
+models: {actor: ./rp1/rp1_sparse5.onnx}
+resources: {reference_clip: ./rp1/step_up.npz, reference_mjcf: ./rp1/robot/rp1_28dof.xml}
+config: {crate: "$crate", platform: "$platform"}

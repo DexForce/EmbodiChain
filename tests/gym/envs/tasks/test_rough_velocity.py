@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from copy import copy
+from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -40,6 +40,7 @@ from embodichain.lab.gym.envs.episode_context import EpisodeContext
 from embodichain.lab.gym.envs.managers.action_manager import ActionTermCfg
 from embodichain.lab.gym.envs.managers.actions import DefaultJointPositionAction
 from embodichain.lab.sim.sim_manager import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.spawn.descriptors import _joint_property_matches
 from embodichain.extensions.tasks.locomotion.velocity.rough.curriculum import (
     TerrainCurriculum,
 )
@@ -63,6 +64,161 @@ from embodichain.extensions.tasks.locomotion.velocity.rough.mdp import (
 )
 
 __all__ = []
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("deferred", [False, True])
+def test_terminal_observation_owns_finished_rows(deferred: bool) -> None:
+    env = object.__new__(RoughVelocityEnv)
+    env._reference_defer_observations = deferred
+    values = torch.arange(12).reshape(3, 4)
+    fields = {"policy": values, "critic": values + 4}
+
+    def read_obs(**kwargs):
+        assert not env._reference_defer_observations
+        return fields
+
+    env.get_obs = Mock(side_effect=read_obs)
+    result = env._terminal_observation({} if deferred else fields, torch.tensor([2, 0]))
+    assert env.get_obs.call_count == int(deferred)
+    assert env._reference_defer_observations == deferred
+    for field, value in fields.items():
+        expected = value[[2, 0]].clone()
+        value.zero_()
+        torch.testing.assert_close(result[field], expected)
+
+
+def _rough_observation_env(num_envs: int) -> RoughVelocityEnv:
+    env = object.__new__(RoughVelocityEnv)
+    env._num_envs = num_envs
+    env.cfg = SimpleNamespace(seed=42, randomization=True, sim_steps_per_control=4)
+    env.sim_cfg = SimpleNamespace(physics_dt=0.005)
+    env.sim = SimpleNamespace(device=torch.device("cpu"))
+    cfg = env.velocity_task_config = load_config("g1_rough")
+    env.command = torch.zeros(num_envs, 3)
+    env._reference_constants = None
+    env._locomotion_generator = torch.Generator().manual_seed(42)
+    state = RoughVelocityState(
+        **{field.name: torch.zeros(num_envs, 3) for field in fields(RoughVelocityState)}
+    )
+    state.joint_pos = state.joint_vel = state.action = torch.zeros(
+        num_envs, cfg.action_dim
+    )
+    state.height_scan = torch.zeros(num_envs, 187)
+    env.get_velocity_locomotion_state = lambda: state
+    return env
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize("corruption", [False, True])
+def test_terminal_observation_uses_configured_noise(deferred, corruption):
+    env = _rough_observation_env(4)
+
+    def observe():
+        env._observation_cache = None
+        policy, critic = env.build_velocity_locomotion_observations(
+            enable_corruption=corruption
+        )
+        return {"policy": policy, "critic": critic}
+
+    env.get_obs = observe
+    noise_generator = env.get_generator("locomotion.observation_noise")
+    initial_rng = noise_generator.get_state()
+    rows = torch.tensor([2, 0])
+    expected = observe()["policy"][rows]
+    expected_rng = noise_generator.get_state()
+    assert torch.equal(initial_rng, expected_rng) != corruption
+    noise_generator.set_state(initial_rng)
+    env._reference_events_deferred = True
+    env._reference_defer_observations = deferred
+    result = env._terminal_observation({} if deferred else observe(), rows)
+    assert torch.equal(noise_generator.get_state(), expected_rng)
+    for value in result.values():
+        torch.testing.assert_close(value, expected, atol=0, rtol=0)
+
+
+@pytest.mark.no_sim
+def test_observation_mode_preserves_due_commands_and_pushes(monkeypatch):
+    from embodichain.extensions.tasks.locomotion.velocity._embodichain import (
+        EmbodiChainVelocityEnv,
+    )
+
+    def observe(env, **kwargs):
+        env._observation_cache = None
+        policy, _ = env.build_velocity_locomotion_observations(enable_corruption=True)
+        return {"policy": policy}
+
+    def parent_step(env, action, **kwargs):
+        return env.get_obs(), None, None, None, {}
+
+    monkeypatch.setattr(EmbodiChainVelocityEnv, "step", parent_step)
+    monkeypatch.setattr(EmbodiChainVelocityEnv, "get_obs", observe)
+    monkeypatch.setattr(RoughVelocityEnv, "_extend_obs", lambda env, obs: observe(env))
+
+    def run(policy_only):
+        env = _rough_observation_env(2)
+        env._reference_task_managers_only = True
+        env._state_cache = None
+        env._global_control_step = 0
+        env._command_steps_remaining = torch.ones(2, dtype=torch.long)
+        env._command_steps_until_check = 1
+        env._heading_target = torch.zeros(2)
+        env._gait_frequency = torch.zeros(2)
+        env._standing_env = torch.zeros(2, dtype=torch.bool)
+        env._heading_env = torch.zeros_like(env._standing_env)
+        env._forward_env = torch.zeros_like(env._standing_env)
+        env._push_remaining = torch.zeros(2)
+        pose = torch.zeros(2, 7)
+        pose[:, 6] = 1
+        env.robot = SimpleNamespace(
+            body_data=SimpleNamespace(root_pose=pose, root_vel=torch.zeros(2, 6)),
+            set_state=Mock(),
+        )
+        env.step(torch.zeros(2, 37), policy_observations_only=policy_only)
+        env.robot.set_state.assert_called_once()
+        assert (env._command_steps_remaining > 1).all()
+        return (
+            env.command,
+            env.robot.set_state.call_args.kwargs["root_velocity"],
+            env._command_steps_remaining,
+            env._push_remaining,
+        )
+
+    for full, policy_only in zip(run(False), run(True), strict=True):
+        torch.testing.assert_close(full, policy_only, rtol=0, atol=0)
+
+
+@pytest.mark.no_sim
+def test_terminal_observation_restores_deferral_on_error() -> None:
+    env = object.__new__(RoughVelocityEnv)
+    env._reference_defer_observations = True
+    env.get_obs = Mock(side_effect=RuntimeError("sensor read failed"))
+    with pytest.raises(RuntimeError, match="sensor read failed"):
+        env._terminal_observation({}, torch.tensor([1]))
+    assert env._reference_defer_observations
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("explicit", [False, True])
+def test_velocity_drive_mode_matches_effort_owner(monkeypatch, explicit: bool) -> None:
+    """Only explicit effort control removes the native position and velocity drives."""
+    from embodichain.lab.gym.envs import EmbodiedEnv
+
+    env = object.__new__(RoughVelocityEnv)
+    env.velocity_task_config = load_config("g1_rough")
+    env.explicit_pd_effort_control = explicit
+    drive = SimpleNamespace(
+        target_mode="position_velocity", stiffness=25.0, damping=0.5
+    )
+    cfg = SimpleNamespace(robot=SimpleNamespace(joint_drive_props=drive), actions={})
+    monkeypatch.setattr(EmbodiedEnv, "__init__", lambda self, cfg: None)
+
+    RoughVelocityEnv.__init__(env, cfg)
+
+    assert drive.target_mode == ("none" if explicit else "position_velocity")
+    assert drive.stiffness == (0.0 if explicit else 25.0)
+    assert drive.damping == (0.0 if explicit else 0.5)
 
 
 @pytest.mark.no_sim
@@ -231,7 +387,7 @@ def test_joint_acceleration_matches_reference_update_interval(
     env._previous_joint_velocity = torch.zeros(1, 2)
     env._previous_physics_joint_velocity = torch.zeros(1, 2)
     env._joint_acceleration = torch.zeros(1, 2)
-    env._sample_reference_contacts = lambda: None
+    env._sample_reference_contacts = Mock()
     monkeypatch.setattr(
         EmbodiChainVelocityEnv, "_update_sim_state", update_control_state
     )
@@ -239,6 +395,9 @@ def test_joint_acceleration_matches_reference_update_interval(
     sensor.begin_control_step.assert_called_once_with()
     assert sensor.update_physics_step.call_args_list == [call(0.005)] * 4
     assert sampled_steps == ([0, 1, 2, 3] if native_go2 else [3])
+    assert env._sample_reference_contacts.call_args_list == (
+        [call()] if native_go2 else [call(0.005)] * 4
+    )
     torch.testing.assert_close(env._applied_effort, -velocities[3])
     env._update_sim_state()
     expected = [[150.0, 50.0]] if native_go2 else [[200.0, 400.0]]
@@ -320,7 +479,7 @@ def test_control_state_read_is_reused_by_reference_managers() -> None:
 
     env.robot = SimpleNamespace(
         body_data=SimpleNamespace(
-            fetch_state=fetch_state, body_link_vel=torch.zeros(1, 1, 6)
+            fetch_state=fetch_state, body_link_lin_vel=torch.zeros(1, 1, 3)
         )
     )
     for frame in (1, 2):
@@ -479,36 +638,66 @@ def test_contact_transition_keeps_elapsed_air_and_contact_time() -> None:
 
 
 @pytest.mark.no_sim
-def test_ground_replacement_updates_declared_geometry() -> None:
-    """Ground redeclaration must retain the modified render and collision geometry."""
-    original = GeometryDesc.plane(10.0)
-    descriptor = ObjectDesc(
-        name="ground",
-        collisions=[CollisionDesc.from_geometry(original)],
-        renders=[RenderDesc.from_geometry(original)],
-    )
-    declared = copy(descriptor)
+@pytest.mark.parametrize(
+    ("renderer", "demand", "omit", "expected_renders"),
+    [
+        ("no-render", False, True, 0),
+        ("hybrid", False, True, 1),
+        ("hybrid", True, True, 1),
+        ("no-render", True, True, 1),
+        ("no-render", None, True, 1),
+        ("no-render", False, False, 1),
+    ],
+)
+def test_ground_replacement_updates_declared_geometry(
+    renderer: str, demand: bool | None, omit: bool, expected_renders: int
+) -> None:
+    """Retain physical geometry across render modes and repeated declarations."""
     sim = object.__new__(SimulationManager)
     sim.sim_config = SimulationManagerCfg()
-    sim._spawn_default_plane_descriptor = descriptor
-    scene = Mock()
-    scene.builder.is_finalized = False
-    scene.handles.return_value = ()
-    sim._spawn_scene = scene
-    mesh = GeometryDesc.mesh(
+    sim.sim_config.render_cfg.renderer = renderer
+    sim._requires_native_renderer = demand
+    sim._spawn_scene = Mock()
+    sim._spawn_scene.builder.is_finalized = False
+    sim._spawn_scene.handles.return_value = ()
+    geometry = GeometryDesc.plane(10.0)
+    collision = CollisionDesc.from_geometry(geometry)
+    collision.render_source_index = 0
+    sim._spawn_default_plane_descriptor = ObjectDesc(
+        name="ground",
+        renders=[RenderDesc.from_geometry(geometry)],
+        collisions=[collision],
+    )
+    replacement = GeometryDesc.mesh(
         vertices=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 1]], dtype=np.float32),
         triangles=np.array([[0, 1, 2]], dtype=np.int32),
     )
-    collision = NewtonCollisionDesc(
+    settings = NewtonCollisionDesc(
         convert_to_heightfield=True, heightfield_resolution=0.1
     )
-    sim.configure_ground_plane_collision(newton=collision, geometry=mesh)
-    scene.remove.assert_called_once_with("default_plane")
-    scene.declare.assert_called_once_with("rigid_object", "default_plane", descriptor)
-    assert declared.collisions[0].geometry_type == mesh.geometry_type
-    assert declared.collisions[0].newton is collision
-    np.testing.assert_array_equal(declared.collisions[0].vertices, mesh.vertices)
-    np.testing.assert_array_equal(declared.renders[0].triangles, mesh.triangles)
+    sim.configure_ground_plane_collision(
+        newton=settings, geometry=replacement, omit_unused_visual=omit
+    )
+    sim._spawn_scene.remove.assert_called_once_with("default_plane")
+    kind, uid, actual = sim._spawn_scene.declare.call_args.args
+    assert (kind, uid) == ("rigid_object", "default_plane")
+    assert len(actual.renders) == expected_renders
+    assert actual.collisions[0].render_source_index == (0 if expected_renders else None)
+    assert (
+        actual.collisions[0].enable_collision
+        and actual.collisions[0].newton is settings
+    )
+    assert actual.collisions[0].geometry_type == replacement.geometry_type
+    np.testing.assert_array_equal(actual.collisions[0].vertices, replacement.vertices)
+    if expected_renders:
+        np.testing.assert_array_equal(
+            actual.renders[0].triangles, replacement.triangles
+        )
+    # A later declaration can request the visual again before prepare().
+    sim.configure_ground_plane_collision(newton=settings)
+    restored = sim._spawn_scene.declare.call_args.args[2]
+    np.testing.assert_array_equal(restored.renders[0].triangles, replacement.triangles)
+    assert restored.collisions[0].render_source_index == 0
     sim._spawn_scene = SimpleNamespace(
         builder=SimpleNamespace(is_finalized=True, result=object())
     )
@@ -585,7 +774,31 @@ def test_load_rough_env_cfg_resolves_training_and_evaluation_bundles(
         "g1", tmp_path, num_envs=4, training_randomization=True
     )
     assert train_cfg.extensions["randomization"] is True
+    assert train_cfg.extensions["omit_unused_terrain_visual"] is True
+    assert (
+        train_cfg.sim_cfg.physics_cfg.solver_cfg["request_body_acceleration"] is False
+    )
     assert "terrain_origins" in train_cfg.extensions["terrain_course"]
+
+    robot = load_config("g1_rough").data["robot"]
+    for field, reference in (
+        ("stiffness", "stiffness"),
+        ("damping", "damping"),
+        ("armature", "armature"),
+        ("max_effort", "effort_limit"),
+        ("max_velocity", "velocity_limit"),
+    ):
+        by_joint = dict(
+            _joint_property_matches(
+                getattr(train_cfg.robot.joint_drive_props, field),
+                robot["joint_names"],
+                property_name=field,
+                control_parts=train_cfg.robot.control_parts,
+            )
+        )
+        assert [by_joint[name] for name in robot["joint_names"]] == pytest.approx(
+            robot[reference]
+        )
 
 
 @pytest.mark.no_sim
@@ -860,11 +1073,7 @@ def test_training_step_defers_only_unused_observations(
 
     def observe(self, **kwargs):
         calls.append("observe")
-        noise = (
-            torch.rand(2, 3, generator=generator)
-            if not self._reference_events_deferred
-            else 0
-        )
+        noise = torch.rand(2, 3, generator=generator)
         return {"policy": torch.ones(2, 3) + noise}
 
     def raw_observe(self, **kwargs):
@@ -896,6 +1105,10 @@ def test_training_step_defers_only_unused_observations(
     obs, *_ = env.step(torch.zeros(2, 12), policy_observations_only=True)
 
     expected_generator = torch.Generator().manual_seed(42)
+    if recording or not task_managers:
+        # The parent step materializes two intermediate observation frames.
+        for _ in range(2):
+            torch.rand(2, 3, generator=expected_generator)
     expected = torch.ones(2, 3) + torch.rand(2, 3, generator=expected_generator)
     torch.testing.assert_close(obs["policy"], expected, rtol=0, atol=0)
     assert torch.equal(generator.get_state(), expected_generator.get_state())
@@ -1095,3 +1308,453 @@ def test_curriculum_checkpoint_restores_assignments_and_rejects_other_maps() -> 
         env.validate_training_state({"terrain_course": invalid})
     for key, value in before.items():
         torch.testing.assert_close(value, target.state_dict()[key], rtol=0, atol=0)
+
+
+@pytest.mark.no_sim
+@pytest.mark.gpu
+def test_velocity_push_updates_only_selected_frame_vectors():
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    import dataclasses
+
+    env = object.__new__(RoughVelocityEnv)
+    env.sim = SimpleNamespace(device=torch.device("cuda"))
+    env._reference_policy_observations_only = True
+    quat = torch.zeros((5, 7), device=env.device)
+    quat[:, 6] = 1
+    env.robot = SimpleNamespace(
+        root_link_name="base",
+        body_data=SimpleNamespace(is_newton_backend=True, root_pose=quat),
+    )
+    env.foot_link_names = ("foot",)
+    state = RoughVelocityState(
+        **{
+            field.name: torch.zeros((5, 3), device=env.device)
+            for field in dataclasses.fields(RoughVelocityState)
+        }
+    )
+    rows = torch.tensor([3, 1], device=env.device)
+    velocity = torch.arange(12, dtype=torch.float32, device=env.device).reshape(2, 6)
+    result = env._state_after_velocity_push(state, rows, velocity)
+    expected = torch.zeros_like(state.base_lin_vel_b)
+    expected[rows] = velocity[:, :3]
+    for field in dataclasses.fields(state):
+        old, new = getattr(state, field.name), getattr(result, field.name)
+        if field.name in ("base_lin_vel_b", "base_lin_vel_yaw"):
+            torch.testing.assert_close(new, expected)
+            assert not old.count_nonzero()
+        else:
+            assert new is old
+    env.foot_link_names = ("base",)
+    assert env._state_after_velocity_push(state, rows, velocity) is None
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("has_course", [False, True])
+def test_reset_returns_recorder_receipts_after_terrain_update(monkeypatch, has_course):
+    from embodichain.extensions.tasks.locomotion.velocity._embodichain import (
+        EmbodiChainVelocityEnv,
+    )
+
+    reports = {1: {"persistence": {"dataset": ["record-1"]}}}
+    parent = Mock(return_value=reports)
+    monkeypatch.setattr(EmbodiChainVelocityEnv, "_before_episode_reset", parent)
+    env = object.__new__(RoughVelocityEnv)
+    env._reference_terrain_course = Mock() if has_course else None
+    env._elapsed_steps = torch.tensor([0, 4])
+    env.robot = SimpleNamespace(body_data=SimpleNamespace(root_pose=torch.zeros(2, 7)))
+    env.reward_command = torch.zeros(2, 3)
+    rows = torch.tensor([1])
+    assert env._before_episode_reset(rows, save_data=True) is reports
+    parent.assert_called_once_with(rows, save_data=True)
+    if has_course:
+        assert env._reference_terrain_course.update.call_args.args[0].tolist() == [1]
+
+
+@pytest.mark.no_sim
+def test_substep_contact_sampling_tracks_5ms_pulses_and_0n_timer_threshold() -> None:
+    """Implicit-drive tasks sample 3-frame history and >0 N timers every 5 ms."""
+    config = load_config("g1_rough")
+    num_envs = 5
+    # Tracked bodies: [left_foot (0), right_foot (1), torso (2)]
+    num_bodies = 3
+    solver_dt = 0.0025
+    env = object.__new__(RoughVelocityEnv)
+    env._num_envs = num_envs
+    env._device = torch.device("cpu")
+    env.sim = SimpleNamespace(device=torch.device("cpu"))
+    env.sim_cfg = SimpleNamespace(
+        physics_dt=0.005, physics_cfg=SimpleNamespace(num_substeps=2)
+    )
+    env.cfg = SimpleNamespace(sim_cfg=env.sim_cfg, sim_steps_per_control=4)
+    env.velocity_task_config = config
+    env.explicit_pd_effort_control = False
+    env._graph_motor = None
+    env.policy_joint_ids = torch.arange(config.action_dim)
+    env.sensors = {}
+    env._position_target = torch.zeros(num_envs, config.action_dim)
+    env._kp = torch.ones(config.action_dim)
+    env._kd = torch.ones(config.action_dim)
+    env._effort_limit = torch.full((config.action_dim,), 100.0)
+    env._velocity_limit = torch.full((config.action_dim,), 30.0)
+    env._applied_effort = torch.zeros(num_envs, config.action_dim)
+    env._previous_physics_joint_velocity = torch.zeros(num_envs, config.action_dim)
+    env.robot = SimpleNamespace(
+        body_data=SimpleNamespace(
+            fetch_state=lambda: {
+                "qpos": torch.zeros(num_envs, config.action_dim),
+                "qvel": torch.zeros(num_envs, config.action_dim),
+            }
+        )
+    )
+
+    actor_ids = torch.arange(1, num_bodies + 1, dtype=torch.long).repeat(num_envs, 1)
+    tracked_keys = (
+        torch.arange(num_envs, dtype=torch.long)[:, None] * (2**32) + actor_ids
+    ).flatten()
+    env._sorted_keys, env._sorted_rows = tracked_keys.sort()
+    env._normal_force = torch.zeros(num_envs, num_bodies, 3)
+    env._normal_history = torch.zeros(num_envs, 3, num_bodies, 3)
+    env._air_time = torch.full((num_envs, num_bodies), 0.010)
+    env._contact_time = torch.zeros(num_envs, num_bodies)
+    env._last_air_time = torch.zeros(num_envs, num_bodies)
+    env._last_contact_time = torch.zeros(num_envs, num_bodies)
+
+    # Per-5ms normal forces along +z (N), shape: (4 steps, num_envs, num_bodies)
+    # Env 0: 0.5 N foot pulse at 5 ms -> timer must treat >0 N as contact (5 ms), not 1 N.
+    # Env 1: 2.0 N torso pulse at 5 ms only -> exits 3-frame history by 20 ms (not terminated).
+    # Env 2: 2.0 N torso pulse at 10 ms only -> remains in 3-frame history at 20 ms (terminated).
+    # Env 3: left foot strikes at 10 ms (10 N), stays at 15 ms (10 N), lifts off at 20 ms (0 N).
+    # Env 4: zero contact force, timeout episode step.
+    forces_z = torch.zeros(4, num_envs, num_bodies)
+    forces_z[0, 0, 0] = 0.5
+    forces_z[0, 1, 2] = 2.0
+    forces_z[1, 2, 2] = 2.0
+    forces_z[1, 3, 0] = 10.0
+    forces_z[2, 3, 0] = 10.0
+
+    current_step = [-1]
+
+    def get_data():
+        step = current_step[0]
+        fz = forces_z[step]
+        user_ids = torch.zeros(num_envs, num_bodies, 2, dtype=torch.int32)
+        user_ids[:, :, 1] = actor_ids.to(torch.int32)
+        normal = torch.zeros(num_envs, num_bodies, 3)
+        normal[:, :, 2] = 1.0
+        return {
+            "user_ids": user_ids,
+            "is_valid": fz > 0.0,
+            "normal": normal,
+            "impulse": fz * solver_dt,
+        }
+
+    env._reference_sensor = SimpleNamespace(
+        requires_substep_update=False,
+        update=lambda: None,
+        get_data=get_data,
+    )
+
+    snapshots = []
+    orig_sample = env._sample_reference_contacts
+
+    def record_sample(elapsed=None):
+        orig_sample(elapsed)
+        snapshots.append(
+            {
+                "elapsed": elapsed,
+                "history": env._normal_history.clone(),
+                "air": env._air_time.clone(),
+                "contact": env._contact_time.clone(),
+                "last_air": env._last_air_time.clone(),
+                "last_contact": env._last_contact_time.clone(),
+            }
+        )
+
+    env._sample_reference_contacts = record_sample
+
+    def advance(dt, count, **kwargs):
+        assert dt == 0.005 and count == 1
+        current_step[0] += 1
+
+    env.sim = SimpleNamespace(device=torch.device("cpu"), update=advance)
+    env._advance_physics()
+
+    assert len(snapshots) == 4
+    assert [snap["elapsed"] for snap in snapshots] == [0.005] * 4
+
+    # 5 ms boundary: Env 0 (0.5 N) transitions from 10 ms air -> 5 ms contact, last_air = 15 ms.
+    torch.testing.assert_close(
+        snapshots[0]["contact"][0, 0], torch.tensor(0.005), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[0]["air"][0, 0], torch.tensor(0.0), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[0]["last_air"][0, 0], torch.tensor(0.015), atol=1e-6, rtol=0
+    )
+    # 5 ms pulse on Env 1 torso is present at 5, 10, 15 ms and gone at 20 ms.
+    assert snapshots[0]["history"][1, 0, 2, 2].item() == pytest.approx(2.0)
+    assert snapshots[1]["history"][1, 1, 2, 2].item() == pytest.approx(2.0)
+    assert snapshots[2]["history"][1, 2, 2, 2].item() == pytest.approx(2.0)
+    assert snapshots[3]["history"][1, :, 2, 2].abs().max().item() == 0.0
+
+    # Env 3 foot strike (10 ms) -> sustained (15 ms) -> liftoff (20 ms).
+    # Initial air=10 ms: at 5 ms air=15 ms; at 10 ms contact=5 ms & last_air=20 ms;
+    # at 15 ms contact=10 ms; at 20 ms air=5 ms & last_contact=15 ms.
+    torch.testing.assert_close(
+        snapshots[0]["air"][3, 0], torch.tensor(0.015), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[1]["contact"][3, 0], torch.tensor(0.005), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[1]["last_air"][3, 0], torch.tensor(0.020), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[2]["contact"][3, 0], torch.tensor(0.010), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[3]["air"][3, 0], torch.tensor(0.005), atol=1e-6, rtol=0
+    )
+    torch.testing.assert_close(
+        snapshots[3]["last_contact"][3, 0], torch.tensor(0.015), atol=1e-6, rtol=0
+    )
+
+    # 20 ms boundary termination and timeout checks.
+    state = RoughVelocityState(
+        base_lin_vel_b=torch.zeros(num_envs, 3),
+        base_ang_vel_b=torch.zeros(num_envs, 3),
+        projected_gravity_b=torch.tensor([[0.0, 0.0, -1.0]]).repeat(num_envs, 1),
+        base_lin_vel_yaw=torch.zeros(num_envs, 3),
+        base_ang_vel_w=torch.zeros(num_envs, 3),
+        command=torch.tensor([[0.5, 0.0, 0.0]]).repeat(num_envs, 1),
+        joint_pos=torch.tensor(config.default_joint_position).repeat(num_envs, 1),
+        joint_vel=torch.zeros(num_envs, config.action_dim),
+        joint_acc=torch.zeros(num_envs, config.action_dim),
+        applied_torque=torch.zeros(num_envs, config.action_dim),
+        action=torch.zeros(num_envs, config.action_dim),
+        previous_action=torch.zeros(num_envs, config.action_dim),
+        foot_vel_w=torch.ones(num_envs, 2, 3),
+        foot_force_history=env._normal_history[:, :, :2],
+        current_air_time=env._air_time[:, :2],
+        current_contact_time=env._contact_time[:, :2],
+        last_air_time=env._last_air_time[:, :2],
+        illegal_force_history=env._normal_history[:, :, 2:],
+        height_scan=torch.zeros(num_envs, 187),
+        episode_step=torch.tensor([10, 10, 10, 10, config.max_episode_steps]),
+        root_height=torch.full((num_envs,), 0.78),
+    )
+    terminated, truncated = compute_termination(config, state)
+    assert terminated.tolist() == [False, False, True, False, False]
+    assert truncated.tolist() == [False, False, False, False, True]
+    rewards = compute_rewards(config, state, terminated)
+    # Env 3 had 10 N left-foot force at 10 & 15 ms -> still inside 3-frame history for feet_slide.
+    assert rewards.raw_terms["feet_slide"][3].item() == pytest.approx(2.0**0.5)
+    assert rewards.raw_terms["feet_slide"][0].item() == 0.0
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize(
+    ("explicit_pd", "graph_motor", "override", "expected_calls"),
+    [
+        (False, False, None, [call(0.005)] * 4),
+        (False, False, False, [call()]),
+        (True, False, None, [call()]),
+        (True, True, None, [call()]),
+        (True, True, True, [call(0.005)] * 4),
+    ],
+)
+def test_contact_sampling_schedule_and_override(
+    explicit_pd: bool,
+    graph_motor: bool,
+    override: bool | None,
+    expected_calls: list,
+) -> None:
+    """Implicit-drive tasks default to 5 ms; explicit PD/graph-motor default to 20 ms."""
+    env = object.__new__(RoughVelocityEnv)
+    env.sim_cfg = SimpleNamespace(physics_dt=0.005)
+    env.cfg = SimpleNamespace(
+        sim_steps_per_control=4, sample_contacts_per_physics_step=override
+    )
+    env.explicit_pd_effort_control = explicit_pd
+    env._graph_motor = object() if graph_motor else None
+    env.sensors = {}
+    env.policy_joint_ids = torch.arange(2)
+    env._position_target = torch.zeros(1, 2)
+    env._kp = torch.ones(2)
+    env._kd = torch.ones(2)
+    env._effort_limit = torch.full((2,), 100.0)
+    env._velocity_limit = torch.full((2,), 30.0)
+    env._applied_effort = torch.zeros(1, 2)
+    env._previous_physics_joint_velocity = torch.zeros(1, 2)
+    env.robot = SimpleNamespace(
+        body_data=SimpleNamespace(
+            fetch_state=lambda: {"qpos": torch.zeros(1, 2), "qvel": torch.zeros(1, 2)}
+        ),
+        set_qf=lambda *a, **kw: None,
+    )
+    env.sim = SimpleNamespace(update=lambda *a, **kw: None)
+    env._sample_reference_contacts = Mock()
+    env._advance_physics()
+    assert env._sample_reference_contacts.call_args_list == expected_calls
+
+
+@pytest.mark.no_sim
+@pytest.mark.gpu
+def test_fused_contact_history_and_times_matches_pytorch_bit_exact() -> None:
+    """CUDA fused contact history shift & timer update matches PyTorch bit-for-bit."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+    from embodichain.extensions.tasks.locomotion.velocity.rough._frame import (
+        _update_reference_contact_history_and_times,
+    )
+
+    dev = torch.device("cuda")
+    # 7 envs x 3 bodies covering: 0.0 N, 0.5 N (>0 N threshold), 1e-25 N (no sq underflow),
+    # 1e30 N (no sq overflow), inf, NaN, and mixed transitions across 5 substeps.
+    step_forces = [
+        torch.tensor(
+            [
+                [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [1e-25, 0.0, 0.0]],
+                [[1e30, 0.0, 0.0], [float("inf"), 0.0, 0.0], [float("nan"), 1.0, 0.0]],
+                [[0.0, 0.0, 2.5], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+            ],
+            dtype=torch.float32,
+            device=dev,
+        ),
+        torch.tensor(
+            [
+                [[0.5, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.25, 0.0, 0.0]],
+                [[0.0, 0.0, 2.5], [0.0, 0.0, 0.1], [0.0, 0.0, 0.0]],
+            ],
+            dtype=torch.float32,
+            device=dev,
+        ),
+        torch.tensor(
+            [
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+                [[0.0, 0.0, 5.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.1], [0.0, 0.0, 10.0]],
+            ],
+            dtype=torch.float32,
+            device=dev,
+        ),
+        torch.tensor(
+            [
+                [[0.0, 0.0, 0.5], [0.0, 0.0, 0.5], [0.0, 0.0, 0.0]],
+                [[0.0, 0.0, 5.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+            ],
+            dtype=torch.float32,
+            device=dev,
+        ),
+    ]
+
+    def make_state():
+        return (
+            torch.zeros((3, 3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3, 3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3), dtype=torch.float32, device=dev),
+            torch.zeros((3, 3), dtype=torch.float32, device=dev),
+        )
+
+    ref_f, ref_h, ref_air, ref_cnt, ref_lair, ref_lcnt = make_state()
+    wp_f, wp_h, wp_air, wp_cnt, wp_lair, wp_lcnt = make_state()
+    cache: dict = {}
+
+    with torch.inference_mode():
+        for i, f in enumerate(step_forces):
+            ref_f.copy_(f)
+            wp_f.copy_(f)
+            ref_h[:, 1:] = ref_h[:, :-1].clone()
+            ref_h[:, 0].copy_(ref_f)
+            update_contact_times(ref_f, 0.005, ref_air, ref_cnt, ref_lair, ref_lcnt)
+
+            _update_reference_contact_history_and_times(
+                wp_f, wp_h, 0.005, wp_air, wp_cnt, wp_lair, wp_lcnt, cache=cache
+            )
+            # 2nd hit records command; 3rd+ hits replay recorded command.
+            if i == 0:
+                assert cache["contact"][1] is None
+            else:
+                assert cache["contact"][1] is not None
+
+            torch.testing.assert_close(wp_h, ref_h, atol=0.0, rtol=0.0, equal_nan=True)
+            torch.testing.assert_close(wp_air, ref_air, atol=0.0, rtol=0.0)
+            torch.testing.assert_close(wp_cnt, ref_cnt, atol=0.0, rtol=0.0)
+            torch.testing.assert_close(wp_lair, ref_lair, atol=0.0, rtol=0.0)
+            torch.testing.assert_close(wp_lcnt, ref_lcnt, atol=0.0, rtol=0.0)
+
+        # Changing elapsed invalidates recorded command cleanly.
+        prev_cmd = cache["contact"][1]
+        _update_reference_contact_history_and_times(
+            wp_f, wp_h, 0.02, wp_air, wp_cnt, wp_lair, wp_lcnt, cache=cache
+        )
+        assert cache["contact"][1] is None and prev_cmd is not None
+
+
+@pytest.mark.no_sim
+def test_push_interval_countdown_matches_naive_and_invalidates_on_external_write():
+    def make_env():
+        env = object.__new__(RoughVelocityEnv)
+        env.cfg = SimpleNamespace(randomization=True, sim_steps_per_control=4)
+        env.sim_cfg = SimpleNamespace(physics_dt=0.005)
+        env.sim = SimpleNamespace(device=torch.device("cpu"))
+        env._locomotion_generator = torch.Generator(device="cpu").manual_seed(123)
+        env._push_remaining = torch.tensor(
+            [0.10, 0.25, 0.50, 1.00], dtype=torch.float32
+        )
+        env._push_steps_until_check = 0
+        env._push_remaining_tracked = None
+        env._push_remaining_version = None
+        env._state_cache = None
+        env._reference_scan_reuse = None
+        env._observation_cache = None
+        root_vel = torch.zeros((4, 6), dtype=torch.float32)
+        pushes: list[tuple[int, list[int], torch.Tensor]] = []
+        step_idx = [0]
+
+        def set_state(**kwargs):
+            pushes.append(
+                (
+                    step_idx[0],
+                    kwargs["env_ids"].tolist(),
+                    kwargs["root_velocity"].clone(),
+                )
+            )
+
+        env.robot = SimpleNamespace(
+            body_data=SimpleNamespace(root_vel=root_vel), set_state=set_state
+        )
+        return env, pushes, step_idx
+
+    env_fast, pushes_fast, step_fast = make_env()
+    env_ref, pushes_ref, step_ref = make_env()
+
+    for step in range(80):
+        step_fast[0] = step
+        step_ref[0] = step
+        # Reference disables countdown every step so naive nonzero runs every step.
+        env_ref._push_steps_until_check = 0
+        env_ref._push_remaining_tracked = None
+        env_fast._apply_reference_interval_events()
+        env_ref._apply_reference_interval_events()
+
+    assert len(pushes_fast) == len(pushes_ref) and len(pushes_fast) == 4
+    for (s1, ids1, v1), (s2, ids2, v2) in zip(pushes_fast, pushes_ref):
+        assert s1 == s2 and ids1 == ids2
+        torch.testing.assert_close(v1, v2, atol=0.0, rtol=0.0)
+    torch.testing.assert_close(
+        env_fast._push_remaining, env_ref._push_remaining, atol=0.0, rtol=0.0
+    )
+
+    # External direct mutation of _push_remaining must invalidate cached bound immediately.
+    assert env_fast._push_steps_until_check > 10
+    env_fast._push_remaining[2] = 0.01
+    step_fast[0] = 80
+    env_fast._apply_reference_interval_events()
+    assert pushes_fast[-1][0] == 80 and pushes_fast[-1][1] == [2]

@@ -741,6 +741,7 @@ def materialize_asset_deployment(
         config["embodiment"] = deepcopy(raw["embodiment"])
         config["embodiment"]["component"] = "embodiment.yaml"
         config["task_program"] = {
+            **task_program,
             "program": "program.yaml",
             "integration": "integration.yaml",
             "execution_policy": "policy.yaml",

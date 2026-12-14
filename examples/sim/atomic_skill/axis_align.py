@@ -182,6 +182,7 @@ def run(args: argparse.Namespace) -> None:
                 robot=robot,
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
+                tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
                 approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
             )
         },

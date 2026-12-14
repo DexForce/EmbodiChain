@@ -105,82 +105,40 @@ class RolloutBuffer:
         """Return whether a rollout is waiting to be consumed."""
         return self._is_full
 
+    def _time_major_field(
+        self, *feature_shape: int, dtype: torch.dtype, fill_nan: bool = False
+    ) -> torch.Tensor:
+        """Allocate time-major `[time + 1, num_envs, ...]` backing for coalesced step writes and zero-copy flatten."""
+        raw_shape = (self.rollout_len + 1, self.num_envs, *feature_shape)
+        if fill_nan:
+            backing = torch.full(
+                raw_shape, float("nan"), dtype=dtype, device=self.device
+            )
+        else:
+            backing = torch.empty(raw_shape, dtype=dtype, device=self.device)
+        return backing.transpose(0, 1)
+
     def _allocate_rollout(self) -> TensorDict:
-        """Preallocate rollout storage with uniform `[num_envs, time + 1]` shape."""
+        """Preallocate rollout storage with time-major backing and `[num_envs, time + 1]` view."""
         fields = {
-            "obs": torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                self.obs_dim,
-                dtype=torch.float32,
-                device=self.device,
-            ),
-            "action": torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                self.action_dim,
-                dtype=torch.float32,
-                device=self.device,
-            ),
-            "sample_log_prob": torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                dtype=torch.float32,
-                device=self.device,
-            ),
-            "value": torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                dtype=torch.float32,
-                device=self.device,
-            ),
-            "timeout_value": torch.full(
-                (self.num_envs, self.rollout_len + 1),
-                float("nan"),
-                dtype=torch.float32,
-                device=self.device,
-            ),
-            "reward": torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                dtype=torch.float32,
-                device=self.device,
-            ),
-            "done": torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                dtype=torch.bool,
-                device=self.device,
-            ),
-            "terminated": torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                dtype=torch.bool,
-                device=self.device,
-            ),
-            "truncated": torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                dtype=torch.bool,
-                device=self.device,
-            ),
+            "obs": self._time_major_field(self.obs_dim, dtype=torch.float32),
+            "action": self._time_major_field(self.action_dim, dtype=torch.float32),
+            "sample_log_prob": self._time_major_field(dtype=torch.float32),
+            "value": self._time_major_field(dtype=torch.float32),
+            "timeout_value": self._time_major_field(dtype=torch.float32, fill_nan=True),
+            "reward": self._time_major_field(dtype=torch.float32),
+            "done": self._time_major_field(dtype=torch.bool),
+            "terminated": self._time_major_field(dtype=torch.bool),
+            "truncated": self._time_major_field(dtype=torch.bool),
         }
         if self.critic_obs_dim is not None:
-            fields["critic_obs"] = torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                self.critic_obs_dim,
-                dtype=torch.float32,
-                device=self.device,
+            fields["critic_obs"] = self._time_major_field(
+                self.critic_obs_dim, dtype=torch.float32
             )
         if self.distribution_param_dim is not None:
             for name in ("action_mean", "action_std"):
-                fields[name] = torch.empty(
-                    self.num_envs,
-                    self.rollout_len + 1,
-                    self.distribution_param_dim,
-                    dtype=torch.float32,
-                    device=self.device,
+                fields[name] = self._time_major_field(
+                    self.distribution_param_dim, dtype=torch.float32
                 )
         for name, (shape, dtype) in self.training_field_specs.items():
             derived_fields = {
@@ -198,13 +156,7 @@ class RolloutBuffer:
                 raise ValueError(
                     f"Training field '{name}' collides with a rollout field."
                 )
-            fields[name] = torch.empty(
-                self.num_envs,
-                self.rollout_len + 1,
-                *shape,
-                dtype=dtype,
-                device=self.device,
-            )
+            fields[name] = self._time_major_field(*shape, dtype=dtype)
         return TensorDict(
             fields,
             batch_size=[self.num_envs, self.rollout_len + 1],

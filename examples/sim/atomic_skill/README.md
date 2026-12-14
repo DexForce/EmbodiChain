@@ -20,6 +20,9 @@ The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `push_object`. The default robot is `ur5` and the default planner is
 `trapezoidal`. `move_joint` defaults to `--physics newton` (DexUni). The other
 samples default to `--physics default`.
+For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
+either physically validated jaw orientation. `--tcp-symmetry none` selects only
+validated original orientations. Both settings use the same label file.
 Pickup, Place, MoveJoint, and Handover also accept `franka` and `ur10`; other
 scenes currently require UR5. Unsupported selectors fail before simulation.
 

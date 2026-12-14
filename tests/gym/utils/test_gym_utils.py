@@ -1361,7 +1361,7 @@ class TestConfigToCfgFromFile:
     def _minimal_gym_config() -> dict[str, object]:
         """Return a minimal config that reaches the generic parser."""
         return {
-            "id": "TaskProgramRepeatedPickPlace-v1",
+            "id": "GymUtilsConfiguredPick-v1",
             "environment": {"component": "env.yaml"},
             "task_program": {
                 "program": "program.yaml",
@@ -1394,20 +1394,6 @@ class TestConfigToCfgFromFile:
             "max_episode_steps": 1200,
             "simulation": simulation,
             "env": {},
-        }
-
-    @staticmethod
-    def _environment_component_gym_config() -> dict[str, object]:
-        """Return one runnable deployment selecting a reusable environment."""
-        return {
-            "id": "TaskProgramRepeatedPickPlace-v1",
-            "environment": {"component": "env.yaml"},
-            "task_program": {
-                "program": "program.yaml",
-                "integration": "integration.yaml",
-                "execution_policy": "policy.yaml",
-            },
-            "embodiment": {"component": "embodiment.yaml"},
         }
 
     @classmethod
@@ -1631,7 +1617,7 @@ class TestConfigToCfgFromFile:
         deployment_dir = self._write_deployment(tmp_path / "deployment")
         gym_dir = tmp_path / "gym"
         gym_dir.mkdir()
-        config = self._environment_component_gym_config()
+        config = self._minimal_gym_config()
         config["environment"] = {"component": "../deployment/env.yaml"}
         task_program = config["task_program"]
         assert type(task_program) is dict
@@ -1714,10 +1700,14 @@ class TestConfigToCfgFromFile:
         self,
         tmp_path,
     ) -> None:
-        """The launcher exposes environment-owned run controls after composition."""
+        """Expansion and launcher overrides affect one instance of a registered task."""
         self._write_deployment(tmp_path)
         gym_path = tmp_path / "task.ur5.yaml"
-        save_config(gym_path, self._environment_component_gym_config())
+        deployment = self._minimal_gym_config()
+        deployment["expansion"] = {"runtime": {"max_episode_steps": 1800}}
+        save_config(gym_path, deployment)
+        action_path = tmp_path / "action.yaml"
+        save_config(action_path, {"control_mode": "position"})
         args = argparse.Namespace(
             gym_config=str(gym_path),
             num_envs=1,
@@ -1730,14 +1720,41 @@ class TestConfigToCfgFromFile:
             filter_visual_rand=False,
             filter_dataset_saving=False,
             preview=False,
-            action_config=None,
+            action_config=str(action_path),
         )
 
-        _, gym_config, _ = build_env_cfg_from_args(args)
+        cfg, gym_config, make_kwargs = build_env_cfg_from_args(args)
+        nominal = config_to_cfg(deployment, source_path=gym_path)
 
         assert gym_config["max_episodes"] == 5
         assert gym_config["env"] == {}
         assert "environment" not in gym_config
+        assert (
+            gymnasium.spec(deployment["id"]).max_episode_steps
+            == nominal.max_episode_steps
+            == 1200
+        )
+        assert (
+            gym_config["max_episode_steps"]
+            == cfg.max_episode_steps
+            == make_kwargs["max_episode_steps"]
+            == 1800
+        )
+        assert make_kwargs["action_config"]["control_mode"] == "position"
+        assert "max_episode_steps" not in make_kwargs["action_config"]
+
+        modified, _, modified_kwargs = build_env_cfg_from_args(
+            args,
+            gym_config_modifier=lambda config: config.update(max_episode_steps=1500),
+        )
+        assert (
+            modified.max_episode_steps == modified_kwargs["max_episode_steps"] == 1500
+        )
+
+        deployment["expansion"] = {"runtime": {"max_episode_steps": False}}
+        save_config(gym_path, deployment)
+        with pytest.raises(ValueError, match="max_episode_steps"):
+            build_env_cfg_from_args(args)
 
     def test_environment_component_rejects_separate_scene(self, tmp_path) -> None:
         """A deployment cannot select two owners for its physical scene."""
@@ -1749,7 +1766,7 @@ class TestConfigToCfgFromFile:
                 "simulation": {"light": {"direct": []}},
             },
         )
-        config = self._environment_component_gym_config()
+        config = self._minimal_gym_config()
         config["scene"] = {"component": "scene.yaml"}
 
         with pytest.raises(ValueError, match="environment.component owns"):
@@ -1769,7 +1786,7 @@ class TestConfigToCfgFromFile:
 
         with pytest.raises(ValueError, match="missing required fields.*physics"):
             config_to_cfg(
-                self._environment_component_gym_config(),
+                self._minimal_gym_config(),
                 manager_modules=DEFAULT_MANAGER_MODULES,
                 source_path=tmp_path / "task.ur5.yaml",
             )
@@ -1788,7 +1805,7 @@ class TestConfigToCfgFromFile:
         save_config(environment_path, environment)
 
         cfg = config_to_cfg(
-            self._environment_component_gym_config(),
+            self._minimal_gym_config(),
             manager_modules=DEFAULT_MANAGER_MODULES,
             source_path=tmp_path / "task.ur5.yaml",
         )
@@ -1804,7 +1821,7 @@ class TestConfigToCfgFromFile:
         environment = load_config(environment_path)
         environment["enable_ground_plane"] = False
         save_config(environment_path, environment)
-        config = self._environment_component_gym_config()
+        config = self._minimal_gym_config()
         config["enable_ground_plane"] = True
         with pytest.raises(ValueError, match="environment.component"):
             config_to_cfg(
@@ -1825,7 +1842,7 @@ class TestConfigToCfgFromFile:
     ) -> None:
         """A deployment cannot override its environment's backend or settings."""
         self._write_deployment(tmp_path)
-        config = self._environment_component_gym_config()
+        config = self._minimal_gym_config()
         config[field_name] = value
 
         with pytest.raises(ValueError, match="owns physics and physics_config"):

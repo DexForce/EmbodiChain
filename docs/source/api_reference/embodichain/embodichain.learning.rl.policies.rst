@@ -3,6 +3,12 @@ RL policies
 
 .. currentmodule:: embodichain.learning.rl.policies
 
+``Policy`` defines the rollout and optimization interfaces used by RL trainers.
+``ActorOnly`` supplies a Gaussian action policy for GRPO or basic APG.
+``ActorCritic`` adds a value function for PPO or APG Actor-Critic.
+Generic MLPs, consistent network construction, and reusable normalizers live
+in :doc:`embodichain.learning.models`.
+
 ``ActorCritic`` accepts ordinary actor/critic networks and optional named
 ``AuxiliaryTask`` objectives. Ordinary MLP use needs no feature interface or
 training labels. ``TemporalActor`` supplies action means and graph-connected
@@ -18,6 +24,14 @@ and preserve component semantics in addition to neural tensor shapes.
 
 Composable configuration
 ------------------------
+
+The actor and critic may consume separate ``obs_groups``. The collector and
+evaluator preserve their configured order. When groups are omitted, the
+trainer uses flattened observations. ``actor_obs_normalization`` and
+``critic_obs_normalization`` select separate running statistics, which a
+checkpoint preserves. For ``ActorCritic``, ``initial_action_std`` sets initial
+exploration, ``initial_log_std`` takes precedence when provided, and
+``action_std_range`` bounds the standard deviation.
 
 .. code-block:: yaml
 

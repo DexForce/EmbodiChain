@@ -29,6 +29,7 @@ import warp as wp
 
 from embodichain.data import get_data_path
 from embodichain.lab.sim.material import VisualMaterialCfg
+from embodichain.lab.sim.spawn.descriptors import _pose_from_cfg
 
 __all__: list[str] = []
 
@@ -123,7 +124,6 @@ class _PartitionedMesh:
             or UsdGeom.GetStageUpAxis(stage) != UsdGeom.Tokens.z
         ):
             raise ValueError("Partitioned particle meshes must use metres and Z-up.")
-        offset = np.asarray(asset.cfg.init_local_pose)[:3, 3]
         rest = self.cut.rest
         prims = {
             name: stage.GetPrimAtPath(path) for name, path in options["patches"].items()
@@ -195,7 +195,9 @@ class _PartitionedMesh:
         for name, prim in prims.items():
             material, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
             groups.setdefault(str(material.GetPath()), []).append(name)
-        offset = offset + sim.arena_offsets[index].cpu().numpy()
+        pose = _pose_from_cfg(asset.cfg)
+        rotation = pose[:3, :3].T
+        translation = pose[:3, 3] + sim.arena_offsets[index].cpu().numpy()
         for i, names in enumerate(groups.values()):
             config = _preview_material(prims[names[0]], f"{asset.uid}_{i}_skin")
             material = sim.create_visual_material(config).mat.get_inst()
@@ -206,7 +208,14 @@ class _PartitionedMesh:
                 ids, weights, offsets = bindings[name]
                 for group, values, dtype in zip(
                     arrays,
-                    (faces, vertices + offset, uv, ids, weights, offsets),
+                    (
+                        faces,
+                        vertices @ rotation + translation,
+                        uv,
+                        ids,
+                        weights,
+                        offsets @ rotation,
+                    ),
                     (
                         np.int32,
                         np.float32,

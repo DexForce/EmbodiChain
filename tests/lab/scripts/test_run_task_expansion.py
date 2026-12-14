@@ -372,7 +372,7 @@ def test_task_expansion_config_applies_runtime_overlay() -> None:
             base_dir=task_path.parent,
         )
 
-    resolved = _apply_expansion_runtime_overlay(
+    resolved, _ = _apply_expansion_runtime_overlay(
         {
             "num_envs": 1,
             "arena_space": 1.0,

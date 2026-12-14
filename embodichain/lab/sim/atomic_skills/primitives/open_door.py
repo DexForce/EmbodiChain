@@ -39,6 +39,7 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     grasp_commands,
     offset_pose,
     plan_grasp_trajectory,
+    pre_grasp_pose,
     reachable_path,
     sample_link_grasp,
 )
@@ -133,7 +134,7 @@ class OpenDoorOptions(SkillOptions):
     """Number of Cartesian keyframes along the handle's circular arc."""
 
     approach_distance: float = 0.1
-    """Pre-grasp distance opposite the automatically inferred approach axis."""
+    """Distance from pre-grasp to grasp along the selected TCP's +Z axis."""
 
     retract_distance: float = 0.1
     """Post-release retreat distance opposite the rotated approach axis."""
@@ -289,10 +290,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             final = opened[:, -1, None] @ relative
             retract_axis = opened[:, -1, :3, :3] @ approach_direction_local
             route = (
-                offset_pose(
-                    poses,
-                    -options.approach_distance * approach_direction_world[:, None],
-                ),
+                pre_grasp_pose(poses, options.approach_distance),
                 poses,
                 opened[:, 0, None] @ relative,
                 final,
@@ -412,11 +410,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             options.door_waypoint_count,
         )
         approach_direction_local = self._approach_direction_local(affordance)
-        approach_direction_world = link_pose[:, :3, :3] @ approach_direction_local
-        approach_xpos = translate_pose_world(
-            grasp_xpos,
-            -approach_direction_world * options.approach_distance,
-        )
+        approach_xpos = pre_grasp_pose(grasp_xpos, options.approach_distance)
         opened_link_poses, opened_grasp_xpos = self._opened_link_and_eef_poses(
             link_pose,
             grasp_xpos,
@@ -449,7 +443,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             axis_translation_keyframes(
                 approach_xpos,
                 grasp_xpos,
-                approach_direction_world,
+                grasp_xpos[:, :3, 2],
                 n_waypoints=n_reach - 1,
             )
             if linear_contact
