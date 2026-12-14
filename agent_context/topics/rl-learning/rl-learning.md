@@ -43,8 +43,9 @@ when a packaged training recipe runs from outside the checkout. An explicit
 Gym symlink supplies its own filename and component directory during launch
 and when writing checkpoint configuration snapshots.
 Omitted renderer preserves file selection. Recording/eval camera demand is
-resolved before the first World. Simulator tasks use standard rollouts and
-reject differentiable algorithms. Supported task IDs declare RL capability or
+resolved before the first World. Ordinary simulator tasks use standard rollouts.
+An explicitly configured `DifferentiableEnv` with `supports_rl=True` can
+also use APG through this entry. Supported task IDs declare RL capability or
 use a configuration-owned `rl_task` host; [Gym configuration](../env-framework/configuration.md)
 owns that registration. Direct Python callers arrange required discovery.
 
@@ -63,12 +64,15 @@ to [Newton physics](../simulation-system/physics-configuration.md) with
 `sim.spawn_result.functional_dynamics` with `_init_diff_mujoco`.
 Named overrides replace only their selected rows in DexSim's live trainable
 groups. `GradAdvDRController` in `adversarial_dr.py` uses bounded per-world
-parameters. The Gym `DifferentiableEnv` path remains kinematic.
+parameters. Gym tasks use `env.differentiation` instead of the mixin.
+`trainer.bptt_options` is forwarded to the selected strategy. Independent
+model horizons require a compatible complete or checkpointed strategy.
+Do not route fixed horizons to the asynchronous episode evaluator.
 
 The [Sharpa](../../../examples/learning/sharpa_inhand/README.md) and
 [Wuji](../../../examples/learning/wuji_inhand/README.md) in-hand examples combine
 native physics collection with world-model APG updates; they do not use the
-simulator's FK-only `DifferentiableEnv` or differentiate contact physics.
+simulator's `DifferentiableEnv` or differentiate contact physics.
 Their READMEs own physical setup, resource profiles and checkpoint qualification;
 native physics differences preclude strict upstream parity claims.
 

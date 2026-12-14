@@ -7845,3 +7845,38 @@ Physical grasp validation
 .. currentmodule:: embodichain.extensions.benchmarks.grasp_pose_generator.cli
 
 .. autofunction:: main
+
+Differentiable environment configuration
+----------------------------------------
+
+.. currentmodule:: embodichain.lab.differentiation
+
+Scene tasks select the transition through the Gym configuration. A bound
+environment describes its actual rollout lifecycle separately so that a
+model-only environment can use the same collector without a simulator.
+
+.. autosummary::
+
+   DifferentiationCfg
+   DifferentiationSpec
+
+.. autoclass:: DifferentiationCfg
+   :members:
+
+.. autoclass:: DifferentiationSpec
+   :members:
+
+Functional hover task
+---------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.differentiable_hover
+
+The hover deployments use identical observation and reward definitions with
+different velocity and force control laws.
+
+.. autosummary::
+
+   DifferentiableHoverEnv
+
+.. autoclass:: DifferentiableHoverEnv
+   :members:

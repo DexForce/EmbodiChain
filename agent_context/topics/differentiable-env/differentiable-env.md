@@ -1,15 +1,61 @@
-# differentiable-env
+# Differentiable environments
 
-> Topic: Newton-backed kinematic environments for analytic policy gradient
-> (APG) through the Warp-tape ↔ PyTorch-autograd bridge.
+[Architecture and examples](../../../docs/architecture/differentiable-env-design.md)
+describe the two environment construction paths. Training consumes
+`DifferentiableEnvProtocol` in `embodichain/learning/rl/env.py`. Keep Tensor
+tasks independent of the Gym hierarchy. `embodichain/lab/differentiation.py`
+owns the optional immutable `DifferentiationSpec` and Gym `DifferentiationCfg`.
+Transition source, episode lifecycle and temporal gradient strategy are
+independent. Validate capabilities before collection.
 
-## Public entry point
+## Functional Gym path
 
-Use
-`embodichain.lab.gym.envs.differentiable_env.DifferentiableEnv`.
-It inherits `EmbodiedEnv`, preserves its scene lifecycle, and replaces the
-normal physics step with a task-defined kinematics callback recorded on a
-Warp tape.
+Registered `DifferentiableEnv(EmbodiedEnv)` tasks accept `env.differentiation`
+through `config_to_cfg`. Use `physics: newton`, `requires_grad: true`, headless
+NoRender and an explicit solver. The Gym host owns reset, observation, step
+and close. It calls task hooks `_initial_task_state`, `_map_action`, `_observe`
+and `_evaluate_transition` on functional tensors. Do not run live controller
+writes, ordinary manager terms, native sensors, recording or a second
+`sim.update` in a functional trajectory.
+
+The Scene binding in `lab/sim/diff/_transition.py` selects:
+
+- `kinematics` uses `semi_implicit` for model preparation and owned Warp FK
+  for the control step. No native integration runs.
+- `dynamics` requires the CUDA DexUni pure MuJoCo adjoint. Declare the
+  complete target actuator order. Named parameters patch only selected
+  rows. External body wrenches are explicit step inputs.
+- `ndm` uses a functional effort provider such as NeRD. Match the export
+  time step, set `num_substeps=1` and disable the external collision
+  pipeline. Provider history and valid lengths belong to the state.
+
+`Scene.functional_step(publish=False)` handles the solver substeps in one
+physics interval. Repeat for `sim_steps_per_control` without advancing the
+Manager clock. Validate service and topology identity on every access.
+Reset selected rows by Spawn replica name, never by the raw Scene arena
+index. Preserve the full terminal observation before same-step replacement.
+Keep unselected state and gradients intact. New tasks must explicitly
+qualify deterministic checkpoint replay, including RNG and task memory.
+
+See `embodichain/extensions/tasks/classic_control/differentiable_hover.py`
+and its task-local agents. A free-body hover does not qualify an arbitrary
+fixed-root URDF or a mimic-constrained scene for the adjoint.
+
+## Lightweight path
+
+[SuperMimic](../robot-world-model/robot-world-model.md) samples replay
+starts and predicts fixed horizons. It uses soft continuation and valid
+reference masks without emitting episode ends. Choose complete or
+checkpointed APG Actor-Critic. Evaluate completed episodes in the physical
+task. [NeRD](../neural-dynamics/neural-dynamics.md) also offers standalone
+same-step environments with explicit model history. Neither needs a World.
+An external reset source without restorable state disables NeRD replay.
+
+## Legacy callback path
+
+Omitting `env.differentiation` retains the original Warp callbacks.
+The caller owns backward and deferred reset. Automatic BPTT collection
+rejects this lifecycle.
 
 The resolution path is:
 
@@ -27,12 +73,12 @@ The resolution path is:
 - `NewtonPhysicsCfg.requires_grad` must be `True`.
 - Default physics and other backends fail during `DifferentiableEnv`
   construction.
-- `DifferentiableEnv` always supplies a named kinematics callback; its bridge
+- The legacy path always supplies a named kinematics callback; its bridge
   contract has no dynamics mode, solver substeps, or control buffer.
-- The environment never invokes the configured Newton solver or collision
+- This callback path never invokes the configured Newton solver or collision
   pipeline.
 - Newton gradient configuration still selects the semi-implicit solver, but
-  `DifferentiableEnv` never advances it.
+  the callback never advances it.
 - Gradient mode disables Newton CUDA graph capture.
 - `NewtonStepFunc.apply(action, sim_state, *state_tensors)` accepts optional
   functional state tensors. They are appended to the action-kernel arguments
@@ -61,8 +107,7 @@ Task authors implement three required hooks and may override one state hook:
   `NewtonStepFunc`.
 
 There is no public `_apply_dynamics_action_kernel` or
-`differentiable_step_mode` extension point. Differentiable dynamics are a
-future feature, not a `DifferentiableEnv` capability.
+`differentiable_step_mode` extension point. Dynamics use the separate functional path.
 
 ## Autograd and reset rules
 
@@ -87,34 +132,10 @@ The task snapshots live joint positions before opening the tape and writes the
 detached next joint state back after the bridge returns. It does not exercise
 Newton dynamics.
 
-## Dynamics boundary
+## Validation
 
-The public differentiable package exposes no solver stepper, trajectory, or
-gradient-rollout API. Add those capabilities as a separate future design when
-Newton dynamics are ready for end-to-end validation.
-
-Model-based training is a separate consumer of the existing
-`DifferentiableEnvProtocol` and shared collector/trainer, including RWM and the
-NeRD lightweight reference factories. It does not add a dynamics mode to this
-Warp environment or route model prediction through SimulationManager. The
-private `sim.diff._newton_fk` adapter supplies first-order q/qd gradients for
-finalized Newton models using independently owned Warp storage. It preserves
-native layout/COM conventions and does not step physics; reusable tensor FK/IK
-APIs remain in `compute.kinematics` and `learning.layers`.
-
-## Source of truth
-
-- `embodichain/lab/gym/envs/differentiable_env.py`
-- `embodichain/lab/sim/cfg/simulation.py`
-- `embodichain/lab/sim/diff/`
-- `embodichain/extensions/tasks/special/franka_reach_apg.py`
-
-## Focused validation
-
-- `tests/gym/envs/test_differentiable_embodied_env.py`
-- `tests/sim/test_sim_manager_cfg.py`
-
-## Related topics
-
-- env-framework
-- rl-learning
+- `tests/gym/envs/test_differentiable_embodied_env.py` for legacy callbacks
+- `tests/gym/envs/test_differentiable_gym.py` for real functional scenes
+- `tests/gym/envs/tasks/test_motion_model.py` and `tests/learning/test_nerd_env.py`
+  for learned transitions
+- `tests/learning/test_bptt_advanced_strategies.py` for replay and AHAC

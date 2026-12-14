@@ -12,6 +12,7 @@ Local and CI Sphinx builds regenerate their own version-specific assets.
 - [Original Task Program sample](task-program.sample.json): unchanged historical contract example.
 - [Earlier frontend snapshot](preview.snapshot.json): retained as a reference, no longer consumed by the app.
 - [GenSim / TaskSpec design](gen-sim-taskspec-design.md): current implementation status, ownership boundaries, and staged target architecture.
+- [Differentiable environments](differentiable-env-design.md) describes the shared RL protocol, functional Gym transitions, and neural model rollouts.
 - [Task Program scene expansion design](task-program-scene-expansion-design.md): workspace integration, shared expert generation workflow, and three-developer implementation plan.
 - [Task Program and Atomic Skill reward composition](task-program-reward-composition.md): implemented architecture, reward formulas, physical evidence lifecycle, configuration and native acceptance.
 

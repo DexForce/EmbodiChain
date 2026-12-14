@@ -344,7 +344,7 @@ def test_checkpointed_bptt_matches_full_bptt_to_machine_precision(
             dtype=torch.float64,
             terminate_env0_at=4,
             truncate_env1_at=6,
-            soft_continuation=(algo_name == "apg_actor_critic"),
+            soft_continuation=True,  # Plain APG must ignore this in both passes.
         )
         assert isinstance(env, CheckpointedDifferentiableEnvProtocol)
         policy, algo = _make_policy_and_algo(
@@ -656,6 +656,7 @@ def test_ahac_closed_loop_horizon_shrinks_on_instability_and_recovers(
     )
     restored.load_checkpoint(ckpt)
     assert restored.num_updates == 2
+    assert restored.bptt_strategy.current_segment_length == 5
 
     mismatched = DifferentiableTrainer(
         trainer.cfg,

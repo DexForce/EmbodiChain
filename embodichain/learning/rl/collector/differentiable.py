@@ -137,7 +137,9 @@ class DifferentiableRollout:
         alive = torch.ones_like(self.transitions[0].done, dtype=torch.bool)
         masks = []
         for transition in self.transitions:
-            masks.append(alive)
+            masks.append(
+                alive if transition.valid is None else alive & transition.valid
+            )
             alive = alive & ~transition.done
         return torch.stack(masks)
 
@@ -271,12 +273,27 @@ class DifferentiableCollector:
             next_observation, reward, terminated, truncated, info = self.env.step(
                 action
             )
+            if info.get("requires_reset_after_backward", False):
+                raise RuntimeError(
+                    "Deferred reset cannot be collected. Finish backward and reset manually."
+                )
+            if "terminal_observation" in info and "terminal_env_ids" in info:
+                raise ValueError(
+                    "Differentiable collection requires full-batch terminal_observation, without terminal_env_ids."
+                )
             next_critic_observation = self._critic_observation(next_observation).clone()
             terminal_critic_observation = (
                 self._critic_observation(info["terminal_observation"]).clone()
                 if "terminal_observation" in info
                 else None
             )
+            if (
+                terminal_critic_observation is not None
+                and terminal_critic_observation.shape != next_critic_observation.shape
+            ):
+                raise ValueError(
+                    "terminal_observation must cover every environment with the critic observation layout."
+                )
             transition = DifferentiableTransition(
                 observation=observation,
                 policy_output=policy_output,

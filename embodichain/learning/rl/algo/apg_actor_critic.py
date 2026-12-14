@@ -122,6 +122,8 @@ class APGActorCritic(APG):
     fitting uses detached inputs, lambda targets and soft-survival weights.
     """
 
+    supports_transition_weights = True
+
     def __init__(self, cfg: APGActorCriticCfg, policy: torch.nn.Module) -> None:
         if not hasattr(policy, "optimization_parameter_groups"):
             raise TypeError(

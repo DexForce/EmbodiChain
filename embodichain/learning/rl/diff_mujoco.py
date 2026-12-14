@@ -30,11 +30,15 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any, Literal
 
 import torch
 
+from embodichain.lab._mujoco_parameters import (
+    DIFF_MUJOCO_PARAM_KEYS,
+    DiffMuJoCoParamBinding,
+    DiffPhysicsParamSpec,
+)
 from embodichain.utils import configclass
 
 __all__ = [
@@ -47,99 +51,16 @@ __all__ = [
 ]
 
 DIFF_MUJOCO_PRECISIONS: tuple[str, ...] = ("fp64", "fp32_refined", "fp32", "mixed")
-DIFF_MUJOCO_PARAM_KEYS: tuple[str, ...] = (
-    "body_mass",
-    "dof_damping",
-    "actuator_kp",
-    "actuator_kv",
-    "pair_friction",
-    "geom_friction",
-    "pair_solref",
-    "geom_solref",
-)
-_PAIR_WIDTH_KEYS = frozenset({"pair_friction", "pair_solref", "geom_solref"})
-
-
-@dataclass(frozen=True)
-class DiffPhysicsParamSpec:
-    """Declarative specification for one differentiable physics parameter entity.
-
-    Args:
-        group: Physics parameter group (one of :data:`DIFF_MUJOCO_PARAM_KEYS`).
-        entity: Entity name (e.g. ``"pole"``, ``"box_geom"``, ``"hinge"``) or
-            zero-based integer row index inside ``group``.
-        bounds: Optional ``(lower, upper)`` bounds for Grad-AdvDR or constrained
-            System ID. For 2-element groups (``pair_friction``, ``pair_solref``,
-            ``geom_solref``), bounds may be scalar ``(lo, hi)`` or 2-tuples
-            ``((lo0, lo1), (hi0, hi1))``.
-        name: Optional flat key exposed via
-            :class:`DifferentiablePhysicsParamsProtocol`. Defaults to
-            ``f"{group}:{entity}"``.
-        batched: When ``True``, expose a per-environment ``(num_envs, ...)``
-            tensor; when ``False``, share one parameter value across all envs.
-    """
-
-    group: Literal[
-        "body_mass",
-        "dof_damping",
-        "actuator_kp",
-        "actuator_kv",
-        "pair_friction",
-        "geom_friction",
-        "pair_solref",
-        "geom_solref",
-    ]
-    entity: str | int
-    bounds: tuple[Any, Any] | None = None
-    name: str | None = None
-    batched: bool = True
-
-    def __post_init__(self) -> None:
-        if self.group not in DIFF_MUJOCO_PARAM_KEYS:
-            raise ValueError(
-                f"Unknown physics parameter group {self.group!r}; "
-                f"expected one of {DIFF_MUJOCO_PARAM_KEYS}."
-            )
-        if isinstance(self.entity, bool) or not isinstance(self.entity, (str, int)):
-            raise TypeError(
-                "DiffPhysicsParamSpec.entity must be a non-empty str or int."
-            )
-        if isinstance(self.entity, str) and not self.entity:
-            raise ValueError("DiffPhysicsParamSpec.entity cannot be empty.")
-        if not isinstance(self.batched, bool):
-            raise TypeError("DiffPhysicsParamSpec.batched must be bool.")
-        if self.name is not None and (not isinstance(self.name, str) or not self.name):
-            raise ValueError("DiffPhysicsParamSpec.name must be None or non-empty str.")
-        if self.bounds is not None:
-            if not isinstance(self.bounds, tuple) or len(self.bounds) != 2:
-                raise ValueError(
-                    "DiffPhysicsParamSpec.bounds must be a (lower, upper) 2-tuple."
-                )
-            lo_t = torch.as_tensor(self.bounds[0], dtype=torch.float32)
-            hi_t = torch.as_tensor(self.bounds[1], dtype=torch.float32)
-            if not torch.isfinite(lo_t).all() or not torch.isfinite(hi_t).all():
-                raise ValueError("DiffPhysicsParamSpec.bounds must be finite.")
-            if bool((lo_t > hi_t).any()):
-                raise ValueError(
-                    f"Lower bound exceeds upper bound for {self.resolved_name!r}."
-                )
-
-    @property
-    def resolved_name(self) -> str:
-        """Canonical flat parameter name used in protocol dicts."""
-        return self.name if self.name is not None else f"{self.group}:{self.entity}"
 
 
 @configclass
 class DiffMuJoCoCfg:
     """High-level configuration for differentiable MuJoCo RL environments.
 
-    Configures all three user-facing knobs in one place:
-    - Enabling the analytic C++/CUDA MuJoCo adjoint chain (``enabled``).
-    - Selecting backward gradient precision (``backward_precision``,
-      ``refinement_steps``, ``check_residual``).
-    - Declaring which named physics parameters receive gradients and their
-      optional physical bounds (``params``, ``trainable_param_groups``).
+    Enable the analytic CUDA adjoint with ``enabled``. Use
+    ``backward_precision``, ``refinement_steps`` and ``check_residual``
+    to control the backward solve. Select whole trainable groups with
+    ``trainable_param_groups`` and bounded named overrides with ``params``.
     """
 
     enabled: bool = True
@@ -330,128 +251,6 @@ class DiffMuJoCoCfg:
             solver_cfg=self.to_dexsim_solver_cfg(**dict(dexuni_kwargs or {})),
             **newton_kwargs,
         )
-
-
-class DiffMuJoCoParamBinding:
-    """Resolve and patch named physics parameters on a DexSim functional dynamics service.
-
-    Translates flat parameter dicts (as used by
-    :class:`DifferentiablePhysicsParamsProtocol` and :class:`GradAdvDRController`)
-    into non-mutating, autograd- and CUDA-Graph-safe ``param_spec.patch(...)``
-    dictionaries for :class:`PureMuJoCoFunctionalDynamics`.
-    """
-
-    def __init__(
-        self,
-        dynamics: Any,
-        cfg: DiffMuJoCoCfg,
-    ) -> None:
-        self._dynamics = dynamics
-        self._cfg = cfg
-        self._param_spec = dynamics.param_spec
-        self._device = torch.device(dynamics.device)
-        self._worlds = int(dynamics.worlds)
-
-        self._specs: dict[str, DiffPhysicsParamSpec] = {}
-        self._resolved_indices: dict[str, int] = {}
-        for spec in cfg.params:
-            row = self._param_spec.index(spec.group, spec.entity)
-            name = spec.resolved_name
-            self._specs[name] = spec
-            self._resolved_indices[name] = row
-
-        self._active_params: dict[str, torch.Tensor] | None = None
-
-    @property
-    def param_names(self) -> tuple[str, ...]:
-        """Ordered flat names of declared differentiable physics parameters."""
-        return tuple(self._specs.keys())
-
-    def physics_param_bounds(
-        self,
-    ) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
-        """Return ``{name: (lo, hi)}`` device tensors for all bounded parameters."""
-        result: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
-        for name, spec in self._specs.items():
-            if spec.bounds is None:
-                continue
-            lo = torch.as_tensor(
-                spec.bounds[0], dtype=torch.float32, device=self._device
-            )
-            hi = torch.as_tensor(
-                spec.bounds[1], dtype=torch.float32, device=self._device
-            )
-            if spec.group in _PAIR_WIDTH_KEYS:
-                if lo.ndim == 0:
-                    lo = lo.expand(2).clone()
-                if hi.ndim == 0:
-                    hi = hi.expand(2).clone()
-            result[name] = (lo, hi)
-        return result
-
-    def default_physics_params(
-        self,
-        *,
-        batched: bool = True,
-    ) -> dict[str, torch.Tensor]:
-        """Return detached nominal values for every declared parameter."""
-        groups_needed = tuple(dict.fromkeys(s.group for s in self._specs.values()))
-        if not groups_needed:
-            return {}
-        defaults_by_group = self._param_spec.defaults(groups_needed, batched=False)
-        out: dict[str, torch.Tensor] = {}
-        for name, spec in self._specs.items():
-            row = self._resolved_indices[name]
-            val = defaults_by_group[spec.group][row].detach().clone()
-            if batched and spec.batched:
-                val = val.unsqueeze(0).expand(self._worlds, *val.shape).clone()
-            out[name] = val
-        return out
-
-    def set_physics_params(
-        self,
-        params: Mapping[str, torch.Tensor] | None,
-    ) -> None:
-        """Bind active parameter tensors for subsequent simulation steps."""
-        if params is None:
-            self._active_params = None
-            return
-        validated: dict[str, torch.Tensor] = {}
-        for name, tensor in params.items():
-            if name not in self._specs:
-                raise KeyError(
-                    f"Unknown physics parameter {name!r}; declared: {self.param_names}."
-                )
-            if not isinstance(tensor, torch.Tensor):
-                raise TypeError(
-                    f"Physics parameter {name!r} must be a torch.Tensor, "
-                    f"got {type(tensor).__name__}."
-                )
-            if tensor.device != self._device or tensor.dtype != torch.float32:
-                tensor = tensor.to(device=self._device, dtype=torch.float32)
-            validated[name] = tensor
-        self._active_params = validated
-
-    def build_step_params(
-        self,
-        overrides: Mapping[str, torch.Tensor] | None = None,
-    ) -> dict[str, torch.Tensor] | None:
-        """Assemble the DexSim ``params`` dict via out-of-place ``param_spec.patch``."""
-        active = overrides if overrides is not None else self._active_params
-        if not active:
-            return None
-        grouped: dict[str, dict[int, torch.Tensor]] = {}
-        for name, tensor in active.items():
-            if name not in self._specs:
-                raise KeyError(
-                    f"Unknown physics parameter {name!r}; declared: {self.param_names}."
-                )
-            spec = self._specs[name]
-            row = self._resolved_indices[name]
-            grouped.setdefault(spec.group, {})[row] = tensor
-        # Explicit step parameters replace the entire native mapping. Patch
-        # its live tensors so untouched groups and rows keep their gradients.
-        return self._param_spec.patch(base=self._dynamics.parameters(), **grouped)
 
 
 class DiffMuJoCoEnvMixin:

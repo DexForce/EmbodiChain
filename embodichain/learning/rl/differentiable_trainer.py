@@ -40,7 +40,12 @@ from embodichain.learning.rl.collector import (
     DifferentiableCollector,
     DifferentiableRollout,
 )
-from embodichain.learning.rl.env import DifferentiableEnvProtocol
+from embodichain.learning.rl.env import (
+    DifferentiableEnvProtocol,
+    ScheduledDifferentiableEnvProtocol,
+    _differentiation_spec,
+    _check_episode_evaluation,
+)
 from embodichain.learning.rl.evaluation import evaluate_episodes
 from embodichain.learning.rl.policies import Policy
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
@@ -77,6 +82,7 @@ class DifferentiableTrainerCfg:
     best_eval_metric: str = "eval/avg_reward"
     best_eval_mode: str = "max"
     adversarial_dr: AdversarialDRCfg | None = None
+    bptt_options: dict[str, Any] | None = None
 
 
 class DifferentiableTrainer:
@@ -99,14 +105,54 @@ class DifferentiableTrainer:
         update_horizon = (
             cfg.segment_length if cfg.update_horizon is None else cfg.update_horizon
         )
+        if bptt_strategy is not None and cfg.bptt_options:
+            raise ValueError("Specify an explicit strategy or bptt_options, not both.")
         strategy = (
-            build_bptt_strategy(cfg.rollout_mode)
+            build_bptt_strategy(cfg.rollout_mode, **(cfg.bptt_options or {}))
             if bptt_strategy is None
             else bptt_strategy
         )
         if cfg.gradient_accumulation_steps <= 0:
             raise ValueError("gradient_accumulation_steps must be positive.")
         strategy.validate_config(cfg, update_horizon)
+        spec = _differentiation_spec(env)
+        self._fixed_horizon = spec is not None and spec.lifecycle == "fixed_horizon"
+        if eval_env is not None:
+            _check_episode_evaluation(eval_env)
+        if spec is not None:
+            if spec.lifecycle == "deferred" or not spec.recurrent_grad:
+                raise ValueError(
+                    "BPTT requires recurrent gradients and cannot collect deferred resets."
+                )
+            if self._fixed_horizon and (
+                not strategy.supports_fixed_horizon
+                or not isinstance(env, ScheduledDifferentiableEnvProtocol)
+            ):
+                raise ValueError(
+                    "fixed_horizon requires a scheduled environment and complete or checkpointed_bptt rollouts."
+                )
+            if (
+                not self._fixed_horizon
+                and algorithm.supports_transition_weights
+                and not spec.terminal_batch
+            ):
+                raise ValueError(
+                    "Actor-critic truncation requires a full terminal observation batch."
+                )
+            if (
+                spec.signals.intersection({"valid", "next_valid", "continuation"})
+                and not algorithm.supports_transition_weights
+            ):
+                raise ValueError(
+                    "Soft continuation and validity masks require apg_actor_critic."
+                )
+            if (
+                adversarial_dr_controller is not None
+                or (cfg.adversarial_dr is not None and cfg.adversarial_dr.enabled)
+            ) and not spec.physics_params:
+                raise ValueError(
+                    "Grad-AdvDR requires declared physical parameter support."
+                )
         strategy.validate_env(env)
         if cfg.action_adjoint_max_norm < 0.0:
             raise ValueError("action_adjoint_max_norm cannot be negative.")
@@ -130,7 +176,11 @@ class DifferentiableTrainer:
         self.writer = writer
         self.eval_env = eval_env
         if observation_normalizer is None and cfg.normalize_observations:
-            observation_dim = int(env.single_observation_space.shape[-1])
+            from .runtime import _observation_space_dim
+
+            observation_dim = _observation_space_dim(
+                env.single_observation_space, getattr(policy, "actor_obs_groups", None)
+            )
             normalize_mask = getattr(env, "observation_normalize_mask", None)
             observation_normalizer = RunningObservationNormalizer(
                 observation_dim,
@@ -293,10 +343,14 @@ class DifferentiableTrainer:
         self.policy.train()
         if self.adversarial_dr is not None:
             self.adversarial_dr.before_update(self.num_updates)
-        collected_steps, metrics = self.bptt_strategy.run_update(
-            self,
-            update_steps=num_steps,
-        )
+        try:
+            collected_steps, metrics = self.bptt_strategy.run_update(
+                self, update_steps=num_steps
+            )
+        except BaseException:
+            if self.adversarial_dr is not None:
+                self.adversarial_dr.cancel_update()
+            raise
         if self.adversarial_dr is not None:
             adv_metrics = self.adversarial_dr.after_update(self.num_updates, metrics)
             metrics = {**metrics, **adv_metrics}
@@ -348,6 +402,7 @@ class DifferentiableTrainer:
                 / f"{self.cfg.experiment_name}_step_{self.global_step}.pt"
             )
         extra = {"rollout_index": self._rollout_index}
+        extra["bptt_state"] = self.bptt_strategy.state_dict()
         if self.observation_normalizer is not None:
             extra["observation_normalizer"] = self.observation_normalizer.state_dict()
         if self.adversarial_dr is not None:
@@ -366,6 +421,7 @@ class DifferentiableTrainer:
         """
         checkpoint = _load(self, path, resume_scheduler)
         self._rollout_index = int(checkpoint["rollout_index"])
+        self.bptt_strategy.load_state_dict(checkpoint.get("bptt_state", {}), self.cfg)
         if self.adversarial_dr is not None and "adversarial_dr" in checkpoint:
             self.adversarial_dr.load_state_dict(checkpoint["adversarial_dr"])
         frequency = self.cfg.eval_frequency_steps
@@ -395,6 +451,12 @@ class DifferentiableTrainer:
 
     def _collect_rollout(self, num_steps: int) -> DifferentiableRollout:
         """Collect with bounded episode snapshots and preserve custom callbacks."""
+        if self._fixed_horizon:
+            # Model horizons have validity masks but never emit episode ends.
+            with self.algorithm.rollout_context():
+                return self.collector.collect(
+                    num_steps, deterministic=self.cfg.deterministic_actions
+                )
         callback = self._on_step
         if (
             not self._episode_return.is_cuda

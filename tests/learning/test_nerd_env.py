@@ -26,7 +26,10 @@ import torch
 import yaml
 
 from embodichain.learning.rl.env import DifferentiableEnvProtocol, build_learning_env
-from examples.learning.nerd._support import _ant_env, _cartpole_env
+from examples.learning.nerd._support import (  # noqa: F401 - register factories
+    _ant_env,
+    _cartpole_env,
+)
 from nerd_support import small_nerd_export
 
 
@@ -232,6 +235,8 @@ def test_existing_training_entry_performs_consecutive_updates(
     cfg["trainer"]["learning_env"]["cfg"].update(
         checkpoint=str(checkpoint), max_episode_steps=1, random_reset=False
     )
+    if algorithm == "apg_actor_critic":
+        cfg["trainer"].update(rollout_mode="checkpointed_bptt", segment_length=1)
     cfg["policy"]["actor"]["network_cfg"] = {
         "hidden_sizes": [8],
         "activation": "tanh",

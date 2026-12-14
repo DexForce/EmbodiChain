@@ -22,6 +22,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from embodichain.lab.differentiation import DifferentiationSpec
+
 import gymnasium as gym
 import torch
 from tensordict import TensorDict
@@ -136,6 +138,14 @@ class MotionModelEnv:
         self.num_envs = num_envs
         self.device = torch.empty(0, device=device).device
         self.model, self.motion, self.task = model, motion, task
+        self.differentiation_spec = DifferentiationSpec(
+            mode="ndm",
+            lifecycle="fixed_horizon",
+            step_dt=model.cfg.step_dt,
+            checkpoint_replay=True,
+            signals=frozenset({"continuation", "valid", "next_valid", "hard_failure"}),
+        )
+        self._rollout_generation = 0
         self.cfg = cfg or MotionModelCfg()
         if (
             num_envs < 1
@@ -237,6 +247,7 @@ class MotionModelEnv:
             raise RuntimeError(
                 "Inject measured starts before resetting the model environment."
             )
+        self._rollout_generation += 1
         s = self._start
         self.state = s.state.clone()
         self.context, self.frame = s.context.clone(), s.frame.clone()
@@ -450,6 +461,58 @@ class MotionModelEnv:
             hard,
             continuation,
         )
+
+    def capture_checkpoint_state(
+        self,
+    ) -> tuple[tuple[torch.Tensor, ...], dict[str, Any]]:
+        """Capture differentiable block inputs and the private sampling cursor.
+
+        Returns:
+            Current tensor leaves and metadata scoped to this reference window.
+        """
+        return (
+            self.state,
+            self.history,
+            self.previous_action,
+            self._features,
+            self._observation["policy"],
+            self._observation["critic"],
+        ), {
+            "window": (id(self), self._rollout_generation),
+            "steps": self._steps,
+            "rng": self._generator.get_state(),
+        }
+
+    def restore_checkpoint_state(
+        self, state_tensors: tuple[torch.Tensor, ...], metadata: dict[str, Any]
+    ) -> TensorDict:
+        """Resume inside the same rollout without sampling Replay or new noise.
+
+        Args:
+            state_tensors: Graph-connected inputs for this block.
+            metadata: Frame offset, reference window identity and generator state.
+
+        Returns:
+            The original noisy observation connected to the block inputs.
+        """
+        if metadata["window"] != (id(self), self._rollout_generation):
+            raise ValueError("Cannot restore across motion reference windows.")
+        (
+            self.state,
+            self.history,
+            self.previous_action,
+            self._features,
+            policy,
+            critic,
+        ) = state_tensors
+        self._steps = metadata["steps"]
+        self._generator.set_state(metadata["rng"].cpu())
+        self._observation = TensorDict(
+            {"policy": policy, "critic": critic},
+            batch_size=[self.num_envs],
+            device=self.device,
+        )
+        return self._observation
 
     def detach_state(self) -> TensorDict:
         """Cut recurrent gradients while preserving state, reference progress and noise."""

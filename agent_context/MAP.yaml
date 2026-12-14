@@ -526,13 +526,17 @@ topics:
   aliases: [differentiable env, DifferentiableEnv, apg, analytic policy gradient, differentiable rl,
     Warp tape autograd, NewtonStepFunc, 可微环境]
   keywords: [differentiable, gradient, apg, autograd, warp tape, requires_grad, semi_implicit,
-    DifferentiableEnv, NewtonStepFunc, quaternion, xyzw]
+    DifferentiableEnv, DifferentiationCfg, DifferentiationSpec, DifferentiableEnvProtocol, DifferentiableHoverEnv, NewtonStepFunc, quaternion, xyzw]
   paths: [topics/differentiable-env/differentiable-env.md]
   source_of_truth:
   - embodichain/lab/gym/envs/differentiable_env.py
+  - embodichain/lab/differentiation.py
+  - embodichain/lab/_mujoco_parameters.py
+  - embodichain/extensions/tasks/classic_control/differentiable_hover.py
   - embodichain/lab/sim/cfg/simulation.py
   - embodichain/lab/sim/diff/
   - embodichain/extensions/tasks/special/franka_reach_apg.py
+  watch_paths: [tests/gym/envs/test_differentiable_gym.py, tests/gym/envs/test_differentiable_embodied_env.py]
   user_docs:
   - docs/source/overview/rl/model_based.md
   - docs/source/overview/sim/sim_manager/physics/newton/runtime_qualification.md

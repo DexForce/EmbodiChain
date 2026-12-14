@@ -13,34 +13,25 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-"""Simulation environment entry point for analytic policy gradient.
-
-The current implementation wraps a task-defined Newton kinematics callback
-in a Warp tape and bridges
-autograd into PyTorch via :class:`embodichain.lab.sim.diff.NewtonStepFunc`.
-Supported operations are task-defined differentiable kinematics, observations
-and rewards. Physics-solver stepping and contact dynamics require a separate
-differentiable provider.
-
-Usage:
-
-    class MyTask(DifferentiableEnv):
-        def _functional_state_tensors(self): ...
-        def _apply_action_kernel(self, action_wp, *state_wps, tape): ...
-        def _make_kinematic_step_fn(self): ...
-        def _read_outputs(self, final_state) -> dict: ...
-"""
+"""Gym host for legacy Warp callbacks and graph-connected functional transitions."""
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from typing import Any, Callable, TYPE_CHECKING
 
 import torch
+from tensordict import TensorDict
 
+from embodichain.lab.differentiation import DifferentiationSpec
 from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.lab.sim.diff import NewtonStepFunc
 from embodichain.utils import logger
+
+if TYPE_CHECKING:
+    from dexsim.engine.newton_physics import FunctionalSolverState
 
 __all__ = ["DifferentiableEnv"]
 
@@ -48,14 +39,10 @@ __all__ = ["DifferentiableEnv"]
 class DifferentiableEnv(EmbodiedEnv):
     """Simulation base with an APG-ready :meth:`step`.
 
-    The current provider requires ``NewtonPhysicsCfg(requires_grad=True)`` and
-    implements differentiable kinematics. Configuration is checked before the
-    simulation is constructed.
-
-    Subclasses implement :meth:`_apply_action_kernel`,
-    :meth:`_make_kinematic_step_fn`, and :meth:`_read_outputs`. The action,
-    kinematics, observation, and reward kernels execute inside one Warp tape.
-    No Newton solver or collision step is invoked by this environment.
+    Set ``cfg.differentiation`` for explicit kinematics, physics or learned
+    dynamics. Implement _map_action, _observe and _evaluate_transition on
+    read-only functional tensors. Tasks that omit this field retain the
+    original Warp callback and deferred-reset contract.
     """
 
     def __init__(
@@ -83,6 +70,399 @@ class DifferentiableEnv(EmbodiedEnv):
                 "DifferentiableEnv requires requires_grad=True on "
                 "the NewtonPhysicsCfg."
             )
+
+    _supports_differentiation = True
+    _managed = False
+    _replaying = False
+    _supports_replay = False
+
+    def _setup_scene(self, **kwargs: Any) -> None:
+        cfg = self.cfg
+        self._validate_diff_cfg(cfg)
+        option = cfg.differentiation
+        self._managed = option is not None
+        native = cfg.sim_cfg.physics_cfg.to_dexsim_cfg(
+            cfg.sim_cfg.gpu_id, num_envs=cfg.num_envs
+        )
+        adjoint = getattr(native.solver_cfg, "adjoint", None)
+        if (
+            adjoint is not None
+            and adjoint.enabled
+            and (option is None or option.mode != "dynamics")
+        ):
+            raise ValueError(
+                "An enabled DexUni adjoint requires env.differentiation.mode=dynamics."
+            )
+        if self._managed:
+            option.validate()
+            if cfg.sim_cfg.arena_collision_policy != "isolated":
+                raise ValueError(
+                    "Per-environment gradients require isolated arena collisions."
+                )
+            if option.mode == "dynamics" and not (
+                adjoint is not None and adjoint.enabled
+            ):
+                raise ValueError("dynamics requires an enabled DexUni MuJoCo adjoint.")
+            if (
+                option.mode == "kinematics"
+                and native.solver_cfg.solver_type != "semi_implicit"
+            ):
+                raise ValueError("kinematics requires semi_implicit.")
+            if option.mode == "ndm" and (
+                native.num_substeps != 1 or native.collision_pipeline_cfg is not None
+            ):
+                raise ValueError("NeRD requires num_substeps=1 and collision_cfg=None.")
+            unsupported = [
+                name
+                for name in (
+                    "actions",
+                    "events",
+                    "rewards",
+                    "observations",
+                    "dataset",
+                    "objective",
+                    "rl_task",
+                    "task_program",
+                    "record_trajectory",
+                    "init_rollout_buffer",
+                    "record_episode_outcomes",
+                    "replay",
+                )
+                if getattr(cfg, name, None)
+            ]
+            if cfg.enable_sensor and self._sensor_configs():
+                unsupported.append("sensor")
+            if unsupported:
+                raise ValueError(
+                    f"Isolated differentiable steps cannot consume {unsupported}."
+                )
+            if (
+                not cfg.sim_cfg.headless
+                or cfg.sim_cfg.web
+                or cfg.sim_cfg.render_cfg.renderer not in ("auto", "no-render")
+            ):
+                raise ValueError("Functional training requires headless NoRender.")
+            cfg.record_episode_outcomes = False
+            if (
+                type(self).step is not DifferentiableEnv.step
+                or type(self).reset is not DifferentiableEnv.reset
+            ):
+                raise ValueError(
+                    "Managed tasks must use the DifferentiableEnv step and reset hooks."
+                )
+        super()._setup_scene(**kwargs)
+
+    def _init_sim_state(self, **kwargs: Any) -> None:
+        super()._init_sim_state(**kwargs)
+        if not self._managed:
+            self.differentiation_spec = DifferentiationSpec(
+                "kinematics", "deferred", self.step_dt, recurrent_grad=False
+            )
+            return
+        from embodichain.lab.sim.diff._transition import _SceneTransition
+
+        cfg = self.cfg.differentiation
+        self._executor = _SceneTransition(self.sim, cfg, self.cfg.sim_steps_per_control)
+        signals = (
+            frozenset({"contact_impulse"})
+            if cfg.mode == "dynamics" and self.sim_cfg.physics_cfg.num_substeps == 1
+            else frozenset()
+        )
+        self.differentiation_spec = DifferentiationSpec(
+            cfg.mode,
+            "same_step",
+            self.step_dt,
+            terminal_batch=True,
+            checkpoint_replay=self._supports_replay,
+            physics_params=bool(cfg.params),
+            signals=signals,
+        )
+        self._started = False
+        self._state = self._executor.initial
+        # BaseEnv asks for the space before the first user reset.
+        with torch.no_grad():
+            preview_rng = torch.Generator(device=self.device).manual_seed(0)
+            self._task_state = self._initial_task_state(
+                torch.arange(self.num_envs, device=self.device), preview_rng
+            )
+            self._obs = self._observe(self._state, self._task_state)
+
+    def _initial_task_state(
+        self, ids: torch.Tensor, rng: torch.Generator
+    ) -> dict[str, torch.Tensor]:
+        """Return fresh task memory for selected rows, in the supplied order."""
+        return {}
+
+    def _map_action(
+        self, state: FunctionalSolverState, action: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Encode one control as full Newton coordinates, targets/wrenches or joint_f."""
+        raise NotImplementedError
+
+    def _observe(
+        self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
+    ) -> torch.Tensor | TensorDict:
+        """Read an observation from the functional state without sampling or mutation."""
+        raise NotImplementedError
+
+    def _evaluate_transition(
+        self,
+        previous: FunctionalSolverState,
+        action: torch.Tensor,
+        successor: FunctionalSolverState,
+        task: dict[str, torch.Tensor],
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        dict[str, torch.Tensor],
+        dict[str, Any],
+    ]:
+        """Return reward, termination, truncation, successor task memory and info."""
+        raise NotImplementedError
+
+    def get_obs(self, **kwargs: Any) -> torch.Tensor | TensorDict:
+        """Read the cached functional observation or the legacy Gym observation."""
+        return self._obs if self._managed else super().get_obs(**kwargs)
+
+    def reset(
+        self, seed: int | None = None, options: Mapping[str, Any] | None = None
+    ) -> tuple[torch.Tensor | TensorDict, dict[str, Any]]:
+        """Reset selected rows without changing any peer's computation graph.
+
+        Args:
+            seed: Optional seed for a full reset.
+            options: Optional unique environment indices under ``reset_ids``.
+
+        Returns:
+            Full observation batch and reset information.
+        """
+        if not self._managed:
+            return super().reset(seed=seed, options=options)
+        if self._closed:
+            raise RuntimeError("DifferentiableEnv is closed.")
+        options = dict(options or {})
+        reset_ids = options.pop("reset_ids", None)
+        if options:
+            raise ValueError(
+                f"Unsupported functional reset options: {sorted(options)}."
+            )
+        context = self.episode_context
+        with context._validated_ids_scope(reset_ids) as ids:
+            rows = context._rows(ids)
+            full = len(rows) == self.num_envs
+            if not full and (not self._started or seed is not None):
+                raise ValueError(
+                    "Initial and seeded resets must cover the whole batch."
+                )
+            if not rows:
+                return self._obs, {}
+            if seed is not None:
+                self._set_seed(seed)
+            state = self._executor.reset_rows(self._state, ids, rows)
+            if not self._replaying:
+                context._begin_episode(ids)
+            try:
+                with torch.no_grad():
+                    fresh = self._initial_task_state(
+                        ids, self.get_generator("differentiation")
+                    )
+                if fresh.keys() != self._task_state.keys():
+                    raise ValueError("Task state layout changed during reset.")
+                task = {}
+                for key, old in self._task_state.items():
+                    value = fresh[key]
+                    if value.shape != (len(rows), *old.shape[1:]):
+                        raise ValueError(f"Invalid reset layout for {key!r}.")
+                    if full:
+                        task[key] = torch.empty_like(old).index_copy_(
+                            0, ids, value.detach()
+                        )
+                    else:
+                        task[key] = old.index_copy(0, ids, value.detach())
+                fresh_obs = self._observe(state, task)
+                if not full:
+                    mask = torch.zeros(
+                        self.num_envs, device=self.device, dtype=torch.bool
+                    )
+                    mask[ids] = True
+                    fresh_obs = torch.where(
+                        mask.reshape((-1,) + (1,) * (fresh_obs.ndim - 1)),
+                        fresh_obs,
+                        self._obs,
+                    )
+                self._state, self._task_state, self._obs = state, task, fresh_obs
+                self._elapsed_steps.index_fill_(0, ids, 0)
+                self._started = True
+                if not self._replaying:
+                    context._finish_initialization(ids)
+            except Exception as exc:
+                self._started = False
+                if not self._replaying:
+                    context._abort_initialization(ids, exc)
+                raise
+        return self._obs, {}
+
+    def _functional_step(self, action: torch.Tensor) -> tuple[
+        torch.Tensor | TensorDict,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        dict[str, Any],
+    ]:
+        if not self._started:
+            raise RuntimeError("Call reset() before a functional step.")
+        action = torch.as_tensor(action, device=self.device, dtype=torch.float32)
+        if action.shape != (self.num_envs, *self.single_action_space.shape):
+            raise ValueError(f"Incorrect action shape {action.shape}.")
+        control = self._map_action(self._state, action)
+        successor, signals = self._executor.advance(self._state, control)
+        reward, terminated, truncated, task, info = self._evaluate_transition(
+            self._state, action, successor, self._task_state
+        )
+        if (
+            any(
+                v.shape != (self.num_envs,) or v.device != action.device
+                for v in (reward, terminated, truncated)
+            )
+            or not reward.is_floating_point()
+            or terminated.dtype != torch.bool
+            or truncated.dtype != torch.bool
+        ):
+            raise ValueError(
+                "Expected device-local floating rewards and boolean flags of shape [num_envs]."
+            )
+        obs = self._observe(successor, task)
+        self._state, self._task_state, self._obs = successor, task, obs
+        self._elapsed_steps += 1
+        truncated = truncated | (self._elapsed_steps >= self.max_episode_steps)
+        if self.cfg.ignore_terminations:
+            terminated = torch.zeros_like(terminated)
+        info = {**info, **signals}
+        ids = (terminated | truncated).nonzero().flatten()
+        if ids.numel():
+            info["terminal_observation"] = obs.clone()
+            info["terminal_observation_mask"] = truncated & ~terminated
+            obs, _ = self.reset(options={"reset_ids": ids})
+        return obs, reward, terminated, truncated, info
+
+    def detach_state(self) -> torch.Tensor | TensorDict:
+        """Detach recurrent tensors while keeping episode progress and parameters."""
+        if not self._managed:
+            raise RuntimeError("Legacy Warp tasks own their recurrent state.")
+        s = self._state
+        self._state = type(s)(
+            {k: v.detach() for k, v in s.physical.items()},
+            {k: v.detach() for k, v in s.history.items()},
+            s.valid_history_lengths,
+        )
+        self._task_state = {k: v.detach() for k, v in self._task_state.items()}
+        self._obs = self._obs.detach()
+        return self._obs
+
+    def physics_param_bounds(self) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
+        """Return bounds for the selected physical parameters."""
+        return (
+            self._executor.binding.physics_param_bounds()
+            if self.differentiation_spec.physics_params
+            else {}
+        )
+
+    def default_physics_params(
+        self, *, batched: bool = True
+    ) -> dict[str, torch.Tensor]:
+        """Return detached nominal values, optionally batched by world."""
+        return (
+            self._executor.binding.default_physics_params(batched=batched)
+            if self.differentiation_spec.physics_params
+            else {}
+        )
+
+    def set_physics_params(self, params: Mapping[str, torch.Tensor] | None) -> None:
+        """Bind named parameters to future steps without detaching their gradients."""
+        if not self.differentiation_spec.physics_params:
+            raise ValueError("This task exposes no differentiable physics parameters.")
+        self._executor.binding.set_physics_params(params)
+
+    @contextmanager
+    def checkpoint_replay(self) -> Iterator[None]:
+        """Isolate synthetic backward steps from the host episode ledger."""
+        if self._replaying or not self.differentiation_spec.checkpoint_replay:
+            raise RuntimeError("Cannot begin a checkpoint replay for this task.")
+        self._replaying = True
+        try:
+            yield
+        finally:
+            self._replaying = False
+
+    def capture_checkpoint_state(
+        self,
+    ) -> tuple[tuple[torch.Tensor, ...], dict[str, Any]]:
+        """Return connected continuous tensors plus discrete state for replay."""
+        if not self.differentiation_spec.checkpoint_replay or not self._started:
+            raise RuntimeError("Task is not ready for checkpoint replay.")
+        self._executor.check_current()
+        s = self._state
+        tensors = []
+        fields = []
+        for group in (s.physical, s.history, self._task_state):
+            layout = {}
+            for key, value in group.items():
+                if value.is_floating_point():
+                    layout[key] = len(tensors)
+                    tensors.append(value)
+                else:
+                    layout[key] = value.clone()
+            fields.append(layout)
+        return tuple(tensors), {
+            "binding": id(self._executor),
+            "fields": fields,
+            "lengths": (
+                None
+                if s.valid_history_lengths is None
+                else s.valid_history_lengths.clone()
+            ),
+            "elapsed": self._elapsed_steps.clone(),
+            "rng": self.get_generator("differentiation").get_state(),
+        }
+
+    def restore_checkpoint_state(
+        self, state_tensors: tuple[torch.Tensor, ...], metadata: dict[str, Any]
+    ) -> torch.Tensor | TensorDict:
+        """Restore a functional block within its owning Scene.
+
+        Args:
+            state_tensors: Connected physical, history and task inputs.
+            metadata: Layout, counter and reset-generator state.
+
+        Returns:
+            The reconstructed current observation, without resampling.
+        """
+        if not self.differentiation_spec.checkpoint_replay or metadata["binding"] != id(
+            self._executor
+        ):
+            raise ValueError("Incompatible functional checkpoint.")
+        self._executor.check_current()
+        physical, history, task = (
+            {
+                k: state_tensors[v] if isinstance(v, int) else v.clone()
+                for k, v in group.items()
+            }
+            for group in metadata["fields"]
+        )
+        state = type(self._state)(physical, history, metadata["lengths"])
+        self._elapsed_steps = metadata["elapsed"].clone()
+        self.get_generator("differentiation").set_state(metadata["rng"].cpu())
+        self._state, self._task_state = state, task
+        self._obs = self._observe(state, task)
+        return self._obs
+
+    def close(self, *, exit_process: bool | None = None) -> None:
+        """Release functional tensors and Scene references before native teardown."""
+        if self._managed:
+            self._started = False
+            self._executor = self._state = self._task_state = self._obs = None
+        super().close(exit_process=exit_process)
 
     # -- subclass contract ------------------------------------------------ #
 
@@ -144,14 +524,24 @@ class DifferentiableEnv(EmbodiedEnv):
 
     # -- gym surface ------------------------------------------------------ #
 
-    def step(self, action: torch.Tensor):
+    def step(self, action: torch.Tensor) -> tuple[
+        torch.Tensor | TensorDict,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        dict[str, Any],
+    ]:
         """Advance one differentiable control step.
 
-        Terminal environments are auto-reset only when the call cannot retain
+        Managed transitions return reset observations and a graph-connected
+        full terminal batch. On the legacy callback path terminal rows
+        auto-reset only when the call cannot retain
         a Warp tape for backward. A grad-tracked step returns terminal
         observations unchanged and records ``deferred_reset_ids`` in ``info``;
         callers must run backward before resetting those environments.
         """
+        if self._managed:
+            return self._functional_step(action)
         if not isinstance(action, torch.Tensor):
             action = torch.as_tensor(action, dtype=torch.float32)
         functional_state = tuple(self._functional_state_tensors())
