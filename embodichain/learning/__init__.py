@@ -24,7 +24,7 @@ from __future__ import annotations
 from importlib import import_module
 from types import ModuleType
 
-__all__ = ["layers", "models", "rl", "sl", "dynamics", "inference"]
+__all__ = ["layers", "models", "rl", "sl", "il", "dynamics", "inference"]
 
 
 def __getattr__(name: str) -> ModuleType:

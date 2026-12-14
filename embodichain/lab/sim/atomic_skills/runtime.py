@@ -108,6 +108,7 @@ class SkillPlanningServices:
             hand_geometry_cfgs: Explicit Lab hand settings by grasp target ID;
                 copied independently without capturing geometry or reading state.
         """
+        self._cartesian_feedback_sources: WeakValueDictionary = WeakValueDictionary()
         self._contact_sources: WeakValueDictionary[str, ContactPhaseSource] = (
             WeakValueDictionary()
         )
@@ -141,6 +142,30 @@ class SkillPlanningServices:
         self._hand_geometry_cfgs = self._snapshot_hand_geometry_cfgs(
             {} if hand_geometry_cfgs is None else hand_geometry_cfgs
         )
+
+    def register_cartesian_feedback_source(
+        self, source_id: str, source: object
+    ) -> None:
+        """Register an episode-owned read-only Cartesian observation source."""
+        from .primitives.observed_cartesian import CartesianFeedbackSource
+
+        if not isinstance(source_id, str) or not source_id:
+            raise ValueError("Cartesian feedback source IDs must be nonempty")
+        if not isinstance(source, CartesianFeedbackSource):
+            raise TypeError("Invalid Cartesian feedback source")
+        previous = self._cartesian_feedback_sources.get(source_id)
+        if previous is not None and previous is not source:
+            raise ValueError("A live Cartesian feedback source cannot be rebound")
+        self._cartesian_feedback_sources[source_id] = source
+
+    def cartesian_feedback_source(self, source_id: str) -> object:
+        """Resolve an observed source belonging to this exact engine."""
+        try:
+            return self._cartesian_feedback_sources[source_id]
+        except KeyError as error:
+            raise ValueError(
+                "Cartesian feedback source expired or belongs to another engine"
+            ) from error
 
     def register_contact_source(
         self, source_id: str, source: "ContactPhaseSource"

@@ -23,6 +23,7 @@ full-robot timed trajectory and uncommitted expected effects.
       MoveEndEffectorOptions
       MoveJoints
       MoveJointsOptions
+      ObservedCartesianControl
       PickUp
       PickUpOptions
       AxisAlign
@@ -58,6 +59,7 @@ full-robot timed trajectory and uncommitted expected effects.
 
       EndEffectorPoseGoal
       JointPositionGoal
+      ObservedCartesianGoal
       GraspGoal
       AxisAlignGoal
       HeldObjectPoseGoal
@@ -90,6 +92,35 @@ MoveJoints
    :members:
    :show-inheritance:
    :exclude-members: __init__, copy, replace, to_dict
+
+Observed Cartesian feedback
+---------------------------
+
+The episode-owned ``CartesianFeedbackSource`` supplies current arena-frame TCP
+geometry, a semantic gripper command and an explicit availability mask. It does
+not plan joints or advance physics. ``ObservedCartesianControl`` resolves the
+bound motion/grasp endpoints and produces a bounded full-joint DLS command from
+the supplied robot observation. A finite continuation cursor requests fresh
+geometry after acknowledged control. No symbolic held-object relation is
+inferred or committed; task acceptance remains independently measured.
+
+This opt-in path currently requires one physical row. It rejects replay recovery
+and requires explicit collision mode ``off``; these declarations do not qualify
+contact reliability or arbitrary student-induced states. Control-grid feedback
+also differs from an action term that recomputes DLS at every physics substep.
+
+.. currentmodule:: embodichain.lab.sim.atomic_skills.primitives
+
+.. autosummary::
+
+   CartesianFeedbackSource
+   ResolvedCartesianFeedback
+   ObservedCartesianGoal
+   ObservedCartesianControl
+
+.. automodule:: embodichain.lab.sim.atomic_skills.primitives.observed_cartesian
+   :members:
+   :show-inheritance:
 
 PickUp
 ------

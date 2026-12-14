@@ -107,6 +107,15 @@ embodichain.lab.sim.atomic_skills
       ExecutionEventKind
       ExecutionStatus
 
+   .. rubric:: Observed Cartesian feedback
+
+   .. autosummary::
+
+      ObservedCartesianControl
+      ObservedCartesianGoal
+      ResolvedCartesianFeedback
+      CartesianFeedbackSource
+
    .. rubric:: Built-in goals and actions
 
    .. autosummary::
