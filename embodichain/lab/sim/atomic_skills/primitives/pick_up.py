@@ -388,9 +388,11 @@ class PickUpOptions(SkillOptions):
 
     For native rigid-object pickup, a blocked reach fails that grasp and
     selection moves to the next label. After pre-grasp, the open hand must stay
-    within one approach length plus pose tolerance of it. Insertion, closing
-    and lift keep their normal contact semantics. Requires an object mesh and
-    an open-hand model. The dynamic obstacle fallback is disabled.
+    within one approach length plus pose tolerance of it. A hand that is not
+    fully open finishes opening at its start pose, so it reaches with the
+    checked shape. Insertion, closing and lift keep their normal contact
+    semantics. Requires an object mesh and an open-hand model. The dynamic
+    obstacle fallback is disabled.
     """
 
     lift_waypoints: int = field(
