@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import math
 from typing import Any
-from embodichain._json_contract import canonical_hash
+from embodichain.data._json_contract import canonical_hash
 from ._held_evidence import number, flags
 
 __all__: list[str] = []
