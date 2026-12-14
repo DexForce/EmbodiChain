@@ -928,7 +928,7 @@
           "label": "Reinforcement learning overview"
         }
       ],
-      "details": "The standard Trainer creates a SyncCollector and RolloutBuffer, retains the selected policy and algorithm, and schedules collection and updates. Simulator Gym deployments and standard lightweight environments use this path. Differentiable algorithms select a separate trainer."
+      "details": "The standard Trainer creates a SyncCollector and RolloutBuffer, retains the selected policy and algorithm, and schedules collection and updates. Standard Gym deployments and standard lightweight environments use this path. Differentiable algorithms select a separate trainer."
     },
     {
       "id": "data-pipeline",
@@ -1380,10 +1380,10 @@
       "topic_ids": [
         "differentiable-env"
       ],
-      "summary": "Preserves the Gym lifecycle while bridging task-defined kinematics to autograd.",
-      "details": "A Newton-backed environment records a task-defined kinematic callback on a Warp tape and exposes gradients through PyTorch. It requires gradient-enabled Newton configuration and coordinates terminal resets with backward completion.",
+      "summary": "Hosts functional kinematics, physics and neural dynamics on a prepared Gym scene.",
+      "details": "An explicit task selects owned FK tensors, a DexUni MuJoCo adjoint or a learned effort provider. Functional rollouts keep the graph and reset only completed rows. Older Warp callbacks retain deferred reset.",
       "boundaries": [
-        "This environment does not run the Newton dynamics solver; it is not the lightweight APG trainer route."
+        "Only tasks with compatible rollout semantics enter the differentiable trainer. Lightweight model environments use the same protocol without a Gym scene."
       ],
       "evidence": [
         {
@@ -1802,7 +1802,7 @@
       "summary": "Builds environments, policies, algorithms, and the compatible trainer from configuration.",
       "details": "Training selects either a registered simulator Gym deployment or a lightweight learning environment. Algorithm rollout semantics determine the trainer and collector path. Evaluation, checkpointing, and runtime options are assembled here.",
       "boundaries": [
-        "Differentiable training is supported through the lightweight learning-environment route."
+        "Differentiable training accepts a compatible Gym scene or a registered lightweight learning environment."
       ],
       "evidence": [
         {
@@ -1940,9 +1940,9 @@
         "rl-learning"
       ],
       "summary": "Coordinates graph-connected rollouts and analytic policy-gradient updates.",
-      "details": "The trainer supports segmented and complete differentiable rollouts through the lightweight environment protocol. It controls gradient lifetime, optimizer updates, and evaluation without converting the rollout to the standard buffer.",
+      "details": "The trainer validates optional environment capabilities. BPTT strategies schedule full, truncated, checkpointed or adaptive rollouts through the shared differentiable environment protocol.",
       "boundaries": [
-        "The public training route does not connect this trainer directly to DifferentiableEnv."
+        "Fixed-horizon models require independent rollouts. The legacy Warp callback lifecycle requires manual reset after backward."
       ],
       "evidence": [
         {
@@ -2685,7 +2685,7 @@
           "symbol": "<module>",
           "start_line": 24,
           "end_line": 35,
-          "excerpt": "\"\"\"Depth quantization/dequantization for compressed depth sidecar videos.\n\nDepth maps are packed into 12-bit integer codes (``uint16``, values\n``0\u2026DEPTH_QMAX``) so they fit the ``gray12le`` pixel format and can be encoded\nlosslessly by HEVC (``libx265``). Logarithmic quantization is the default\nbecause it allocates more quanta to near-range depth, matching the\n``1/depth`` error profile of typical depth sensors.\n\nThe math is ported from lerobot 0.6.0 (itself adapted from BEHAVIOR-1K's\n``obs_utils.py``) and depends only on :mod:`av`, :mod:`numpy` and\n:mod:`torch` -- all of which run on supported Python 3.11--3.12. See issue #424.\n\"\"\""
+          "excerpt": "\"\"\"Depth quantization/dequantization for compressed depth sidecar videos.\n\nDepth maps are packed into 12-bit integer codes (``uint16``, values\n``0…DEPTH_QMAX``) so they fit the ``gray12le`` pixel format and can be encoded\nlosslessly by HEVC (``libx265``). Logarithmic quantization is the default\nbecause it allocates more quanta to near-range depth, matching the\n``1/depth`` error profile of typical depth sensors.\n\nThe math is ported from lerobot 0.6.0 (itself adapted from BEHAVIOR-1K's\n``obs_utils.py``) and depends only on :mod:`av`, :mod:`numpy` and\n:mod:`torch` -- all of which run on supported Python 3.11--3.12. See issue #424.\n\"\"\""
         }
       ],
       "documentation": [
@@ -2957,7 +2957,7 @@
       "summary": "Optimizes policy parameters through differentiable rollout rewards.",
       "details": "APG supports segmented and complete-rollout gradient accumulation before optimizer updates. DifferentiableTrainer and DifferentiableCollector retain the required computation graph.",
       "boundaries": [
-        "Requires differentiable learning environments and graph-preserving actions; the simulator Gym training route rejects this algorithm."
+        "Requires graph-preserving policy actions and an environment with compatible gradient and reset semantics."
       ],
       "evidence": [
         {
@@ -5254,15 +5254,15 @@
       "target": "rl",
       "relation": "constructs",
       "description": "Constructs the trainer selected for this environment and rollout contract.",
-      "scope": "Simulator gym_config uses standard rollouts; differentiable algorithms are rejected on this route.",
+      "scope": "Standard-rollout algorithms on a Gym deployment.",
       "provenance": "source-reviewed",
       "evidence": [
         {
           "path": "embodichain/learning/rl/train.py",
           "symbol": "train_from_config",
-          "start_line": 588,
-          "end_line": 588,
-          "excerpt": "        trainer = Trainer("
+          "start_line": 722,
+          "end_line": 722,
+          "excerpt": "            trainer = Trainer("
         }
       ]
     },
@@ -5290,7 +5290,7 @@
       "target": "differentiable-trainer",
       "relation": "constructs",
       "description": "Constructs the trainer selected for this environment and rollout contract.",
-      "scope": "Lightweight learning_env with a differentiable-rollout algorithm.",
+      "scope": "Graph-connected collection through a compatible gym_config or learning_env.",
       "provenance": "source-reviewed",
       "evidence": [
         {
@@ -5298,6 +5298,13 @@
           "symbol": "_train_learning_env",
           "start_line": 264,
           "end_line": 264,
+          "excerpt": "            trainer = DifferentiableTrainer("
+        },
+        {
+          "path": "embodichain/learning/rl/train.py",
+          "symbol": "train_from_config",
+          "start_line": 701,
+          "end_line": 701,
           "excerpt": "            trainer = DifferentiableTrainer("
         }
       ]
