@@ -25,6 +25,9 @@ provide simulation-independent computation for Torch learning layers."""
 
 from __future__ import annotations
 
+from importlib import import_module
+from typing import Any
+
 from embodichain.compute.kinematics.manipulability import (
     condition_number,
     select_jacobian_rows,
@@ -42,6 +45,10 @@ from .tree import TreeKinematics, LinkKinematics
 from .types import DifferentiableIKCfg, DifferentiableIKResult
 
 __all__ = [
+    "KinematicModel",
+    "FrameSelection",
+    "BatchedPoseFK",
+    "FKWorkspace",
     "URDFGravityCompensation",
     "matrix_product",
     "matrix_vector_product",
@@ -60,3 +67,11 @@ __all__ = [
     "select_jacobian_rows",
     "yoshikawa_manipulability",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name in {"KinematicModel", "FrameSelection", "BatchedPoseFK", "FKWorkspace"}:
+        value = getattr(import_module(".pose_fk", __name__), name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -304,15 +304,17 @@ For an editable checkout, use `-e ".[policy-deploy]"` in the second command.
 
 ## NMG input gradients
 
-The standard EmbodiChain installation includes PyTorch for exported NMG
-actor programs. Load a verified `.pt2` with
-`NeuralMotionGenerator.from_checkpoint(checkpoint, device=...)`. The archive
-provides the actor graph, weights, normalization and observation contract.
-Install `policy-deploy` when the same environment also runs an ONNX policy
-through ONNX Runtime.
+NMG native weights and PT2 bundles load through the separately installed NMG
+package's `nmg.deployment.ModelBundle.load_model()`. They preserve gradients
+through supported Torch operations. Generic exported graph execution uses
+`embodichain.learning.inference.TensorGraphExecutor`; ONNX inference does not
+provide input gradients. Full NMG planning additionally needs the registered
+NMG provider and an explicit model bundle; the former `from_checkpoint()` flat
+observation loader is removed.
 
-See the [NMG model guide](../resources/models/policy/nmg.md) for the checkpoint
-format and a single-step gradient example.
+See the [NMG integration guide](../resources/models/policy/nmg.md) for bundle
+configuration and [planner guide](../overview/sim/motion/planners/neural_planner.md)
+for scene integration.
 
 ## Newton planning geometry
 

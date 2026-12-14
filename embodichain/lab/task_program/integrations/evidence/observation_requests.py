@@ -19,7 +19,7 @@
 from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
-from embodichain._json_contract import canonical_hash, json_snapshot
+from embodichain.data._json_contract import canonical_hash, json_snapshot
 from .handover_evidence import HandOverEvidenceBinding
 from .coordinated_evidence import CoordinatedHoldEvidenceBinding
 from ._held_evidence import one, frames
