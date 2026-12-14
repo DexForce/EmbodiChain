@@ -1668,7 +1668,7 @@ def _markdown(results: dict[str, Any]) -> str:
         for document in results["training_conditional_diagnostics"]:
             lines += [
                 "",
-                f"[{document.get("kind")}]({document["path"]})；scope：{document.get("scope")}；SHA256：{document["sha256"]}",
+                f"[{document.get('kind')}]({document['path']})；scope：{document.get('scope')}；SHA256：{document['sha256']}",
             ]
     if results.get("figures"):
         lines += [

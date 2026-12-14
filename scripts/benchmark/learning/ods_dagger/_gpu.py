@@ -167,7 +167,7 @@ def reserve(
                                 )
                             )
                         except subprocess.TimeoutExpired:
-                            memory, utilization = str(peak_gpu), "0"
+                            continue
                         if int(memory) >= 500 or int(utilization) >= 5:
                             continue
                         validate_visible_device(protocol, uuid)
@@ -430,7 +430,7 @@ def _run(root: Path, directory: Path, args: list[str], uuid: str) -> None:
                                 device_utilization_percent=int(utilization),
                             ),
                         )
-                    except (psutil.Error, ValueError):
+                    except (psutil.Error, ValueError, subprocess.TimeoutExpired):
                         pass
                     early_display_exit |= display.poll() is not None
                     time.sleep(2)
