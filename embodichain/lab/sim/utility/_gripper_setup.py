@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+from typing import Literal
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -106,6 +107,7 @@ def _gripper_cfg(
     gripper_urdf=None,
     root_from_tcp=None,
     stiffness=None,
+    damping=None,
     max_effort=None,
 ):
     """Resolve a private hand configuration without constructing a simulation."""
@@ -121,6 +123,7 @@ def _gripper_cfg(
         name: _validate_gripper_drive_value(name, value)
         for name, value in (
             ("stiffness", stiffness),
+            ("damping", damping),
             ("max_effort", max_effort),
         )
         if value is not None
@@ -283,7 +286,13 @@ def _stage(hand, directory, physics, close_qpos=None, *, open_qpos=None):
 
 
 def _gripper_scene_cfg(
-    num_envs, physics, headless, render_cfg: RenderCfg | None, physics_config=None
+    num_envs,
+    physics,
+    headless,
+    render_cfg: RenderCfg | None,
+    physics_config=None,
+    *,
+    arena_collision_policy: Literal["isolated", "shared"] = "isolated",
 ):
     overrides = dict(physics_config or {})
     if set(overrides) - {"num_substeps", "solver_cfg"}:
@@ -309,6 +318,7 @@ def _gripper_scene_cfg(
         raise ValueError("physics must be default or newton")
     return SimulationManagerCfg(
         num_envs=num_envs,
+        arena_collision_policy=arena_collision_policy,
         headless=True,
         width=1280,
         height=720,
