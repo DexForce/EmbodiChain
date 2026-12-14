@@ -18,13 +18,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from numbers import Real
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import time
+from typing import TYPE_CHECKING, Literal
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -49,12 +50,15 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
 from embodichain.lab.sim.sensors import ContactSensorCfg, ArticulationContactFilterCfg
-from embodichain.lab.sim.shapes import CubeCfg
+from embodichain.lab.sim.shapes import CubeCfg, PlaneCfg
 from embodichain.lab.sim.utility.gripper_geometry import _native_joint_limits
 from embodichain.lab.sim.utility.gripper_binding import (
     _fixed_transform,
     _native_joint_drives,
 )
+
+if TYPE_CHECKING:
+    from dexsim.spawn import ArticulationDesc, ObjectDesc
 
 __all__ = ["GraspValidator"]
 
@@ -244,7 +248,12 @@ def _smooth(x):
 
 
 def _validation_scene(
-    num_envs, physics, headless, render_cfg: RenderCfg | None, physics_config=None
+    num_envs,
+    physics,
+    headless,
+    render_cfg: RenderCfg | None,
+    physics_config=None,
+    arena_collision_policy: Literal["isolated", "shared"] = "isolated",
 ):
     overrides = dict(physics_config or {})
     if set(overrides) - {"num_substeps", "solver_cfg"}:
@@ -273,6 +282,7 @@ def _validation_scene(
     return SimulationManager(
         SimulationManagerCfg(
             num_envs=num_envs,
+            arena_collision_policy=arena_collision_policy,
             headless=True,
             width=1280,
             height=720,
@@ -311,6 +321,8 @@ class GraspValidator:
         stiffness: Optional position gain for the native gripper drives. The
             translation stage has its own gains and mimic joints follow the
             backend's coupling rules.
+        damping: Optional velocity gain for the same gripper drives, in
+            N·s/m for prismatic joints or N·m·s/rad for revolute joints.
         max_effort: Optional per-joint drive effort limit in newtons for
             prismatic joints or newton-metres for revolute joints.
         open_qpos: Optional open target used for trial reset and approach, by
@@ -323,9 +335,19 @@ class GraspValidator:
         close_wait_steps: Extra physics steps to hold the fully closed command
             at the grasp pose after the 40-step closing ramp and before lifting.
         enable_disturbance: After lifting, move 3 cm along arena +X and back,
-            then 3 cm along +Y and back, before the three-second hold.
+            then 3 cm along +Y and back, before holding still.
+        disturbance_leg_steps: Physics steps per outbound or return leg.
+        hold_steps: Physics steps to observe retention after the lift and
+            optional disturbance. The default observes three seconds.
         settle_on_init: Set to False when sampling placements by free fall before validation.
         physics_config: Optional native substeps and Newton solver settings for the trials.
+        prepare_target_collision: Optional callback to configure the resolved target's
+            collision geometry once before the scene creates its replicated arenas.
+        prepare_hand_collision: Optional callback receiving the resolved hand and
+            its pad link names before physics preparation.
+        arena_collision_policy: DexSim collision-group policy for replicated arenas.
+        use_plane_support: Use a static analytical plane at Z=0 for Newton
+            tabletop contact. Its visible surface is four metres across.
     """
 
     _root_from_mount: torch.Tensor | None = None
@@ -343,17 +365,41 @@ class GraspValidator:
         render_cfg: RenderCfg | None = None,
         root_from_tcp: ArrayLike | None = None,
         stiffness: float | None = None,
+        damping: float | None = None,
         max_effort: float | None = None,
         open_qpos: dict[str, float] | None = None,
         close_qpos: dict[str, float] | None = None,
         close_wait_steps: int = 0,
         rotation_shift_deg: ArrayLike | None = None,
         enable_disturbance: bool = True,
+        disturbance_leg_steps: int = _LEG_STEPS,
+        hold_steps: int = _HOLD_STEPS,
         settle_on_init: bool = True,
         physics_config: dict[str, object] | None = None,
+        prepare_target_collision: (
+            Callable[[ObjectDesc, RigidObjectCfg], None] | None
+        ) = None,
+        prepare_hand_collision: (
+            Callable[[ArticulationDesc, Sequence[str]], None] | None
+        ) = None,
+        arena_collision_policy: Literal["isolated", "shared"] = "isolated",
+        use_plane_support: bool = False,
     ) -> None:
+        if use_plane_support and physics != "newton":
+            raise ValueError("Static plane support requires Newton physics.")
+        if type(disturbance_leg_steps) is not int or disturbance_leg_steps < 1:
+            raise ValueError("disturbance_leg_steps must be a positive integer")
+        if type(hold_steps) is not int or hold_steps < 1:
+            raise ValueError("hold_steps must be a positive integer")
+        self.disturbance_leg_steps = disturbance_leg_steps
+        self.hold_steps = hold_steps
         self.sim = _validation_scene(
-            num_envs, physics, headless, render_cfg, physics_config
+            num_envs,
+            physics,
+            headless,
+            render_cfg,
+            physics_config,
+            arena_collision_policy,
         )
         self.temp = TemporaryDirectory()
         try:
@@ -383,6 +429,7 @@ class GraspValidator:
                 name: _validate_gripper_drive_value(name, value)
                 for name, value in (
                     ("stiffness", stiffness),
+                    ("damping", damping),
                     ("max_effort", max_effort),
                 )
                 if value is not None
@@ -406,11 +453,24 @@ class GraspValidator:
                 self._root_from_mount = self._tensor(root_from_mount)
             cfg.init_pos = [0.0, 0.0, 1.5]
             self.hand = self.sim.add_robot(cfg)
+            if prepare_hand_collision is not None:
+                scene = self.sim._spawn_scene
+                scene.resolve_sources()
+                hand_desc = next(
+                    desc
+                    for desc in scene.builder.scene_desc.articulations
+                    if desc.name == cfg.uid
+                )
+                prepare_hand_collision(hand_desc, cfg.pad_links)
             self.support = self.sim.add_rigid_object(
                 RigidObjectCfg(
                     uid="support",
-                    shape=CubeCfg(size=(4.0, 4.0, 0.1)),
-                    init_pos=(0.0, 0.0, -0.05),
+                    shape=(
+                        PlaneCfg(size=(4.0, 4.0))
+                        if use_plane_support
+                        else CubeCfg(size=(4.0, 4.0, 0.1))
+                    ),
+                    init_pos=(0.0, 0.0, 0.0 if use_plane_support else -0.05),
                     # Direct GPU exposes an actor ID for a stationary kinematic support.
                     body_type="kinematic" if physics == "default" else "static",
                 )
@@ -419,10 +479,15 @@ class GraspValidator:
             object_cfg = object_cfg.copy()
             object_cfg.uid = "target"
             self.obj = self.sim.add_rigid_object(object_cfg)
+            if prepare_target_collision is not None:
+                descriptor = self.sim._spawn_scene.rigid_geometry_descriptor(
+                    object_cfg.uid
+                )
+                prepare_target_collision(descriptor, self.obj.cfg)
             self.sensor = self.sim.add_sensor(
                 ContactSensorCfg(
                     uid="contacts",
-                    rigid_uid_list=[self.support.uid, self.obj.uid],
+                    rigid_uid_list=[self.support.uid, object_cfg.uid],
                     articulation_cfg_list=[
                         ArticulationContactFilterCfg(
                             articulation_uid=cfg.uid, link_name_list=list(cfg.pad_links)
@@ -732,8 +797,13 @@ class GraspValidator:
                 after each step of the trial. See :meth:`SimulationManager.update`.
 
         Returns:
-            One result per pose, with measured disturbance and hold windows
-            for the phases reached after lift.
+            One result per pose. `close_left_contact` and `close_right_contact`
+            record target contact with the two configured pads in order on the
+            final step before lifting. `lift_success` records the airborne
+            grasp at the end of lift. Unavailable stage evidence is None.
+            Disturbance and hold windows describe the phases reached after lift.
+            Retention is evaluated at the configured hold endpoint. The
+            0.5, 1 and 3 second checkpoints are None when beyond that endpoint.
         """
         if self.initial is None:
             raise ValueError("Restore a settled object placement before validation")
@@ -781,8 +851,9 @@ class GraspValidator:
         unavailable = torch.zeros(n, device=axis.device, dtype=torch.bool)
         lift_start = _APPROACH_STEPS + _CLOSE_STEPS + self.close_wait_steps
         lift_end = lift_start + _LIFT_STEPS
-        disturbance_end = lift_end + (4 * _LEG_STEPS if self.enable_disturbance else 0)
-        end = disturbance_end + _HOLD_STEPS
+        leg_steps = self.disturbance_leg_steps
+        disturbance_end = lift_end + (4 * leg_steps if self.enable_disturbance else 0)
+        end = disturbance_end + self.hold_steps
         deadline = time.monotonic() if self._show_trials else None
         previous = velocity = None
         for step in range(1, end + 1):
@@ -797,8 +868,8 @@ class GraspValidator:
                 (step - lift_start) / _LIFT_STEPS
             )
             if lift_end < step <= disturbance_end:
-                leg, tick = divmod(step - lift_end - 1, _LEG_STEPS)
-                progress = _smooth((tick + 1) / _LEG_STEPS)
+                leg, tick = divmod(step - lift_end - 1, leg_steps)
+                progress = _smooth((tick + 1) / leg_steps)
                 # Each arena follows the same out-and-back in world X, then Y.
                 position[:, leg // 2] += 0.03 * (1 - progress if leg % 2 else progress)
             q = (
@@ -809,6 +880,8 @@ class GraspValidator:
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
             self.hand.set_qpos(q)
             self.sim.update(step=1, after_substep=after_substep)
+            if step == lift_start:
+                close_pads, _, close_lost = self._contacts()
             if step < lift_end - 1:
                 continue
             tcp = (
@@ -825,7 +898,12 @@ class GraspValidator:
             if step < lift_end:
                 continue
             fingers, support, lost = self._contacts()
+            if step == lift_end:
+                lift_lost = lost
             unavailable |= lost
+            if step == disturbance_end:
+                # Include the shared last disturbance / first hold observation.
+                disturbance_lost = unavailable.clone()
             history.append(
                 torch.cat(
                     [
@@ -840,9 +918,23 @@ class GraspValidator:
                 )
             )
         samples = torch.stack(history).transpose(0, 1).cpu().numpy()
+        evidence = torch.column_stack(
+            (close_pads, close_lost, lift_lost, disturbance_lost, unavailable)
+        )
         return [
-            _result(row, self.enable_disturbance, bad)
-            for row, bad in zip(samples, unavailable.cpu().tolist())
+            _result(
+                row,
+                self.enable_disturbance,
+                bad,
+                disturbance_leg_steps=leg_steps,
+                hold_steps=self.hold_steps,
+                close_contacts=(None, None) if close_lost else (left, right),
+                lift_lost=lift_lost,
+                disturbance_lost=disturbance_lost,
+            )
+            for row, (left, right, close_lost, lift_lost, disturbance_lost, bad) in zip(
+                samples, evidence.tolist()
+            )
         ]
 
 
@@ -868,12 +960,41 @@ def _window(row):
     )
 
 
-def _result(row, enable_disturbance, bad):
-    hold_start = 4 * _LEG_STEPS if enable_disturbance else 0
-    if bad or len(row) != hold_start + _HOLD_STEPS + 1 or not np.isfinite(row).all():
-        return {"status": "missing", "reason": "incomplete physics observations"}
+def _result(
+    row,
+    enable_disturbance,
+    bad,
+    *,
+    disturbance_leg_steps=_LEG_STEPS,
+    hold_steps=_HOLD_STEPS,
+    close_contacts=(None, None),
+    lift_lost=False,
+    disturbance_lost=None,
+):
+    hold_start = 4 * disturbance_leg_steps if enable_disturbance else 0
+    lifted = None
+    if (
+        len(row)
+        and not lift_lost
+        and np.isfinite(row[0, _CLEARANCE : _SUPPORT + 1]).all()
+    ):
+        lifted = bool(
+            row[0, _CLEARANCE] >= 0.02 and row[0, _PADS].any() and not row[0, _SUPPORT]
+        )
+    stages = {
+        "close_left_contact": close_contacts[0],
+        "close_right_contact": close_contacts[1],
+        "lift_success": lifted,
+    }
+    if bad or len(row) != hold_start + hold_steps + 1 or not np.isfinite(row).all():
+        # A later loss during hold leaves a fully observed disturbance usable.
+        if enable_disturbance and lifted:
+            shake = row[: hold_start + 1]
+            lost = bad if disturbance_lost is None else disturbance_lost
+            if not lost and len(shake) == hold_start + 1 and np.isfinite(shake).all():
+                stages["disturbance"] = _window(shake)
+        return dict(stages, status="missing", reason="incomplete physics observations")
     hold_trace = row[hold_start:]
-    lifted = row[0, _CLEARANCE] >= 0.02 and row[0, _PADS].any() and not row[0, _SUPPORT]
     disturbance = None
     hold = None
     if not lifted:
@@ -886,15 +1007,21 @@ def _result(row, enable_disturbance, bad):
         else:
             hold = _window(hold_trace)
             failure_stage = None if hold["success"] else "hold"
-    cutoffs = {
-        str(s): hold is not None and _window(hold_trace[: round(s / DT) + 1])["success"]
-        for s in (0.5, 1.0, 3.0)
-    }
+    cutoffs = {}
+    for seconds in (0.5, 1.0, 3.0):
+        steps = round(seconds / DT)
+        if steps > hold_steps:
+            cutoffs[str(seconds)] = None
+        elif steps < hold_steps:
+            cutoffs[str(seconds)] = (
+                hold is not None and _window(hold_trace[: steps + 1])["success"]
+            )
+    cutoffs[str(round(hold_steps * DT, 9))] = hold is not None and hold["success"]
     peak_acceleration = peak_axis_acceleration = None
     if enable_disturbance:
         acceleration = row[1 : hold_start + 1, _ACCEL:]
         peak_acceleration = float(np.linalg.norm(acceleration, axis=1).max())
-        axis_change = 2 * _LEG_STEPS
+        axis_change = 2 * disturbance_leg_steps
         peak_axis_acceleration = float(
             max(
                 np.abs(acceleration[:axis_change, 0]).max(),
@@ -902,6 +1029,7 @@ def _result(row, enable_disturbance, bad):
             )
         )
     return dict(
+        stages,
         status="ok",
         success=failure_stage is None,
         failure_stage=failure_stage,

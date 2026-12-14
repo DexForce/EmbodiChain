@@ -64,7 +64,7 @@ from embodichain.toolkits.graspkit.pg_grasp import (
     GraspAnnotationCfg,
     ParallelJawGraspCollisionCfg,
 )
-from embodichain.utils.nms import pose_nms_indices
+from .cache import _authored_label_mask
 from .config import (
     VALIDATION_REVISION,
     GraspSamplingCfg,
@@ -487,24 +487,17 @@ def _paired_nms_sources(poses, passed, ordered, sampling):
     return torch.from_numpy(source), torch.from_numpy(swapped)
 
 
-def _label_representatives(trials, sampling, paired):
-    """Keep the exact TCP, width and trial identity of each retained label."""
-    passed = trials["success"]
-    label_ids = torch.full_like(trials["candidate_index"], -1)
-    if not paired:
-        valid = torch.where(passed)[0]
-        ordered = valid[trials["costs"][valid].argsort(stable=True)]
-        keep, inverse = pose_nms_indices(
-            trials["poses"][ordered],
-            dist_th=sampling.nms_distance_m,
-            angle_th=math.radians(sampling.nms_angle_deg),
-            preserve_order=True,
-            return_inverse=True,
-        )
-        label_ids[ordered] = inverse
-        return ordered[keep], label_ids, None
+def _paired_trials(group):
+    """Interleave each authored TCP with its half-turn for independent trials."""
+    paired = {name: value.repeat_interleave(2, dim=0) for name, value in group.items()}
+    paired["poses"][1::2, :3, :2] *= -1
+    return paired
 
-    passed = passed.reshape(-1, 2)
+
+def _label_representatives(trials, sampling):
+    """Keep the exact TCP, width and trial identity of each retained label."""
+    label_ids = torch.full_like(trials["candidate_index"], -1)
+    passed = trials["success"].reshape(-1, 2)
     ordered = trials["costs"][::2].argsort(stable=True)
     source, swapped = _paired_nms_sources(trials["poses"], passed, ordered, sampling)
     retained = ordered[source[ordered] == ordered]
@@ -518,7 +511,7 @@ def _label_representatives(trials, sampling, paired):
     return representatives, label_ids, pairs
 
 
-def _labels(groups, placements, directions, sampling, physics, *, paired=False):
+def _labels(groups, placements, directions, sampling, physics):
     # Keep the trial table in stable (placement, direction, candidate) order,
     # independent of the arena count and checkpoint boundaries.
     trials = {
@@ -543,13 +536,13 @@ def _labels(groups, placements, directions, sampling, physics, *, paired=False):
     trials["candidate_index"] = torch.cat(
         [torch.arange(len(g["poses"])) for _, _, g, _ in groups]
     )
-    if paired:
-        trials["tcp_variant"] = trials["candidate_index"] % 2
-        trials["candidate_index"] //= 2
+    trials["tcp_variant"] = trials["candidate_index"] % 2
+    trials["candidate_index"] //= 2
     representatives, trials["label_index"], pairs = _label_representatives(
-        trials, sampling, paired
+        trials, sampling
     )
     labels = dict(
+        variant_pairs=pairs,
         grasp_pose=trials["poses"][representatives],
         open_length=trials["widths"][representatives],
         object_pose=placements,
@@ -562,8 +555,7 @@ def _labels(groups, placements, directions, sampling, physics, *, paired=False):
         failure_stages=list(_FAILURE_STAGES),
         physics=physics,
     )
-    if paired:
-        labels["variant_pairs"] = pairs
+    labels["authored_mask"] = _authored_label_mask(labels)
     return labels
 
 
@@ -603,7 +595,7 @@ def label_grasps(
     save_evidence: bool = True,
     generator_settings: dict | None = None,
     candidate_transform: Callable[[torch.Tensor], torch.Tensor] | None = None,
-    tcp_symmetry: str = "none",
+    tcp_symmetry: str = "z_roll_180",
 ) -> None:
     """Validate sampled TCPs and write object-local grasp poses to a PyTorch file.
 
@@ -617,10 +609,10 @@ def label_grasps(
         num_envs: Maximum number of simultaneous physical trials.
         resume: Continue compatible checkpoints.
         save_evidence: Include opening widths, placements and trial measurements.
-            Compact files contain object-local TCPs and, for paired trials, their variant indices.
+            Compact files contain object-local TCPs and their paired label indices.
         generator_settings: Effective mounted generator settings, when available.
         candidate_transform: Invocation-specific TCP adjustment applied before validation.
-        tcp_symmetry: Use ``z_roll_180`` to independently test both final TCP orientations.
+        tcp_symmetry: Legacy keyword. Both accepted values generate paired trials.
     """
     if tcp_symmetry not in ("none", "z_roll_180"):
         raise ValueError("tcp_symmetry must be 'none' or 'z_roll_180'.")
@@ -640,7 +632,6 @@ def label_grasps(
             save_evidence,
             generator_settings,
             candidate_transform,
-            tcp_symmetry,
         )
 
 
@@ -656,14 +647,10 @@ def _validate_and_save(
     save_evidence,
     generator_settings,
     candidate_transform,
-    tcp_symmetry,
 ):
     started = time.perf_counter()
     obj, hand, options = _label_scene_inputs(config, mesh_path, urdf)
-    paired = tcp_symmetry == "z_roll_180"
-    inputs = config | {"sampling": sampling.to_dict()}
-    if paired:
-        inputs["tcp_symmetry"] = tcp_symmetry
+    inputs = config | {"sampling": sampling.to_dict(), "tcp_symmetry": "z_roll_180"}
     fingerprint = _fingerprint(inputs, mesh_path, urdf, num_envs)
     manifest = checkpoints / "placements.pt"
     state = None
@@ -749,14 +736,7 @@ def _validate_and_save(
                     group = _candidates(gen, mesh, placement, direction)
                     if candidate_transform is not None:
                         group["poses"] = candidate_transform(group["poses"])
-                    if paired:
-                        # Interleave actual trials so the validator, checkpoint and
-                        # evidence keep the original and its final TCP half-turn aligned.
-                        group = {
-                            name: value.repeat_interleave(2, dim=0)
-                            for name, value in group.items()
-                        }
-                        group["poses"][1::2, :3, :2] *= -1
+                    group = _paired_trials(group)
                     _save(path, group)
                 groups.append((p, d, group, path))
         stats = _validate_groups(v, placements, groups)
@@ -764,9 +744,7 @@ def _validate_and_save(
             raise RuntimeError(
                 f"{stats['missing']} trials lack complete observations; retry with --resume"
             )
-        labels = _labels(
-            groups, placements, directions, sampling, physics, paired=paired
-        )
+        labels = _labels(groups, placements, directions, sampling, physics)
         labels.update(
             {
                 key: state[key]
@@ -795,8 +773,7 @@ def _validate_and_save(
         )
         compact = {
             name: labels[name]
-            for name in ("grasp_pose", "variant_pairs")
-            if name in labels
+            for name in ("grasp_pose", "variant_pairs", "authored_mask")
         }
         _save(output, labels if save_evidence else compact)
         elapsed = time.perf_counter() - started

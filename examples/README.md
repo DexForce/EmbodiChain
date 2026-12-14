@@ -1,5 +1,8 @@
 # Running examples
 
+The SDK includes the example scripts. Examples that use official tasks, robots,
+models, or benchmarks also require `pip install 'embodichain[extensions]'`.
+
 The [Gaussian scene Pick/Place example](gym/gaussian_pick_place/README.md)
 records the official `gaussian_pick_place` task deployments from the task
 extension, using standardized public 3DGS backgrounds, independent collision
@@ -128,10 +131,6 @@ The RoboCasa365 example tracks recorded PandaOmron joint trajectories across
 six fixed episodes and checks their outcomes in live simulation.
 [RoboCasa365 physical replay](sim/robocasa365/README.md)
 
-The RoboCasa365 example tracks recorded PandaOmron joint trajectories across
-six fixed episodes and checks their outcomes in live simulation.
-[RoboCasa365 physical replay](sim/robocasa365/README.md)
-
 The [scene and robot feasibility preview](expansion/scene_robot_feasibility/README.md)
 compares an authored installation with task-conditioned joint layout/deployment
 search in an offline 3D viewer. It replays measured successful episodes, exposes
@@ -145,6 +144,8 @@ fixed table/cube inputs and executes the same binding/deployment workflow,
 preserving the measured pickup/placement verdict, graph frontend and wall time.
 The [RoboHome cup-on-tray example](gensim/robohome_pick_place/README.md) runs
 scene generation and native pick-and-place with the optional RoboHome provider.
+The [RP1 room pick-and-place example](gensim/rp1_room_pick_place/README.md)
+uses a prepared room to reproduce four contact-driven pick, carry, and place tasks.
 
 The [differentiable retiming showcase](learning/differentiable_toppra/README.md)
 compares a stopped duration objective with autograd optimization of free path

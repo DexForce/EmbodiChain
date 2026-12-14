@@ -1,0 +1,75 @@
+integration_id: robotwin_shake_bottle_horizontally_v1
+program_id: robotwin_shake_bottle_horizontally
+requires:
+  scene_contract: robotwin_shake_bottle_horizontally
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_shake_bottle_horizontally
+  registry_id: robotwin_shake_bottle_horizontally
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: bottle_1
+    simulation_uid: obj_001_bottle
+    dynamics: dynamic
+    semantic_type: bottle
+    affordances:
+    - entity_id: bottle_1_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.1
+      lift_height: 0.08
+      prefer_least_joint_motion: true
+    simulation.move_held_object:
+      kind: move_held_object
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.8
+        detached_rotation_threshold: 1.2
+        attached_translation_threshold: 0.04
+        detached_translation_threshold: 0.06
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: bottle_1
+      target_id: lift_pose_10cm
+      pose:
+        kind: pose
+        position: [-0.111284, -0.102404, 0.8789]
+        quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]
+      waypoints:
+      - kind: pose
+        position: [-0.111284, -0.102404, 0.8789]
+        quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]
+      - kind: pose
+        position: [-0.161284, -0.102404, 0.8789]
+        quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]
+      - kind: pose
+        position: [-0.061284, -0.102404, 0.8789]
+        quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]
+      - kind: pose
+        position: [-0.161284, -0.102404, 0.8789]
+        quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]
+      - kind: pose
+        position: [-0.061284, -0.102404, 0.8789]
+        quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]
+      - kind: pose
+        position: [-0.161284, -0.102404, 0.8789]
+        quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]
+      - kind: pose
+        position: [-0.061284, -0.102404, 0.8789]
+        quaternion_xyzw: [-0.044391, 0.999007, -0.003782, 1.8e-05]

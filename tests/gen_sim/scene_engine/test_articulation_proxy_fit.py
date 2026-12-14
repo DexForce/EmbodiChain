@@ -301,3 +301,51 @@ def test_preview_keeps_visible_collider_material_and_relative_texture(
         UsdGeom.XformCache().GetLocalToWorldTransform(rendered.GetPrim()), np.eye(4)
     )
     assert source_path.read_bytes() == source.raw
+
+
+@pytest.mark.parametrize("view_yaw", [0.0, 180.0], ids=["unturned", "turned"])
+def test_orientation_review_sees_candidates_from_the_source_view(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, view_yaw: float
+) -> None:
+    import json
+
+    from PIL import Image
+
+    from embodichain.gen_sim.scene_engine.pipeline.utils import (
+        _articulation_orientation_review as review,
+    )
+
+    rendered: list[float] = []
+
+    def render(*args: object) -> Image.Image:
+        rendered.append(float(args[-1]))
+        return Image.new("RGB", (4, 4))
+
+    class Vision:
+        def complete(self, **_: object) -> str:
+            return '{"yaw_degrees": 0, "reason": "the door faces the viewer"}'
+
+    monkeypatch.setattr(review, "_render_candidates", render)
+    monkeypatch.setattr(review, "vision_for_role", lambda client, _: client)
+
+    heading, _ = review.review_articulation_orientation(
+        reference_image=tmp_path / "crop.png",
+        source=None,
+        geometry=None,
+        native_to_upright=np.eye(3),
+        proxy_yaw_degrees=30.0,
+        category="microwave",
+        description="microwave with its door facing the camera",
+        vision_client=Vision(),
+        output_root=tmp_path,
+        view_yaw_degrees=view_yaw,
+    )
+
+    # The preview camera stays at azimuth -90 degrees, where scene generation
+    # leaves the photograph's view. A scene turned before export turns that
+    # view, so the candidate turns back by the same angle to be seen from it.
+    assert heading == 0
+    assert rendered == [pytest.approx(30.0 - view_yaw)]
+    audit = json.loads((tmp_path / "orientation_review.json").read_text())
+    assert audit["camera"]["azimuth_degrees"] == pytest.approx(view_yaw - 90)
+    assert audit["candidate_world_yaw_degrees"]["0"] == pytest.approx(30.0)

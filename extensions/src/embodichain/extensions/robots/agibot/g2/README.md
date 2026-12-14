@@ -77,7 +77,7 @@ Reproduce the packaged URDF without ROS (Xacro is a development dependency):
 
 ```bash
 python -m pip install xacro==2.1.1
-python embodichain/extensions/robots/agibot/g2/_generate.py \
+python extensions/src/embodichain/extensions/robots/agibot/g2/_generate.py \
   --archive /path/to/6d5b2159806ae0e64b432b638e9ee288d8bddc8f.zip \
   --output /tmp/g2.urdf
 ```

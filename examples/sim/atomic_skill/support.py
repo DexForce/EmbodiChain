@@ -267,6 +267,12 @@ def create_tutorial_argument_parser(
             help="Plan and print diagnostics without playing the trajectory.",
         )
     if "grasp_sampling" in features:
+        parser.add_argument(
+            "--tcp-symmetry",
+            choices=("z_roll_180", "none"),
+            default="z_roll_180",
+            help="Select between validated jaw rolls or use only the original side.",
+        )
         parser.add_argument("--n_sample", type=int, default=10000)
         parser.add_argument("--force_reannotate", action="store_true")
     if "affordance_sampling" in features:
@@ -1966,6 +1972,7 @@ def create_parallel_jaw_grasp_pose_generator(
     collision_geometry: FixedGripperCollisionGeometry | None = None,
     gripper_data: dict[str, object] | None = None,
     hand_commands: tuple[Sequence[float], Sequence[float]] | None = None,
+    tcp_symmetry: str = "z_roll_180",
     approach_direction_samples: int = 4,
 ) -> AntipodalGraspPoseGenerator:
     """Create a standalone generator for the sample's mounted gripper.
@@ -1978,6 +1985,7 @@ def create_parallel_jaw_grasp_pose_generator(
         collision_geometry: Explicit geometry for custom/native embodiments.
         gripper_data: Explicit contact aperture; omission uses the mounted tool.
         hand_commands: Mounted open and grasp positions in native control-part order.
+        tcp_symmetry: Planning policy for independently validated jaw rolls.
         approach_direction_samples: Candidate approach draws; the fixed-scene
             CLI uses one to isolate geometric and trajectory factors.
 
@@ -2049,6 +2057,7 @@ def create_parallel_jaw_grasp_pose_generator(
         collision_geometry,
         force_refresh=force_refresh,
         physics=_validation_backend(robot),
+        tcp_symmetry=tcp_symmetry,
     )
     if hand_commands is not None:
         cache = cache.with_commands(

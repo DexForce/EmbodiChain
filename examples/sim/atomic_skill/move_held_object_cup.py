@@ -183,6 +183,7 @@ def main() -> None:
                 robot=robot,
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
+                tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
             )
         },
     )

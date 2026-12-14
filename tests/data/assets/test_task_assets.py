@@ -32,6 +32,7 @@ pytestmark = pytest.mark.no_sim
 
 _HUB = "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/"
 _ASSETS = (
+    ("GenSimRoboTwinAssets", "bf1579aa6b49528fec64b10b8c3152c8"),
     ("PourCupAssets", "f97857b639189be4daf717a873ab84cf"),
     ("PourCupDemoData", "8eb96cb756ac08efe403417f50ad2bf2"),
 )

@@ -26,6 +26,7 @@ from embodichain.gen_sim.services.contracts import GeometryRequest
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
+from typing import TYPE_CHECKING
 
 from PIL import Image
 
@@ -48,6 +49,9 @@ from embodichain.gen_sim.scene_engine.pipeline.utils.simready_processor import (
     SimReadyProcessorConfig,
 )
 
+if TYPE_CHECKING:
+    from embodichain.gen_sim.services.runtime import GenSimServices
+
 
 @dataclass(frozen=True)
 class _AddedAssetInfo:
@@ -67,6 +71,7 @@ def prepare_scene_edit_assets(
     geometry_generation_client: GeometryClient,
     image_segmentation_client: SegmentationClient,
     vlm_client: VisionClient | None = None,
+    services: GenSimServices | None = None,
 ) -> list[SceneObject]:
     """Generate canonical SimReady assets for a scene edit's add operations.
 
@@ -89,6 +94,8 @@ def prepare_scene_edit_assets(
             in each image.
         vlm_client: Optional VLM used by SimReady processing to estimate asset
             scale and orientation.
+        services: Optional model services whose ``asset_physics`` role
+            estimates each added asset's mass and friction.
 
     Returns:
         Added ``SceneObject`` assets in edit-plan order, or an empty list when
@@ -160,6 +167,7 @@ def prepare_scene_edit_assets(
             },
         ),
         vlm_client=vlm_client,
+        services=services,
     )
     # process_assets() validates and processes assets only; it does not require a table.
     simready_processor.process_assets()

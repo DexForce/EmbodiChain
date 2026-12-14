@@ -46,7 +46,6 @@ skill_profile:
         max_candidates: 24
         approach_deviation_angle: 0.035
         point_spacing: 0.006
-        tcp_symmetry: none
     control_part_evidence:
       kind: joint_position_constraint
       control_parts: [eef]

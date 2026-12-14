@@ -71,7 +71,7 @@ assert 'embodichain.extensions.tasks.embodichain.extensions.tasks' not in sys.mo
             "PYTHONPATH": os.pathsep.join(
                 [
                     str(root),
-                    str(root / "extensions"),
+                    str(root / "extensions/src"),
                     str(root / "extensions/src/embodichain/extensions/tasks"),
                     os.environ.get("PYTHONPATH", ""),
                 ]

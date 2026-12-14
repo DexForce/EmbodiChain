@@ -32,8 +32,6 @@ import pytest
 from filelock import FileLock
 from packaging.requirements import Requirement
 
-from scripts.stage_extensions import stage_extensions
-
 pytestmark = pytest.mark.no_sim
 
 
@@ -78,6 +76,16 @@ def _install_benchmark(workspace: Path) -> Path:
         stale = source / "build" / "lib" / relative
         stale.mkdir(parents=True)
         (stale / "__init__.py").touch()
+    stale_modules = (
+        "embodichain/_json_contract.py",
+        "embodichain/_material_catalog.py",
+        "embodichain/neural_planning.py",
+        "embodichain/planner_registry.py",
+    )
+    for name in stale_modules:
+        path = source / "build" / "lib" / name
+        path.parent.mkdir(exist_ok=True)
+        path.touch()
     built = subprocess.run(
         [
             sys.executable,
@@ -95,7 +103,11 @@ def _install_benchmark(workspace: Path) -> Path:
     assert built.returncode == 0, built.stdout + built.stderr
     (wheel,) = (workspace / "dist").glob("embodichain-*.whl")
     extension_source = workspace / "extensions"
-    stage_extensions(extension_source)
+    shutil.copytree(
+        Path(__file__).resolve().parents[1] / "extensions",
+        extension_source,
+        ignore=shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__"),
+    )
     built = subprocess.run(
         [
             sys.executable,
@@ -119,6 +131,7 @@ def _install_benchmark(workspace: Path) -> Path:
     (extension_wheel,) = (workspace / "dist").glob("embodichain_extensions-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         entries = archive.namelist()
+        assert set(stale_modules).isdisjoint(entries)
         metadata_path = next(
             name for name in entries if name.endswith(".dist-info/METADATA")
         )
@@ -137,7 +150,19 @@ def _install_benchmark(workspace: Path) -> Path:
             Requirement('embodichain-extensions; extra == "policy-deploy"'),
             Requirement('embodichain-extensions; extra == "rigidformer"'),
         } <= requirements
-        assert {"mujoco", "mcp", "trimesh", "einops", "roma"}.isdisjoint(
+        assert {
+            "mujoco",
+            "mcp",
+            "trimesh",
+            "einops",
+            "roma",
+            "polars",
+            "black",
+            "lerobot",
+            "wandb",
+            "torchcodec",
+            "tensorboard",
+        }.isdisjoint(
             req.name
             for req in requirements
             if req.marker is None or req.marker.evaluate({"extra": ""})
@@ -166,15 +191,27 @@ def _install_benchmark(workspace: Path) -> Path:
         assert {
             Requirement(value) for value in extension_metadata.get_all("Requires-Dist")
         } == {
-            Requirement(f"embodichain=={version}"),
+            Requirement(f"embodichain[learning]=={version}"),
             Requirement("einops>=0.8.1"),
             Requirement("roma==1.5.4"),
+            Requirement("polars==1.31.0"),
         }
         assert all(
             name.startswith(("embodichain/extensions/", "embodichain_extensions-"))
             for name in entries
         )
         assert "embodichain/extensions/benchmarks/__init__.py" in entries
+        for resource in (
+            "suite.yaml",
+            "visual_check.yaml",
+            "block.yaml",
+            "candidates.jsonl",
+            "cli.py",
+        ):
+            assert (
+                f"embodichain/extensions/benchmarks/grasp_pose_generator/{resource}"
+                in entries
+            )
         assert "embodichain/extensions/benchmarks/motion_generation/api.py" in entries
         assert (
             "embodichain/extensions/benchmarks/assembly/robot_reference.py" in entries
@@ -323,6 +360,11 @@ sys.meta_path.insert(0, RejectSamples())
 from embodichain.cli.benchmark import main as benchmark_cli
 benchmark_cli(["--help"])
 assert not any(name == "embodichain.extensions.benchmarks" or name.startswith("embodichain.extensions.benchmarks.") for name in sys.modules)
+from embodichain import planner_registry
+from embodichain.planning import _registry
+assert planner_registry is _registry
+assert "neural" in planner_registry.planner_type_names()
+assert "torch" not in sys.modules
 import embodichain.extensions.benchmarks.motion_generation as benchmark
 from embodichain.extensions.benchmarks.motion_generation import load_suite, run_benchmark
 assert Path(benchmark.__file__).is_relative_to(target)
@@ -350,6 +392,9 @@ from embodichain.extensions.benchmarks.motion_generation.scenarios.atomic_grasps
 assert parallel_jaw_sampler(2)
 from embodichain.extensions.benchmarks.motion_generation.scenarios._placement_geometry import build_support_object_target_pose
 import torch
+from embodichain import neural_planning
+from embodichain.planning import _neural
+assert neural_planning is _neural
 assert build_support_object_target_pose(torch.eye(4), torch.device("cpu")).shape == (4, 4)
 from embodichain.extensions.benchmarks.motion_generation.artifacts import environment_metadata
 assert environment_metadata()["git_commit"] is None

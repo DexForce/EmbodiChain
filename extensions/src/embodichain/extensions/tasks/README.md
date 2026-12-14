@@ -2,11 +2,9 @@
 
 Official task environments for [EmbodiChain](https://github.com/DexForce/EmbodiChain).
 
-This source tree contains the official task environments that used to live
-inside the core `embodichain` import package. It is bundled into the main
-`embodichain` wheel under `embodichain.extensions.tasks` and
-registered through the `embodichain.tasks` entry point. It has no independent
-distribution metadata or version.
+Install the matching `embodichain-extensions` wheel with
+`pip install 'embodichain[extensions]'`.
+The `embodichain.tasks` entry point registers the official task environments.
 
 ## Browse the official tasks
 
@@ -59,6 +57,14 @@ these three tasks. Use `embodichain show-task <task>` for deployments and comman
 | `repeated_pick_place` | Move a cube between two targets. The `ur5_rubiks_cube` deployment uses a Rubik’s cube. |
 | `workspace_pose_pick_place` | Place a cuboid at a scene-relative position and yaw, with an optional obstacle. |
 | `gaussian_pick_place` | Record physical pick and place from two cameras in three captured Gaussian scenes. |
+
+## RoboTwin tasks on GenSim scenes
+
+Run `embodichain list-task --category gensim/robotwin` to browse tabletop
+tasks from the RoboTwin 2.0 benchmark rebuilt on GenSim-generated scenes for two
+ARX5 arms. Each is a configuration-defined Task Program on one fixed scene; see
+[the task family notes](configs/tasks/gensim/robotwin/README.md) for the
+task table, run commands and scope.
 
 ## W1 V030 material-point tasks
 
@@ -349,7 +355,7 @@ Install the `extensions` extra to use the official task packages.
 pip install 'embodichain[extensions]'
 ```
 
-For editable development, follow the [extension installation guide](../README.md).
+For editable development, follow the [extension installation guide](../../../../README.md).
 
 The `official_tasks` entry point in the `embodichain.tasks` group discovers
 the official task package. Paths beginning with `embodichain/extensions/tasks/configs/`

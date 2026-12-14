@@ -79,6 +79,10 @@ ROBOT_ASSETS = {
         "class_path": "embodichain.extensions.robots.agilex.piper_x.assets:AgilexPiperX",
         "category": "robot",
     },
+    "AgilexNero": {
+        "class_path": "embodichain.extensions.robots.agilex.nero.assets:AgilexNero",
+        "category": "robot",
+    },
     "CobotMagicArm": {
         "class_path": "embodichain.extensions.robots.agilex.cobotmagic.assets:CobotMagicArm",
         "category": "robot",

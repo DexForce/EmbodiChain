@@ -1,0 +1,30 @@
+policy_id: dual_arx5_robotwin_motion_gen
+preset_id: safe
+requires:
+  embodiment_contract: dual_arm_parallel_gripper
+planner:
+  type: toppra
+  config: {}
+motion:
+  strategy: motion_gen
+  sample_count: 50
+  velocity_limit: 1.2
+  acceleration_limit: 2.7
+  dynamic_collision_mode: auto
+  interpolate_position_step: 0.005
+tracking:
+  kind: joint_position
+  in_flight_max_abs_error: 1.0
+  terminal_max_abs_error: 1.0
+recovery:
+  skill_timeout: 120.0
+  max_replans: 3
+  max_skill_retries: 0
+  goal_rotation_threshold: 0.5
+workflow_recovery:
+  max_recovery_attempts: 2
+runner:
+  minimum_cycle_time: 0.04000000189989805
+  hold_on_completion: false
+  hold_during_effect_verification: false
+effect_assurance: verified

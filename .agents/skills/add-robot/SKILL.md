@@ -118,7 +118,7 @@ must match the matching `control_parts` entry (the test stub asserts this).
    "MyRobot": {"class_path": "embodichain.extensions.robots.my_vendor.my_robot:MyRobotCfg"}
    ```
 
-   The main wheel already advertises this catalog through `embodichain.robots`.
+   The optional `embodichain-extensions` wheel advertises this catalog through `embodichain.robots`.
    Gym, workspace CLI, and dual-arm composition use its shared resolver.
    Variant defaults belong in the catalog. Concrete robots use only the
    canonical package; no core compatibility module or CLI class map is needed.

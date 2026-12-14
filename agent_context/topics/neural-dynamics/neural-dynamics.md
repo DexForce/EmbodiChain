@@ -2,7 +2,7 @@
 
 ## Entry points and ownership
 
-The main wheel bundles `embodichain.extensions.models` with the same version and dependencies.
+The optional `embodichain-extensions` wheel owns `embodichain.extensions.models` and requires the matching SDK version.
 It is an import package under `extensions/`, not a separate distribution or a
 runtime registry. Shared MLPs and feature normalization stay in core
 `embodichain.learning.models`; generic supervised orchestration stays in

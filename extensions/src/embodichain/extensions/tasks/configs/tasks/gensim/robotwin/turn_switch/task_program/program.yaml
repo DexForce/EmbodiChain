@@ -1,0 +1,20 @@
+program_id: robotwin_turn_switch
+instruction: 'There is a beige switch panel standing on the table in the middle, slightly right of the center, with
+  a rocker switch on its front face. The rocker switch is a button: pressing the lower half of its rocker flips
+  it to the other position. Use the left arm only. Press the rocker switch so that it flips to the other position.
+  Do not grasp or move the panel.'
+targets: {}
+program:
+  segment: press_rocker
+  steps:
+    registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: press_rocker_lower_half
+      resources:
+        primary: left
+  validators:
+  - articulation_joint_position:
+      articulation: rocker_switch
+      joint: joint_000_plate_to_rocker
+      minimum_position: 0.142

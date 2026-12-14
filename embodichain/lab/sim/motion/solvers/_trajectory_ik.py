@@ -53,8 +53,9 @@ class _TrajectoryIK:
         if not np.isfinite(limits).all() or np.any(self._lower >= self._upper):
             raise ValueError("The TCP chain requires finite ordered joint limits.")
         self._root_position = np.asarray(root_position, dtype=float)
+        # The root is posed from init_rot as intrinsic X-Y-Z degrees.
         self._root_rotation = (
-            Rotation.from_euler("xyz", root_rotation, degrees=True).as_matrix()
+            Rotation.from_euler("XYZ", root_rotation, degrees=True).as_matrix()
             if any(root_rotation)
             else None
         )

@@ -21,7 +21,9 @@ and one word. The repository directory is `EmbodiChain`. The optional
 `models`, `solvers`, `sensors`, and `benchmarks` packages. Put their sources and
 resources in `extensions/src/embodichain/extensions/<name>/` and import them as
 `embodichain.extensions.<name>`. Declare their packaged resources and entry points
-in `packaging/extensions/pyproject.toml`.
+in `extensions/pyproject.toml`. Install the paired workspace with
+`python -m pip install -e . -e ./extensions` or `uv sync --locked --all-packages`.
+Keep the shared `VERSION`, plugin entry points, and installed data paths aligned.
 
 | Area | Owner |
 |---|---|
@@ -30,6 +32,7 @@ in `packaging/extensions/pyproject.toml`.
 | Shared asset downloads, cache and registry | `embodichain/data/` |
 | Online datasets and depth video | `embodichain/data_pipeline/` |
 | Scene Engine and SimReady generation | `embodichain/gen_sim/` |
+| Simulator-independent planner registration and neural provider contracts | `embodichain/planning/` |
 | Simulation world, objects, sensors, solvers, planning | `embodichain/lab/sim/` |
 | Gym environments and manager functors | `embodichain/lab/gym/` |
 | Task Program language, semantics, compiler, runtime and integrations | `embodichain/lab/task_program/` |
@@ -57,7 +60,7 @@ contact-data adaptation belongs to sensors. New trajectory consumers import
 `embodichain.compute.trajectory`; existing `utils/warp` and pure
 `lab/sim/utility/action_utils` exports remain compatibility surfaces.
 
-Motion APIs live under `embodichain.lab.sim.motion.{solvers,planners,workspace,expansion}`.
+Simulation motion APIs live under `embodichain.lab.sim.motion.{solvers,planners,workspace,expansion}`.
 `motion/motion_generator.py` owns `MotionGenerator`, `MotionGenCfg`, and
 `MotionGenOptions`, composing the planner backends. Planners do not re-export it.
 The motion parent and workspace analyzer exports remain lazy to preserve Robot

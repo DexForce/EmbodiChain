@@ -18,4 +18,19 @@
 
 from __future__ import annotations
 
+from importlib.metadata import PackageNotFoundError, version
+
+from embodichain import __version__ as _core_version
+
 __all__: list[str] = []
+
+try:
+    _version = version("embodichain-extensions")
+except PackageNotFoundError:
+    pass  # Source-only tools can inspect the checkout without installing it.
+else:
+    if _core_version not in ("unknown", _version):
+        raise ImportError(
+            f"embodichain-extensions {_version} requires embodichain {_version}, "
+            f"found {_core_version}. Reinstall both with pip install -U 'embodichain[extensions]'."
+        )

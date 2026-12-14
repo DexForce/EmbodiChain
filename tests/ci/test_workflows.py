@@ -484,7 +484,7 @@ def test_release_guard_validates_core_and_extension_wheels(
         "embodichain/extensions/benchmarks/__init__.py": "",
         "embodichain/extensions/models/__init__.py": "",
         f"{extension_info}/METADATA": (
-            f"Version: {version}\nRequires-Dist: embodichain=={version}\n"
+            f"Version: {version}\nRequires-Dist: embodichain[learning]=={version}\n"
             "Requires-Dist: roma==1.5.4\n"
         ),
         f"{extension_info}/entry_points.txt": entry_points,

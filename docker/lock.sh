@@ -7,7 +7,7 @@ case "$profile" in
   py311|py312)
     python_version="3.${profile#py3}"
     # The profiles pin ONNX Runtime. Resolve extension dependencies from the checkout.
-    extras=(pyproject.toml packaging/extensions/requirements.txt --extra gensim --extra mcp)
+    extras=(pyproject.toml extensions/requirements.txt --extra learning --extra gensim --extra mcp)
     ;;
   blender311) python_version=3.11; extras=() ;;
   *) echo "Unknown profile: $profile" >&2; exit 2 ;;

@@ -1,0 +1,51 @@
+integration_id: robotwin_place_container_plate_v1
+program_id: robotwin_place_container_plate
+requires:
+  scene_contract: robotwin_place_container_plate
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_container_plate
+  registry_id: robotwin_place_container_plate
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: pale_green_plate
+    simulation_uid: obj_003_plate
+    dynamics: static
+    semantic_type: plate
+    affordances:
+    - entity_id: plate_top
+      kind: support_surface
+      native_name: plate_top
+      is_default: true
+      object_target_pose: [1.0, 0.000873, 1.2e-05, -0.000286, -0.000873, 1.0, 3.4e-05, 0.008983, -1.2e-05, -3.4e-05,
+        1.0, 1.6e-05, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: white_cup_blue_flower
+    simulation_uid: obj_021_cup
+    dynamics: dynamic
+    semantic_type: cup
+    affordances:
+    - entity_id: cup_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.08
+      lift_height: 0.08
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.5
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

@@ -14,10 +14,12 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-from datetime import datetime
+from __future__ import annotations
 
 import xml.etree.ElementTree as ET
+from datetime import datetime
 
+from embodichain.toolkits.urdf_assembly._publication import staged_path
 from embodichain.toolkits.urdf_assembly.logging_utils import (
     URDFAssemblyLogger,
 )
@@ -195,6 +197,9 @@ class URDFFileWriter:
     ):
         r"""Write the merged URDF to file with proper formatting and header including signature.
 
+        The complete, closed file replaces the destination atomically. Readers
+        see the previous or the new document, never a partially written XML file.
+
         Args:
             merged_urdf (ET.Element): The merged URDF XML element.
             output_path (str): Path where the URDF file will be written.
@@ -204,7 +209,10 @@ class URDFFileWriter:
         header = self.generate_header(module_names, assembly_signature)
         xml_str = ET.tostring(self.prettify(merged_urdf), encoding="unicode")
 
-        with open(output_path, "w", encoding="utf-8") as f:
+        with (
+            staged_path(output_path) as temporary,
+            open(temporary, "w", encoding="utf-8") as f,
+        ):
             f.write(header)
             f.write(xml_str)
 

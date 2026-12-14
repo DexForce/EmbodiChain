@@ -931,7 +931,7 @@ def _fake_articulation_geometry(*, joint_type: str) -> dict[str, torch.Tensor]:
 def test_atomic_suite_is_franka_robotiq_and_curobo_only():
     suite = load_suite("atomic_franka_robotiq_smoke")
 
-    assert suite.suite_version == "atomic_franka_robotiq_smoke_v6"
+    assert suite.suite_version == "atomic_franka_robotiq_smoke_v7"
     assert suite.robot.id == "franka_robotiq"
     assert suite.robot.provider == "franka_robotiq"
     assert [spec.id for spec in suite.planners if spec.enabled] == ["curobo"]
@@ -1063,7 +1063,7 @@ def test_randomized_atomic_suite_covers_four_interaction_skills_with_fixed_seed_
     suite = load_suite("atomic_franka_robotiq_randomized")
     track = suite.enabled_tracks()[0]
 
-    assert suite.suite_version == "atomic_franka_robotiq_randomized_v4"
+    assert suite.suite_version == "atomic_franka_robotiq_randomized_v5"
     assert track.id == "atomic-skill-randomized"
     assert track.config["seeds"] == list(range(101, 117))
     assert [item["id"] for item in track.config["skills"]] == [
@@ -2182,6 +2182,44 @@ def test_runner_preserves_preplan_attribution_after_planner_error(tmp_path):
     assert (
         record.metadata["effective_motion_algorithm"] == "sequential_ik_interpolation"
     )
+
+
+def test_axis_align_rejects_manifest_with_pre_tcp_axis_waypoints(tmp_path):
+    from embodichain.extensions.benchmarks.motion_generation.embodiments import (
+        resolve_embodiment,
+    )
+
+    name = "atomic_franka_robotiq_door_pour_align_push"
+    suite = load_suite(name)
+    previous = load_suite(name)
+    previous.suite_version = f"{name}_v4"
+    cases = [
+        replace(
+            _atomic_case(),
+            suite_version=previous.suite_version,
+            track=track.id,
+            skill_id="axis_align",
+            scenario_id="axis_align",
+            case_id=f"{track.id}:cube_upright",
+        )
+        for track in previous.evaluation_tracks()
+    ]
+    frozen = write_case_manifest(
+        tmp_path / "case_manifest.json",
+        cases,
+        suite=previous,
+        embodiment_resolution=resolve_embodiment(
+            previous.embodiment, previous.robot, base_dir=tmp_path
+        ),
+    )
+    with pytest.raises(ValueError, match="conflicts with suite tracks or version"):
+        BenchmarkRunner(
+            suite,
+            suite.planners,
+            case_manifest=frozen,
+            device="cpu",
+            output_root=tmp_path,
+        )
 
 
 def test_atomic_case_manifest_retains_robot_skill_object_and_parameters(tmp_path):

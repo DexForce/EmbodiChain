@@ -26,14 +26,16 @@ full_pr_if = [
   "pyproject.toml",
   "setup.py",
   "MANIFEST.in",
-  "packaging/**",
+  "extensions/pyproject.toml",
+  "extensions/requirements.txt",
+  "extensions/setup.py",
+  "extensions/MANIFEST.in",
   "VERSION",
   "embodichain/VERSION",
   ".github/**",
   ".ci/**",
   "scripts/ci/**",
   "scripts/install_dev.py",
-  "scripts/stage_extensions.py",
   "agent_context/MAP.yaml",
 ]
 

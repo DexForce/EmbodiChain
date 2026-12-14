@@ -284,6 +284,7 @@ def _inspect_deployment(
     from embodichain.lab.gym.utils._component_composition import (
         _resolve_gym_components,
         _validate_scene_binding_targets,
+        _validate_task_modes,
     )
     from embodichain.lab.task_program.integrations._configured_composition import (
         _load_configured_task_program_deployment,
@@ -294,6 +295,7 @@ def _inspect_deployment(
     if not isinstance(payload, Mapping):
         raise TypeError("Runnable Task Program deployment must decode to a mapping.")
 
+    _validate_task_modes(payload)
     physical = _resolve_gym_components(
         payload,
         base_dir=deployment_path.parent,

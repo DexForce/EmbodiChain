@@ -1,8 +1,8 @@
 # embodichain.extensions.robots
 
-Official robot configurations bundled with the `embodichain` distribution.
-This import package shares the repository, version, dependencies, and wheel
-with the core and `embodichain.extensions.tasks`; it has no independent release metadata.
+Install the matching `embodichain-extensions` wheel with
+`pip install 'embodichain[extensions]'`.
+Official robot configurations are registered through `embodichain.robots`.
 
 ```python
 from embodichain.extensions.robots import FrankaCfg

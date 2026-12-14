@@ -36,6 +36,7 @@ from embodichain.lab.sim.atomic_skills import (
     PlaceOptions,
     TaskState,
 )
+from embodichain.lab.sim.atomic_skills._grasp_selection import pre_grasp_pose
 from embodichain.lab.sim.atomic_skills.plans import CompiledTrajectory
 
 from ..atomic_skill import AtomicSkillCaseProvider, register_atomic_skill_provider
@@ -188,8 +189,7 @@ class PickUpCases(AtomicSkillCaseProvider):
             device=grasp_pose.device,
         )
         grasp_pose[:, :3, 3] += grasp_offset
-        pre_grasp = grasp_pose.clone()
-        pre_grasp[:, :3, 3] -= approach * pre_grasp_distance
+        pre_grasp = pre_grasp_pose(grasp_pose, pre_grasp_distance)
         lift = grasp_pose.clone()
         lift[:, 2, 3] += lift_height
         targets = torch.stack([pre_grasp, grasp_pose, lift], dim=1)
@@ -510,8 +510,7 @@ class MoveHeldObjectCases(HeldObjectCases):
             approach_direction
         )
         pre_grasp_distance = float(config.get("pre_grasp_distance_m", 0.15))
-        pre_grasp = grasp_pose.clone()
-        pre_grasp[:, :3, 3] -= approach_direction * pre_grasp_distance
+        pre_grasp = pre_grasp_pose(grasp_pose, pre_grasp_distance)
         pre_pick_qpos = scenario.solve_reference_qpos(
             scenario.robot.get_qpos(name=scenario.control_part), pre_grasp[:, None]
         )[:, 0]
@@ -660,8 +659,7 @@ class PlaceCases(HeldObjectCases):
             approach_direction
         )
         pre_grasp_distance = float(config.get("pre_grasp_distance_m", 0.15))
-        pre_grasp = grasp_pose.clone()
-        pre_grasp[:, :3, 3] -= approach_direction * pre_grasp_distance
+        pre_grasp = pre_grasp_pose(grasp_pose, pre_grasp_distance)
         pre_pick_qpos = scenario.solve_reference_qpos(
             scenario.robot.get_qpos(name=scenario.control_part), pre_grasp[:, None]
         )[:, 0]

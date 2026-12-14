@@ -146,3 +146,21 @@ def test_track_rejects_a_goal_outside_the_robot_workspace(trajectory, robot) -> 
     declaration = _decode_cartesian_track(trajectory, path="track")
     with pytest.raises(ValueError, match="Unreachable TCP target"):
         _resolve_and_plan_track(declaration, robot, _scene((2.0, 0.0, 0.1)))
+
+
+def test_trajectory_kinematics_roots_the_arm_where_the_robot_spawns(robot) -> None:
+    from embodichain.lab.sim.cfg import RobotCfg
+    from embodichain.lab.sim.motion.solvers._trajectory_ik import _TrajectoryIK
+    from embodichain.lab.sim.spawn.descriptors import _pose_from_cfg
+
+    # A tilted mount, where the intrinsic and extrinsic angle orders disagree.
+    mount = RobotCfg(
+        uid="robot", init_pos=(0.1, -0.2, 0.3), init_rot=(30.0, -40.0, 15.0)
+    )
+    urdf, arm = Path(robot.cfg.fpath), ("x", "y", "z")
+    level = _TrajectoryIK(urdf, "tip", arm, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+    tilted = _TrajectoryIK(urdf, "tip", arm, mount.init_pos, mount.init_rot)
+    qpos = np.array([0.1, -0.05, 0.2])
+    np.testing.assert_allclose(
+        tilted.forward(qpos), _pose_from_cfg(mount) @ level.forward(qpos), atol=1e-5
+    )

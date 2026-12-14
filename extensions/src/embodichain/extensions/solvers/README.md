@@ -5,9 +5,10 @@ for a complete model-preparation, step/readback/reset/close example. The
 [execution record](../../../../../examples/learning/nerd/VALIDATION.md) separates measured
 native execution from training and viewer claims.
 
-`embodichain.extensions.solvers` ships in the main `embodichain` distribution. It shares
-the existing version/dependencies and `dexsim.newton_solvers` discovery
-mechanism. Importing the package does not import Torch, models or the SDK.
+Install the matching `embodichain-extensions` wheel with
+`pip install 'embodichain[extensions]'`.
+Adapters are discovered through `dexsim.newton_solvers`. Importing the
+package does not initialize the simulator.
 Core simulation never imports a concrete adapter.
 
 `physics.nerd.provider` owns the `nerd` Provider and native state/control

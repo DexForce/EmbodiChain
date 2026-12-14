@@ -32,8 +32,9 @@ if TYPE_CHECKING:
 
 __all__: list[str] = []
 
-# Scene exports and ObjectBaseCfg read ``init_rot`` as extrinsic x-y-z degrees.
-_EULER = "xyz"
+# Scene exports write ``init_rot`` and ``proxy_init_rot`` as intrinsic X-Y-Z
+# degrees, the order rigid objects and articulations are posed in simulation.
+_EULER = "XYZ"
 _LIFT_POSITION_TOLERANCE_M = 0.01
 
 

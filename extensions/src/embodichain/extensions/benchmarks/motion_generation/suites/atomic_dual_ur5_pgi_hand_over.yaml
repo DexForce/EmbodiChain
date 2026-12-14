@@ -1,6 +1,6 @@
 schema_version: 1
 name: atomic_dual_ur5_pgi_hand_over
-suite_version: atomic_dual_ur5_pgi_hand_over_v3
+suite_version: atomic_dual_ur5_pgi_hand_over_v4
 profile: smoke
 
 # HandOver on the tutorial dual UR5 + PGI robot and scene.  Coordinated

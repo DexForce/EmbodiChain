@@ -961,6 +961,8 @@ def test_registered_services_run_scene_stages_with_canonical_geometry(
         return scene, graph
 
     def refine(**kwargs):
+        # Asset physics resolves its role from the run, not from a client.
+        assert kwargs["services"] is run
         result = kwargs["geometry_generation_client"].reconstruct(
             GeometryRequest(image, (("table", image),), tmp_path)
         )

@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -27,7 +28,6 @@ from setuptools import Distribution
 from setuptools.command.build_py import build_py
 from setuptools.config.pyprojecttoml import apply_configuration
 
-from scripts.stage_extensions import stage_extensions
 from setup import get_package_data, get_packages
 
 
@@ -97,7 +97,11 @@ def test_distributions_stage_robot_packages_without_legacy_modules(tmp_path: Pat
     command.run()
 
     source = tmp_path / "extensions"
-    stage_extensions(source)
+    shutil.copytree(
+        Path(__file__).resolve().parents[1] / "extensions",
+        source,
+        ignore=shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__"),
+    )
     with pytest.MonkeyPatch.context() as patch:
         patch.chdir(source)
         extensions = apply_configuration(

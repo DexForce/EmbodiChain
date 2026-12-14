@@ -38,6 +38,16 @@ class Command:
 
 COMMANDS = (
     Command(
+        name="new",
+        target="embodichain.cli.project:main",
+        help="Create an independent project with a packaged task and robot asset.",
+    ),
+    Command(
+        name="doctor",
+        target="embodichain.cli.project:doctor",
+        help="Check SDK and official extension versions and import paths.",
+    ),
+    Command(
         name="mcp",
         target="embodichain.cli.mcp:main",
         help="Serve the catalog or read-only DexSim Session state over stdio.",
@@ -274,8 +284,19 @@ def main(argv: Sequence[str] | None = None) -> None:
             f"(choose from {', '.join(command_by_name)})"
         )
 
-    handler = _load_handler(command.target)
-    handler(arguments[1:])
+    try:
+        handler = _load_handler(command.target)
+        handler(arguments[1:])
+    except ModuleNotFoundError as error:
+        if error.name in {"lerobot", "torchcodec", "tensorboard", "wandb"}:
+            parser.error(
+                f"Missing {error.name}. Run pip install 'embodichain[learning]'."
+            )
+        if error.name == "embodichain.extensions":
+            parser.error(
+                "Install official providers with pip install 'embodichain[extensions]'."
+            )
+        raise
 
 
 if __name__ == "__main__":

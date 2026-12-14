@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+from importlib.util import find_spec
 from pathlib import Path
 import re
 import shutil
@@ -31,8 +32,6 @@ import pytest
 from setuptools import Distribution
 from setuptools.command.build_py import build_py
 from setuptools.config.pyprojecttoml import apply_configuration
-
-from scripts.stage_extensions import stage_extensions
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _EXTERNAL_TEMPLATE = _REPOSITORY_ROOT / "templates/external_task"
@@ -476,7 +475,11 @@ def staged_config_package(
 
     workspace = tmp_path_factory.mktemp("task-config-build")
     source = workspace / "extensions"
-    stage_extensions(source)
+    shutil.copytree(
+        Path(__file__).resolve().parents[1] / "extensions",
+        source,
+        ignore=shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__"),
+    )
     build_lib = workspace / "lib"
     with pytest.MonkeyPatch.context() as patch:
         patch.chdir(source)
@@ -492,11 +495,14 @@ def staged_config_package(
             for output in command.get_outputs(include_bytecode=False)
         )
         command.run()
-    # Put the core package initializer alongside the staged resources so the
-    # consumer sees that extension portion first and imports runtime code from
-    # the checkout via the package search path.
+    # Match a co-installed pair of wheels without merging two SDK roots.
     runtime_package = build_lib / "embodichain"
-    shutil.copy2(_REPOSITORY_ROOT / "embodichain/__init__.py", runtime_package)
+    shutil.copytree(
+        _REPOSITORY_ROOT / "embodichain",
+        runtime_package,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("extensions", "__pycache__", "*.pyc"),
+    )
     shutil.copy2(_REPOSITORY_ROOT / "VERSION", runtime_package)
     return _StagedConfigPackage(
         build_lib=build_lib,
@@ -628,7 +634,7 @@ def task_wheels(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, P
     source.mkdir()
     for name in ("setup.py", "pyproject.toml", "README.md", "VERSION", "MANIFEST.in"):
         shutil.copyfile(_REPOSITORY_ROOT / name, source / name)
-    for name in ("embodichain", "examples"):
+    for name in ("embodichain", "examples", "templates"):
         shutil.copytree(
             _REPOSITORY_ROOT / name,
             source / name,
@@ -636,7 +642,11 @@ def task_wheels(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, P
         )
 
     extensions = workspace / "extensions"
-    stage_extensions(extensions)
+    shutil.copytree(
+        Path(__file__).resolve().parents[1] / "extensions",
+        extensions,
+        ignore=shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__"),
+    )
     external = workspace / "external"
     shutil.copytree(
         _EXTERNAL_TEMPLATE,
@@ -867,6 +877,14 @@ def test_external_task_wheel_discovered_without_official_extensions(
                 continue
             (view / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
         dependencies.append(str(view))
+    # -S disables editable finders, including a locally built DexSim.
+    native = find_spec("dexsim")
+    if native and native.origin:
+        native_package = Path(native.origin).parent
+        if not any((Path(root) / "dexsim").exists() for root in dependencies):
+            (Path(dependencies[0]) / "dexsim").symlink_to(
+                native_package, target_is_directory=True
+            )
 
     subprocess.run(
         [
@@ -897,6 +915,15 @@ installed = Path(installed)
 assert Path(embodichain.__file__).is_relative_to(installed)
 assert Path(embodichain_external_task_example.__file__).is_relative_to(installed)
 assert find_spec("embodichain.extensions") is None
+from embodichain.cli.main import main
+with redirect_stdout(StringIO()) as output:
+    main(["doctor"])
+    main(["new", "project", "lab_demo"])
+assert "core only" in output.getvalue()
+project = Path("lab_demo")
+assert (project / "src/lab_demo/tasks/configs/tasks/classic_control/slider/slider.urdf").is_file()
+assert "lab_demo.tasks" in (project / "pyproject.toml").read_text()
+assert "LabDemoSlider-v0" in (project / "src/lab_demo/tasks/classic_control/slider.py").read_text()
 assert get_data_class("SimResources") is SimResources
 assert "embodichain_external_task_example.tasks" not in sys.modules
 assert {point.name for point in entry_points(group="embodichain.tasks")} == {"external_slider"}
@@ -912,7 +939,6 @@ assert core.name == "embodichain" and not core.extras
 
 runpy.run_path(template_test)["test_installed_task_registration"]()
 
-from embodichain.cli.main import main
 from embodichain_external_task_example.tasks.configs import SLIDER_CONFIG
 
 os.environ["COLUMNS"] = "160"

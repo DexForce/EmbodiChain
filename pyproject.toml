@@ -1,66 +1,70 @@
 [build-system]
-# setup.py supplies package discovery and bundled resources.
+# setup.py supplies SDK package discovery and resources.
 requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 
 [project]
 name = "embodichain"
-description = "An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence."
+description = "Generative Simulation and Model Learning for Physical AI"
 readme = "README.md"
 authors = [ { name = "EmbodiChain Developers" } ]
 requires-python = ">=3.11"
 dynamic = ["version"]
 
-# Core install dependencies (kept from requirements.txt).
+# Shared runtime dependencies. Training and official providers are optional.
 dependencies = [
   "dexsim_engine==0.7.0rc1",
-  # DexSim and LeRobot require different OpenCV distributions sharing cv2.
-  # Keep their bindings on the same release to avoid mixed Python/native APIs.
+  # Keep these aligned with the headless OpenCV bindings in the learning extra.
   "opencv-python==4.12.0.88; python_version < '3.12'",
-  "opencv-python-headless==4.12.0.88; python_version < '3.12'",
   "opencv-python==4.13.0.92; python_version >= '3.12'",
-  "opencv-python-headless==4.13.0.92; python_version >= '3.12'",
   "shapely>=2.0",
   "setuptools>=78.1.1",
   "gymnasium>=0.29.1",
   "huggingface_hub>=0.35.3,<0.36; python_version < '3.12'",
   "huggingface_hub>=1.6,<2; python_version >= '3.12'",
-  "langchain",
-  "langchain-openai",
+  "langchain-core",
+  "av>=12",
+  "pyarrow>=15",
   "scipy",
   "pin",
   "pin-pink",
   "casadi",
   "qpsolvers[osqp]==4.8.1",
   "pytorch_kinematics==0.10.0",
-  "polars==1.31.0",
   "PyYAML>=6.0",
-  "wandb>=0.21.0",
-  "tensorboard>=2.20.0",
   "ortools",
   "prettytable",
   "psutil>=5.9",
   "greenlet>=3.2,<4",
-  "black==26.10.1",
   "fvcore",
   "h5py",
   "tensordict>=0.13,<0.15; python_version < '3.12'",
   "tensordict>=0.15.3,<0.16; python_version >= '3.12'",
   "viser==1.0.21",
-  "lerobot==0.4.4; python_version < '3.12'",
-  "lerobot[training]==0.6.1; python_version >= '3.12'",
-  # TorchCodec's binary interface follows torch, not the LeRobot SDK version.
-  # Keep each Python profile's torch/torchvision/TorchCodec versions paired.
   "torch>=2.7,<2.8; python_version < '3.12'",
   "torchvision>=0.22,<0.23; python_version < '3.12'",
-  "torchcodec>=0.5,<0.6; python_version < '3.12'",
   "torch>=2.11,<2.12; python_version >= '3.12'",
   "torchvision>=0.26,<0.27; python_version >= '3.12'",
-  "torchcodec>=0.11.1,<0.12; python_version >= '3.12'"
 ]
 
+[dependency-groups]
+dev = ["embodichain[dev]"]
+
 [project.optional-dependencies]
+dev = ["black==26.10.1", "pytest"]
+all = ["embodichain[extensions,learning,gensim,geometry,mcp,policy-deploy,rigidformer]"]
+learning = [
+  "wandb>=0.21.0",
+  "tensorboard>=2.20.0",
+  "lerobot==0.4.4; python_version < '3.12'",
+  "lerobot[training]==0.6.1; python_version >= '3.12'",
+  # Match TorchCodec to the Torch ABI, and headless OpenCV to DexSim's cv2.
+  "torchcodec>=0.5,<0.6; python_version < '3.12'",
+  "torchcodec>=0.11.1,<0.12; python_version >= '3.12'",
+  "opencv-python-headless==4.12.0.88; python_version < '3.12'",
+  "opencv-python-headless==4.13.0.92; python_version >= '3.12'",
+]
 extensions = ["embodichain-extensions"]
 mcp = ["mcp>=2,<3"]
 geometry = [
@@ -71,7 +75,6 @@ rigidformer = [
   "embodichain-extensions",
   "einops>=0.8.1",
   "roma==1.5.4",
-  "pyarrow>=15",
   "trimesh>=4.9",
 ]
 policy-deploy = [
@@ -80,6 +83,8 @@ policy-deploy = [
   "onnxruntime-gpu>=1.20,<1.27",
 ]
 gensim = [
+  "langchain",
+  "langchain-openai",
   # Blender runs in a separate Python 3.11 runtime; see docker/README.md.
   "gradio>=6.17.3,<6.18",
   "pyrender==0.1.45",
@@ -101,8 +106,23 @@ embodichain = "embodichain.__main__:main"
 [project.entry-points."embodichain.assets"]
 official_rl = "embodichain.data.assets.rl_assets:_ASSET_CATALOG"
 
+[tool.uv]
+# Match the Linux CPython profiles supported by the native DexSim wheels.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and python_version < '3.13'"]
+
+[tool.uv.workspace]
+members = ["extensions"]
+
 [tool.uv.sources]
+embodichain-extensions = { workspace = true }
+embodichain = { workspace = true }
 bpy = { index = "blender" }
+dexsim-engine = { index = "dexsim" }
+
+[[tool.uv.index]]
+name = "dexsim"
+url = "http://pyp.open3dv.site:2345/simple/"
+explicit = true
 
 [[tool.uv.index]]
 name = "blender"

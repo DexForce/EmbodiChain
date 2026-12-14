@@ -52,8 +52,7 @@ FROM dependencies AS wheel-builder
 WORKDIR /src
 COPY . /src
 RUN uv build --wheel --out-dir /wheels
-RUN python scripts/stage_extensions.py /tmp/embodichain-extensions \
-    && uv build --wheel --out-dir /wheels /tmp/embodichain-extensions
+RUN uv build --wheel --out-dir /wheels ./extensions
 
 FROM dependencies AS public
 ARG SOURCE_REVISION=unknown

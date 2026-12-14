@@ -1,9 +1,8 @@
 # Official models
 
-`embodichain.extensions.models` contains official model implementations grouped by model
-family, including `embodichain.extensions.models.dynamics.nerd`. It ships in the same
-`embodichain` wheel and uses that distribution's version and dependencies. There
-is no separate model distribution, version file or model registry.
+Install the matching `embodichain-extensions` wheel with
+`pip install 'embodichain[extensions]'`.
+The package groups official implementations by model family.
 
 Import a named model package explicitly. The top-level package and family
 packages do not eagerly import individual models or initialize a simulator.
@@ -65,7 +64,7 @@ Its [execution record](../../../../../examples/learning/nerd/VALIDATION.md) stat
 tested runtime/budgets. Native deployment adapters have their own
 [solver extension guide](../solvers/README.md).
 
-LeWM's [Cube reproduction guide](../../../examples/learning/lewm/cube/README.md)
+LeWM's [Cube reproduction guide](../../../../../examples/learning/lewm/cube/README.md)
 covers native image collection, visual encoder adaptation, and fixed-query
 CEM evaluation.
 

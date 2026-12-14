@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
 from embodichain.lab.task_program.language.schema import TaskProgramIntegrationCfg
 from embodichain.utils.config_paths import resolve_config_path
+from embodichain.planning._registry import planner_type_names
 from embodichain.utils.utility import load_config
 
 from .composition import (
@@ -39,7 +40,6 @@ from .composition import (
 from ._program_overrides import _ProgramComponentOverrides
 from .configured import (
     _ConfiguredTaskProgramAdapterFactory,
-    _ConfiguredTaskProgramIntegration,
     _decode_configured_task_program_integration,
     _decode_motion_policy,
     _decode_recovery_policy,
@@ -81,7 +81,6 @@ _GRASP_GENERATOR_OVERRIDE_FIELDS = frozenset(
         "force_refresh",
     }
 )
-_PLANNER_TYPES = frozenset({"curobo", "neural", "toppra", "trapezoidal"})
 _EXECUTION_POLICY_OVERRIDE_FIELDS = {
     "motion": frozenset(
         {
@@ -146,9 +145,9 @@ def _decode_planner_config(value: object, *, path: str) -> dict[str, object]:
         optional=frozenset({"config"}),
     )
     planner_type = _identifier(config["type"], path=f"{path}.type")
-    if planner_type not in _PLANNER_TYPES:
+    if planner_type not in planner_type_names():
         raise ValueError(
-            f"{path}.type must be one of {sorted(_PLANNER_TYPES)}, "
+            f"{path}.type must be one of {sorted(planner_type_names())}, "
             f"got {planner_type!r}."
         )
     options = config.get("config", {})
@@ -681,11 +680,16 @@ def _resolve_task_program_components(
         value,
         path="task_program",
         required=frozenset({"program", "integration", "execution_policy"}),
-        optional=frozenset({"execution", "action_owners"}),
+        optional=frozenset({"execution", "action_owners", "tcp_symmetry"}),
     )
     execution = declaration.get("execution", "expert")
     if execution not in ("expert", "policy"):
         raise ValueError("task_program.execution must be expert or policy.")
+    if "tcp_symmetry" in declaration and declaration["tcp_symmetry"] not in (
+        "z_roll_180",
+        "none",
+    ):
+        raise ValueError("task_program.tcp_symmetry must be 'z_roll_180' or 'none'.")
     if "action_owners" in declaration and execution != "policy":
         raise ValueError("task_program.action_owners requires policy execution.")
     program_source = _select_program(declaration["program"], base_dir=base_dir)
@@ -844,6 +848,12 @@ def _load_configured_task_program_deployment(
         skill_profile=selected_skill_profile,
         scene=scene_binding,
     )
+    if "tcp_symmetry" in task_program:
+        generators = payload.get("runtime_services", {}).get(
+            "grasp_pose_generators", {}
+        )
+        for generator in generators.values():
+            generator["tcp_symmetry"] = task_program["tcp_symmetry"]
     planner_config = deepcopy(policy.get("planner"))
     integration = _decode_configured_task_program_integration(
         payload,

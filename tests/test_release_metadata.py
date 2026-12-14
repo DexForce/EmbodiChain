@@ -33,7 +33,6 @@ from setuptools.command.build_py import build_py
 from setuptools.config.pyprojecttoml import apply_configuration
 
 import setup as package_setup
-from scripts.stage_extensions import stage_extensions
 from scripts.validate_wheel_metadata import WheelMetadataError, validate_wheel
 from setup import get_packages
 
@@ -101,7 +100,7 @@ def test_official_task_registration_belongs_to_optional_distribution() -> None:
     assert core["optional-dependencies"]["extensions"] == ["embodichain-extensions"]
     assert "embodichain.tasks" not in core["entry-points"]
     assert "official_robots" not in core["entry-points"]["embodichain.assets"]
-    metadata_path = _REPOSITORY_ROOT / "packaging/extensions/pyproject.toml"
+    metadata_path = _REPOSITORY_ROOT / "extensions/pyproject.toml"
     with metadata_path.open("rb") as stream:
         extensions = tomllib.load(stream)["project"]
     assert extensions["entry-points"]["embodichain.tasks"] == {
@@ -135,10 +134,15 @@ def test_development_install_uses_official_extension_sources(tmp_path: Path) -> 
         "LICENSE",
         "NOTICE",
         "embodichain/__init__.py",
-        "packaging/extensions/pyproject.toml",
-        "packaging/extensions/requirements.txt",
+        "extensions/pyproject.toml",
+        "extensions/requirements.txt",
         "scripts/install_dev.py",
-        "scripts/stage_extensions.py",
+        "extensions/setup.py",
+        "extensions/VERSION",
+        "extensions/LICENSE",
+        "extensions/NOTICE",
+        "extensions/README.md",
+        "extensions/licenses/YamI2rt-MIT.txt",
     ):
         destination = checkout / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -148,7 +152,6 @@ def test_development_install_uses_official_extension_sources(tmp_path: Path) -> 
     (checkout / "embodichain/extensions/tasks").mkdir(parents=True)
     extension_root = checkout / "extensions/src/embodichain/extensions"
     extension_root.mkdir(parents=True)
-    (extension_root / "README.md").write_text("# Test extensions\n", encoding="utf-8")
     (extension_root / "__init__.py").touch()
     for name in ("tasks", "robots", "models", "solvers", "sensors", "benchmarks"):
         package = extension_root / name
@@ -171,6 +174,11 @@ def test_development_install_uses_official_extension_sources(tmp_path: Path) -> 
         check=True,
         timeout=60,
     )
+    native = checkout / ".venv/lib/native.so"
+    native.parent.mkdir(parents=True)
+    native.touch()
+    subprocess.run([sys.executable, "setup.py", "clean"], cwd=checkout, check=True)
+    assert native.is_file()
     subprocess.run(
         [
             sys.executable,
@@ -187,6 +195,12 @@ import sys
 
 addsitedir(sys.argv[1])
 source = Path(sys.argv[2])
+# An older bundled checkout must not supply the extension of this SDK.
+foreign = source.parents[4] / "foreign"
+for package in ("embodichain", "embodichain/extensions", "embodichain/extensions/tasks"):
+    (foreign / package).mkdir(parents=True, exist_ok=True)
+    (foreign / package / "__init__.py").touch()
+sys.path.insert(sys.path.index(str(source.parents[1])), str(foreign))
 core = distribution("embodichain")
 extensions = distribution("embodichain-extensions")
 assert core.version == extensions.version
@@ -250,7 +264,11 @@ def test_new_extension_package_and_resources_are_discovered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = tmp_path / "source"
-    stage_extensions(source)
+    shutil.copytree(
+        Path(__file__).resolve().parents[1] / "extensions",
+        source,
+        ignore=shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__"),
+    )
     package = source / "src/embodichain/extensions/example"
     (package / "feature").mkdir(parents=True)
     for module in (package, package / "feature"):

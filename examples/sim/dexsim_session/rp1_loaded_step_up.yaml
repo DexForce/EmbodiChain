@@ -1,0 +1,12 @@
+# RP1 carries a 1.5 kg crate welded to both wrists onto the 0.48 m step.
+# Prepare the assets with examples/learning/partymimic/prepare.py, then write the clip:
+#   python -m examples.learning.partymimic.export_clip examples/sim/dexsim_session/rp1/step_up.npz \
+#       --actor examples/sim/dexsim_session/rp1/rp1_sparse5.onnx
+schema_version: 1
+id: rp1_loaded_step_up
+entrypoint: embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter
+roles: {robot: articulation, crate: dynamic_body, platform: static_box}
+timing: {physics_dt: 0.005, sim_steps_per_control: 4}
+models: {actor: ./rp1/rp1_sparse5.onnx}
+resources: {reference_clip: ./rp1/step_up.npz, reference_mjcf: ./rp1/step_up.xml}
+config: {crate: "$crate", platform: "$platform"}

@@ -1037,6 +1037,60 @@ def test_floor_only_asset_settles_using_the_final_table_edge(
     assert frames["after_y_align"][1]["pos"] == pytest.approx(layouts[1]["pos"])
 
 
+def test_floor_review_asks_with_the_overview_when_two_images_are_rejected(
+    tmp_path: Path,
+) -> None:
+    from embodichain.gen_sim.scene_engine.pipeline.utils.floor_placement import (
+        identify_floor_placements,
+    )
+    from embodichain.gen_sim.services.errors import ServiceTransportError
+
+    def asset(uid, kind, image_box):
+        mask_path = tmp_path / f"{uid}_mask.png"
+        mask = Image.new("L", (64, 64))
+        ImageDraw.Draw(mask).rectangle(image_box, fill=255)
+        mask.save(mask_path)
+        return SceneObject(
+            id=uid,
+            kind=kind,
+            category=uid,
+            name=uid,
+            description=uid,
+            mask_path=str(mask_path),
+        )
+
+    table = asset("table", "table", [18, 10, 62, 57])
+    bin_asset = asset("bin_001", "asset", [1, 19, 10, 40])
+    image = tmp_path / "source.png"
+    overlay = tmp_path / "asset_masks_with_ids.png"
+    Image.new("RGB", (64, 64)).save(image)
+    Image.new("RGB", (64, 64)).save(overlay)
+    requests = []
+
+    class OneImageVision:
+        def complete_images(self, *, image_paths, **_):
+            requests.append(list(image_paths))
+            raise ServiceTransportError("Chat request failed with HTTP 400")
+
+        def complete(self, *, image_path, **_):
+            requests.append([image_path])
+            return '{"bin_001": "left"}'
+
+    placements = identify_floor_placements(
+        image_path=image,
+        table=table,
+        assets=[bin_asset],
+        vlm_client=OneImageVision(),
+        debug_root=tmp_path / "debug",
+    )
+
+    assert placements == {"bin_001": "left"}
+    assert requests == [[image, overlay], [overlay]]
+    audit = json.loads((tmp_path / "debug" / "floor_placement_review.json").read_text())
+    assert audit["two_image_error"] == "transport"
+    assert "error" not in audit
+
+
 @pytest.mark.parametrize(
     ("program_heading_degrees", "heading_degrees", "planar_turn"),
     [

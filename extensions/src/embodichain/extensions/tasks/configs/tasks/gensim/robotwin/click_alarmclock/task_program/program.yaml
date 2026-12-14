@@ -1,0 +1,18 @@
+program_id: robotwin_click_alarmclock
+instruction: There is a dark blue alarm clock with a green band around its edge on the left side of the table. The
+  clock is a single rigid object; its button is the green bar on its top face. Use the left arm only. Move the gripper
+  above the top face of the alarm clock, press down on the top of the alarm clock, then lift the gripper away. Do
+  not grasp, push or move the alarm clock.
+targets: {}
+program:
+  segment: press_alarm_button
+  steps:
+    registered:
+      call_id: simulation.move_end_effector
+      arguments:
+        target: press_alarm_top
+      resources:
+        primary: left
+  validators:
+  - condition:
+      ref: fingertip_pressed_part

@@ -30,7 +30,7 @@ from embodichain.gen_sim.scene_engine.pipeline.utils.simready_processor_utils im
     _strip_json_code_fence,
 )
 from embodichain.gen_sim.services.compat import vision_for_role
-from embodichain.gen_sim.services.errors import ServiceError
+from embodichain.gen_sim.services.errors import ServiceError, ServiceTransportError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -124,13 +124,19 @@ def identify_floor_placements(
     audit: dict[str, object] = {"candidates": candidates}
     placements: dict[str, FloorSide] = {}
     try:
+        raw = None
         if callable(complete_images):
-            raw = complete_images(
-                system_prompt=_PROMPT,
-                user_prompt=user_prompt,
-                image_paths=[image_path, overview],
-            )
-        else:
+            try:
+                raw = complete_images(
+                    system_prompt=_PROMPT,
+                    user_prompt=user_prompt,
+                    image_paths=[image_path, overview],
+                )
+            except ServiceTransportError as exc:
+                # A deployment may accept one image per request. The overview
+                # is the original image with the candidate labels drawn on it.
+                audit["two_image_error"] = exc.code
+        if raw is None:
             raw = client.complete(
                 system_prompt=_PROMPT, user_prompt=user_prompt, image_path=overview
             )

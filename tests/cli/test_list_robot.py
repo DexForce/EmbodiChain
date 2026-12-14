@@ -128,6 +128,7 @@ def test_list_robot_dispatch_reads_installed_catalogs(
         "DexforceW1",
         "CobotMagic",
         "AgilexPiperX",
+        "AgilexNero",
         "Franka",
         "FrankaPanda",
         "FlexivRizon4S",
@@ -484,6 +485,15 @@ def test_list_robot_reports_invalid_catalog_as_cli_error(
     error = capsys.readouterr().err
     assert message in error
     assert "Traceback" not in error
+
+
+def test_core_only_dual_arm_needs_a_base(catalogs, capsys) -> None:
+    list_robot.main([])
+    output = capsys.readouterr().out
+    assert "base_robot" in output and "embodichain[extensions]" in output
+    assert "12" not in output
+    with pytest.raises(ValueError, match="base_robot"):
+        registry.resolve_robot_cfg("DualArmRobot")
 
 
 def test_list_robot_empty_catalog_has_clear_message(

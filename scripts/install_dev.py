@@ -22,9 +22,6 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import mkdtemp
-
-from stage_extensions import stage_extensions
 
 __all__: list[str] = []
 
@@ -50,12 +47,6 @@ def _main() -> int:
     if pip_args[:1] == ["--"]:
         pip_args = pip_args[1:]
 
-    # Keep the staged project available for editable installs and pip metadata.
-    # A fresh directory also preserves editable paths in other environments.
-    build = _ROOT / "build"
-    build.mkdir(exist_ok=True)
-    extension_project = Path(mkdtemp(prefix="dev-extensions-", dir=build)) / "project"
-    stage_extensions(extension_project, editable=True)
     core = str(_ROOT)
     if args.extra:
         core += f"[{','.join(args.extra)}]"
@@ -68,7 +59,7 @@ def _main() -> int:
             "-e",
             core,
             "-e",
-            str(extension_project),
+            str(_ROOT / "extensions"),
             *pip_args,
         ],
         cwd=_ROOT,
