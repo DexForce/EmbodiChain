@@ -75,6 +75,16 @@ def _install_benchmark(workspace: Path) -> Path:
     stale = source / "build" / "lib" / "embodichain_tasks"
     stale.mkdir(parents=True)
     (stale / "__init__.py").touch()
+    stale_modules = (
+        "embodichain/_json_contract.py",
+        "embodichain/_material_catalog.py",
+        "embodichain/neural_planning.py",
+        "embodichain/planner_registry.py",
+    )
+    for name in stale_modules:
+        path = stale.parent / name
+        path.parent.mkdir(exist_ok=True)
+        path.touch()
     built = subprocess.run(
         [
             sys.executable,
@@ -93,6 +103,7 @@ def _install_benchmark(workspace: Path) -> Path:
     wheel = next((workspace / "dist").glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
         entries = archive.namelist()
+        assert set(stale_modules).isdisjoint(entries)
         metadata_path = next(
             name for name in entries if name.endswith(".dist-info/METADATA")
         )
@@ -234,6 +245,11 @@ sys.meta_path.insert(0, RejectSamples())
 from embodichain.cli.benchmark import main as benchmark_cli
 benchmark_cli(["--help"])
 assert not any(name == "embodichain.extensions.benchmarks" or name.startswith("embodichain.extensions.benchmarks.") for name in sys.modules)
+from embodichain import planner_registry
+from embodichain.planning import _registry
+assert planner_registry is _registry
+assert "neural" in planner_registry.planner_type_names()
+assert "torch" not in sys.modules
 import embodichain.extensions.benchmarks.motion_generation as benchmark
 from embodichain.extensions.benchmarks.motion_generation import load_suite, run_benchmark
 assert Path(benchmark.__file__).is_relative_to(target)
@@ -261,6 +277,9 @@ from embodichain.extensions.benchmarks.motion_generation.scenarios.atomic_grasps
 assert parallel_jaw_sampler(2)
 from embodichain.extensions.benchmarks.motion_generation.scenarios._placement_geometry import build_support_object_target_pose
 import torch
+from embodichain import neural_planning
+from embodichain.planning import _neural
+assert neural_planning is _neural
 assert build_support_object_target_pose(torch.eye(4), torch.device("cpu")).shape == (4, 4)
 from embodichain.extensions.benchmarks.motion_generation.artifacts import environment_metadata
 assert environment_metadata()["git_commit"] is None

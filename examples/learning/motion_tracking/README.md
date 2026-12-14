@@ -391,8 +391,10 @@ an older checkpoint without this identity.
 The synchronous G1 loop collects a vector step from the simulator and writes
 the measured transitions to device-resident `TransitionReplay`.
 `OnlineModelBasedSchedule` runs collection, model-only warmup, and model and
-policy updates at the configured ratios. Replay supplies training windows for
-RWM and starting states and histories for APG rollouts.
+policy updates at the configured ratios. It owns progress and fractional update
+credit; learner callbacks own optimizer steps and complete backward passes before
+returning. Replay supplies training windows for RWM and starting states and
+histories for APG rollouts.
 
 The from-scratch recipes prefill replay with 64 vector steps. The two-clip and
 development recipes warm up RWM for 50 and 500 updates respectively. The full
