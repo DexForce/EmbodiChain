@@ -1849,6 +1849,14 @@ class CuroboPlanner(BasePlanner):
             )
 
         try:
+            if scene_model is not None and planner.scene_collision_checker is not None:
+                voxels = planner.scene_collision_checker.data.voxels
+                if voxels is not None:
+                    # cuRobo 0.9 divides metric extents by voxel size in float32.
+                    # Warp truncates those counts (e.g. 26.999998) to address
+                    # the flat ESDF. Restore integral strides in the shared
+                    # buffer before warmup, leaving the last column (m) intact.
+                    voxels.params[..., :3].round_()
             self._validate_profile_joint_names(
                 profile, sim_joint_names, list(planner.joint_names)
             )
