@@ -32,7 +32,6 @@ from embodichain.learning.rl.bptt import (
 )
 from embodichain.learning.rl.collector import DifferentiableRollout
 from embodichain.learning.rl.utils import (
-    LRSchedulerCfg,
     OptimizerCfg,
     build_optimizer,
     coerce_optimizer_cfg,
@@ -416,7 +415,13 @@ class APGActorCritic(APG):
             return metrics
         critic_started = time.perf_counter()
         critic_batches = self._ordered_critic_batches()
-        inputs = torch.cat([batch.inputs.flatten(0, 1) for batch in critic_batches])
+        # The active-row gather below owns the fitting inputs. A single batch
+        # needs no intermediate concatenation before that copy.
+        inputs = (
+            critic_batches[0].inputs.flatten(0, 1)
+            if len(critic_batches) == 1
+            else torch.cat([batch.inputs.flatten(0, 1) for batch in critic_batches])
+        )
         if self.cfg.update_critic_normalization:
             # Count valid current states once. Add bootstrapped successors only
             # when they are absent from the next valid current-state row.
@@ -431,6 +436,7 @@ class APGActorCritic(APG):
             samples = torch.cat(samples)
             if samples.shape[0]:
                 self.policy.update_critic_normalization(samples)
+            del samples
         with torch.no_grad(), self._frozen_critic():
             targets = torch.cat(
                 [

@@ -269,12 +269,7 @@ class TruncatedBPTTStrategy(BPTTStrategy):
                     trainer.cfg.segment_length,
                     steps - collected_steps,
                 )
-                with trainer.algorithm.rollout_context():
-                    rollout = trainer.collector.collect(
-                        segment_steps,
-                        deterministic=trainer.cfg.deterministic_actions,
-                        on_step_callback=trainer._on_step,
-                    )
+                rollout = trainer._collect_rollout(segment_steps)
                 chunk = DifferentiableRolloutChunk(
                     rollout=rollout,
                     episode_boundary=EpisodeBoundaryMode.RESTART,
@@ -362,12 +357,7 @@ class FullBPTTStrategy(BPTTStrategy):
                 spec = self._prepare_rollout(trainer)
                 seed = trainer.cfg.rollout_seed if trainer._rollout_index == 0 else None
                 trainer.collector.reset(seed=seed)
-                with trainer.algorithm.rollout_context():
-                    rollout = trainer.collector.collect(
-                        spec.num_steps,
-                        deterministic=trainer.cfg.deterministic_actions,
-                        on_step_callback=trainer._on_step,
-                    )
+                rollout = trainer._collect_rollout(spec.num_steps)
                 chunk = DifferentiableRolloutChunk(
                     rollout=rollout,
                     episode_boundary=EpisodeBoundaryMode.STOP,

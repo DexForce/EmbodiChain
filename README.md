@@ -15,6 +15,10 @@ simulation, reusable task execution, and Real2Sim/Gen2Sim workflows so you can
 build interactive worlds, scale robot experience, and learn both policies and
 dynamics models in simulation.
 
+**DexSim** is EmbodiChain's GPU-accelerated simulation engine. It provides
+multiphysics and batched sensor rendering for parallel robot environments.
+See the [EmbodiChain Technical Report (PDF)](https://dexforce.github.io/embodichain-site/downloads/2026-12-11/EmbodiChain-Technical-Report.pdf).
+
 ## Key Features
 
 - 🚀 **GPU-parallel multiphysics** in DexSim uses DexUni to simulate rigid
@@ -100,19 +104,19 @@ We welcome contributions! Please see the [contribution guide](CONTRIBUTING.md) f
 
 ## Publications
 
-See [Academic Publications](https://dexforce.github.io/EmbodiChain/main/resources/publications/README.html) for a complete list of academic papers related to EmbodiChain.
+See [Academic Publications](https://dexforce.github.io/embodichain-site/en/research/) for a complete list of academic papers related to EmbodiChain.
 
 ## Citation
 
 If you find EmbodiChain helpful for your research, please consider citing our work:
 
 ```bibtex
-@misc{EmbodiChain,
-  author = {EmbodiChain Developers},
-  title = {EmbodiChain: An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence},
-  month = {November},
-  year = {2025},
-  url = {https://github.com/DexForce/EmbodiChain}
+@article{deng2026embodichaingenerativesimulationmodel,
+  title={{EmbodiChain}: Generative Simulation and Model Learning for {Physical AI}},
+  author={Yueci Deng and Junhui Chen and Yulong Wu and Menghong Xie and Yang Ju and Tao Wang and Siyuan Chen and Chen Ma and Keqi Ye and Zihao Yang and LiZhe Chen and Jian Chen and Jietao Chen and Lihao Zheng and Yunxin Tai and Yanjun Wei and Sheng Xu and Muzi Wang and Jiadong Lin and Wenda Shi and Xudong Han and Chen Yang and Chunhui Wen and Ruiyi Zhao and Ruixiang Wang and Zhen Yang and Ruixin Wu and Fengkai Liu and Chengkun Li and Kecheng Li and Ruixin Jin and Guiliang Liu and Kui Jia},
+  journal={arXiv preprint arXiv:2612.18550},
+  year={2026},
+  url={https://arxiv.org/abs/2612.18550}
 }
 ```
 

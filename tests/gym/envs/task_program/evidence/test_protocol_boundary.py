@@ -55,7 +55,7 @@ def test_shared_evidence_json_preserves_row_validity_and_owns_values(
     unavailable_value: float, encoded_value: float | None
 ) -> None:
     from embodichain.lab.evidence import PhysicalEvidenceBatch, PhysicalEvidenceFrame
-    from embodichain._json_contract import canonical_hash
+    from embodichain.data._json_contract import canonical_hash
 
     ids = torch.tensor([4, 1], dtype=torch.long)
     batch = PhysicalEvidenceBatch(
