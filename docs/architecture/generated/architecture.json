@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "a5f7b5baa8bdb9ff8b3125862a060b70f6428148",
+  "revision": "d41992bf7e3bdcd195d76690191fb8b472d54046",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -681,8 +681,8 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "build_env_cfg_from_args",
-          "start_line": 1985,
-          "end_line": 1985,
+          "start_line": 2004,
+          "end_line": 2004,
           "excerpt": "def build_env_cfg_from_args("
         }
       ],
@@ -4346,8 +4346,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 197,
-          "end_line": 197,
+          "start_line": 187,
+          "end_line": 187,
           "excerpt": "        target=\"embodichain.toolkits.acd.cli:main\","
         }
       ]
@@ -4364,8 +4364,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 72,
-          "end_line": 72,
+          "start_line": 67,
+          "end_line": 67,
           "excerpt": "        target=\"embodichain.data.download:main\","
         }
       ]
@@ -4382,22 +4382,22 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 122,
-          "end_line": 122,
+          "start_line": 117,
+          "end_line": 117,
           "excerpt": "        target=\"embodichain.lab.scripts.run_task:cli\","
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "_load_handler",
-          "start_line": 252,
-          "end_line": 254,
+          "start_line": 242,
+          "end_line": 244,
           "excerpt": "    module_name, attribute = target.split(\":\", maxsplit=1)\n    module = importlib.import_module(module_name)\n    return getattr(module, attribute)"
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "main",
-          "start_line": 288,
-          "end_line": 289,
+          "start_line": 278,
+          "end_line": 279,
           "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
@@ -4414,8 +4414,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 182,
-          "end_line": 182,
+          "start_line": 172,
+          "end_line": 172,
           "excerpt": "        target=\"embodichain.lab.scripts.annotate_grasp:cli\","
         }
       ]
@@ -4432,15 +4432,15 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 51,
-          "end_line": 52,
+          "start_line": 46,
+          "end_line": 47,
           "excerpt": "        name=\"mcp\",\n        target=\"embodichain.cli.mcp:main\","
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "main",
-          "start_line": 288,
-          "end_line": 289,
+          "start_line": 278,
+          "end_line": 279,
           "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
@@ -4475,8 +4475,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 177,
-          "end_line": 177,
+          "start_line": 167,
+          "end_line": 167,
           "excerpt": "        target=\"embodichain.learning.rl.policy_evaluation.cli:cli\","
         }
       ]
@@ -4493,8 +4493,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 87,
-          "end_line": 87,
+          "start_line": 82,
+          "end_line": 82,
           "excerpt": "        target=\"embodichain.gen_sim.scene_engine.cli.start:main\","
         }
       ]
@@ -4511,8 +4511,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 77,
-          "end_line": 77,
+          "start_line": 72,
+          "end_line": 72,
           "excerpt": "        target=\"embodichain.gen_sim.asset_engine.cli.start:main\","
         }
       ]
@@ -4529,22 +4529,22 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 172,
-          "end_line": 172,
+          "start_line": 162,
+          "end_line": 162,
           "excerpt": "        target=\"embodichain.learning.rl.train:cli\","
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "_load_handler",
-          "start_line": 252,
-          "end_line": 254,
+          "start_line": 242,
+          "end_line": 244,
           "excerpt": "    module_name, attribute = target.split(\":\", maxsplit=1)\n    module = importlib.import_module(module_name)\n    return getattr(module, attribute)"
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "main",
-          "start_line": 288,
-          "end_line": 289,
+          "start_line": 278,
+          "end_line": 279,
           "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
@@ -4561,8 +4561,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 212,
-          "end_line": 212,
+          "start_line": 202,
+          "end_line": 202,
           "excerpt": "        target=\"embodichain.lab.scripts.analyze_workspace:cli\","
         }
       ]
@@ -4640,8 +4640,8 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "config_to_cfg",
-          "start_line": 815,
-          "end_line": 818,
+          "start_line": 834,
+          "end_line": 837,
           "excerpt": "    component_resolution = _resolve_gym_components(\n        config, base_dir=base_dir, component_sources=component_sources\n    )\n    config = component_resolution.config"
         }
       ]
@@ -4658,15 +4658,15 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "config_to_cfg",
-          "start_line": 803,
-          "end_line": 803,
+          "start_line": 800,
+          "end_line": 800,
           "excerpt": "    env_cfg = EmbodiedEnvCfg()"
         },
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "build_env_cfg_from_args",
-          "start_line": 2063,
-          "end_line": 2068,
+          "start_line": 2082,
+          "end_line": 2087,
           "excerpt": "        cfg: EmbodiedEnvCfg = config_to_cfg(\n            config_for_registration,\n            manager_modules=get_manager_modules(),\n            source_path=gym_config_source_path,\n            task_program_path_override=getattr(args, \"task_program\", None),\n        )"
         },
         {
