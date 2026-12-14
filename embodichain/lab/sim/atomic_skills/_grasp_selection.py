@@ -266,9 +266,10 @@ def _grasp_label_inputs(
         adjustment = handover_adjustment(options.grasp_retract_distance)
         if handover_from_held:
             endpoints = (request.binding.endpoint("destination", "grasp"),)
-    elif (
-        request.skill_id == "coordinated_pickment"
-        and options.paired_object_to_eef is not None
+    elif request.skill_id == "open_door" and options.handle_grasp_poses is not None:
+        return
+    elif request.skill_id == "coordinated_pickment" and (
+        goal.resume_held or options.paired_object_to_eef is not None
     ):
         return
 
@@ -363,6 +364,7 @@ def _reachable_label_groups(
         [torch.Tensor], torch.Tensor | tuple[torch.Tensor, torch.Tensor]
     ],
     reference_xy: torch.Tensor | None = None,
+    reachable_counts: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
     """Keep the first reachable groups, preferring those with a reachable near roll.
 
@@ -408,6 +410,9 @@ def _reachable_label_groups(
         if isinstance(result, tuple):
             result, travel = result
         ok = (block >= 0) & result.reshape_as(block)
+        if reachable_counts is not None:
+            # Count groups, not wrist variants, before the shortlist discards them.
+            reachable_counts.add_(ok.any(-1).sum(-1))
         # Keep the provider's grasp order within each tier. A far-only group
         # stays available if all nearer orientations fail validation or IK.
         end = offset + chunk
@@ -424,6 +429,8 @@ def _reachable_label_groups(
             travel = travel.reshape(block.shape).to(poses)
             travel = travel.masked_fill(~ok | ~torch.isfinite(travel), torch.inf)
             screened = torch.cat((screened, travel), dim=1)[rows, keep]
+        if reachable_counts is not None:
+            continue
         worst = priority[:, -1]
         if (
             (worst < group_count)
@@ -463,15 +470,19 @@ def motion_ranked_costs(
     eligible: torch.Tensor,
     shortlist: torch.Tensor,
     travel: torch.Tensor,
+    *,
+    tolerance: float = 0.0,
 ) -> torch.Tensor:
     """Costs that put the shortlisted candidates in joint-travel order ahead of the rest.
 
     Eligible candidates are ordered in three groups: shortlisted ones with a finite
     ``travel`` (by travel), shortlisted ones whose travel is not finite, then the other
     eligible ones. Within a group and for equal travel, ``costs`` decides, then the
-    candidate index. Each eligible candidate gets its position in this order as cost, so
-    the order does not depend on the travel's scale; ineligible candidates keep
-    ``costs``. All tensors are ``(B, N)``.
+    candidate index. A travel within ``tolerance`` of the least measured travel of its
+    row counts as equal to it, so ``costs`` decides among those candidates and only a
+    candidate needing more travel is moved behind them. Each eligible candidate gets its
+    position in this order as cost, so the order does not depend on the travel's scale;
+    ineligible candidates keep ``costs``. All tensors are ``(B, N)``.
     """
     base = costs.masked_fill(~eligible, torch.inf).argsort(dim=1, stable=True)
     position = torch.arange(costs.shape[1], device=costs.device).expand_as(base)
@@ -479,6 +490,9 @@ def motion_ranked_costs(
     listed = reachable & shortlist.gather(1, base)
     step = travel.to(costs.dtype).gather(1, base)
     measured = listed & torch.isfinite(step)
+    if tolerance > 0.0:
+        least = step.masked_fill(~measured, torch.inf).amin(dim=1, keepdim=True)
+        step = torch.where(measured & (step <= least + tolerance), least, step)
     group = torch.where(
         measured, 0, torch.where(listed, 1, torch.where(reachable, 2, 3))
     )
@@ -713,7 +727,9 @@ def select_ranked_grasp(
     tcp_tolerance_deg: float | None = None,
     check_selection: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    count_reachable: bool = False,
     motion_candidates: int = 32,
+    motion_tolerance: float = 0.0,
     reference_pose: Callable[[], torch.Tensor] | None = None,
     tie_break_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
     side_motion_cost: Callable[[torch.Tensor], torch.Tensor] | None = None,
@@ -735,7 +751,9 @@ def select_ranked_grasp(
     pool by final TCP +Z in the live object pose, preserving provider order.
 
     ``motion_cost`` overrides the angular preference and ranks the first
-    ``motion_candidates`` reachable groups against one another by joint travel.
+    ``motion_candidates`` reachable groups against one another by joint travel;
+    travel within ``motion_tolerance`` of the least counts as equal, so cache
+    order decides among those groups.
     Further groups retained for sampling or collision fallback follow in cache
     order. Collision rejection tries the other reachable label in the same
     group before eliminating it. Groups beyond the motion shortlist use
@@ -782,6 +800,7 @@ def select_ranked_grasp(
             reference_xy = (
                 object_pose[:, :3, :3].transpose(-1, -2) @ reference[:, :3, :2]
             )
+    reachable_counts = order.new_zeros(len(object_pose)) if count_reachable else None
     ranks, ids, poses, screened = _reachable_label_groups(
         local,
         order,
@@ -789,6 +808,7 @@ def select_ranked_grasp(
         capacity,
         feasible,
         reference_xy,
+        reachable_counts,
     )
     eligible = (ids >= 0).any(-1)
     costs = torch.arange(capacity, device=poses.device, dtype=poses.dtype).expand_as(
@@ -831,7 +851,9 @@ def select_ranked_grasp(
         shortlist = torch.zeros_like(eligible)
         shortlist[:, :compared] = True
         # Cache rank breaks equal travel and orders the groups beyond the shortlist.
-        costs = motion_ranked_costs(costs, eligible, shortlist, motion)
+        costs = motion_ranked_costs(
+            costs, eligible, shortlist, motion, tolerance=motion_tolerance
+        )
 
     while True:
         sample = _sample_pose_candidates(
@@ -889,6 +911,8 @@ def select_ranked_grasp(
         eligible[rejected_rows, rejected_groups] = (
             ids[rejected_rows, rejected_groups] >= 0
         ).any(-1)
+    if reachable_counts is not None:
+        sample.metadata["reachable_group_counts"] = reachable_counts.tolist()
     sample.metadata.update(
         validated_cache=cache_key,
         candidate_ids=ids[rows, selected, chosen_side]

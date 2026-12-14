@@ -57,6 +57,10 @@ def _canonical(value: Any, ancestors: set[int] | None = None) -> Any:
             field.name: _canonical(getattr(value, field.name), ancestors)
             for field in dataclasses.fields(value)
             if not (
+                field.metadata.get("omit_default_from_provenance")
+                and getattr(value, field.name) == field.default
+            )
+            if not (
                 field.metadata.get("omit_none_from_provenance")
                 and getattr(value, field.name) is None
             )
