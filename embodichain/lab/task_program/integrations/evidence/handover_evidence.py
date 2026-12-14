@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields
 import math
 from typing import Any
-from embodichain._json_contract import canonical_hash, json_snapshot
+from embodichain.data._json_contract import canonical_hash, json_snapshot
 from ._values import _digest, _identifier, _path, _bool_rows
 
 __all__ = ["HandOverEvidenceBinding", "normalize_handover_evidence"]

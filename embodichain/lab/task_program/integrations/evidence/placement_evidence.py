@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
-from embodichain._json_contract import canonical_hash, json_snapshot
+from embodichain.data._json_contract import canonical_hash, json_snapshot
 from ._held_evidence import one
 from ._values import _digest, _identifier, _path
 from ._release_evidence import measured_release

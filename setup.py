@@ -41,7 +41,7 @@ EXAMPLES_DIR = THIS_DIR / "examples"
 
 
 class BuildPy(build_py):
-    """Remove retired packages from reused build staging."""
+    """Remove retired packages and modules from reused build staging."""
 
     def run(self) -> None:
         if not (self.dry_run or getattr(self.distribution, "dry_run", False)):
@@ -52,17 +52,21 @@ class BuildPy(build_py):
                 "embodichain_sensors",
                 "embodichain_solvers",
                 "embodichain_tasks",
+                "embodichain/_json_contract.py",
+                "embodichain/_material_catalog.py",
+                "embodichain/neural_planning.py",
+                "embodichain/planner_registry.py",
                 "embodichain/extensions/models/policies",
                 "embodichain/extensions/tasks/manipulation/cable",
                 "embodichain/lab/_scene_config",
                 "embodichain/lab/sim/atomic_actions",
                 "embodichain/toolkits/graspkit/scripts",
             ):
-                stale_package = Path(self.build_lib) / retired_path
-                if stale_package.is_symlink():
-                    stale_package.unlink(missing_ok=True)
-                elif stale_package.is_dir():
-                    shutil.rmtree(stale_package)
+                stale_path = Path(self.build_lib) / retired_path
+                if stale_path.is_symlink() or stale_path.is_file():
+                    stale_path.unlink(missing_ok=True)
+                elif stale_path.is_dir():
+                    shutil.rmtree(stale_path)
         super().run()
 
 

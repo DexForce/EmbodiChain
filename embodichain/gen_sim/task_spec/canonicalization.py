@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 from typing import Final
-from embodichain._json_contract import (
+from embodichain.data._json_contract import (
     canonicalize,
     canonical_json,
     canonical_hash,

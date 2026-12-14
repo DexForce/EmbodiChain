@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
-from embodichain._json_contract import canonical_hash, json_snapshot
+from embodichain.data._json_contract import canonical_hash, json_snapshot
 from ._values import _digest, _identifier, evidence_packet, seal_packet
 from ._control_records import qualified_control_record
 from ._raw_control_evidence import validate_control_acquisition, verify_raw_control
