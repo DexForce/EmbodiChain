@@ -1,9 +1,15 @@
 # Installation
 
-EmbodiChain is a Python framework built on the [DexSim](https://github.com/DexForce) simulation engine (`dexsim_engine` on PyPI). This guide covers system requirements, package indexes, Docker and local install paths, optional policy deployment, NMG input gradients, generative-simulation dependencies, and verification.
+Choose the installation that matches your first workflow. The SDK provides
+simulation, the CLI, and plugin discovery. The optional `embodichain-extensions`
+package supplies official tasks, robot presets, models, solver adapters, sensor
+presets, and benchmarks. Both packages use the same release version.
 
-After installation, follow {doc}`first_run` to create a scene or preview an
-official task.
+> [!NOTE]
+> The split applies to this checkout and releases that publish both packages.
+> Version 0.3.3 still bundles the official features. Until the first paired
+> release, use the [source instructions](#install-from-source) for the new CLI
+> and package layout.
 
 ## Choose your setup
 
@@ -44,15 +50,15 @@ for details.
 
 ## Python and LeRobot compatibility
 
-Installation selects the LeRobot SDK by Python version:
+The `learning` and `extensions` profiles select LeRobot and TorchCodec by
+Python version. The core SDK installs Torch and torchvision independently.
 
 | Python | LeRobot | Hugging Face Hub | Torch / torchvision / TorchCodec | TensorDict |
 | --- | --- | --- | --- | --- |
 | 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.7.x / 0.22.x / 0.5.x | >=0.13, <0.15 |
 | 3.12 | 0.6.1, including training/dataset dependencies | >=1.6, <2 | 2.11.x / 0.26.x / >=0.11.1, <0.12 | >=0.15.3, <0.16 |
 
-Torch remains a direct dependency because the framework uses it independently
-of LeRobot. TorchCodec must match the Torch binary interface; LeRobot's wider
+TorchCodec must match the Torch binary interface. LeRobot's wider
 dependency ranges alone do not enforce that pairing. CI pins exact patch
 versions within each supported profile; package metadata allows patch updates
 within those version lines. Further qualification is tracked in
@@ -69,7 +75,7 @@ python -m pip install torch==2.11.0 torchvision==0.26.0 torchcodec==0.11.1 \
 The SDK matrix CI checks a clean CPU installation, recording/loading, video
 decoding, and an official ACT update/checkpoint/reset. GPU simulation and full policy learning acceptance
 are separate checks. This release requires Python >=3.11 and pins DexSim
-0.6.0rc1. The DexForce index provides Linux x86_64 wheels for CPython 3.11 and
+0.7.0rc1. The DexForce index provides Linux x86_64 wheels for CPython 3.11 and
 3.12; use one of those versions for this release. Python 3.10 is unsupported,
 and versions above 3.12 are outside the current wheel/validation matrix.
 
@@ -83,11 +89,11 @@ retraining.
 
 ## Package indexes
 
-EmbodiChain and its simulation backend are published on a DexForce package index. The isolated Blender worker uses Blender's index for the `bpy` wheel.
+Use PyPI for released SDK packages and the DexForce index for the native DexSim wheels. The isolated Blender worker uses Blender's index for the `bpy` wheel.
 
 | Index | URL | Used for |
 |-------|-----|----------|
-| **DexForce (required)** | `http://pyp.open3dv.site:2345/simple/` | `embodichain`, `dexsim_engine`, and related wheels |
+| **DexForce (required)** | `http://pyp.open3dv.site:2345/simple/` | `dexsim_engine` and related wheels |
 | **Blender (worker only)** | `https://download.blender.org/pypi/` | `bpy` |
 
 Use these flags when installing EmbodiChain or its extras:
@@ -106,7 +112,7 @@ PIP_EXTRA_ARGS="--extra-index-url ${DEXFORCE_INDEX} --trusted-host ${DEXFORCE_TR
 
 ## Docker (recommended for first run)
 
-The public image provides a Python 3.12 runtime with GPU simulation, GenSim,
+The public image built from this checkout includes both packages, Python 3.12, GPU simulation, GenSim,
 cuRobo, and ONNX CUDA deployment. Blender runs in an isolated Python 3.11
 worker. The `ubuntu22.04-cuda12.8` and `ubuntu22.04-cuda12.8-py312` tags refer
 to the same public image.
@@ -118,7 +124,7 @@ for internal registry access, environment selection, source development, and
 dependency locks.
 
 The published image digests in the container guide's validation record belong
-to the earlier DexSim 0.5.1rc1 runtime. For this checkout's DexSim 0.6.0rc1
+to the earlier DexSim 0.5.1rc1 runtime. For this checkout's DexSim 0.7.0rc1
 requirements, build a candidate from the current source or follow the guide's
 source-development instructions to update the selected environment.
 
@@ -180,7 +186,7 @@ before choosing a version for an existing dataset or learning workflow.
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
-uv venv --python 3.12 .venv
+uv venv --seed --python 3.12 .venv
 source .venv/bin/activate
 ```
 
@@ -194,74 +200,90 @@ python -m pip install --upgrade pip
 
 ### 2. Install EmbodiChain
 
-Set the index variables from [Package indexes](#package-indexes), then pick one row.
-For a Python 3.12 / CUDA 12.8 environment, install the matching Torch stack
-from the [compatibility section](#python-and-lerobot-compatibility) first.
-With uv, add `--torch-backend cu128` to the installation command to select that
-CUDA wheel source explicitly.
+Set the variables in [Package indexes](#package-indexes) in your current shell.
+For CUDA 12.8, follow the [Torch wheel instructions](#python-and-lerobot-compatibility)
+or use `uv pip install --torch-backend cu128` with the desired packages.
 
-| Source | Tool | Command |
-|--------|------|---------|
-| PyPI | uv | `uv pip install embodichain ${PIP_EXTRA_ARGS}` |
-| PyPI | pip | `pip install embodichain ${PIP_EXTRA_ARGS}` |
-| Git clone | uv | `uv pip install -e . ${PIP_EXTRA_ARGS}` |
-| Git clone | pip | `pip install -e . ${PIP_EXTRA_ARGS}` |
+#### Install a paired release
 
-**Example — editable install from source with uv:**
+Choose one profile. The last two rows include the official extensions and
+their learning dependencies.
+
+| Workflow | Command |
+| --- | --- |
+| Simulation and external tasks | `python -m pip install embodichain ${PIP_EXTRA_ARGS}` |
+| Training and LeRobot with your own tasks | `python -m pip install 'embodichain[learning]' ${PIP_EXTRA_ARGS}` |
+| Official tasks, robots and models | `python -m pip install 'embodichain[extensions]' ${PIP_EXTRA_ARGS}` |
+| All runtime extras, including GenSim and ONNX deployment | `python -m pip install 'embodichain[all]' ${PIP_EXTRA_ARGS}` |
+
+You can replace `python -m pip install` with `uv pip install` in an active
+environment. For development tools, add `dev` to your selected extras.
+Blender and cuRobo have separate installation steps below.
+
+(install-from-source)=
+#### Install from source
+
+From the root of a checkout containing `extensions/pyproject.toml`, choose
+one method. Use a separate environment for each checkout.
 
 ```bash
-git clone https://github.com/DexForce/EmbodiChain.git
-cd EmbodiChain
-uv venv --python 3.12 .venv && source .venv/bin/activate
-uv pip install -e . --torch-backend cu128 \
-  --extra-index-url http://pyp.open3dv.site:2345/simple/ \
-  --trusted-host pyp.open3dv.site
+# Locked workspace, both editable projects and development tools
+uv sync --locked --all-packages --python 3.12
+source .venv/bin/activate
 ```
 
-**Example — install from PyPI with pip:**
+The lock covers Linux x86-64 on Python 3.11 and 3.12. For a custom Torch
+build or an existing environment, install both projects directly instead.
 
 ```bash
-pip install embodichain \
-  --extra-index-url http://pyp.open3dv.site:2345/simple/ \
-  --trusted-host pyp.open3dv.site
+python -m pip install -e . -e ./extensions ${PIP_EXTRA_ARGS}
 ```
 
-This pulls in `dexsim_engine` (Python package `dexsim`) and the rest of the core dependencies declared in `pyproject.toml`.
+For SDK-only development, run `python -m pip install -e . ${PIP_EXTRA_ARGS}`
+in a fresh environment. Reinstall both projects after switching checkouts or
+changing entry points. Use `python scripts/install_dev.py --extra gensim -- ${PIP_EXTRA_ARGS}`
+to add GenSim to the paired editable installation.
 
+(official-task-environments)=
 ### 3. Official task environments
 
-The main `embodichain` distribution includes the official task environments as
-the `embodichain.extensions.tasks` import package, together with their JSON/YAML configs.
-Both a published-wheel install and `pip install -e .` register the
-`embodichain.tasks` entry point automatically; do not install
-`embodichain/extensions/tasks/` separately.
+The extension wheel registers `embodichain.extensions.tasks` through the
+`embodichain.tasks` entry point and ships its JSON and YAML files. Existing
+`embodichain.extensions.*` imports and configuration references such as
+`embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task.cobotmagic.yaml`
+still work. Use the logical path above even though the checkout stores these
+files under `extensions/src/`.
 
-If you previously installed the separate `embodichain_tasks` distribution
-with `pip install -e embodichain_tasks/` from an older checkout, remove it
-before reinstalling the main project.
+To keep official features when upgrading a bundled installation to a paired release,
+upgrade with the extra in the same command.
 
 ```bash
-pip uninstall -y embodichain_tasks
-pip install -e .
+python -m pip install --upgrade 'embodichain[extensions]' ${PIP_EXTRA_ARGS}
+embodichain doctor
+embodichain list-task
+embodichain list-robot
 ```
 
-Commands can continue to use repository-style paths such as
-`embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task.cobotmagic.yaml`.
-EmbodiChain resolves these paths from the checkout when present and otherwise
-from the installed wheel.
+To remove the official package after upgrading, run
+`python -m pip uninstall embodichain-extensions`. Pip leaves the SDK and
+previously installed dependencies in place. External task packages that use
+only core APIs remain available.
 
 (verify-install)=
 ## Verify installation
 
-### Quick check (all install methods)
+### Check the active environment
 
 ```bash
+embodichain doctor
 python -c "import embodichain, dexsim; print('embodichain', embodichain.__version__); print('dexsim', dexsim.__version__)"
 ```
 
-You should see version strings for both packages with no import errors. To
-check simulation startup, {ref}`run a scene <first-run-scene>` or
-{ref}`preview an official task <first-run-task>`.
+`doctor` reports the SDK version and import location. A core-only installation
+reports `Official extensions absent (core only).` With the official package,
+both versions should match. Run the {ref}`standalone slider <first-run-external>`
+with either installation or {ref}`preview an official task <first-run-task>`
+with the extensions installed.
 
 ### Simulation tutorial (source tree or Docker with repo)
 
@@ -269,7 +291,7 @@ See {ref}`first-run-scene` for the tutorial command and local or remote display 
 
 ## Optional: policy deployment (`policy-deploy`)
 
-Install the `policy-deploy` extra to run ONNX policies with NeuralPlanner/NMG
+The `policy-deploy` extra includes the official extensions. Use it to run ONNX policies with NeuralPlanner/NMG
 or DexSim Motion Policy Kit. It installs `onnxruntime-gpu>=1.20,<1.27` for the
 CUDA 12.x stack; ORT 1.27 and later default to CUDA 13. The base EmbodiChain
 installation does not request ONNX Runtime.
@@ -280,8 +302,8 @@ Use the index variables from [Package indexes](#package-indexes):
 |--------|------|---------|
 | PyPI | uv | `uv pip install "embodichain[policy-deploy]" ${PIP_EXTRA_ARGS}` |
 | PyPI | pip | `pip install "embodichain[policy-deploy]" ${PIP_EXTRA_ARGS}` |
-| Git clone | uv | `uv pip install -e ".[policy-deploy]" ${PIP_EXTRA_ARGS}` |
-| Git clone | pip | `pip install -e ".[policy-deploy]" ${PIP_EXTRA_ARGS}` |
+| Git clone | uv | `uv pip install -e ".[policy-deploy]" -e ./extensions ${PIP_EXTRA_ARGS}` |
+| Git clone | pip | `pip install -e ".[policy-deploy]" -e ./extensions ${PIP_EXTRA_ARGS}` |
 
 The GPU package also provides CPU execution. Install only one of
 `onnxruntime` and `onnxruntime-gpu` in an environment; see the
@@ -300,7 +322,7 @@ python -m pip uninstall -y onnxruntime onnxruntime-gpu
 python -m pip install "embodichain[policy-deploy]" ${PIP_EXTRA_ARGS}
 ```
 
-For an editable checkout, use `-e ".[policy-deploy]"` in the second command.
+For an editable checkout, use `-e ".[policy-deploy]" -e ./extensions` in the second command.
 
 ## NMG input gradients
 
@@ -420,6 +442,9 @@ For Asset Engine usage and LLM configuration, see [Asset Engine](../features/gen
 
 | Symptom | What to try |
 |---------|-------------|
+| `embodichain doctor` is unavailable | Check `python -m pip show embodichain` and the active environment. Older bundled releases lack this command. |
+| Official tasks are missing or a robot preset is unknown | Follow {ref}`official task installation <official-task-environments>`, then restart the process to refresh entry points. |
+| Versions differ or the CLI reports an unexpected checkout | Reinstall the matched pair in one environment and check both paths with `embodichain doctor`. |
 | `Could not find a version` / `No matching distribution` for `embodichain` or `dexsim_engine` | Add the DexForce index and `--trusted-host pyp.open3dv.site` (see [Package indexes](#package-indexes)). |
 | `No module named 'dexsim'` after install | Reinstall with the DexForce index; `dexsim` is provided by the `dexsim_engine` package. |
 | Docker Vulkan / EGL rendering errors | Check NVIDIA Container Toolkit and host driver installation; the run script mounts available JSON files under `/etc` and `/usr/share`. |

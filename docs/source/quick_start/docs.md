@@ -7,7 +7,7 @@ CI. Sphinx imports GenSim modules to generate the API reference, so install the
 `gensim` extra and the pinned documentation toolchain from the repository root.
 
 ```bash
-pip install -e ".[gensim]" \
+pip install -e ".[gensim]" -e ./extensions \
   --extra-index-url http://pyp.open3dv.site:2345/simple/ \
   --trusted-host pyp.open3dv.site \
   --extra-index-url https://download.blender.org/pypi/

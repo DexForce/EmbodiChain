@@ -4364,7 +4364,7 @@
           "symbol": "main",
           "start_line": 267,
           "end_line": 268,
-          "excerpt": "    handler = _load_handler(command.target)\n    handler(arguments[1:])"
+          "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
     },
@@ -4396,7 +4396,7 @@
           "symbol": "main",
           "start_line": 194,
           "end_line": 195,
-          "excerpt": "    handler = _load_handler(command.target)\n    handler(arguments[1:])"
+          "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
     },
@@ -4428,7 +4428,7 @@
           "symbol": "main",
           "start_line": 194,
           "end_line": 195,
-          "excerpt": "    handler = _load_handler(command.target)\n    handler(arguments[1:])"
+          "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
     },

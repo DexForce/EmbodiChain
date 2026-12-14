@@ -101,7 +101,7 @@ windows cannot cross trajectory or train/validation/test boundaries.
 Prepare the published weights and trajectories, evaluate transitions, or
 train a new model with the [Cartpole and Ant examples](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/nerd).
 Use the installed EmbodiChain package with PyTorch on CPU or CUDA. For a
-source checkout, install it with `python -m pip install -e .`.
+source checkout, install it with `python -m pip install -e . -e ./extensions`.
 
 ### Prepare and evaluate
 
