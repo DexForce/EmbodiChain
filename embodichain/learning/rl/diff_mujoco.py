@@ -38,6 +38,7 @@ from embodichain.lab._mujoco_parameters import (
     DIFF_MUJOCO_PARAM_KEYS,
     DiffMuJoCoParamBinding,
     DiffPhysicsParamSpec,
+    adjoint_contacts_valid,
 )
 from embodichain.utils import configclass
 
@@ -48,6 +49,7 @@ __all__ = [
     "DiffMuJoCoEnvMixin",
     "DiffMuJoCoParamBinding",
     "DiffPhysicsParamSpec",
+    "adjoint_contacts_valid",
 ]
 
 DIFF_MUJOCO_PRECISIONS: tuple[str, ...] = ("fp64", "fp32_refined", "fp32", "mixed")

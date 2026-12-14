@@ -24,7 +24,12 @@ from typing import Any, Literal, Protocol
 
 import torch
 
-__all__ = ["DIFF_MUJOCO_PARAM_KEYS", "DiffMuJoCoParamBinding", "DiffPhysicsParamSpec"]
+__all__ = [
+    "DIFF_MUJOCO_PARAM_KEYS",
+    "DiffMuJoCoParamBinding",
+    "DiffPhysicsParamSpec",
+    "adjoint_contacts_valid",
+]
 
 DIFF_MUJOCO_PARAM_KEYS: tuple[str, ...] = (
     "body_mass",
@@ -37,6 +42,34 @@ DIFF_MUJOCO_PARAM_KEYS: tuple[str, ...] = (
     "geom_solref",
 )
 _PAIR_WIDTH_KEYS = frozenset({"pair_friction", "pair_solref", "geom_solref"})
+
+
+def adjoint_contacts_valid(contacts: Any) -> torch.Tensor:
+    """Return which worlds the analytic adjoint can differentiate for one step.
+
+    The forward solver accepts more scenes than the adjoint can differentiate.
+    When a step falls outside the adjoint's coverage, for example a contact
+    between collider types without a contact derivative or more contacts than
+    the adjoint buffer holds, DexSim keeps the forward state finite and marks
+    the world by filling its differentiable contact records with NaN. Every
+    gradient through that step is then NaN for that world.
+
+    Check this flag before backpropagating, so an unusable step is counted or
+    masked instead of spreading NaN through the batch.
+
+    Args:
+        contacts: The ``DifferentiableContactView`` returned by
+            ``step_differentiable_mujoco``, or its raw
+            record tensor of shape ``[worlds, max_contacts, fields]``.
+
+    Returns:
+        Boolean tensor of shape ``[worlds]``. ``True`` means the step has a
+        usable gradient.
+    """
+    raw = getattr(contacts, "raw", contacts)
+    if raw.ndim == 2:
+        raw = raw.unsqueeze(0)
+    return torch.isfinite(raw.detach()).flatten(1).all(dim=1)
 
 
 @dataclass(frozen=True)
