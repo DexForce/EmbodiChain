@@ -422,6 +422,63 @@ def test_hinge_endpoint_requires_exact_producer(target, state, status):
     )
 
 
+def test_goal_preflight_keeps_deployment_evaluation_for_a_new_witness(tmp_path):
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+    from embodichain.lab.task_program.integrations.composition import (
+        load_configured_task_program_deployment,
+    )
+    from embodichain.utils.utility import load_config
+
+    path = (
+        Path(__file__).parents[3]
+        / "embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage"
+        / "task.franka.yaml"
+    )
+    physical = resolve_gym_components(load_config(path), base_dir=path.parent)
+    expected = load_configured_task_program_deployment(
+        task_program=physical.config["task_program"],
+        skill_profile=physical.embodiment_skill_profile,
+        evaluation=physical.evaluation,
+        base_dir=path.parent,
+    )
+    assert set(expected.integration.registration.evaluation_final_refs) == {
+        "cube_contained",
+        "rail_closed",
+        "hand_open",
+        "fingers_clear",
+    }
+    # Project a different witness without the original program's segment validators.
+    text = "Put the cube inside the drawer."
+    proposal = dict(
+        objective=dict(
+            roles=[dict(id="cube"), dict(id="drawer_interior", kind="container")],
+            goal=[
+                dict(
+                    id="store",
+                    predicate="relation",
+                    subject="cube",
+                    reference="drawer_interior",
+                    relation="inside",
+                )
+            ],
+            sources={"store": text},
+        ),
+        calls=[
+            dict(kind="pick", object="cube"),
+            dict(kind="place", object="cube", inside="drawer_interior"),
+        ],
+    )
+    plan = publish(text, "drawer", tmp_path / "plan", proposal, None, deployment=path)
+    checks = plan["deployment_preflight"]
+    assert checks["compilation"] == "passed"
+    assert (
+        checks["integration_fingerprint"]
+        == expected.integration.integration_fingerprint
+    )
+    assert checks["execution_ready"] is False
+    assert checks["physical_verdict"] == "not_evaluated"
+
+
 def test_handover_requires_preceding_acquisition_and_correct_direction():
     objective = dict(
         roles=[{"id": "apple"}],

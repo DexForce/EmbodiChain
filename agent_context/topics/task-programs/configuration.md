@@ -75,6 +75,13 @@ unknown fields and are rejected rather than silently reinterpreted.
 repeats and cyclic targets, assigns stable segment/call indices, preserves
 parallel branches, and returns an immutable `CompiledTaskProgram`.
 
+Catalog preflight and `SemanticCallCompiler.analyze` share held-object checks
+across sequential segments. A known release requires reacquisition before
+further held use. An unknown incoming hold remains a live verification
+requirement. Each parallel branch and the stretch after its barrier start
+independently. Opaque registered effects stop inference. Declared transport
+routes can identify a retained object even when the call only names a target.
+
 ## Semantic integration
 
 `task_program.semantics` contains:
