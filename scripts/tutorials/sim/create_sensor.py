@@ -22,7 +22,7 @@ It shows how to configure a camera sensor, attach it to the robot's end-effector
 from __future__ import annotations
 
 import argparse
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -41,7 +41,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--steps",
         type=int,
         default=0,
-        help="Stop after this many simulation steps; zero runs until Ctrl+C.",
+        help="Stop after this many steps. Zero runs until Ctrl+C and keeps only "
+        "the latest headless snapshot for each of the two poses.",
     )
     return parser
 
@@ -110,11 +111,13 @@ def main(args: argparse.Namespace | None = None) -> None:
     parser = build_parser()
     if args is None:
         args = parser.parse_args()
+    if args.steps < 0:
+        parser.error("--steps must be non-negative")
     # Initialize simulation
     print("Creating simulation...")
     config = SimulationManagerCfg(
         headless=True,
-        device=args.device,
+        **_demo_device_kwargs(args),
         arena_space=3.0,
         render_cfg=RenderCfg(renderer=args.renderer),
         physics_cfg=physics_cfg_for_backend(args.physics),
@@ -256,20 +259,16 @@ def create_robot(sim):
     return robot
 
 
-def get_sensor_image(camera: Camera, headless=False, step_count=0):
-    """
-    Get color, depth, mask, and normals views from the camera,
-    and visualize them in a 2x2 grid (or save if headless).
-    """
-    import matplotlib.pyplot as plt
-
+def get_sensor_image(
+    camera: Camera, headless: bool = False, step_count: int = 0
+) -> None:
+    """Display or save the first environment's four camera channels."""
     camera.update()
     data = camera.get_data()
-    # Get four views
-    rgba = data["color"].cpu().numpy()[0, :, :, :3]  # (H, W, 3)
-    depth = data["depth"].squeeze().cpu().numpy()  # (H, W)
-    mask = data["mask"].squeeze().cpu().numpy()  # (H, W)
-    normals = data["normal"].cpu().numpy()[0]  # (H, W, 3)
+    rgba = data["color"][0, ..., :3].cpu().numpy()
+    depth = data["depth"][0].cpu().numpy()
+    mask = data["mask"][0].cpu().numpy()
+    normals = data["normal"][0].cpu().numpy()
 
     # Normalize for visualization
     depth_vis = (depth - depth.min()) / (np.ptp(depth) + 1e-8)
@@ -294,15 +293,19 @@ def get_sensor_image(camera: Camera, headless=False, step_count=0):
         cv2.imshow("Sensor Views (Color / Depth / Mask / Normals)", grid)
         cv2.waitKey(1)
     else:
+        import matplotlib.pyplot as plt
+
         # Save the 2x2 grid as an image using matplotlib
         fig, axs = plt.subplots(2, 2, figsize=(10, 8))
-        for ax, img, title in zip(axs.flatten(), images, titles):
-            ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-            ax.set_title(title)
-            ax.axis("off")
-        plt.tight_layout()
-        plt.savefig(f"sensor_views_{step_count}.png")
-        plt.close(fig)
+        try:
+            for ax, img, title in zip(axs.flatten(), images, titles):
+                ax.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+                ax.set_title(title)
+                ax.axis("off")
+            fig.tight_layout()
+            fig.savefig(f"sensor_views_{step_count}.png")
+        finally:
+            plt.close(fig)
 
 
 def run_simulation(
@@ -351,17 +354,14 @@ def run_simulation(
                 robot.set_qpos(qpos=arm_position1, joint_ids=arm_joint_ids)
                 print(f"Moving to arm position 1")
 
-                # Refresh and get image from sensor
-                if not use_viser:
-                    get_sensor_image(camera, headless=headless, step_count=step_count)
-
-            if cycle_step == ACTION_SWITCH_INTERVAL:
+            elif cycle_step == ACTION_SWITCH_INTERVAL:
                 robot.set_qpos(qpos=arm_position2, joint_ids=arm_joint_ids)
                 print(f"Moving to arm position 2")
 
-                # Refresh and get image from sensor
-                if not use_viser:
-                    get_sensor_image(camera, headless=headless, step_count=step_count)
+            if not use_viser and cycle_step in (0, ACTION_SWITCH_INTERVAL):
+                # Continuous runs reuse two files instead of filling the disk.
+                frame_index = step_count if max_steps else cycle_step
+                get_sensor_image(camera, headless=headless, step_count=frame_index)
 
             step_count += 1
             if max_steps > 0 and step_count >= max_steps:
@@ -372,8 +372,11 @@ def run_simulation(
         print("Stopping simulation...")
     finally:
         print("Cleaning up...")
-        sim.destroy()
+        sim.destroy(exit_process=False)
 
 
 if __name__ == "__main__":
-    main(_cli_args)
+    try:
+        main(_cli_args)
+    finally:
+        SimulationManager.flush_cleanup_queue()

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import argparse
 import time
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -67,7 +67,7 @@ from embodichain.data import get_data_path
 def main(args):
     config = SimulationManagerCfg(
         headless=True,
-        device=args.device,
+        **_demo_device_kwargs(args),
         num_envs=args.num_envs,
         arena_space=2,
         render_cfg=RenderCfg(renderer=args.renderer),

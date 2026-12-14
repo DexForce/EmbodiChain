@@ -27,7 +27,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -197,7 +197,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     sim = SimulationManager(
         SimulationManagerCfg(
             headless=args.headless,
-            device=args.device,
+            **_demo_device_kwargs(args),
             num_envs=args.num_envs,
             arena_space=args.arena_space,
             enable_entity_gizmo=False,

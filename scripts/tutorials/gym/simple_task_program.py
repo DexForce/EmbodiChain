@@ -34,6 +34,7 @@ import argparse
 from typing import ClassVar
 
 from embodichain.cli.sim import (
+    _demo_device_kwargs,
     add_seed_arg_to_parser,
     add_sim_args_to_parser,
     resolve_seed,
@@ -278,9 +279,8 @@ def main(args: argparse.Namespace) -> None:
         sim_cfg=SimulationManagerCfg(
             num_envs=args.num_envs,
             headless=args.headless,
-            device=args.device,
+            **_demo_device_kwargs(args),
             arena_space=args.arena_space,
-            gpu_id=args.gpu_id,
             physics_cfg=physics_cfg_for_backend(args.physics),
             render_cfg=RenderCfg(renderer=args.renderer),
             visualization=visualization_cfg_from_args(args),

@@ -20,7 +20,7 @@ import argparse
 import time
 from collections.abc import Sequence
 
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 DEFAULT_ARENA_SPACE = 3.0
 
@@ -251,7 +251,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             height=RECORD_HEIGHT,
             headless=True,
             physics_dt=1.0 / 100.0,
-            device=args.device,
+            **_demo_device_kwargs(args),
             physics_cfg=physics_cfg_for_backend(args.physics),
             render_cfg=RenderCfg(renderer=args.renderer),
             num_envs=args.num_envs,

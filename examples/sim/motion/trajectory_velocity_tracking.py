@@ -37,7 +37,7 @@ import argparse
 import csv
 from pathlib import Path
 
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 __all__ = [
     "compute_pose_errors",
@@ -387,7 +387,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         SimulationManagerCfg(
             headless=args.headless,
             physics_dt=args.physics_dt,
-            sim_device=args.device,
+            **_demo_device_kwargs(args),
             num_envs=1,
             arena_space=args.arena_space,
             render_cfg=RenderCfg(renderer=args.renderer),

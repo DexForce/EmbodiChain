@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -82,7 +82,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         height=1080,
         headless=args.headless,
         physics_dt=1.0 / 100.0,  # Physics timestep (100 Hz)
-        device=args.device,
+        **_demo_device_kwargs(args),
         render_cfg=RenderCfg(renderer=args.renderer),
         num_envs=args.num_envs,
         arena_space=3.0,
