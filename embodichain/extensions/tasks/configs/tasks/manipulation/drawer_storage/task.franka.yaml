@@ -11,6 +11,7 @@ embodiment:
   component: ../../../components/embodiments/franka_panda.yaml
   overrides:
     init_pos: [-0.08, -0.10, 0.2]
-    init_rot: [0.0, 0.0, 30.0]
+    # Face the drawer so the initial swing clears the cube on the side table.
+    init_rot: [0.0, 0.0, 135.0]
 collection:
   max_attempts: 1

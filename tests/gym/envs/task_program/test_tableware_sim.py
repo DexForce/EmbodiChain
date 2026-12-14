@@ -282,9 +282,9 @@ def _assert_physical_goal(
 @pytest.mark.subprocess_sim
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("task_name", "variant"),
+    ("task_name", "variant", "seed"),
     [
-        (task, variant)
+        (task, variant, 0)
         for task in ("stack_blocks_two", "blocks_ranking_rgb")
         for variant in (
             "cobotmagic",
@@ -293,18 +293,19 @@ def _assert_physical_goal(
         )
     ]
     + [
-        ("hand_over", "tianji_marvin"),
-        ("hand_over", "dual_franka_robotiq_arg2f_140"),
-        ("repeated_pick_place", "dexforce_w1_030_pika"),
-        ("repeated_pick_place", "dual_franka_robotiq_arg2f_140"),
-        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140"),
-        ("repeated_pick_place", "dual_franka_robotiq_arg2f_140_gensim"),
-        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140_gensim"),
-        ("carton_stocking", "panda.rgbd"),
+        ("stack_blocks_two", "cobotmagic", 2),
+        ("hand_over", "tianji_marvin", 0),
+        ("hand_over", "dual_franka_robotiq_arg2f_140", 0),
+        ("repeated_pick_place", "dexforce_w1_030_pika", 0),
+        ("repeated_pick_place", "dual_franka_robotiq_arg2f_140", 0),
+        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140", 0),
+        ("repeated_pick_place", "dual_franka_robotiq_arg2f_140_gensim", 0),
+        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140_gensim", 0),
+        ("carton_stocking", "panda.rgbd", 0),
     ],
 )
 def test_production_expert_and_dynamic_replay_satisfy_physical_goal(
-    task_name: str, variant: str, tmp_path: Path
+    task_name: str, variant: str, seed: int, tmp_path: Path
 ) -> None:
     """The shared Task Program expert and action replay reach the same physical goal."""
     completed = subprocess.run(
@@ -314,7 +315,7 @@ def test_production_expert_and_dynamic_replay_satisfy_physical_goal(
             _RUN_EPISODE,
             str(Path(__file__).resolve()),
             task_name,
-            "0",
+            str(seed),
             str(tmp_path),
             variant,
         ],
