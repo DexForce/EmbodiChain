@@ -696,6 +696,7 @@ def test_installed_wheel_registers_configured_tasks(tmp_path: Path) -> None:
             "-c",
             """
 from contextlib import redirect_stdout
+import json
 from io import StringIO
 from pathlib import Path
 import sys
@@ -805,6 +806,29 @@ for env_id in ("DrawerStorage-UR5-DexUni-v1", "PlaceObjectDrawer-UR5-DexUni-v1")
     assert spec.cls.create_demo_segments is not EmbodiedEnv.create_demo_segments
     assert spec.task_program_registration is None
 assert (configs.parent / "tableware/place_object_drawer/tabletop_drawer.urdf").is_file()
+
+reference = (
+    "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+)
+with redirect_stdout(StringIO()) as inspection:
+    try:
+        main(["task-program", "inspect", reference, "missing.yaml", "--json", "--explain"])
+    except SystemExit as error:
+        assert error.code == 1
+    else:
+        raise AssertionError("inspection succeeded with a missing deployment")
+report = json.loads(inspection.getvalue())
+assert [error["error_type"] for error in report["errors"]] == ["FileNotFoundError"]
+deployment, = report["deployments"]
+assert deployment["program_id"] == "repeated_cube_pick_place"
+assert Path(deployment["deployment"]).is_relative_to(installed)
+assert [segment["calls"] for segment in deployment["segments"]] == [[i] for i in range(6)]
+assert [call["semantic_id"] for call in deployment["calls"]] == ["pick", "place"] * 3
+assert deployment["scene_binding"]["registry_id"]
+assert deployment["resolved_configuration"]["components"]["embodiment"].endswith(
+    "ur5_dh_pgi_140_80.yaml"
+)
+
 with redirect_stdout(StringIO()) as details:
     main(["show-task", "embodichain.extensions.tasks:pour_water"])
 assert "pour_water" in details.getvalue()

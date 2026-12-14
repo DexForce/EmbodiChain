@@ -113,6 +113,11 @@ COMMANDS = (
         help="Run, preview, or replay a task and collect configured expansions.",
     ),
     Command(
+        name="task-program",
+        target="embodichain.cli.task_program:main",
+        help="Inspect and preflight configured Task Program deployments.",
+    ),
+    Command(
         name="run-example",
         target="embodichain.cli.run_example:main",
         help="List and run Python scripts from the examples directory.",

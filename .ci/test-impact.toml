@@ -325,6 +325,7 @@ risk = "medium"
 [[rules]]
 id = "task-program"
 paths = [
+  "embodichain/cli/task_program.py",
   "embodichain/lab/task_program/**",
   "embodichain/lab/gym/envs/task_program/**",
   "embodichain/extensions/tasks/**",
