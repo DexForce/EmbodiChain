@@ -40,6 +40,12 @@ qualify deterministic checkpoint replay, including RNG and task memory.
 See `embodichain/extensions/tasks/classic_control/differentiable_hover.py`
 and its task-local agents. A free-body hover does not qualify an arbitrary
 fixed-root URDF or a mimic-constrained scene for the adjoint.
+A scene the forward solver accepts can still leave the adjoint without a
+gradient. A contact between collider types without a contact derivative,
+such as a mesh collider on the current DexSim build, keeps the forward state
+finite and turns that world's gradients into NaN. With one solver substep
+the step reports this as the `adjoint_valid` signal. Check it before
+trusting a contact task.
 
 ## Lightweight path
 

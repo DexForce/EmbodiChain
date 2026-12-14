@@ -24,7 +24,10 @@ from typing import TYPE_CHECKING
 import torch
 
 from embodichain.lab.differentiation import DifferentiationCfg
-from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
+from embodichain.lab._mujoco_parameters import (
+    DiffMuJoCoParamBinding,
+    adjoint_contacts_valid,
+)
 from ._newton_fk import _newton_fk
 
 if TYPE_CHECKING:
@@ -159,7 +162,7 @@ class _SceneTransition:
         parameters = (
             self.binding.build_step_params() if self.binding is not None else None
         )
-        impulse = None
+        impulse = valid = None
         for _ in range(self.intervals):
             # The provider already advances all configured solver substeps.
             state = self.scene.functional_step(
@@ -168,10 +171,15 @@ class _SceneTransition:
             if self._compute_impulse:
                 from dexsim.engine.newton_physics import DifferentiableContactView
 
-                force = DifferentiableContactView.from_state(state).normal_force
-                delta = force.detach().sum(-1) * self.dt
+                contacts = DifferentiableContactView.from_state(state)
+                delta = contacts.normal_force.detach().sum(-1) * self.dt
                 impulse = delta if impulse is None else impulse + delta
-        return state, {} if impulse is None else {"contact_impulse": impulse}
+                # One undifferentiable interval makes the whole control step unusable.
+                usable = adjoint_contacts_valid(contacts)
+                valid = usable if valid is None else valid & usable
+        if impulse is None:
+            return state, {}
+        return state, {"contact_impulse": impulse, "adjoint_valid": valid}
 
     def reset_rows(
         self, state: FunctionalSolverState, ids: torch.Tensor, rows: tuple[int, ...]

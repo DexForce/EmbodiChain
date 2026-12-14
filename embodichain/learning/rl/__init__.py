@@ -38,6 +38,7 @@ _LAZY_EXPORTS = {
     "DiffMuJoCoEnvMixin": ("diff_mujoco", "DiffMuJoCoEnvMixin"),
     "DiffMuJoCoParamBinding": ("diff_mujoco", "DiffMuJoCoParamBinding"),
     "DiffPhysicsParamSpec": ("diff_mujoco", "DiffPhysicsParamSpec"),
+    "adjoint_contacts_valid": ("diff_mujoco", "adjoint_contacts_valid"),
     "DifferentiablePhysicsParamsProtocol": (
         "env",
         "DifferentiablePhysicsParamsProtocol",
@@ -103,6 +104,7 @@ __all__ = [
     "DiffMuJoCoEnvMixin",
     "DiffMuJoCoParamBinding",
     "DiffPhysicsParamSpec",
+    "adjoint_contacts_valid",
     "DifferentiablePhysicsParamsProtocol",
     "AdaptiveTruncatedBPTTStrategy",
     "BPTTStrategy",

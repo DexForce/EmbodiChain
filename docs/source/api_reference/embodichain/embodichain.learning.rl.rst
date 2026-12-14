@@ -42,6 +42,7 @@ collection logic, policy/model builders, and training entry points.
       DifferentiableRolloutChunk
       DifferentiableTrainer
       DifferentiableTrainerCfg
+      adjoint_contacts_valid
       DifferentiableRolloutSpec
       DifferentiableEnvProtocol
       EpisodeBoundaryMode

@@ -36,6 +36,7 @@ from embodichain.learning.rl import (
     DiffMuJoCoCfg,
     DiffMuJoCoEnvMixin,
     DiffPhysicsParamSpec,
+    adjoint_contacts_valid,
 )
 from embodichain.learning.rl.algo import APG, APGCfg
 from embodichain.learning.rl.policies import ActorOnly
@@ -308,6 +309,76 @@ def test_batched_contact_force_mass_gradients_match_finite_difference() -> None:
             reference = (force(mass + delta) - force(mass - delta)) / (2 * delta)
         assert (reference > 0).all()
         torch.testing.assert_close(grad, reference, rtol=0.01, atol=1e-4)
+    finally:
+        backend.close()
+
+
+@pytest.mark.parametrize("collider", ["box", "mesh"])
+def test_adjoint_validity_flag_matches_gradient_finiteness(collider: str) -> None:
+    """A step the adjoint cannot differentiate is flagged, never a silent NaN.
+
+    World 0 rests on the ground, world 1 is lifted into free flight. The forward
+    state is finite for either collider. The flag must name exactly the worlds
+    whose state gradient is finite, whichever collider types the adjoint covers.
+    """
+    import newton
+    import warp as wp
+    from dexsim.engine.newton_physics.newton_backend import NewtonBackend
+
+    half = 0.1
+    cfg = DiffMuJoCoCfg.for_rl()
+    backend = NewtonBackend(cfg.to_dexsim_newton_cfg(dt=0.01))
+    try:
+        for _ in range(2):
+            backend.builder.begin_world()
+            backend.builder.add_ground_plane()
+            # Start slightly inside the plane so the contact is active.
+            body = backend.builder.add_body(
+                xform=wp.transform((0.0, 0.0, half - 0.002), wp.quat_identity())
+            )
+            if collider == "box":
+                backend.builder.add_shape_box(body, hx=half, hy=half, hz=half)
+            else:
+                # The same cube as a convex mesh.
+                corners = [
+                    (x, y, z)
+                    for x in (-half, half)
+                    for y in (-half, half)
+                    for z in (-half, half)
+                ]
+                faces = [
+                    (0, 1, 3, 2),
+                    (4, 6, 7, 5),
+                    (0, 4, 5, 1),
+                    (2, 3, 7, 6),
+                    (0, 2, 6, 4),
+                    (1, 5, 7, 3),
+                ]
+                indices = [i for a, b, c, d in faces for i in (a, b, c, a, c, d)]
+                backend.builder.add_shape_mesh(
+                    body,
+                    mesh=newton.Mesh(
+                        np.asarray(corners, dtype=np.float32),
+                        np.asarray(indices, dtype=np.int32),
+                    ),
+                )
+            backend.builder.end_world()
+        backend.finalize()
+        env = DiffMuJoCoEnvMixin()
+        env._init_diff_mujoco(backend.functional_dynamics, cfg)
+        state = env.mujoco_dynamics.default_mujoco_state()
+        state[1, 2] = 1.0
+        state.requires_grad_()
+        next_state, contacts = env.step_differentiable_mujoco(state)
+        (grad,) = torch.autograd.grad(next_state.sum(), state)
+
+        assert torch.isfinite(next_state).all()
+        valid = adjoint_contacts_valid(contacts)
+        assert valid.shape == (2,) and valid.dtype == torch.bool
+        assert torch.equal(valid, torch.isfinite(grad).flatten(1).all(dim=1))
+        assert valid[1], "free flight has no contact to differentiate"
+        if collider == "box":
+            assert valid[0], "plane-box contact is covered by the adjoint"
     finally:
         backend.close()
 

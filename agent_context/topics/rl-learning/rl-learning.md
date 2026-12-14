@@ -65,6 +65,10 @@ to [Newton physics](../simulation-system/physics-configuration.md) with
 Named overrides replace only their selected rows in DexSim's live trainable
 groups. `GradAdvDRController` in `adversarial_dr.py` uses bounded per-world
 parameters. Gym tasks use `env.differentiation` instead of the mixin.
+A world whose step the adjoint cannot differentiate keeps a finite forward
+state and returns NaN gradients. `adjoint_contacts_valid(contacts)` flags
+those worlds. Gym dynamics tasks with one solver substep report it as the
+`adjoint_valid` step signal.
 `trainer.bptt_options` is forwarded to the selected strategy. Independent
 model horizons require a compatible complete or checkpointed strategy.
 Do not route fixed horizons to the asynchronous episode evaluator.

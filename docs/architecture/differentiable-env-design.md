@@ -124,6 +124,16 @@ the same transition. The trajectory is isolated from live state, renderer
 and Manager clocks. Only when S = 1 can the current integration provide
 `contact_impulse` by accumulating normal forces over all intervals.
 
+The forward solver accepts more scenes than the analytic adjoint can
+differentiate. A step outside the adjoint's coverage, for example a contact
+between collider types without a contact derivative, keeps a finite forward
+state while every gradient through it is NaN for that world. With S = 1 the
+transition reports this as `adjoint_valid`, a boolean per environment that is
+false when any interval of the control step was not differentiable.
+`adjoint_contacts_valid` gives the same flag for a single
+`step_differentiable_mujoco` call. Count or mask those rows before
+backpropagation.
+
 ### Reset and gradient boundaries
 
 The first reset initializes every row. A subsequent reset can select unique
