@@ -38,6 +38,7 @@ import xml.etree.ElementTree as ET
 from itertools import islice, product
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
+from uuid import uuid4
 
 import numpy as np
 import yaml
@@ -596,11 +597,16 @@ def _run_case(spec, method, source, root, out, args):
     ).encode()
     name = hashlib.sha256(encoded).hexdigest()
     path = out / (name + ".json")
-    resumed = args.resume and path.exists()
-    if resumed:
-        case = json.loads(path.read_text())
-        if case.get("finished"):
-            return case
+    # Keep the invocation out of the fingerprint so explicit --resume can
+    # still load compatible checkpoints, including ones predating this tag.
+    if (args.resume or getattr(args, "retry", False)) and path.is_file():
+        saved = json.loads(path.read_text())
+        if args.resume or saved.get("invocation_id") == args.invocation_id:
+            if saved.get("finished"):
+                return saved
+            case = saved
+    if hasattr(args, "invocation_id"):
+        case["invocation_id"] = args.invocation_id
     options = dict(
         gripper=spec["gripper"],
         variant=variant,
@@ -922,6 +928,7 @@ class _CaseRun:
 def _case_runs(jobs, args, visual) -> Iterator[_CaseRun]:
     """Load external candidates only when a worker is ready for their case."""
     limit = _run_candidate_limit(args, visual)
+    invocation_id = uuid4().hex
     for index, (spec, method, pose_file) in enumerate(jobs):
         source = None
         if pose_file is not None:
@@ -942,7 +949,10 @@ def _case_runs(jobs, args, visual) -> Iterator[_CaseRun]:
             count=0,
             trials=[],
         )
-        yield _CaseRun(index, spec, method, source, copy(args), case, visual is None)
+        case_args = copy(args)
+        case_args.invocation_id = invocation_id
+        case_args.retry = False
+        yield _CaseRun(index, spec, method, source, case_args, case, visual is None)
 
 
 def _run_individual(jobs, root, args, visual) -> Iterator[dict]:
@@ -994,7 +1004,7 @@ def _run_individual(jobs, root, args, visual) -> Iterator[dict]:
                     )
                     if run.can_retry:
                         run.can_retry = False
-                        run.args.resume = True
+                        run.args.retry = True
                         submit(slot, run)
                         continue
                 if worker_count > 1:
@@ -1241,9 +1251,9 @@ def main(argv: list[str] | None = None) -> None:
         seeds, methods = seeds[:1], methods[:1]
     for obj, hand, seed, method in product(objects, grippers, seeds, methods):
         placements = list(obj.get("placements", {"default": {}}).items())
+        if not placements:
+            raise ValueError(f"At least one placement is required for {obj['id']}")
         if visual is not None:
-            if not placements:
-                raise ValueError(f"At least one placement is required for {obj['id']}")
             placements = placements[:1]
         for placement, overrides in placements:
             spec = dict(

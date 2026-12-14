@@ -328,6 +328,72 @@ def test_gripper_and_category_scores_weight_objects_equally():
     ) == pytest.approx(0.025)
 
 
+def test_comparison_uses_shared_placements_and_keeps_excluded_methods() -> None:
+    cases = []
+    for obj in ("short", "a", "b"):
+        scene = dict(object=obj, category="boxes", gripper="hand", finished=True)
+        # The external method succeeds only on the unpaired placement.
+        hit = [dict(_result(_trace(), True, False), rank=1)]
+        rows = hit if obj == "short" else []
+        cases.append(dict(scene, algorithm="external", count=len(rows), trials=rows))
+        if obj == "short":
+            cases.append(dict(scene, algorithm="generator", exclusion_reason="height"))
+        else:
+            cases.append(dict(scene, algorithm="generator", count=1, trials=hit))
+
+    report = summarize(cases)
+    assert report["complete"] and report["missing_cases"] == 0
+    assert report["excluded_cases"] == 1
+    overall = report["overall"]
+    assert overall["objects"] == overall["shared_cases"] == 2
+    methods = overall["algorithms"]
+    assert methods["generator"]["eligible_cases"] == 2
+    assert methods["generator"]["excluded_cases"] == 1
+    assert methods["external"]["eligible_cases"] == 3
+    assert methods["external"]["successful_trials"] == 1
+    assert methods["external"]["metrics"]["Hit@10"] == 0
+    assert methods["generator"]["metrics"]["Hit@10"] == 1
+    assert overall["paired_difference_ci95"]["external minus generator"]["Hit@10"] == [
+        -1,
+        -1,
+    ]
+
+    short = summarize(cases[:2])
+    assert short["complete"] and short["missing_cases"] == 0
+    group = short["by_gripper_category"]["hand"]["boxes"]
+    assert group["objects"] == 0 and not group["paired_difference_ci95"]
+    generator = group["algorithms"]["generator"]
+    assert generator["eligible_cases"] == generator["missing_cases"] == 0
+    assert generator["excluded_cases"] == 1
+    assert generator["metrics"] is None and generator["ci95"] is None
+    assert group["algorithms"]["external"]["metrics"] is None
+
+    incomplete = summarize(cases[:-1])
+    assert not incomplete["complete"] and incomplete["missing_cases"] == 1
+    assert incomplete["overall"]["algorithms"]["generator"]["metrics"] is None
+
+
+def test_ordinary_suite_rejects_empty_placements(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        cli,
+        "_run_individual",
+        Mock(side_effect=AssertionError("scheduled invalid suite")),
+    )
+    obj = dict(id="block", category="boxes", rigid={})
+    suite = dict(
+        grippers=["FrankaPandaHand"],
+        objects=[obj, dict(obj, id="skipped", placements={})],
+    )
+    config = tmp_path / "suite.yaml"
+    config.write_text(yaml.safe_dump(suite))
+    with pytest.raises(
+        ValueError, match="At least one placement is required for skipped"
+    ):
+        cli.main(["run", "--suite", str(config), "--output", str(tmp_path)])
+
+
 def test_inline_suite_reports_gripper_category_and_instance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -689,6 +755,64 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     assert before["trial_id_prefix"] != after["trial_id_prefix"]
 
 
+def test_fresh_retry_ignores_old_success_before_first_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = dict(
+        object="block",
+        category="blocks",
+        gripper="FrankaPandaHand",
+        seed=0,
+        placement="default",
+        rigid={"uid": "target"},
+    )
+    args = SimpleNamespace(
+        output=tmp_path,
+        workers=1,
+        resume=False,
+        command="run",
+        headless=True,
+        physics="default",
+        num_envs=1,
+    )
+    monkeypatch.setattr(cli, "ProcessPoolExecutor", lambda **_: ThreadPoolExecutor(1))
+
+    def run():
+        (case,) = cli._run_individual([(spec, "antipodal", None)], tmp_path, args, None)
+        return case
+
+    def complete(case, source, options, defaults, path, args):
+        case.update(
+            finished=True, count=1, trials=[dict(rank=1, status="ok", success=True)]
+        )
+        cli._save(path, case)
+        return case
+
+    monkeypatch.setattr(cli, "_evaluate_case", complete)
+    old = run()
+    settle = Mock(side_effect=RuntimeError("failed before first save"))
+    monkeypatch.setattr(cli, "_evaluate_case", settle)
+    failed = run()
+    assert not failed["finished"] and failed["error"] == "failed before first save"
+    assert settle.call_count == 2
+    args.resume = True
+    assert run() == old
+    assert settle.call_count == 2
+
+    # Once this invocation publishes a checkpoint, even a worker exit
+    # before returning its result must not cause the completed work to rerun.
+    def exit_after_save(*values):
+        complete(*values)
+        raise cli.BrokenProcessPool("lost worker after save")
+
+    args.resume = False
+    saved = Mock(side_effect=exit_after_save)
+    monkeypatch.setattr(cli, "_evaluate_case", saved)
+    recovered = run()
+    assert recovered["finished"] and recovered["invocation_id"] != old["invocation_id"]
+    saved.assert_called_once()
+
+
 def test_crashed_retry_retains_reported_ranks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -709,12 +833,28 @@ def test_crashed_retry_retains_reported_ranks(
     assert "hand / cup: worker died on retry" in log
 
 
+@pytest.mark.parametrize("instanceable", [False, True])
 def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instanceable: bool
 ) -> None:
     from pxr import Usd, UsdGeom, UsdPhysics
 
     downloaded = tmp_path / "subset"
+    # A rigid body below two reference boundaries must be visible to the
+    # connectivity check even when both references are instances.
+    part = Usd.Stage.CreateNew(str(tmp_path / "part.usda"))
+    part.SetDefaultPrim(UsdGeom.Xform.Define(part, "/Part").GetPrim())
+    body = UsdGeom.Cube.Define(part, "/Part/Body")
+    body.CreateSizeAttr(0.04)
+    UsdPhysics.RigidBodyAPI.Apply(body.GetPrim())
+    UsdPhysics.CollisionAPI.Apply(body.GetPrim())
+    part.GetRootLayer().Save()
+    wrapper = Usd.Stage.CreateNew(str(tmp_path / "wrapper.usda"))
+    wrapper.SetDefaultPrim(UsdGeom.Xform.Define(wrapper, "/Wrapper").GetPrim())
+    inner = UsdGeom.Xform.Define(wrapper, "/Wrapper/Inner").GetPrim()
+    inner.GetReferences().AddReference("./part.usda")
+    inner.SetInstanceable(instanceable)
+    wrapper.GetRootLayer().Save()
     book, apple, kit, proxy, bottle = [str(UUID(int=i)) for i in (1, 2, 3, 4, 5)]
     for uid, category, body_count in (
         (book, "book", 1),
@@ -728,6 +868,11 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
         stage = Usd.Stage.CreateNew(str(package / f"{uid}.usda"))
         stage.SetDefaultPrim(UsdGeom.Xform.Define(stage, "/Prop").GetPrim())
         for i in range(body_count):
+            if body_count == 2:
+                ref = UsdGeom.Xform.Define(stage, f"/Prop/Part{i}").GetPrim()
+                ref.GetReferences().AddReference(str(tmp_path / "wrapper.usda"))
+                ref.SetInstanceable(instanceable)
+                continue
             cube = UsdGeom.Cube.Define(stage, f"/Prop/Part{i}")
             cube.CreateSizeAttr(0.04)
             # The bundled dynamic overlay must also accept kinematic source assets.
@@ -745,8 +890,8 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
                 (0, 0, 0.04)
             )
             joint = UsdPhysics.FixedJoint.Define(stage, "/Prop/Lid")
-            joint.CreateBody0Rel().SetTargets(["/Prop/Part0"])
-            joint.CreateBody1Rel().SetTargets(["/Prop/Part1"])
+            joint.CreateBody0Rel().SetTargets(["/Prop/Part0/Inner/Body"])
+            joint.CreateBody1Rel().SetTargets(["/Prop/Part1/Inner/Body"])
             stage.GetRootLayer().customLayerData = {
                 "SimReady_Metadata": {
                     "Variants": {
@@ -815,7 +960,10 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
     verts, _ = dexuni_collision_mesh(desc, cfg)
     assert np.ptp(verts[:, 2]) == pytest.approx(0.08)
     original = Usd.Stage.Open(str(downloaded / "objects" / bottle / f"{bottle}.usda"))
-    assert original.GetPrimAtPath("/Prop/Part1").HasAPI(UsdPhysics.CollisionAPI)
+    assert original.GetPrimAtPath("/Prop/Part1").IsInstance() == instanceable
+    assert original.GetPrimAtPath("/Prop/Part1/Inner/Body").HasAPI(
+        UsdPhysics.CollisionAPI
+    )
     assert original.GetPrimAtPath("/Prop/Lid").IsActive()
 
     bundled = (
@@ -1377,8 +1525,11 @@ def test_gpu_cli_isolates_missed_and_held_grasps(
         < centred["peak_axis_acceleration_m_s2"]
         <= centred["peak_acceleration_m_s2"]
     )
+    if hand == "FrankaPandaHand":
+        assert centred["success"] is True
+        assert centred["hold"]["success"] is True
+        assert centred["retention"]["0.4"] is True
     if physics == "default":
-        assert centred["success"]
         assert centred["peak_acceleration_m_s2"] < 1.3 * command_peak
 
 

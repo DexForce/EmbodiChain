@@ -260,11 +260,12 @@ def _ci95(draws):
 
 
 def _group_summary(scenes, methods, repeats):
-    pairs = sorted({pair for pair, _ in scenes})
+    pairs = sorted({pair for pair, _, shared in scenes if shared})
     objects = sorted({obj for obj, _ in pairs})
     group = {
         "objects": len(objects),
         "object_gripper_pairs": len(pairs),
+        "shared_cases": sum(shared for _, _, shared in scenes),
         "algorithms": {},
         "paired_difference_ci95": {},
     }
@@ -272,25 +273,31 @@ def _group_summary(scenes, methods, repeats):
     for method in methods:
         scores = defaultdict(list)
         observed = []
-        missing = 0
-        flow_counts = Counter(total_cases=len(scenes))
-        for pair, observations in scenes:
-            result = observations.get(method)
-            if result is None:
+        missing = excluded = 0
+        flow_counts = Counter()
+        for pair, observations, shared in scenes:
+            if method not in observations:
                 missing += 1
+                continue
+            result = observations[method]
+            if result is None:
+                excluded += 1
                 continue
             case_scores, case_observations, case_flow = result
             flow_counts.update(case_flow)
             if case_scores is None:
                 missing += 1
             else:
-                scores[pair].append(case_scores)
+                if shared:
+                    scores[pair].append(case_scores)
                 observed.append(case_observations)
 
+        eligible = len(scenes) - excluded
+        flow_counts["total_cases"] = eligible
         trials = sum(c["trials"] for c in observed)
         successes = sum(c["successful_trials"] for c in observed)
         flow = {key: flow_counts.get(key) for key in sorted(_FLOW_FIELDS)}
-        if flow["selected_cases"] == len(scenes) and flow["selected_poses"] == 0:
+        if flow["selected_cases"] == eligible and flow["selected_poses"] == 0:
             # Empty candidate sets have known physical counts, including when
             # every case abstained. An unexecuted phase still has no rate.
             for key in flow:
@@ -311,7 +318,9 @@ def _group_summary(scenes, methods, repeats):
         }
         stats = {
             "flow": flow,
-            "completed_cases": len(scenes) - missing,
+            "eligible_cases": eligible,
+            "excluded_cases": excluded,
+            "completed_cases": eligible - missing,
             "missing_cases": missing,
             "trials": trials,
             "successful_trials": successes,
@@ -320,7 +329,7 @@ def _group_summary(scenes, methods, repeats):
             "ci95": None,
             "diagnostics": _diagnostics(observed),
         }
-        if not missing:
+        if not missing and pairs:
             values = np.array([np.mean(scores[pair], axis=0) for pair in pairs])
             complete_scores[method] = values
             stats["metrics"] = dict(zip(_METRICS, values.mean(axis=0).tolist()))
@@ -355,8 +364,9 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
 
     Each object-instance/gripper pair has equal weight within its group after
     averaging its placements and seeds. Missing observations suppress the
-    affected method's ranking scores in that group. Excluded placements do not
-    enter the population. Eligible cases with empty candidate sets score zero.
+    affected method's ranking scores in that group. Rankings and intervals
+    use placements eligible for all methods. Each method retains its own
+    eligibility counts. Eligible cases with empty candidate sets score zero.
     Trial counts, success rates and diagnostics use every measured rank
     from complete cases. Flow counts pool measured evidence at each stage from
     every case, including partially observed trials. Missing counts and rates
@@ -369,9 +379,6 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
     scene_order = {}
     excluded = 0
     for index, case in enumerate(cases):
-        if "exclusion_reason" in case:
-            excluded += 1
-            continue
         obj = (case["category"], case["object"])
         pair = (obj, case["gripper"])
         scene = (pair, case.get("placement", "default"), case.get("seed", 0))
@@ -383,6 +390,12 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
         scene_order[scene] = min(scene_order.get(scene, position), position)
         if method in population[scene]:
             raise ValueError(f"Duplicate benchmark case {scene} for {method}")
+        if "exclusion_reason" in case:
+            # A present null entry is an explicit exclusion. An absent method
+            # still represents missing work, as does an incomplete score.
+            population[scene][method] = None
+            excluded += 1
+            continue
         scores = _case_metrics(case)
         population[scene][method] = (
             scores,
@@ -390,16 +403,17 @@ def summarize(cases: Iterable[dict], *, repeats: int = 2000) -> dict:
             _case_flow(case),
         )
 
-    if not population and not excluded:
+    if not population:
         raise ValueError("Cases and positive bootstrap repetitions are required")
     methods = sorted(methods)
     groups = defaultdict(list)
     for scene in sorted(population, key=scene_order.__getitem__):
         pair, _, _ = scene
         observations = population[scene]
+        shared = all(result is not None for result in observations.values())
         (category, _), hand = pair
         for key in ((None, None), (hand, None), (None, category), (hand, category)):
-            groups[key].append((pair, observations))
+            groups[key].append((pair, observations, shared))
 
     overall = _group_summary(groups.pop((None, None), []), methods, repeats)
     missing = sum(stats["missing_cases"] for stats in overall["algorithms"].values())

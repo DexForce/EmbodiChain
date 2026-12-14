@@ -214,10 +214,13 @@ in spawned processes on the same GPU. `--workers` controls that limit.
 256). PhysX suite workers can set `--physx-found-lost-pairs-capacity` before
 creating each World. The two limits and explicit buffer capacity identify
 checkpoints. Worker count can change when resuming the same checkpoints.
+Only explicit `--resume` can reuse earlier invocations' checkpoints.
 `run --dextrove-root DIR` discovers the downloaded subset's exclusive
 categories and records single-rigid eligibility for the chosen backend.
-For DexUni, `_dextrove.py` uses a USD overlay to freeze connected parts as
-one visual target without a Newton variant or native collision requirement.
+For DexUni, `_dextrove.py` expands nested instances in a USD overlay before
+checking connectivity. It freezes connected parts as one visual target
+without requiring a Newton variant or native collisions.
 The bundled desktop and DexTrove suites check `min_rest_height_m` against the
 highest settled semantic vertex before antipodal sampling. The case inventory
 records exclusions separately from empty candidate sets, which score zero.
+Rankings and paired intervals use the placements eligible for every method.

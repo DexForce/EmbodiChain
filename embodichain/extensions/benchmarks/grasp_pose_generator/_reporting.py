@@ -310,12 +310,13 @@ def _write_report(out, report):
             "",
             "Precision@10 is the fraction of ten ranked slots that pass. Empty slots score zero. "
             "Hit@10 records whether any of those slots passes. "
-            "The all-rank pass rate pools trials in completed cases.",
+            "Rankings use only placements eligible for every method. "
+            "The all-rank pass rate pools each method's completed cases.",
             "",
-            "| Gripper | Object category | Algorithm | Objects | Completed cases | Missing cases | Returned top-10 poses | Passed / tested | Grasp pass rate | "
+            "| Gripper | Object category | Algorithm | Shared objects | Shared cases | Eligible | Excluded | Completed cases | Missing cases | Returned top-10 poses | Passed / tested | Grasp pass rate | "
             + " | ".join(_METRICS)
             + " |",
-            "|---|---|---|---:|---:|---:|---:|---:|---:|" + "---:|" * len(_METRICS),
+            "|---|---|---|" + "---:|" * (9 + len(_METRICS)),
         ]
     )
     for hand, category, group in _metric_groups(report):
@@ -328,7 +329,9 @@ def _write_report(out, report):
             pass_rate = f"{rate:.1%}" if rate is not None else "—"
             returned = stats["flow"]["top10_returned"]
             lines.append(
-                f"| {hand} | {category} | {method} | {group['objects']} | {stats['completed_cases']} | {stats['missing_cases']} | {returned if returned is not None else '—'} | "
+                f"| {hand} | {category} | {method} | {group['objects']} | {group['shared_cases']} | "
+                f"{stats['eligible_cases']} | {stats['excluded_cases']} | {stats['completed_cases']} | "
+                f"{stats['missing_cases']} | {returned if returned is not None else '—'} | "
                 f"{stats['successful_trials']} / {stats['trials']} | {pass_rate} | {cells} |"
             )
     lines.extend(_category_flow_lines(report))

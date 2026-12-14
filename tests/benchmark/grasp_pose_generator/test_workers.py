@@ -34,17 +34,17 @@ from embodichain.extensions.benchmarks.grasp_pose_generator import cli
 def _simulate_worker_exit(spec, method, source, root, out, args):
     name = spec["object"]
     assert os.getpid() != args.parent_pid
-    args.events.append((name, args.resume, "start"))
+    args.events.append((name, args.retry, "start"))
     if name == "cup":
-        if not args.resume:
+        if not args.retry:
             assert args.peer_started.wait(timeout=15)
-            args.events.append((name, args.resume, "exit"))
+            args.events.append((name, args.retry, "exit"))
             os._exit(1)  # Simulate an abrupt native solver failure.
         args.retry_started.set()
     elif name == "book":
         args.peer_started.set()
         assert args.retry_started.wait(timeout=15)
-    args.events.append((name, args.resume, "exit"))
+    args.events.append((name, args.retry, "exit"))
     return dict(spec, finished=True, trials=[], count=0)
 
 
@@ -70,7 +70,7 @@ def test_native_worker_exit_only_retries_its_own_case(
         events = list(args.events)
     assert max(accumulate(1 if event == "start" else -1 for _, _, event in events)) == 2
     assert sorted(
-        (name, resume) for name, resume, event in events if event == "start"
+        (name, retry) for name, retry, event in events if event == "start"
     ) == [
         ("book", False),
         ("cup", False),

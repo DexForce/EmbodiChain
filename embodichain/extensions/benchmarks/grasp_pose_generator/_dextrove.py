@@ -82,6 +82,13 @@ def _visual_rigid_source(path: Path, directory: Path) -> dict:
     if not root:
         raise ValueError("Expected a default prim for the DexTrove visual target")
 
+    # PrimRange skips instance descendants. Expand one level at a time in
+    # the overlay so nested bodies and joints participate in connectivity.
+    while instances := [p for p in Usd.PrimRange(root) if p.IsInstance()]:
+        for instance in instances:
+            if not instance.SetInstanceable(False):
+                raise ValueError(f"Cannot expand USD instance {instance.GetPath()}")
+
     # Keep the authored assembly pose. Independent props in one file must
     # never be welded together just because they share a package.
     prims = list(Usd.PrimRange(root))
@@ -115,10 +122,6 @@ def _visual_rigid_source(path: Path, directory: Path) -> dict:
 
     for joint in joints:
         joint.GetPrim().SetActive(False)
-    # Instance proxies cannot take local schema overrides. Make the changes
-    # only in this lightweight layer, retaining visual transforms and materials.
-    for instance in [p for p in Usd.PrimRange(root) if p.IsInstance()]:
-        instance.SetInstanceable(False)
     for prim in list(Usd.PrimRange(root)):
         for api in (
             UsdPhysics.RigidBodyAPI,

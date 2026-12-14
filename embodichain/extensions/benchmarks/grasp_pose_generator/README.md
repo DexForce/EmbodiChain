@@ -76,6 +76,8 @@ Each active worker needs GPU and host memory for its own scene. Use
 `--workers` to adjust the number of concurrent cases and `--num-envs` to
 size each scene. You can change the worker count when resuming in the same
 output directory. Keep one worker for native window playback.
+Without `--resume`, an automatic retry can only reuse checkpoints written by
+the current invocation. Use `--resume` to reuse compatible earlier runs.
 
 For each gripper, object, placement, seed and algorithm, `--candidate-limit`
 sets how many ranked poses to retain, and `--num-envs` sets how many to
@@ -345,6 +347,8 @@ a new checkpoint with `--resume`.
 built-in antipodal generator on the object's semantic mesh. In an ordinary
 suite, each call samples 10,000 surface rays. Use an empty file
 to record an algorithm's abstention. Missing files are input errors.
+Omitting `placements` selects the default pose. An explicit `placements: {}`
+is invalid because it would silently skip the object.
 
 The suite-wide `collision_threshold` sets the open-gripper clearance in metres
 for built-in antipodal candidates. The bundled suite and its visual preset use
@@ -394,10 +398,15 @@ grasps in the first ten slots divided by ten. Missing candidate slots score zero
 **Hit@10** records whether any of those slots passes. Seeds and placements are
 averaged within each object-instance/gripper pair, then pairs receive equal weight.
 These scores are available overall, by gripper, by category and by gripper/category.
+Rankings and bootstrap intervals use the same object, gripper, placement and
+seed combinations for all methods. If any method excludes a combination, the
+comparison skips it for every method. The report shows the shared case count
+and each method's eligible and excluded counts. With no shared cases, scores
+and intervals are unavailable and the methods remain listed.
 A completed empty case scores zero. An incomplete case suppresses the affected
 group's ranking scores. The all-rank pass rate pools successful and tested
-candidates from complete cases. Returned top-ten poses count the actual occupied
-slots across frozen cases.
+candidates from each method's complete eligible cases. Returned top-ten
+poses count the actual occupied slots across frozen cases.
 
 The category tables pool **stage-specific counts** across hands for each method.
 Each percentage shows its numerator and measured denominator.
