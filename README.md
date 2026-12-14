@@ -112,7 +112,7 @@ If you find EmbodiChain helpful for your research, please consider citing our wo
 
 ```bibtex
 @misc{deng2026embodichaingenerativesimulationmodel,
-  title = {EmbodiChain: Generative Simulation and Model Learning for Physical AI},
+  title = {{EmbodiChain}: Generative Simulation and Model Learning for {Physical AI}},
   author = {Yueci Deng and Junhui Chen and Yulong Wu and Menghong Xie and
     Yang Ju and Tao Wang and Siyuan Chen and Chen Ma and Keqi Ye and Zihao Yang
     and LiZhe Chen and Jian Chen and Jietao Chen and Lihao Zheng and Yunxin Tai
