@@ -59,14 +59,14 @@ class _CheckpointedControlEnv:
         dtype: torch.dtype = torch.float64,
         terminate_env0_at: int | None = None,
         truncate_env1_at: int | None = None,
-        soft_continuation: bool = False,
+        transition_weights: bool = False,
     ) -> None:
         self.num_envs = num_envs
         self.device = torch.device("cpu")
         self.dtype = dtype
         self.terminate_env0_at = terminate_env0_at
         self.truncate_env1_at = truncate_env1_at
-        self.soft_continuation = soft_continuation
+        self.transition_weights = transition_weights
         self.single_observation_space = Box(-1000.0, 1000.0, (2,))
         self.single_action_space = Box(-1000.0, 1000.0, (2,))
         self._pos = torch.zeros((num_envs, 1), dtype=dtype)
@@ -121,8 +121,15 @@ class _CheckpointedControlEnv:
 
         pre_reset_obs = self._obs()
         info: dict[str, Any] = {"terminal_observation": pre_reset_obs}
-        if self.soft_continuation:
+        if self.transition_weights:
             info["continuation"] = torch.sigmoid(0.5 - self._pos[:, 0].square())
+            # A one-step gap at a block boundary and an invalid suffix.
+            # Leave the rewards nonzero so a missed mask is observable.
+            for key, step in (("valid", self._step), ("next_valid", self._step + 1)):
+                mask = torch.ones_like(terminated)
+                mask[0] = step != 3
+                mask[-1] = step < 8
+                info[key] = mask
 
         done = terminated | truncated
         if bool(done.any()):
@@ -344,7 +351,7 @@ def test_checkpointed_bptt_matches_full_bptt_to_machine_precision(
             dtype=torch.float64,
             terminate_env0_at=4,
             truncate_env1_at=6,
-            soft_continuation=True,  # Plain APG must ignore this in both passes.
+            transition_weights=True,
         )
         assert isinstance(env, CheckpointedDifferentiableEnvProtocol)
         policy, algo = _make_policy_and_algo(
@@ -657,13 +664,24 @@ def test_ahac_closed_loop_horizon_shrinks_on_instability_and_recovers(
     restored.load_checkpoint(ckpt)
     assert restored.num_updates == 2
     assert restored.bptt_strategy.current_segment_length == 5
+    resumed = restored.update_once()
+    assert resumed["bptt_num_chunks"] == 2
+    assert resumed["bptt_current_segment_length"] == 6
 
-    mismatched = DifferentiableTrainer(
-        trainer.cfg,
-        env2,
-        policy2,
-        algo2,
-        bptt_strategy=AdaptiveTruncatedBPTTStrategy(min_segment_length=3),
-    )
-    with pytest.raises(ValueError, match="trainer_config.min_segment_length"):
-        mismatched.load_checkpoint(ckpt)
+    for key, changed in {
+        "min_segment_length": 3,
+        "contact_metric_key": "force",
+        "shrink_factor": 0.25,
+        "growth_step": 2,
+        "max_clipped_fraction": 0.1,
+    }.items():
+        options = {"min_segment_length": 2, key: changed}
+        mismatched = DifferentiableTrainer(
+            trainer.cfg,
+            env2,
+            policy2,
+            algo2,
+            bptt_strategy=AdaptiveTruncatedBPTTStrategy(**options),
+        )
+        with pytest.raises(ValueError, match=rf"trainer_config\.{key}"):
+            mismatched.load_checkpoint(ckpt)

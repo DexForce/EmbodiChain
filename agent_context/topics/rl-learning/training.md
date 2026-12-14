@@ -112,9 +112,14 @@ never shortens a scheduled horizon to satisfy `total_timesteps`; without an
 explicit timestep budget, CLI `iterations` maps to an exact optimizer-update
 budget.
 
+Plain APG uses the same reward mask for complete and checkpointed rollouts.
+An invalid row skips its current reward but still consumes a discount step.
+Only `done` stops subsequent rewards. Soft survival and successor validity
+weighting belong to APG Actor-Critic.
+
 Programmatic `APG.accumulate_complete_rollout()` also accepts a graph-connected
 `terminal_value` per environment. It contributes with the full-horizon discount
-only to rows without a hard termination or truncation. The caller owns value
+only to valid final rows without a hard termination or truncation. The caller owns value
 fitting, freezing estimator parameters while retaining state gradients, and any
 soft survival multiplier. The common trainer does not fit a value function
 automatically.

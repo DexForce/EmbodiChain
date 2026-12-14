@@ -73,14 +73,16 @@ def complete_discounted_return(
 
     Unlike segmented TBPTT returns, complete-rollout discounting never restarts
     after ``done``. This excludes rewards emitted by any automatic reset during
-    the fixed full horizon.
+    the fixed full horizon. A false ``valid`` masks only the current reward,
+    so later valid steps still contribute until the first ``done``.
 
     Args:
         rollout: Complete graph-preserving trajectory.
         gamma: Per-step discount factor.
         terminal_value: Optional value at the final next state, shaped like
             one reward row. It retains gradients and contributes with discount
-            ``gamma**num_steps`` only for rows with no termination or truncation.
+            ``gamma**num_steps`` only for valid final rows without a prior or
+            current termination or truncation.
             Callers own value estimation and any differentiable soft survival.
 
     Returns:
@@ -191,54 +193,29 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             raise ValueError("accumulation_scale must be positive.")
 
         if chunk.episode_boundary is EpisodeBoundaryMode.STOP:
-            if chunk.initial_discount is None and chunk.initial_weight is None:
-                returns = complete_discounted_return(
-                    rollout, self.cfg.gamma, terminal_value=chunk.terminal_value
-                )
-                entropy_returns = torch.zeros_like(returns)
-                discount = torch.ones_like(returns)
-                alive = torch.ones_like(returns, dtype=torch.bool)
-                for transition in rollout.transitions:
-                    if "entropy" in transition.policy_output.keys():
-                        entropy_returns = entropy_returns + (
-                            discount
-                            * transition.policy_output["entropy"]
-                            * alive.to(discount.dtype)
-                        )
-                    alive = alive & ~transition.done
-                    discount = discount * self.cfg.gamma
-            else:
-                sample_reward = rollout.transitions[0].reward
-                discount = (
-                    torch.ones_like(sample_reward)
-                    if chunk.initial_discount is None
-                    else chunk.initial_discount.to(
-                        dtype=sample_reward.dtype, device=sample_reward.device
+            returns = complete_discounted_return(
+                rollout, self.cfg.gamma, terminal_value=chunk.terminal_value
+            )
+            entropy_returns = torch.zeros_like(returns)
+            discount = torch.ones_like(returns)
+            alive = torch.ones_like(returns, dtype=torch.bool)
+            for transition in rollout.transitions:
+                if "entropy" in transition.policy_output.keys():
+                    entropy_returns = entropy_returns + (
+                        discount
+                        * transition.policy_output["entropy"]
+                        * alive.to(discount.dtype)
                     )
-                )
-                weight = (
-                    torch.ones_like(sample_reward)
-                    if chunk.initial_weight is None
-                    else chunk.initial_weight.to(
-                        dtype=sample_reward.dtype, device=sample_reward.device
-                    )
-                )
-                returns = torch.zeros_like(sample_reward)
-                entropy_returns = torch.zeros_like(sample_reward)
-                for transition in rollout.transitions:
-                    returns = returns + discount * weight * transition.reward
-                    if "entropy" in transition.policy_output.keys():
-                        entropy_returns = entropy_returns + (
-                            discount * weight * transition.policy_output["entropy"]
-                        )
-                    weight = weight * (~transition.done).to(weight.dtype)
-                    discount = discount * self.cfg.gamma
-                if chunk.terminal_value is not None:
-                    if chunk.terminal_value.shape != returns.shape:
-                        raise ValueError(
-                            "terminal_value must have one value per environment."
-                        )
-                    returns = returns + discount * weight * chunk.terminal_value
+                alive = alive & ~transition.done
+                discount = discount * self.cfg.gamma
+
+            # A replay block has the same local objective as a full rollout.
+            # Only the discount and survival through prior blocks carry over.
+            for prefix in (chunk.initial_discount, chunk.initial_weight):
+                if prefix is not None:
+                    factor = prefix.to(returns)
+                    returns = returns * factor
+                    entropy_returns = entropy_returns * factor
         elif chunk.episode_boundary is EpisodeBoundaryMode.RESTART:
             initial_discount = (
                 chunk.initial_discount
