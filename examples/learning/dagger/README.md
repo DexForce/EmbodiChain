@@ -108,31 +108,13 @@ contains an ensemble coefficient. Explicit `supervision="chunk"` enables a
 longer query period and native-style temporal ensembling. Selected lane resets
 invalidate only their plans and histories.
 
-## Opt-in experiments
+## Streaming DAgger and telemetry
 
-`StageReplayPolicy` is disabled by default. An enabled policy uses independent
-stage calibration and distinct-scene coverage to assign collection probabilities.
-Its initial mixture is 25% full-history uniform, 25% latest-version data and 50%
-stage-directed data. Missing or zero-mass eligible pools fall back to full history.
-Stage requests require a task-provided acquisition callback; calibration never
-uses the final test set. The CPU recipe demonstrates this with `--stage-replay`.
-
-`StreamingDaggerTrainer` is a separate variant, using one producer group per
-frozen snapshot. It overlaps production and archived-history training, then
-waits within a finite deadline when the configured snapshot update budget is
-exhausted. Its checkpoint is a warm-start artifact, not exact worker recovery.
-
-`CoverageReleaseLedger` can delay archival acknowledgement until distinct valid
-anchors have participated in successful synchronized updates. Repeating one
-anchor does not increase unique coverage. A mandatory update-age bound releases
-an archived group while reporting unmet coverage. Its bound must fit the
-streaming snapshot budget. Full historical labels remain available after release.
-
-Compare uniform sampling, fixed source mixtures, the existing 192-draw floor,
-and each experimental mechanism separately before combining them. Match expert
-queries and optimizer budgets in separate experiments, use at least five seeds,
-and report pure-student success, stage success, independent scene coverage and
-label latency. These mechanisms do not currently claim a measured learning gain.
+`StreamingDaggerTrainer` is an explicit asynchronous variant using one producer
+group per frozen snapshot. It overlaps production and archived-history training,
+durably archives each group before acknowledging reuse, and waits within a finite
+deadline when the configured snapshot update budget is exhausted. Its checkpoint
+is a warm-start artifact, not exact live-worker recovery.
 
 ODS writes snapshot, archival and first-successful-update events to events.jsonl
 and CPU-ready label events to label_events.jsonl in its snapshot directory.
@@ -147,11 +129,10 @@ when a new backend instance is created. Telemetry can be disabled explicitly.
 python -m pytest -q tests/learning/il tests/data_pipeline/test_tensor_shards.py
 # Native ACT checks require the repository's LeRobot 0.6.1 environment.
 python -m pytest -q tests/models/policy/test_act_dagger.py
-python -m scripts.benchmark.data_pipeline.dagger_shards --output /tmp/dagger-shards.md
 ```
 
 Production-contract tests cover backend equivalence beyond ring capacity,
 checkpoint rollback protection, private expert RNG recovery, archival failures,
-ACT masks and lane caches, and opt-in sampling/coverage behavior. The ODS
+ACT masks and lane caches, and streaming warm-start behavior. The ODS
 equivalence test uses the real publication controller with deterministic
 in-process physical dispatch; native simulator qualification remains separate.

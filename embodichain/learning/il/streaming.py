@@ -36,7 +36,6 @@ from .types import (
     PolicyAdapter,
     TorchPolicyAdapter,
 )
-from .experiments import CoverageReleaseCfg, CoverageReleaseLedger, StageReplayPolicy
 from .phases import DaggerPhaseController
 from .trainer import (
     _RecentHistorySampler,
@@ -62,8 +61,7 @@ class StreamingDaggerCfg:
         beta: Expert execution schedule over collecting snapshots.
         drain_pending_on_completion: Finish and durably archive the already
             requested producer group before the final checkpoint. It earns no
-            optimizer credit and starts no additional snapshot. This opt-in
-            requires coverage retention to be disabled.
+            optimizer credit and starts no additional snapshot.
     """
 
     total_updates: int = MISSING
@@ -86,9 +84,6 @@ class StreamingDaggerTrainer:
         learner: Shared supervised learner.
         output: Fresh run directory for a final warm-start snapshot.
         policy_factory: Wrap an owned model for frozen collection.
-        replay_policy: Optional stage-directed experiment; defaults to uniform.
-        coverage: Optional effective-coverage retention experiment.
-        calibrate: Optional independent stage calibration at snapshot boundaries.
         training_states: Optional successful-update/checkpoint participants.
         phase_controller: Optional fixed-update activation and beta controller,
             automatically registered under ``dagger_phase``.
@@ -107,11 +102,6 @@ class StreamingDaggerTrainer:
         output: str | Path,
         *,
         policy_factory: Callable[[nn.Module], PolicyAdapter] = TorchPolicyAdapter,
-        replay_policy: StageReplayPolicy | None = None,
-        coverage: CoverageReleaseCfg | None = None,
-        calibrate: (
-            Callable[[PolicyAdapter], Mapping[int, tuple[int, int]]] | None
-        ) = None,
         training_states: Mapping[str, SupervisedTrainingState] | None = None,
         phase_controller: DaggerPhaseController | None = None,
     ) -> None:
@@ -126,22 +116,6 @@ class StreamingDaggerTrainer:
         if type(cfg.drain_pending_on_completion) is not bool:
             raise ValueError("Completion drain must be a Boolean declaration")
         cfg.beta.value(0)
-        if (
-            cfg.drain_pending_on_completion
-            and coverage is not None
-            and coverage.enabled
-        ):
-            raise ValueError(
-                "Completion drain requires coverage retention to be disabled"
-            )
-        if (
-            coverage is not None
-            and coverage.enabled
-            and coverage.max_resident_updates > cfg.max_updates_per_snapshot
-        ):
-            raise ValueError(
-                "Coverage age bound must fit the policy-refresh update budget"
-            )
         if torch.distributed.is_initialized():
             raise ValueError("Streaming DAgger currently uses a single learner process")
         self.cfg, self.backend, self.expert, self.learner = (
@@ -151,7 +125,7 @@ class StreamingDaggerTrainer:
             learner,
         )
         self.output = Path(output)
-        self.policy_factory, self.calibrate = policy_factory, calibrate
+        self.policy_factory = policy_factory
         self.training_states = _training_states(training_states, phase_controller)
         self.phase_controller = phase_controller
         if phase_controller is not None and (
@@ -167,18 +141,12 @@ class StreamingDaggerTrainer:
         self._recent_sampler = _RecentHistorySampler(
             cfg.recent_fraction, cfg.recent_episodes
         )
-        self.replay = replay_policy or StageReplayPolicy()
-        self.coverage = (
-            CoverageReleaseLedger(coverage)
-            if coverage is not None and coverage.enabled
-            else None
-        )
 
     def run(self) -> dict[str, Any]:
         """Train an explicitly asynchronous variant and close its producer.
 
         Returns:
-            Successful update, archive, coverage and checkpoint receipts.
+            Successful update, archive and checkpoint receipts.
         """
         self.output.mkdir(parents=True, exist_ok=False)
         dataset = self.backend.dataset
@@ -188,8 +156,6 @@ class StreamingDaggerTrainer:
         sampler = torch.Generator(device="cpu").manual_seed(self.cfg.seed + 104729)
         started = self.learner.num_updates
         boundary = started
-        pending: set[int] = set()
-        releases = []
         metrics: dict[str, Any] = {}
         collecting_phase: str | None = None
 
@@ -203,8 +169,6 @@ class StreamingDaggerTrainer:
             rng = _rng_state()
             try:
                 policy = snapshot()
-                if self.calibrate:
-                    self.replay.calibrate(self.calibrate(snapshot()))
                 request = CollectionRequest(
                     version,
                     version,
@@ -215,7 +179,6 @@ class StreamingDaggerTrainer:
                         else self.phase_controller.beta_for_collection(schedule_round)
                     ),
                     self.cfg.seed + 1009 * schedule_round,
-                    self.replay.collection_probabilities(view),
                 )
                 self.backend.begin(policy, self.expert, request)
                 if self.phase_controller is not None:
@@ -231,36 +194,14 @@ class StreamingDaggerTrainer:
             nonlocal view
             if receipt is None:
                 return
-            if self.coverage:
-                self.coverage.register(
-                    receipt["generation"],
-                    receipt["frames"],
-                    archived_manifest=receipt["manifest"],
-                    update=self.learner.num_updates,
-                )
-                pending.add(receipt["generation"])
-            else:
-                self.backend.acknowledge(receipt["generation"])
+            self.backend.acknowledge(receipt["generation"])
             view = dataset.view()
-
-        def release_ready() -> None:
-            if self.coverage:
-                for generation in sorted(pending):
-                    if self.coverage.ready(generation, update=self.learner.num_updates):
-                        self.backend.acknowledge(generation)
-                        releases.append(
-                            self.coverage.release(
-                                generation, update=self.learner.num_updates
-                            )
-                        )
-                        pending.remove(generation)
 
         try:
             publish()
             ingest(self.backend.poll(wait=not view.size))
             device = next(self.learner.model.parameters()).device
             while self.learner.num_updates - started < self.cfg.total_updates:
-                release_ready()
                 ingest(self.backend.poll())
                 if (
                     self.learner.num_updates - boundary
@@ -288,14 +229,9 @@ class StreamingDaggerTrainer:
                         )
                 candidate = torch.Generator(device="cpu")
                 candidate.set_state(sampler.get_state())
-                if not self.replay.cfg.enabled and self.cfg.recent_fraction > 0.0:
-                    indices = self._recent_sampler.sample(
-                        view, self.cfg.batch_size, candidate
-                    )
-                else:
-                    indices = self.replay.sample_indices(
-                        view, self.cfg.batch_size, candidate
-                    )
+                indices = self._recent_sampler.sample(
+                    view, self.cfg.batch_size, candidate
+                )
                 record = view.read(indices)
                 batch = view.encoder(record)
                 metrics = self.learner.update(batch.to(device))
@@ -305,13 +241,6 @@ class StreamingDaggerTrainer:
                     torch.cuda.synchronize(device)
                 sampler.set_state(candidate.get_state())
                 self.backend.record_update(record, update=self.learner.num_updates)
-                if self.coverage:
-                    consumed = batch.masks["valid"].reshape(len(indices), -1)
-                    self.coverage.commit(
-                        {**record, "label_valid": consumed},
-                        update=self.learner.num_updates,
-                    )
-            release_ready()
             completion_drain = dict(generations=[], samples_added=0)
             if self.cfg.drain_pending_on_completion:
                 previous_size = view.size
@@ -331,13 +260,9 @@ class StreamingDaggerTrainer:
                 cfg=self.cfg.to_dict(),
                 schema=dataset.schema,
                 encoder_id=dataset.encoder_id,
-                replay=self.replay.state_dict(),
-                coverage=None if self.coverage is None else self.coverage.cfg.to_dict(),
                 expert_id=self.expert.expert_id,
                 sampler=sampler.get_state(),
                 last_metrics=metrics,
-                releases=releases,
-                resident_generations=sorted(pending),
             )
             if self.cfg.drain_pending_on_completion:
                 state["completion_drain"] = completion_drain
@@ -353,7 +278,6 @@ class StreamingDaggerTrainer:
                 updates=self.learner.num_updates - started,
                 samples=view.size,
                 snapshots=schedule_round,
-                releases=releases,
                 checkpoint=str(path),
                 metrics=metrics,
                 **(

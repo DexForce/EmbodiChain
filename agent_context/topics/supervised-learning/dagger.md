@@ -61,11 +61,9 @@ output and require first-action execution without temporal ensemble. Direct
 expert chunks and executed expert segments have distinct encoding entry points;
 segment targets stop at resets, handoffs and missing labels.
 
-`experiments.py` contains disabled-by-default stage acquisition/replay and
-coverage-release policies. `streaming.py` is an explicit one-group-per-snapshot
+`streaming.py` is an explicit one-group-per-snapshot
 variant with bounded update age and waits. Its artifacts support warm starts,
-not exact restoration of live producers. Calibration belongs to independent
-development scenes and acquisition mapping remains task-owned.
+not exact restoration of live producers.
 
 Use `tests/learning/il/`, shard tests and `tests/models/policy/test_act_dagger.py`
 for contract checks. The [CPU recipe](../../../examples/learning/dagger/README.md)

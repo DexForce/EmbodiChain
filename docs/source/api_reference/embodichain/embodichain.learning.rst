@@ -28,11 +28,8 @@ first unavailable label or segment change.
 .. autosummary::
 
    DaggerActions
-   DaggerRound
-   advance_round
    dagger_actions
    expert_window_mask
-   mixed_rollout_step
    BetaScheduleCfg
    DaggerCfg
    ExpertLabels
@@ -48,10 +45,6 @@ first unavailable label or segment change.
    DaggerTrainer
    DaggerPhaseCfg
    DaggerPhaseController
-   StageReplayCfg
-   StageReplayPolicy
-   CoverageReleaseCfg
-   CoverageReleaseLedger
    StreamingDaggerCfg
    StreamingDaggerTrainer
    TaskProgramExpertCfg
@@ -92,13 +85,9 @@ restoring that state does not restore an in-flight environment or producer.
 Optional ODS collection archives complete groups before acknowledging reuse.
 The worker factory owns task-specific policy and expert construction. Streaming
 is a separate asynchronous variant; its saved artifacts support warm starts,
-not exact restoration of live producers. Stage and coverage mechanisms are
-explicit experiments and do not imply a measured learning improvement.
+not exact restoration of live producers.
 
 .. automodule:: embodichain.learning.il.ods
-   :members:
-
-.. automodule:: embodichain.learning.il.experiments
    :members:
 
 .. automodule:: embodichain.learning.il.streaming

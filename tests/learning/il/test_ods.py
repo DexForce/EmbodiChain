@@ -37,7 +37,6 @@ from embodichain.learning.il import (
     TorchPolicyAdapter,
     StreamingDaggerCfg,
     StreamingDaggerTrainer,
-    CoverageReleaseCfg,
 )
 from embodichain.learning.il.ods import (
     ODSDaggerCollector,
@@ -274,9 +273,7 @@ def test_local_and_ods_training_updates_match(tmp_path, backend_factory):
             seen.add(key)
 
 
-def test_streaming_variant_uses_coverage_and_closes_its_worker(
-    tmp_path, backend_factory
-):
+def test_streaming_variant_archives_and_closes_its_worker(tmp_path, backend_factory):
     trainer = make_trainer(tmp_path / "learner")
     backend = backend_factory(trainer.dataset, nonlinear=True)
     stream = StreamingDaggerTrainer(
@@ -285,19 +282,14 @@ def test_streaming_variant_uses_coverage_and_closes_its_worker(
         Expert(),
         trainer.learner,
         tmp_path / "stream",
-        coverage=CoverageReleaseCfg(
-            enabled=True, target_anchors=32, max_resident_updates=3
-        ),
     )
     result = stream.run()
     assert result["updates"] == 9 and result["snapshots"] == 3
     assert result["samples"] == 15
-    assert result["releases"]
     assert backend.engine is None
     state = torch.load(result["checkpoint"], weights_only=True)
     assert state["kind"] == "streaming-dagger-warm-start-v1"
     assert state["expert_id"] == Expert.expert_id
-    assert state["coverage"]["target_anchors"] == 32
 
 
 def test_streaming_refreshes_at_update_activation_before_snapshot_age_bound(

@@ -18,23 +18,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Generic, TypeVar
 
 import torch
 
 __all__ = [
     "DaggerActions",
-    "DaggerRound",
-    "advance_round",
     "dagger_actions",
     "expert_window_mask",
-    "mixed_rollout_step",
 ]
-
-Snapshot = TypeVar("Snapshot")
-Dataset = TypeVar("Dataset")
 
 
 @dataclass(frozen=True)
@@ -106,59 +98,3 @@ def expert_window_mask(
             "Expected matching [batch, horizon] validity and segment tensors"
         )
     return (label_valid & (segment == segment[:, :1])).cumprod(1).bool()
-
-
-@dataclass(frozen=True)
-class DaggerRound(Generic[Snapshot, Dataset]):
-    """Frozen policy and immutable per-round dataset handles."""
-
-    policy: Snapshot
-    datasets: tuple[Dataset, ...] = ()
-
-
-def advance_round(
-    previous: DaggerRound[Snapshot, Dataset],
-    collect: Callable[[Snapshot], Dataset],
-    fit: Callable[[Snapshot, tuple[Dataset, ...]], Snapshot],
-) -> DaggerRound[Snapshot, Dataset]:
-    """Collect from the published policy, aggregate, then publish the fitted policy.
-
-    Callbacks return independently owned dataset and policy snapshots. A failed
-    fit cannot publish a partial round through this function.
-    """
-    datasets = (*previous.datasets, collect(previous.policy))
-    return DaggerRound(fit(previous.policy, datasets), datasets)
-
-
-def mixed_rollout_step(
-    student: torch.Tensor,
-    query: Callable[[torch.Tensor], torch.Tensor],
-    *,
-    beta: float,
-    generator: torch.Generator,
-    relabel_all: bool = True,
-    evaluation: bool = False,
-) -> DaggerActions:
-    """Apply RLinf-style beta mixing at batched prediction boundaries.
-
-    The expert callback receives the selected lane indices and must use the
-    same pre-step observation as the student. A single draw selects the acting
-    policy for the batch. Evaluation bypasses both that draw and the expert.
-    Task-driven per-lane interventions can call dagger_actions directly.
-    """
-    if not 0 <= beta <= 1:
-        raise ValueError("beta must lie in [0, 1]")
-    use_expert = (
-        not evaluation
-        and torch.rand((), generator=generator, device=generator.device).item() < beta
-    )
-    label = not evaluation and (use_expert or relabel_all)
-    lanes = torch.arange(len(student), device=student.device)
-    expert = query(lanes) if label else torch.zeros_like(student)
-    return dagger_actions(
-        student,
-        expert,
-        takeover=torch.full_like(lanes, use_expert, dtype=torch.bool),
-        expert_available=torch.full_like(lanes, label, dtype=torch.bool),
-        relabel_all=relabel_all,
-    )

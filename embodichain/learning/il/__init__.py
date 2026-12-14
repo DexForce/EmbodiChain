@@ -34,20 +34,14 @@ from .types import (
 
 from .dagger import (
     DaggerActions,
-    DaggerRound,
-    advance_round,
     dagger_actions,
     expert_window_mask,
-    mixed_rollout_step,
 )
 
 __all__ = [
     "DaggerActions",
-    "DaggerRound",
-    "advance_round",
     "dagger_actions",
     "expert_window_mask",
-    "mixed_rollout_step",
     "BetaScheduleCfg",
     "DaggerCfg",
     "ExpertLabels",
@@ -63,10 +57,6 @@ __all__ = [
     "DaggerTrainer",
     "DaggerPhaseCfg",
     "DaggerPhaseController",
-    "StageReplayCfg",
-    "StageReplayPolicy",
-    "CoverageReleaseCfg",
-    "CoverageReleaseLedger",
     "StreamingDaggerCfg",
     "StreamingDaggerTrainer",
     "TaskProgramExpertCfg",
@@ -84,10 +74,6 @@ def __getattr__(name: str) -> Any:
         "DaggerTrainer": "trainer",
         "DaggerPhaseCfg": "phases",
         "DaggerPhaseController": "phases",
-        "StageReplayCfg": "experiments",
-        "StageReplayPolicy": "experiments",
-        "CoverageReleaseCfg": "experiments",
-        "CoverageReleaseLedger": "experiments",
         "StreamingDaggerCfg": "streaming",
         "StreamingDaggerTrainer": "streaming",
         "TaskProgramExpertCfg": "task_program",

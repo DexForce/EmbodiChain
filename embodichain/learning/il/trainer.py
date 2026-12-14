@@ -193,8 +193,6 @@ class DaggerTrainer:
         policy_factory: Convert an owned frozen model to a policy adapter.
         evaluate: Optional pure-student evaluation on independent environments.
         signature: JSON recipe identity, including fixed normalization and action contracts.
-        replay_policy: Optional stage-allocation experiment; None is uniform sampling.
-        calibrate: Independent development-stage outcomes for the replay experiment.
         training_states: Optional successful-update/checkpoint participants.
         phase_controller: Optional fixed-update warm-up and beta controller. It is
             registered as ``dagger_phase`` in training_states automatically.
@@ -216,10 +214,6 @@ class DaggerTrainer:
         policy_factory: Callable[[nn.Module], PolicyAdapter] = TorchPolicyAdapter,
         evaluate: Callable[[PolicyAdapter], Mapping[str, float]] | None = None,
         signature: Mapping[str, Any] | None = None,
-        replay_policy: Any = None,
-        calibrate: (
-            Callable[[PolicyAdapter], Mapping[int, tuple[int, int]]] | None
-        ) = None,
         training_states: Mapping[str, SupervisedTrainingState] | None = None,
         phase_controller: DaggerPhaseController | None = None,
     ) -> None:
@@ -251,7 +245,6 @@ class DaggerTrainer:
         )
         self.output = Path(output).resolve()
         self.policy_factory, self.evaluate = policy_factory, evaluate
-        self.replay_policy, self.calibrate = replay_policy, calibrate
         self.training_states = _training_states(training_states, phase_controller)
         self.phase_controller = phase_controller
         if phase_controller is not None and (
@@ -290,9 +283,6 @@ class DaggerTrainer:
             encoder_id=self.dataset.encoder_id,
             expert_id=self.expert.expert_id,
             signature=self.signature,
-            replay=(
-                None if self.replay_policy is None else self.replay_policy.cfg.to_dict()
-            ),
         )
         if self.training_states:
             contract["training_state_types"] = _state_types(self.training_states)
@@ -344,13 +334,6 @@ class DaggerTrainer:
                         else self.phase_controller.beta_for_collection(index)
                     ),
                     self.cfg.seed + 1009 * index,
-                    (
-                        ()
-                        if self.replay_policy is None
-                        else self.replay_policy.collection_probabilities(
-                            self.dataset.view()
-                        )
-                    ),
                 )
                 if self.phase_controller is not None:
                     self.phase_controller.record_policy_version(request.policy_version)
@@ -370,14 +353,9 @@ class DaggerTrainer:
                 for _ in range(self.cfg.updates_per_round):
                     candidate = torch.Generator(device="cpu")
                     candidate.set_state(self.sampler.get_state())
-                    if self.replay_policy is None:
-                        indices = self._recent_sampler.sample(
-                            view, self.cfg.batch_size, candidate
-                        )
-                    else:
-                        indices = self.replay_policy.sample_indices(
-                            view, self.cfg.batch_size, candidate
-                        )
+                    indices = self._recent_sampler.sample(
+                        view, self.cfg.batch_size, candidate
+                    )
                     record = view.read(indices)
                     batch = view.encoder(record).to(device)
                     metrics = self.learner.update(batch)
@@ -392,12 +370,6 @@ class DaggerTrainer:
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)
                 evaluation = {}
-                if self.calibrate and self.replay_policy is not None:
-                    rng = _rng_state()
-                    try:
-                        self.replay_policy.calibrate(self.calibrate(self._snapshot()))
-                    finally:
-                        _restore_rng(rng)
                 if self.evaluate:
                     rng = _rng_state()
                     try:
@@ -465,9 +437,6 @@ class DaggerTrainer:
             sampler=self.sampler.get_state(),
             rng=_rng_state(),
             history=self.history,
-            replay=(
-                None if self.replay_policy is None else self.replay_policy.state_dict()
-            ),
         )
         if self.training_states:
             state["training_states"] = {
@@ -514,8 +483,6 @@ class DaggerTrainer:
             != state["learner"]["num_updates"]
         ):
             raise ValueError("Phase checkpoint differs from the learner update count")
-        if self.replay_policy is not None:
-            self.replay_policy.validate_state_dict(state["replay"])
         probe = torch.Generator(device="cpu")
         probe.set_state(state["sampler"])
         if (
@@ -531,7 +498,5 @@ class DaggerTrainer:
         self.round_index, self.history = index, copy.deepcopy(state["history"])
         self._initial_updates = initial_updates
         self._run_id = state["run_id"]
-        if self.replay_policy is not None:
-            self.replay_policy.load_state_dict(state["replay"])
         _restore_rng(state["rng"])
         self._failed, self._boundary = False, True

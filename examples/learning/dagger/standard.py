@@ -35,8 +35,6 @@ from embodichain.learning.il import (
     DaggerTrainer,
     ExpertLabels,
     PolicyAdapter,
-    StageReplayCfg,
-    StageReplayPolicy,
 )
 from embodichain.learning.sl import SupervisedLearner, LossResult, SupervisedBatch
 
@@ -138,7 +136,6 @@ def main() -> None:
     parser.add_argument("--episodes-per-round", type=int, default=32)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--resume", type=Path)
-    parser.add_argument("--stage-replay", action="store_true")
     args = parser.parse_args()
     torch.set_num_threads(2)
     torch.manual_seed(args.seed)
@@ -177,29 +174,6 @@ def main() -> None:
         batch_size=64,
         seed=args.seed,
     )
-    replay = StageReplayPolicy(StageReplayCfg(enabled=args.stage_replay))
-
-    # Independent synthetic stage calibration, deliberately separate from test evaluation.
-    def calibrate(policy: PolicyAdapter) -> dict[int, tuple[int, int]]:
-        result = {}
-        for stage in (0, 1):
-            check = PointEnv(num_envs=64)
-            check.set_distribution({stage: 1.0})
-            obs, _ = check.reset(seed=2**41 + stage)
-            ids = torch.arange(check.num_envs)
-            policy.begin_collection(CollectionRequest(0, 0, len(ids), 0, 2**41 + stage))
-            policy.reset(ids)
-            done = torch.zeros(len(ids), dtype=torch.bool)
-            passed = torch.zeros_like(done)
-            for _ in range(check.horizon):
-                with torch.no_grad():
-                    obs, _, terminated, truncated, _ = check.step(policy.act(obs, ids))
-                passed |= terminated & ~done
-                done |= terminated | truncated
-                policy.reset(ids[terminated | truncated])
-            result[stage] = (int(passed.sum()), len(ids))
-        return result
-
     trainer = DaggerTrainer(
         cfg,
         collector,
@@ -208,8 +182,6 @@ def main() -> None:
         dataset,
         args.output / "run",
         evaluate=lambda policy: evaluate(policy, 2**40),
-        replay_policy=replay,
-        calibrate=calibrate if args.stage_replay else None,
         signature={"recipe": "point-goal-dagger-v1", "normalization": "identity"},
     )
     if args.resume:

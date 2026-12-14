@@ -20,8 +20,6 @@ import pytest
 import torch
 
 from embodichain.learning.il import (
-    DaggerRound,
-    advance_round,
     dagger_actions,
     expert_window_mask,
 )
@@ -51,45 +49,3 @@ def test_window_does_not_resume_across_gap_or_reset():
         [True, False, False],
         [True, False, False],
     ]
-
-
-def test_next_round_collects_with_fitted_student_and_keeps_old_labels():
-    first = advance_round(
-        DaggerRound(0), lambda policy: policy, lambda _, data: len(data)
-    )
-    second = advance_round(first, lambda policy: policy, lambda _, data: len(data))
-    assert second == DaggerRound(2, (0, 1))
-    assert first == DaggerRound(1, (0,))
-
-
-@pytest.mark.parametrize(
-    "beta,relabel,evaluation,acted,labelled",
-    [
-        (0, True, False, False, True),
-        (1, False, False, True, True),
-        (0, False, False, False, False),
-        (1, True, True, False, False),
-    ],
-)
-def test_mixed_rollout_queries_only_for_training_labels(
-    beta, relabel, evaluation, acted, labelled
-):
-    from embodichain.learning.il import mixed_rollout_step
-
-    observed = []
-
-    def expert(lanes):
-        observed.extend(lanes.tolist())
-        return torch.zeros(2, 3, 1)
-
-    result = mixed_rollout_step(
-        torch.ones(2, 3, 1),
-        expert,
-        beta=beta,
-        generator=torch.Generator().manual_seed(12),
-        relabel_all=relabel,
-        evaluation=evaluation,
-    )
-    assert observed == ([0, 1] if labelled else [])
-    assert result.executed.eq(0 if acted else 1).all()
-    assert result.label_valid.tolist() == [labelled] * 2

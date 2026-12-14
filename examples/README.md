@@ -83,8 +83,8 @@ caller-owned online sampling and the limits of exact recovery.
 
 The [standard DAgger example](learning/dagger/README.md) trains a CPU policy with
 an analytic feedback expert, complete historical aggregation and round recovery.
-It documents optional ODS transport, ACT label adapters and disabled-by-default
-stage and coverage experiments.
+It documents optional ODS transport, ACT label adapters and streaming DAgger
+execution.
 
 The [differentiable FK example](learning/differentiable_fk/README.md) trains a local
 Franka joint predictor through fixed FK using TCP pose supervision and the shared
