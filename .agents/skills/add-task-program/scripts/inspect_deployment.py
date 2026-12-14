@@ -274,7 +274,9 @@ def inspect_deployment(
         TypeError: If a decoded configuration value has the wrong shape.
         ValueError: If component, contract, scene, or program validation fails.
     """
-    deployment_path = Path(path).expanduser().resolve()
+    from embodichain.utils.config_paths import resolve_config_path
+
+    deployment_path = resolve_config_path(path).resolve()
     if not deployment_path.is_file():
         raise FileNotFoundError(
             f"Task Program deployment is not a file: {deployment_path}."
