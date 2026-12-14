@@ -20,13 +20,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Protocol, TypeAlias, runtime_checkable
+from typing import TYPE_CHECKING, Any, Mapping, Protocol, TypeAlias, runtime_checkable
 
 import torch
 from gymnasium.spaces import Space
 from tensordict import TensorDict
 
-from embodichain.lab.differentiation import DifferentiationSpec
+if TYPE_CHECKING:
+    from embodichain.lab.differentiation import DifferentiationSpec
 
 __all__ = [
     "DifferentiableObservation",
@@ -161,9 +162,14 @@ class DifferentiableEnvProtocol(LearningEnvProtocol, Protocol):
 def _differentiation_spec(env: Any) -> DifferentiationSpec | None:
     """Resolve optional declarations without extending the structural protocol."""
     spec = getattr(env, "differentiation_spec", None)
+    if spec is None:
+        return None
+
+    from embodichain.lab.differentiation import DifferentiationSpec
+
     if isinstance(spec, Mapping):
-        spec = DifferentiationSpec(**spec)
-    if spec is not None and not isinstance(spec, DifferentiationSpec):
+        return DifferentiationSpec(**spec)
+    if not isinstance(spec, DifferentiationSpec):
         raise TypeError(
             "differentiation_spec must be a DifferentiationSpec or mapping."
         )

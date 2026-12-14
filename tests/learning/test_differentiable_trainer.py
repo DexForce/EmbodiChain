@@ -325,9 +325,14 @@ def test_trainer_updates_policy_and_detaches_each_segment(monkeypatch) -> None:
         if call.args[0] == "charts/SPS"
     ]
     assert logged_sps == [entry["charts/SPS"] for entry in summary["train_history"]]
+    assert [
+        call.args[1]
+        for call in trainer.writer.add_scalar.call_args_list
+        if call.args[0] == "train/num_successful_updates"
+    ] == [1, 2]
 
 
-@pytest.mark.parametrize("rollout_mode", ["segmented", "complete"])
+@pytest.mark.parametrize("rollout_mode", ["segmented", "complete", "ahac"])
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 def test_episode_statistics_preserve_completion_order_and_bounded_history(
     rollout_mode: str,
@@ -341,7 +346,7 @@ def test_episode_statistics_preserve_completion_order_and_bounded_history(
         DifferentiableTrainerCfg(
             rollout_mode=rollout_mode,
             segment_length=112,
-            update_horizon=224 if rollout_mode == "segmented" else 112,
+            update_horizon=112 if rollout_mode == "complete" else 224,
             gradient_accumulation_steps=2,
             deterministic_actions=True,
         ),
@@ -590,6 +595,42 @@ def test_apg_training_converges_on_quadratic_action_objective() -> None:
     assert all(
         entry["train/skipped_update"] == 0.0 for entry in summary["train_history"]
     )
+
+
+def test_seeded_evaluation_does_not_rewind_training_rng(tmp_path: Path) -> None:
+    import random
+    import numpy as np
+
+    class EvalEnv(_EpisodeStatsEnv):
+        def reset(self, *, seed=None, options=None):
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.manual_seed(seed)
+            return super().reset(seed=seed, options=options)
+
+    def train(evaluate):
+        random.seed(316)
+        np.random.seed(316)
+        torch.manual_seed(316)
+        env, policy, algorithm = _make_components()
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                segment_length=2,
+                eval_frequency_steps=4,
+                eval_seed=11,
+                num_eval_episodes=1,
+                checkpoint_dir=str(tmp_path),
+            ),
+            env,
+            policy,
+            algorithm,
+            eval_env=EvalEnv() if evaluate else None,
+        )
+        result = trainer.train(total_updates=3)
+        assert bool(result["eval_history"]) == evaluate
+        return policy.state_dict(), random.random(), np.random.rand(), torch.rand(4)
+
+    torch.testing.assert_close(train(True), train(False), rtol=0, atol=0)
 
 
 def test_checkpoint_restores_policy_optimizer_and_counters(tmp_path: Path) -> None:

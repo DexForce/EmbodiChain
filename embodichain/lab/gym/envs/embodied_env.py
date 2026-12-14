@@ -350,7 +350,9 @@ class EmbodiedEnvCfg(EnvCfg):
         # TODO: support more types of indirect light in the future.
         indirect: dict[str, Any] | None = None
 
-    differentiation: DifferentiationCfg | None = field(default=None, kw_only=True)
+    differentiation: DifferentiationCfg | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
 
     robot: RobotCfg | RobotPresetCfg = MISSING
 

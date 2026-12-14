@@ -245,6 +245,38 @@ def test_diff_mujoco_cfg_validation_and_lazy_import() -> None:
     assert isinstance(rl.params, tuple) and isinstance(ver.params, tuple)
 
 
+@pytest.mark.parametrize("group,shape", [("body_mass", ()), ("pair_friction", (2,))])
+def test_shared_parameters_reject_per_world_values_on_both_paths(group, shape) -> None:
+    from types import SimpleNamespace
+    from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
+
+    dynamics = SimpleNamespace(
+        param_spec=SimpleNamespace(
+            index=lambda *args: 0, patch=lambda base, **groups: groups
+        ),
+        device="cpu",
+        worlds=2,
+        parameters=dict,
+    )
+    binding = DiffMuJoCoParamBinding(
+        dynamics,
+        DiffMuJoCoCfg(
+            params=(DiffPhysicsParamSpec(group, 0, name="p", batched=False),)
+        ),
+    )
+    for dims in (shape, (1, *shape)):
+        leaf = torch.ones(dims, dtype=torch.float64, requires_grad=True)
+        binding.set_physics_params({"p": leaf})
+        active = binding.build_step_params()[group][0]
+        override = binding.build_step_params({"p": leaf})[group][0]
+        assert active.dtype == override.dtype == torch.float32
+        (active.sum() + override.sum()).backward()
+        torch.testing.assert_close(leaf.grad, torch.full_like(leaf, 2.0))
+    for assign in (binding.set_physics_params, binding.build_step_params):
+        with pytest.raises(ValueError, match="batched=False"):
+            assign({"p": torch.ones(2, *shape)})
+
+
 def test_grad_advdr_controller_requires_protocol() -> None:
     class _NotParamEnv:
         num_envs = 4
@@ -362,6 +394,8 @@ def test_learning_env_yaml_enables_grad_advdr(
   device: cpu
   num_envs: 4
   iterations: 3
+  rollout_mode: ahac
+  gradient_accumulation_steps: 2
   segment_length: 2
   adversarial_dr: {adv_warmup_updates: 1, adv_interval: 1, seed: 5}
 policy:
@@ -376,6 +410,7 @@ algorithm:
         encoding="utf-8",
     )
     summary = train_from_config(str(path))
+    assert (summary["num_updates"], summary["global_step"]) == (3, 24)
     assert [m["train/adv_dr/steps_taken"] for m in summary["train_history"]] == [
         0,
         1,
@@ -457,3 +492,57 @@ def test_differentiable_trainer_orthogonal_grad_advdr_and_checkpoint(
     torch.testing.assert_close(
         trainer2.adversarial_dr.current_params()["bonus"], saved_phi["bonus"]
     )
+
+
+@pytest.mark.parametrize("error", ["worlds", "missing", "rng", "nan", "counter"])
+def test_invalid_adversarial_resume_does_not_mutate_trainer(
+    tmp_path: Path, error: str
+) -> None:
+    from copy import deepcopy
+
+    def build(worlds: int) -> DifferentiableTrainer:
+        env = _SyntheticParamDiffEnv(worlds)
+        policy, algo = _make_policy_and_apg(env)
+        return DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                segment_length=4,
+                adversarial_dr=AdversarialDRCfg(seed=17, adv_warmup_updates=0),
+            ),
+            env,
+            policy,
+            algo,
+        )
+
+    source = build(8)
+    source.update_once()
+    path = source.save_checkpoint(tmp_path / "advdr.pt")
+    payload = torch.load(path, weights_only=True)
+    controller = payload["adversarial_dr"]
+    if error == "missing":
+        controller.clear()
+    elif error == "rng":
+        controller["rng_state"] = torch.zeros(1, dtype=torch.uint8)
+    elif error == "nan":
+        controller["phi"]["drag"][0] = torch.nan
+    elif error == "counter":
+        controller["adv_steps_taken"] = -1
+    torch.save(payload, path)
+    target = build(4 if error == "worlds" else 8)
+
+    def state():
+        return deepcopy(
+            (
+                target.policy.state_dict(),
+                target.algorithm.state_dict(),
+                target.adversarial_dr.state_dict(),
+                target.global_step,
+                target.num_updates,
+                torch.get_rng_state(),
+            )
+        )
+
+    before = state()
+    with pytest.raises(ValueError, match="adversarial"):
+        target.load_checkpoint(path)
+    torch.testing.assert_close(state(), before, atol=0, rtol=0)
+    assert target.latest_checkpoint_path is None

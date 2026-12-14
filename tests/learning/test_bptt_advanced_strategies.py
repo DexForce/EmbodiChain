@@ -325,6 +325,29 @@ def _make_policy_and_algo(
     return policy, algo
 
 
+def test_override_can_promote_an_alias_without_hiding_a_canonical_mode(
+    monkeypatch,
+) -> None:
+    from embodichain.learning.rl import bptt
+
+    for key in ("_BPTT_STRATEGY_REGISTRY", "_BPTT_STRATEGY_ALIASES"):
+        monkeypatch.setattr(bptt, key, getattr(bptt, key).copy())
+
+    class Custom(bptt.FullBPTTStrategy):
+        canonical_mode = "ahac"
+
+    with pytest.raises(ValueError, match="already registered"):
+        bptt.register_bptt_strategy(
+            "ahac", Custom, aliases=("complete",), override=True
+        )
+    assert normalize_rollout_mode("ahac") == "adaptive_truncated_bptt"
+    bptt.register_bptt_strategy("ahac", Custom, override=True)
+    assert isinstance(build_bptt_strategy("ahac"), Custom)
+    assert isinstance(
+        build_bptt_strategy("adaptive_truncated_bptt"), AdaptiveTruncatedBPTTStrategy
+    )
+
+
 def test_advanced_strategies_are_registered_with_aliases() -> None:
     names = get_registered_bptt_strategy_names()
     assert "checkpointed_bptt" in names
@@ -447,6 +470,18 @@ def test_checkpointed_bptt_caps_live_graph_length_and_releases_rollouts(
 
     def tracked_finish():
         assert all(ref() is None for ref in refs)
+        if isinstance(algo, APGActorCritic):
+            # No replay chunk may be retained alongside the fitting tensors.
+            refs.extend(
+                weakref.ref(value)
+                for batch in algo._critic_batches
+                for value in (batch.inputs, batch.successors)
+            )
+
+            def check_released(*args):
+                assert all(ref() is None for ref in refs)
+
+            algo.critic_optimizer.register_step_pre_hook(check_released)
         return orig_finish()
 
     monkeypatch.setattr(trainer.collector, "collect", tracked_collect)
@@ -455,6 +490,40 @@ def test_checkpointed_bptt_caps_live_graph_length_and_releases_rollouts(
 
     assert len(observed_chunk_lengths) == 8
     assert max(observed_chunk_lengths) == 3
+
+
+@pytest.mark.parametrize("kind", ["batchnorm", "spectral_norm"])
+def test_replay_restores_each_blocks_policy_buffers(kind: str) -> None:
+    def train(mode):
+        torch.manual_seed(7)
+        actor = (
+            nn.Sequential(nn.BatchNorm1d(2), nn.Linear(2, 2))
+            if kind == "batchnorm"
+            else nn.utils.spectral_norm(nn.Linear(2, 2))
+        )
+        policy = ActorOnly(2, 2, torch.device("cpu"), actor=actor).double()
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode=mode,
+                update_horizon=5,
+                segment_length=2,
+                deterministic_actions=True,
+            ),
+            _CheckpointedControlEnv(),
+            policy,
+            APG(APGCfg(device="cpu", gamma=0.95), policy),
+        )
+        metrics = trainer.update_once()
+        return (
+            metrics,
+            actor.state_dict(),
+            actor.eval()(torch.ones(3, 2, dtype=torch.double)),
+        )
+
+    full, replay = train("complete"), train("checkpointed")
+    for key in ("objective", "grad_norm"):
+        assert replay[0][key] == pytest.approx(full[0][key], abs=1e-10)
+    torch.testing.assert_close(replay[1:], full[1:], atol=1e-9, rtol=1e-9)
 
 
 def test_checkpointed_bptt_rejects_non_checkpointable_env() -> None:
@@ -563,6 +632,89 @@ def test_ahac_cuts_chunks_on_contact_flag_and_impulse_threshold(
     assert metrics2["bptt_event_cuts"] == 3.0
     assert metrics2["bptt_num_chunks"] == 3.0
     assert metrics2["bptt_mean_chunk_length"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("impulse", [torch.tensor([float("nan"), 100.0]), float("nan")])
+def test_ahac_cuts_on_undefined_impulses(impulse) -> None:
+    class Contact(_StiffContactEnv):
+        def step(self, action):
+            result = super().step(action)
+            if self._step == 2:
+                result[-1]["contact_impulse"] = impulse
+            return result
+
+    policy, algo = _make_policy_and_algo(
+        "apg", obs_dim=1, act_dim=1, dtype=torch.float32
+    )
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="ahac",
+            segment_length=4,
+            bptt_options={"contact_threshold": 10.0},
+        ),
+        Contact(emit_flag=False),
+        policy,
+        algo,
+    )
+    metrics = trainer.update_once()
+    assert metrics["bptt_event_cuts"] == 1
+    assert metrics["bptt_num_chunks"] == 2
+
+
+@pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
+@pytest.mark.parametrize("bad_rows", [1, 2])
+def test_ahac_drops_only_invalid_adjoint_rows(
+    algo_name: str, bad_rows: int, tmp_path: Path
+) -> None:
+    class Contact(_StiffContactEnv):
+        bad = False
+
+        def step(self, action):
+            if self.bad:
+                action = action.clone()
+                action.register_hook(
+                    lambda g: torch.cat(
+                        (torch.full_like(g[:bad_rows], torch.nan), g[bad_rows:])
+                    )
+                )
+            return super().step(action)
+
+    env = Contact(impact_step=99, emit_flag=False)
+    policy, algo = _make_policy_and_algo(
+        algo_name, obs_dim=1, act_dim=1, dtype=torch.float32, ent_coef=0.0
+    )
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="ahac",
+            segment_length=4,
+            action_adjoint_max_norm=1e4,
+            deterministic_actions=True,
+        ),
+        env,
+        policy,
+        algo,
+    )
+    trainer.update_once()  # populate Adam momentum
+    before = nn.utils.parameters_to_vector(policy.actor.parameters()).detach()
+    env.bad = True
+    metrics = trainer.update_once()
+    after = nn.utils.parameters_to_vector(policy.actor.parameters()).detach()
+    assert metrics["action_adjoint_nonfinite_fraction"] == bad_rows / 2
+    assert metrics["bptt_current_segment_length"] == 2
+    assert metrics["skipped_update"] == (bad_rows == 2)
+    assert torch.equal(before, after) == (bad_rows == 2)
+    assert (trainer.global_step, trainer.num_updates) == (16, 2)
+    if bad_rows == 2:
+        path = trainer.save_checkpoint(tmp_path / "skipped.pt")
+        env.bad = False
+        trainer.update_once()
+        trainer.load_checkpoint(path)
+        assert trainer.get_summary()["num_successful_updates"] == 1
+        assert trainer.get_summary()["num_skipped_updates"] == 1
+        env.bad = True
+        algo.cfg.skip_nonfinite_updates = False
+        with pytest.raises(FloatingPointError, match="non-finite action adjoints"):
+            trainer.update_once()
 
 
 def test_ahac_avoids_stiff_contact_gradient_explosion_vs_fixed_tbptt() -> None:

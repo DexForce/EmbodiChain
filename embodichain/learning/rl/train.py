@@ -341,12 +341,6 @@ def _train_learning_env(
                 writer=writer,
                 eval_env=eval_env,
             )
-            default_steps = (
-                iterations
-                * diff_cfg.update_horizon
-                * num_envs
-                * diff_cfg.gradient_accumulation_steps
-            )
         else:
             buffer_size = int(
                 trainer_cfg.get("buffer_size", trainer_cfg.get("rollout_steps", 256))
@@ -371,21 +365,31 @@ def _train_learning_env(
                     trainer_cfg.get("save_frequency_updates", 0)
                 ),
             )
-            default_steps = iterations * buffer_size * num_envs
         _configure_checkpoints(trainer, cfg_data, config_path, run_base)
         _resume_training(trainer, resume, run, resume_scheduler)
-        if (
-            trainer_class is DifferentiableTrainer
-            and trainer.bptt_strategy.prefers_update_budget
-            and "total_timesteps" not in trainer_cfg
-        ):
-            trainer.train(total_updates=iterations)
+        if trainer_class is DifferentiableTrainer:
+            _train_differentiable(trainer, trainer_cfg, iterations)
         else:
-            total_timesteps = int(trainer_cfg.get("total_timesteps", default_steps))
-            trainer.train(total_timesteps)
+            trainer.train(
+                int(
+                    trainer_cfg.get(
+                        "total_timesteps", iterations * buffer_size * num_envs
+                    )
+                )
+            )
         _save_final_checkpoint(trainer)
         summary = trainer.get_summary()
         return summary
+
+
+def _train_differentiable(
+    trainer: DifferentiableTrainer, trainer_cfg: dict, iterations: int
+) -> None:
+    """Use the same absolute budget for lightweight and Gym rollouts."""
+    if "total_timesteps" in trainer_cfg:
+        trainer.train(total_timesteps=int(trainer_cfg["total_timesteps"]))
+    else:
+        trainer.train(total_updates=iterations)
 
 
 def train_from_config(
@@ -776,10 +780,7 @@ def train_from_config(
             )
             _resume_training(trainer, resume, run, resume_scheduler)
             if differentiable:
-                if "total_timesteps" in trainer_cfg:
-                    trainer.train(total_timesteps=int(trainer_cfg["total_timesteps"]))
-                else:
-                    trainer.train(total_updates=iterations)
+                _train_differentiable(trainer, trainer_cfg, iterations)
             else:
                 trainer.train(total_steps)
             _save_final_checkpoint(trainer)

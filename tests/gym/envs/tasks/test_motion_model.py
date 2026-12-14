@@ -570,7 +570,9 @@ def test_replay_motion_starts_preserves_order_history_and_draw_budget(
         torch.testing.assert_close(getattr(actual, name), value, rtol=0, atol=0)
 
 
-def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients():
+def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
+    tmp_path,
+):
     from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
     from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
 
@@ -608,6 +610,16 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients()
         obs = env.detach_state().clone()
         following, _ = env.reset()
         assert metrics["skipped_update"] == 0 and trainer.global_step == 6
+        if mode == "complete":
+            path = trainer.save_checkpoint(tmp_path / "motion.pt")
+            payload = torch.load(path, weights_only=True)
+            del payload["metadata"]["trainer_config"]["differentiation"]
+            del payload["bptt_state"], payload["num_skipped_updates"]
+            torch.save(payload, path)
+            trainer.global_step = 0
+            with pytest.warns(UserWarning, match="legacy v2 differentiation"):
+                trainer.load_checkpoint(path)
+            assert trainer.global_step == 6
         return metrics, obs, following, tuple(policy.parameters())
 
     full = update("complete")

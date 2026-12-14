@@ -107,10 +107,23 @@ Complete APG mode resets before every independent microbatch and preserves one
 graph across the entire environment-provided horizon. It masks rewards after
 the first done, freezes observation statistics through backward, applies the
 rollout's objective scale, and averages `gradient_accumulation_steps` full
-trajectories before one optimizer step. It
-never shortens a scheduled horizon to satisfy `total_timesteps`; without an
-explicit timestep budget, CLI `iterations` maps to an exact optimizer-update
-budget.
+trajectories before one optimizer step. A scheduled horizon remains complete
+even at the `total_timesteps` boundary. Checkpointed replay restores registered
+policy buffers at every block entry and retains the first sweep's final state.
+Segmented and AHAC strategies collect one horizon per attempt regardless of
+`gradient_accumulation_steps`.
+
+On both CLI routes, `iterations` budgets attempts unless `total_timesteps` is
+explicit. `global_step` counts samples and `num_updates` counts attempts.
+The summary exposes `num_successful_updates` and `num_skipped_updates`.
+Older checkpoints have no historical skip count and start it at zero.
+In-process evaluation preserves the training process's random streams.
+
+Grad-AdvDR validates the full parameter mapping, bounds, counter and seeded
+generator before loading model or optimizer state. Pre-strategy v2 NeRD
+and MotionModelEnv files use their class-specific historical contract and
+warn about missing timestep and replay evidence. Current declarations must
+match exactly.
 
 Plain APG uses the same reward mask for complete and checkpointed rollouts.
 An invalid row skips its current reward but still consumes a discount step.
@@ -126,8 +139,11 @@ automatically.
 
 Complete mode can clamp actions to the environment space and install a
 per-environment action-adjoint norm hook. Non-finite adjoint rows are zeroed;
-finite rows are clipped independently with an overflow-safe norm. APG also has
-a pre-clip policy-gradient safety limit that skips unsafe updates.
+finite rows are clipped independently with an overflow-safe norm. If every
+adjoint row was discarded and no other actor gradient remains, skip optimizer
+and scheduler steps. AHAC shortens the next segment cap for nonfinite rows,
+including mixed batches. A nonfinite contact metric triggers a cut when
+threshold checking is enabled. APG also has a pre-clip gradient safety limit.
 PPO supports adaptive learning rates from Gaussian KL, clipped value loss,
 configurable minibatch counts, and optional action-mean bounds. Adaptive KL
 scheduling cannot be combined with `algorithm.cfg.lr_scheduler`. The actor and

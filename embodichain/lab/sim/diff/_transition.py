@@ -86,8 +86,14 @@ class _SceneTransition:
                 )
             return
 
-        self.service = scene.functional_dynamics
+        # Older Scene APIs expose functional stepping and reset for providers
+        # without exposing the provider itself. Only DexUni needs direct access.
+        self.service = getattr(scene, "functional_dynamics", None)
         if cfg.mode == "dynamics":
+            if self.service is None:
+                raise RuntimeError(
+                    "dynamics requires a DexSim build with the DexUni MuJoCo adjoint."
+                )
             from dexsim.engine.newton_physics import PureMuJoCoFunctionalDynamics
 
             if not isinstance(self.service, PureMuJoCoFunctionalDynamics):
@@ -104,7 +110,7 @@ class _SceneTransition:
                     [cfg.actuator_names.index(name) for name in names],
                     device=self.service.device,
                 )
-        elif tuple(scene.dynamics_capabilities().supported_control_fields) != (
+        elif tuple(scene.dynamics_capabilities().supported_control_fields or ()) != (
             "joint_f",
         ):
             raise ValueError(
@@ -126,7 +132,7 @@ class _SceneTransition:
         ):
             raise RuntimeError("Functional provider changed. Recreate the environment.")
         if (
-            self.service is None
+            self.mode == "kinematics"
             and self.sim.differentiable_runtime.model is not self.model
         ):
             raise RuntimeError("Newton model changed. Recreate the environment.")
@@ -187,7 +193,7 @@ class _SceneTransition:
                     else self.initial.valid_history_lengths.clone()
                 ),
             )
-        if self.service is not None:
+        if self.mode != "kinematics":
             return self.scene.reset_functional_state(
                 state,
                 arenas=[self.arenas[i] for i in rows],

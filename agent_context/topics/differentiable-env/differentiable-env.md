@@ -31,7 +31,10 @@ The Scene binding in `lab/sim/diff/_transition.py` selects:
 
 `Scene.functional_step(publish=False)` handles the solver substeps in one
 physics interval. Repeat for `sim_steps_per_control` without advancing the
-Manager clock. Validate service and topology identity on every access.
+Manager clock. Validate Scene and topology identity on every access, plus
+provider identity when the SDK exposes it. The pinned DexSim 0.7.0rc1
+supports NeRD through the Scene step and reset methods. Only DexUni
+adjoint access requires `Scene.functional_dynamics`.
 Reset selected rows by Spawn replica name, never by the raw Scene arena
 index. Preserve the full terminal observation before same-step replacement.
 Keep unselected state and gradients intact. New tasks must explicitly

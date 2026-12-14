@@ -417,6 +417,8 @@ class APGActorCritic(APG):
             return metrics
         critic_started = time.perf_counter()
         critic_batches = self._ordered_critic_batches()
+        # Drop the replay chunks once their time-ordered replacements own the data.
+        self._critic_batches = []
         # The active-row gather below owns the fitting inputs. A single batch
         # needs no intermediate concatenation before that copy.
         inputs = (
@@ -438,7 +440,7 @@ class APGActorCritic(APG):
             samples = torch.cat(samples)
             if samples.shape[0]:
                 self.policy.update_critic_normalization(samples)
-            del samples
+            del samples, batch, active, missing, bootstrap
         with torch.no_grad(), self._frozen_critic():
             targets = torch.cat(
                 [
@@ -454,6 +456,7 @@ class APGActorCritic(APG):
                 ]
             )
         weights = torch.cat([batch.weights.flatten() for batch in critic_batches])
+        del critic_batches
         # Empty-weight rows must not create Adam steps: momentum can update
         # parameters even when the current minibatch gradient is zero.
         target_mean, weight_mean = float(targets.mean()), float(weights.mean())
@@ -495,7 +498,6 @@ class APGActorCritic(APG):
             critic_target_mean=target_mean,
             critic_weight_mean=weight_mean,
         )
-        self._critic_batches = []
         metrics["critic_seconds"] = time.perf_counter() - critic_started
         return metrics
 
@@ -519,6 +521,9 @@ class APGActorCritic(APG):
                 merged.append(self._critic_batches[key])
                 continue
             parts = sorted(grouped[key], key=lambda item: item.chunk_index)
+            if len(parts) == 1:
+                merged.append(parts[0])
+                continue
             merged.append(
                 _CriticBatch(
                     inputs=torch.cat([p.inputs for p in parts], dim=0),

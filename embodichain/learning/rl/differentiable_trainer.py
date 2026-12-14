@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 import time
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -39,6 +40,7 @@ from embodichain.learning.rl.bptt import BPTTStrategy, build_bptt_strategy
 from embodichain.learning.rl.collector import (
     DifferentiableCollector,
     DifferentiableRollout,
+    DifferentiableTransition,
 )
 from embodichain.learning.rl.env import (
     DifferentiableEnvProtocol,
@@ -46,6 +48,7 @@ from embodichain.learning.rl.env import (
     _differentiation_spec,
     _check_episode_evaluation,
 )
+from embodichain.learning.rl.env_checker import _preserve_random_state
 from embodichain.learning.rl.evaluation import evaluate_episodes
 from embodichain.learning.rl.policies import Policy
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
@@ -198,6 +201,7 @@ class DifferentiableTrainer:
         )
         self.global_step = 0
         self.num_updates = 0
+        self.num_skipped_updates = 0
         self.train_history: list[dict[str, float]] = []
         self.eval_history: list[dict[str, float]] = []
         self.last_eval_metrics: dict[str, float] = {}
@@ -231,14 +235,14 @@ class DifferentiableTrainer:
         *,
         total_updates: int | None = None,
     ) -> dict[str, Any]:
-        """Train to a vector-transition or optimizer-update budget.
+        """Train to a vector-transition or attempted-update budget.
 
         ``total_updates`` is the stable budget for scheduled variable-horizon
         training. Exactly one budget may be supplied.
 
         Args:
             total_timesteps: Optional absolute vector-transition budget.
-            total_updates: Optional absolute optimizer-update budget.
+            total_updates: Optional absolute attempt budget, including skipped updates.
 
         Returns:
             Current training counters, metrics, histories, and checkpoint paths.
@@ -356,10 +360,15 @@ class DifferentiableTrainer:
             metrics = {**metrics, **adv_metrics}
         self.global_step += collected_steps * self.env.num_envs
         self.num_updates += 1
+        self.num_skipped_updates += int(bool(metrics.get("skipped_update", 0.0)))
         elapsed = max(time.time() - self.start_time, 1e-6)
         entry = {
             "global_step": float(self.global_step),
             "num_updates": float(self.num_updates),
+            "num_skipped_updates": float(self.num_skipped_updates),
+            "num_successful_updates": float(
+                self.num_updates - self.num_skipped_updates
+            ),
             "charts/SPS": float((self.global_step - self._start_step) / elapsed),
             "charts/episode_reward_avg_100": (
                 float(sum(self.ret_window) / len(self.ret_window))
@@ -401,7 +410,10 @@ class DifferentiableTrainer:
                 Path(self.cfg.checkpoint_dir)
                 / f"{self.cfg.experiment_name}_step_{self.global_step}.pt"
             )
-        extra = {"rollout_index": self._rollout_index}
+        extra = {
+            "rollout_index": self._rollout_index,
+            "num_skipped_updates": self.num_skipped_updates,
+        }
         extra["bptt_state"] = self.bptt_strategy.state_dict()
         if self.observation_normalizer is not None:
             extra["observation_normalizer"] = self.observation_normalizer.state_dict()
@@ -421,6 +433,7 @@ class DifferentiableTrainer:
         """
         checkpoint = _load(self, path, resume_scheduler)
         self._rollout_index = int(checkpoint["rollout_index"])
+        self.num_skipped_updates = checkpoint.get("num_skipped_updates", 0)
         self.bptt_strategy.load_state_dict(checkpoint.get("bptt_state", {}), self.cfg)
         if self.adversarial_dr is not None and "adversarial_dr" in checkpoint:
             self.adversarial_dr.load_state_dict(checkpoint["adversarial_dr"])
@@ -437,6 +450,8 @@ class DifferentiableTrainer:
         return {
             "global_step": self.global_step,
             "num_updates": self.num_updates,
+            "num_skipped_updates": self.num_skipped_updates,
+            "num_successful_updates": self.num_updates - self.num_skipped_updates,
             "elapsed_time_sec": float(elapsed),
             "training_fps": float((self.global_step - self._start_step) / elapsed),
             "last_train_metrics": (
@@ -449,13 +464,20 @@ class DifferentiableTrainer:
             "best_checkpoint_path": self.best_checkpoint_path,
         }
 
-    def _collect_rollout(self, num_steps: int) -> DifferentiableRollout:
+    def _collect_rollout(
+        self,
+        num_steps: int,
+        *,
+        stop_condition: Callable[[DifferentiableTransition], bool] | None = None,
+    ) -> DifferentiableRollout:
         """Collect with bounded episode snapshots and preserve custom callbacks."""
         if self._fixed_horizon:
             # Model horizons have validity masks but never emit episode ends.
             with self.algorithm.rollout_context():
                 return self.collector.collect(
-                    num_steps, deterministic=self.cfg.deterministic_actions
+                    num_steps,
+                    deterministic=self.cfg.deterministic_actions,
+                    stop_condition=stop_condition,
                 )
         callback = self._on_step
         if (
@@ -467,6 +489,7 @@ class DifferentiableTrainer:
                     num_steps,
                     deterministic=self.cfg.deterministic_actions,
                     on_step_callback=callback,
+                    stop_condition=stop_condition,
                 )
 
         # At most 100 controls are retained, even for a scheduled full trajectory.
@@ -520,6 +543,7 @@ class DifferentiableTrainer:
                     num_steps,
                     deterministic=self.cfg.deterministic_actions,
                     on_step_callback=on_step,
+                    stop_condition=stop_condition,
                 )
         except BaseException as error:
             # Completed controls were observable before a later collection error.
@@ -551,18 +575,19 @@ class DifferentiableTrainer:
     def _evaluate(self) -> dict[str, float]:
         if self.eval_env is None:
             return {}
-        metrics = evaluate_episodes(
-            policy=self.policy,
-            env=self.eval_env,
-            num_episodes=self.cfg.num_eval_episodes,
-            device=self.algorithm.device,
-            seed=self.cfg.eval_seed,
-            observation_transform=(
-                self.observation_normalizer.normalize
-                if self.observation_normalizer is not None
-                else None
-            ),
-        )
+        with _preserve_random_state():
+            metrics = evaluate_episodes(
+                policy=self.policy,
+                env=self.eval_env,
+                num_episodes=self.cfg.num_eval_episodes,
+                device=self.algorithm.device,
+                seed=self.cfg.eval_seed,
+                observation_transform=(
+                    self.observation_normalizer.normalize
+                    if self.observation_normalizer is not None
+                    else None
+                ),
+            )
         entry = {"global_step": float(self.global_step), **metrics}
         self.eval_history.append(entry)
         self.last_eval_metrics = entry
@@ -596,6 +621,8 @@ class DifferentiableTrainer:
             key: value for key, value in entry.items() if key.startswith("train/")
         }
         values["charts/SPS"] = entry["charts/SPS"]
+        values["train/num_skipped_updates"] = entry["num_skipped_updates"]
+        values["train/num_successful_updates"] = entry["num_successful_updates"]
         if self.ret_window:
             for key in (
                 "charts/episode_reward_avg_100",

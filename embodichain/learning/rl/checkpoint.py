@@ -441,6 +441,12 @@ def _validate(
         raise ValueError(f"Checkpoint is missing required fields: {sorted(missing)}")
     if int(payload["global_step"]) < 0 or int(payload["num_updates"]) < 0:
         raise ValueError("Checkpoint training counters cannot be negative.")
+    if strategy is not None:
+        skipped = payload.get("num_skipped_updates", 0)
+        if type(skipped) is not int or not 0 <= skipped <= int(payload["num_updates"]):
+            raise ValueError("Invalid checkpoint num_skipped_updates.")
+        if type(payload["rollout_index"]) is not int or payload["rollout_index"] < 0:
+            raise ValueError("Invalid checkpoint rollout_index.")
     policy = getattr(trainer.policy, "module", trainer.policy)
     _validate_state_layout(policy.state_dict(), payload["policy"], "policy")
     unavailable = []
@@ -506,11 +512,40 @@ def _validate(
         unavailable.append("shared CLI configuration context")
         saved_metadata.pop("context")
         current_metadata.pop("context")
+    # Pre-strategy v2 files did not record a differentiation spec. Only a
+    # matching environment class may supply its historical transition contract.
+    legacy = vars(type(trainer.env)).get("_legacy_v2_differentiation")
+    saved_cfg = saved_metadata.get("trainer_config")
+    current_cfg = current_metadata["trainer_config"]
+    if (
+        legacy is not None
+        and "bptt_state" not in payload
+        and "num_skipped_updates" not in payload
+        and isinstance(saved_cfg, Mapping)
+        and "differentiation" not in saved_cfg
+        and saved_cfg.get("rollout_mode") in ("complete", "segmented")
+        and saved_metadata.get("environment") == current_metadata["environment"]
+        and "differentiation" in current_cfg
+    ):
+        # Compare every historical field. Neither dt nor the external reset
+        # source was persisted in these checkpoints.
+        saved_metadata["trainer_config"] = {**saved_cfg, "differentiation": legacy}
+        spec = current_cfg["differentiation"]
+        current_cfg["differentiation"] = {
+            key: value
+            for key, value in spec.items()
+            if key not in ("step_dt", "checkpoint_replay")
+        }
+        unavailable.append("legacy v2 differentiation step_dt and checkpoint_replay")
     differences = _differences(saved_metadata, current_metadata)
     if differences:
         raise ValueError(
             "Incompatible checkpoint configuration: " + ", ".join(differences)
         )
+    if getattr(trainer, "adversarial_dr", None) is not None:
+        # Validate all controller tensors and RNG on a temporary generator before
+        # _load touches the policy, optimizer, counters or process RNG.
+        trainer.adversarial_dr._decode_state(payload["adversarial_dr"])
     world_size = getattr(trainer, "world_size", 1)
     if payload["world_size"] != world_size:
         raise ValueError("Checkpoint world_size differs from the current training job.")
