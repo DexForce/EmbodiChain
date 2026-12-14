@@ -264,6 +264,11 @@ class GradAdvDRController:
                 {key: val.detach() for key, val in self._phi.items()}
             )
 
+    def cancel_update(self) -> None:
+        """Release unfinished gradient bindings without applying an ascent step."""
+        self._active_leaves = None
+        self.env.set_physics_params(None)
+
     def after_update(
         self,
         update_index: int,

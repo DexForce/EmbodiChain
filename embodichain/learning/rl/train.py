@@ -174,6 +174,49 @@ def _event_params(
     return params
 
 
+def _differentiable_config(
+    trainer_cfg: dict,
+    seed: int,
+    checkpoint_dir: str | Path,
+    exp_name: str,
+    eval_freq: int,
+    eval_seed: int,
+    use_wandb: bool,
+) -> DifferentiableTrainerCfg:
+    """Decode the same BPTT and Grad-AdvDR options for both environment routes."""
+    segment_length = int(trainer_cfg.get("segment_length", 16))
+    update_horizon = int(trainer_cfg.get("update_horizon", segment_length))
+    from .adversarial_dr import AdversarialDRCfg
+
+    adversarial = trainer_cfg.get("adversarial_dr")
+    return DifferentiableTrainerCfg(
+        adversarial_dr=(
+            AdversarialDRCfg(**adversarial) if adversarial is not None else None
+        ),
+        bptt_options=trainer_cfg.get("bptt_options"),
+        segment_length=segment_length,
+        update_horizon=update_horizon,
+        rollout_mode=str(trainer_cfg.get("rollout_mode", "segmented")),
+        gradient_accumulation_steps=int(
+            trainer_cfg.get("gradient_accumulation_steps", 1)
+        ),
+        deterministic_actions=bool(trainer_cfg.get("deterministic_actions", False)),
+        clip_actions_to_space=bool(trainer_cfg.get("clip_actions_to_space", False)),
+        action_adjoint_max_norm=float(trainer_cfg.get("action_adjoint_max_norm", 0.0)),
+        normalize_observations=bool(trainer_cfg.get("normalize_observations", False)),
+        rollout_seed=seed,
+        checkpoint_dir=str(checkpoint_dir),
+        experiment_name=exp_name,
+        save_frequency_updates=int(trainer_cfg.get("save_frequency_updates", 0)),
+        eval_frequency_steps=eval_freq,
+        num_eval_episodes=int(trainer_cfg.get("num_eval_episodes", 5)),
+        eval_seed=eval_seed,
+        use_wandb=use_wandb,
+        best_eval_metric=trainer_cfg.get("best_eval_metric", "eval/avg_reward"),
+        best_eval_mode=trainer_cfg.get("best_eval_mode", "max"),
+    )
+
+
 def _train_learning_env(
     cfg_data: dict,
     *,
@@ -281,39 +324,14 @@ def _train_learning_env(
         eval_seed = int(trainer_cfg.get("eval_seed", seed + 10_000))
         iterations = int(trainer_cfg.get("iterations", 250))
         if trainer_class is DifferentiableTrainer:
-            segment_length = int(trainer_cfg.get("segment_length", 16))
-            update_horizon = int(trainer_cfg.get("update_horizon", segment_length))
-            diff_cfg = DifferentiableTrainerCfg(
-                segment_length=segment_length,
-                update_horizon=update_horizon,
-                rollout_mode=str(trainer_cfg.get("rollout_mode", "segmented")),
-                gradient_accumulation_steps=int(
-                    trainer_cfg.get("gradient_accumulation_steps", 1)
-                ),
-                deterministic_actions=bool(
-                    trainer_cfg.get("deterministic_actions", False)
-                ),
-                clip_actions_to_space=bool(
-                    trainer_cfg.get("clip_actions_to_space", False)
-                ),
-                action_adjoint_max_norm=float(
-                    trainer_cfg.get("action_adjoint_max_norm", 0.0)
-                ),
-                normalize_observations=bool(
-                    trainer_cfg.get("normalize_observations", False)
-                ),
-                rollout_seed=seed,
-                checkpoint_dir=str(checkpoint_dir),
-                experiment_name=exp_name,
-                save_frequency_updates=int(
-                    trainer_cfg.get("save_frequency_updates", 0)
-                ),
-                eval_frequency_steps=eval_freq,
-                num_eval_episodes=int(trainer_cfg.get("num_eval_episodes", 5)),
-                eval_seed=eval_seed,
-                use_wandb=use_wandb,
-                best_eval_metric=trainer_cfg.get("best_eval_metric", "eval/avg_reward"),
-                best_eval_mode=trainer_cfg.get("best_eval_mode", "max"),
+            diff_cfg = _differentiable_config(
+                trainer_cfg,
+                seed,
+                checkpoint_dir,
+                exp_name,
+                eval_freq,
+                eval_seed,
+                use_wandb,
             )
             trainer = DifferentiableTrainer(
                 cfg=diff_cfg,
@@ -325,7 +343,7 @@ def _train_learning_env(
             )
             default_steps = (
                 iterations
-                * update_horizon
+                * diff_cfg.update_horizon
                 * num_envs
                 * diff_cfg.gradient_accumulation_steps
             )
@@ -410,6 +428,10 @@ def train_from_config(
 
     trainer_cfg = cfg_data["trainer"]
     if "learning_env" in trainer_cfg:
+        if "gym_config" in trainer_cfg:
+            raise ValueError(
+                "Select exactly one of trainer.learning_env and trainer.gym_config."
+            )
         return _train_learning_env(
             cfg_data,
             config_path=config_path,
@@ -662,35 +684,66 @@ def train_from_config(
             device,
             distributed=distributed,
         )
-        if algo.rollout_kind is RolloutKind.DIFFERENTIABLE:
-            raise ValueError(
-                "Differentiable algorithms require trainer.learning_env; "
-                "simulator gym_config environments use standard rollouts."
-            )
+        differentiable = algo.rollout_kind is RolloutKind.DIFFERENTIABLE
+        if differentiable:
+            from .env import DifferentiableEnvProtocol, _differentiation_spec
 
-        trainer = Trainer(
-            policy=policy,
-            env=env,
-            algorithm=algo,
-            buffer_size=buffer_size,
-            writer=writer,
-            eval_freq=eval_freq if enable_eval else 0,
-            save_freq=save_freq,
-            save_frequency_updates=int(trainer_cfg.get("save_frequency_updates", 0)),
-            checkpoint_dir=checkpoint_dir,
-            exp_name=exp_name,
-            use_wandb=use_wandb,
-            eval_env=eval_env,
-            event_cfg=train_event_cfg,
-            eval_event_cfg=eval_event_cfg if (enable_eval and rank == 0) else {},
-            num_eval_episodes=num_eval_episodes,
-            distributed=distributed,
-            rank=rank,
-            world_size=world_size,
-            eval_seed=eval_seed,
-            best_eval_metric=trainer_cfg.get("best_eval_metric", "eval/avg_reward"),
-            best_eval_mode=trainer_cfg.get("best_eval_mode", "max"),
-        )
+            if _differentiation_spec(env) is None or not isinstance(
+                env, DifferentiableEnvProtocol
+            ):
+                raise ValueError(
+                    "Differentiable algorithms require trainer.learning_env or a differentiable Gym task."
+                )
+            if distributed or train_event_cfg or eval_event_cfg:
+                raise ValueError(
+                    "Differentiable Gym training does not support distributed mode or trainer events."
+                )
+            trainer = DifferentiableTrainer(
+                cfg=_differentiable_config(
+                    trainer_cfg,
+                    effective_seed,
+                    checkpoint_dir,
+                    exp_name,
+                    eval_freq if enable_eval else 0,
+                    eval_seed,
+                    use_wandb,
+                ),
+                policy=policy,
+                env=env,
+                algorithm=algo,
+                writer=writer,
+                eval_env=eval_env,
+            )
+        else:
+            if getattr(gym_env_cfg, "differentiation", None) is not None:
+                raise ValueError(
+                    "A managed differentiable Gym task requires a differentiable algorithm."
+                )
+            trainer = Trainer(
+                policy=policy,
+                env=env,
+                algorithm=algo,
+                buffer_size=buffer_size,
+                writer=writer,
+                eval_freq=eval_freq if enable_eval else 0,
+                save_freq=save_freq,
+                save_frequency_updates=int(
+                    trainer_cfg.get("save_frequency_updates", 0)
+                ),
+                checkpoint_dir=checkpoint_dir,
+                exp_name=exp_name,
+                use_wandb=use_wandb,
+                eval_env=eval_env,
+                event_cfg=train_event_cfg,
+                eval_event_cfg=eval_event_cfg if (enable_eval and rank == 0) else {},
+                num_eval_episodes=num_eval_episodes,
+                distributed=distributed,
+                rank=rank,
+                world_size=world_size,
+                eval_seed=eval_seed,
+                best_eval_metric=trainer_cfg.get("best_eval_metric", "eval/avg_reward"),
+                best_eval_mode=trainer_cfg.get("best_eval_mode", "max"),
+            )
 
         if rank == 0:
             logger.log_info("Generic training initialized")
@@ -703,7 +756,11 @@ def train_from_config(
             )
 
         total_steps = int(iterations * buffer_size * env.num_envs * world_size)
-        if rank == 0:
+        if differentiable:
+            logger.log_info(
+                f"Differentiable training with {trainer.bptt_strategy.canonical_mode}"
+            )
+        elif rank == 0:
             logger.log_info(
                 f"Total steps: {total_steps} (iterations≈{iterations}, world_size={world_size})"
             )
@@ -718,8 +775,16 @@ def train_from_config(
                 gym_data=gym_config_data,
             )
             _resume_training(trainer, resume, run, resume_scheduler)
-            trainer.train(total_steps)
+            if differentiable:
+                if "total_timesteps" in trainer_cfg:
+                    trainer.train(total_timesteps=int(trainer_cfg["total_timesteps"]))
+                else:
+                    trainer.train(total_updates=iterations)
+            else:
+                trainer.train(total_steps)
             _save_final_checkpoint(trainer)
+            if differentiable:
+                return trainer.get_summary()
         except KeyboardInterrupt:
             if rank == 0:
                 logger.log_info("Training interrupted by user")

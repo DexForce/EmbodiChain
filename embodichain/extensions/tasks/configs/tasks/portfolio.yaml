@@ -45,6 +45,7 @@ gear_meshing: {purpose: research}
 nut_threading: {purpose: research}
 workspace_pose_pick_place: {purpose: reference}
 cart_pole: {purpose: reference}
+differentiable_hover: {purpose: reference}
 point_mass: {purpose: reference}
 franka_reach_apg: {purpose: reference}
 robotwin_adjust_bottle: {purpose: showcase}

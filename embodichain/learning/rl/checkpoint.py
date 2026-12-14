@@ -269,6 +269,16 @@ def _metadata(trainer: Any) -> dict[str, Any]:
             trainer.env,
             trainer.update_horizon,
         )
+        if trainer.adversarial_dr is not None:
+            trainer_config["adversarial_dr"] = _plain(vars(trainer.adversarial_dr.cfg))
+        if hasattr(trainer.env, "differentiation_spec"):
+            from .env import _differentiation_spec
+
+            spec = _differentiation_spec(trainer.env)
+            if spec is not None:
+                trainer_config["differentiation"] = _plain(
+                    {**vars(spec), "signals": sorted(spec.signals)}
+                )
     elif hasattr(trainer, "_rollout_index"):
         trainer_config = {
             name: getattr(trainer.cfg, name)
@@ -421,6 +431,11 @@ def _validate(
     }
     if hasattr(trainer, "_rollout_index"):
         required.add("rollout_index")
+    if getattr(trainer, "adversarial_dr", None) is not None:
+        required.add("adversarial_dr")
+    strategy = getattr(trainer, "bptt_strategy", None)
+    if strategy is not None:
+        strategy.validate_state_dict(payload.get("bptt_state", {}), trainer.cfg)
     missing = required - payload.keys()
     if missing:
         raise ValueError(f"Checkpoint is missing required fields: {sorted(missing)}")

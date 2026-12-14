@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
@@ -45,6 +46,7 @@ from embodichain.learning.rl.env import (
     DifferentiableEnvProtocol,
     DifferentiableRolloutSpec,
     ScheduledDifferentiableEnvProtocol,
+    _differentiation_spec,
 )
 
 if TYPE_CHECKING:
@@ -154,6 +156,24 @@ class BPTTStrategy(ABC):
 
     canonical_mode: str
     prefers_update_budget: bool = False
+    supports_fixed_horizon: bool = False
+
+    def state_dict(self) -> dict[str, Any]:
+        """Return strategy progress independent of optimizer and environment state."""
+        return {}
+
+    def validate_state_dict(
+        self, state: Mapping[str, Any], cfg: DifferentiableTrainerCfg
+    ) -> None:
+        """Check progress before checkpoint loading mutates any learning state."""
+        if state:
+            raise ValueError(f"{self.canonical_mode} has no saved strategy state.")
+
+    def load_state_dict(
+        self, state: Mapping[str, Any], cfg: DifferentiableTrainerCfg
+    ) -> None:
+        """Restore progress at a fresh rollout boundary."""
+        self.validate_state_dict(state, cfg)
 
     def validate_config(
         self,
@@ -298,6 +318,7 @@ class FullBPTTStrategy(BPTTStrategy):
 
     canonical_mode = "complete"
     prefers_update_budget = True
+    supports_fixed_horizon = True
 
     def validate_config(
         self,
@@ -447,6 +468,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
 
     canonical_mode = "checkpointed_bptt"
     prefers_update_budget = True
+    supports_fixed_horizon = True
 
     def validate_config(
         self,
@@ -460,6 +482,9 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
             raise ValueError("gradient_accumulation_steps must be positive.")
 
     def validate_env(self, env: DifferentiableEnvProtocol) -> None:
+        spec = _differentiation_spec(env)
+        if spec is not None and not spec.checkpoint_replay:
+            raise ValueError("Environment does not support checkpoint replay.")
         if not isinstance(env, CheckpointedDifferentiableEnvProtocol):
             raise TypeError(
                 "CheckpointedBPTTStrategy requires an environment implementing "
@@ -546,12 +571,8 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                     start_weight = (
                         None if running_weight is None else running_weight.clone()
                     )
-                    with torch.no_grad(), trainer.algorithm.rollout_context():
-                        rollout = trainer.collector.collect(
-                            block_len,
-                            deterministic=trainer.cfg.deterministic_actions,
-                            on_step_callback=trainer._on_step,
-                        )
+                    with torch.no_grad():
+                        rollout = trainer._collect_rollout(block_len)
                     sample_reward = rollout.transitions[0].reward
                     ones = torch.ones_like(sample_reward)
                     if running_discount is None:
@@ -570,12 +591,22 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                         alive_steps = []
                         step_alive = running_alive.clone()
                         for tr in rollout.transitions:
-                            alive_steps.append(step_alive)
+                            alive_steps.append(
+                                step_alive
+                                if tr.valid is None
+                                else step_alive & tr.valid
+                            )
                             step_alive = step_alive & ~tr.done
                         alive_obs_chunks.append(
                             rollout.observations[torch.stack(alive_steps)].detach()
                         )
                     for tr in rollout.transitions:
+                        running_alive = running_alive & ~tr.done
+                        if not trainer.algorithm.supports_transition_weights:
+                            # Plain APG only masks done, exactly as in complete rollouts.
+                            running_weight = running_weight * (~tr.done).to(ones)
+                            running_discount = running_discount * gamma
+                            continue
                         valid = ones if tr.valid is None else tr.valid.to(ones)
                         next_valid = (
                             ones if tr.next_valid is None else tr.next_valid.to(ones)
@@ -590,7 +621,6 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                             running_weight * valid * cont * (~tr.done).to(ones)
                         )
                         running_discount = running_discount * gamma
-                        running_alive = running_alive & ~tr.done
 
                     checkpoints.append(
                         _BlockCheckpoint(
@@ -631,7 +661,8 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                         trainer.collector._observation = obs
                         _restore_torch_rng(ckpt.rng_state, device)
 
-                        with trainer.algorithm.rollout_context():
+                        replay_scope = getattr(env, "checkpoint_replay", nullcontext)
+                        with replay_scope(), trainer.algorithm.rollout_context():
                             rollout = trainer.collector.collect(
                                 ckpt.block_len,
                                 deterministic=trainer.cfg.deterministic_actions,
@@ -774,6 +805,28 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
         """Current active maximum segment length controlled by gradient feedback."""
         return self._current_segment_length
 
+    def state_dict(self) -> dict[str, Any]:
+        """Save the current adaptive segment length, including feedback cuts."""
+        return {"segment_length": self.current_segment_length}
+
+    def validate_state_dict(
+        self, state: Mapping[str, Any], cfg: DifferentiableTrainerCfg
+    ) -> None:
+        """Require a valid segment cap within the configured interval."""
+        cap = state.get("segment_length")
+        if (
+            type(cap) is not int
+            or not self.min_segment_length <= cap <= cfg.segment_length
+        ):
+            raise ValueError("Invalid adaptive segment length in checkpoint.")
+
+    def load_state_dict(
+        self, state: Mapping[str, Any], cfg: DifferentiableTrainerCfg
+    ) -> None:
+        """Continue feedback control with the saved cap."""
+        self.validate_state_dict(state, cfg)
+        self._current_segment_length = state["segment_length"]
+
     def validate_config(
         self,
         cfg: DifferentiableTrainerCfg,
@@ -815,7 +868,23 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
             "min_segment_length": self.min_segment_length,
             "cut_info_key": self.cut_info_key,
             "contact_threshold": self.contact_threshold,
+            "contact_metric_key": self.contact_metric_key,
+            "growth_step": self.growth_step,
+            "shrink_factor": self.shrink_factor,
+            "max_clipped_fraction": self.max_clipped_fraction,
         }
+
+    def validate_env(self, env: DifferentiableEnvProtocol) -> None:
+        """Check the signal and units selected for contact-based cuts."""
+        spec = _differentiation_spec(env)
+        if (
+            spec is not None
+            and self.contact_threshold is not None
+            and self.contact_metric_key not in spec.signals
+        ):
+            raise ValueError(
+                f"Environment does not expose {self.contact_metric_key!r}."
+            )
 
     def _should_cut_on_transition(
         self,
@@ -928,7 +997,7 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
         return collected_steps, metrics
 
 
-BPTTStrategyFactory: TypeAlias = Callable[[], BPTTStrategy]
+BPTTStrategyFactory: TypeAlias = Callable[..., BPTTStrategy]
 
 _BPTT_STRATEGY_REGISTRY: dict[str, BPTTStrategyFactory] = {}
 _BPTT_STRATEGY_ALIASES: dict[str, str] = {}
@@ -991,10 +1060,10 @@ def normalize_rollout_mode(mode: str) -> str:
     return canonical
 
 
-def build_bptt_strategy(mode: str) -> BPTTStrategy:
+def build_bptt_strategy(mode: str, **options: Any) -> BPTTStrategy:
     """Instantiate the registered BPTT strategy for ``mode``."""
     canonical = normalize_rollout_mode(mode)
-    return _BPTT_STRATEGY_REGISTRY[canonical]()
+    return _BPTT_STRATEGY_REGISTRY[canonical](**options)
 
 
 register_bptt_strategy(

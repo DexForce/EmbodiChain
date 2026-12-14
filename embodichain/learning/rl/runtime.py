@@ -305,6 +305,13 @@ def _build_gym_environment(
             else select_default_renderer(env_cfg.sim_cfg.gpu_id)
         )
     env_cfg.profiler = profiler
+    if getattr(env_cfg, "differentiation", None) is not None:
+        from embodichain.lab.gym.utils.registration import get_env_spec
+
+        if not get_env_spec(gym_config["id"]).supports_rl:
+            raise ValueError(
+                "Differentiable Gym training requires a task registered with supports_rl=True."
+            )
     env = build_env(gym_config["id"], base_env_cfg=env_cfg)
     return _GymEnvironmentRuntime(
         env=env,
@@ -370,6 +377,19 @@ def build_gym_policy_runtime(
             resources, lambda: _close_environment(env), "simulation environment"
         )
         sample_observation, _ = env.reset()
+        if getattr(task.env_cfg, "differentiation", None) is not None:
+            policy = _build_learning_policy(config["policy"], env, device)
+            runtime = PolicyRuntime(
+                env=env,
+                policy=policy,
+                device=device,
+                env_id=task.env_id,
+                env_cfg=task.env_cfg,
+                gym_config=task.gym_config,
+                gym_config_path=task.gym_config_path,
+            )
+            resources.pop_all()
+            return runtime
         sample_observation_td = dict_to_tensordict(sample_observation, device)
         actor_obs_groups, critic_obs_groups = resolve_policy_obs_groups(
             config["policy"]

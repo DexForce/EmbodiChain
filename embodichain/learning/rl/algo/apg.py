@@ -127,6 +127,8 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
 
     rollout_kind = RolloutKind.DIFFERENTIABLE
 
+    supports_transition_weights = False
+
     def __init__(self, cfg: APGCfg, policy: torch.nn.Module) -> None:
         if cfg.max_grad_norm_before_clip < 0.0:
             raise ValueError("max_grad_norm_before_clip cannot be negative.")

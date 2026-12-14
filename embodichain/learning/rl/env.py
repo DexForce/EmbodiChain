@@ -26,6 +26,8 @@ import torch
 from gymnasium.spaces import Space
 from tensordict import TensorDict
 
+from embodichain.lab.differentiation import DifferentiationSpec
+
 __all__ = [
     "DifferentiableObservation",
     "DifferentiableRolloutSpec",
@@ -136,8 +138,11 @@ class DifferentiableEnvProtocol(LearningEnvProtocol, Protocol):
 
     ``detach_state`` is the truncated-backpropagation boundary: detach
     differentiable internal state and return the current observation without
-    resetting or resampling the episode. Finished rows must auto-reset inside
-    ``step``, returning the terminal reward/done with the next initial observation.
+    resetting or resampling the episode. Continuous collection requires same-step
+    row reset, returning terminal reward/done with the next initial observation.
+    A fixed-horizon model can instead return validity masks throughout one
+    scheduled trajectory and require a full reset before the next trajectory.
+    Environments can declare these semantics with ``differentiation_spec``.
 
     Value-bootstrapped algorithms also consume ``info["terminal_observation"]``:
     a full observation batch captured before auto-reset, with its autograd graph
@@ -151,6 +156,27 @@ class DifferentiableEnvProtocol(LearningEnvProtocol, Protocol):
     def detach_state(self) -> DifferentiableObservation:
         """Detach internal state and return its current detached observation."""
         ...
+
+
+def _differentiation_spec(env: Any) -> DifferentiationSpec | None:
+    """Resolve optional declarations without extending the structural protocol."""
+    spec = getattr(env, "differentiation_spec", None)
+    if isinstance(spec, Mapping):
+        spec = DifferentiationSpec(**spec)
+    if spec is not None and not isinstance(spec, DifferentiationSpec):
+        raise TypeError(
+            "differentiation_spec must be a DifferentiationSpec or mapping."
+        )
+    return spec
+
+
+def _check_episode_evaluation(env: Any) -> None:
+    spec = _differentiation_spec(env)
+    if spec is not None and spec.lifecycle != "same_step":
+        raise ValueError(
+            f"Episode evaluation requires same_step reset, got {spec.lifecycle}. "
+            "Use a separate physical evaluation environment or a horizon evaluator."
+        )
 
 
 @runtime_checkable

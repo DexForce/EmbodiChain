@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<robot name="hover">
+  <link name="body">
+    <inertial>
+      <mass value="1"/>
+      <inertia ixx="0.004" ixy="0" ixz="0" iyy="0.004" iyz="0" izz="0.004"/>
+    </inertial>
+    <visual><geometry><sphere radius="0.1"/></geometry></visual>
+    <collision><geometry><sphere radius="0.1"/></geometry></collision>
+  </link>
+</robot>

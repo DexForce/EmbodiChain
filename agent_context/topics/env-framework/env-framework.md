@@ -3,6 +3,9 @@
 `BaseEnv` owns the Gymnasium loop. `EmbodiedEnv` composes scene entities,
 managers, demonstration collection and the opt-in Task Program bridge.
 [Lightweight RL](../rl-learning/rl-learning.md) has a separate environment owner.
+[Functional Gym tasks](../differentiable-env/differentiable-env.md) select
+`env.differentiation` explicitly and share training protocols with lightweight
+environments.
 
 ## Entry points and resolution
 

@@ -266,7 +266,10 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     action = torch.full((2, 1), 0.08)
     zero = torch.zeros_like(action)
     owner = SimpleNamespace(task=env.task)
-    evaluate = lambda *args: UnitreeG1MotionEnv._compute_transition(owner, *args)
+
+    def evaluate(*args):
+        return UnitreeG1MotionEnv._compute_transition(owner, *args)
+
     if compiled:
         evaluate = torch.compile(evaluate, backend="aot_eager", fullgraph=True)
     result = evaluate(state, reference, future, action, zero, zero)
@@ -340,6 +343,7 @@ def test_configured_model_policy_update_shares_workflow_resources():
     )
     from embodichain.learning.rl.runtime import build_learning_policy_runtime
 
+    torch.manual_seed(22)
     source, model = make_env()
     with pytest.raises(ValueError, match="dimensions differ"):
         build_policy(
@@ -380,7 +384,10 @@ def test_configured_model_policy_update_shares_workflow_resources():
         },
     }
     starts = source._start
-    provider = lambda: starts
+
+    def provider():
+        return starts
+
     resources = {
         "model": model,
         "motion": source.motion,
@@ -410,6 +417,14 @@ def test_configured_model_policy_update_shares_workflow_resources():
     assert runtime.env.start_provider is provider
     assert runtime.env.cfg.horizon == 3
     assert trainer.algorithm.critic_optimizer.param_groups[0]["lr"] == 0.003
+    with pytest.raises(ValueError, match="fixed_horizon"):
+        DifferentiableTrainer(
+            DifferentiableTrainerCfg(), runtime.env, runtime.policy, algorithm
+        )
+    with pytest.raises(ValueError, match="Episode evaluation"):
+        DifferentiableTrainer(
+            trainer.cfg, runtime.env, runtime.policy, algorithm, eval_env=runtime.env
+        )
     original_actor = [
         parameter.detach().clone() for parameter in runtime.policy.actor.parameters()
     ]
@@ -418,6 +433,7 @@ def test_configured_model_policy_update_shares_workflow_resources():
         trainer.update_once()
     assert trainer.num_updates == 1
     assert trainer.global_step == 6
+    assert not trainer.ret_window
     assert any(
         not torch.equal(old, new)
         for old, new in zip(original_actor, runtime.policy.actor.parameters())
@@ -552,3 +568,54 @@ def test_replay_motion_starts_preserves_order_history_and_draw_budget(
         data["history_valid"].zero_()
     for name, value in expected.items():
         torch.testing.assert_close(getattr(actual, name), value, rtol=0, atol=0)
+
+
+def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients():
+    from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
+    from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
+
+    def update(mode):
+        torch.manual_seed(17)
+        env, wm = make_env(noise=True)
+        cfg = MotionTrackingPolicyCfg(
+            history_dim=env.task.observation_dim * env.task.cfg.history_steps,
+            goal_dim=env.task.goal_dim,
+            critic_dim=env.single_observation_space["critic"].shape[0],
+            action_dim=1,
+            latent_dim=4,
+            encoder_hidden=(8,),
+            decoder_hidden=(8,),
+            critic_hidden=(8,),
+        )
+        policy = MotionTrackingPolicy(cfg)
+        algo = APGActorCritic(
+            APGActorCriticCfg(device="cpu", critic_epochs=1, critic_minibatches=1),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode=mode,
+                segment_length=2,
+                rollout_seed=5,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        with frozen_world_model(wm):
+            metrics = trainer.update_once()
+        obs = env.detach_state().clone()
+        following, _ = env.reset()
+        assert metrics["skipped_update"] == 0 and trainer.global_step == 6
+        return metrics, obs, following, tuple(policy.parameters())
+
+    full = update("complete")
+    replay = update("checkpointed_bptt")
+    for key in ("loss", "grad_norm", "critic_loss"):
+        assert full[0][key] == pytest.approx(replay[0][key], rel=1e-4, abs=1e-6)
+    for i in (1, 2):
+        for field in ("policy", "critic"):
+            torch.testing.assert_close(full[i][field], replay[i][field], rtol=0, atol=0)
+    for x, y in zip(full[3], replay[3], strict=True):
+        torch.testing.assert_close(x, y, rtol=1e-4, atol=1e-6)
