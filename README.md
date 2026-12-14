@@ -15,6 +15,10 @@ simulation, reusable task execution, and Real2Sim/Gen2Sim workflows so you can
 build interactive worlds, scale robot experience, and learn both policies and
 dynamics models in simulation.
 
+**DexSim** is EmbodiChain's GPU-accelerated simulation engine. It provides
+multiphysics and batched sensor rendering for parallel robot environments.
+See the [EmbodiChain Technical Report (PDF)](https://dexforce.github.io/embodichain-site/downloads/2026-12-11/EmbodiChain-Technical-Report.pdf).
+
 ## Key Features
 
 - 🚀 **GPU-parallel multiphysics** in DexSim uses DexUni to simulate rigid

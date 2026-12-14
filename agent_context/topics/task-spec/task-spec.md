@@ -32,6 +32,8 @@ of those owners.
 | JSON snapshots and semantic hashing | `canonicalization.py` |
 
 Paths above are relative to `embodichain/gen_sim/task_spec/`.
+TaskSpec and Task Program evidence share the JSON implementation in
+`embodichain/data/_json_contract.py`.
 
 Decode through `TaskSpec.from_dict`, then validate observation declarations when
 required and evaluate supplied snapshots or trajectories. Both mappings and

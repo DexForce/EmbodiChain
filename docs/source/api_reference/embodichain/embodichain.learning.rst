@@ -12,6 +12,7 @@ embodichain.learning
       rl
       sl
       dynamics
+      inference
 
 Interactive imitation learning
 ------------------------------

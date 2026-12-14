@@ -26,6 +26,7 @@ import numpy as np
 import torch
 from tensordict import TensorDict
 
+from embodichain.learning.rl._module_modes import _restore_module_modes
 from embodichain.learning.rl.utils import (
     dict_to_tensordict,
     flatten_observation_groups,
@@ -44,10 +45,14 @@ def prepare_policy_observation(
     device: torch.device | str,
     groups: tuple[str, ...] | None = None,
 ) -> torch.Tensor:
-    """Flatten one Environment observation in the configured input order."""
+    """Snapshot one Environment observation in the configured input order.
+
+    Custom transforms and policy modules may preprocess their input in place;
+    their writes must not reach an environment's reusable observation buffers.
+    """
     device = torch.device(device)
     tensor_dict = dict_to_tensordict(observation, device)
-    return flatten_observation_groups(tensor_dict, groups)
+    return flatten_observation_groups(tensor_dict, groups).clone()
 
 
 def infer_policy_action(
@@ -199,9 +204,6 @@ def evaluate_episodes(
         )
         targets[: num_episodes % num_envs] += 1
         completed_per_env = torch.zeros_like(targets)
-    previous_training = policy.training
-    policy.eval()
-
     returns: list[float] = []
     lengths: list[float] = []
     successes: list[float] = []
@@ -209,7 +211,9 @@ def evaluate_episodes(
     current_return = torch.zeros(num_envs, dtype=torch.float32, device=device)
     current_length = torch.zeros(num_envs, dtype=torch.long, device=device)
 
+    previous_modes = [(module, module.training) for module in policy.modules()]
     try:
+        policy.eval()
         observation, _ = env.reset(seed=seed)
         while len(returns) < num_episodes:
             action = infer_policy_action(
@@ -292,7 +296,7 @@ def evaluate_episodes(
             current_return[done_indices] = 0.0
             current_length[done_indices] = 0
     finally:
-        policy.train(previous_training)
+        _restore_module_modes(previous_modes)
 
     result = {
         "eval/avg_reward": float(np.mean(returns)),
