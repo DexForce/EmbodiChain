@@ -195,7 +195,12 @@ class DiffMuJoCoCfg:
 
     def to_dexsim_adjoint_cfg(self) -> Any:
         """Convert to DexSim's :class:`dexsim.engine.newton_physics.MuJoCoAdjointCfg`."""
-        from dexsim.engine.newton_physics import MuJoCoAdjointCfg
+        try:
+            from dexsim.engine.newton_physics import MuJoCoAdjointCfg
+        except ImportError as exc:
+            raise RuntimeError(
+                "Differentiable DexUni dynamics requires a DexSim build with MuJoCoAdjointCfg."
+            ) from exc
 
         return MuJoCoAdjointCfg(
             enabled=self.enabled,

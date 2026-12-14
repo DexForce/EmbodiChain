@@ -369,27 +369,66 @@ class GradAdvDRController:
             state["rng_state"] = self._generator.get_state().cpu().clone()
         return state
 
-    def load_state_dict(self, state: Mapping[str, Any]) -> None:
-        """Restore controller state from a checkpoint."""
-        self.adv_steps_taken = int(state.get("adv_steps_taken", 0))
-        saved_phi = state.get("phi", {})
+    def _decode_state(
+        self, state: Mapping[str, Any]
+    ) -> tuple[int, dict[str, torch.Tensor], torch.Generator | None]:
+        """Build a candidate controller state without mutating any live object."""
+        required = {"adv_steps_taken", "phi"}
+        if self._generator is not None:
+            required.add("rng_state")
+        if not isinstance(state, Mapping) or set(state) != required:
+            raise ValueError(
+                f"Invalid adversarial_dr fields, expected {sorted(required)}."
+            )
+        steps = state["adv_steps_taken"]
+        if type(steps) is not int or steps < 0:
+            raise ValueError("Invalid adversarial_dr adv_steps_taken.")
+        saved = state["phi"]
+        if not isinstance(saved, Mapping) or set(saved) != set(self._keys):
+            raise ValueError("Incompatible adversarial_dr parameter names.")
+        phi = {}
         for key in self._keys:
-            if key in saved_phi:
-                tensor = torch.as_tensor(
-                    saved_phi[key], dtype=torch.float32, device=self.device
+            value = saved[key]
+            expected = (self.num_envs, *self._shapes[key])
+            if (
+                not isinstance(value, torch.Tensor)
+                or value.dtype != torch.float32
+                or value.shape != expected
+            ):
+                raise ValueError(
+                    f"Checkpoint shape or dtype mismatch for adversarial param {key!r}, "
+                    f"expected float32 {expected}."
                 )
-                if tuple(tensor.shape) != (self.num_envs, *self._shapes[key]):
-                    raise ValueError(
-                        f"Checkpoint shape mismatch for adversarial param {key!r}: "
-                        f"expected {(self.num_envs, *self._shapes[key])}, "
-                        f"got {tuple(tensor.shape)}."
-                    )
-                self._phi[key] = tensor.clamp(self._lo[key], self._hi[key]).clone()
-        if self._generator is not None and "rng_state" in state:
-            rng_state = state["rng_state"]
-            if isinstance(rng_state, torch.Tensor):
-                # CUDA generators also expect their serialized state on CPU.
-                self._generator.set_state(rng_state.cpu())
+            tensor = value.detach().to(self.device, copy=True)
+            if not bool(
+                (
+                    torch.isfinite(tensor)
+                    & (tensor >= self._lo[key])
+                    & (tensor <= self._hi[key])
+                ).all()
+            ):
+                raise ValueError(f"Invalid adversarial_dr value for {key!r}.")
+            phi[key] = tensor
+        generator = None
+        if self._generator is not None:
+            rng = state["rng_state"]
+            if (
+                not isinstance(rng, torch.Tensor)
+                or rng.dtype != torch.uint8
+                or rng.ndim != 1
+            ):
+                raise ValueError("Invalid adversarial_dr rng_state.")
+            generator = torch.Generator(device=self.device)
+            try:
+                # CUDA generators also expect serialized states on CPU.
+                generator.set_state(rng.cpu())
+            except RuntimeError as exc:
+                raise ValueError("Invalid adversarial_dr rng_state.") from exc
+        return steps, phi, generator
+
+    def load_state_dict(self, state: Mapping[str, Any]) -> None:
+        """Validate and restore the complete controller state."""
+        self.adv_steps_taken, self._phi, self._generator = self._decode_state(state)
         self._active_leaves = None
         if self.cfg.enabled:
             self.env.set_physics_params(

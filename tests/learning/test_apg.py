@@ -250,6 +250,11 @@ def test_action_adjoint_clip_is_per_environment_and_overflow_safe() -> None:
     assert stats.finite_rows == 3
     assert stats.clipped_rows == 2
     assert stats.nonfinite_rows == 1
+    assert stats.dropped_rows == 1
+    # A float32 norm may overflow even though both input elements are usable.
+    clipped = clip_batched_gradient_norm(torch.tensor([[3e38, 3e38]]), 1.0, stats)
+    torch.testing.assert_close(clipped, torch.full((1, 2), 2.0**-0.5))
+    assert stats.dropped_rows == 1
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])

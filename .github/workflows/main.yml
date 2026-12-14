@@ -454,6 +454,21 @@ jobs:
             --lane gpu \
             --lane sim
 
+      - name: Qualify the DexUni adjoint with an isolated SDK
+        if: vars.DEXSIM_ADJOINT_WHEEL_PY311 != ''
+        shell: bash -l {0}
+        env:
+          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY311 }}
+        run: |
+          source activate py311
+          set -euo pipefail
+          sdk="$(mktemp -d)"
+          trap 'rm -rf "$sdk"' EXIT
+          python -m pip install --no-deps --no-index --require-hashes \
+            --trusted-host pyp.open3dv.site --target "$sdk" \
+            "dexsim-engine @ $ADJOINT_WHEEL"
+          PYTHONPATH="$sdk${PYTHONPATH:+:$PYTHONPATH}" python -m scripts.ci.check_mujoco_adjoint
+
       - name: Update CPU duration hints
         run: >-
           python scripts/ci/duration_history.py --metrics test-phase-metrics

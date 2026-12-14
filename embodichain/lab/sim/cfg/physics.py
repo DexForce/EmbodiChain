@@ -760,7 +760,12 @@ def _newton_solver_cfg_to_dexsim(
     if normalized_solver_type == "dexuni" and isinstance(
         solver_cfg_data.get("adjoint"), Mapping
     ):
-        from dexsim.engine.newton_physics import MuJoCoAdjointCfg
+        try:
+            from dexsim.engine.newton_physics import MuJoCoAdjointCfg
+        except ImportError as exc:
+            raise RuntimeError(
+                "Differentiable DexUni dynamics requires a DexSim build with MuJoCoAdjointCfg."
+            ) from exc
 
         adjoint = dict(solver_cfg_data["adjoint"])
         if isinstance(adjoint.get("trainable_params"), list):

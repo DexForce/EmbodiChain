@@ -26,9 +26,15 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.gpu
 @pytest.mark.subprocess_sim
-@pytest.mark.parametrize("mode", ["kinematics", "dynamics", "ndm"])
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param("kinematics", marks=pytest.mark.gpu),
+        pytest.param("dynamics", marks=pytest.mark.gpu),
+        "ndm",
+    ],
+)
 def test_differentiable_gym_training(mode: str, tmp_path: Path) -> None:
     """Give NoRender its own process, independent of any existing renderer."""
     if mode == "dynamics":

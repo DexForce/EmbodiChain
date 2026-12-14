@@ -41,6 +41,7 @@ Use an environment containing a DexSim build with the native MuJoCo
 adjoint and CUDA for the dynamics recipe. The agent files select 16 worlds,
 ten APG updates, one action per 20 ms and no renderer. The dynamics recipe
 also perturbs the mass with Grad-AdvDR. No additional robot download is needed.
+Headless `eval-policy <run>` inherits the saved renderer unless overridden.
 
 ```bash
 TASK=embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover
@@ -94,8 +95,8 @@ in `_setup_robot`. The following hooks run on explicit state.
 | `_observe(state, task)` | Return a batch tensor or TensorDict. Compute it without sampling, mutation or live simulation reads. |
 
 [Scene binding](../../embodichain/lab/sim/diff/_transition.py) happens after
-preparation and before the first observation. It checks the bound provider,
-topology revision and world count. Recreate the environment after a rebuild.
+preparation and before the first observation. It checks topology revision,
+world count and provider identity when exposed by the SDK. Recreate the environment after a rebuild.
 Treat input state as read-only. Keep all recurrent tensors in physical state,
 provider history or task memory. A transition must not overwrite tensors that
 a later backward call may need.
@@ -183,7 +184,10 @@ collecting. The algorithm owns the return and the strategy owns time.
 Configure strategy arguments in `trainer.bptt_options`. Use
 `trainer.adversarial_dr` for bounded per-world physical parameters.
 `DiffMuJoCoParamBinding` patches selected rows over the current SDK parameter
-mapping. Other rows and groups retain gradients. The controller holds the
+mapping. A shared parameter (`batched=False`) takes one scalar or one
+two-component value, optionally with a leading singleton dimension. Both
+persistent and per-step overrides enforce this shape. Other rows and groups
+retain gradients. The controller holds the
 same external leaves across a complete update. Network weights, physical
 parameters and policy parameters have independent owners.
 
@@ -196,16 +200,39 @@ Replay start.
 Tasks must opt in to Scene checkpoint replay via `_supports_replay`. Real
 collection commits episode changes once. Backward replay uses the same reset
 template and private RNG without updating the external episode ledger.
-Stateful callbacks and hidden mutable state invalidate this contract.
-Checkpoints on disk restore optimizer and strategy progress, including the
-AHAC segment cap and Grad-AdvDR RNG, then start a fresh rollout. They do
-not serialize an autograd graph.
+Each block also saves the policy's registered buffers, including BatchNorm
+statistics and spectral normalization vectors. Reverse replay restores each
+block's initial buffers and reinstates the first sweep's final values on exit.
+The storage cost is one buffer snapshot per block plus the final snapshot.
+Hidden mutable state outside the replay contract remains unsupported.
+
+Both training routes interpret `iterations` as an absolute attempt budget.
+Only full and checkpointed rollouts accumulate multiple horizons per update.
+`global_step` counts samples and `num_updates` counts attempts, with successful
+and skipped updates reported separately. Invalid action adjoints are zeroed
+when clipping is enabled. If all rows are discarded and the policy has no
+remaining gradient, the optimizer and scheduler stay unchanged. AHAC shrinks
+the segment cap even for partially invalid batches and cuts on nonfinite
+contact readings when contact thresholding is enabled.
+
+Disk checkpoints restore optimizer and strategy progress, including the
+AHAC segment cap and Grad-AdvDR RNG, then start a fresh rollout. Controller
+state is checked before the model is modified. Older schema-v2 NeRD and
+MotionModelEnv files without strategy metadata are checked against their
+historical transition contracts. Loading warns about unverifiable timing
+and replay support. Historical skips default to zero.
 
 ## Scope and verification
 
 - Headless, isolated Newton rigid scenes only. Reject incompatible live
   controls, recording, sensor and ordinary manager terms. Differentiable
   Gym training does not support distributed execution or trainer events.
+- The pinned DexSim `0.7.0rc1` supports Scene-based NeRD via functional
+  stepping and row resets. It lacks the native MuJoCo adjoint.
+  Run `python -m scripts.ci.check_mujoco_adjoint` with an adjoint-capable
+  build and CUDA. Skips fail this check. CI runs it after the pinned profile
+  when `DEXSIM_ADJOINT_WHEEL_PY311` names a compatible wheel URL with a
+  `#sha256=` digest. Installation is isolated from the default SDK.
 - A build with the DexUni adjoint is required for physics gradients. On
   builds that lower fixed articulated roots to mocap, the adjoint rejects
   those roots. Do not change the base type or remove constraints to bypass

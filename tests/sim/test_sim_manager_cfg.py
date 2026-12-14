@@ -274,6 +274,19 @@ def test_newton_gradient_mode_rejects_default_solver(solver_cfg) -> None:
         cfg.to_dexsim_cfg(gpu_id=0)
 
 
+def test_adjoint_requires_a_capable_sdk(monkeypatch) -> None:
+    from dexsim.engine import newton_physics
+    from embodichain.learning.rl import DiffMuJoCoCfg
+
+    monkeypatch.delattr(newton_physics, "MuJoCoAdjointCfg", raising=False)
+    with pytest.raises(RuntimeError, match="MuJoCoAdjointCfg"):
+        DiffMuJoCoCfg().to_dexsim_adjoint_cfg()
+    with pytest.raises(RuntimeError, match="MuJoCoAdjointCfg"):
+        NewtonPhysicsCfg(requires_grad=True, solver_cfg={"adjoint": {}}).to_dexsim_cfg(
+            0
+        )
+
+
 @pytest.mark.parametrize("form", ["native", "mapping", "registered"])
 def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
     from dexsim.engine import newton_physics

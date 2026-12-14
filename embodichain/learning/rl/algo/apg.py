@@ -438,12 +438,24 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             self.cfg.max_grad_norm_before_clip > 0.0
             and grad_norm > self.cfg.max_grad_norm_before_clip
         )
-        if excessive_gradient:
+        # A zero gradient still moves Adam's momentum. Only suppress it if
+        # clipping discarded every action adjoint and there is no other signal
+        # (e.g. entropy). Keep ordinary zero gradients and mixed batches valid.
+        dropped_all = False
+        if grad_norm == 0.0 and self._action_gradient_stats:
+            rows = sum(s.rows for s in self._action_gradient_stats)
+            dropped = sum(s.dropped_rows for s in self._action_gradient_stats)
+            dropped_all = bool((rows > 0) & (dropped == rows))
+        if excessive_gradient or dropped_all:
             self.optimizer.zero_grad(set_to_none=True)
+            if dropped_all and not self.cfg.skip_nonfinite_updates:
+                raise FloatingPointError(
+                    "APG discarded all non-finite action adjoints."
+                )
             metrics = self._accumulated_metrics(
                 grad_norm=grad_norm,
                 skipped_update=1.0,
-                skipped_excessive_gradient=1.0,
+                skipped_excessive_gradient=float(excessive_gradient),
             )
             self._update_active = False
             return metrics

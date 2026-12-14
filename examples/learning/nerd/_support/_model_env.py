@@ -57,6 +57,16 @@ class NeRDModelEnv:
     it never resets counters, draws random values or changes observations.
     """
 
+    # Identity recoverable from a pre-strategy schema-v2 trainer checkpoint.
+    _legacy_v2_differentiation = {
+        "mode": "ndm",
+        "lifecycle": "same_step",
+        "recurrent_grad": True,
+        "terminal_batch": True,
+        "physics_params": False,
+        "signals": [],
+    }
+
     def __init__(
         self,
         transition: NeRDTransition,

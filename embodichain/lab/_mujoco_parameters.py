@@ -205,6 +205,11 @@ class DiffMuJoCoParamBinding:
         if params is None:
             self._active_params = None
             return
+        self._active_params = self._validate_params(params)
+
+    def _validate_params(
+        self, params: Mapping[str, torch.Tensor]
+    ) -> dict[str, torch.Tensor]:
         validated: dict[str, torch.Tensor] = {}
         for name, tensor in params.items():
             if name not in self._specs:
@@ -216,25 +221,33 @@ class DiffMuJoCoParamBinding:
                     f"Physics parameter {name!r} must be a torch.Tensor, "
                     f"got {type(tensor).__name__}."
                 )
+            spec = self._specs[name]
+            if not spec.batched:
+                shape = (2,) if spec.group in _PAIR_WIDTH_KEYS else ()
+                if tensor.shape not in (shape, (1, *shape)):
+                    raise ValueError(
+                        f"Shared physics parameter {name!r} (batched=False) requires "
+                        f"shape {shape} or {(1, *shape)}, got {tuple(tensor.shape)}."
+                    )
             if tensor.device != self._device or tensor.dtype != torch.float32:
                 tensor = tensor.to(device=self._device, dtype=torch.float32)
             validated[name] = tensor
-        self._active_params = validated
+        return validated
 
     def build_step_params(
         self,
         overrides: Mapping[str, torch.Tensor] | None = None,
     ) -> dict[str, torch.Tensor] | None:
         """Assemble the DexSim ``params`` dict via out-of-place ``param_spec.patch``."""
-        active = overrides if overrides is not None else self._active_params
+        active = (
+            self._validate_params(overrides)
+            if overrides is not None
+            else self._active_params
+        )
         if not active:
             return None
         grouped: dict[str, dict[int, torch.Tensor]] = {}
         for name, tensor in active.items():
-            if name not in self._specs:
-                raise KeyError(
-                    f"Unknown physics parameter {name!r}; declared: {self.param_names}."
-                )
             spec = self._specs[name]
             row = self._resolved_indices[name]
             grouped.setdefault(spec.group, {})[row] = tensor

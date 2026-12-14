@@ -27,6 +27,7 @@ orthogonal decomposition, short-horizon actor-critic (SHAC) is simply
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
@@ -435,6 +436,19 @@ def _restore_torch_rng(snapshot: _TorchRNGSnapshot, device: torch.device) -> Non
         torch.cuda.set_rng_state(snapshot.cuda_state, device)
 
 
+def _capture_policy_buffers(policy: torch.nn.Module) -> dict[str, torch.Tensor]:
+    # Include non-persistent buffers, but never clone parameters or optimizer state.
+    return {name: buf.detach().clone() for name, buf in policy.named_buffers()}
+
+
+@torch.no_grad()
+def _restore_policy_buffers(
+    policy: torch.nn.Module, saved: Mapping[str, torch.Tensor]
+) -> None:
+    for name, buf in policy.named_buffers():
+        buf.copy_(saved[name])
+
+
 @dataclass
 class _BlockCheckpoint:
     block_index: int
@@ -442,6 +456,7 @@ class _BlockCheckpoint:
     state_tensors: tuple[torch.Tensor, ...]
     metadata: Any
     rng_state: _TorchRNGSnapshot
+    policy_buffers: dict[str, torch.Tensor]
     start_discount: torch.Tensor | None
     start_weight: torch.Tensor | None
 
@@ -452,8 +467,8 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
     Executes two passes over each complete rollout of length ``H`` split into
     checkpoint blocks of length ``C = cfg.segment_length``:
 
-    1. **No-grad forward sweep**: captures only sparse detached boundary states
-       and per-block RNG snapshots, releasing every rollout immediately.
+    1. **No-grad forward sweep**: captures detached boundary states, policy
+       buffers and RNG snapshots per block, releasing each rollout immediately.
     2. **Reverse-order autograd replay** (from block ``M - 1`` down to ``0``):
        restores block ``m`` with ``requires_grad=True`` boundary tensors,
        replays ``C`` differentiable steps, couples the outgoing state with the
@@ -565,6 +580,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                     saved_tensors = tuple(t.detach().clone() for t in raw_tensors)
                     saved_meta = deepcopy(raw_meta)
                     block_rng = _capture_torch_rng(device)
+                    block_buffers = _capture_policy_buffers(trainer.policy)
                     start_discount = (
                         None if running_discount is None else running_discount.clone()
                     )
@@ -629,6 +645,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                             state_tensors=saved_tensors,
                             metadata=saved_meta,
                             rng_state=block_rng,
+                            policy_buffers=block_buffers,
                             start_discount=start_discount,
                             start_weight=start_weight,
                         )
@@ -642,6 +659,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                 post_pass1_tensors = tuple(t.detach().clone() for t in end_tensors)
                 post_pass1_meta = deepcopy(end_meta)
                 post_pass1_rng = _capture_torch_rng(device)
+                post_pass1_buffers = _capture_policy_buffers(trainer.policy)
                 total_blocks += len(checkpoints)
 
                 # Pass 2: reverse-order differentiable replay one block at a time.
@@ -660,6 +678,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                         )
                         trainer.collector._observation = obs
                         _restore_torch_rng(ckpt.rng_state, device)
+                        _restore_policy_buffers(trainer.policy, ckpt.policy_buffers)
 
                         replay_scope = getattr(env, "checkpoint_replay", nullcontext)
                         with replay_scope(), trainer.algorithm.rollout_context():
@@ -724,6 +743,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                         )
                 finally:
                     _restore_torch_rng(post_pass1_rng, device)
+                    _restore_policy_buffers(trainer.policy, post_pass1_buffers)
                     restored_obs = env.restore_checkpoint_state(
                         post_pass1_tensors, post_pass1_meta
                     )
@@ -758,10 +778,10 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
     1. **Online event/contact cutting**: terminates the current differentiable
        chunk immediately when ``transition.info`` signals a discontinuity
        (``cut_info_key`` truthy, or ``contact_metric_key`` exceeding
-       ``contact_threshold``) once ``min_segment_length`` steps have elapsed.
+       ``contact_threshold`` or nonfinite) once ``min_segment_length`` steps have elapsed.
     2. **Closed-loop gradient-feedback horizon control**: shrinks the active
        segment cap (down to ``min_segment_length``) whenever an update is
-       skipped or adjoint clipping exceeds ``max_clipped_fraction``, and
+       skipped, adjoints are nonfinite or clipping exceeds ``max_clipped_fraction``, and
        smoothly grows it back toward ``cfg.segment_length`` on clean updates.
     """
 
@@ -901,10 +921,17 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
             metric = transition.info.get(self.contact_metric_key)
             if metric is not None:
                 if isinstance(metric, torch.Tensor):
-                    if float(metric.detach().abs().max()) > self.contact_threshold:
-                        return True
-                elif abs(float(metric)) > self.contact_threshold:
-                    return True
+                    # Test each world before reducing. An undefined impulse is
+                    # itself a cut and must not hide impacts in other worlds.
+                    values = metric.detach()
+                    return bool(
+                        (
+                            ~torch.isfinite(values)
+                            | (values.abs() > self.contact_threshold)
+                        ).any()
+                    )
+                value = float(metric)
+                return not math.isfinite(value) or abs(value) > self.contact_threshold
         return False
 
     def run_update(
@@ -945,13 +972,9 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
                         return True
                     return False
 
-                with trainer.algorithm.rollout_context():
-                    rollout = trainer.collector.collect(
-                        chunk_budget,
-                        deterministic=trainer.cfg.deterministic_actions,
-                        on_step_callback=trainer._on_step,
-                        stop_condition=_stop_condition,
-                    )
+                rollout = trainer._collect_rollout(
+                    chunk_budget, stop_condition=_stop_condition
+                )
                 chunk = DifferentiableRolloutChunk(
                     rollout=rollout,
                     episode_boundary=EpisodeBoundaryMode.RESTART,
@@ -976,6 +999,7 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
         # Closed-loop horizon adaptation based on observed update stability.
         unstable = (
             metrics.get("skipped_update", 0.0) > 0.0
+            or metrics.get("action_adjoint_nonfinite_fraction", 0.0) > 0.0
             or metrics.get("action_adjoint_clipped_fraction", 0.0)
             > self.max_clipped_fraction
         )
@@ -1023,16 +1047,21 @@ def register_bptt_strategy(
         normalized_aliases = []
         for alias in aliases:
             alias_key = alias.strip().lower()
-            if not alias_key or alias_key == canonical:
+            if (
+                not alias_key
+                or alias_key == canonical
+                or alias_key in normalized_aliases
+            ):
                 raise ValueError(f"Invalid BPTT strategy alias {alias!r}.")
-            if not override and (
-                alias_key in _BPTT_STRATEGY_REGISTRY
-                or alias_key in _BPTT_STRATEGY_ALIASES
+            if alias_key in _BPTT_STRATEGY_REGISTRY or (
+                not override and alias_key in _BPTT_STRATEGY_ALIASES
             ):
                 raise ValueError(
                     f"BPTT strategy alias {alias!r} is already registered."
                 )
             normalized_aliases.append(alias_key)
+        # Promote an alias only after all names have passed validation.
+        _BPTT_STRATEGY_ALIASES.pop(canonical, None)
         _BPTT_STRATEGY_REGISTRY[canonical] = strategy_factory
         for alias_key in normalized_aliases:
             _BPTT_STRATEGY_ALIASES[alias_key] = canonical

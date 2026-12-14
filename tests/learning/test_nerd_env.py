@@ -257,3 +257,41 @@ def test_existing_training_entry_performs_consecutive_updates(
     assert result["global_step"] == 8
     assert result["last_train_metrics"]["train/skipped_update"] == 0
     assert list((tmp_path / "outputs").rglob("*.pt"))
+
+
+@pytest.mark.parametrize("export", ["cartpole"], indirect=True)
+def test_legacy_nerd_resume_only_accepts_pre_strategy_checkpoint(export, tmp_path):
+    from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
+    from embodichain.learning.rl.algo import APG, APGCfg
+    from embodichain.learning.rl.policies import ActorOnly
+
+    env = _env(export, max_episode_steps=4)
+    try:
+        dim = env.single_observation_space.shape[0]
+        policy = ActorOnly(dim, 1, torch.device("cpu"), actor=torch.nn.Linear(dim, 1))
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(segment_length=2),
+            env,
+            policy,
+            APG(APGCfg(device="cpu"), policy),
+        )
+        trainer.update_once()
+        path = trainer.save_checkpoint(tmp_path / "nerd.pt")
+        payload = torch.load(path, weights_only=True)
+        cfg = payload["metadata"]["trainer_config"]
+        spec = cfg.pop("differentiation")
+        torch.save(payload, path)
+        with pytest.raises(ValueError, match="trainer_config.differentiation"):
+            trainer.load_checkpoint(path)
+        del payload["bptt_state"], payload["num_skipped_updates"]
+        torch.save(payload, path)
+        trainer.update_once()
+        with pytest.warns(UserWarning, match="legacy v2 differentiation"):
+            trainer.load_checkpoint(path)
+        assert trainer.global_step == 4
+        cfg["differentiation"] = {**spec, "step_dt": 99.0}
+        torch.save(payload, path)
+        with pytest.raises(ValueError, match="trainer_config.differentiation.step_dt"):
+            trainer.load_checkpoint(path)
+    finally:
+        env.close()

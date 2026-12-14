@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
+import os
 import random
 from typing import Any
 
@@ -35,7 +36,9 @@ __all__ = ["check_learning_env"]
 
 
 @contextmanager
-def _preserve_random_state(seed: int) -> Iterator[None]:
+def _preserve_random_state(seed: int | None = None) -> Iterator[None]:
+    """Isolate checks and seeded evaluation from the training process."""
+    hash_seed = os.environ.get("PYTHONHASHSEED")
     python_state = random.getstate()
     numpy_state = np.random.get_state()
     torch_state = torch.get_rng_state()
@@ -43,14 +46,19 @@ def _preserve_random_state(seed: int) -> Iterator[None]:
         torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else None
     )
     try:
-        random.seed(seed)
-        np.random.seed(seed % (2**32))
-        # Unlike torch.manual_seed(), this does not queue CUDA initialization work.
-        torch.random.default_generator.manual_seed(seed)
-        if cuda_states is not None:
-            torch.cuda.manual_seed_all(seed)
+        if seed is not None:
+            random.seed(seed)
+            np.random.seed(seed % (2**32))
+            # Avoid queuing CUDA initialization work on a CPU-only path.
+            torch.random.default_generator.manual_seed(seed)
+            if cuda_states is not None:
+                torch.cuda.manual_seed_all(seed)
         yield
     finally:
+        if hash_seed is None:
+            os.environ.pop("PYTHONHASHSEED", None)
+        else:
+            os.environ["PYTHONHASHSEED"] = hash_seed
         random.setstate(python_state)
         np.random.set_state(numpy_state)
         torch.set_rng_state(torch_state)

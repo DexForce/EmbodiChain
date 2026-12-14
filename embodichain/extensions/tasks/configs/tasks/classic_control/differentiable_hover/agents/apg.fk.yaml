@@ -1,4 +1,5 @@
 trainer:
+  renderer: no-render
   gym_config: embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/env.fk.yaml
   exp_name: hover_fk_apg
   num_envs: 16
