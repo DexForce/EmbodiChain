@@ -54,6 +54,15 @@ scheduled APG supplies the next complete horizon/objective scale. Legacy vector
 environment names remain aliases. This path currently rejects distributed mode
 and environment profiling; see [differentiable environments](../differentiable-env/differentiable-env.md).
 
+For analytic MuJoCo dynamics, `learning/rl/diff_mujoco.py` owns
+`DiffMuJoCoCfg` and `DiffMuJoCoEnvMixin`. Pass `cfg.to_dexsim_solver_cfg()`
+to [Newton physics](../simulation-system/physics-configuration.md) with
+`requires_grad=True`. After preparation, bind
+`sim.spawn_result.functional_dynamics` with `_init_diff_mujoco`.
+Named overrides replace only their selected rows in DexSim's live trainable
+groups. `GradAdvDRController` in `adversarial_dr.py` uses bounded per-world
+parameters. The Gym `DifferentiableEnv` path remains kinematic.
+
 The [Sharpa in-hand example](../../../examples/learning/sharpa_inhand/README.md)
 trains cylinder rotation in native EmbodiChain physics. `reference.py` first
 trains the pinned upstream teacher, whose saved training config parameterizes

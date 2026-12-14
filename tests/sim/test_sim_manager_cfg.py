@@ -274,6 +274,52 @@ def test_newton_gradient_mode_rejects_default_solver(solver_cfg) -> None:
         cfg.to_dexsim_cfg(gpu_id=0)
 
 
+@pytest.mark.parametrize("form", ["native", "mapping", "registered"])
+def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
+    from dexsim.engine import newton_physics
+    from embodichain.learning.rl import DiffMuJoCoCfg
+
+    if not hasattr(newton_physics, "MuJoCoAdjointCfg"):
+        pytest.skip("DexSim build lacks the pure MuJoCo adjoint")
+    options = {
+        "adjoint": {"precision": "mixed", "trainable_params": ["body_mass"]},
+        "mujoco_options": {"njmax": 513},
+    }
+    if form == "native":
+        solver = DiffMuJoCoCfg(
+            backward_precision="mixed", trainable_param_groups=("body_mass",)
+        ).to_dexsim_solver_cfg(mujoco_options=options["mujoco_options"])
+    elif form == "registered":
+        solver = newton_physics.RegisteredNewtonSolverCfg("dexuni", options=options)
+    else:
+        solver = {"solver_type": "dexuni", **options}
+
+    cfg = NewtonPhysicsCfg(requires_grad=True, solver_cfg=solver)
+    native = cfg.to_dexsim_cfg(0)
+    assert native.requires_grad and not native.use_cuda_graph
+    assert native.solver_cfg.adjoint.precision == "mixed"
+    assert native.solver_cfg.adjoint.trainable_params == ("body_mass",)
+    assert native.solver_cfg.mujoco_options["njmax"] == 528
+    assert options["mujoco_options"]["njmax"] == 513
+
+
+def test_newton_dexuni_adjoint_requires_matching_gradient_mode() -> None:
+    from dexsim.engine import newton_physics
+
+    if not hasattr(newton_physics, "MuJoCoAdjointCfg"):
+        pytest.skip("DexSim build lacks the pure MuJoCo adjoint")
+    with pytest.raises(ValueError, match="requires_grad=True"):
+        NewtonPhysicsCfg(solver_cfg={"adjoint": {}}).to_dexsim_cfg(0)
+    with pytest.raises(ValueError, match="CUDA device"):
+        NewtonPhysicsCfg(
+            device="cpu", requires_grad=True, solver_cfg={"adjoint": {}}
+        ).to_dexsim_cfg(0)
+    with pytest.raises(RuntimeError, match="gradient mode"):
+        NewtonPhysicsCfg(
+            requires_grad=True, solver_cfg={"adjoint": {"enabled": False}}
+        ).to_dexsim_cfg(0)
+
+
 def test_newton_physics_cfg_passes_warp_log_suppression() -> None:
     cfg = NewtonPhysicsCfg(suppress_warp_kernel_logs=False)
 

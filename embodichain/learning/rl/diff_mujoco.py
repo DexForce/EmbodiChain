@@ -288,13 +288,25 @@ class DiffMuJoCoCfg:
         )
 
     def to_dexsim_solver_cfg(self, **dexuni_kwargs: Any) -> Any:
-        """Build a :class:`dexsim.engine.newton_physics.DexUniSolverCfg` with this adjoint."""
+        """Build a DexUni solver with aligned per-world constraint storage.
+
+        Args:
+            **dexuni_kwargs: Native solver options. For large scenes set
+                ``mujoco_options["njmax"]`` to the required constraint capacity.
+                Enabled adjoints round this up to a multiple of 16.
+
+        Returns:
+            A :class:`dexsim.engine.newton_physics.DexUniSolverCfg`.
+        """
         from dexsim.engine.newton_physics import DexUniSolverCfg
 
-        return DexUniSolverCfg(
+        from embodichain.lab.sim.cfg.physics import _align_mujoco_adjoint_capacity
+
+        solver = DexUniSolverCfg(
             adjoint=self.to_dexsim_adjoint_cfg(),
             **dexuni_kwargs,
         )
+        return _align_mujoco_adjoint_capacity(solver) if self.enabled else solver
 
     def to_dexsim_newton_cfg(
         self,
@@ -437,7 +449,9 @@ class DiffMuJoCoParamBinding:
             spec = self._specs[name]
             row = self._resolved_indices[name]
             grouped.setdefault(spec.group, {})[row] = tensor
-        return self._param_spec.patch(**grouped)
+        # Explicit step parameters replace the entire native mapping. Patch
+        # its live tensors so untouched groups and rows keep their gradients.
+        return self._param_spec.patch(base=self._dynamics.parameters(), **grouped)
 
 
 class DiffMuJoCoEnvMixin:

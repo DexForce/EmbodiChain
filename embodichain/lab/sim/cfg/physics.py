@@ -29,6 +29,9 @@ import torch
 
 from embodichain.utils import configclass, logger
 
+if TYPE_CHECKING:
+    from dexsim.engine.newton_physics import DexUniSolverCfg, NewtonCfg, NewtonSolverCfg
+
 __all__ = [
     "GPUMemoryCfg",
     "PhysicsBackendCfg",
@@ -331,10 +334,10 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     requires_grad: bool = False
     """Whether to finalize the Newton model with differentiable state enabled.
 
-    Requires Semi-implicit or a direct/named provider supporting the requested
-    gradient mode. The provider validates native support during model creation;
-    Scene functional calls additionally require its functional dynamics service.
-    CUDA graph capture is disabled when gradients are enabled.
+    Requires Semi-implicit, DexUni with an enabled MuJoCo adjoint, or a
+    direct/named provider supporting gradients. The native solver validates
+    scene support during model creation. Newton step capture is disabled in
+    gradient mode. The analytic adjoint controls its own forward CUDA graph.
     """
 
     enable_joint_wrenches: bool = False
@@ -410,6 +413,11 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     For ``solver_type='dexuni'``, the current DexSim contract keeps expert
     options under ``vbd_options``, ``mujoco_options`` and
     ``collision_options``. ``joint_mode`` controls joint integration.
+    For differentiable ``pure_mujoco`` scenes on CUDA, set ``requires_grad=True``
+    and pass ``adjoint`` as a DexSim ``MuJoCoAdjointCfg`` or its field mapping.
+    The adjoint rounds ``mujoco_options["njmax"]`` up to a multiple of 16.
+    Size this explicitly for scenes exceeding the default budget of 64
+    contacts and 128 additional constraint rows per world.
     ``coupling='two_way'`` enables contact reactions
     on dynamically integrated articulations. Optional ``coupling_options``
     accepts ``mass_scale``, ``proxy_relaxation`` and ``iterations``. Two-way
@@ -564,14 +572,24 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
             solver_cfg = replace(
                 solver_cfg, mujoco_joints=tuple(range(joint_count * num_envs))
             )
-        if (
+        adjoint = (
+            getattr(solver_cfg, "adjoint", None) if solver_name == "dexuni" else None
+        )
+        if adjoint is not None and adjoint.enabled:
+            if not self.requires_grad:
+                raise ValueError("DexUni MuJoCo adjoint requires requires_grad=True.")
+            if torch_device.type != "cuda":
+                raise ValueError("DexUni MuJoCo adjoint requires a CUDA device.")
+            solver_cfg = _align_mujoco_adjoint_capacity(solver_cfg)
+        elif (
             self.requires_grad
             and solver_name in builtin_types
             and solver_name != "semi_implicit"
         ):
             logger.log_error(
                 "Newton gradient mode requires an explicit "
-                "solver_type='semi_implicit' or a provider supporting gradients; "
+                "solver_type='semi_implicit', DexUni with an enabled MuJoCo "
+                "adjoint, or a provider supporting gradients; "
                 "the default does not select a differentiable solver."
             )
 
@@ -614,6 +632,23 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
         )
         cfg.use_cuda_graph = self.use_cuda_graph and not self.requires_grad
         return cfg
+
+
+def _align_mujoco_adjoint_capacity(solver: DexUniSolverCfg) -> DexUniSolverCfg:
+    """Keep dense MuJoCo Warp constraint arrays on the same per-world stride."""
+    # DexSim's adjoint uses one stride for all constraints. MuJoCo Warp
+    # pads J, D and state to 16 rows but leaves type and force unpadded.
+    # Mismatched strides silently drop contact gradients after world zero.
+    options = solver.mujoco_options
+    rows = options.get("njmax")
+    if rows is None:
+        # Four pyramidal rows per contact plus space for joint limits.
+        contacts = max(options.get("nconmax") or 64, solver.adjoint.max_contacts or 0)
+        rows = 4 * contacts + 128
+    aligned = (rows + 15) // 16 * 16
+    if options.get("njmax") == aligned:
+        return solver
+    return replace(solver, mujoco_options={**options, "njmax": aligned})
 
 
 def _normalize_newton_solver_type(solver_type: str) -> str:
@@ -676,16 +711,17 @@ def _newton_solver_cfg_to_dexsim(
 
     from dexsim.engine.newton_physics import RegisteredNewtonSolverCfg
 
-    if not isinstance(solver_cfg, Mapping):
-        if isinstance(solver_cfg, RegisteredNewtonSolverCfg):
-            name = _normalize_newton_solver_type(str(solver_cfg.solver_type))
-            if name in solver_cfg_map:
-                if {"solver_type", "class_type"}.intersection(solver_cfg.options):
-                    raise ValueError(
-                        "Builtin solver options cannot override the registered name"
-                    )
-                return solver_cfg_map[name](**dict(solver_cfg.options))
+    if isinstance(solver_cfg, RegisteredNewtonSolverCfg):
+        name = _normalize_newton_solver_type(str(solver_cfg.solver_type))
+        if name not in solver_cfg_map:
             return RegisteredNewtonSolverCfg(name, options=dict(solver_cfg.options))
+        if {"solver_type", "class_type"}.intersection(solver_cfg.options):
+            raise ValueError(
+                "Builtin solver options cannot override the registered name"
+            )
+        solver_cfg = {"solver_type": name, **solver_cfg.options}
+
+    if not isinstance(solver_cfg, Mapping):
         if not hasattr(solver_cfg, "solver_type"):
             logger.log_error(
                 "Newton solver_cfg must be a mapping or a DexSim Newton solver "
@@ -721,6 +757,15 @@ def _newton_solver_cfg_to_dexsim(
             normalized_solver_type, options=solver_cfg_data.get("options", {})
         )
     solver_cfg_type = solver_cfg_map[normalized_solver_type]
+    if normalized_solver_type == "dexuni" and isinstance(
+        solver_cfg_data.get("adjoint"), Mapping
+    ):
+        from dexsim.engine.newton_physics import MuJoCoAdjointCfg
+
+        adjoint = dict(solver_cfg_data["adjoint"])
+        if isinstance(adjoint.get("trainable_params"), list):
+            adjoint["trainable_params"] = tuple(adjoint["trainable_params"])
+        solver_cfg_data["adjoint"] = MuJoCoAdjointCfg(**adjoint)
     return solver_cfg_type(**solver_cfg_data)
 
 

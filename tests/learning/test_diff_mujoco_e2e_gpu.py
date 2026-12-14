@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import gymnasium as gym
@@ -223,6 +224,8 @@ def test_diff_mujoco_env_precision_and_named_param_gradients(precision: str) -> 
     diff_cfg = DiffMuJoCoCfg.for_rl(
         backward_precision=precision,  # type: ignore[arg-type]
         use_forward_cuda_graph=False,
+        trainable_param_groups=("body_mass", "actuator_kp"),
+        params_batched=False,
         params=(
             DiffPhysicsParamSpec(
                 "body_mass", "pole", bounds=(0.2, 0.8), name="pole_mass"
@@ -258,11 +261,60 @@ def test_diff_mujoco_env_precision_and_named_param_gradients(precision: str) -> 
         assert leaves["pole_mass"].grad.abs().max().item() > 1e-6
         assert leaves["hinge_damp"].grad is not None
         assert torch.isfinite(leaves["hinge_damp"].grad).all()
+
+        # Only the pole mass is replaced. The shared cart mass and actuator
+        # gain should still receive gradients from the entire batch.
+        groups = env.mujoco_dynamics.parameters()
+        mass_grad = groups["body_mass"].grad
+        assert mass_grad is not None
+        assert mass_grad[0].abs() > 0
+        assert mass_grad[1] == 0
+        assert groups["actuator_kp"].grad.abs().max() > 0
     finally:
         env.close()
 
 
-def test_e2e_gpu_differentiable_trainer_with_grad_advdr_on_dexsim() -> None:
+def test_batched_contact_force_mass_gradients_match_finite_difference() -> None:
+    import warp as wp
+    from dexsim.engine.newton_physics.newton_backend import NewtonBackend
+
+    cfg = DiffMuJoCoCfg.for_rl(
+        params=[DiffPhysicsParamSpec("body_mass", 0, name="mass")]
+    )
+    backend = NewtonBackend(cfg.to_dexsim_newton_cfg(dt=0.01))
+    try:
+        for _ in range(2):
+            backend.builder.begin_world()
+            backend.builder.add_ground_plane()
+            # Start slightly inside the plane so both worlds have active contact.
+            body = backend.builder.add_body(
+                xform=wp.transform((0.0, 0.0, 0.198), wp.quat_identity())
+            )
+            backend.builder.add_shape_sphere(body, radius=0.2)
+            backend.builder.end_world()
+        backend.finalize()
+        env = DiffMuJoCoEnvMixin()
+        env._init_diff_mujoco(backend.functional_dynamics, cfg)
+        state = env.mujoco_dynamics.default_mujoco_state()
+        mass = env.default_physics_params()["mass"].requires_grad_()
+
+        def force(m: torch.Tensor) -> torch.Tensor:
+            _, contacts = env.step_differentiable_mujoco(state, params={"mass": m})
+            return contacts.normal_force.sum(dim=-1)
+
+        (grad,) = torch.autograd.grad(force(mass).sum(), mass)
+        with torch.no_grad():
+            delta = mass * 0.01
+            reference = (force(mass + delta) - force(mass - delta)) / (2 * delta)
+        assert (reference > 0).all()
+        torch.testing.assert_close(grad, reference, rtol=0.01, atol=1e-4)
+    finally:
+        backend.close()
+
+
+def test_e2e_gpu_differentiable_trainer_with_grad_advdr_on_dexsim(
+    tmp_path: Path,
+) -> None:
     diff_cfg = DiffMuJoCoCfg.for_rl(
         backward_precision="fp32_refined",
         params=(
@@ -315,5 +367,13 @@ def test_e2e_gpu_differentiable_trainer_with_grad_advdr_on_dexsim() -> None:
         cur_phi = trainer.adversarial_dr.current_params()
         assert torch.isfinite(cur_phi["pole_mass"]).all()
         assert torch.isfinite(cur_phi["hinge_damp"]).all()
+
+        checkpoint = trainer.save_checkpoint(tmp_path / "advdr.pt")
+        trainer.adversarial_dr.before_update(trainer.num_updates)
+        expected = trainer.adversarial_dr.current_params()
+        trainer.load_checkpoint(checkpoint)
+        trainer.adversarial_dr.before_update(trainer.num_updates)
+        for key, value in trainer.adversarial_dr.current_params().items():
+            torch.testing.assert_close(value, expected[key], rtol=0, atol=0)
     finally:
         env.close()

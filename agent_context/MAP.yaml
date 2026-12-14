@@ -11,7 +11,7 @@ topics:
     NRDCfg, DLSS, NRD, frame_time_delta_ms, explicit physics stepping, simulation_time, arena, DexSim, UsdImportCfg, UsdImportResult, root_prim_path, LightCfg, LightBatch, 灯光批次, PhysicsBackendCfg,
     TetrahedralModelCfg, TriangleSurfaceModelCfg, MaterialPointModelCfg, MJMPM,
     DeformableAttachmentCfg, ParticleSeamReleaseCfg, ParticleCurveDriveCfg, deformable attachment, 粒子缝线, 材料曲线驱动,
-    DefaultPhysicsCfg, NewtonPhysicsCfg, VisualObject, VisualObjectCfg, VisualMaterial, VisualMaterialCfg, VisualMaterialInst, preview-material, 材质预览, UsdSourceCfg, source_prim_path, add_visual_object, 纯渲染对象, DexUniSolverCfg, DexUni, runtime control, deformable, particle set,
+    DefaultPhysicsCfg, NewtonPhysicsCfg, MuJoCoAdjointCfg, VisualObject, VisualObjectCfg, VisualMaterial, VisualMaterialCfg, VisualMaterialInst, preview-material, 材质预览, UsdSourceCfg, source_prim_path, add_visual_object, 纯渲染对象, DexUniSolverCfg, DexUni, runtime control, deformable, particle set,
     UsdSourceSnapshot, read_usd_source, LinkMesh,
     PhysicalCollisionGeometry, capture_physical_collision_geometry,
     ArticulationJointKinematics, get_parent_joint_chain, asset_physics_mode, joint_drive_props, enable_gravity,
@@ -395,6 +395,7 @@ topics:
   aliases: [rl learning, rl config, reinforcement learning, 强化学习, 训练配置, Sharpa APG, 灵巧手 APG,
     Wuji APG, Wuji 掌内转动]
   keywords: [train-rl, Trainer, trainer.gym_config, learning_env, RolloutKind, DifferentiableTrainer,
+    DiffMuJoCoCfg, DiffMuJoCoEnvMixin, GradAdvDRController, Grad-AdvDR,
     PPO, GRPO, APG, APGActorCritic, apg_actor_critic, SyncCollector, ScheduledDifferentiableEnvProtocol, DifferentiableRolloutSpec,
     complete rollout, full horizon, gradient accumulation, action adjoint, observation normalization,
     ActorCritic, AuxiliaryTask, ContactPrediction, TemporalActor, TemporalActorCfg,
@@ -407,6 +408,8 @@ topics:
   - embodichain/learning/rl/routing.py
   - embodichain/learning/rl/utils/trainer.py
   - embodichain/learning/rl/differentiable_trainer.py
+  - embodichain/learning/rl/diff_mujoco.py
+  - embodichain/learning/rl/adversarial_dr.py
   - embodichain/learning/rl/evaluation.py
   - embodichain/learning/rl/gradients.py
   - embodichain/learning/rl/normalization.py
