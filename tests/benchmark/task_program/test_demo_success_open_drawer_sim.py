@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
@@ -131,14 +130,15 @@ def test_headless_cpu_gym_config_decodes_outside_task_directory(tmp_path: Path) 
 @pytest.mark.slow
 def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
     tmp_path: Path,
+    native_grasp_probe,
 ) -> None:
     """Run one no-retry seed through the public live benchmark entry point."""
     gym_config_path = _write_headless_cpu_gym_config(tmp_path)
     raw_path = tmp_path / "open_drawer_raw.json"
     report_path = tmp_path / "open_drawer_report.md"
     completed = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "prepare",
             "-c",
             _RUN_PUBLIC_MAIN,
             "--run-simulation",
@@ -160,7 +160,7 @@ def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
             "--num_envs",
             str(_NUM_ENVS),
             "--filter_dataset_saving",
-        ],
+        ),
         cwd=_REPOSITORY_ROOT,
         capture_output=True,
         text=True,

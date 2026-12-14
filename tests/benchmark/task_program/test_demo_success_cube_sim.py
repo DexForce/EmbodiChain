@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
@@ -55,13 +54,14 @@ _RUN_PUBLIC_MAIN = (
 @pytest.mark.gpu
 def test_live_repeated_cube_completes_three_trajectory_cycles(
     tmp_path: Path,
+    native_grasp_probe,
 ) -> None:
     """Run all three open-loop trajectory segments through the public entry point."""
     raw_path = tmp_path / "cube_raw.json"
     report_path = tmp_path / "cube_report.md"
     completed = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "recorded",
             "-c",
             _RUN_PUBLIC_MAIN,
             "--run-simulation",
@@ -83,7 +83,7 @@ def test_live_repeated_cube_completes_three_trajectory_cycles(
             "--num_envs",
             str(_NUM_ENVS),
             "--filter_dataset_saving",
-        ],
+        ),
         cwd=_REPOSITORY_ROOT,
         capture_output=True,
         text=True,

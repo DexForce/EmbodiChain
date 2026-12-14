@@ -64,20 +64,19 @@ def _run_ur5_open_drawer_episode() -> None:
 @pytest.mark.requires_sim
 @pytest.mark.subprocess_sim
 @pytest.mark.slow
-def test_ur5_open_drawer_pulls_the_rail_open() -> None:
+def test_ur5_open_drawer_pulls_the_rail_open(native_grasp_probe) -> None:
     """Reject a completed episode whose drawer did not travel the pull."""
     from pathlib import Path
     import subprocess
-    import sys
 
     path = Path(__file__).resolve()
     completed = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "prepare",
             "-c",
             "import runpy, sys; runpy.run_path(sys.argv[1])['_run_ur5_open_drawer_episode']()",
             str(path),
-        ],
+        ),
         cwd=path.parents[4],
         text=True,
         capture_output=True,

@@ -304,12 +304,21 @@ def _assert_physical_goal(
     ],
 )
 def test_production_expert_and_dynamic_replay_satisfy_physical_goal(
-    task_name: str, variant: str, tmp_path: Path
+    task_name: str, variant: str, tmp_path: Path, native_grasp_probe
 ) -> None:
     """The shared Task Program expert and action replay reach the same physical goal."""
+    if task_name == "hand_over":
+        label_mode = (
+            "recorded:tianji_handover"
+            if variant == "tianji_marvin"
+            else "recorded:franka_handover"
+        )
+        interpreter = native_grasp_probe(label_mode)
+    else:
+        interpreter = [sys.executable]
     completed = subprocess.run(
         [
-            sys.executable,
+            *interpreter,
             "-c",
             _RUN_EPISODE,
             str(Path(__file__).resolve()),

@@ -233,11 +233,14 @@ def _run_episode() -> dict[str, Any]:
 @pytest.mark.slow
 def test_long_horizon_drawer_storage_completes_with_supported_release_and_contact_closure(
     tmp_path: Path,
+    native_grasp_probe,
 ) -> None:
     """Catch contact, reachability, ordering, and loaded-drawer regressions."""
     destination = tmp_path / "drawer_storage_long_horizon.json"
     completed = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), str(destination)],
+        native_grasp_probe(
+            "recorded:long_drawer", str(Path(__file__).resolve()), str(destination)
+        ),
         cwd=_REPOSITORY_ROOT,
         capture_output=True,
         text=True,

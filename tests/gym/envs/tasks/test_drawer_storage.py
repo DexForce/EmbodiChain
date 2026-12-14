@@ -316,20 +316,19 @@ def _run_franka_contact_episode() -> None:
 @pytest.mark.requires_sim
 @pytest.mark.subprocess_sim
 @pytest.mark.slow
-def test_franka_drawer_storage_contact_pairs() -> None:
+def test_franka_drawer_storage_contact_pairs(native_grasp_probe) -> None:
     """Reject a successful episode that hits unintended scene geometry in transit."""
     from pathlib import Path
     import subprocess
-    import sys
 
     path = Path(__file__).resolve()
     completed = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "recorded:franka_drawer",
             "-c",
             "import runpy, sys; runpy.run_path(sys.argv[1])['_run_franka_contact_episode']()",
             str(path),
-        ],
+        ),
         cwd=path.parents[4],
         text=True,
         capture_output=True,

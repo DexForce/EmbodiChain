@@ -1974,6 +1974,9 @@ def create_parallel_jaw_grasp_pose_generator(
     hand_commands: tuple[Sequence[float], Sequence[float]] | None = None,
     tcp_symmetry: str = "z_roll_180",
     approach_direction_samples: int = 4,
+    validation_approach_directions: (
+        tuple[tuple[float, float, float], ...] | None
+    ) = None,
 ) -> AntipodalGraspPoseGenerator:
     """Create a standalone generator for the sample's mounted gripper.
 
@@ -1988,6 +1991,8 @@ def create_parallel_jaw_grasp_pose_generator(
         tcp_symmetry: Planning policy for independently validated jaw rolls.
         approach_direction_samples: Candidate approach draws; the fixed-scene
             CLI uses one to isolate geometric and trajectory factors.
+        validation_approach_directions: Directions to qualify on the settled
+            target in the labeling scene when the example uses a fixed approach.
 
     Returns:
         A generator with an independently owned gripper model.
@@ -2063,6 +2068,8 @@ def create_parallel_jaw_grasp_pose_generator(
         cache = cache.with_commands(
             torch.stack([torch.as_tensor(row) for row in hand_commands]).detach().cpu()
         )
+    if validation_approach_directions is not None:
+        cache.validation_approach_directions = validation_approach_directions
     return AntipodalGraspPoseGenerator(
         **grasp_generator_parameters(hand),
         collision_geometry=cache.geometry,

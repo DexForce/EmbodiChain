@@ -28,7 +28,7 @@ import pytest
 import torch
 
 pytestmark = [pytest.mark.gpu, pytest.mark.slow, pytest.mark.subprocess_sim]
-# Full scenes contain up to roughly 190 simulated seconds, plus cold planning.
+# Full scenes contain up to roughly 190 simulated seconds.
 # This is a bounded correctness smoke, not a wall-time performance assertion.
 SMOKE_TIMEOUT_SECONDS = 600
 SMOKE_TRACEBACK_INTERVAL_SECONDS = 150
@@ -37,18 +37,29 @@ SMOKE_TRACEBACK_INTERVAL_SECONDS = 150
 @pytest.mark.parametrize("robot", ["ur5", "franka"])
 @pytest.mark.parametrize("skill", ["place", "handover"])
 def test_atomic_cli_plans_and_replays_nominal_scene(
-    tmp_path: Path, robot: str, skill: str
+    tmp_path: Path, robot: str, skill: str, native_grasp_probe
 ) -> None:
     """Each preset produces finite, timed commands and finishes native cleanup."""
     output = tmp_path / f"{skill}_{robot}"
     # exec replaces the CLI interpreter. Arm the watchdog in the interpreter
     # that actually owns playback, while still exercising the real launcher.
     watchdog = Path(__file__).resolve().parents[3] / "scripts/ci/subprocess_watchdog.py"
+    watchdog_args = [
+        str(watchdog),
+        "--interval",
+        str(SMOKE_TRACEBACK_INTERVAL_SECONDS),
+    ]
+    if skill == "handover":
+        # Keep the CLI's native replay in scope with the case's recorded grasps.
+        # Cold labeling and reuse have separate physical tests.
+        watchdog_args = native_grasp_probe(
+            f"warm:cli_handover_{robot}", *watchdog_args
+        )[1:]
     entrypoint = (
         "import os, runpy\n"
         "original_execv = os.execv\n"
         "def exec_with_watchdog(executable, arguments):\n"
-        f"    original_execv(executable, [executable, '-u', {str(watchdog)!r}, '--interval', '{SMOKE_TRACEBACK_INTERVAL_SECONDS}', *arguments[1:]])\n"
+        f"    original_execv(executable, [executable, '-u', *{watchdog_args!r}, *arguments[1:]])\n"
         "os.execv = exec_with_watchdog\n"
         "runpy.run_module('embodichain', run_name='__main__')\n"
     )

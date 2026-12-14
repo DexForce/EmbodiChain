@@ -22,7 +22,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 import numpy as np
 import pytest
@@ -30,6 +29,7 @@ import yaml
 
 _WITHOUT_FCL = """
 import importlib.abc, runpy, sys
+assert "fcl" not in sys.modules
 class NoFCL(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname == 'fcl' or fullname.startswith('fcl.'):
@@ -52,7 +52,9 @@ def _source_environment(root: Path) -> dict[str, str]:
 @pytest.mark.subprocess_sim
 @pytest.mark.gpu
 @pytest.mark.slow
-def test_native_joint_search_preserves_actual_start_and_measured_receipts(tmp_path):
+def test_native_joint_search_preserves_actual_start_and_measured_receipts(
+    tmp_path, native_grasp_probe
+):
     root = Path(__file__).resolve().parents[4]
     source = root / "examples/expansion/scene_robot_feasibility/search.ur5.yaml"
     config = yaml.safe_load(source.read_text())
@@ -68,8 +70,8 @@ def test_native_joint_search_preserves_actual_start_and_measured_receipts(tmp_pa
     output = tmp_path / "output"
     env = _source_environment(root)
     result = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "recorded",
             "-c",
             _WITHOUT_FCL,
             "search-scene-feasibility",
@@ -77,7 +79,7 @@ def test_native_joint_search_preserves_actual_start_and_measured_receipts(tmp_pa
             str(path),
             "--output",
             str(output),
-        ],
+        ),
         cwd=root,
         env=env,
         capture_output=True,
@@ -135,6 +137,7 @@ def test_native_joint_search_preserves_actual_start_and_measured_receipts(tmp_pa
 @pytest.mark.slow
 def test_native_hand_over_example_requires_transfer_place_and_independent_collision_checks(
     tmp_path,
+    native_grasp_probe,
 ):
     root = Path(__file__).resolve().parents[4]
     source = root / "examples/expansion/scene_robot_feasibility/search.dual_ur5.yaml"
@@ -150,8 +153,8 @@ def test_native_hand_over_example_requires_transfer_place_and_independent_collis
     output = tmp_path / "bimanual"
     env = _source_environment(root)
     result = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "recorded:feasibility_handover",
             "-c",
             _WITHOUT_FCL,
             "search-scene-feasibility",
@@ -159,7 +162,7 @@ def test_native_hand_over_example_requires_transfer_place_and_independent_collis
             str(path),
             "--output",
             str(output),
-        ],
+        ),
         cwd=root,
         env=env,
         capture_output=True,
