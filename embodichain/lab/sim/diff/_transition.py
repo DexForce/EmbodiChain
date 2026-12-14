@@ -56,6 +56,7 @@ class _SceneTransition:
         self._compute_impulse = (
             self.mode == "dynamics" and sim.sim_config.physics_cfg.num_substeps == 1
         )
+        self._explicit_adjoint_valid = False
         meta = scene.dynamics_metadata()
         if meta["world_count"] != sim.num_envs or len(self.arenas) != sim.num_envs:
             raise ValueError(
@@ -114,6 +115,23 @@ class _SceneTransition:
                 "ndm requires a functional effort provider with joint_f controls."
             )
         self.initial = scene.create_functional_state()
+        self._explicit_adjoint_valid = (
+            self.mode == "dynamics"
+            and isinstance(self.initial.history, Mapping)
+            and "adjoint_valid" in self.initial.history
+        )
+
+    @property
+    def signals(self) -> frozenset[str]:
+        if self.mode != "dynamics":
+            return frozenset()
+        names: set[str] = set()
+        if self._compute_impulse:
+            names.add("contact_impulse")
+            names.add("adjoint_valid")
+        if self._explicit_adjoint_valid:
+            names.add("adjoint_valid")
+        return frozenset(names)
 
     def check_current(self) -> None:
         if (
@@ -168,18 +186,27 @@ class _SceneTransition:
             state = self.scene.functional_step(
                 state, control, parameters=parameters, dt=self.dt, publish=False
             )
+            usable = None
+            history = getattr(state, "history", None)
+            if isinstance(history, Mapping) and "adjoint_valid" in history:
+                usable = history["adjoint_valid"].detach().to(dtype=torch.bool)
             if self._compute_impulse:
                 from dexsim.engine.newton_physics import DifferentiableContactView
 
                 contacts = DifferentiableContactView.from_state(state)
                 delta = contacts.normal_force.detach().sum(-1) * self.dt
                 impulse = delta if impulse is None else impulse + delta
+                if usable is None:
+                    usable = adjoint_contacts_valid(contacts)
+            if usable is not None:
                 # One undifferentiable interval makes the whole control step unusable.
-                usable = adjoint_contacts_valid(contacts)
                 valid = usable if valid is None else valid & usable
-        if impulse is None:
-            return state, {}
-        return state, {"contact_impulse": impulse, "adjoint_valid": valid}
+        signals: dict[str, torch.Tensor] = {}
+        if impulse is not None:
+            signals["contact_impulse"] = impulse
+        if valid is not None:
+            signals["adjoint_valid"] = valid
+        return state, signals
 
     def reset_rows(
         self, state: FunctionalSolverState, ids: torch.Tensor, rows: tuple[int, ...]

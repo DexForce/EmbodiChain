@@ -73,6 +73,8 @@ class DiffMuJoCoCfg:
     check_residual: bool = False
     max_contacts: int | None = None
     use_forward_cuda_graph: bool = True
+    unsupported_pair_policy: Literal["warn", "raise", "ignore"] = "warn"
+    mesh_contact_mode: Literal["invalid", "face_following", "manifold"] = "invalid"
     params: tuple[DiffPhysicsParamSpec, ...] = ()
     trainable_param_groups: tuple[str, ...] = ()
     params_batched: bool = True
@@ -101,6 +103,16 @@ class DiffMuJoCoCfg:
             raise ValueError("DiffMuJoCoCfg.max_contacts must be None or >= 1.")
         if not isinstance(self.use_forward_cuda_graph, bool):
             raise TypeError("DiffMuJoCoCfg.use_forward_cuda_graph must be bool.")
+        if self.unsupported_pair_policy not in ("warn", "raise", "ignore"):
+            raise ValueError(
+                "DiffMuJoCoCfg.unsupported_pair_policy must be one of "
+                f"('warn', 'raise', 'ignore'), got {self.unsupported_pair_policy!r}."
+            )
+        if self.mesh_contact_mode not in ("invalid", "face_following", "manifold"):
+            raise ValueError(
+                "DiffMuJoCoCfg.mesh_contact_mode must be one of "
+                f"('invalid', 'face_following', 'manifold'), got {self.mesh_contact_mode!r}."
+            )
         if not isinstance(self.params_batched, bool):
             raise TypeError("DiffMuJoCoCfg.params_batched must be bool.")
 
@@ -199,16 +211,21 @@ class DiffMuJoCoCfg:
         """Convert to DexSim's :class:`dexsim.engine.newton_physics.MuJoCoAdjointCfg`."""
         from dexsim.engine.newton_physics import MuJoCoAdjointCfg
 
-        return MuJoCoAdjointCfg(
-            enabled=self.enabled,
-            precision=self.backward_precision,
-            refinement_steps=self.refinement_steps,
-            check_residual=self.check_residual,
-            max_contacts=self.max_contacts,
-            trainable_params=self.trainable_param_groups,
-            params_batched=self.params_batched,
-            use_forward_cuda_graph=self.use_forward_cuda_graph,
-        )
+        kwargs: dict[str, Any] = {
+            "enabled": self.enabled,
+            "precision": self.backward_precision,
+            "refinement_steps": self.refinement_steps,
+            "check_residual": self.check_residual,
+            "max_contacts": self.max_contacts,
+            "trainable_params": self.trainable_param_groups,
+            "params_batched": self.params_batched,
+            "use_forward_cuda_graph": self.use_forward_cuda_graph,
+        }
+        if hasattr(MuJoCoAdjointCfg, "unsupported_pair_policy"):
+            kwargs["unsupported_pair_policy"] = self.unsupported_pair_policy
+        if hasattr(MuJoCoAdjointCfg, "mesh_contact_mode"):
+            kwargs["mesh_contact_mode"] = self.mesh_contact_mode
+        return MuJoCoAdjointCfg(**kwargs)
 
     def to_dexsim_solver_cfg(self, **dexuni_kwargs: Any) -> Any:
         """Build a DexUni solver with aligned per-world constraint storage.

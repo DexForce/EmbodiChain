@@ -71,3 +71,31 @@ def test_dynamics_step_reports_worlds_without_a_usable_gradient(
     torch.testing.assert_close(
         signals["contact_impulse"][[0, 2]], torch.full((2,), 2.0)
     )
+
+
+@pytest.mark.no_sim
+def test_dynamics_step_reads_explicit_adjoint_valid_without_contact_impulse() -> None:
+    """Explicit history['adjoint_valid'] works even when num_substeps > 1."""
+    clean = SimpleNamespace(history={"adjoint_valid": torch.tensor([True, True, True])})
+    partial = SimpleNamespace(
+        history={"adjoint_valid": torch.tensor([True, False, True])}
+    )
+    intervals = iter([clean, partial])
+
+    transition = object.__new__(_SceneTransition)
+    transition.mode = "dynamics"
+    transition.intervals = 2
+    transition.dt = 0.5
+    transition.binding = None
+    transition._target_indices = None
+    transition._compute_impulse = False
+    transition._explicit_adjoint_valid = True
+    transition.check_current = lambda: None
+    transition.scene = SimpleNamespace(
+        functional_step=lambda state, control, **kwargs: next(intervals)
+    )
+
+    assert transition.signals == frozenset({"adjoint_valid"})
+    _, signals = transition.advance(None, {"target": torch.zeros(3, 1)})
+    assert set(signals) == {"adjoint_valid"}
+    assert signals["adjoint_valid"].tolist() == [True, False, True]

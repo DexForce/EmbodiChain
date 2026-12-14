@@ -448,3 +448,187 @@ def test_e2e_gpu_differentiable_trainer_with_grad_advdr_on_dexsim(
             torch.testing.assert_close(value, expected[key], rtol=0, atol=0)
     finally:
         env.close()
+
+
+def test_unsupported_collider_pairs_warn_or_raise_at_build_time() -> None:
+    """Unsupported mesh colliders are surfaced at finalize(), naming shapes."""
+    import warnings
+    import newton
+    import warp as wp
+    from dexsim.engine.newton_physics.newton_backend import NewtonBackend
+
+    half = 0.1
+    corners = [
+        (x, y, z) for x in (-half, half) for y in (-half, half) for z in (-half, half)
+    ]
+    faces = [
+        (0, 1, 3, 2),
+        (4, 6, 7, 5),
+        (0, 4, 5, 1),
+        (2, 3, 7, 6),
+        (0, 2, 6, 4),
+        (1, 5, 7, 3),
+    ]
+    indices = [i for a, b, c, d in faces for i in (a, b, c, a, c, d)]
+
+    def _build_mesh_backend(policy: str) -> NewtonBackend:
+        cfg = DiffMuJoCoCfg.for_rl(unsupported_pair_policy=policy)
+        backend = NewtonBackend(cfg.to_dexsim_newton_cfg(dt=0.01))
+        backend.builder.begin_world()
+        backend.builder.add_ground_plane()
+        body = backend.builder.add_body(
+            xform=wp.transform((0.0, 0.0, half - 0.002), wp.quat_identity())
+        )
+        backend.builder.add_shape_mesh(
+            body,
+            mesh=newton.Mesh(
+                np.asarray(corners, dtype=np.float32),
+                np.asarray(indices, dtype=np.int32),
+            ),
+        )
+        backend.builder.end_world()
+        return backend
+
+    b_warn = _build_mesh_backend("warn")
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            b_warn.finalize()
+            _ = b_warn.functional_dynamics
+        msgs = [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+        assert any("mesh" in m and "plane" in m for m in msgs), msgs
+        assert len(b_warn.functional_dynamics.unsupported_collider_pairs) >= 1
+    finally:
+        b_warn.close()
+
+    b_raise = _build_mesh_backend("raise")
+    try:
+        with pytest.raises(ValueError, match="mesh"):
+            b_raise.finalize()
+            _ = b_raise.functional_dynamics
+    finally:
+        b_raise.close()
+
+
+def test_masked_invalid_worlds_do_not_poison_shared_policy_gradient_and_substeps_track_validity() -> (
+    None
+):
+    """Verify: (1) finite forward contacts on mesh contact, (2) zero-seed per-row
+    masking gives exact finite shared policy gradient, (3) unmasked invalid row
+    still returns NaN, and (4) num_substeps=2 aggregates validity across substeps."""
+    import newton
+    import warp as wp
+    from dexsim.engine.newton_physics import DifferentiableContactView
+    from dexsim.engine.newton_physics.newton_backend import NewtonBackend
+
+    half = 0.1
+    corners = [
+        (x, y, z) for x in (-half, half) for y in (-half, half) for z in (-half, half)
+    ]
+    faces = [
+        (0, 1, 3, 2),
+        (4, 6, 7, 5),
+        (0, 4, 5, 1),
+        (2, 3, 7, 6),
+        (0, 2, 6, 4),
+        (1, 5, 7, 3),
+    ]
+    indices = [i for a, b, c, d in faces for i in (a, b, c, a, c, d)]
+
+    cfg = DiffMuJoCoCfg.for_rl(unsupported_pair_policy="ignore")
+    backend = NewtonBackend(cfg.to_dexsim_newton_cfg(dt=0.01))
+    try:
+        for _ in range(2):
+            backend.builder.begin_world()
+            backend.builder.add_ground_plane()
+            body = backend.builder.add_body(
+                xform=wp.transform((0.0, 0.0, half - 0.002), wp.quat_identity())
+            )
+            backend.builder.add_shape_mesh(
+                body,
+                mesh=newton.Mesh(
+                    np.asarray(corners, dtype=np.float32),
+                    np.asarray(indices, dtype=np.int32),
+                ),
+            )
+            backend.builder.end_world()
+        backend.finalize()
+        env = DiffMuJoCoEnvMixin()
+        env._init_diff_mujoco(backend.functional_dynamics, cfg)
+        base_state = env.mujoco_dynamics.default_mujoco_state()
+        base_state[1, 2] = 1.0
+
+        theta = torch.tensor([0.0], device=base_state.device, requires_grad=True)
+        delta = torch.zeros_like(base_state)
+        delta[:, 2] = theta
+        next_state, contacts = env.step_differentiable_mujoco(base_state + delta)
+
+        # Forward contacts stay finite (~119 N), NOT poisoned with NaN!
+        assert torch.isfinite(contacts.raw).all()
+        assert float(contacts.normal_force[0].detach().sum()) > 50.0
+        valid = adjoint_contacts_valid(contacts)
+        assert valid.tolist() == [False, True]
+        assert contacts.invalid_reason is not None
+        assert int(contacts.invalid_reason[0].item()) & (1 << 9)
+        assert int(contacts.invalid_reason[1].item()) == 0
+
+        # Masked loss (torch.where & boolean indexing) -> FINITE exact theta.grad!
+        loss_where = torch.where(
+            valid, next_state[:, 2], torch.zeros_like(next_state[:, 2])
+        ).sum()
+        (g_where,) = torch.autograd.grad(loss_where, theta, retain_graph=True)
+        loss_idx = next_state[valid, 2].sum()
+        (g_idx,) = torch.autograd.grad(loss_idx, theta, retain_graph=True)
+        assert torch.isfinite(g_where).all() and torch.isfinite(g_idx).all()
+        torch.testing.assert_close(
+            g_where, torch.tensor([1.0], device=base_state.device), atol=1e-4, rtol=1e-4
+        )
+        torch.testing.assert_close(g_idx, g_where)
+
+        # Unmasked loss -> STILL fails loud with NaN!
+        (g_unmasked,) = torch.autograd.grad(next_state[:, 2].sum(), theta)
+        assert torch.isnan(g_unmasked).all()
+    finally:
+        backend.close()
+
+    # Multi-substep (num_substeps=2): substep 0 hits mesh, substep 1 is free flight.
+    cfg2 = DiffMuJoCoCfg.for_rl(unsupported_pair_policy="ignore")
+    backend2 = NewtonBackend(cfg2.to_dexsim_newton_cfg(dt=0.02, num_substeps=2))
+    try:
+        for _ in range(2):
+            backend2.builder.begin_world()
+            backend2.builder.add_ground_plane()
+            body = backend2.builder.add_body(
+                xform=wp.transform((0.0, 0.0, half - 0.002), wp.quat_identity())
+            )
+            backend2.builder.add_shape_mesh(
+                body,
+                mesh=newton.Mesh(
+                    np.asarray(corners, dtype=np.float32),
+                    np.asarray(indices, dtype=np.int32),
+                ),
+            )
+            backend2.builder.end_world()
+        backend2.finalize()
+        fstate = backend2.create_functional_state()
+        q = fstate.physical["joint_q"].detach().clone().reshape(2, 7)
+        qd = fstate.physical["joint_qd"].detach().clone().reshape(2, 6)
+        q[1, 2] = 1.0
+        qd[0, 2] = 2.0
+        q_flat = q.reshape(-1).detach().requires_grad_(True)
+        fstate_in = type(fstate)(
+            physical=dict(
+                fstate.physical, joint_q=q_flat, joint_qd=qd.reshape(-1).detach()
+            ),
+            history=fstate.history,
+        )
+        out = backend2.functional_step(fstate_in, {}, publish=False)
+        cv = DifferentiableContactView.from_state(out)
+        valid2 = adjoint_contacts_valid(cv)
+        assert valid2.tolist() == [False, True]
+        assert out.history["adjoint_valid"].tolist() == [False, True]
+        assert int(out.history["adjoint_invalid_reason"][0].item()) & (1 << 9)
+        (gq,) = torch.autograd.grad(out.physical["joint_q"].sum(), q_flat)
+        assert torch.equal(valid2, torch.isfinite(gq.reshape(2, 7)).all(dim=1))
+    finally:
+        backend2.close()

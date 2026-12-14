@@ -66,6 +66,9 @@ def adjoint_contacts_valid(contacts: Any) -> torch.Tensor:
         Boolean tensor of shape ``[worlds]``. ``True`` means the step has a
         usable gradient.
     """
+    explicit = getattr(contacts, "adjoint_valid", None)
+    if isinstance(explicit, torch.Tensor):
+        return explicit.detach().to(dtype=torch.bool)
     raw = getattr(contacts, "raw", contacts)
     if raw.ndim == 2:
         raw = raw.unsqueeze(0)

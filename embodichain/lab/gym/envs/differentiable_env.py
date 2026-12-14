@@ -163,11 +163,7 @@ class DifferentiableEnv(EmbodiedEnv):
 
         cfg = self.cfg.differentiation
         self._executor = _SceneTransition(self.sim, cfg, self.cfg.sim_steps_per_control)
-        signals = (
-            frozenset({"contact_impulse", "adjoint_valid"})
-            if cfg.mode == "dynamics" and self.sim_cfg.physics_cfg.num_substeps == 1
-            else frozenset()
-        )
+        signals = self._executor.signals
         self.differentiation_spec = DifferentiationSpec(
             cfg.mode,
             "same_step",

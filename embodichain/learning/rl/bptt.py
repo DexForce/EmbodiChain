@@ -27,6 +27,8 @@ orthogonal decomposition, short-horizon actor-critic (SHAC) is simply
 
 from __future__ import annotations
 
+import math
+
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
@@ -901,10 +903,13 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
             metric = transition.info.get(self.contact_metric_key)
             if metric is not None:
                 if isinstance(metric, torch.Tensor):
-                    if float(metric.detach().abs().max()) > self.contact_threshold:
+                    val = float(metric.detach().abs().max())
+                    if not math.isfinite(val) or val > self.contact_threshold:
                         return True
-                elif abs(float(metric)) > self.contact_threshold:
-                    return True
+                else:
+                    val = abs(float(metric))
+                    if not math.isfinite(val) or val > self.contact_threshold:
+                        return True
         return False
 
     def run_update(
