@@ -383,7 +383,8 @@ class GradAdvDRController:
         if self._generator is not None and "rng_state" in state:
             rng_state = state["rng_state"]
             if isinstance(rng_state, torch.Tensor):
-                self._generator.set_state(rng_state.to(device=self.device))
+                # CUDA generators also expect their serialized state on CPU.
+                self._generator.set_state(rng_state.cpu())
         self._active_leaves = None
         if self.cfg.enabled:
             self.env.set_physics_params(
