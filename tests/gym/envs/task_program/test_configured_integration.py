@@ -2077,6 +2077,18 @@ def test_axis_align_and_relative_place_configs_use_closed_decoders() -> None:
     torch.testing.assert_close(axis_options.target_axis, torch.tensor((0.0, 0.0, 1.0)))
 
 
+def test_open_hand_reach_is_an_explicit_pickup_only_boolean() -> None:
+    name = "check_open_hand_reach"
+    options = _decode_skill_options({"kind": "pick_up", name: True}, path="options")
+    assert getattr(options, name) is True
+    default = _decode_skill_options({"kind": "pick_up"}, path="options")
+    assert getattr(default, name) is False
+    with pytest.raises(ValueError, match=name):
+        _decode_skill_options({"kind": "axis_align", name: True}, path="options")
+    with pytest.raises((TypeError, ValueError), match=name):
+        _decode_skill_options({"kind": "pick_up", name: 1}, path="options")
+
+
 def test_initial_lift_is_pickup_only() -> None:
     options = _decode_skill_options(
         {"kind": "pick_up", "initial_lift_height": 0.20}, path="options"

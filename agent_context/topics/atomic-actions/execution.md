@@ -279,6 +279,16 @@ grasp, lift and downstream targets to be reachable. Its optional
 toward the object, by each angle; a row uses the direction that leaves the most
 reachable candidates, the configured one on ties. The default is unchanged.
 
+Native rigid PickUp can require `check_open_hand_reach` with a positive
+pre-grasp distance, an object mesh and calibrated open-hand geometry.
+The target may be absent from ordinary grasp planning. This separate check
+keeps a convex envelope for each hand collision part, including the space
+swept between FK samples, and tests it against the target through pre-grasp.
+Dynamic obstacle fallback is disabled. A blocked reach fails that grasp and
+selection moves to the next label. The final insertion must stay within one
+approach length of pre-grasp, including hand rotation and pose tolerance.
+Insertion, closure and lift retain their contact checks.
+
 Pickup's optional `cartesian_lift` and placement's `cartesian_approach` use the
 existing sampled Cartesian path and joint-limit retiming with `ik_interp`.
 Pickup plans a separate straight world-Z lift only after a feasible approach;
