@@ -2570,6 +2570,16 @@ class CuroboPlanner(BasePlanner):
             torch.save(scene_data, cache_path)
 
         runtime_data = deepcopy(scene_data)
+        # cuRobo 0.9 SceneData stores capsules but has no sphere buffer, so it
+        # silently drops sphere entries. Represent each sphere exactly as a
+        # zero-length capsule so it participates in collision checks and
+        # dynamic pose updates, including on cache hits.
+        for name, sphere in runtime_data.pop("sphere", {}).items():
+            runtime_data.setdefault("capsule", {})[name] = {
+                **sphere,
+                "base": [0.0, 0.0, 0.0],
+                "tip": [0.0, 0.0, 0.0],
+            }
         for voxel in runtime_data.get("voxel", {}).values():
             voxel["feature_tensor"] = voxel["feature_tensor"].to(
                 device=self._curobo_device, dtype=torch.float16
