@@ -523,9 +523,10 @@ globally unique `entity_id` and a closed `kind` discriminator
 ownership with `object_id` or `parent_id`. `rigidized_articulations` owns a
 required `locked_qpos` mapping and binds a physical `simulation.articulation`
 UID as a `SceneObjectRef`. Its `antipodal_grasp` child owns a required
-`grasp_link`; ordinary rigid-object antipodal fields (`mesh_env_id` and
-`internal_axis`) remain unchanged and are not accepted on that link-backed
-child. Configured rigidized articulations accept only `collision_role: none`:
+`grasp_link`; ordinary rigid-object antipodal fields (`mesh_env_id`,
+`internal_axis` and `reject_open_contact`) remain unchanged and are not
+accepted on that link-backed child. A rigid object's `reject_open_contact: true`
+asks its physical grasp labels to fail trials with open-pad contact. Configured rigidized articulations accept only `collision_role: none`:
 their link-local grasp mesh does not provide planner collision geometry.
 Joint-position and cross-arena transform tolerances may only tighten the safe
 maxima of `1e-3` and `1e-5`; native joint-limit coincidence is proven with a

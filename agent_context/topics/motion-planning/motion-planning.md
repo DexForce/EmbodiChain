@@ -152,7 +152,9 @@ For parallel-jaw grasp validation, `embodichain.lab.sim.affordance.grasp.grasp_v
 owns the gripper, dynamic object and support in replicated physics arenas. Supply one
 object-from-TCP pose per arena to `validate()`. The validator closes the hand, lifts,
 optionally translates 3 cm out and back along world X and Y, and measures retention
-during a three-second hold. `drop_objects()` and `restore_placement()` support replay
+during a three-second hold. Opt-in `reject_open_contact` also fails a trial at
+the lift stage when an open pad touches the target during the approach; it keys
+its own physical labels. `drop_objects()` and `restore_placement()` support replay
 from measured resting poses, including a different pose in each arena. Atomic skills key physical labels on the mounted hand's
 drives, contact settings, physics backend and resolved open/grasp commands. Rows
 with different commands use their own labels. Planning first filters the final TCP
