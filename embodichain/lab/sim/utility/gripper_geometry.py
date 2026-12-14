@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -154,23 +155,43 @@ class GripperOpeningCalibration:
         fingerprint: Digest of the physical geometry, stroke and backend.
     """
 
-    def __init__(self, hand: Robot, cfg: ParallelJawGripperCfg) -> None:
-        import hashlib
-        import numpy as np
+    def _bind(self, cfg: ParallelJawGripperCfg, device: torch.device | str) -> None:
         import torch
-        from embodichain.compute.geometry.gripper import FingerPadGap
 
-        if not cfg.root_link or not cfg.pad_links or len(set(cfg.pad_links)) != 2:
+        if (
+            not cfg.root_link
+            or not cfg.pad_links
+            or len(cfg.pad_links) != 2
+            or len(set(cfg.pad_links)) != 2
+        ):
             raise ValueError(
                 "Opening calibration requires an explicit root and two distinct pad links."
             )
         self.joint_names = tuple(cfg.control_parts["eef"])
         self._links = [cfg.root_link, *cfg.pad_links]
         self._root_from_contact = torch.tensor(
-            cfg.root_from_contact_frame, device=hand.device, dtype=torch.float32
+            cfg.root_from_contact_frame, device=device, dtype=torch.float32
         )
+
+    def __init__(self, hand: Robot, cfg: ParallelJawGripperCfg) -> None:
+        import hashlib
+        import numpy as np
+        import torch
+        from embodichain.compute.geometry.gripper import FingerPadGap
+
+        self._bind(cfg, hand.device)
         self.pad_meshes = tuple(_pad_mesh(hand, link) for link in cfg.pad_links)
-        stroke, self._followers = _mechanical_stroke(hand, cfg, self.joint_names)
+        stroke, followers = _mechanical_stroke(hand, cfg, self.joint_names)
+        # Runtime joint indices may differ between independently imported hands.
+        self._followers = [
+            (
+                hand.joint_names[child],
+                hand.joint_names[parent],
+                float(scale),
+                float(offset),
+            )
+            for child, parent, scale, offset in followers
+        ]
         fractions = torch.linspace(0, 1, 129, device=hand.device)[:, None]
         samples = torch.lerp(stroke[0], stroke[1], fractions)
         poses = self.pad_poses(hand, samples)
@@ -222,6 +243,85 @@ class GripperOpeningCalibration:
             digest.update(triangles[np.lexsort(triangles.T)].tobytes())
         self.fingerprint = digest.hexdigest()
 
+    @classmethod
+    def from_gripper(
+        cls,
+        gripper: str | ParallelJawGripperCfg,
+        *,
+        variant: str | None = None,
+        physics: str = "default",
+        cache_dir: Path | None = None,
+    ) -> GripperOpeningCalibration:
+        """Load a CPU calibration without a grasp target or an existing scene.
+
+        On a cache miss, prepare a headless hand, measure its physical pads and
+        release the scene. Reuse the returned object for successive width queries.
+
+        Args:
+            gripper: Catalog ID or a standalone parallel-jaw configuration.
+            variant: Catalog variant when selecting a hand by ID.
+            physics: Physical importer, either ``default`` or ``newton``.
+            cache_dir: Optional directory overriding the gripper opening cache.
+
+        Returns:
+            A detached calibration with commands in native joint order.
+        """
+        from ._gripper_setup import _mounted_gripper
+
+        with _mounted_gripper(gripper, variant=variant, physics=physics) as cfg:
+            return cls._cached(cfg, physics, cache_dir)
+
+    @classmethod
+    def _cached(
+        cls,
+        cfg: ParallelJawGripperCfg,
+        physics: str,
+        cache_dir: Path | None,
+        *,
+        hand: Robot | None = None,
+        physics_config: dict | None = None,
+    ) -> GripperOpeningCalibration:
+        from ._gripper_cache import _opening_data
+        from ._gripper_setup import _prepared_gripper
+
+        live = None
+
+        def build():
+            nonlocal live
+            if hand is not None:
+                live = cls(hand, cfg)
+                return live._record()
+            with _prepared_gripper(cfg, physics, physics_config) as standalone:
+                return cls(standalone, cfg)._record()
+
+        data = _opening_data(cfg, physics, cache_dir, build)
+        if live is not None:
+            return live
+        device = hand.device if hand is not None else "cpu"
+        result = cls.__new__(cls)
+        result._bind(cfg, device)
+        result._followers = data["followers"]
+        result.gaps = data["gaps"].to(device)
+        result.qpos = data["qpos"].to(device)
+        result.fingerprint = data["fingerprint"]
+        result.pad_meshes = tuple(
+            (points.to(device), faces.to(device))
+            for points, faces in data["pad_meshes"]
+        )
+        result._pads = None
+        return result
+
+    def _record(self) -> dict:
+        """Detach plain tensors only. Ray meshes belong to the current process."""
+        return dict(
+            joint_names=self.joint_names,
+            gaps=self.gaps.cpu(),
+            qpos=self.qpos.cpu(),
+            followers=self._followers,
+            fingerprint=self.fingerprint,
+            pad_meshes=tuple((v.cpu(), f.cpu()) for v, f in self.pad_meshes),
+        )
+
     def solve(
         self, widths: torch.Tensor, preload_ratio: float = 0.1
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -248,7 +348,9 @@ class GripperOpeningCalibration:
             states
         )
         for child, parent, scale, offset in self._followers:
-            states[:, child] = states[:, parent] * scale + offset
+            states[:, hand.joint_names.index(child)] = (
+                states[:, hand.joint_names.index(parent)] * scale + offset
+            )
         return states
 
     def pad_poses(self, hand: Robot, qpos: torch.Tensor | None = None) -> torch.Tensor:
@@ -275,6 +377,7 @@ class GripperOpeningCalibration:
             fk = hand.compute_fk(
                 states, link_names=self._links, qpos_joint_names=hand.joint_names
             )
+        fk = fk.to(self._root_from_contact)
         return pose_inv(fk[:, 0] @ self._root_from_contact)[:, None] @ fk[:, 1:]
 
     def measure(
@@ -290,22 +393,33 @@ class GripperOpeningCalibration:
             Signed distances (B,) and endpoints (B, 2, 3) in the contact frame,
             in metres. Missing contact surface coverage gives NaN.
         """
+        if self._pads is None:
+            from embodichain.compute.geometry.gripper import FingerPadGap
+
+            self._pads = FingerPadGap(
+                self.pad_meshes, self.pad_poses(hand, self.qpos[:1])
+            )
         return self._pads.measure(self.pad_poses(hand, qpos))
 
 
 def calibrate_gripper_opening(
-    hand: Robot, cfg: ParallelJawGripperCfg
+    hand: Robot, cfg: ParallelJawGripperCfg, *, cache_dir: Path | None = None
 ) -> GripperOpeningCalibration:
-    """Calibrate a prepared physical hand without writing simulation state.
+    """Reuse a physical hand calibration without writing simulation state.
 
     Args:
         hand: Standalone or staged gripper after simulation preparation.
         cfg: Native hand description for that gripper.
+        cache_dir: Optional directory overriding the gripper opening cache.
 
     Returns:
         Reusable gap measurements and inverse joint targets for this calibration.
     """
-    return GripperOpeningCalibration(hand, cfg)
+    if not getattr(cfg, "fpath", None):
+        # An in-memory model has no stable file identity across processes.
+        return GripperOpeningCalibration(hand, cfg)
+    physics = "newton" if hand.body_data.is_newton_backend else "default"
+    return GripperOpeningCalibration._cached(cfg, physics, cache_dir, hand=hand)
 
 
 def build_gripper_closing_geometry(

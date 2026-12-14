@@ -42,22 +42,15 @@ from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 import torch
 
-from embodichain.lab.sim.cfg import (
-    JointDrivePropertiesCfg,
-    RigidBodyPhysicsCfg,
-    RigidObjectCfg,
-    link_attrs_from_dict,
-)
+from embodichain.lab.sim.cfg import RigidObjectCfg
+from embodichain.lab.sim.utility._gripper_setup import _resolve_hand
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
 from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
 from embodichain.lab.sim.utility.gripper_geometry import (
     build_gripper_collision_geometry,
     grasp_generator_parameters,
 )
-from embodichain.robot_registry import (
-    _validate_gripper_description,
-    resolve_gripper_defaults,
-)
+from embodichain.robot_registry import resolve_gripper_defaults
 from embodichain.toolkits.graspkit.pg_grasp import (
     AntipodalGraspPoseGenerator,
     AntipodalGraspPoseGeneratorCfg,
@@ -74,50 +67,6 @@ from .config import (
 )
 
 __all__ = ["label_grasps"]
-
-
-def _resolve_hand(settings: dict, urdf: Path):
-    options = settings.copy()
-    model = options.pop("model", None)
-    description = options.pop("description", None)
-    unknown = options.keys() - {
-        "variant",
-        "root_from_tcp",
-        "open_qpos",
-        "close_qpos",
-        "stiffness",
-        "max_effort",
-    }
-    if unknown:
-        raise ValueError(f"Unknown gripper settings: {sorted(unknown)}")
-    if (model is None) == (description is None):
-        raise ValueError("Set exactly one of gripper.model and gripper.description")
-    if description is not None:
-        opened, closed = options["open_qpos"], options["close_qpos"]
-        data = _validate_gripper_description(
-            dict(
-                **description,
-                fpath=str(urdf),
-                default_root_from_tcp=options["root_from_tcp"],
-                control_parts={"eef": list(opened)},
-                joint_commands={"open": opened, "grasp": closed},
-                grasp_generators=["antipodal_parallel_jaw"],
-            )
-        )
-        if not data.get("pad_links"):
-            raise ValueError("Custom grippers require two pad_links")
-        drives = data.pop("joint_drive_props", None)
-        data["attrs"] = RigidBodyPhysicsCfg.from_dict(data.get("attrs", {}))
-        data["link_attrs"] = link_attrs_from_dict(data.get("link_attrs", {}))
-        model = ParallelJawGripperCfg(
-            uid=data["model_id"],
-            **data,
-            solver_cfg={},
-        )
-        if drives is not None:
-            model.joint_drive_props = JointDrivePropertiesCfg.from_dict(drives)
-        model.root_props.fixed_base = True
-    return model, options
 
 
 def _label_scene_inputs(

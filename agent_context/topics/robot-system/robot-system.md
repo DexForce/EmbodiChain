@@ -153,8 +153,11 @@ followers, in resolved order. Hand root and solver end must connect through
 fixed joints; TCP stays fixed during hand actuation. An opposite-arm TCP is not
 a hand reference. Calibration comes from model descriptions and explicit binding.
 
-For a prepared parallel jaw, `utility/gripper_geometry.py` builds a reusable
-inverse map from total gap in metres to named joint targets. It measures the
+In `utility/gripper_geometry.py`, `GripperOpeningCalibration.from_gripper` loads
+the inverse gap table for a catalog hand or configuration. A miss prepares only
+the hand. For an existing robot use `calibrate_gripper_opening(hand, cfg)`.
+The two paths share the file-backed hand cache in `utility/_gripper_cache.py`
+across targets. Width and preload are query inputs. Calibration measures the
 opposing pad collision surfaces in the contact frame along the synchronized
 stroke. The open-to-grasp direction defines closure even when a revolute
 joint or mimic changes sign. The measured open gap determines preload.

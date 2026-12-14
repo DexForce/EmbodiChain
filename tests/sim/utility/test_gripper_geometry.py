@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 _GRIPPER_IDS = {
@@ -29,6 +30,7 @@ _GRIPPER_IDS = {
 
 from embodichain.robot_registry import resolve_gripper_defaults
 from embodichain.lab.sim.utility.gripper_geometry import (
+    GripperOpeningCalibration,
     build_gripper_collision_geometry,
     build_gripper_closing_geometry,
     calibrate_gripper_opening,
@@ -132,6 +134,68 @@ def test_opening_fingerprint_survives_reordered_convex_pieces():
     assert before.fingerprint == after.fingerprint
     hand.travel = 0.5
     assert before.fingerprint != calibrate_gripper_opening(hand, hand.cfg).fingerprint
+
+
+def test_calibration_cache_survives_hand_teardown_and_tracks_collision_assets(
+    tmp_path, monkeypatch
+):
+    from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
+    from embodichain.lab.sim.utility import _gripper_setup
+
+    source = tmp_path / "hand.urdf"
+    source.write_text(
+        '<robot name="hand"><link name="base"/>'
+        '<link name="positive"><collision><geometry><mesh filename="pad.obj"/>'
+        '</geometry></collision></link><link name="negative"/>'
+        '<joint name="master" type="revolute"><parent link="base"/>'
+        '<child link="positive"/><limit lower="0" upper="1.5"/></joint>'
+        '<joint name="follower" type="revolute"><parent link="base"/>'
+        '<child link="negative"/><limit lower="-0.7" upper="0.1"/>'
+        '<mimic joint="master" multiplier="-1" offset="0.1"/></joint></robot>'
+    )
+    mesh = tmp_path / "pad.obj"
+    mesh.write_text("v 0 0 0")
+    cfg = ParallelJawGripperCfg(
+        uid="hand", fpath=str(source), **vars(_TwoPadHand().cfg)
+    )
+    cache = tmp_path / "cache"
+    with monkeypatch.context() as setup:
+        setup.setattr(
+            _gripper_setup, "_prepared_gripper", lambda *_: nullcontext(_TwoPadHand())
+        )
+        first = GripperOpeningCalibration.from_gripper(cfg, cache_dir=cache)
+
+    # A different mounting directory and a fresh validator hand share the
+    # detached table. A plain width lookup must not initialize physics or FK.
+    def unexpected(*args, **kwargs):
+        pytest.fail("Repeated calibration of an unchanged hand")
+
+    monkeypatch.setattr(_gripper_setup, "SimulationManager", unexpected)
+    second = GripperOpeningCalibration.from_gripper(cfg, cache_dir=cache)
+    assert first.fingerprint == second.fingerprint
+    with _gripper_setup._mounted_gripper(cfg, physics="default") as mounted:
+        live = _TwoPadHand()
+        with monkeypatch.context() as setup:
+            setup.setattr(live, "compute_fk", unexpected)
+            reused = calibrate_gripper_opening(live, mounted, cache_dir=cache)
+            q, gap, valid = reused.solve(torch.tensor([0.04]), preload_ratio=0.05)
+        assert valid.item()
+        assert gap.item() == pytest.approx(0.036)
+        torch.testing.assert_close(reused.measure(live, q)[0], gap, atol=1e-6, rtol=0)
+
+        # A change in the referenced file is enough even with identical XML.
+        mesh.write_text("v 0.001 0 0")
+        shapes = live.get_link_collision_shapes
+
+        def thicker(link, env_id):
+            pieces = shapes(link, env_id)
+            pieces[0].half_extents[0] += 0.001
+            return pieces
+
+        live.get_link_collision_shapes = thicker
+        updated = calibrate_gripper_opening(live, mounted, cache_dir=cache)
+        assert updated.gaps[0].item() == pytest.approx(0.078)
+        assert updated.fingerprint != first.fingerprint
 
 
 def test_gripper_opening_respects_follower_limits_and_rejects_invalid_rows():

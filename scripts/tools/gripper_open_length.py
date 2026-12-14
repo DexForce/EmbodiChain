@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager, ExitStack
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -31,17 +31,15 @@ import torch
 from scipy.spatial.transform import Rotation
 
 from embodichain.lab.sim.affordance.grasp.config import DEFAULT_PRELOAD_RATIO
-from embodichain.lab.sim.affordance.grasp.grasp_validation import (
-    DT,
-    GraspValidator,
-    _APPROACH_STEPS,
-    _CLOSE_STEPS,
-)
-from embodichain.lab.sim.affordance.grasp.labeling import (
-    _label_scene_inputs,
+from embodichain.lab.sim.utility._gripper_setup import (
+    _mounted_gripper,
+    _prepared_gripper,
     _resolve_hand,
 )
-from embodichain.lab.sim.cfg import RigidObjectCfg
+from embodichain.lab.sim.utility.gripper_geometry import (
+    GripperOpeningCalibration,
+    calibrate_gripper_opening,
+)
 
 __all__: list[str] = []
 
@@ -63,6 +61,11 @@ def _arguments() -> argparse.Namespace:
         "--open-length", type=float, help="Total contact width in metres"
     )
     parser.add_argument("--preload-ratio", type=float)
+    parser.add_argument(
+        "--measure",
+        action="store_true",
+        help="Check the interpolated command against live collision surfaces using FK",
+    )
     parser.add_argument("--labels", type=Path)
     parser.add_argument(
         "--label-id", type=int, help="Zero-based label row within one file"
@@ -103,22 +106,61 @@ def _arguments() -> argparse.Namespace:
     return args
 
 
+@dataclass
+class _Preview:
+    cfg: object
+    hand: object | None
+    calibration: GripperOpeningCalibration
+
+
+@contextmanager
 def _scene(args):
     cfg = json.loads(args.hand_config.read_text()) if args.hand_config else {}
-    options = dict(
-        physics=cfg.get("physics", args.physics or "default"), close_wait_steps=60
-    )
+    physics = cfg.get("physics", args.physics or "default")
+    options = {}
     hand = args.gripper
     if cfg:
         urdf = Path(cfg["gripper_urdf"])
         if args.label_id is None:
             hand, opts = _resolve_hand(cfg["gripper"], urdf)
             options.update(opts, gripper_urdf=urdf)
-            if "validation_physics_config" in cfg:
-                options["physics_config"] = cfg["validation_physics_config"]
     else:
         options["variant"] = args.variant
     i = args.label_id
+    ratio = args.preload_ratio
+    if ratio is None and i is None:
+        ratio = (
+            DEFAULT_PRELOAD_RATIO
+            if cfg.get("closing_mode") == "fixed"
+            else cfg.get("preload_ratio", DEFAULT_PRELOAD_RATIO)
+        )
+    if i is None and not args.test_block:
+        with (
+            _mounted_gripper(hand, physics=physics, **options) as mounted,
+            ExitStack() as stack,
+        ):
+            physics_config = cfg.get("validation_physics_config")
+            robot = None
+            if args.viser or args.measure:
+                robot = stack.enter_context(
+                    _prepared_gripper(mounted, physics, physics_config)
+                )
+                cal = calibrate_gripper_opening(robot, mounted)
+            else:
+                cal = GripperOpeningCalibration._cached(
+                    mounted, physics, None, physics_config=physics_config
+                )
+            yield _Preview(mounted, robot, cal), {}, args.open_length, ratio, physics
+        return
+
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+
+    options.update(
+        physics=physics,
+        close_wait_steps=60,
+        physics_config=cfg.get("validation_physics_config"),
+    )
     if i is None:
         w = args.open_length
         obj = RigidObjectCfg.from_dict(
@@ -133,7 +175,6 @@ def _scene(args):
             )
         )
         labels = {}
-        options["settle_on_init"] = args.test_block
     else:
         path = args.labels or cfg.get("labels")
         mesh = args.object_mesh or cfg.get("mesh")
@@ -150,6 +191,10 @@ def _scene(args):
             )
         w = float(labels["open_length"][i])
         if cfg:
+            from embodichain.lab.sim.affordance.grasp.labeling import (
+                _label_scene_inputs,
+            )
+
             obj, hand, options = _label_scene_inputs(cfg, Path(mesh), urdf)
         else:
             obj = RigidObjectCfg.from_dict(
@@ -160,17 +205,10 @@ def _scene(args):
                 )
             )
         options["settle_on_init"] = "object_pose" not in labels
-    ratio = args.preload_ratio
-    if ratio is None:
-        ratio = labels.get(
-            "preload_ratio",
-            (
-                DEFAULT_PRELOAD_RATIO
-                if cfg.get("closing_mode") == "fixed"
-                else cfg.get("preload_ratio", DEFAULT_PRELOAD_RATIO)
-            ),
-        )
-    return GraspValidator(obj, hand, **options), labels, w, ratio, options["physics"]
+        if ratio is None:
+            ratio = labels["preload_ratio"]
+    with closing(GraspValidator(obj, hand, **options)) as validator:
+        yield validator, labels, w, ratio, options["physics"]
 
 
 def _target(v, width, ratio):
@@ -182,7 +220,10 @@ def _target(v, width, ratio):
         raise ValueError(
             f"Unreachable width {width} m for physical gap range [{low}, {high}] m."
         )
-    measured, _ = cal.measure(v.hand, q)
+    residual = None
+    if v.hand is not None:
+        measured, _ = cal.measure(v.hand, q)
+        residual = (measured.item() - gap.item()) * 1000
     types = {
         j.get("name"): j.get("type")
         for j in ET.parse(v.cfg.fpath).getroot().findall("joint")
@@ -195,7 +236,7 @@ def _target(v, width, ratio):
         preload_m=width - gap.item(),
         target_gap_m=gap.item(),
         saturated=bool((widths - ratio * cal.gaps[0] < cal.gaps[-1]).item()),
-        residual_mm=(measured.item() - gap.item()) * 1000,
+        residual_mm=residual,
         joint_units={
             n: "m" if types[n] == "prismatic" else "rad" for n in cal.joint_names
         },
@@ -269,6 +310,12 @@ def _record(v, elapsed, links):
 
 
 def _trial(v, pose, width, ratio, frames=None, links=()):
+    from embodichain.lab.sim.affordance.grasp.grasp_validation import (
+        DT,
+        _APPROACH_STEPS,
+        _CLOSE_STEPS,
+    )
+
     elapsed = 0.0
     pre_lift = (_APPROACH_STEPS + _CLOSE_STEPS + v.close_wait_steps) * DT
     speeds, travel = [], []
@@ -306,20 +353,25 @@ def _trial(v, pose, width, ratio, frames=None, links=()):
 
 def _main():
     args = _arguments()
-    validator, labels, width, ratio, physics = _scene(args)
-    with closing(validator) as v:
+    with _scene(args) as (v, labels, width, ratio, physics):
         report = _target(v, width, ratio)
         report["physics"] = physics
-        pose = _placement(v, labels, args.label_id, report)
-        links = list(
-            dict.fromkeys(
-                [
-                    v.cfg.root_link,
-                    *v.cfg.pad_links,
-                    *(n for n in v.hand.link_names if not n.startswith("stage_")),
-                ]
-            )
+        pose = (
+            _placement(v, labels, args.label_id, report)
+            if args.test_block or labels
+            else None
         )
+        links = []
+        if args.viser:
+            links = list(
+                dict.fromkeys(
+                    [
+                        v.cfg.root_link,
+                        *v.cfg.pad_links,
+                        *(n for n in v.hand.link_names if not n.startswith("stage_")),
+                    ]
+                )
+            )
         frames = [] if args.viser else None
         if args.compare:
             report["fixed"] = _trial(v, pose, width, None)
@@ -360,7 +412,7 @@ def _show(server, v, report, frames, links, pose, actions):
         control_width="large", show_share_button=False, brand_color=(14, 120, 127)
     )
     cal, hand = v.calibration, v.hand
-    mount = v.root_contact.cpu().numpy()
+    mount = np.asarray(v.cfg.root_from_contact_frame)
     center = frames[0].obj[:3, 3] if frames else np.zeros(3)
     # Face the opening even when the cached object's resting orientation
     # would otherwise put the two pads behind one another.

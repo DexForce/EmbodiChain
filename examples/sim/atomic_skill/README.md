@@ -53,9 +53,28 @@ motion, pouring, placement and handoff until release.
 Run from the repository root in the simulation environment. CLI distances are
 in metres and the Viser controls use millimetres.
 
+The first width query prepares just the gripper and saves its physical
+calibration in `~/.cache/embodichain_cache/gripper_opening/`. Later queries
+reuse it without starting physics. Add `--measure` to check the target with
+fresh FK and pad raycasts. The JSON field `residual_mm` is null when this
+check is skipped. The interactive preview (`--viser`) also measures the
+gap. Only `--test-block` and `--label-id` run a trial with an object.
+
 ```bash
 python scripts/tools/gripper_open_length.py --gripper DHPGI14080 --open-length 0.050
+python scripts/tools/gripper_open_length.py --gripper RobotiqArg2F140 --open-length 0.050 --measure
 python scripts/tools/gripper_open_length.py --gripper RobotiqArg2F140 --open-length 0.050 --test-block --compare --viser --json /tmp/jaw.json
+```
+
+Keep one calibration for repeated or batched Python queries. Pass widths in
+metres and use only rows marked valid. Columns follow `cal.joint_names`.
+
+```python
+import torch
+from embodichain.lab.sim.utility.gripper_geometry import GripperOpeningCalibration
+
+cal = GripperOpeningCalibration.from_gripper("RobotiqArg2F140")
+close_qpos, target_gap, valid = cal.solve(torch.tensor([0.030, 0.050]), preload_ratio=0.1)
 ```
 
 ![Robotiq holds the test cube with both pads touching. Viser shows the commanded and measured joint angles.](assets/gripper_open_length.png)
