@@ -57,12 +57,10 @@ DIFF_MUJOCO_PRECISIONS: tuple[str, ...] = ("fp64", "fp32_refined", "fp32", "mixe
 class DiffMuJoCoCfg:
     """High-level configuration for differentiable MuJoCo RL environments.
 
-    Configures all three user-facing knobs in one place:
-    - Enabling the analytic C++/CUDA MuJoCo adjoint chain (``enabled``).
-    - Selecting backward gradient precision (``backward_precision``,
-      ``refinement_steps``, ``check_residual``).
-    - Declaring which named physics parameters receive gradients and their
-      optional physical bounds (``params``, ``trainable_param_groups``).
+    Enable the analytic CUDA adjoint with ``enabled``. Use
+    ``backward_precision``, ``refinement_steps`` and ``check_residual``
+    to control the backward solve. Select whole trainable groups with
+    ``trainable_param_groups`` and bounded named overrides with ``params``.
     """
 
     enabled: bool = True

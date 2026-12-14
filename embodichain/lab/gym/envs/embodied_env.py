@@ -312,6 +312,7 @@ class EmbodiedEnvCfg(EnvCfg):
     - **robot**: `RobotCfg | RobotPresetCfg` (required) — one portable robot
         definition or replace-only complete alternatives selected by the active
         physics backend.
+    - **differentiation**: Optional functional transition for DifferentiableEnv tasks.
     - **control_parts**: Optional[List[str]] — named robot parts to control. If
         `None`, all controllable joints are used.
     - **active_joint_ids**: List[int] — explicit joint indices to use for
@@ -350,7 +351,6 @@ class EmbodiedEnvCfg(EnvCfg):
         indirect: dict[str, Any] | None = None
 
     differentiation: DifferentiationCfg | None = field(default=None, kw_only=True)
-    """Explicit functional transition for DifferentiableEnv tasks only."""
 
     robot: RobotCfg | RobotPresetCfg = MISSING
 

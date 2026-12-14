@@ -7790,6 +7790,22 @@ environment while restoring the caller's existing global random states.
 .. automodule:: embodichain.learning.rl.env_checker
    :members: check_learning_env
 
+Physical grasp validation
+=========================
+
+.. currentmodule:: embodichain.lab.sim.grasp_validation
+
+.. autoclass:: GraspValidator
+   :members: validate, close
+
+.. currentmodule:: embodichain.extensions.benchmarks.grasp_pose_generator.metrics
+
+.. autofunction:: summarize
+
+.. currentmodule:: embodichain.extensions.benchmarks.grasp_pose_generator.cli
+
+.. autofunction:: main
+
 Differentiable environment configuration
 ----------------------------------------
 

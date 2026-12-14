@@ -95,6 +95,10 @@ class DifferentiableEnv(EmbodiedEnv):
             )
         if self._managed:
             option.validate()
+            if cfg.sim_cfg.arena_collision_policy != "isolated":
+                raise ValueError(
+                    "Per-environment gradients require isolated arena collisions."
+                )
             if option.mode == "dynamics" and not (
                 adjoint is not None and adjoint.enabled
             ):
