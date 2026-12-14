@@ -381,6 +381,20 @@ class PickUpOptions(SkillOptions):
     AxisAlign does not support it.
     """
 
+    check_open_hand_reach: bool = field(
+        default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Check the calibrated open hand against the target through pre-grasp.
+
+    For native rigid-object pickup, a blocked reach fails that grasp and
+    selection moves to the next label. After pre-grasp, the open hand must stay
+    within one approach length plus pose tolerance of it. A hand that is not
+    fully open finishes opening at its start pose, so it reaches with the
+    checked shape. Insertion, closing and lift keep their normal contact
+    semantics. Requires an object mesh and an open-hand model. The dynamic
+    obstacle fallback is disabled.
+    """
+
     lift_waypoints: int = field(
         default=0, kw_only=True, metadata={"omit_default_from_provenance": True}
     )
@@ -473,7 +487,10 @@ class PickUpOptions(SkillOptions):
     screen_downstream_approach: bool = field(
         default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
     )
-    """Retry downstream IK from neighboring seeds for an explicit approach and target pair."""
+    """Retry downstream IK from neighboring seeds for an approach and target pair.
+
+    A fixed-orientation insertion must stay on a continuous joint branch.
+    """
 
     @property
     def approach_intervals(self) -> int:
@@ -490,6 +507,7 @@ class PickUpOptions(SkillOptions):
             "prefer_least_joint_motion",
             "prefer_least_joint_motion_within_pair",
             "least_motion_through_transport",
+            "check_open_hand_reach",
         ):
             if type(getattr(self, name)) is not bool:
                 raise TypeError(f"{name} must be boolean.")
@@ -541,6 +559,10 @@ class PickUpOptions(SkillOptions):
             raise ValueError("lift_height must be non-negative.")
         if self.pre_grasp_distance < 0.0:
             raise ValueError("pre_grasp_distance must be non-negative.")
+        if self.check_open_hand_reach and not 0 < self.pre_grasp_distance < math.inf:
+            raise ValueError(
+                "check_open_hand_reach requires a positive pre_grasp_distance."
+            )
         if isinstance(self.grasp_commit_fraction, bool) or not isinstance(
             self.grasp_commit_fraction, (int, float)
         ):
@@ -719,6 +741,20 @@ class PickUp(
         if entity_id is not None and request.goal.object_pose is None:
             dependencies.add(entity_id)
         return tuple(sorted(dependencies))
+
+    def _prepare_request(
+        self,
+        request: ResolvedSkillRequest,
+        context: PlanningContext,
+    ) -> ResolvedSkillRequest:
+        if request.skill_options.check_open_hand_reach:
+            request = replace(
+                request,
+                motion_policy=replace(
+                    request.motion_policy, dynamic_obstacle_fallback=False
+                ),
+            )
+        return super()._prepare_request(request, context)
 
     def _get_full_pickup_trajectory(
         self,
@@ -991,6 +1027,17 @@ class PickUp(
                     options=motion_options,
                 )
                 assert isinstance(motion_result.success, torch.Tensor)
+                if options.check_open_hand_reach and not motion_result.success.any():
+                    # Without the dynamic obstacle fallback a candidate may
+                    # have no path. Keep a failed hold so the existing
+                    # selection loop can try another label.
+                    lengths = {
+                        "approach": n_approach,
+                        "close": n_close + options.grasp_settle_steps,
+                        "lift": n_lift,
+                    }
+                    hold = last_qpos[:, None].expand(-1, sum(lengths.values()), -1)
+                    return motion_result.success, hold.clone(), lengths
                 assert motion_result.positions is not None
                 assert motion_result.dt is not None
                 approach_arm, lift_arm = split_joint_trajectory_at_pose(
@@ -1065,6 +1112,27 @@ class PickUp(
             )
         full[:, lift_start:, arm_joint_ids] = lift_arm
         full[:, lift_start:, hand_joint_ids] = hand_grasp_qpos.unsqueeze(1)
+        if options.check_open_hand_reach:
+            # Match the physical shape we checked. Finish any residual opening
+            # at the current arm pose before moving into the target's vicinity.
+            full[:, :n_approach, hand_joint_ids] = hand_open_qpos[:, None]
+            hand_start = last_qpos[:, hand_joint_ids]
+            if not torch.equal(hand_start, hand_open_qpos):
+                count = hand_motion_steps(
+                    self.robot,
+                    hand_joint_ids,
+                    hand_start,
+                    hand_open_qpos,
+                    2,
+                    interpolation_dt,
+                    sample_count=motion_policy.sample_count,
+                )
+                opening = last_qpos[:, None].expand(-1, count, -1).clone()
+                opening[:, :, hand_joint_ids] = interpolate_hand_qpos(
+                    hand_start, hand_open_qpos, n_waypoints=count
+                )
+                full = torch.cat((opening, full), dim=1)
+                n_approach += count
         return (
             is_success,
             full,
@@ -1084,6 +1152,10 @@ class PickUp(
     ) -> SkillPlan:
         """Plan approach, close, and lift segments without committing attachment."""
         target = self.require_goal(request)
+        if request.skill_options.check_open_hand_reach and not isinstance(
+            target, GraspGoal
+        ):
+            raise ValueError("check_open_hand_reach requires rigid-object pickup.")
         if isinstance(target, ContactPickUpGoal):
             self._validate_contact_options(request.skill_options)
             return _plan_contact_phase(self, request, context)
@@ -1150,11 +1222,21 @@ class PickUp(
         checked_direction = None
         # The obstacles each row of the checked trajectory was planned without.
         checked_left_out: dict[str, torch.Tensor] = {}
+        reach = None
+        if options.check_open_hand_reach:
+            from ._pickup_reach import _OpenHandReach
+
+            reach = _OpenHandReach(
+                target.semantics.affordance,
+                self.planning_services.grasp_pose_generator(end_effector.target_id),
+                hand_open_qpos,
+                hand_grasp_qpos,
+            )
 
         def pickup_trajectory(
             poses: torch.Tensor,
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
-            return self._get_full_pickup_trajectory(
+            success, full, lengths = self._get_full_pickup_trajectory(
                 poses,
                 start_arm_qpos,
                 state.last_qpos,
@@ -1168,6 +1250,37 @@ class PickUp(
                 contact_grasp=isinstance(target, ContactGraspGoal),
                 env_ids=context.env_ids,
             )
+            if reach is None or not success.any():
+                return success, full, lengths
+            pre = pre_grasp_pose(poses, options.pre_grasp_distance)
+            object_cpu = object_pose.detach().cpu().double().numpy()
+            pre_cpu = pre.detach().cpu().double().numpy()
+
+            # The open hand must clear the target until pre-grasp. A blocked
+            # row fails here and selection moves to the next qualified label.
+            arm = full[:, : lengths["approach"], list(manipulator.joint_ids)]
+            tcp = (
+                self.robot.compute_batch_fk(
+                    qpos=arm,
+                    name=manipulator.control_part,
+                    to_matrix=True,
+                    env_ids=context.env_ids,
+                )
+                .detach()
+                .cpu()
+                .double()
+                .numpy()
+            )
+            clear = success.new_tensor(
+                [
+                    ok
+                    and reach.clear(
+                        tcp[i], object_cpu[i], pre_cpu[i], options.pre_grasp_distance
+                    )
+                    for i, ok in enumerate(success.tolist())
+                ]
+            )
+            return clear, full, lengths
 
         sampling = context.affordance_sampling
         check_path = sampling.check_grasp_approach if sampling is not None else None
@@ -1476,6 +1589,8 @@ class PickUp(
     ) -> SkillPlan:
         """Assemble a Pick from an explicitly supplied external motion."""
         target = self.require_goal(request)
+        if request.skill_options.check_open_hand_reach:
+            raise ValueError("check_open_hand_reach requires native PickUp planning.")
         if isinstance(target, ContactPickUpGoal):
             raise ValueError("Observed contact paths cannot replay nominal motion.")
         if isinstance(target, ContactGraspGoal):
@@ -2438,6 +2553,19 @@ class PickUp(
                 (success & self._collision_free(qpos, manipulator), qpos)
                 for success, qpos in downstream_results
             ]
+            if len(downstream_results) == 2:
+                # Both ends may be reachable separately yet straddle a wrist
+                # limit. A half-turn jump cannot be used for a straight final
+                # insertion. Apply this after the reverse IK recovery and
+                # leave deliberate changes of orientation alone.
+                approach, target = downstream_poses
+                fixed = (approach[..., :3, :3] - target[..., :3, :3]).abs().amax(
+                    dim=(-2, -1)
+                ) <= 1e-5
+                _, entry = downstream_results[0]
+                valid, final = downstream_results[1]
+                continuous = ((final - entry).abs() <= math.pi).all(-1)
+                downstream_results[1] = (valid & (~fixed | continuous), final)
         for downstream_success, _ in downstream_results:
             pickup_success &= downstream_success
             downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())

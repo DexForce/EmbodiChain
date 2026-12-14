@@ -2639,6 +2639,122 @@ def test_pick_rejects_negative_approach_waypoints() -> None:
         PickUpOptions(approach_waypoints=-1)
 
 
+@pytest.mark.parametrize("reach", ["clear", "blocked", "excursion"])
+def test_pick_checks_the_open_reach_before_intentional_contact(
+    monkeypatch, reach
+) -> None:
+    """A row whose open hand meets the target before closing fails closed."""
+    from itertools import product
+    from embodichain.toolkits.graspkit.pg_grasp.fixed_geometry import (
+        FixedGripperCollisionGeometry,
+    )
+    from embodichain.lab.sim.motion.planners.curobo.curobo_planner import (
+        CuroboPlanOptions,
+    )
+
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    ids = ("target", "other")
+    planner = generator.planner
+    planner.collision_world_info = CollisionWorldInfo(
+        ids, ids, batch_mode="per_env", supports_updates=True
+    )
+    planner.default_plan_options.return_value = CuroboPlanOptions()
+    planner.with_collision_world.side_effect = lambda options, obstacle_poses: replace(
+        options, dynamic_obstacle_poses=dict(obstacle_poses)
+    )
+    cube = torch.tensor(list(product([-0.003, 0.003], repeat=3)))
+    shift = torch.eye(4)
+    shift[1, 3] = 0.1
+    _GRASP_GENERATORS[id(action)].collision_geometry = FixedGripperCollisionGeometry(
+        torch.cat(
+            [
+                cube + shift[:3, 3] + torch.tensor([delta, 0.0, 0.0])
+                for delta in [-0.03, 0.03]
+            ]
+        ),
+        {
+            "grasp_from_tcp": shift.tolist(),
+            "parts": [{"surface_point_count": 8, "link": link} for link in ("a", "b")],
+        },
+    )
+    semantics = replace(
+        _semantics(entity_id="target"),
+        affordance=AntipodalAffordance(
+            mesh_vertices=cube,
+            mesh_triangles=torch.tensor([[0, 1, 2], [1, 2, 3], [4, 5, 6], [5, 6, 7]]),
+        ),
+    )
+    grasp = torch.eye(4).repeat(2, 1, 1)
+    grasp[:, 1, 1] = grasp[:, 2, 2] = -1.0
+    grasp[:, 0, 3] = 0.03
+    pose = torch.eye(4).repeat(2, 1, 1)
+    scene = SceneSnapshot(
+        timestamp=0.0,
+        version=0,
+        entities={key: EntityState(pose) for key in ids},
+        collision_entity_ids=ids,
+        collision_entity_revisions={key: (0, 0) for key in ids},
+    )
+
+    def fk(*, qpos, **kwargs):
+        out = grasp[:, None].repeat(1, qpos.size(1), 1, 1)
+        out[:, :, :3, 3] = qpos[:, :, :3]
+        return out
+
+    generator.robot.compute_batch_fk.side_effect = fk
+    paths = []
+
+    def pickup(poses, start, last, policy, options, *args, **kwargs):
+        assert not policy.dynamic_obstacle_fallback
+        assert not policy.plan_opts.dynamic_obstacle_fallback
+        assert policy.plan_opts.disabled_obstacles == ("target",)
+        # The TCP descends to pre-grasp (z = 0.06), then inserts and closes.
+        full = last[:, None].expand(-1, 24, -1).clone()
+        full[:, :, 0] = 0.03
+        full[:, :20, 2] = torch.linspace(0.14, 0.06, 20)
+        full[:, 20, 2] = 0.03
+        full[:, 21:, 2] = 0.0
+        success = torch.ones(2, dtype=torch.bool)
+        if reach == "blocked":
+            # The TCP itself stays clear, but a fingertip crosses the target
+            # between two clear commands before the hand reaches pre-grasp.
+            full[1, :2, 2] = 0.0
+            full[1, :2, 0] = torch.tensor([0.015, 0.045])
+        if reach == "excursion":
+            # Clear until pre-grasp and exact at both ends, but the open hand
+            # leaves the insertion region on the way in.
+            full[1, 20, 0] += 0.12
+        paths.append(full.clone())
+        return success, full, {"approach": 22, "close": 1, "lift": 1}
+
+    monkeypatch.setattr(action, "_get_full_pickup_trajectory", pickup)
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id=action.skill_id,
+            goal=GraspGoal(semantics, grasp_xpos=grasp),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(
+                strategy="motion_gen",
+                sample_count=24,
+                exclude_touched_obstacles=True,
+                dynamic_obstacle_fallback=True,
+            ),
+            skill_options=PickUpOptions(
+                check_open_hand_reach=True, pre_grasp_distance=0.06
+            ),
+        ),
+        _context(scene=scene),
+    )
+    assert len(paths) == 1
+    assert plan.plan_success.tolist() == [True, reach == "clear"]
+    actual = _joint_trajectory(plan).positions
+    torch.testing.assert_close(actual[0], paths[0][0])
+    if reach == "clear":
+        torch.testing.assert_close(actual[1], paths[0][1])
+
+
 def test_pick_reach_waypoints_lie_on_the_line_to_the_pre_grasp() -> None:
     """One combined plan reaches the pre-grasp through evenly spaced poses."""
     waypoints = 2
@@ -4287,6 +4403,43 @@ def test_pick_screen_rejects_a_downstream_pose_in_the_planning_world(
     )
     # The second variant's placement configuration meets the planning world.
     assert feasible.tolist() == [[[True, not screen]]] * NUM_ENVS
+
+
+@pytest.mark.parametrize("turn", [False, True])
+def test_pick_screen_rejects_a_wrist_wrap_into_a_fixed_orientation_insertion(
+    turn: bool,
+) -> None:
+    """Separately reachable insertion ends must not straddle a wrist limit."""
+    action = _bind_action(_motion_generator(), PickUp())
+    approach, target = torch.eye(4), torch.eye(4)
+    approach[2, 3] = 0.1
+    if turn:
+        # A deliberate reorientation between the two poses may need the wrap.
+        target[:3, :3] = torch.tensor([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0, 0, 1]])
+
+    def solve(poses, seed, manipulator):
+        # Variant 1 reaches the approach at +3 rad and the target at -3 rad.
+        qpos = torch.zeros(*poses.shape[:3], ARM_DOF)
+        inserted = poses[..., 2, 3] < 0.05
+        qpos[:, :, 1, -1] = torch.where(inserted[:, :, 1], -3.0, 3.0)
+        return torch.ones(poses.shape[:3], dtype=torch.bool), qpos
+
+    action._compute_batch_candidate_ik = solve
+    action._collision_free = lambda qpos, manipulator: torch.ones(
+        qpos.shape[:-1], dtype=torch.bool
+    )
+    feasible = action._grasp_path_feasibility(
+        torch.eye(4).repeat(NUM_ENVS, 1, 2, 1, 1),
+        torch.eye(4).repeat(NUM_ENVS, 1, 1),
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        PickUpOptions(
+            downstream_object_target_poses=(approach, target),
+            screen_downstream_approach=True,
+        ),
+        None,
+    )
+    assert feasible.tolist() == [[[True, turn]]] * NUM_ENVS
 
 
 def test_pick_approach_passes_through_evenly_spaced_poses() -> None:

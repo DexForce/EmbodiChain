@@ -703,6 +703,22 @@ def test_axis_aligned_grasp_binding_preserves_mesh_and_local_axis() -> None:
     assert live_grasp.mesh_vertices is not None
 
 
+@pytest.mark.parametrize("reject", (False, True))
+def test_grasp_binding_requests_open_contact_rejection_only_when_enabled(
+    reject: bool,
+) -> None:
+    """Physical labels reject open-pad contact only for an opted-in grasp."""
+    binding = _scene_binding()
+    grasp = replace(binding.antipodal_grasps[0], reject_open_contact=reject)
+    configured = replace(binding, antipodal_grasps=(grasp,))
+
+    live_grasp = configured.build(_Simulation()).lookup("cube_grasp").affordance
+
+    attrs = live_grasp.validation_attrs or {}
+    expected = {"reject_open_contact": True} if reject else None
+    assert attrs.get("grasp_validation") == expected
+
+
 @pytest.mark.parametrize("declared", (False, True), ids=("one_hull", "decomposed"))
 def test_grasp_binding_carries_the_simulated_collision_shape(declared: bool) -> None:
     """Grasps are validated on the collision shape the simulation builds."""

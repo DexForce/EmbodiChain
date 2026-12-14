@@ -349,6 +349,11 @@ first call of a program is probed, because only its start state is known before
 execution, and only a pick that screens the place approach
 (`screen_downstream_approach`) is probed, because any other would plan at every
 height.
+`binding.reject_open_contact: true` (off by default) asks the physical grasp
+validation of every bound antipodal grasp to fail a trial in which either open
+pad touches the target before the hand closes. An open pad can push the target,
+or knock out what it holds, and still lift it. The option keys its own grasp
+label cache, so labels prepared without it stay valid.
 `binding.handover_pose:
 arm_root_midpoint` (off by default) covers a planned hand-over when neither the
 embodiment nor the run declares a hand-over pose provider: GenSim then declares one

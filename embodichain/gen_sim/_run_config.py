@@ -94,6 +94,7 @@ class _RunCfg:
             "park_idle_arms",
             "profile",
             "reference_obstacles",
+            "reject_open_contact",
             "release_clearance",
             "resource_anchors",
             "runtime_services",
@@ -104,7 +105,7 @@ class _RunCfg:
             raise ValueError(
                 "binding supports accept_settled_hold, collision_world, "
                 "handover_pose, lowest_reachable_release, park_idle_arms, "
-                "profile, reference_obstacles, release_clearance, "
+                "profile, reference_obstacles, reject_open_contact, release_clearance, "
                 "resource_anchors, runtime_services, scene_binding, segments "
                 "and used_object_obstacles"
             )
@@ -119,6 +120,7 @@ class _RunCfg:
             "lowest_reachable_release",
             "park_idle_arms",
             "reference_obstacles",
+            "reject_open_contact",
             "used_object_obstacles",
         ):
             if type(self.binding.get(name, False)) is not bool:

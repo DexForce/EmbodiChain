@@ -357,6 +357,40 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     validator.sim.open_viewer.assert_not_called()
 
 
+def test_open_approach_contact_is_latched_per_grasp(
+    trial_validator: GraspValidator,
+) -> None:
+    validator = trial_validator
+    validator.reject_open_contact = True
+    validator.sim.num_envs = 4
+    batch = torch.eye(4).repeat(4, 1, 1)
+    validator.hand.get_link_pose.return_value = batch
+    validator.obj.get_local_pose.return_value = batch
+    validator._clearance = lambda pose: torch.ones(4)
+    validator._opposed = lambda: torch.ones(4, dtype=torch.bool)
+
+    def contacts():
+        step = validator.sim.update.call_count
+        opened = step <= grasp_validation._APPROACH_STEPS
+        # All grasps lift and hold. Only one pad touches on the way in
+        # for the first two, briefly midway or on the final open command.
+        pads = torch.full((4, 2), not opened)
+        lost = torch.zeros(4, dtype=torch.bool)
+        if opened:
+            pads[0, 0] = step == 15
+            pads[1, 1] = step == grasp_validation._APPROACH_STEPS
+            lost[3] = step == 30
+        return pads, torch.full((4,), opened), lost
+
+    validator._contacts = contacts
+    early, final, clear, missing = validator.validate(batch.numpy())
+    for failed in (early, final):
+        assert not failed["success"] and failed["failure_stage"] == "lift"
+        assert failed["hold"] is None and not any(failed["retention"].values())
+    assert clear["success"]
+    assert missing["status"] == "missing"
+
+
 def test_window_opens_at_first_pregrasp_and_is_reused(
     trial_validator: GraspValidator, monkeypatch: pytest.MonkeyPatch
 ) -> None:

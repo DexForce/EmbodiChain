@@ -166,6 +166,8 @@ class AxisAlignOptions(PickUpOptions):
             raise ValueError("initial_lift_height is supported only by PickUp.")
         if self.reach_waypoints:
             raise ValueError("reach_waypoints is supported only by PickUp.")
+        if self.check_open_hand_reach:
+            raise ValueError("check_open_hand_reach is supported only by PickUp.")
         if type(self.alignment_waypoints) is not int or self.alignment_waypoints < 0:
             raise ValueError("alignment_waypoints must be a non-negative integer.")
         if (

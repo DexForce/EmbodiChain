@@ -79,7 +79,10 @@ end inside it, not where it was let go. With opt-in
 `binding.lowest_reachable_release`, `_run_release.py` plans the program's first
 pick before execution at increasing release heights with live container
 collision checks. It stops at the first feasible height and uses the same grasp
-label limit for execution. Held moves continue from the last held pose and
+label limit for execution. Opt-in `binding.reject_open_contact` makes every
+bound antipodal grasp label exclude physical trials in which an open pad
+touches the target before the hand closes; it keys its own label cache. Held
+moves continue from the last held pose and
 orientation, relative placements keep it, and pointed parts use per-object
 AxisAlign target axes (a later turn toward another direction is made held).
 Returning the arms parks each arm whose embodiment defines a parked posture. Press,

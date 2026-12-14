@@ -2624,6 +2624,29 @@ def test_lowered_region_placement_lands_on_the_requested_side(
     assert [row["status"] for row in report["steps"]] == ["lowered", "lowered"]
 
 
+@pytest.mark.parametrize("reject", [False, True])
+def test_open_contact_rejection_reaches_every_bound_grasp_on_request(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch, reject: bool
+) -> None:
+    """Physical grasp labels reject open-pad contact only when the run asks."""
+    run_cfg.binding = {**run_cfg.binding, "reject_open_contact": reject}
+    _, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {"cube": ("object", None), "table": ("surface", None)},
+        [("pick", ["cube"], {"effects": []})],
+        {"cube": "cube_native", "table": "table"},
+    )
+    grasps = [
+        affordance
+        for item in integration["scene_binding"]["rigid_objects"]
+        for affordance in item["affordances"]
+        if affordance["kind"] == "antipodal_grasp"
+    ]
+    assert grasps
+    assert all(grasp.get("reject_open_contact", False) is reject for grasp in grasps)
+
+
 @pytest.mark.parametrize("source", ["instruction", "image_observation"])
 def test_lowered_pointing_turns_the_part_and_the_placement_keeps_it(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch, source: str

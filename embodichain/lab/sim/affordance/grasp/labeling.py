@@ -124,6 +124,8 @@ def _label_scene_inputs(
 ) -> tuple[RigidObjectCfg, str | ParallelJawGripperCfg, dict]:
     """Build the validator's target, hand and trial settings for labeling or replay."""
     hand, options = _resolve_hand(config["gripper"], urdf)
+    if "reject_open_contact" in config:
+        options["reject_open_contact"] = config["reject_open_contact"]
     if "validation_physics_config" in config:
         options["physics_config"] = config["validation_physics_config"]
     rigid = dict(config.get("rigid", {}))

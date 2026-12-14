@@ -374,7 +374,8 @@ class AntipodalGraspAffordanceBinding:
     ``internal_axis`` upgrades the payload to :class:`AxisAlignAffordance` while
     preserving the same antipodal grasp capability.  The axis is expressed in
     the rigid object's local frame and can be reused by held-object skills such
-    as ``Pour``.
+    as ``Pour``. ``reject_open_contact`` excludes physical validation trials in
+    which an open pad touches the target before the hand closes.
     """
 
     entity_id: str
@@ -385,6 +386,9 @@ class AntipodalGraspAffordanceBinding:
     relative_pose: tuple[float, ...] = _IDENTITY_POSE
     mesh_env_id: int = 0
     internal_axis: tuple[float, float, float] | None = None
+    reject_open_contact: bool = field(
+        default=False, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
 
     def __post_init__(self) -> None:
         for field_name in ("entity_id", "object_id", "native_name", "revision"):
@@ -405,6 +409,8 @@ class AntipodalGraspAffordanceBinding:
             or self.mesh_env_id < 0
         ):
             raise ValueError("mesh_env_id must be a non-negative integer.")
+        if type(self.reject_open_contact) is not bool:
+            raise TypeError("reject_open_contact must be a boolean.")
         if self.internal_axis is not None:
             axis = tuple(
                 _finite(value, field_name=f"internal_axis[{index}]")
@@ -799,6 +805,11 @@ def _antipodal_affordance(
         kwargs["validation_attrs"] = {
             **kwargs.get("validation_attrs", {}),
             "collision": collision,
+        }
+    if binding.reject_open_contact:
+        kwargs["validation_attrs"] = {
+            **kwargs.get("validation_attrs", {}),
+            "grasp_validation": {"reject_open_contact": True},
         }
     if binding.internal_axis is None:
         return AntipodalAffordance(**kwargs)

@@ -585,6 +585,7 @@ def _decode_antipodal_grasp(
                 "relative_pose",
                 "mesh_env_id",
                 "internal_axis",
+                "reject_open_contact",
             }
         ),
     )
@@ -640,6 +641,10 @@ def _decode_antipodal_grasp(
             )
             if "internal_axis" in config
             else None
+        ),
+        reject_open_contact=_boolean(
+            config.get("reject_open_contact", False),
+            path=f"{path}.reject_open_contact",
         ),
     )
 
@@ -801,6 +806,7 @@ def _decode_entity_affordance(
                 "relative_pose",
                 "mesh_env_id",
                 "internal_axis",
+                "reject_open_contact",
                 "grasp_link",
                 "object_target_pose",
                 "object_target_frame",
@@ -1156,6 +1162,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "cartesian_approach",
                 "approach_waypoint_spacing",
                 "screen_downstream_approach",
+                "check_open_hand_reach",
                 "preserve_current_object_orientation",
                 "direction",
                 "approach_distance",
@@ -1227,6 +1234,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                             "least_motion_through_transport",
                             "joint_motion_weights",
                             "screen_downstream_approach",
+                            "check_open_hand_reach",
                             "max_screened_labels",
                         )
                         if kind == "pick_up"
@@ -1276,11 +1284,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     )
                 )
             )
-        if "screen_downstream_approach" in config:
-            kwargs["screen_downstream_approach"] = _boolean(
-                config["screen_downstream_approach"],
-                path=f"{path}.screen_downstream_approach",
-            )
+        for name in ("screen_downstream_approach", "check_open_hand_reach"):
+            if name in config:
+                kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
         if "approach_along_grasp_axis" in config:
             kwargs["approach_along_grasp_axis"] = _boolean(
                 config["approach_along_grasp_axis"],

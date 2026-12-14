@@ -3400,6 +3400,13 @@ def _bind_deployment(
                 "unencoded_statements": _unencoded_statements(plan),
             },
         )
+    if cfg.binding.get("reject_open_contact", False):
+        # Opt-in: physical grasp labels exclude trials in which an open pad
+        # touches the target before the hand closes.
+        for declaration in rigid.values():
+            for affordance in declaration["affordances"]:
+                if affordance["kind"] == "antipodal_grasp":
+                    affordance.setdefault("reject_open_contact", True)
     if (
         handover_resources
         and "handover_pose" in cfg.binding
