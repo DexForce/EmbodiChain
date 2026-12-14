@@ -76,7 +76,7 @@ Table of Contents
    resources/task/index*
    resources/models/index
    resources/roadmap.md
-   resources/publications/README.md
+   Academic Publications <https://dexforce.github.io/embodichain-site/en/research/>
 
 .. toctree::
    :maxdepth: 2
