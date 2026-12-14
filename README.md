@@ -112,19 +112,13 @@ If you find EmbodiChain helpful for your research, please consider citing our wo
 
 ```bibtex
 @misc{deng2026embodichaingenerativesimulationmodel,
-  title = {{EmbodiChain}: Generative Simulation and Model Learning for {Physical AI}},
-  author = {Yueci Deng and Junhui Chen and Yulong Wu and Menghong Xie and
-    Yang Ju and Tao Wang and Siyuan Chen and Chen Ma and Keqi Ye and Zihao Yang
-    and LiZhe Chen and Jian Chen and Jietao Chen and Lihao Zheng and Yunxin Tai
-    and Yanjun Wei and Sheng Xu and Muzi Wang and Jiadong Lin and Wenda Shi and
-    Xudong Han and Chen Yang and Chunhui Wen and Ruiyi Zhao and Ruixiang Wang
-    and Zhen Yang and Ruixin Wu and Fengkai Liu and Chengkun Li and Kecheng Li
-    and Ruixin Jin and Guiliang Liu and Kui Jia},
-  year = {2026},
-  eprint = {2612.18550},
-  archivePrefix = {arXiv},
-  primaryClass = {cs.RO},
-  url = {https://arxiv.org/abs/2612.18550},
+  title={{EmbodiChain}: Generative Simulation and Model Learning for {Physical AI}},
+  author={Yueci Deng and Junhui Chen and Yulong Wu and Menghong Xie and Yang Ju and Tao Wang and Siyuan Chen and Chen Ma and Keqi Ye and Zihao Yang and LiZhe Chen and Jian Chen and Jietao Chen and Lihao Zheng and Yunxin Tai and Yanjun Wei and Sheng Xu and Muzi Wang and Jiadong Lin and Wenda Shi and Xudong Han and Chen Yang and Chunhui Wen and Ruiyi Zhao and Ruixiang Wang and Zhen Yang and Ruixin Wu and Fengkai Liu and Chengkun Li and Kecheng Li and Ruixin Jin and Guiliang Liu and Kui Jia},
+  year={2026},
+  eprint={2612.18550},
+  archivePrefix={arXiv},
+  primaryClass={cs.RO},
+  url={https://arxiv.org/abs/2612.18550}
 }
 ```
 
