@@ -143,7 +143,7 @@ def test_planning_failure_and_errors_leave_the_adapter_running():
 
     out = adapter.infer(_frame(2, {"skill": "pour", "goal": {}}))
     assert adapter.report()["state"] == "failed"
-    assert "_pour" in adapter.report()["error"]
+    assert "unknown skill 'pour'" in adapter.report()["error"]
     assert out.termination_reason is None
 
 

@@ -1,5 +1,7 @@
 # Franka FR3 with the Franka hand picks an object and places it on a support,
 # with Atomic Skills. Bind "object" to the item and "destination" to the support.
+# carry moves the held object above the support without releasing it; upright
+# grasps the object and turns it flat; move shifts the hand (goal.offset); home returns the arm.
 schema_version: 1
 id: fr3_hand_pick_place
 description: Franka FR3 with the Franka hand picks an object and places it on a support
@@ -12,7 +14,7 @@ config:
   gripper:
     joints: [fr3_finger_joint1, fr3_finger_joint2]
     open: [0.04, 0.04]
-    grasp: [0.015, 0.015]
+    grasp: [0.0, 0.0]
   motion_policy: {strategy: motion_gen}
 commands:
   pick:
@@ -22,3 +24,15 @@ commands:
   place:
     skill: place
     goal: {object: "$object", support: "$destination", clearance: 0.005}
+  carry:
+    skill: move_held_object
+    goal: {object: "$object", support: "$destination", clearance: 0.03}
+  upright:
+    skill: axis_align
+    goal: {object: "$object", grasp_offset: [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0.01], [0, 0, 0, 1]]}
+  move:
+    skill: move_end_effector
+    goal: {offset: [0.0, 0.0, 0.1]}
+  home:
+    skill: move_joints
+    goal: {target: [0.0, -0.785, 0.0, -2.356, 0.0, 1.571, 0.785]}

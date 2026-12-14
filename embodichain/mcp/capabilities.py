@@ -30,10 +30,12 @@ import argparse
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import anyio
 from dexsim.runtime import Session
 from dexsim.runtime.errors import DexSimRuntimeError
 from mcp.server import MCPServer
@@ -56,9 +58,11 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
     def capabilities() -> dict[str, Path]:
         return _scan(directory, data)
 
-    def call(module: str, **arguments: Any) -> dict[str, Any]:
+    def call(module: str, cancel: threading.Event | None = None, **arguments: Any) -> dict[str, Any]:
         try:
-            return session.invoke(module, **arguments)
+            if cancel is None:
+                return session.invoke(module, **arguments)
+            return session.invoke_cancellable(module, cancel, **arguments)
         except DexSimRuntimeError as exc:
             raise ToolError(f"{exc.code}: {exc}") from exc
 
@@ -78,6 +82,7 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
     def list_capabilities() -> list[dict[str, Any]]:
         """List the capabilities: id, description, the roles to bind to Scene paths,
         and each command with the roles or numeric fields it takes.
+        describe_command shows what else a skill command lets you change.
         ``needs_prepare`` marks one whose models are not downloaded yet."""
         return [_summary(_read(path)) for path in capabilities().values()]
 
@@ -102,30 +107,62 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
         (output / path.name).write_text(yaml.safe_dump(cap, sort_keys=False))
         return {"capability": capability, "directory": str(output)}
 
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
+    def describe_command(capability: str, command: str) -> dict[str, Any]:
+        """A command's template and, for a skill command, the ``goal`` keys and
+        ``options`` (each with its meaning, units and frame, and options with
+        their defaults) that command_capability's
+        ``overrides`` can change, e.g. grasp offset, approach direction,
+        pre-grasp distance, lift height, or where on a support to place."""
+        return call(_LOADER, capability=str(find(capability)), action="describe", command=command)
+
     @server.tool()
     def attach_capability(
-        capability: str, robot: str, bindings: dict[str, str] | None = None
+        capability: str,
+        robot: str,
+        bindings: dict[str, str] | None = None,
+        overrides: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Attach a capability's controller to the robot at Scene path ``robot``.
 
-        ``bindings`` maps role names to Scene paths.
+        ``bindings`` maps role names to Scene paths. ``overrides`` replaces
+        fields of the capability's controller configuration, e.g.
+        ``{"gripper": {"grasp": [0.01, 0.01]}}``; attach again to change them.
         """
-        return invoke(capability, action="attach", robot=robot, bindings=bindings or {})
+        return invoke(
+            capability,
+            action="attach",
+            robot=robot,
+            bindings=bindings or {},
+            overrides=overrides,
+        )
 
     @server.tool()
     def command_capability(
         capability: str,
         robot: str,
-        command: str,
+        command: str | None = None,
         bindings: dict[str, str] | None = None,
         values: dict[str, float] | None = None,
+        overrides: dict[str, Any] | None = None,
+        sequence: list[dict[str, Any]] | None = None,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         """Send one of the capability's commands to its attached controller.
 
         Give the roles the command uses in ``bindings`` and numeric fields in
-        ``values``. Then advance with dexsim_step_simulation until
+        ``values``.
+        ``overrides`` (``goal``, ``options``, ``motion_policy``) replaces those
+        fields of a skill command for this call; describe_command lists them. Then advance with dexsim_step_simulation until
         controllers_idle, read controller_status, and check the objects' state
         yourself.
+
+        ``sequence`` replaces ``command``: a list of ``{command, bindings, values,
+        overrides}`` planned together before any motion, each step from the state
+        the previous one leaves (e.g. pick then place). ``dry_run`` plans without
+        moving and returns ``{planned, error}``; ``error`` names the failing
+        step. Any current motion goes on. Use it to check reach before
+        committing an arm.
         """
         return invoke(
             capability,
@@ -134,7 +171,61 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
             command=command,
             bindings=bindings or {},
             values=values,
+            overrides=overrides,
+            sequence=sequence,
+            dry_run=dry_run,
         )
+
+    @server.tool()
+    async def execute_capability(
+        capability: str,
+        robot: str,
+        command: str | None = None,
+        bindings: dict[str, str] | None = None,
+        values: dict[str, float] | None = None,
+        overrides: dict[str, Any] | None = None,
+        sequence: list[dict[str, Any]] | None = None,
+        max_steps: int = 20000,
+    ) -> dict[str, Any]:
+        """command_capability, then step the simulation until the controller is
+        idle (at most ``max_steps`` physics steps) and check the result.
+
+        Returns ``state`` (``done``, ``failed``, or ``running`` when
+        ``max_steps`` ran out), ``steps``, ``error`` and ``outcome``:
+        ``joint_error`` (rad, arm vs the plan's end), each commanded object's
+        ``position`` and ``risen`` (m, since the command), ``position_error``
+        and ``angle_error_deg`` to an ``object_pose`` goal, and after a final
+        pick ``grasped``; ``grasped`` false makes ``state`` ``failed``. Judge
+        the errors against what the task needs. Other robots' controllers keep running
+        during the call; use command_capability to move two arms at once.
+        ``disturbed`` lists the other bodies the motion moved (past 5 mm or 3
+        degrees): from and to world poses (4x4), rotation and when they first moved.
+        """
+
+        def run(cancel: threading.Event) -> dict[str, Any]:
+            invoke(capability, action="command", robot=robot, command=command,
+                   bindings=bindings or {}, values=values, overrides=overrides,
+                   sequence=sequence, dry_run=False)
+            dt = call(_CONTROL, action="status")["physics_dt"]
+            stepped = call(_CONTROL, cancel, action="step", dt=dt, steps=max_steps,
+                           until="controllers_idle", watch=True)
+            report = call(_CONTROL, action="status", robot=robot)["adapter_report"]
+            outcome = report["outcome"] or {}
+            state = report["state"]
+            if state == "done" and outcome.get("grasped") is False:
+                state = "failed"
+            # Bodies the command did not name moved because the motion touched them.
+            named = set(outcome.get("objects", {}))
+            moved = stepped["moved"]
+            return {"state": state, "steps": stepped["steps"], "error": report["error"],
+                    "outcome": outcome,
+                    "disturbed": [m for m in moved if m["object"] not in named]}
+
+        cancel = threading.Event()
+        try:
+            return await anyio.to_thread.run_sync(run, cancel, abandon_on_cancel=True)
+        finally:
+            cancel.set()
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
     def controller_status(robot: str | None = None) -> dict[str, Any]:
