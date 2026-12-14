@@ -59,9 +59,9 @@ Resolve from the prompt or nearby conventions:
 - intended embodiment variants; and
 - selected solution routes.
 
-Organize by task identity, never by solution method. Use the
-[external task template](../../../templates/external_task/README.md) for a
-standalone distribution. Official tasks use the following paths.
+Organize by task identity, never by solution method. For independent packages,
+follow the [external task registration contract](../../../agent_context/topics/env-framework/configuration.md#external-task-packages).
+Official tasks use the following paths.
 
 ```text
 extensions/src/embodichain/extensions/tasks/<category_path>/<task_name>.py

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Standalone example of an EmbodiChain task distribution."""
+"""Isolated third-party distribution used by the task wheel tests."""
 
 from __future__ import annotations
 

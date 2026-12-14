@@ -829,37 +829,6 @@ def _validate_scene_binding_targets(
                 )
 
 
-def _validate_task_modes(
-    config: Mapping[str, object], *, program_override: bool = False
-) -> None:
-    """Validate deployment mode declarations before loading assets."""
-    program = config.get("task_program")
-    policy = isinstance(program, Mapping) and program.get("execution") == "policy"
-    if policy and "rl_task" not in config:
-        raise ValueError("Policy Task Program declarations require rl_task.")
-    if (
-        "rl_task" in config
-        and ("task_program" in config or program_override)
-        and not policy
-    ):
-        raise ValueError("rl_task and task_program cannot share one deployment.")
-
-    removed_task_program_fields = sorted(
-        field
-        for field in (
-            "task_program_dir",
-            "task_program_path",
-            "task_program_integration_path",
-        )
-        if field in config
-    )
-    if removed_task_program_fields:
-        raise ValueError(
-            f"Removed Task Program fields {removed_task_program_fields}; "
-            "use the task_program component mapping instead."
-        )
-
-
 def _resolve_gym_components(
     config: Mapping[str, object],
     *,

@@ -63,30 +63,6 @@ Use `embodichain list-task` to discover tasks and `embodichain run-task` to laun
 one with its configuration. See [Tasks](https://dexforce.github.io/EmbodiChain/main/resources/task/index.html)
 for available tasks, runnable configurations, and task authoring guides.
 
-Create a standalone [external task project](templates/external_task/README.md)
-using only the SDK. The generated package includes a robot asset, deployment,
-task registration, and a test.
-
-```bash
-embodichain new project my_robot
-cd my_robot
-python -m pip install -e '.[test]'
-python -m pytest tests
-embodichain show-task my_robot.tasks:slider
-```
-
-Preflight a configured Task Program deployment with the installed CLI.
-
-```bash
-embodichain task-program inspect \
-  embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
-  --explain
-```
-
-The example uses an official deployment from the extensions package. Add
-`--json` for the compiled calls, scene bindings, parameter sources, and
-acceptance conditions in a machine-readable report.
-
 ### Third-party Training Frameworks
 
 EmbodiChain supports **RLinf** and **LeRobot** alongside its native trainers.

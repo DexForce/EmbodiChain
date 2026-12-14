@@ -49,6 +49,11 @@ jobs:
             exit 1
           fi
 
+      - name: Check workspace lock
+        run: |
+          python -m pip install uv==0.12.5
+          uv lock --check
+
       - name: Public API docs check
         run: python docs/scripts/check_api_docs.py
 
@@ -79,7 +84,6 @@ jobs:
               - 'extensions/setup.py'
               - 'extensions/requirements.txt'
               - 'extensions/MANIFEST.in'
-              - 'templates/**'
               - 'scripts/validate_wheel_metadata.py'
               - '.github/workflows/main.yml'
               - '.github/workflows/release-publish.yml'
@@ -87,7 +91,6 @@ jobs:
               - 'docs/**'
               - 'embodichain/**'
               - 'extensions/**'
-              - 'templates/**'
               - 'examples/**'
               - 'README.md'
               - 'pyproject.toml'
@@ -669,7 +672,6 @@ jobs:
               "embodichain/VERSION",
               "embodichain/gen_sim/asset_engine/configs/gen_config.json",
               "embodichain/data/_asset_registry.py",
-              f"embodichain-{version}.data/data/share/embodichain/templates/external_task/pyproject.toml",
           }
           required_extensions = {
               "embodichain/extensions/__init__.py",
@@ -749,7 +751,6 @@ jobs:
                   (
                       "embodichain/",
                       f"embodichain-{version}.data/data/share/embodichain/examples/",
-                      f"embodichain-{version}.data/data/share/embodichain/templates/external_task/",
                       core_info,
                   )
               )

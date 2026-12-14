@@ -5,13 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "embodichain-external-task-example"
 version = "0.1.0"
-description = "Standalone EmbodiChain task package with a single-joint slider"
-readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["embodichain>=0.3.3"]
-
-[project.optional-dependencies]
-test = ["pytest"]
 
 [project.entry-points."embodichain.tasks"]
 external_slider = "embodichain_external_task_example.tasks"

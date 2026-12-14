@@ -164,25 +164,18 @@ def get_example_data_files() -> list[tuple[str, list[str]]]:
     Returns:
         Destination directories and source files, without Python package discovery.
     """
-    return _distribution_data(EXAMPLES_DIR, "examples")
-
-
-def _distribution_data(root: Path, name: str) -> list[tuple[str, list[str]]]:
     directories: dict[str, list[str]] = {}
-    for source in sorted(root.rglob("*")):
-        relative = source.relative_to(root)
+    for source in sorted(EXAMPLES_DIR.rglob("*")):
+        relative = source.relative_to(EXAMPLES_DIR)
         if (
             not source.is_file()
             or any(
-                part.startswith(".")
-                or part.endswith(".egg-info")
-                or part in {"__pycache__", "build", "dist"}
-                for part in relative.parts
+                part.startswith(".") or part == "__pycache__" for part in relative.parts
             )
             or source.suffix in {".pyc", ".pyo"}
         ):
             continue
-        destination = Path("share/embodichain") / name / relative.parent
+        destination = Path("share/embodichain/examples") / relative.parent
         directories.setdefault(destination.as_posix(), []).append(
             source.relative_to(THIS_DIR).as_posix()
         )
@@ -217,10 +210,7 @@ def main() -> None:
         # when the extension wheel contributes a namespace directory.
         package_dir={"": "."},
         package_data=get_package_data(),
-        data_files=get_example_data_files()
-        + _distribution_data(
-            THIS_DIR / "templates/external_task", "templates/external_task"
-        ),
+        data_files=get_example_data_files(),
         cmdclass={"build_py": BuildPy, "clean": CleanCommand},
         include_package_data=False,
     )

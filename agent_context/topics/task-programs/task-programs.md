@@ -26,7 +26,6 @@ Semantic Calls and their scene/profile/effect contracts live inside
 | Concern | Source of truth |
 |---|---|
 | Stable public language API | `embodichain/lab/task_program/__init__.py` |
-| Installed deployment inspector | `embodichain task-program inspect` → `embodichain/cli/task_program.py` |
 | Schema and AST values | `embodichain/lab/task_program/language/schema.py` |
 | Offline planning call contracts shared with configured lowerers | `embodichain/lab/task_program/language/semantic_contracts.py` |
 | Strict decoding and reference validation | `embodichain/lab/task_program/language/decoder.py` |

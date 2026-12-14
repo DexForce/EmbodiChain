@@ -64,8 +64,7 @@ topics:
   source_of_truth:
   - embodichain/cli/main.py
   - embodichain/cli/list_task.py
-  - embodichain/cli/project.py
-  - templates/external_task/
+  - embodichain/cli/doctor.py
   - extensions/pyproject.toml
   - embodichain/cli/_task_catalog.py
   - embodichain/cli/show_task.py
@@ -528,7 +527,7 @@ topics:
   - embodichain/lab/task_program/integrations/invocation_policy.py
   - embodichain/lab/task_program/integrations/composition.py
   - embodichain/lab/task_program/integrations/_configured_composition.py
-  - embodichain/cli/task_program.py
+  - .agents/skills/add-task-program/scripts/inspect_deployment.py
   - embodichain/lab/gym/envs/task_program/
   - embodichain/agents/mllm/task_program.py
   watch_paths: [extensions/src/embodichain/extensions/tasks/configs/components/embodiments/, extensions/src/embodichain/extensions/tasks/configs/components/execution_policies/,

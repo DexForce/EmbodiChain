@@ -34,7 +34,6 @@ from embodichain import __main__ as entrypoint
 
 EXPECTED_COMMANDS = {
     "doctor",
-    "new",
     "mcp",
     "analyze-workspace",
     "annotate-grasp",
@@ -63,7 +62,6 @@ EXPECTED_COMMANDS = {
     "search-scene-feasibility",
     "asset-engine",
     "task-engine",
-    "task-program",
     "train-rl",
     "train-sl",
     "preview-scene",
@@ -78,17 +76,6 @@ def test_all_public_commands_are_registered() -> None:
     assert entrypoint.Command is cli.Command
     assert entrypoint.build_parser is cli.build_parser
     assert entrypoint.main is cli.main
-
-
-def test_new_project_respects_existing_directory(tmp_path: Path) -> None:
-    destination = tmp_path / "my_lab"
-    destination.mkdir()
-    readme = destination / "README.md"
-    readme.write_text("original")
-    with pytest.raises(SystemExit) as result:
-        cli.main(["new", "project", str(destination)])
-    assert result.value.code == 2
-    assert readme.read_text() == "original"
 
 
 def test_affordance_help_lists_labeling_and_cache_commands(

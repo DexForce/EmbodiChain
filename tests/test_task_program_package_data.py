@@ -34,7 +34,7 @@ from setuptools.command.build_py import build_py
 from setuptools.config.pyprojecttoml import apply_configuration
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-_EXTERNAL_TEMPLATE = _REPOSITORY_ROOT / "templates/external_task"
+_EXTERNAL_FIXTURE = _REPOSITORY_ROOT / "tests/fixtures/external_task"
 _PROGRAMS = (
     Path("tasks/manipulation/drawer_storage/task_program/program.long_horizon.yaml"),
     *(
@@ -628,13 +628,13 @@ def test_drawer_storage_readme_links_survive_wheel_installation(
 
 @pytest.fixture(scope="module")
 def task_wheels(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path]:
-    """Build the core, official extensions, and external template wheels."""
+    """Build the core, official extensions, and external fixture wheels."""
     workspace = tmp_path_factory.mktemp("task-wheels")
     source = workspace / "source"
     source.mkdir()
     for name in ("setup.py", "pyproject.toml", "README.md", "VERSION", "MANIFEST.in"):
         shutil.copyfile(_REPOSITORY_ROOT / name, source / name)
-    for name in ("embodichain", "examples", "templates"):
+    for name in ("embodichain", "examples"):
         shutil.copytree(
             _REPOSITORY_ROOT / name,
             source / name,
@@ -649,7 +649,7 @@ def task_wheels(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, P
     )
     external = workspace / "external"
     shutil.copytree(
-        _EXTERNAL_TEMPLATE,
+        _EXTERNAL_FIXTURE,
         external,
         ignore=shutil.ignore_patterns(
             ".*", "__pycache__", "*.egg-info", "build", "dist"
@@ -712,7 +712,6 @@ def test_installed_wheel_registers_configured_tasks(
             "-c",
             """
 from contextlib import redirect_stdout
-import json
 from io import StringIO
 from pathlib import Path
 import sys
@@ -827,27 +826,6 @@ with redirect_stdout(StringIO()) as details:
 assert "pour_water" in details.getvalue()
 assert "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/" in details.getvalue()
 
-reference = (
-    "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
-)
-with redirect_stdout(StringIO()) as inspection:
-    try:
-        main(["task-program", "inspect", reference, "missing.yaml", "--json", "--explain"])
-    except SystemExit as error:
-        assert error.code == 1
-    else:
-        raise AssertionError("inspection succeeded with a missing deployment")
-report = json.loads(inspection.getvalue())
-assert [error["error_type"] for error in report["errors"]] == ["FileNotFoundError"]
-deployment, = report["deployments"]
-assert deployment["program_id"] == "repeated_cube_pick_place"
-assert Path(deployment["deployment"]).is_relative_to(installed)
-assert [segment["calls"] for segment in deployment["segments"]] == [[i] for i in range(6)]
-assert [call["semantic_id"] for call in deployment["calls"]] == ["pick", "place"] * 3
-assert deployment["scene_binding"]["registry_id"]
-assert deployment["resolved_configuration"]["components"]["embodiment"].endswith(
-    "ur5_dh_pgi_140_80.yaml"
-)
 """,
             str(installed),
         ],
@@ -899,10 +877,9 @@ from importlib.util import find_spec
 from io import StringIO
 import os
 from pathlib import Path
-import runpy
 import sys
 
-template_test, installed, *dependencies = sys.argv[1:]
+installed, *dependencies = sys.argv[1:]
 sys.path[:0] = [installed, *dependencies]
 
 import embodichain
@@ -918,12 +895,7 @@ assert find_spec("embodichain.extensions") is None
 from embodichain.cli.main import main
 with redirect_stdout(StringIO()) as output:
     main(["doctor"])
-    main(["new", "project", "lab_demo"])
 assert "core only" in output.getvalue()
-project = Path("lab_demo")
-assert (project / "src/lab_demo/tasks/configs/tasks/classic_control/slider/slider.urdf").is_file()
-assert "lab_demo.tasks" in (project / "pyproject.toml").read_text()
-assert "LabDemoSlider-v0" in (project / "src/lab_demo/tasks/classic_control/slider.py").read_text()
 assert get_data_class("SimResources") is SimResources
 assert "embodichain_external_task_example.tasks" not in sys.modules
 assert {point.name for point in entry_points(group="embodichain.tasks")} == {"external_slider"}
@@ -937,9 +909,22 @@ core, = (
 )
 assert core.name == "embodichain" and not core.extras
 
-runpy.run_path(template_test)["test_installed_task_registration"]()
+from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+from embodichain.lab.gym.utils.registration import discover_task_packages, get_env_spec
+from embodichain.utils.utility import load_config
 
+assert "external_slider" in discover_task_packages()
 from embodichain_external_task_example.tasks.configs import SLIDER_CONFIG
+
+config = load_config(SLIDER_CONFIG)
+assert config["id"] == "ExternalSlider-v0"
+assert get_env_spec(config["id"]).cls.__module__ == (
+    "embodichain_external_task_example.tasks.classic_control.slider"
+)
+cfg = config_to_cfg(config, source_path=SLIDER_CONFIG)
+robot_asset = SLIDER_CONFIG.with_name("slider.urdf")
+assert Path(cfg.robot.fpath) == robot_asset
+assert robot_asset.is_file() and robot_asset.is_relative_to(installed)
 
 os.environ["COLUMNS"] = "160"
 with redirect_stdout(StringIO()) as listing:
@@ -950,7 +935,6 @@ with redirect_stdout(StringIO()) as details:
 assert "ExternalSlider-v0" in details.getvalue(), details.getvalue()
 assert str(SLIDER_CONFIG) in details.getvalue(), details.getvalue()
 """,
-            str(_EXTERNAL_TEMPLATE / "tests/test_registration.py"),
             str(installed),
             *dependencies,
         ],

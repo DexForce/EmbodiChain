@@ -572,7 +572,7 @@ preset and effect monitor. `validator` and `post_policy` reuse existing
 zero-based segment indices and cached results. An `unsupported` capability
 reports unavailable evidence, and blocks acceptance when it is required.
 
-Use `embodichain task-program inspect --strict-contracts` to require each segment to
+Use `inspect_deployment.py --strict-contracts` to require each segment to
 have an instruction and contract. Contracts work with canonical and shorthand
 segments; strict diagnostics retain the authored configuration paths. Combine
 with `--explain` to inspect the normalized declaration and effective bindings.

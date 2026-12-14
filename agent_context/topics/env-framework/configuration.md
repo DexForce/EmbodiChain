@@ -354,14 +354,12 @@ Or via gymnasium: `gym.make("MyTask-v1")`.
 
 ### External task packages
 
-Run `embodichain new project my_robot` from the installed SDK to create a
-standalone task package. Use `embodichain doctor` to check installation origins.
 Declare an `embodichain.tasks` entry point in the external project's
 `pyproject.toml` and point it to the package that imports its task registrations.
 Place runnable resources under that package's `configs/tasks/` tree and
-declare them as package data for catalog discovery. The standalone
-[external task template](../../../templates/external_task/README.md) exercises
-installation, task discovery, and a CPU rollout using the core distribution.
+declare them as package data for catalog discovery. The isolated wheel
+test in `tests/test_task_program_package_data.py` uses `tests/fixtures/external_task/`
+to verify discovery and config decoding without official extensions.
 
 ### Listing registered tasks
 

@@ -23,6 +23,8 @@ full_pr_if = [
   "tests/**/conftest.py",
   "tests/**/helpers.py",
   "tests/helpers.py",
+  # This standalone package is wheel input, not a collection of pytest modules.
+  "tests/fixtures/external_task/**",
   "pyproject.toml",
   "setup.py",
   "MANIFEST.in",
@@ -345,12 +347,11 @@ risk = "medium"
 [[rules]]
 id = "task-package-installation"
 paths = [
-  "templates/external_task/**",
   "embodichain/lab/gym/utils/registration.py",
   "embodichain/cli/_task_catalog.py",
   "embodichain/cli/list_task.py",
   "embodichain/cli/show_task.py",
-  "embodichain/cli/task_program.py",
+  "embodichain/cli/doctor.py",
 ]
 tests = ["tests/test_task_program_package_data.py"]
 risk = "medium"

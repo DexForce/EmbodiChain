@@ -7,17 +7,13 @@ Run ``embodichain --help`` to list commands or
 
 ---
 
-## Installation and projects
+## Installation diagnostics
 
 Run `embodichain doctor` to see the active SDK and extension paths and versions.
-Use `embodichain new project my_robot` to create a standalone slider project in
-a new directory. Follow the {ref}`first run <first-run-external>` to install and
-run it.
+See the {ref}`installation guide <official-task-environments>` for paired
+installations and upgrades.
 
-Use `embodichain task-program inspect <deployment.yaml> --json --explain` to
-check a deployment and inspect compiled calls, scene bindings and parameter
-sources. Multiple paths are accepted. If any deployment fails, the command
-returns status 1 and reports errors alongside successful results.
+---
 
 ## MCP
 

@@ -38,13 +38,8 @@ class Command:
 
 COMMANDS = (
     Command(
-        name="new",
-        target="embodichain.cli.project:main",
-        help="Create an independent project with a packaged task and robot asset.",
-    ),
-    Command(
         name="doctor",
-        target="embodichain.cli.project:doctor",
+        target="embodichain.cli.doctor:main",
         help="Check SDK and official extension versions and import paths.",
     ),
     Command(
@@ -121,11 +116,6 @@ COMMANDS = (
         name="run-task",
         target="embodichain.lab.scripts.run_task:cli",
         help="Run, preview, or replay a task and collect configured expansions.",
-    ),
-    Command(
-        name="task-program",
-        target="embodichain.cli.task_program:main",
-        help="Inspect and preflight configured Task Program deployments.",
     ),
     Command(
         name="run-example",

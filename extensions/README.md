@@ -36,6 +36,8 @@ The SDK and the `extensions/` project are members of one uv workspace. From
 the repository root, select one of these installation methods. The lock covers
 the Linux x86-64 Python 3.11 and 3.12 profiles. The native DexSim wheels use
 the project index and the same hashes as the Docker profiles.
+After changing workspace dependencies or the release version, run `uv lock`
+and commit the updated `uv.lock`. CI checks it with `uv lock --check`.
 
 ```bash
 uv sync --locked --all-packages --python 3.12

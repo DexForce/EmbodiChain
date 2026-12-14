@@ -281,9 +281,9 @@ python -c "import embodichain, dexsim; print('embodichain', embodichain.__versio
 
 `doctor` reports the SDK version and import location. A core-only installation
 reports `Official extensions absent (core only).` With the official package,
-both versions should match. Run the {ref}`standalone slider <first-run-external>`
-with either installation or {ref}`preview an official task <first-run-task>`
-with the extensions installed.
+both versions should match. From a checkout, {ref}`run a scene <first-run-scene>`
+with the SDK. With the extensions installed, you can
+{ref}`preview an official task <first-run-task>`.
 
 ### Simulation tutorial (source tree or Docker with repo)
 

@@ -5963,18 +5963,6 @@ def test_compact_pose_rejects_ambiguous_or_invalid_orientation(
         _pose_matrix(pose, path="pose")
 
 
-def test_inspector_rejects_mixed_expert_and_rl(evaluation_deployment) -> None:
-    import yaml
-    from embodichain.cli.task_program import _inspect_deployment
-
-    path, *_ = evaluation_deployment
-    config = load_config(path)
-    config["rl_task"] = {}
-    path.write_text(yaml.safe_dump(config))
-    with pytest.raises(ValueError, match="rl_task and task_program"):
-        _inspect_deployment(path)
-
-
 def test_inspector_explains_backend_parameter_owners_and_monitor_defaults(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

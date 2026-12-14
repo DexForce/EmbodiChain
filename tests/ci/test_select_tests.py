@@ -87,7 +87,7 @@ def test_repository_manifest_selectors_resolve() -> None:
             "tests/test_task_program_package_data.py",
         ),
         (
-            "templates/external_task/pyproject.toml",
+            "embodichain/cli/doctor.py",
             "tests/test_task_program_package_data.py",
         ),
         (

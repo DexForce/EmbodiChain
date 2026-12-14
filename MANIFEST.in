@@ -1,8 +1,6 @@
 include VERSION
 recursive-include examples *
-recursive-include templates/external_task *.py *.toml *.md *.yaml *.urdf
-prune templates/external_task/build
-prune templates/external_task/dist
+prune tests/fixtures/external_task
 prune embodichain/extensions
 prune extensions
 global-exclude *.py[cod]

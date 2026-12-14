@@ -117,7 +117,7 @@ Use the smallest level that proves the requested work:
 Run the bundled read-only inspector for complete configured deployments:
 
 ```bash
-embodichain task-program inspect \
+python .agents/skills/add-task-program/scripts/inspect_deployment.py \
   extensions/src/embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/task.<embodiment>.yaml
 ```
 

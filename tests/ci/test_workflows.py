@@ -523,7 +523,6 @@ def test_release_guard_validates_core_and_extension_wheels(
         "embodichain/VERSION": version,
         "embodichain/gen_sim/asset_engine/configs/gen_config.json": "{}",
         "embodichain/data/_asset_registry.py": "",
-        f"embodichain-{version}.data/data/share/embodichain/templates/external_task/pyproject.toml": "",
         f"embodichain-{version}.data/data/share/embodichain/examples/__init__.py": "",
         f"{core_info}/METADATA": "\n".join(core_metadata) + "\n",
         f"{core_info}/entry_points.txt": (
