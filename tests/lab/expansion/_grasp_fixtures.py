@@ -71,6 +71,12 @@ def use_recorded_grasps(probe: str) -> Iterator[None]:
             field: torch.tensor(entry[field], dtype=torch.float32)
             for field in ("grasp_pose", "open_length")
         }
+        if "source_cache" in entry:
+            assert key == entry["source_cache"], key
+        if "variant_pairs" in entry:
+            labels["variant_pairs"] = torch.tensor(
+                entry["variant_pairs"], dtype=torch.long
+            )
         return labels, key, algorithm
 
     with patch.object(ValidatedGraspCache, "_lookup", lookup):

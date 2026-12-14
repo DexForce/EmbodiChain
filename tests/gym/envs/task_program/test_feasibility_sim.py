@@ -37,8 +37,10 @@ class NoFCL(importlib.abc.MetaPathFinder):
         if fullname == 'fcl' or fullname.startswith('fcl.'):
             raise ModuleNotFoundError('FCL is deliberately unavailable')
 sys.meta_path.insert(0, NoFCL())
-sys.argv = ['embodichain', *sys.argv[1:]]
-runpy.run_module('embodichain', run_name='__main__')
+use_recorded_grasps = runpy.run_path('tests/lab/expansion/_grasp_fixtures.py')['use_recorded_grasps']
+with use_recorded_grasps(sys.argv[1]):
+    sys.argv = ['embodichain', *sys.argv[2:]]
+    runpy.run_module('embodichain', run_name='__main__')
 """
 
 
@@ -50,6 +52,22 @@ def _source_environment(root: Path) -> dict[str, str]:
     )
     env["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     return env
+
+
+def _check_search(result: subprocess.CompletedProcess[str], output: Path) -> None:
+    """Include failed runtime calls when the CLI reports only the search budget."""
+    if result.returncode == 0:
+        return
+    details = result.stdout[-6000:] + result.stderr[-6000:]
+    atlas = output / "atlas.json"
+    if atlas.is_file():
+        for observation in json.loads(atlas.read_text())["atlas"]["observations"]:
+            evidence = observation["evaluation"]["evidence"]
+            for segment in evidence.get("execution", {}).get("segments", []):
+                runtime = segment.get("metadata", {}).get("runtime", {})
+                for failure in runtime.get("failures", []):
+                    details += "\n" + failure["message"]
+    pytest.fail(details)
 
 
 @pytest.mark.requires_sim
@@ -78,6 +96,7 @@ def test_native_joint_search_preserves_actual_start_and_measured_receipts(tmp_pa
             sys.executable,
             "-c",
             _WITHOUT_FCL,
+            "cube",
             "search-scene-feasibility",
             "--config",
             str(path),
@@ -90,7 +109,7 @@ def test_native_joint_search_preserves_actual_start_and_measured_receipts(tmp_pa
         text=True,
         timeout=240,
     )
-    assert result.returncode == 0, result.stdout[-6000:] + result.stderr[-6000:]
+    _check_search(result, output)
     from embodichain.lab.sim.scene.feasibility import load_feasibility_atlas
 
     atlas = load_feasibility_atlas(output / "atlas.json")
@@ -162,6 +181,7 @@ def test_native_hand_over_example_requires_transfer_place_and_independent_collis
             sys.executable,
             "-c",
             _WITHOUT_FCL,
+            "bar",
             "search-scene-feasibility",
             "--config",
             str(path),
@@ -174,7 +194,7 @@ def test_native_hand_over_example_requires_transfer_place_and_independent_collis
         text=True,
         timeout=750,
     )
-    assert result.returncode == 0, result.stdout[-6000:] + result.stderr[-6000:]
+    _check_search(result, output)
     from embodichain.lab.sim.scene.feasibility import load_feasibility_atlas
 
     atlas = load_feasibility_atlas(output / "atlas.json")
