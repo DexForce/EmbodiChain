@@ -42,10 +42,12 @@ and its task-local agents. A free-body hover does not qualify an arbitrary
 fixed-root URDF or a mimic-constrained scene for the adjoint.
 A scene the forward solver accepts can still leave the adjoint without a
 gradient. A contact between collider types without a contact derivative
-(such as a mesh collider when `mesh_contact_mode="invalid"`, the default)
-keeps the forward state finite and turns that world's gradients into NaN;
-for convex mesh contacts, set `mesh_contact_mode="face_following"` or
-`"manifold"` (with `enable_multiccd=True` for non-plane mesh pairs).
+(such as `cylinder-cylinder`, `condim=4`, contact overflow, or a mesh
+collider when explicitly setting `mesh_contact_mode="invalid"`) keeps the
+forward state finite and turns that world's gradients into NaN. By default
+`mesh_contact_mode="manifold"` differentiates convex mesh contacts
+analytically (set `enable_multiccd=True` for non-plane mesh pairs to get
+multi-point manifolds, or `"face_following"` for lightweight face-only VJP).
 Across arbitrary `num_substeps >= 1`, `Scene.functional_step` aggregates
 per-world validity into the `adjoint_valid` and `adjoint_invalid_reason`
 step signals (and honors `unsupported_pair_policy`). Check them before

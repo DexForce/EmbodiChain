@@ -313,7 +313,7 @@ def test_batched_contact_force_mass_gradients_match_finite_difference() -> None:
         backend.close()
 
 
-@pytest.mark.parametrize("collider", ["box", "mesh"])
+@pytest.mark.parametrize("collider", ["box", "mesh", "mesh_invalid"])
 def test_adjoint_validity_flag_matches_gradient_finiteness(collider: str) -> None:
     """A step the adjoint cannot differentiate is flagged, never a silent NaN.
 
@@ -326,7 +326,10 @@ def test_adjoint_validity_flag_matches_gradient_finiteness(collider: str) -> Non
     from dexsim.engine.newton_physics.newton_backend import NewtonBackend
 
     half = 0.1
-    cfg = DiffMuJoCoCfg.for_rl()
+    cfg = DiffMuJoCoCfg.for_rl(
+        mesh_contact_mode="invalid" if collider == "mesh_invalid" else "manifold",
+        unsupported_pair_policy="ignore" if collider == "mesh_invalid" else "warn",
+    )
     backend = NewtonBackend(cfg.to_dexsim_newton_cfg(dt=0.01))
     try:
         for _ in range(2):
@@ -377,8 +380,14 @@ def test_adjoint_validity_flag_matches_gradient_finiteness(collider: str) -> Non
         assert valid.shape == (2,) and valid.dtype == torch.bool
         assert torch.equal(valid, torch.isfinite(grad).flatten(1).all(dim=1))
         assert valid[1], "free flight has no contact to differentiate"
+        from dexsim.engine.newton_physics import MuJoCoAdjointCfg
+
         if collider == "box":
             assert valid[0], "plane-box contact is covered by the adjoint"
+        elif collider == "mesh" and hasattr(MuJoCoAdjointCfg, "mesh_contact_mode"):
+            assert valid[0], "plane-mesh is covered by default manifold mode"
+        elif collider == "mesh_invalid":
+            assert not valid[0], "mesh_contact_mode='invalid' flags mesh contact"
     finally:
         backend.close()
 
@@ -471,8 +480,10 @@ def test_unsupported_collider_pairs_warn_or_raise_at_build_time() -> None:
     ]
     indices = [i for a, b, c, d in faces for i in (a, b, c, a, c, d)]
 
-    def _build_mesh_backend(policy: str) -> NewtonBackend:
-        cfg = DiffMuJoCoCfg.for_rl(unsupported_pair_policy=policy)
+    def _build_mesh_backend(policy: str, mode: str = "invalid") -> NewtonBackend:
+        cfg = DiffMuJoCoCfg.for_rl(
+            unsupported_pair_policy=policy, mesh_contact_mode=mode
+        )
         backend = NewtonBackend(cfg.to_dexsim_newton_cfg(dt=0.01))
         backend.builder.begin_world()
         backend.builder.add_ground_plane()
@@ -509,6 +520,14 @@ def test_unsupported_collider_pairs_warn_or_raise_at_build_time() -> None:
     finally:
         b_raise.close()
 
+    # Default mesh_contact_mode="manifold" accepts plane-mesh with zero warnings.
+    b_man = _build_mesh_backend("raise", mode="manifold")
+    try:
+        b_man.finalize()
+        assert len(b_man.functional_dynamics.unsupported_collider_pairs) == 0
+    finally:
+        b_man.close()
+
 
 def test_masked_invalid_worlds_do_not_poison_shared_policy_gradient_and_substeps_track_validity() -> (
     None
@@ -535,7 +554,9 @@ def test_masked_invalid_worlds_do_not_poison_shared_policy_gradient_and_substeps
     ]
     indices = [i for a, b, c, d in faces for i in (a, b, c, a, c, d)]
 
-    cfg = DiffMuJoCoCfg.for_rl(unsupported_pair_policy="ignore")
+    cfg = DiffMuJoCoCfg.for_rl(
+        unsupported_pair_policy="ignore", mesh_contact_mode="invalid"
+    )
     backend = NewtonBackend(cfg.to_dexsim_newton_cfg(dt=0.01))
     try:
         for _ in range(2):
@@ -592,7 +613,9 @@ def test_masked_invalid_worlds_do_not_poison_shared_policy_gradient_and_substeps
         backend.close()
 
     # Multi-substep (num_substeps=2): substep 0 hits mesh, substep 1 is free flight.
-    cfg2 = DiffMuJoCoCfg.for_rl(unsupported_pair_policy="ignore")
+    cfg2 = DiffMuJoCoCfg.for_rl(
+        unsupported_pair_policy="ignore", mesh_contact_mode="invalid"
+    )
     backend2 = NewtonBackend(cfg2.to_dexsim_newton_cfg(dt=0.02, num_substeps=2))
     try:
         for _ in range(2):

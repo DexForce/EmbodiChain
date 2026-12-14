@@ -67,8 +67,10 @@ groups. `GradAdvDRController` in `adversarial_dr.py` uses bounded per-world
 parameters. Gym tasks use `env.differentiation` instead of the mixin.
 A world whose step the adjoint cannot differentiate keeps a finite forward
 state and returns NaN gradients (zero-seeded worlds stay finite).
-`adjoint_contacts_valid(contacts)` flags those worlds; convex mesh contact
-derivatives can be opted in via `DiffMuJoCoCfg(mesh_contact_mode=...)`.
+`adjoint_contacts_valid(contacts)` flags those worlds. Convex mesh contact
+derivatives are enabled by default (`DiffMuJoCoCfg.mesh_contact_mode="manifold"`;
+pass `enable_multiccd=True` for non-plane mesh pairs, or `"invalid"` to
+restore legacy 11-primitive-pair masking).
 Gym dynamics tasks aggregate validity across all solver substeps and report
 `adjoint_valid` and `adjoint_invalid_reason` as step signals.
 `trainer.bptt_options` is forwarded to the selected strategy. Independent

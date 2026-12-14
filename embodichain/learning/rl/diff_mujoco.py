@@ -63,6 +63,29 @@ class DiffMuJoCoCfg:
     ``backward_precision``, ``refinement_steps`` and ``check_residual``
     to control the backward solve. Select whole trainable groups with
     ``trainable_param_groups`` and bounded named overrides with ``params``.
+
+    Convex Mesh Contact Differentiation (``mesh_contact_mode``):
+        - ``"manifold"`` (default): Enables DexSim's single-pass closed-form
+          analytic convex hull contact VJP (covering ``plane/sphere/capsule/
+          cylinder/box/mesh`` vs ``mesh``, including vertex-on-face, clipped
+          edge-edge, skew edge-edge, and parallel-face torque) with zero
+          overhead on primitive-only scenes. MuJoCo collides all ``mjGEOM_MESH``
+          geoms via their convex hulls; for non-plane mesh pairs (e.g.,
+          ``box-mesh``, ``mesh-mesh``), pass
+          ``dexuni_kwargs={"mujoco_options": {"enable_multiccd": True}}`` to
+          ``to_dexsim_solver_cfg`` / ``to_dexsim_newton_cfg`` so MuJoCo Warp
+          generates full multi-point contact manifolds.
+        - ``"face_following"``: Lightweight supporting-face normal rotation VJP
+          (omits clipped/skew edge-edge manifold classification).
+        - ``"invalid"``: Reverts to the legacy 11-primitive-pair behavior where
+          any mesh contact marks that world ``adjoint_valid=False`` (zero-seed
+          safe; unaffected worlds keep finite exact gradients).
+
+    Build-Time Static Pair Checks (``unsupported_pair_policy``):
+        Controls how DexSim handles potentially colliding geom pairs outside
+        the adjoint's coverage—or non-plane mesh pairs missing
+        ``enable_multiccd=True``—at ``finalize()`` time: ``"warn"`` (default),
+        ``"raise"``, or ``"ignore"``.
     """
 
     enabled: bool = True
@@ -73,8 +96,13 @@ class DiffMuJoCoCfg:
     check_residual: bool = False
     max_contacts: int | None = None
     use_forward_cuda_graph: bool = True
+    # Static build-time check policy for unsupported collider pairs or mesh
+    # pairs missing enable_multiccd=True ("warn" | "raise" | "ignore").
     unsupported_pair_policy: Literal["warn", "raise", "ignore"] = "warn"
-    mesh_contact_mode: Literal["invalid", "face_following", "manifold"] = "invalid"
+    # Convex hull mesh contact VJP mode ("manifold" default enables full
+    # analytic convex mesh gradients out of the box; use "face_following" for
+    # lightweight face-only VJP or "invalid" for legacy 11-primitive fallback).
+    mesh_contact_mode: Literal["invalid", "face_following", "manifold"] = "manifold"
     params: tuple[DiffPhysicsParamSpec, ...] = ()
     trainable_param_groups: tuple[str, ...] = ()
     params_batched: bool = True
@@ -221,6 +249,8 @@ class DiffMuJoCoCfg:
             "params_batched": self.params_batched,
             "use_forward_cuda_graph": self.use_forward_cuda_graph,
         }
+        # Forward newer DexSim adjoint options only when supported by the
+        # installed DexSim wheel so older wheels degrade cleanly to masking.
         if hasattr(MuJoCoAdjointCfg, "unsupported_pair_policy"):
             kwargs["unsupported_pair_policy"] = self.unsupported_pair_policy
         if hasattr(MuJoCoAdjointCfg, "mesh_contact_mode"):
