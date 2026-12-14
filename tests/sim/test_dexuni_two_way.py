@@ -195,6 +195,8 @@ def test_dexuni_two_way_contact_blocks_dynamic_finger_targets(
         ],
         capture_output=True,
         text=True,
-        timeout=180,
+        # A cold worker compiles Warp kernels for both coupling modes in
+        # this subprocess. Match the two-way cable test's startup allowance.
+        timeout=300,
     )
     assert result.returncode == 0, result.stdout + result.stderr

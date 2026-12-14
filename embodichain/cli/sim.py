@@ -88,7 +88,7 @@ def add_sim_args_to_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--gpu_id",
         "--gpu-id",
-        help="The GPU ID to use for the simulation.",
+        help="Render GPU and CUDA index for standalone demos unless --device specifies an index.",
         default=0,
         type=int,
     )
@@ -96,6 +96,23 @@ def add_sim_args_to_parser(parser: argparse.ArgumentParser) -> None:
     from ._visualization import add_viewer_args_to_parser
 
     add_viewer_args_to_parser(parser)
+
+
+def _demo_device_kwargs(args: argparse.Namespace) -> dict[str, str | int | None]:
+    """Resolve standalone demo devices before renderer and physics setup."""
+    gpu_id = getattr(args, "gpu_id", 0)
+    device = args.device
+    if gpu_id < 0:
+        raise ValueError("--gpu-id must be non-negative")
+    # Preserve backend defaults on omission, except when Newton's cuda:0
+    # would override the selected GPU. An explicit CPU keeps the render GPU.
+    if device == "cuda" or (
+        device is None and gpu_id and getattr(args, "physics", None) == "newton"
+    ):
+        device = f"cuda:{gpu_id}"
+    elif isinstance(device, str) and device.startswith("cuda:"):
+        gpu_id = int(device.removeprefix("cuda:"))
+    return {"device": device, "gpu_id": gpu_id}
 
 
 def _parse_seed(value: str) -> int:

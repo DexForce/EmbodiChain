@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import argparse
 import time
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create a simulation scene with SimulationManager"
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     return parser
 
 
@@ -46,7 +47,11 @@ from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.visualization import visualization_cfg_from_args
 from embodichain.lab.sim.cfg import (
     DefaultRigidBodyPropertiesCfg,
+    LinkPhysicsOverrideCfg,
     MassPropertiesCfg,
+    NewtonCollisionPropertiesCfg,
+    NewtonPhysicsCfg,
+    NewtonRigidBodyMaterialCfg,
     RenderCfg,
     physics_cfg_for_backend,
     RigidBodyMaterialCfg,
@@ -61,8 +66,20 @@ from embodichain.lab.sim.objects import RigidObject, RigidObjectCfg, Robot, Robo
 from embodichain.data import get_data_path
 
 
+def _grasp_contact(**material: float) -> RigidBodyPhysicsCfg:
+    """Enable torsional friction on the two fingers and the grasped cube."""
+    return RigidBodyPhysicsCfg(
+        collision_props=NewtonCollisionPropertiesCfg(condim=4),
+        material_props=NewtonRigidBodyMaterialCfg(torsional_friction=0.1, **material),
+    )
+
+
 def create_cube(
-    sim: SimulationManager, uid: str, position: list = (0.0, 0.0, 0)
+    sim: SimulationManager,
+    uid: str,
+    position: list = (0.0, 0.0, 0),
+    *,
+    grasped: bool = False,
 ) -> RigidObject:
     """create cube
 
@@ -70,25 +87,26 @@ def create_cube(
         sim (SimulationManager): simulation manager
         uid (str): uid of the rigid object
         position (list, optional): init position. Defaults to (0., 0., 0).
+        grasped: Whether the fingers close on this cube.
 
     Returns:
         RigidObject: rigid object
     """
     cube_size = (0.025, 0.025, 0.025)
+    material = dict(dynamic_friction=0.9, static_friction=0.95, restitution=0.01)
+    attrs = (
+        _grasp_contact(**material)
+        if grasped and sim.is_newton_backend
+        else RigidBodyPhysicsCfg(material_props=RigidBodyMaterialCfg(**material))
+    )
+    attrs.mass_props = MassPropertiesCfg(mass=0.1)
+    attrs.rigid_props = DefaultRigidBodyPropertiesCfg(sleep_threshold=0.0)
     cube: RigidObject = sim.add_rigid_object(
         cfg=RigidObjectCfg(
             uid=uid,
             shape=CubeCfg(size=cube_size),
             body_type="dynamic",
-            attrs=RigidBodyPhysicsCfg(
-                mass_props=MassPropertiesCfg(mass=0.1),
-                rigid_props=DefaultRigidBodyPropertiesCfg(sleep_threshold=0.0),
-                material_props=RigidBodyMaterialCfg(
-                    dynamic_friction=0.9,
-                    static_friction=0.95,
-                    restitution=0.01,
-                ),
-            ),
+            attrs=attrs,
             init_pos=position,
         )
     )
@@ -193,7 +211,14 @@ def create_robot(
         },
         "control_parts": {"arm": ["Joint[1-6]"], "eef": ["finger[1-2]_joint"]},
     }
-    robot: Robot = sim.add_robot(cfg=RobotCfg.from_dict(robot_cfg_dict))
+    robot_cfg = RobotCfg.from_dict(robot_cfg_dict)
+    if sim.is_newton_backend:
+        robot_cfg.link_attrs = {
+            "grasp": LinkPhysicsOverrideCfg(
+                link_names_expr=["finger[12]_link"], attrs=_grasp_contact()
+            )
+        }
+    robot: Robot = sim.add_robot(cfg=robot_cfg)
     return robot
 
 
@@ -205,18 +230,24 @@ def main(args: argparse.Namespace | None = None) -> None:
     if args is None:
         args = parser.parse_args()
 
-    # Configure the simulation
+    # Reduce slow tangential slip during the sustained grasp.
+    physics_cfg = physics_cfg_for_backend(args.physics)
+    if isinstance(physics_cfg, NewtonPhysicsCfg):
+        physics_cfg.solver_cfg = {
+            "solver_type": "dexuni",
+            "mujoco_options": {"cone": "elliptic", "impratio": 1_000.0},
+        }
     sim_cfg = SimulationManagerCfg(
         width=1920,
         height=1080,
         num_envs=args.num_envs,
         headless=True,
         physics_dt=1.0 / 100.0,  # Physics timestep (100 Hz)
-        device=args.device,
+        **_demo_device_kwargs(args),
         render_cfg=RenderCfg(
             renderer=args.renderer
         ),  # Enable ray tracing for better visuals
-        physics_cfg=physics_cfg_for_backend(args.physics),
+        physics_cfg=physics_cfg,
         visualization=visualization_cfg_from_args(args),
     )
 
@@ -226,7 +257,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     # Add objects to the scene
     cube0 = create_cube(sim, "cube0", position=[0.0, 0.0, 0.03])
     cube1 = create_cube(sim, "cube1", position=[0.0, 0.0, 0.06])
-    cube2 = create_cube(sim, "cube2", position=[0.0, 0.0, 0.09])
+    cube2 = create_cube(sim, "cube2", position=[0.0, 0.0, 0.09], grasped=True)
     robot = create_robot(sim, "UR10_PGI", position=[0.5, 0.0, 0.0])
     sim.prepare()
 
