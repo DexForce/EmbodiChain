@@ -296,7 +296,7 @@ or DexSim Motion Policy Kit. It installs `onnxruntime-gpu>=1.20,<1.27` for the
 CUDA 12.x stack; ORT 1.27 and later default to CUDA 13. The base EmbodiChain
 installation does not request ONNX Runtime.
 
-Use the index variables from [Package indexes](#package-indexes):
+Use the index variables from [Package indexes](#package-indexes).
 
 | Source | Tool | Command |
 |--------|------|---------|
@@ -411,7 +411,7 @@ Install the `gensim` extra in your main EmbodiChain environment for the
 Python-facing GenSim dependencies. Blender is supplied by a separate runtime;
 the extra does not install `bpy`.
 
-Use the index variables from [Package indexes](#package-indexes):
+Use the index variables from [Package indexes](#package-indexes).
 
 | Source | Tool | Command |
 |--------|------|---------|
@@ -419,6 +419,10 @@ Use the index variables from [Package indexes](#package-indexes):
 | Published package | pip | `pip install "embodichain[gensim]" ${PIP_EXTRA_ARGS}` |
 | Git clone | uv | `uv pip install -e ".[gensim]" ${PIP_EXTRA_ARGS}` |
 | Git clone | pip | `pip install -e ".[gensim]" ${PIP_EXTRA_ARGS}` |
+
+To include the official examples and robot presets with GenSim, use
+`embodichain[gensim,extensions]` for a paired release or add `-e ./extensions`
+to the checkout command.
 
 The Docker images already configure the isolated Blender worker. For a local
 installation, run the following from a source checkout with `uv` installed:

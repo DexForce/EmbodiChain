@@ -3,8 +3,8 @@
 ## 1. Install the documentation dependencies
 
 Activate a Python 3.11 virtual environment to match the documentation build in
-CI. Sphinx imports GenSim modules to generate the API reference, so install the
-`gensim` extra and the pinned documentation toolchain from the repository root.
+CI. Sphinx imports GenSim and official modules for the API reference. Install
+both workspace projects, the `gensim` extra and the documentation tools.
 
 ```bash
 pip install -e ".[gensim]" -e ./extensions \

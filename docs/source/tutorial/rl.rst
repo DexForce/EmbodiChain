@@ -3,8 +3,9 @@
 Reinforcement Learning Training
 ===============================
 
-Start with a bundled agent recipe, launch ``train-rl``, then resume or evaluate
-from the saved run. See :doc:`/overview/rl/index` to choose a learning route.
+Install the :ref:`official extensions <official-task-environments>` to get the
+training dependencies and agent recipes used here. Launch ``train-rl``, then
+resume or evaluate from the saved run. See :doc:`/overview/rl/index` to choose a learning route.
 
 .. _rl-training-config:
 .. _overview:
@@ -38,17 +39,17 @@ PointMass. APG and APG Actor-Critic require the differentiable learning route.
 
 .. dropdown:: CartPole PPO recipe (YAML)
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
       :language: yaml
 
 .. dropdown:: PushCube PPO recipe (JSON)
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json
       :language: json
 
 .. dropdown:: PointMass APG recipe (YAML)
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml
       :language: yaml
 
 .. _rl-training-launch:

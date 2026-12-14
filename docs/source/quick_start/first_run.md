@@ -10,7 +10,9 @@ Run the slider below with the SDK alone. You can also
 
 Activate the environment containing the SDK from this checkout or a paired
 release. From a writable directory outside the repository, create a new
-project and install it into that environment.
+project and install it into that environment. If you created the environment
+with `uv sync`, use `uv pip install -e '.[test]'` in place of the pip command
+below.
 
 ```bash
 embodichain doctor

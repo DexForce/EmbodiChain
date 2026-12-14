@@ -42,6 +42,7 @@ def _eligible_jobs(
     event_name: str,
     *,
     draft: bool = False,
+    packaging: bool = True,
     ref: str = "refs/heads/main",
 ) -> set[str]:
     """Evaluate the workflows' boolean job conditions with successful dependencies."""
@@ -71,6 +72,7 @@ def _eligible_jobs(
                 "result": "success",
                 "outputs": {
                     "required": "true",
+                    "packaging": "true" if packaging else "false",
                     "needs_tests": "true",
                     "needs_docs": "true",
                 },
@@ -110,9 +112,56 @@ def test_ready_pr_triggers_and_runs_ci(workflow_name: str) -> None:
     assert {"opened", "synchronize", "reopened", "ready_for_review"} <= set(
         workflow["on"]["pull_request"]["types"]
     )
-    assert _eligible_jobs(workflow_name, "pull_request") == set(workflow["jobs"]) - {
-        "release-build"
-    }
+    assert _eligible_jobs(workflow_name, "pull_request") == set(workflow["jobs"])
+
+
+def test_package_build_is_selective_and_only_tags_upload() -> None:
+    assert "release-build" not in _eligible_jobs(
+        "main.yml", "pull_request", packaging=False
+    )
+    steps = _load_workflow("main.yml")["jobs"]["release-build"]["steps"]
+    upload = next(
+        step for step in steps if step.get("name") == "Upload validated distributions"
+    )
+    assert (
+        upload["if"]
+        == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+    )
+
+
+def test_publisher_requires_complete_matching_pair(tmp_path: Path) -> None:
+    """Stop a partial, mixed-version or unexpected download before the first upload."""
+    steps = _load_workflow("release-publish.yml")["jobs"]["publish"]["steps"]
+    guard = next(
+        step for step in steps if step.get("name") == "Verify paired release files"
+    )
+    publish = next(
+        step for step in steps if "gh-action-pypi-publish" in step.get("uses", "")
+    )
+    assert steps.index(guard) < steps.index(publish)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for project in ("embodichain", "embodichain_extensions"):
+        for suffix in ("-py3-none-any.whl", ".tar.gz"):
+            (dist / f"{project}-1.2.3{suffix}").write_bytes(b"artifact")
+
+    def check() -> int:
+        return subprocess.run(
+            ["bash", "-c", guard["run"]],
+            cwd=tmp_path,
+            env={**os.environ, "RELEASE_TAG": "v1.2.3"},
+            timeout=10,
+        ).returncode
+
+    assert check() == 0
+    source = dist / "embodichain_extensions-1.2.3.tar.gz"
+    source.rename(dist / "embodichain_extensions-1.2.2.tar.gz")
+    assert check() != 0
+    source.write_bytes(b"artifact")
+    assert check() != 0
+    (dist / "embodichain_extensions-1.2.2.tar.gz").unlink()
+    source.unlink()
+    assert check() != 0
 
 
 @pytest.mark.parametrize("event_name", ["schedule", "workflow_dispatch"])
@@ -363,9 +412,18 @@ def test_gpu_test_job_prepares_headless_sdl_runtime() -> None:
     assert 'install -d -m 0700 "$XDG_RUNTIME_DIR"' in selected["run"]
 
 
-@pytest.mark.parametrize("test_result", ["success", "failure"])
-def test_metrics_upload_is_optional_but_test_failures_still_block(
-    test_result: str,
+@pytest.mark.parametrize(
+    ("test_result", "packaging_needed", "packaging_result", "expected"),
+    [
+        ("success", "false", "skipped", 0),
+        ("failure", "false", "skipped", 1),
+        ("success", "true", "success", 0),
+        ("success", "true", "failure", 1),
+        ("success", "true", "skipped", 1),
+    ],
+)
+def test_metrics_upload_is_optional_but_required_checks_block(
+    test_result: str, packaging_needed: str, packaging_result: str, expected: int
 ) -> None:
     jobs = _load_workflow("main.yml")["jobs"]
     steps = jobs["test"]["steps"]
@@ -384,6 +442,8 @@ def test_metrics_upload_is_optional_but_test_failures_still_block(
         env={
             **os.environ,
             "LINT_RESULT": "success",
+            "PACKAGING_NEEDED": packaging_needed,
+            "PACKAGING_RESULT": packaging_result,
             "PLAN_RESULT": "success",
             "DOCS_RESULT": "success",
             "DOCS_NEEDED": "true",
@@ -394,7 +454,7 @@ def test_metrics_upload_is_optional_but_test_failures_still_block(
         text=True,
         timeout=10,
     )
-    assert result.returncode == (0 if test_result == "success" else 1)
+    assert result.returncode == expected
 
 
 @pytest.mark.parametrize(
@@ -463,6 +523,7 @@ def test_release_guard_validates_core_and_extension_wheels(
         "embodichain/VERSION": version,
         "embodichain/gen_sim/asset_engine/configs/gen_config.json": "{}",
         "embodichain/data/_asset_registry.py": "",
+        f"embodichain-{version}.data/data/share/embodichain/templates/external_task/pyproject.toml": "",
         f"embodichain-{version}.data/data/share/embodichain/examples/__init__.py": "",
         f"{core_info}/METADATA": "\n".join(core_metadata) + "\n",
         f"{core_info}/entry_points.txt": (
@@ -526,6 +587,7 @@ def test_release_guard_validates_core_and_extension_wheels(
         ("embodichain", core_members),
         ("embodichain_extensions", members),
     ):
+        (dist / f"{name}-{version}.tar.gz").write_bytes(b"source")
         with ZipFile(dist / f"{name}-{version}-py3-none-any.whl", "w") as wheel:
             for path, data in files.items():
                 wheel.writestr(path, data)

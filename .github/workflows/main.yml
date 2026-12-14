@@ -57,12 +57,32 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       required: ${{ steps.filter.outputs.docs }}
+      packaging: ${{ steps.filter.outputs.packaging }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
+            packaging:
+              - 'pyproject.toml'
+              - 'setup.py'
+              - 'MANIFEST.in'
+              - 'VERSION'
+              - 'uv.lock'
+              - 'extensions/pyproject.toml'
+              - 'extensions/VERSION'
+              - 'extensions/LICENSE'
+              - 'extensions/NOTICE'
+              - 'extensions/licenses/**'
+              - 'extensions/README.md'
+              - 'extensions/setup.py'
+              - 'extensions/requirements.txt'
+              - 'extensions/MANIFEST.in'
+              - 'templates/**'
+              - 'scripts/validate_wheel_metadata.py'
+              - '.github/workflows/main.yml'
+              - '.github/workflows/release-publish.yml'
             docs:
               - 'docs/**'
               - 'embodichain/**'
@@ -532,12 +552,14 @@ jobs:
       ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch')
-    needs: [lint, test_plan, test, test_docs]
+    needs: [lint, test_plan, test, test_docs, docs-changes, release-build]
     runs-on: ubuntu-latest
     steps:
       - name: Validate selected test result
         env:
           LINT_RESULT: ${{ needs.lint.result }}
+          PACKAGING_NEEDED: ${{ github.event_name == 'pull_request' && needs.docs-changes.outputs.packaging == 'true' }}
+          PACKAGING_RESULT: ${{ needs.release-build.result }}
           PLAN_RESULT: ${{ needs.test_plan.result }}
           TEST_RESULT: ${{ needs.test.result }}
           DOCS_RESULT: ${{ needs.test_docs.result }}
@@ -548,6 +570,10 @@ jobs:
           set -euo pipefail
           if [[ "${LINT_RESULT}" != "success" ]]; then
             echo "lint result: ${LINT_RESULT}"
+            exit 1
+          fi
+          if [[ "${PACKAGING_NEEDED}" == "true" && "${PACKAGING_RESULT}" != "success" ]]; then
+            echo "package validation result: ${PACKAGING_RESULT}"
             exit 1
           fi
           if [[ "${PLAN_RESULT}" != "success" ]]; then
@@ -568,8 +594,12 @@ jobs:
           fi
 
   release-build:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: lint
+    # Rehearse the tag build on packaging PRs. Only tag pushes produce publishable artifacts.
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      needs.docs-changes.outputs.packaging == 'true')
+    needs: [lint, docs-changes]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -581,6 +611,7 @@ jobs:
           python-version: '3.11'
 
       - name: Validate release versions
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           release_version="${GITHUB_REF_NAME#v}"
@@ -623,6 +654,14 @@ jobs:
                   f"found: {core_wheels + extension_wheels}"
               )
 
+          expected = {
+              core_wheels[0], extension_wheels[0],
+              dist / f"embodichain-{version}.tar.gz",
+              dist / f"embodichain_extensions-{version}.tar.gz",
+          }
+          if (set(dist.glob("*.whl")) | set(dist.glob("*.tar.gz"))) != expected:
+              raise SystemExit(f"Invalid distribution set for release {version}")
+
           core_info = f"embodichain-{version}.dist-info/"
           extension_info = f"embodichain_extensions-{version}.dist-info/"
           extension_prefix = "embodichain/extensions/"
@@ -630,6 +669,7 @@ jobs:
               "embodichain/VERSION",
               "embodichain/gen_sim/asset_engine/configs/gen_config.json",
               "embodichain/data/_asset_registry.py",
+              f"embodichain-{version}.data/data/share/embodichain/templates/external_task/pyproject.toml",
           }
           required_extensions = {
               "embodichain/extensions/__init__.py",
@@ -777,7 +817,11 @@ jobs:
           PY
 
       - name: Upload validated distributions
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: python-distributions
-          path: dist/
+          if-no-files-found: error
+          path: |
+            dist/*.whl
+            dist/*.tar.gz

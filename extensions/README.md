@@ -60,5 +60,33 @@ python -m build --outdir "$PWD/dist" extensions
 python -m twine check dist/*
 ```
 
-The first release of `embodichain-extensions` requires a PyPI Trusted Publisher
-for DexForce/EmbodiChain, workflow `release-publish.yml`, environment `pypi`.
+### First paired release
+
+1. Check the existing SDK publisher and the
+   [pending PyPI publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
+   for `embodichain-extensions`. Both must authorize owner `DexForce`, repository
+   `EmbodiChain`, workflow `release-publish.yml` and environment `pypi`.
+   The GitHub environment alone does not grant PyPI upload rights.
+2. Choose a new version for both packages, update the root `VERSION` file,
+   refresh `uv.lock` and verify the builds above. Do not reuse the bundled
+   0.3.3 release. The Git tag must match `v<VERSION>`.
+3. Packaging PRs exercise the build and distribution checks. Only the tag
+   build uploads `python-distributions`. Before publishing a GitHub release,
+   verify that the successful run for the tag and commit contains both
+   wheels and both source archives.
+4. Publishing the GitHub release triggers `release-publish.yml`. It downloads
+   the validated files for that tag and commit, checks the complete set,
+   and uploads it to PyPI. Verify both package versions on PyPI and run
+   `embodichain doctor` in clean SDK-only and paired environments.
+
+### Migration notes for the release announcement
+
+The default install now contains the SDK. Upgrade with
+`python -m pip install --upgrade 'embodichain[extensions]'` to retain the
+official catalog and training integrations, or choose `embodichain[learning]`
+for training without the official catalog. Users of the old top-level
+packages such as `embodichain_tasks` should update imports and YAML class
+references to `embodichain.extensions.tasks` and the corresponding module
+names. Existing `embodichain.extensions.*` imports and logical task config
+paths remain valid. Source users should install both editable projects
+from the same checkout.

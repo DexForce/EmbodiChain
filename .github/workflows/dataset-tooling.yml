@@ -5,6 +5,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'pyproject.toml'
+      - 'extensions/pyproject.toml'
+      - 'extensions/setup.py'
+      - 'extensions/requirements.txt'
       - 'docker/profiles/py311.in'
       - 'docker/profiles/py312.in'
       - 'embodichain/data_pipeline/**'
