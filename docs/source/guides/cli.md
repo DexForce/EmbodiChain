@@ -19,6 +19,26 @@ installations and upgrades.
 
 Use `embodichain mcp --session ID` to read configured robot joints from an existing DexSim World. See the [stdio connection guide](mcp.rst).
 
+## Inspect a Task Program
+
+Use `embodichain task-program inspect` to check a deployment without starting a
+simulator. Pass one or more runnable deployment files. The following example
+uses the official repeated pick-and-place task.
+
+```bash
+embodichain task-program inspect \
+  embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
+  --explain --json
+```
+
+`--explain` adds compiled calls, scene bindings, effective parameter values and
+their sources. `--strict-contracts` requires complete segment contracts.
+`--json` returns one report containing `deployments` and `errors`. The command
+processes every input and exits with status 1 if any deployment fails.
+Static checks do not measure physical success.
+
+---
+
 ## Asset Download
 
 List and download simulation assets (robots, objects, scenes, etc.).
