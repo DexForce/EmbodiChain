@@ -346,6 +346,43 @@ def test_grad_advdr_minimax_ascent_warmup_reseed_and_guards(update_mode: str) ->
     assert (after_reseed < 2.2).sum().item() >= 1
 
 
+def test_learning_env_yaml_enables_grad_advdr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lightweight YAML run must apply the configured warmup and interval."""
+    from embodichain.learning.rl.env import _LEARNING_ENV_REGISTRY
+    from embodichain.learning.rl.train import train_from_config
+
+    monkeypatch.setitem(_LEARNING_ENV_REGISTRY, "boundedtest", _SyntheticParamDiffEnv)
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "train.yaml"
+    path.write_text(
+        """trainer:
+  learning_env: {name: BoundedTest}
+  device: cpu
+  num_envs: 4
+  iterations: 3
+  segment_length: 2
+  adversarial_dr: {adv_warmup_updates: 1, adv_interval: 1, seed: 5}
+policy:
+  name: actor_only
+  actor:
+    type: mlp
+    network_cfg: {hidden_sizes: [8], activation: tanh}
+algorithm:
+  name: apg
+  cfg: {optimizer: {learning_rate: 0.001}}
+""",
+        encoding="utf-8",
+    )
+    summary = train_from_config(str(path))
+    assert [m["train/adv_dr/steps_taken"] for m in summary["train_history"]] == [
+        0,
+        1,
+        2,
+    ]
+
+
 def test_differentiable_trainer_orthogonal_grad_advdr_and_checkpoint(
     tmp_path: Path,
 ) -> None:

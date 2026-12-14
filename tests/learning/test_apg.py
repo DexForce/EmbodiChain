@@ -158,7 +158,8 @@ def test_segmented_discounted_return_restarts_discount_after_done() -> None:
 def test_complete_discounted_return_stops_after_first_done() -> None:
     observation = torch.zeros((1, 1))
     transitions = []
-    for reward, done in ((1.0, False), (2.0, True), (100.0, False)):
+    rewards = torch.tensor([1.0, 100.0, 4.0, 100.0], requires_grad=True)
+    for index, reward in enumerate(rewards):
         transitions.append(
             DifferentiableTransition(
                 observation=observation,
@@ -166,8 +167,9 @@ def test_complete_discounted_return_stops_after_first_done() -> None:
                     {"action": torch.zeros((1, 1))},
                     batch_size=[1],
                 ),
-                reward=torch.tensor([reward]),
-                terminated=torch.tensor([done]),
+                reward=reward.unsqueeze(0),
+                valid=torch.tensor([index != 1]),
+                terminated=torch.tensor([index == 2]),
                 truncated=torch.tensor([False]),
                 next_observation=observation,
                 info={},
@@ -179,7 +181,10 @@ def test_complete_discounted_return_stops_after_first_done() -> None:
         gamma=0.5,
     )
 
+    # An invalid reward consumes time but does not end the episode.
     assert torch.equal(returns, torch.tensor([2.0]))
+    returns.sum().backward()
+    torch.testing.assert_close(rewards.grad, torch.tensor([1.0, 0.0, 0.25, 0.0]))
 
 
 def test_complete_bootstrap_keeps_value_gradient_and_masks_finished_rows() -> None:
