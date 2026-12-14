@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from types import SimpleNamespace
 import copy
 import torch
@@ -139,9 +139,19 @@ def test_action_decoder_owns_native_controller_device_and_dtype(inference_device
     )
 
 
-@pytest.mark.skipif(
-    version("lerobot") != "0.6.1", reason="Native ACT requires LeRobot 0.6.1"
+def _lerobot_version() -> str | None:
+    try:
+        return version("lerobot")
+    except PackageNotFoundError:
+        return None
+
+
+_REQUIRE_LEROBOT_061 = pytest.mark.skipif(
+    _lerobot_version() != "0.6.1", reason="Native ACT requires LeRobot 0.6.1"
 )
+
+
+@_REQUIRE_LEROBOT_061
 @pytest.mark.parametrize(
     "visual,use_vae", [(False, False), (True, False), (False, True)]
 )
@@ -202,6 +212,7 @@ def test_native_act_objective_masks_padding_and_updates_real_network(visual, use
     assert any(not torch.equal(before[k], v) for k, v in model.state_dict().items())
 
 
+@_REQUIRE_LEROBOT_061
 def test_act_dagger_objective_stage_weights_balances_stages_and_renormalizes():
     from embodichain.learning.sl import SupervisedBatch
 

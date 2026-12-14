@@ -220,9 +220,9 @@ class ACTDaggerObjective:
                 "Stage-weighted ACT loss requires 1D integer stage_id metadata"
             )
         stages = stages.to(device=target.device, dtype=torch.long)
-        from lerobot.utils.constants import OBS_IMAGES
-
         if getattr(model.config, "image_features", None):
+            from lerobot.utils.constants import OBS_IMAGES
+
             inputs[OBS_IMAGES] = [inputs[key] for key in model.config.image_features]
         actions_hat, (mu_hat, log_sigma_x2_hat) = model.model(inputs)
         abs_err = (actions_hat - target).abs()
