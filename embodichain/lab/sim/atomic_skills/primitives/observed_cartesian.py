@@ -23,20 +23,29 @@ from typing import ClassVar, Protocol, runtime_checkable
 import torch
 from scipy.spatial.transform import Rotation
 
-from ..bindings import JointPositionTarget
-from ..control import JointPositionCommand, OPEN_COMMAND, GRASP_COMMAND
-from ..core import AtomicSkill
-from ..continuation import PlanContinuationResult
-from ..invocation import SkillOptions, ResolvedSkillRequest
-from ..plans import SkillPlan, TimedTrajectory
-from ..state import PlanningContext
-from ..requirements import (
+from embodichain.lab.sim.atomic_skills.bindings import JointPositionTarget
+from embodichain.lab.sim.atomic_skills.control import (
+    JointPositionCommand,
+    OPEN_COMMAND,
+    GRASP_COMMAND,
+)
+from embodichain.lab.sim.atomic_skills.core import AtomicSkill
+from embodichain.lab.sim.atomic_skills.continuation import PlanContinuationResult
+from embodichain.lab.sim.atomic_skills.invocation import (
+    SkillOptions,
+    ResolvedSkillRequest,
+)
+from embodichain.lab.sim.atomic_skills.plans import SkillPlan, TimedTrajectory
+from embodichain.lab.sim.atomic_skills.state import PlanningContext
+from embodichain.lab.sim.atomic_skills.requirements import (
     SkillBindingContract,
     CARTESIAN_POSE_CAPABILITY,
     FORWARD_KINEMATICS_CAPABILITY,
     BATCH_INVERSE_KINEMATICS_CAPABILITY,
 )
-from ._binding_contracts import make_manipulation_slot
+from embodichain.lab.sim.atomic_skills.primitives._binding_contracts import (
+    make_manipulation_slot,
+)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
