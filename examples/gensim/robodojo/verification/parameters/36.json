@@ -1,0 +1,11 @@
+{
+  "case": "align_blocks",
+  "roles": [
+    "cube0",
+    "cube1",
+    "cube2",
+    "target"
+  ],
+  "fixture_limits": {},
+  "control_step_limit": 200
+}

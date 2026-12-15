@@ -1,0 +1,47 @@
+{
+  "case": "swap_blocks",
+  "roles": [
+    "target0",
+    "target1"
+  ],
+  "fixture_limits": {
+    "button0": [
+      -0.005040000192821026,
+      0.004999999888241291
+    ]
+  },
+  "observe_uids": [
+    "target0",
+    "target1",
+    "mat0",
+    "mat1",
+    "mat2"
+  ],
+  "support_local_xyz_m": {
+    "target0": [
+      0.0,
+      -0.0,
+      -0.0175
+    ],
+    "target1": [
+      0.0,
+      -0.0,
+      -0.0175
+    ],
+    "mat0": [
+      0.0,
+      0.0,
+      0.003
+    ],
+    "mat1": [
+      0.0,
+      0.0,
+      0.003
+    ],
+    "mat2": [
+      0.0,
+      0.0,
+      0.003
+    ]
+  }
+}

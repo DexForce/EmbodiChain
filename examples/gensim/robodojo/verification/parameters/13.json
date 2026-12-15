@@ -1,0 +1,49 @@
+{
+  "case": "sweep_blocks",
+  "roles": [
+    "dustpan_001",
+    "broom_001",
+    "block_001",
+    "block_002",
+    "block_003"
+  ],
+  "observe_uids": [
+    "dustpan_001",
+    "broom_001",
+    "block_001",
+    "block_002",
+    "block_003"
+  ],
+  "fixture_limits": {},
+  "debris": [
+    "block_001",
+    "block_002",
+    "block_003"
+  ],
+  "pan_uid": "dustpan_001",
+  "brush_uid": "broom_001",
+  "active_step_limit": 1050,
+  "source_collecting_corners_m": [
+    [
+      -0.085,
+      -0.124,
+      -0.02
+    ],
+    [
+      0.085,
+      -0.124,
+      -0.02
+    ],
+    [
+      0.085,
+      -0.05,
+      0.0
+    ],
+    [
+      -0.085,
+      -0.05,
+      0.0
+    ]
+  ],
+  "source_benchmark_step_limit": 702
+}

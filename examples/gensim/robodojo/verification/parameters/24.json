@@ -1,0 +1,31 @@
+{
+  "case": "insert_tubes",
+  "roles": [
+    "tube0",
+    "tube1",
+    "tube2"
+  ],
+  "fixture_limits": {},
+  "observe_uids": [
+    "tube0",
+    "tube1",
+    "tube2",
+    "slot"
+  ],
+  "active_step_limit": 1100,
+  "require_lying_reset": true,
+  "rack_openings_xy": [
+    [
+      -0.073,
+      -0.018
+    ],
+    [
+      0.0,
+      -0.018
+    ],
+    [
+      0.073,
+      -0.018
+    ]
+  ]
+}

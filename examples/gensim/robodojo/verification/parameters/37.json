@@ -1,0 +1,13 @@
+{
+  "case": "solve_equation",
+  "roles": [
+    "minus"
+  ],
+  "fixture_limits": {},
+  "fixture_usd_sha256": {},
+  "metric": "original_equation",
+  "observe_uids": [
+    "minus",
+    "mat_1"
+  ]
+}

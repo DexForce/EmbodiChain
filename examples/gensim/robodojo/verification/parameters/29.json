@@ -1,0 +1,51 @@
+{
+  "case": "classify_objects",
+  "roles": [
+    "battery_002",
+    "battery_003",
+    "battery_001",
+    "toy_car_001",
+    "pen_001",
+    "knife_001"
+  ],
+  "fixture_limits": {},
+  "observe_uids": [
+    "battery_002",
+    "battery_003",
+    "battery_001",
+    "toy_car_001",
+    "pen_001",
+    "knife_001",
+    "basket_001",
+    "basket_002",
+    "basket_003"
+  ],
+  "control_step_limit": 1800,
+  "inner_size": {
+    "basket_001": [
+      0.14977311999999998,
+      0.23295788,
+      0.07284447
+    ],
+    "basket_002": [
+      0.1611572,
+      0.23471312,
+      0.07413672
+    ],
+    "basket_003": [
+      0.15724275999999998,
+      0.23221878,
+      0.07331775
+    ]
+  },
+  "assignments": {
+    "battery_002": "basket_001",
+    "battery_003": "basket_001",
+    "battery_001": "basket_001",
+    "toy_car_001": "basket_002",
+    "pen_001": "basket_003",
+    "knife_001": "basket_003"
+  },
+  "execution_validation_horizon": 3250,
+  "source_benchmark_step_limit": 1100
+}

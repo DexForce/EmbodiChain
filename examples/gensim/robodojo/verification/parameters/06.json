@@ -1,0 +1,15 @@
+{
+  "case": "build_tower",
+  "roles": [
+    "block_003",
+    "block_005",
+    "block_002",
+    "block_004",
+    "board_003",
+    "board_001",
+    "board_002",
+    "block_001"
+  ],
+  "fixture_limits": {},
+  "control_step_limit": 1400
+}

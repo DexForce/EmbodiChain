@@ -1,0 +1,200 @@
+{
+  "01": {},
+  "02": {
+    "button_native_goal.py": "button_native_goal.py"
+  },
+  "03": {
+    "button_native_goal.py": "button_native_goal.py",
+    "layout_native_goals.py": "layout_native_goals.py",
+    "swap_physical_goal.py": "swap_physical_goal.py"
+  },
+  "04": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "layout_native_goals.py": "layout_native_goals.py"
+  },
+  "05": {
+    "button_native_goal.py": "button_native_goal.py",
+    "layout_native_goals.py": "layout_native_goals.py"
+  },
+  "06": {
+    "button_native_goal.py": "button_native_goal.py",
+    "tower_atomic_oracle.py": "tower_atomic_oracle.py",
+    "tower_native_goal.py": "tower_native_goal.py",
+    "tower_cad_supports.json": "tower_cad_supports.json"
+  },
+  "07": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "solid_pour_goal.py": "solid_pour_goal.py"
+  },
+  "08": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "fasteners_live.py": "fasteners_live.py"
+  },
+  "09": {
+    "button_native_goal.py": "button_native_goal.py",
+    "layout_native_goals.py": "layout_native_goals.py"
+  },
+  "10": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "mug_native_goal.py": "mug_native_goal.py"
+  },
+  "11": {
+    "button_native_goal.py": "button_native_goal.py",
+    "clean_packing_goal.py": "clean_packing_goal.py"
+  },
+  "12": {},
+  "13": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "sweep_native_goal.py": "sweep_native_goal.py"
+  },
+  "14": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "df_sph_capture_goal.py": "df_sph_capture_goal.py"
+  },
+  "15": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "toast_native_goal.py": "toast_native_goal.py"
+  },
+  "16": {
+    "button_native_goal.py": "button_native_goal.py",
+    "number_order_native_goal.py": "number_order_native_goal.py"
+  },
+  "17": {
+    "button_native_goal.py": "button_native_goal.py",
+    "storage_native_goal.py": "storage_native_goal.py"
+  },
+  "18": {
+    "button_native_goal.py": "button_native_goal.py",
+    "cover_native_goal.py": "cover_native_goal.py"
+  },
+  "19": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "conveyor_native_goal.py": "conveyor_native_goal.py"
+  },
+  "20": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "mat_swap_goal.py": "mat_swap_goal.py"
+  },
+  "21": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "card_press_goal.py": "card_press_goal.py"
+  },
+  "22": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "imitation_native_goal.py": "imitation_native_goal.py"
+  },
+  "23": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "precision_insertion_native_goal.py": "precision_insertion_native_goal.py"
+  },
+  "24": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "tube_native_goal.py": "tube_native_goal.py"
+  },
+  "25": {
+    "button_native_goal.py": "button_native_goal.py",
+    "mallet_physical_strokes.py": "mallet_physical_strokes.py"
+  },
+  "26": {
+    "button_native_goal.py": "button_native_goal.py",
+    "precision_insertion_native_goal.py": "precision_insertion_native_goal_26.py"
+  },
+  "27": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "key_native_goal.py": "key_native_goal.py"
+  },
+  "28": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "pen_native_goal.py": "pen_native_goal.py"
+  },
+  "29": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "classification_live.py": "classification_live.py"
+  },
+  "30": {
+    "bottle_native_goal.py": "bottle_native_goal.py",
+    "button_native_goal.py": "button_native_goal_04.py",
+    "cover_native_goal.py": "cover_native_goal.py"
+  },
+  "31": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "tic_tac_toe_native_goal.py": "tic_tac_toe_native_goal.py"
+  },
+  "32": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "egg_native_goal.py": "egg_native_goal.py"
+  },
+  "33": {
+    "button_native_goal.py": "button_native_goal_33.py",
+    "desktop_native_goal.py": "desktop_native_goal.py"
+  },
+  "34": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "kong_native_goal.py": "kong_native_goal.py"
+  },
+  "35": {
+    "button_native_goal.py": "button_native_goal_33.py",
+    "stacking_toy_native_goal.py": "stacking_toy_native_goal.py"
+  },
+  "36": {
+    "align_blocks_live_goal.py": "align_blocks_live_goal.py",
+    "button_native_goal.py": "button_native_goal.py"
+  },
+  "37": {
+    "button_native_goal.py": "button_native_goal_33.py",
+    "equation_native_goal.py": "equation_native_goal.py"
+  },
+  "38": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "layout_native_goals.py": "layout_native_goals_38.py"
+  },
+  "39": {
+    "button_native_goal.py": "button_native_goal_33.py",
+    "classification_native_goal.py": "classification_native_goal.py"
+  },
+  "40": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "conveyor_native_goal.py": "conveyor_native_goal_40.py"
+  },
+  "41": {
+    "button_native_goal.py": "button_native_goal_33.py",
+    "placement_native_goals.py": "placement_native_goals.py"
+  },
+  "42": {
+    "button_native_goal.py": "button_native_goal_04.py",
+    "df_sph_capture_goal.py": "df_sph_capture_goal_42.py"
+  },
+  "43": {
+    "button_native_goal.py": "button_native_goal_33.py",
+    "spelling_native_goal.py": "spelling_native_goal.py"
+  },
+  "44": {
+    "button_native_goal.py": "button_native_goal.py"
+  },
+  "45": {
+    "button_native_goal.py": "button_native_goal.py",
+    "layout_native_goals.py": "layout_native_goals.py"
+  },
+  "46": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "layout_native_goals.py": "layout_native_goals_38.py"
+  },
+  "47": {
+    "button_native_goal.py": "button_native_goal.py",
+    "layout_native_goals.py": "layout_native_goals.py"
+  },
+  "48": {
+    "button_native_goal.py": "button_native_goal.py",
+    "mug_native_goal.py": "mug_native_goal.py"
+  },
+  "49": {
+    "button_native_goal.py": "button_native_goal.py",
+    "layout_native_goals.py": "layout_native_goals.py",
+    "placement_native_goals.py": "placement_native_goals_49.py",
+    "storage_native_goal.py": "storage_native_goal_49.py"
+  },
+  "50": {
+    "button_native_goal.py": "button_native_goal_13.py",
+    "sweep_native_goal.py": "sweep_native_goal_50.py"
+  }
+}

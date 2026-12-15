@@ -1,0 +1,12 @@
+{
+  "case": "sort_nesting_dolls_by_size_random",
+  "roles": [
+    "doll_005",
+    "doll_003",
+    "doll_004",
+    "doll_001",
+    "doll_002"
+  ],
+  "fixture_limits": {},
+  "control_step_limit": 1050
+}

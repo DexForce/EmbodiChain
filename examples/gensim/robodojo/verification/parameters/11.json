@@ -1,0 +1,37 @@
+{
+  "case": "pack_objects_into_box",
+  "roles": [
+    "box_001",
+    "hammer_001",
+    "shoe_001",
+    "remote_control_001",
+    "toy_car_001"
+  ],
+  "fixture_limits": {},
+  "box_bounds": [
+    [
+      -0.095,
+      -0.106,
+      0.0
+    ],
+    [
+      0.095,
+      0.106,
+      0.083
+    ]
+  ],
+  "hammer_bounds": [
+    [
+      -0.03633676235,
+      -0.07509432135,
+      0.0
+    ],
+    [
+      0.035011095,
+      0.07544128325,
+      0.02260495
+    ]
+  ],
+  "minimum_transport_clearance_m": 0.012,
+  "execution_validation_horizon": 2300
+}

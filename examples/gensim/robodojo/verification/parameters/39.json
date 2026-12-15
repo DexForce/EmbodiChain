@@ -1,0 +1,101 @@
+{
+  "case": "classify_objects_by_language",
+  "roles": [
+    "cat0_0",
+    "cat0_1",
+    "cat1_0",
+    "cat1_1",
+    "cat2_0",
+    "cat2_1",
+    "cat1_2",
+    "cat2_2"
+  ],
+  "fixture_limits": {},
+  "fixture_usd_sha256": {},
+  "metric": "original_sorting_containment",
+  "observe_uids": [
+    "cat0_0",
+    "cat0_1",
+    "cat1_0",
+    "cat1_1",
+    "cat2_0",
+    "cat2_1",
+    "cat1_2",
+    "cat2_2",
+    "basket0",
+    "basket1",
+    "basket2"
+  ],
+  "object_info": {
+    "cat0_0": {
+      "category": "toy food"
+    },
+    "cat0_1": {
+      "category": "toy food"
+    },
+    "cat1_0": {
+      "category": "bell pepper"
+    },
+    "cat1_1": {
+      "category": "bell pepper"
+    },
+    "cat2_0": {
+      "category": "ring"
+    },
+    "cat2_1": {
+      "category": "ring"
+    },
+    "basket0": {
+      "category": "basket",
+      "source_bounds": [
+        [
+          -0.12600496,
+          -0.08400816,
+          -0.03856885
+        ],
+        [
+          0.12599504,
+          0.08399184,
+          0.03843115
+        ]
+      ]
+    },
+    "basket1": {
+      "category": "basket",
+      "source_bounds": [
+        [
+          -0.12600496,
+          -0.08400816,
+          -0.03856885
+        ],
+        [
+          0.12599504,
+          0.08399184,
+          0.03843115
+        ]
+      ]
+    },
+    "basket2": {
+      "category": "basket",
+      "source_bounds": [
+        [
+          -0.12600496,
+          -0.08400816,
+          -0.03856885
+        ],
+        [
+          0.12599504,
+          0.08399184,
+          0.03843115
+        ]
+      ]
+    },
+    "cat1_2": {
+      "category": "bell pepper"
+    },
+    "cat2_2": {
+      "category": "ring"
+    }
+  },
+  "control_step_limit": 5444
+}

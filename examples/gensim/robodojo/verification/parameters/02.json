@@ -1,0 +1,10 @@
+{
+  "case": "push_T_random",
+  "roles": [
+    "block_001",
+    "pad_001"
+  ],
+  "fixture_limits": {},
+  "control_step_limit": 720,
+  "source_benchmark_step_limit": 600
+}

@@ -1,0 +1,9 @@
+{
+  "case": "swap_T",
+  "roles": [
+    "block_001",
+    "block_002"
+  ],
+  "fixture_limits": {},
+  "control_step_limit": 480
+}
