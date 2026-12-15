@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "9da84af6662ab46ea57d66664e8deae3cfd94b0b",
+  "revision": "f285cbddc082c955d2559f2bfea06c2eedce2002",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -1073,6 +1073,11 @@
       ],
       "documentation": [
         {
+          "docname": "overview/rl/model_based",
+          "label": "Differentiable and model-based RL guide",
+          "source_extension": ".md"
+        },
+        {
           "docname": "api_reference/embodichain/embodichain.lab.gym.envs",
           "label": "DifferentiableEnv documentation",
           "source_extension": ".rst"
@@ -1101,6 +1106,11 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/rl/model_based",
+          "label": "Differentiable and model-based RL guide",
+          "source_extension": ".md"
+        },
         {
           "docname": "api_reference/embodichain/embodichain.learning.rl",
           "label": "DifferentiableTrainer documentation",
