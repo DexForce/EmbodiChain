@@ -72,6 +72,13 @@ simulation:
       - -0.5416752204197018
       - 0.5416752204197018
   control_parts:
+    left_return_to_start:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
     left_arm:
     - left_joint1
     - left_joint2
@@ -1181,7 +1188,26 @@ skill_profile:
       command_preset: right_stages_the_wrist_outside_the_laptop_edge
       capabilities:
       - motion.joint_position
+  - resource_id: left_return_to_start
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_return_to_start
+      command_preset: left_start_posture
+      capabilities:
+      - motion.joint_position
   command_presets:
+  - preset_id: left_start_posture
+    control_part: left_return_to_start
+    commands:
+      park:
+      - 0.3
+      - 0.26
+      - 0.389
+      - -0.12
+      - 0.3
+      - 0.0
   - preset_id: left_arm_postures
     control_part: left_arm
     commands:

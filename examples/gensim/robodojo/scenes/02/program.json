@@ -69,7 +69,12 @@
             "preset": "planar_push"
           }
         ],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "geometry_0"
+          }
+        ]
       },
       {
         "kind": "segment",

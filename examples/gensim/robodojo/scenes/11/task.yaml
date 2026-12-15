@@ -549,3 +549,5 @@ task_program:
   execution_policy: execution_policy.yaml
 collection:
   max_attempts: 1
+evaluation:
+  component: evaluation.yaml

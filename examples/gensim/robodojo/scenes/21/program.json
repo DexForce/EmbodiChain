@@ -6,7 +6,7 @@
     "items": [
       {
         "kind": "segment",
-        "name": "call_1",
+        "name": "left_approaches_left_red_button_1",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -23,7 +23,7 @@
       },
       {
         "kind": "segment",
-        "name": "call_2",
+        "name": "left_depresses_left_red_button_1",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -36,11 +36,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_3",
+        "name": "left_releases_left_red_button_1",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -53,11 +58,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_4",
+        "name": "left_depresses_left_red_button_2",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -70,11 +80,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_5",
+        "name": "left_releases_left_red_button_2",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -87,11 +102,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_6",
+        "name": "left_depresses_left_red_button_3",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -104,11 +124,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_7",
+        "name": "left_releases_left_red_button_3",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -121,11 +146,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_8",
+        "name": "left_depresses_left_red_button_4",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -138,11 +168,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_9",
+        "name": "left_releases_left_red_button_4",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -155,11 +190,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_10",
+        "name": "left_depresses_left_red_button_5",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -172,11 +212,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_11",
+        "name": "left_releases_left_red_button_5",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -189,11 +234,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_12",
+        "name": "left_depresses_left_red_button_6",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -206,11 +256,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_13",
+        "name": "left_releases_left_red_button_6",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -223,11 +278,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_14",
+        "name": "left_depresses_left_red_button_7",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -240,11 +300,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_15",
+        "name": "left_releases_left_red_button_7",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -257,11 +322,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_16",
+        "name": "left_depresses_left_red_button_8",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -274,11 +344,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_17",
+        "name": "left_releases_left_red_button_8",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -291,11 +366,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_18",
+        "name": "left_depresses_left_red_button_9",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -308,11 +388,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "left_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_19",
+        "name": "left_releases_left_red_button_9",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -325,62 +410,16 @@
           }
         },
         "post": [],
-        "validators": []
-      },
-      {
-        "kind": "segment",
-        "name": "call_20",
-        "steps": {
-          "kind": "invoke",
-          "call": {
-            "kind": "registered",
-            "call_id": "simulation.park",
-            "arguments": {},
-            "resources": {
-              "primary": "right_approaches_blue_button"
-            }
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
           }
-        },
-        "post": [],
-        "validators": []
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_21",
-        "steps": {
-          "kind": "invoke",
-          "call": {
-            "kind": "registered",
-            "call_id": "simulation.park",
-            "arguments": {},
-            "resources": {
-              "primary": "right_depresses_blue_button"
-            }
-          }
-        },
-        "post": [],
-        "validators": []
-      },
-      {
-        "kind": "segment",
-        "name": "call_22",
-        "steps": {
-          "kind": "invoke",
-          "call": {
-            "kind": "registered",
-            "call_id": "simulation.park",
-            "arguments": {},
-            "resources": {
-              "primary": "right_releases_blue_button"
-            }
-          }
-        },
-        "post": [],
-        "validators": []
-      },
-      {
-        "kind": "segment",
-        "name": "call_23",
+        "name": "left_approaches_center_red_button_1",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -397,7 +436,7 @@
       },
       {
         "kind": "segment",
-        "name": "call_24",
+        "name": "left_depresses_center_red_button_1",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -410,11 +449,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "center_red_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_25",
+        "name": "left_releases_center_red_button_1",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -427,11 +471,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_26",
+        "name": "left_returns_to_start",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -448,7 +497,24 @@
       },
       {
         "kind": "segment",
-        "name": "call_27",
+        "name": "right_approaches_blue_button_1",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_approaches_blue_button"
+            }
+          }
+        },
+        "post": [],
+        "validators": []
+      },
+      {
+        "kind": "segment",
+        "name": "right_depresses_blue_button_1",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -461,11 +527,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "blue_pressed_alone"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_28",
+        "name": "right_releases_blue_button_1",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -478,11 +549,16 @@
           }
         },
         "post": [],
-        "validators": []
+        "validators": [
+          {
+            "kind": "condition",
+            "ref": "all_buttons_released"
+          }
+        ]
       },
       {
         "kind": "segment",
-        "name": "call_29",
+        "name": "right_returns_to_start",
         "steps": {
           "kind": "invoke",
           "call": {

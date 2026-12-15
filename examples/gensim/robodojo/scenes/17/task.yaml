@@ -791,3 +791,5 @@ usd_scene:
       uid: laptop
     /Laptop/Display:
       uid: laptop_lid
+evaluation:
+  component: evaluation.yaml

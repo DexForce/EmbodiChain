@@ -62,3 +62,5 @@ graph:
       - geometry_0_center
       - geometry_0_forward
       - geometry_0_backward
+final_acceptance:
+- geometry_0

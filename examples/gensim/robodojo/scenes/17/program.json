@@ -549,7 +549,7 @@
             "call_id": "simulation.park",
             "arguments": {},
             "resources": {
-              "primary": "left"
+              "primary": "left_return_to_start"
             }
           }
         }
