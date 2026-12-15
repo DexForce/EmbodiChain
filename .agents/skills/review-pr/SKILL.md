@@ -190,8 +190,9 @@ the findings, ask for the base or PR identifier instead of guessing.
    `related_topics` only when the diff crosses that contract boundary.
 4. If no topic matches, use `rg --files` and `rg -n` to locate callers,
    implementations, registries, exports, tests, config loaders, and entry
-   points. Do not read `docs/source/` unless public documentation is part of the
-   review surface.
+   points. Skip `docs/source/` during ordinary code tracing unless the change
+   alters user-facing behavior or public documentation is part of the review
+   surface (check mapped `user_docs` in `MAP.yaml` for user-visible changes).
 5. Read the common checks and only the affected subsystem sections in
    [references/review-matrix.md](references/review-matrix.md).
 
@@ -267,12 +268,16 @@ narrower probe is insufficient. Keep these responsibilities distinct:
 - Use the matching `add-*` or `update-*` skill only after the user asks to fix
   a finding.
 
-Review affected public docs and mapped agent context; require edits only where
-guidance becomes inaccurate or materially incomplete. A matching path or a
-behavior change alone does not establish a documentation defect. Apply the
-context lifecycle's no-update/revise/add decision; accept a brief no-update
-reason when the existing guidance still suffices. When an update is needed,
-revise its owner and check for stale or duplicated consumer summaries.
+Review affected user-facing Sphinx docs (`docs/source/`, via mapped `user_docs`
+in `MAP.yaml`), public API docs, and mapped agent context; require edits only
+where guidance becomes inaccurate or materially incomplete (for example, major
+or user-visible feature, CLI, config, or workflow changes that leave owning
+Sphinx guides stale or place user documentation only in standalone
+`docs/architecture/*.md` notes). A matching path or a behavior change alone
+does not establish a documentation defect. Apply the context lifecycle's
+no-update/revise/add decision; accept a brief no-update reason when the
+existing guidance still suffices. When an update is needed, revise its owner
+and check for stale or duplicated consumer summaries.
 
 ## 4. Prove each candidate finding
 
