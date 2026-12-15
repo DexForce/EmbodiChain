@@ -72,12 +72,7 @@ def test_ur5_open_drawer_pulls_the_rail_open() -> None:
 
     path = Path(__file__).resolve()
     completed = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import runpy, sys; runpy.run_path(sys.argv[1])['_run_ur5_open_drawer_episode']()",
-            str(path),
-        ],
+        [sys.executable, str(path)],
         cwd=path.parents[4],
         text=True,
         capture_output=True,
@@ -85,3 +80,13 @@ def test_ur5_open_drawer_pulls_the_rail_open() -> None:
         check=False,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+if __name__ == "__main__":
+    import runpy
+
+    use_task_grasps = runpy.run_path("tests/lab/expansion/_grasp_fixtures.py")[
+        "use_task_grasps"
+    ]
+    with use_task_grasps("open_drawer_ur5"):
+        _run_ur5_open_drawer_episode()

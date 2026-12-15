@@ -65,13 +65,15 @@ def _qualify_drawer_episode(env: Any) -> tuple[Any, dict[str, Any]]:
             max_contacts_per_env=256,
         )
     )
-    floor_id, handle_id = sensor.get_actor_ids(
-        "drawer", ["drawer_bottom", "large_handle_bar"]
-    )[0].tolist()
-    finger_ids = set(
-        sensor.get_actor_ids(
+    floor_id = int(sensor.get_actor_ids("drawer", ["drawer_bottom"])[0, 0])
+    # A control interval can include a push followed by separation. Keep
+    # finger/handle impulses from every physics substep of that interval.
+    handle_contacts = sensor.create_history(
+        "handle_push",
+        sensor.get_actor_ids("drawer", ["large_handle_bar"]),
+        counterpart_ids=sensor.get_actor_ids(
             "UR5", ["gripper_finger1_link_1", "gripper_finger2_link_1"]
-        )[0].tolist()
+        ),
     )
     object_ids = {part: int(sensor.get_actor_ids(part)[0, 0]) for part in _PARTS}
     current_segment = ""
@@ -125,8 +127,8 @@ def _qualify_drawer_episode(env: Any) -> tuple[Any, dict[str, Any]]:
         result = original_step(action, *args, **kwargs)
         distance = max(0.0, before - float(drawer.get_qpos()[0, 0]))
         if distance:
-            pairs = contacts()
-            if any(frozenset((handle_id, finger)) in pairs for finger in finger_ids):
+            assert sensor.dropped_contacts == 0, "Contact qualification overflowed."
+            if handle_contacts.found.any():
                 contact_closing_distance += distance
             else:
                 free_closing_distance += distance
@@ -137,6 +139,8 @@ def _qualify_drawer_episode(env: Any) -> tuple[Any, dict[str, Any]]:
         for segment in resolve_demo_segments(env):
             current_segment = segment.name
             previous_command = 0.024
+            if current_segment == "close_drawer":
+                env.sensors[sensor.cfg.uid] = sensor
             yield segment
 
     env.step = tracked_step
@@ -144,6 +148,7 @@ def _qualify_drawer_episode(env: Any) -> tuple[Any, dict[str, Any]]:
         result = execute_demo_episode(env, segments=segments())
     finally:
         env.step = original_step
+        env.sensors.pop(sensor.cfg.uid, None)
     evidence = {
         "releases": releases,
         "contact_closing_distance_m": contact_closing_distance,
@@ -271,7 +276,13 @@ if __name__ == "__main__":
     os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     status = 1
     try:
-        report = _run_episode()
+        import runpy
+
+        use_task_grasps = runpy.run_path("tests/lab/expansion/_grasp_fixtures.py")[
+            "use_task_grasps"
+        ]
+        with use_task_grasps("drawer_storage_long"):
+            report = _run_episode()
         Path(sys.argv[1]).write_text(json.dumps(report, indent=2), encoding="utf-8")
         status = 0
     except BaseException:

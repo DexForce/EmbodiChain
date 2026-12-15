@@ -59,7 +59,8 @@ profile:
       lift_height: 0.18
       grasp_settle_steps: 30
       pre_grasp_distance: 0.20
-      initial_lift_height: 0.20
+      # Clear the open drawer front while rotating toward the pickup table.
+      initial_lift_height: 0.26
       fixed_object_to_eef:
         position: [0.0, 0.0, 0.015]
         quaternion_xyzw: [1.0, 0.0, 0.0, 0.0]

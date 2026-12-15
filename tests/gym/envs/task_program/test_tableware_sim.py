@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import math
 import os
@@ -199,7 +200,16 @@ def _run_child(
     exit_code = 1
     try:
         output_dir = Path(output_directory)
-        report = _run_real_sim_episode(task_name, seed, output_dir, variant)
+        grasps = nullcontext()
+        if task_name == "hand_over":
+            import runpy
+
+            use_task_grasps = runpy.run_path("tests/lab/expansion/_grasp_fixtures.py")[
+                "use_task_grasps"
+            ]
+            grasps = use_task_grasps(f"hand_over_{variant}")
+        with grasps:
+            report = _run_real_sim_episode(task_name, seed, output_dir, variant)
         (output_dir / "outcome.json").write_text(
             json.dumps(report, allow_nan=False), encoding="utf-8"
         )

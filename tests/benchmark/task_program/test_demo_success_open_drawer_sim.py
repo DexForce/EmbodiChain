@@ -45,10 +45,14 @@ _CASE_ID = "open_drawer_live"
 _SEED = 0
 _NUM_ENVS = 1
 _SUBPROCESS_TIMEOUT_SECONDS = 180
-_RUN_PUBLIC_MAIN = (
-    "from scripts.benchmark.task_program.demo_success import main; "
-    "raise SystemExit(main())"
-)
+_RUN_PUBLIC_MAIN = """
+import runpy
+from scripts.benchmark.task_program.demo_success import main
+
+use_task_grasps = runpy.run_path('tests/lab/expansion/_grasp_fixtures.py')['use_task_grasps']
+with use_task_grasps('open_drawer_ur5'):
+    raise SystemExit(main())
+"""
 
 
 def _write_headless_cpu_gym_config(tmp_path: Path) -> Path:
@@ -130,6 +134,7 @@ def test_headless_cpu_gym_config_decodes_outside_task_directory(tmp_path: Path) 
 
 
 @pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.slow
 def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
     tmp_path: Path,
@@ -183,9 +188,6 @@ def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
     assert trial.seed == _SEED
     assert len(trial.rows) == _NUM_ENVS
     row = trial.rows[0]
-    assert row.success
-    assert row.terminal_reason == "success"
-    assert row.length > 0
 
     segments = trial.episode_result["segments"]
     assert isinstance(segments, list)
@@ -194,6 +196,9 @@ def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
     assert isinstance(segment, dict)
     assert segment["name"] == "open_drawer"
     runtime = segment["metadata"]["runtime"]
+    assert row.success, runtime
+    assert row.terminal_reason == "success"
+    assert row.length > 0
     assert runtime["kind"] == "skill_result"
     assert runtime["status"] == "completed"
     calls = runtime["calls"]

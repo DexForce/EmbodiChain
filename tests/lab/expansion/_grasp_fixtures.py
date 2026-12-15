@@ -14,25 +14,29 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Physically validated hand/object labels shared by native expansion tests."""
+"""Grasp labels shared by native expansion and manipulation tests."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import torch
 import yaml
 
-from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+from embodichain.lab.sim.affordance.grasp.cache import (
+    ValidatedGraspCache,
+    _external_grasp_label_files,
+)
 
 if TYPE_CHECKING:
     from embodichain.toolkits.graspkit.pg_grasp import AntipodalGraspPoseGeneratorCfg
 
-__all__ = ["use_recorded_grasps"]
+__all__ = ["use_recorded_grasps", "use_task_grasps"]
 
 
 @contextmanager
@@ -81,3 +85,25 @@ def use_recorded_grasps(probe: str) -> Iterator[None]:
 
     with patch.object(ValidatedGraspCache, "_lookup", lookup):
         yield
+
+
+@contextmanager
+def use_task_grasps(task: str) -> Iterator[None]:
+    """Load the task's label pairs through the same file reader as --grasp-labels."""
+    path = Path(__file__).parent / "fixtures/task_grasps.yaml"
+    entries = yaml.safe_load(path.read_text(encoding="utf-8"))[task]
+    with TemporaryDirectory() as directory:
+        for entry in entries:
+            poses = torch.tensor(entry["grasp_pose"], dtype=torch.float32)
+            mirrored = poses.clone()
+            mirrored[:, :3, :2] *= -1
+            labels = {
+                "grasp_pose": torch.stack((poses, mirrored), dim=1).flatten(0, 1),
+                "open_length": torch.tensor(
+                    entry["open_length"], dtype=torch.float32
+                ).repeat_interleave(2),
+                "variant_pairs": torch.arange(2 * len(poses)).reshape(-1, 2),
+            }
+            torch.save(labels, Path(directory) / f"{entry['key']}.pt")
+        with _external_grasp_label_files([Path(directory)]):
+            yield

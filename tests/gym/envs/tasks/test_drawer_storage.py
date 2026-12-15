@@ -324,12 +324,7 @@ def test_franka_drawer_storage_contact_pairs() -> None:
 
     path = Path(__file__).resolve()
     completed = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import runpy, sys; runpy.run_path(sys.argv[1])['_run_franka_contact_episode']()",
-            str(path),
-        ],
+        [sys.executable, str(path)],
         cwd=path.parents[4],
         text=True,
         capture_output=True,
@@ -375,3 +370,13 @@ def test_dexuni_policy_success_measures_each_drawer(tableware):
         get_qpos=lambda **kw: grip, get_link_pose=lambda link: torch.ones(count, 3)
     )
     assert env.is_task_success().tolist() == [False, True, False, False, False]
+
+
+if __name__ == "__main__":
+    import runpy
+
+    use_task_grasps = runpy.run_path("tests/lab/expansion/_grasp_fixtures.py")[
+        "use_task_grasps"
+    ]
+    with use_task_grasps("drawer_storage_franka"):
+        _run_franka_contact_episode()

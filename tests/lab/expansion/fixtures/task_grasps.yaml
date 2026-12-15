@@ -1,0 +1,67 @@
+# Object-local TCP frames (metres) for the native manipulation tests.
+# Each key binds the label to the mounted hand, mesh and collision settings.
+# Only the first orientation of each local-Z half-turn pair is stored.
+# OpenDrawer uses PhysX GraspValidator rows 50/51 with the handle facing +Y.
+# The remaining poses were calibrated in their task scenes and checked by
+# the live contact or handover tests, including dynamic replay for transfers.
+
+# UR5 on the full-size handle.
+open_drawer_ur5:
+  - key: ef9b34638f1e5ca8654c13bd89690561-7f534e8205cf8245a2f2ec22ec5d5636
+    open_length: [0.032831248]
+    grasp_pose:
+      - - [-0.9609526396, -0.2217113674, 0.165571928, 0.0001271072]
+        - [0.152686432, 0.0741712973, 0.9854875207, 0.0007951483]
+        - [-0.2307744771, 0.9722873569, -0.0374227651, 0.0008115023]
+        - [0, 0, 0, 1]
+
+# Handle dimensions and TCP offsets scaled by 0.8.
+drawer_storage_long:
+  - key: ef9b34638f1e5ca8654c13bd89690561-9858bb5868832c18d1292a4fb3a029e5
+    open_length: [0.026264999]
+    grasp_pose:
+      - - [-0.9609526396, -0.2217113674, 0.165571928, 0.0001016858]
+        - [0.152686432, 0.0741712973, 0.9854875207, 0.0006361186]
+        - [-0.2307744771, 0.9722873569, -0.0374227651, 0.0006492019]
+        - [0, 0, 0, 1]
+
+# Lying can, left and right hands at +40 and -60 mm along the can.
+hand_over_tianji_marvin:
+  - key: 86c55e364a62503bb596091649a96627-ea535ac64a57d8d2afaf839dfd614fe1
+    open_length: [0.063]
+    grasp_pose:
+      - - [1, 0, 0, 0]
+        - [0, -0.97814763, 0.20791169, 0.04]
+        - [0, -0.20791169, -0.97814763, 0.0225]
+        - [0, 0, 0, 1]
+  - key: 86c55e364a62503bb596091649a96627-149baecec0f11cb1685ebe1967a23f4a
+    open_length: [0.063]
+    grasp_pose:
+      - - [1, 0, 0, 0]
+        - [0, -0.64278764, 0.76604444, -0.06]
+        - [0, -0.76604444, -0.64278764, 0.01]
+        - [0, 0, 0, 1]
+
+# Upright can, shared gripper model approaching from opposite sides.
+hand_over_dual_franka_robotiq_arg2f_140:
+  - key: d60f5ca05d82ea02208b339b2c6461c7-e0cc3b0e63bfdc9a0f0fa21f65fedb38
+    open_length: [0.063, 0.063]
+    grasp_pose:
+      - - [1, 0, 0, 0]
+        - [0, -0.90630782, -0.42261827, 0.025]
+        - [0, 0.42261827, -0.90630782, 0]
+        - [0, 0, 0, 1]
+      - - [1, 0, 0, 0]
+        - [0, 0.90630782, -0.42261827, -0.033]
+        - [0, 0.42261827, 0.90630782, 0]
+        - [0, 0, 0, 1]
+
+# Franka, vertical finger closure 35 mm off the centre of the handle.
+drawer_storage_franka:
+  - key: 82377a373376a8f765e06ec341eb7fa9-455230334a5bd00947e500d7085295ce
+    open_length: [0.032]
+    grasp_pose:
+      - - [0, 1, 0, 0]
+        - [0, 0, 1, 0]
+        - [1, 0, 0, -0.035]
+        - [0, 0, 0, 1]
