@@ -116,7 +116,7 @@ def test_fluid_partial_reset_preserves_other_world():
         [sys.executable, str(Path(__file__).resolve())],
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=240,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 

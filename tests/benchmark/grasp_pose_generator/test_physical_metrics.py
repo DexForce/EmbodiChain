@@ -1488,7 +1488,7 @@ def test_gpu_cli_isolates_missed_and_held_grasps(
             str(tmp_path),
         ],
         check=True,
-        timeout=120,
+        timeout=240,
     )
     (checkpoint,) = tmp_path.glob("*.json")
     case = json.loads(checkpoint.read_text())

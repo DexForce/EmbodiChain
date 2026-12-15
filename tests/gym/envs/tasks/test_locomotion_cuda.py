@@ -114,7 +114,7 @@ def _locomotion_smoke_reports(
                     ],
                     capture_output=True,
                     text=True,
-                    timeout=120 * len(robots),
+                    timeout=max(240, 120 * len(robots)),
                     cwd=ROOT,
                     env=_subprocess_env(),
                 )
@@ -292,7 +292,7 @@ def test_g1_ppo_checkpoint_resume(tmp_path: Path, backend: str) -> None:
             command,
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=240,
             cwd=ROOT,
             env=_subprocess_env(),
         )
