@@ -14,402 +14,264 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Prepare stock-CLI input YAML from verified, already extracted Task20 archives."""
+"""Stage content-pinned Task20 models and optionally restore one cold run."""
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
-from functools import cache
+from contextlib import ExitStack
 from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
-import subprocess
-from xml.etree import ElementTree
+import re
+import shutil
+from tempfile import TemporaryDirectory
+from urllib.parse import quote, urlsplit
+from urllib.request import urlopen
+from zipfile import ZipFile
 
 import yaml
 
+__all__ = ["main"]
+
 SUITE = Path(__file__).resolve().parent
 ROBOTS = ("franka", "ur10", "tianji")
-RESOURCE_FIELDS = frozenset(
-    {"fpath", "file_path", "urdf_path", "xml_path", "trajectory", "assembly_manifest"}
-)
-ASSET = "asset:"
 
 
-def load_yaml(path: Path) -> dict:
-    value = yaml.safe_load(path.read_bytes())
-    if not isinstance(value, dict):
-        raise ValueError(f"Expected a YAML mapping: {path}")
-    return value
-
-
-@cache
-def digest(path: Path) -> str:
+def _digest(path: Path) -> str:
     with path.open("rb") as stream:
         return file_digest(stream, "sha256").hexdigest()
 
 
-def fingerprint(value: dict) -> str:
-    # Output owner paths are deliberately absent from this content identity.
-    return sha256(
-        json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
-    ).hexdigest()
+def _path(root: Path, relative: str) -> Path:
+    """Reject absolute paths, traversal and symlink parents, including dangling links."""
+    rel = Path(relative)
+    if not rel.parts or rel.is_absolute() or ".." in rel.parts or "\\" in relative:
+        raise ValueError(f"Unsafe asset path: {relative}")
+    target = root / rel
+    if root.is_symlink() or target.parent.resolve() != target.parent:
+        raise ValueError(f"Unexpected asset directory: {target.parent}")
+    return target
 
 
-def asset_paths(value: object, relocate: Callable[[str], str]) -> object:
-    if isinstance(value, list):
-        return [asset_paths(item, relocate) for item in value]
-    if isinstance(value, dict):
-        return {
-            key: (
-                relocate(item)
-                if key in RESOURCE_FIELDS and isinstance(item, str)
-                else asset_paths(item, relocate)
-            )
-            for key, item in value.items()
-        }
-    return value
+def _check(path: Path, expected: str) -> None:
+    if path.is_symlink() or not path.is_file() or _digest(path) != expected:
+        raise ValueError(f"Asset SHA-256 mismatch or unsafe file: {path}")
 
 
-def canonical_input(
-    value: dict, owner: Path, assets: Path, aliases: dict[Path, Path]
-) -> dict:
-    def relocate(path: str) -> str:
-        if not path.startswith(("./", "../")):
-            return path
-        logical = Path(os.path.abspath(owner.parent / path)).relative_to(assets)
-        return ASSET + aliases.get(logical, logical).as_posix()
-
-    return asset_paths(value, relocate)
+def _write(path: Path, data: bytes, expected: str) -> None:
+    if sha256(data).hexdigest() != expected:
+        raise ValueError(f"Member SHA-256 mismatch: {path}")
+    if not os.path.lexists(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(data)
+    _check(path, expected)
 
 
-def apply_changes(value: dict, changes: list[dict]) -> None:
-    for change in changes:
-        path = change["at"]
-        if not isinstance(path, list):
-            raise ValueError("Each change must address a YAML path.")
-        parts = set(change)
-        if parts == {"at", "order"}:
-            mapping = value
-            for key in path:
-                mapping = mapping[key]
-            order = change["order"]
-            if (
-                not isinstance(mapping, dict)
-                or set(mapping) != set(order)
-                or len(mapping) != len(order)
-            ):
-                raise ValueError(f"Invalid key order at {path!r}")
-            entries = {key: mapping[key] for key in order}
-            mapping.clear()
-            mapping.update(entries)
-            continue
-        if not path:
-            raise ValueError("Each change must address a non-empty YAML path.")
-        parent = value
-        for key in path[:-1]:
-            parent = parent[key]
-        key = path[-1]
-        if parts == {"at", "value"}:
-            parent[key] = change["value"]
-        elif parts == {"at", "append"} and isinstance(parent[key], list):
-            parent[key].extend(change["append"])
-        elif parts == {"at", "remove"} and change["remove"] is True:
-            del parent[key]
-        else:
-            raise ValueError(f"Invalid change at {path!r}")
-
-
-def inside(root: Path, path: Path) -> Path:
-    if path.is_absolute() or ".." in path.parts:
-        raise ValueError(f"Invalid bundle member: {path}")
-    full = root / path
-    if not full.resolve(strict=True).is_relative_to(root.resolve()):
-        raise ValueError(f"Bundle member escapes its root: {path}")
-    return full
-
-
-def verify_member(root: Path, member: Path, integrity: dict) -> Path:
-    path = inside(root, member)
-    if digest(path.resolve()) != integrity[member.as_posix()]:
-        raise ValueError(f"Bundle member SHA-256 mismatch: {member}")
-    return path
-
-
-def archive_integrity(archive: Path, manifest_name: str = "integrity.json") -> dict:
-    """Read the member hashes from a pinned standard or tabletop archive."""
-    if manifest_name not in ("integrity.json", "manifest.json"):
-        raise ValueError(f"Unsupported archive manifest: {manifest_name}")
-    document = json.loads(
-        subprocess.check_output(
-            [
-                "tar",
-                "--zstd",
-                "--occurrence=1",
-                "-xOf",
-                str(archive),
-                "./" + manifest_name,
-            ]
-        )
-    )
-    if manifest_name == "manifest.json":
-        return {
-            f"payload/{name}": entry["sha256"]
-            for name, entry in document["files"].items()
-        }
-    return document
-
-
-def short_members(task: str, spec: dict, integrity: dict) -> dict[Path, Path]:
-    short_root = Path("stock_cli_inputs") / f"{task}-tianji"
-    result = {
-        short_root / alias: Path(source)
-        for alias, source in spec["scene_files"].items()
-    }
-    robot_root = Path(spec["robot_directory"])
-    for member in map(Path, integrity):
-        if member.is_relative_to(robot_root):
-            result[short_root / "r" / member.relative_to(robot_root)] = member
-    return result
-
-
-def relocated_members(task: str, spec: dict, integrity: dict) -> dict[Path, Path]:
-    """Map the byte-preserving short-path layout used by later Tianji demos."""
-    if spec["archive"] != task:
-        raise ValueError("The relocation manifest names a different task archive.")
-    result = {}
-    for item in spec["assets"]:
-        source, destination = Path(item["archive_source"]), Path(item["copy"])
-        if any(
-            path.is_absolute() or ".." in path.parts for path in (source, destination)
-        ):
-            raise ValueError("Relocation paths must stay inside the task archive.")
-        if item["sha256"] != integrity[source.as_posix()]:
-            raise ValueError(f"Unexpected relocation source SHA-256: {source}")
-        key = Path(task) / destination
-        if key in result:
-            raise ValueError(f"Duplicate relocation target: {destination}")
-        result[key] = source
-    return result
-
-
-def write_once(path: Path, content: str) -> None:
+def _alias(path: Path, target: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with path.open("x", encoding="utf-8") as stream:
-            stream.write(content)
-    except FileExistsError:
-        if path.is_symlink() or path.read_text(encoding="utf-8") != content:
-            raise ValueError(
-                f"Stale prepared input; use a fresh asset staging root: {path}"
-            )
+    relative = os.path.relpath(target, path.parent)
+    if not os.path.lexists(path):
+        path.symlink_to(relative, target_is_directory=target.is_dir())
+    if not path.is_symlink() or os.readlink(path) != relative or not target.exists():
+        raise ValueError(f"Conflicting asset link: {path}")
 
 
-def derive_robot_urdf(root: Path, recipe: dict, integrity: dict) -> tuple[Path, str]:
-    """Materialize a pinned joint-frame correction without changing mesh bytes."""
-    base = Path(recipe["base"])
-    source = verify_member(root, base, integrity)
-    name = recipe["output"]
-    if (
-        Path(name).name != name
-        or name == base.name
-        or Path(name).suffix != ".urdf"
-        or base.suffix != ".urdf"
-    ):
-        raise ValueError("Derived URDF must be a new sibling of its source.")
-    target = source.with_name(name)
-    text = source.read_bytes().decode("utf-8")
-    serialization = recipe.get("serialization", "text")
-    if serialization == "elementtree":
-        parser = ElementTree.XMLParser(
-            target=ElementTree.TreeBuilder(insert_comments=True)
-        )
-        model = ElementTree.fromstring(text, parser=parser)
-    elif serialization == "text":
-        model = ElementTree.fromstring(text)
-    else:
-        raise ValueError(f"Unknown URDF serialization: {serialization}")
-    for change in recipe["joint_origins"]:
-        name, before, after = change["joint"], change["before"], change["after"]
-        joint = next(
-            (item for item in model.findall("joint") if item.get("name") == name),
-            None,
-        )
-        origin = None if joint is None else joint.find("origin")
-        if origin is None or origin.get("xyz") != before:
-            raise ValueError(f"Unexpected source origin: {name}")
-        if serialization == "elementtree":
-            origin.set("xyz", after)
-        else:
-            # Preserve the proven URDF bytes apart from the exact origin edits.
-            start = text.index(f'<joint name="{name}" ')
-            end = text.index("</joint>", start)
-            block = text[start:end]
-            old, new = f'xyz="{before}"', f'xyz="{after}"'
-            if block.count(old) != 1:
-                raise ValueError(f"Expected one source origin for joint {name}")
-            text = text[:start] + block.replace(old, new) + text[end:]
-    if serialization == "elementtree":
-        text = ElementTree.tostring(
-            model, encoding="utf-8", xml_declaration=True
-        ).decode("utf-8")
-    elif not text.endswith("\n"):
-        text += "\n"
-    actual = sha256(text.encode()).hexdigest()
-    if actual != recipe["sha256"]:
-        raise ValueError(f"Derived URDF SHA-256 mismatch: {target}")
-    ElementTree.fromstring(text)
-    write_once(target, text)
-    return target.relative_to(root), actual
+class _Store:
+    """Resolve a local dataset mirror, or fetch pinned bytes into that mirror."""
 
+    def __init__(self, args: argparse.Namespace, lock: dict):
+        self.root = args.dataset_root.expanduser().resolve()
+        self.offline = args.offline
+        self.repo = lock["repository"]
+        self.mirror = args.source_url
+        self.revision = args.revision or lock.get("revision")
 
-def prepare(
-    suite: Path, task: str, archive: Path | None = None, robot: str | None = None
-) -> None:
-    assets = suite / "assets"
-    manifest = load_yaml(suite / "sources.yaml")["archives"]
-    task_dir = suite / "tasks" / task
-    if task in manifest:
-        available = tuple(manifest[task].get("robots", ROBOTS))
-        archive_keys = {item: task for item in available}
-    else:
-        archive_keys = {
-            item: f"{task}-{item}" for item in ROBOTS if f"{task}-{item}" in manifest
-        }
-        available = tuple(archive_keys)
-    prepared = assets / "stock_cli_prepared"
-    if not prepared.resolve().is_relative_to(assets.resolve()):
-        raise ValueError(
-            f"Prepared components must stay under the asset root: {prepared}"
-        )
-    if (
-        not available
-        or len(set(available)) != len(available)
-        or set(available) - set(ROBOTS)
-    ):
-        raise ValueError(f"Invalid embodiment list for {task}.")
-    if robot is not None and robot not in available:
-        raise ValueError(f"No stock-CLI selector for {task}/{robot}.")
-    selected = available if robot is None else (robot,)
-    if archive is not None and len({archive_keys[item] for item in selected}) != 1:
-        raise ValueError(
-            "Use --robot when passing --archive for separate robot bundles."
-        )
-    for item in selected:
-        if not (task_dir / f"task.{item}.stock-cli.yaml").is_file():
-            raise FileNotFoundError(f"Missing stock-CLI selector for {task}/{item}.")
-    archives = {}
-    for robot in selected:
-        key = archive_keys[robot]
-        if key not in archives:
-            bundle = manifest[key]
-            root = assets / key
-            path = archive or root / "input.tar.zst"
-            if digest(path.resolve()) != bundle["sha256"]:
+    def get(self, spec: dict) -> Path:
+        name = spec["path"]
+        target = _path(self.root, name)
+        if not os.path.lexists(target):
+            if self.offline:
+                raise FileNotFoundError(f"Not in the offline mirror: {target}")
+            revision = spec.get("revision", self.revision)
+            if self.mirror and "revision" not in spec:
+                base = self.mirror.rstrip("/")
+                parsed = urlsplit(base)
+                if parsed.scheme != "https" and not (
+                    parsed.scheme == "http"
+                    and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+                ):
+                    raise ValueError("Use HTTPS or a loopback HTTP mirror.")
+            elif revision and re.fullmatch("[0-9a-f]{40}", revision):
+                base = f"https://huggingface.co/datasets/{self.repo}/resolve/{revision}"
+            else:
                 raise ValueError(
-                    f"Expected the pinned {bundle['path']} archive: {path}"
+                    "Supply --dataset-root, --source-url or a pinned --revision."
                 )
-            integrity = archive_integrity(
-                path, bundle.get("integrity_manifest", "integrity.json")
-            )
-            archives[key] = (root, integrity)
-        archive_root, integrity = archives[key]
-        case = task_dir / "stock_cli" / robot
-        recipe_path = case / "inputs.yaml"
-        recipes = load_yaml(recipe_path) if recipe_path.is_file() else {}
-        selector = load_yaml(task_dir / f"task.{robot}.stock-cli.yaml")
-        short = (
-            short_members(task, load_yaml(case / "short-assets.yaml"), integrity)
-            if (case / "short-assets.yaml").is_file()
-            else {}
-        )
-        relocated = task_dir / "stock_cli/tianji-asset-relocation.yaml"
-        if robot == "tianji" and relocated.is_file():
-            extra = relocated_members(key, load_yaml(relocated), integrity)
-            if short.keys() & extra.keys():
-                raise ValueError("Two relocation declarations share a target.")
-            short.update(extra)
-            for member, source in extra.items():
-                target = inside(archive_root, member.relative_to(key))
-                if digest(target.resolve()) != integrity[source.as_posix()]:
-                    raise ValueError(f"Relocated asset SHA-256 mismatch: {member}")
-        aliases = {Path(key) / src: dst for dst, src in short.items()}
-        derived = {}
-        urdf_recipe = case / "urdf-origins.yaml"
-        if urdf_recipe.is_file():
-            member, checksum = derive_robot_urdf(
-                archive_root, load_yaml(urdf_recipe), integrity
-            )
-            derived[Path(key) / member] = checksum
-        links = prepared / task / robot
-        if not links.resolve().is_relative_to(prepared.resolve()):
-            raise ValueError(f"Prepared case escapes its root: {links}")
-        for kind in ("environment", "embodiment"):
-            if kind not in recipes:
-                # Unchanged components keep their direct archive selection.
-                owner = Path(os.path.abspath(task_dir / selector[kind]["component"]))
-                verify_member(archive_root, owner.relative_to(archive_root), integrity)
-                continue
-            recipe = recipes[kind]
-            base = verify_member(archive_root, Path(recipe["base"]), integrity)
-            values = canonical_input(load_yaml(base), base, assets, aliases)
-            apply_changes(values, recipe["changes"])
-            identity = fingerprint(values)
-            if identity != recipe["resolved_sha256"]:
-                raise ValueError(f"Unexpected resolved {kind} for {task}/{robot}")
-            output = links / f"{kind}.yaml"
-            if kind == "embodiment":
-                # Exact robot declarations share a materialized component.
-                output = prepared / "embodiments" / f"{identity}.yaml"
-                if not output.parent.resolve().is_relative_to(prepared.resolve()):
-                    raise ValueError("Shared robot components escape the staging root.")
-
-            def relocate(path: str) -> str:
-                if not path.startswith(ASSET):
-                    if Path(path).is_absolute():
-                        raise ValueError(f"Unpinned resource path: {path}")
-                    return path
-                logical = Path(path.removeprefix(ASSET))
-                if logical in derived:
-                    resource = inside(assets, logical)
-                    if digest(resource.resolve()) != derived[logical]:
-                        raise ValueError(f"Derived asset SHA-256 mismatch: {resource}")
-                elif logical in short:
-                    resource = assets / logical
-                    if (
-                        digest(resource.resolve(strict=True))
-                        != integrity[short[logical].as_posix()]
-                    ):
-                        raise ValueError(f"Short asset SHA-256 mismatch: {resource}")
-                else:
-                    member = logical.relative_to(key)
-                    resource = verify_member(archive_root, member, integrity)
-                relative = os.path.relpath(resource, output.parent)
-                return (
-                    relative if relative.startswith(("./", "../")) else "./" + relative
-                )
-
-            resolved = asset_paths(values, relocate)
-            write_once(output, yaml.safe_dump(resolved, sort_keys=False))
-            if kind == "embodiment":
-                links.mkdir(parents=True, exist_ok=True)
-                link = links / "embodiment.yaml"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # Publish only a verified file; a concurrent download must match it.
+            with TemporaryDirectory(dir=target.parent) as staging:
+                part = Path(staging) / "download"
+                with (
+                    urlopen(f"{base}/{quote(name)}", timeout=120) as src,
+                    part.open("xb") as dst,
+                ):
+                    remaining = spec["size"]
+                    while block := src.read(1024 * 1024):
+                        remaining -= len(block)
+                        if remaining < 0:
+                            raise ValueError(f"Oversized download: {name}")
+                        dst.write(block)
+                if remaining:
+                    raise ValueError(f"Truncated download: {name}")
+                _check(part, spec["sha256"])
                 try:
-                    link.symlink_to(os.path.relpath(output, link.parent))
+                    os.link(part, target)
                 except FileExistsError:
-                    if not link.is_symlink() or link.resolve(strict=True) != output:
-                        raise ValueError(f"Stale prepared robot link: {link}")
+                    pass
+        _check(target, spec["sha256"])
+        return target
+
+
+def _check_config(task: str, robot: str, expected: dict) -> None:
+    folder = SUITE / "tasks" / task
+    selector = folder / f"task.{robot}.yaml"
+    _check(selector, expected["selector"])
+    cfg = yaml.safe_load(selector.read_bytes())
+    paths = {k: cfg[k]["component"] for k in ("environment", "embodiment")}
+    paths.update(cfg["task_program"])
+    for key, name in paths.items():
+        _check(_path(folder, name), expected[key])
+
+
+def _models(manifest: dict, row: dict, scene: dict, paths: dict) -> None:
+    assets = SUITE / "assets"
+    members = {digest: name for name, digest in scene["files"].items()}
+    with ExitStack() as stack:
+        zips = {key: stack.enter_context(ZipFile(p)) for key, p in paths.items()}
+        for name, digest in row["scene"].items():
+            _write(_path(assets, name), zips["scene"].read(members[digest]), digest)
+        # A short model root preserves the URDF's relative mesh and material paths.
+        for alias, identity in row["robots"].items():
+            model = manifest["models"][identity]
+            root = _path(assets, "r/" + identity)
+            for name, digest in model["files"].items():
+                package, entry = manifest["robot_files"][digest]
+                _write(_path(root, name), zips[package].read(entry), digest)
+            _alias(_path(assets, alias), _path(root, model["entry"]))
+
+
+def _restore(state: Path, row: dict, paths: dict) -> None:
+    """Restore pinned collision and label bytes, never import or unpickle archive data."""
+    if state.is_symlink() or (state.exists() and any(state.iterdir())):
+        raise ValueError("Use a new empty --state-root for each deployment.")
+    state = state.resolve()
+    data = state / "d"
+    for key in row["registry"]:
+        src = paths[key]
+        # Registry archives are already pinned in full. Do not follow ZIP links.
+        dest = _path(data, f"download/{key}/{src.name}")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with src.open("rb") as stream, dest.open("xb") as target:
+            shutil.copyfileobj(stream, target)
+        _check(dest, _digest(src))
+        folder = _path(data, "extract/" + key)
+        with ZipFile(dest) as archive:
+            for member in archive.infolist():
+                if member.is_dir():
+                    continue
+                target = _path(folder, member.filename)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member) as stream, target.open("xb") as dest_stream:
+                    shutil.copyfileobj(stream, dest_stream)
+        if key in row["aliases"]:
+            _alias(_path(data, key), folder)
+
+    with ZipFile(paths["frozen"]) as archive:
+        for group, folder, suffix in (
+            ("collision", "h/.cache/dexsim/convex_decomposition", ".obj"),
+            ("labels", "labels", ".pt"),
+        ):
+            root = _path(state, folder)
+            root.mkdir(parents=True, exist_ok=True)
+            for name, digest in row[group].items():
+                if Path(name).name != name or not name.endswith(suffix):
+                    raise ValueError(f"Unexpected frozen input: {name}")
+                _write(_path(root, name), archive.read(f"blobs/{digest}"), digest)
 
 
 def main() -> None:
+    """Fetch, verify and stage the selected Task20 deployment inputs."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("task", type=int, choices=range(1171, 1191))
-    parser.add_argument("--archive", type=Path)
+    parser.add_argument("task", nargs="?", type=int, choices=range(1171, 1191))
     parser.add_argument("--robot", choices=ROBOTS)
+    parser.add_argument(
+        "--dataset-root", type=Path, default=Path.home() / ".cache" / "task20"
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--offline", action="store_true")
+    mode.add_argument(
+        "--source-url", help="Dataset mirror root (HTTPS or loopback HTTP)"
+    )
+    mode.add_argument("--revision", help="Full Hugging Face dataset commit")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
+        "--download-only",
+        action="store_true",
+        help="Cache all selected inputs without staging",
+    )
+    action.add_argument(
+        "--state-root", type=Path, help="Restore one fresh run including frozen inputs"
+    )
     args = parser.parse_args()
-    prepare(SUITE, f"task{args.task}", args.archive, args.robot)
+    if not args.task and not args.download_only:
+        parser.error("specify a task or use --download-only")
+    if args.state_root and not args.robot:
+        parser.error("--state-root requires --robot")
+
+    lock = yaml.safe_load((SUITE / "sources.yaml").read_bytes())
+    store = _Store(args, lock)
+    index = store.get(
+        dict(path=lock["manifest"], size=lock["size"], sha256=lock["sha256"])
+    )
+    manifest = json.loads(index.read_bytes())
+    if (
+        manifest["schema"] != "task20-scene-assets-1"
+        or manifest["repository"] != lock["repository"]
+    ):
+        raise ValueError("Unexpected Task20 asset manifest")
+    cached = {}
+    for number in ([args.task] if args.task else range(1171, 1191)):
+        task = f"task{number}"
+        scene = manifest["scenes"][task]
+        for robot in ([args.robot] if args.robot else ROBOTS):
+            key = f"{number}-{robot}"
+            row = manifest["deployments"][key]
+            _check_config(task, robot, row["controls"])
+            needed = {
+                manifest["robot_files"][digest][0]
+                for uid in row["robots"].values()
+                for digest in manifest["models"][uid]["files"].values()
+            }
+            specs = {"scene": scene}
+            if args.state_root or args.download_only:
+                needed.update(row["registry"])
+                specs["frozen"] = manifest["frozen_inputs"]
+            specs.update({k: manifest["components"][k] for k in sorted(needed)})
+            for spec in specs.values():
+                if spec["sha256"] not in cached:
+                    cached[spec["sha256"]] = store.get(spec)
+            if not args.download_only:
+                paths = {k: cached[v["sha256"]] for k, v in specs.items()}
+                _models(manifest, row, scene, paths)
+                if args.state_root:
+                    _restore(args.state_root, row, paths)
+                print(
+                    f"{key}: verified {len(row['scene'])} scene assets and {len(row['robots'])} robot roots"
+                )
+    print(f"Verified manifest {lock['sha256']} and {len(cached)} packages")
 
 
 if __name__ == "__main__":

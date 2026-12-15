@@ -13,6 +13,6 @@
 [双环境复检](../../README.md#paired-reset-checks)中，Franka 调整杯子在托盘内的目标位置和偏航，
 两端均为 55.12 s。Tianji 将取物接近距离改为 92 mm，Conda 为 65.92 s，Docker 为 67.44 s。
 
-## 复跑
+## 从初态复跑
 
-按[共用暂存与复跑说明](../../README.md#reproduce-a-task1186-1190-deployment)执行。兼容 EmbodiChain 运行时以 `c7a128a92ae537359501c94ae0d6e873864b0ac0` 为基线，DexSim 0.7.0rc1、Newton 1.8.0，seed 0。
+按[统一准备与运行步骤](../../README.md#stage-assets-and-inspect-a-deployment)设置 `task=1187`，选择 `franka`、`ur10` 或 `tianji`。上面的时长和结果为历史复现记录。

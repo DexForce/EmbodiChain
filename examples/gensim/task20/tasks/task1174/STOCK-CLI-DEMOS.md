@@ -28,24 +28,6 @@ UR10 调整取杯接近距离、闭爪时序和托盘释放高度，两端均为
 - Tianji：首次放杯用机器垫的竖直坐标系；保留本构型原来经托盘上空的路线。左手用原实抓选中的标签，右手用该构型自己的独立侧抓标签。
 - UR10 和 Tianji 的取杯及持杯使用各自校准的右腕杯具坐标系；物理关节、夹爪几何和按键轨迹未使用另一构型的参数。
 
-## 资产与命令
+## 从初态复跑
 
-按 [来源清单](../../sources.yaml) 中 Task1174 的归档和 SHA-256 原布局解包到 `examples/gensim/task20/assets/task1174`。保留碰撞网格和 USD 相对依赖。Tianji 为规避 DexSim 的长路径断言，按[短路径准备步骤](../../README.md#stage-short-tianji-paths)设置 `TASK20_TASK=1174`。该步骤读取本题的 `stock_cli/tianji/short-assets.yaml` 和归档校验清单，只复制同字节资源，并把短路径目录链接到 `examples/gensim/task20/assets/stock_cli_inputs/task1174-tianji`。资产、标签、轨迹或视频均不包含在源码补丁中。
-
-使用同一环境和独立数据根。抓姿生成、仿真和渲染通过两窗口共用的准入锁串行调度；整机 `MemAvailable` 不大于 2 GiB 时只停止本次进程树。
-
-```bash
-robot=franka  # 或 ur10 / tianji
-config="examples/gensim/task20/tasks/task1174/task.${robot}.stock-cli.yaml"
-root="$(mktemp -d)"
-export EMBODICHAIN_DATA_ROOT="$root/data"
-mkdir -p "$root/labels"
-python examples/gensim/task20/prepare_stock_cli.py 1174
-python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
-python -m embodichain.lab.scripts.run_task \
-  --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \
-  --device cpu --headless --renderer no-render --max_episodes 1 \
-  --record_trajectory --trajectory_save_dir "$root/native" --debug-mode
-```
-
-本补丁中的抓姿由本次验证几何固化在 YAML 中并附有本地来源回执，执行不会读取旧轨迹或依赖重命名后的标签缓存。各构型的入盘、归位及按钮回弹须从新实跑回执和对应完整录像单独复核。
+按[统一准备与运行步骤](../../README.md#stage-assets-and-inspect-a-deployment)设置 `task=1174`，选择 `franka`、`ur10` 或 `tianji`。上面的时长和结果为历史复现记录。
