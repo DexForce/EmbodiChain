@@ -33,8 +33,13 @@ from embodichain.learning.rl import (
     DifferentiableTrainerCfg,
     stratified_rollout_value,
 )
-from embodichain.learning.rl.algo import APG, APGCfg
-from embodichain.learning.rl.policies import ActorOnly
+from embodichain.learning.rl.algo import (
+    APG,
+    APGActorCritic,
+    APGActorCriticCfg,
+    APGCfg,
+)
+from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 from embodichain.learning.rl.utils import LRSchedulerCfg, OptimizerCfg
 
 
@@ -871,14 +876,24 @@ def test_variable_horizon_requires_update_budget_for_implicit_lr_curve() -> None
 
 
 @pytest.mark.parametrize("rollout_mode", ["segmented", "complete"])
+@pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
 def test_consumed_rollouts_are_released_before_further_collection_or_fitting(
-    monkeypatch, rollout_mode
+    monkeypatch, rollout_mode, algo_name
 ):
     import weakref
 
     env = _QuadraticActionEnv()
-    policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
-    algorithm = APG(APGCfg(device="cpu"), policy)
+    if algo_name == "apg":
+        policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
+        algorithm = APG(APGCfg(device="cpu"), policy)
+    else:
+        policy = ActorCritic(
+            1, 1, env.device, actor=nn.Linear(1, 1), critic=nn.Linear(1, 1)
+        )
+        algorithm = APGActorCritic(
+            APGActorCriticCfg(device="cpu", critic_epochs=1, critic_minibatches=1),
+            policy,
+        )
     trainer = DifferentiableTrainer(
         DifferentiableTrainerCfg(
             rollout_mode=rollout_mode,
@@ -909,3 +924,56 @@ def test_consumed_rollouts_are_released_before_further_collection_or_fitting(
     monkeypatch.setattr(algorithm, "finish_update", finish_after_release)
     trainer.update_once()
     assert len(completed) == 2
+
+
+def test_differentiable_trainer_cfg_roundtrip_and_yaml_null_handling(
+    tmp_path: Path,
+) -> None:
+    from embodichain.learning.rl.adversarial_dr import AdversarialDRCfg
+    from embodichain.learning.rl.train import (
+        _differentiable_config,
+        _train_differentiable,
+    )
+
+    cfg = DifferentiableTrainerCfg(
+        rollout_mode="ahac",
+        adversarial_dr=AdversarialDRCfg(seed=7, adv_warmup_updates=2),
+        bptt_options={"min_segment_length": 2},
+    )
+    restored = DifferentiableTrainerCfg(**cfg.to_dict())
+    assert isinstance(restored.adversarial_dr, AdversarialDRCfg)
+    assert restored.adversarial_dr.seed == 7
+    assert restored.bptt_options == {"min_segment_length": 2}
+
+    with pytest.raises(TypeError, match="adversarial_dr"):
+        DifferentiableTrainerCfg(adversarial_dr=True)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="bptt_options"):
+        DifferentiableTrainerCfg(bptt_options=[1, 2])  # type: ignore[arg-type]
+
+    decoded = _differentiable_config(
+        {"segment_length": 4, "update_horizon": None, "adversarial_dr": None},
+        seed=0,
+        checkpoint_dir=tmp_path,
+        exp_name="exp",
+        eval_freq=0,
+        eval_seed=1,
+        use_wandb=False,
+    )
+    assert decoded.update_horizon == 4
+    with pytest.raises(TypeError, match="adversarial_dr"):
+        _differentiable_config(
+            {"adversarial_dr": True}, 0, tmp_path, "exp", 0, 1, False
+        )
+    with pytest.raises(TypeError, match="bptt_options"):
+        _differentiable_config(
+            {"bptt_options": [1, 2]}, 0, tmp_path, "exp", 0, 1, False
+        )
+
+    calls: list[dict[str, int]] = []
+
+    class _StubTrainer:
+        def train(self, **kwargs):
+            calls.append(kwargs)
+
+    _train_differentiable(_StubTrainer(), {"total_timesteps": None}, 5)  # type: ignore[arg-type]
+    assert calls == [{"total_updates": 5}]

@@ -125,7 +125,11 @@ class DifferentiationCfg:
                 )
             params.append(item)
         self.params = tuple(params)
-        if self.mode != "dynamics" and (self.params or self.actuator_names):
+        if (
+            self.mode is not MISSING
+            and self.mode != "dynamics"
+            and (self.params or self.actuator_names)
+        ):
             raise ValueError(
                 "Named physics parameters and actuators require dynamics mode."
             )

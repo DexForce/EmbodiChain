@@ -158,9 +158,16 @@ class _SceneTransition:
             raise ValueError("Neural dynamics expects model-order joint_f.")
         if self.mode == "dynamics" and not set(control) <= {"target", "wrench"}:
             raise ValueError("Dynamics expects target and/or wrench controls.")
-        if self._target_indices is not None:
+        target = control.get("target")
+        if self._target_indices is not None and target is not None:
+            expected_actuators = int(self._target_indices.numel())
+            if target.ndim < 1 or target.shape[-1] != expected_actuators:
+                raise ValueError(
+                    f"Dynamics target must end with {expected_actuators} actuator "
+                    f"columns, got shape {tuple(target.shape)}."
+                )
             control = dict(
-                control, target=control["target"].index_select(-1, self._target_indices)
+                control, target=target.index_select(-1, self._target_indices)
             )
         parameters = (
             self.binding.build_step_params() if self.binding is not None else None

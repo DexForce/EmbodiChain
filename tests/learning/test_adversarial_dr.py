@@ -77,12 +77,13 @@ class _SyntheticParamDiffEnv:
             self.num_envs, dtype=torch.long, device=self.device
         )
         self._phi: dict[str, torch.Tensor] | None = None
+        self._drag_bounds: tuple[float, float] = (0.2, 2.2)
 
     def physics_param_bounds(
         self,
     ) -> dict[str, tuple[torch.Tensor | float, torch.Tensor | float]]:
         return {
-            "drag": (0.2, 2.2),
+            "drag": self._drag_bounds,
             "bonus": (0.1, 1.1),
         }
 
@@ -284,6 +285,27 @@ def test_grad_advdr_controller_requires_protocol() -> None:
 
     with pytest.raises(TypeError, match="DifferentiablePhysicsParamsProtocol"):
         GradAdvDRController(AdversarialDRCfg(), _NotParamEnv())  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="non-negative"):
+        DiffPhysicsParamSpec("body_mass", -1)
+    with pytest.raises(TypeError, match="booleans"):
+        DiffPhysicsParamSpec("body_mass", 0, bounds=(False, True))
+
+    roundtrip_cfg = DiffMuJoCoCfg(
+        params=(
+            DiffPhysicsParamSpec(
+                "pair_friction", 0, bounds=((0.1, 0.2), (0.9, 1.0)), name="fric"
+            ),
+        ),
+        trainable_param_groups=("body_mass", "actuator_kp"),
+    )
+    rebuilt = DiffMuJoCoCfg(**roundtrip_cfg.to_dict())
+    assert rebuilt.params == roundtrip_cfg.params
+    assert rebuilt.trainable_param_groups == ("body_mass", "actuator_kp")
+    with pytest.raises(TypeError, match="list or tuple"):
+        DiffMuJoCoCfg(trainable_param_groups={"body_mass"})  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="list or tuple"):
+        DiffMuJoCoCfg(trainable_param_groups=123)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("update_mode", ["sign", "normalized"])
@@ -494,14 +516,18 @@ def test_differentiable_trainer_orthogonal_grad_advdr_and_checkpoint(
     )
 
 
-@pytest.mark.parametrize("error", ["worlds", "missing", "rng", "nan", "counter"])
+@pytest.mark.parametrize(
+    "error", ["worlds", "missing", "rng", "nan", "counter", "bounds"]
+)
 def test_invalid_adversarial_resume_does_not_mutate_trainer(
     tmp_path: Path, error: str
 ) -> None:
     from copy import deepcopy
 
-    def build(worlds: int) -> DifferentiableTrainer:
+    def build(worlds: int, *, drag_hi: float = 2.2) -> DifferentiableTrainer:
         env = _SyntheticParamDiffEnv(worlds)
+        if drag_hi != 2.2:
+            env._drag_bounds = (0.2, drag_hi)
         policy, algo = _make_policy_and_apg(env)
         return DifferentiableTrainer(
             DifferentiableTrainerCfg(
@@ -527,7 +553,10 @@ def test_invalid_adversarial_resume_does_not_mutate_trainer(
     elif error == "counter":
         controller["adv_steps_taken"] = -1
     torch.save(payload, path)
-    target = build(4 if error == "worlds" else 8)
+    target = build(
+        4 if error == "worlds" else 8,
+        drag_hi=50.0 if error == "bounds" else 2.2,
+    )
 
     def state():
         return deepcopy(
@@ -546,3 +575,58 @@ def test_invalid_adversarial_resume_does_not_mutate_trainer(
         target.load_checkpoint(path)
     torch.testing.assert_close(state(), before, atol=0, rtol=0)
     assert target.latest_checkpoint_path is None
+
+
+def test_grad_advdr_normalized_heterogeneous_grads_interval_and_cancel() -> None:
+    def single_step_delta(update_mode: str) -> torch.Tensor:
+        env = _SyntheticParamDiffEnv(num_envs=8, device="cpu")
+        cfg = AdversarialDRCfg(
+            adv_frac=0.5,
+            adv_alpha=0.1,
+            adv_warmup_updates=0,
+            adv_interval=2,
+            adv_reseed_every_adv=0,
+            update_mode=update_mode,  # type: ignore[arg-type]
+            seed=11,
+        )
+        ctrl = GradAdvDRController(cfg, env)
+        # Put all adversarial rows at midpoint so clamping does not hide step size.
+        ctrl._phi["drag"][:4].fill_(1.2)
+        before = ctrl.current_params()["drag"][:4].clone()
+
+        # On-interval update 0: heterogeneous grads + one NaN row.
+        ctrl.before_update(0)
+        assert env._phi is not None and env._phi["drag"].requires_grad
+        env._phi["drag"].grad = torch.tensor(
+            [0.1, 1.0, 10.0, float("nan"), 0.0, 0.0, 0.0, 0.0]
+        )
+        env._phi["bonus"].grad = torch.zeros(8)
+        t0 = ctrl.after_update(0, {"skipped_update": 0.0})
+        assert t0["adv_dr/stepped"] == 1.0
+        delta = ctrl.current_params()["drag"][:4] - before
+
+        # Off-interval update 1 (adv_interval=2): params stay detached, no step.
+        ctrl.before_update(1)
+        assert env._phi is not None and not env._phi["drag"].requires_grad
+        t1 = ctrl.after_update(1, {"skipped_update": 0.0})
+        assert t1["adv_dr/stepped"] == 0.0
+
+        # cancel_update() clears active leaves and resets env params to None.
+        ctrl.before_update(2)
+        assert env._phi is not None and env._phi["drag"].requires_grad
+        ctrl.cancel_update()
+        assert env._phi is None
+        return delta
+
+    delta_sign = single_step_delta("sign")
+    delta_norm = single_step_delta("normalized")
+
+    span = 2.0  # 2.2 - 0.2
+    expected_sign = torch.tensor([0.1 * span, 0.1 * span, 0.1 * span, 0.0])
+    rms = ((0.1**2 + 1.0**2 + 10.0**2) / 3.0) ** 0.5
+    expected_norm = (
+        0.1 * span * torch.tensor([0.1 / rms, 1.0 / rms, min(10.0 / rms, 1.0), 0.0])
+    )
+    torch.testing.assert_close(delta_sign, expected_sign, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(delta_norm, expected_norm, rtol=1e-5, atol=1e-6)
+    assert not torch.allclose(delta_sign[:3], delta_norm[:3])

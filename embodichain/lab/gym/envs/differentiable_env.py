@@ -95,6 +95,10 @@ class DifferentiableEnv(EmbodiedEnv):
             )
         if self._managed:
             option.validate()
+            if option.mode != "dynamics" and (option.params or option.actuator_names):
+                raise ValueError(
+                    "Named physics parameters and actuators require dynamics mode."
+                )
             if cfg.sim_cfg.arena_collision_policy != "isolated":
                 raise ValueError(
                     "Per-environment gradients require isolated arena collisions."
@@ -139,6 +143,8 @@ class DifferentiableEnv(EmbodiedEnv):
             if (
                 not cfg.sim_cfg.headless
                 or cfg.sim_cfg.web
+                or cfg.sim_cfg.visualization.backend != "none"
+                or cfg.sim_cfg.physics_cfg.sync_to_renderer is True
                 or cfg.sim_cfg.render_cfg.renderer not in ("auto", "no-render")
             ):
                 raise ValueError("Functional training requires headless NoRender.")
@@ -151,6 +157,8 @@ class DifferentiableEnv(EmbodiedEnv):
                     "Managed tasks must use the DifferentiableEnv step and reset hooks."
                 )
         super()._setup_scene(**kwargs)
+        if self._managed and getattr(self.sim, "has_native_renderer", False):
+            raise ValueError("Functional training requires headless NoRender.")
 
     def _init_sim_state(self, **kwargs: Any) -> None:
         super()._init_sim_state(**kwargs)
@@ -220,6 +228,19 @@ class DifferentiableEnv(EmbodiedEnv):
     ]:
         """Return reward, termination, truncation, successor task memory and info."""
         raise NotImplementedError
+
+    def add_events(self, named_cfg: object) -> None:
+        """Reject event additions on isolated managed differentiable scenes."""
+        if not self._managed:
+            super().add_events(named_cfg)
+            return
+        if named_cfg is None:
+            return
+        additions = dict(
+            named_cfg if isinstance(named_cfg, Mapping) else vars(named_cfg)
+        )
+        if additions:
+            raise ValueError("Isolated differentiable steps cannot consume ['events'].")
 
     def get_obs(self, **kwargs: Any) -> torch.Tensor | TensorDict:
         """Read the cached functional observation or the legacy Gym observation."""

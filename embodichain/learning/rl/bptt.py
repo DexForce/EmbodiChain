@@ -49,6 +49,7 @@ from embodichain.learning.rl.env import (
     ScheduledDifferentiableEnvProtocol,
     _differentiation_spec,
 )
+from embodichain.learning.rl.normalization import RunningObservationNormalizer
 
 if TYPE_CHECKING:
     from embodichain.learning.rl.differentiable_trainer import (
@@ -108,8 +109,12 @@ class DifferentiableRolloutChunk:
         initial_weight: Optional per-environment starting alive/survival weight
             tensor (used by reverse-order ``CheckpointedBPTTStrategy``).
         boundary_loss: Optional graph-connected scalar added to the backward
-            loss (e.g., adjoint coupling ``<s_bar, s_out>`` across checkpoint
-            block boundaries) without altering logged objective metrics.
+            loss without altering logged objective metrics.
+        boundary_adjoints: Optional sequence of ``(output_tensor, grad_tensor)``
+            pairs differentiated via ``torch.autograd.backward`` alongside the
+            chunk loss (used by ``CheckpointedBPTTStrategy`` to preserve
+            per-row non-finite adjoint isolation and avoid scalar dot-product
+            overflow).
         terminal_weight_grad: Optional adjoint gradient on end-of-chunk
             survival weight for differentiable soft continuation across
             checkpoint block boundaries.
@@ -136,6 +141,7 @@ class DifferentiableRolloutChunk:
     initial_discount: torch.Tensor | None = None
     initial_weight: torch.Tensor | None = None
     boundary_loss: torch.Tensor | None = None
+    boundary_adjoints: tuple[tuple[torch.Tensor, torch.Tensor], ...] = ()
     terminal_weight_grad: torch.Tensor | None = None
     bootstrap_terminal: bool = True
     return_horizon: int | None = None
@@ -167,6 +173,10 @@ class BPTTStrategy(ABC):
         self, state: Mapping[str, Any], cfg: DifferentiableTrainerCfg
     ) -> None:
         """Check progress before checkpoint loading mutates any learning state."""
+        if not isinstance(state, Mapping):
+            raise ValueError(
+                f"{self.canonical_mode} expected a mapping for bptt_state."
+            )
         if state:
             raise ValueError(f"{self.canonical_mode} has no saved strategy state.")
 
@@ -305,7 +315,7 @@ class TruncatedBPTTStrategy(BPTTStrategy):
                 # Retire snapshots before the next collection or critic update.
                 del chunk, rollout
             return collected_steps, trainer.algorithm.finish_update()
-        except Exception:
+        except BaseException:
             trainer.algorithm.cancel_update()
             raise
 
@@ -398,7 +408,7 @@ class FullBPTTStrategy(BPTTStrategy):
                     metadata.setdefault(str(key), []).append(float(value))
                 trainer._rollout_index += 1
             metrics = trainer.algorithm.finish_update()
-        except Exception:
+        except BaseException:
             trainer.algorithm.cancel_update()
             raise
         for key, values in metadata.items():
@@ -447,6 +457,61 @@ def _restore_policy_buffers(
 ) -> None:
     for name, buf in policy.named_buffers():
         buf.copy_(saved[name])
+
+
+@dataclass
+class _StreamingMoments:
+    """O(obs_dim) Chan/Welford accumulator matching RunningObservationNormalizer."""
+
+    count: int = 0
+    mean: torch.Tensor | None = None
+    m2: torch.Tensor | None = None
+    all_finite: bool = True
+
+    @torch.no_grad()
+    def add(self, batch: torch.Tensor, expected_dim: int, device: torch.device) -> None:
+        batch = torch.as_tensor(batch, device=device)
+        if batch.ndim != 2 or batch.shape[1] != expected_dim:
+            raise ValueError(
+                "observations must have shape [batch, observation_dim], got "
+                f"{tuple(batch.shape)}."
+            )
+        n = int(batch.shape[0])
+        if n == 0:
+            return
+        if not bool(torch.isfinite(batch).all()):
+            self.all_finite = False
+            return
+        batch_mean = batch.mean(dim=0)
+        batch_m2 = batch.var(dim=0, unbiased=False) * n
+        if self.count == 0 or self.mean is None or self.m2 is None:
+            self.mean = batch_mean
+            self.m2 = batch_m2
+            self.count = n
+            return
+        total = self.count + n
+        delta = batch_mean - self.mean
+        self.mean = self.mean + delta * (n / total)
+        self.m2 = self.m2 + batch_m2 + delta.square() * (self.count * n / total)
+        self.count = total
+
+    @torch.no_grad()
+    def apply_to(self, normalizer: RunningObservationNormalizer) -> None:
+        if not self.all_finite:
+            raise ValueError("observations must contain only finite values.")
+        if self.count == 0 or self.mean is None or self.m2 is None:
+            return
+        batch_var = self.m2 / self.count
+        delta = self.mean - normalizer.mean
+        total_count = normalizer.count + self.count
+        normalizer.mean.add_(delta * self.count / total_count)
+        merged_m2 = (
+            normalizer.var * normalizer.count
+            + batch_var * self.count
+            + delta.square() * normalizer.count * self.count / total_count
+        )
+        normalizer.var.copy_(merged_m2 / total_count)
+        normalizer.count = float(total_count)
 
 
 @dataclass
@@ -567,6 +632,10 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
 
                 # Pass 1: no-grad sweep recording only sparse block boundaries.
                 checkpoints: list[_BlockCheckpoint] = []
+                use_streaming_norm = (
+                    type(trainer.observation_normalizer) is RunningObservationNormalizer
+                )
+                streaming_moments = _StreamingMoments() if use_streaming_norm else None
                 alive_obs_chunks: list[torch.Tensor] = []
                 running_discount: torch.Tensor | None = None
                 running_weight: torch.Tensor | None = None
@@ -587,6 +656,17 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                     start_weight = (
                         None if running_weight is None else running_weight.clone()
                     )
+                    if device.type == "cuda":
+                        torch.compiler.cudagraph_mark_step_begin()
+                        if block_index > 0:
+                            # Replace any prior-block CUDA-graph outputs held by
+                            # the environment or collector with cloned inputs
+                            # before launching the next graph-tree step.
+                            obs = env.restore_checkpoint_state(
+                                tuple(t.clone() for t in saved_tensors),
+                                deepcopy(saved_meta),
+                            )
+                            trainer.collector._observation = obs
                     with torch.no_grad():
                         rollout = trainer._collect_rollout(block_len)
                     sample_reward = rollout.transitions[0].reward
@@ -613,9 +693,18 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                                 else step_alive & tr.valid
                             )
                             step_alive = step_alive & ~tr.done
-                        alive_obs_chunks.append(
-                            rollout.observations[torch.stack(alive_steps)].detach()
-                        )
+                        alive_block = rollout.observations[
+                            torch.stack(alive_steps)
+                        ].detach()
+                        if streaming_moments is not None:
+                            streaming_moments.add(
+                                alive_block,
+                                trainer.observation_normalizer.observation_dim,
+                                trainer.observation_normalizer.device,
+                            )
+                        else:
+                            alive_obs_chunks.append(alive_block)
+                        del alive_steps, step_alive, alive_block
                     for tr in rollout.transitions:
                         running_alive = running_alive & ~tr.done
                         if not trainer.algorithm.supports_transition_weights:
@@ -660,6 +749,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                 post_pass1_meta = deepcopy(end_meta)
                 post_pass1_rng = _capture_torch_rng(device)
                 post_pass1_buffers = _capture_policy_buffers(trainer.policy)
+                del end_tensors, end_meta
                 total_blocks += len(checkpoints)
 
                 # Pass 2: reverse-order differentiable replay one block at a time.
@@ -668,7 +758,9 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                 try:
                     last_block = len(checkpoints) - 1
                     for m in range(last_block, -1, -1):
-                        ckpt = checkpoints[m]
+                        ckpt = checkpoints.pop()
+                        if device.type == "cuda":
+                            torch.compiler.cudagraph_mark_step_begin()
                         state_in = tuple(
                             t.detach().clone().requires_grad_(True)
                             for t in ckpt.state_tensors
@@ -689,17 +781,17 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                             )
                         state_out, _ = env.capture_checkpoint_state()
 
-                        boundary_loss: torch.Tensor | None = None
+                        boundary_adjoints: tuple[
+                            tuple[torch.Tensor, torch.Tensor], ...
+                        ] = ()
                         if incoming_state_grads is not None:
-                            terms = [
-                                (s_out * grad.detach()).sum()
+                            boundary_adjoints = tuple(
+                                (s_out, grad.detach())
                                 for s_out, grad in zip(
                                     state_out, incoming_state_grads, strict=True
                                 )
                                 if grad is not None and s_out.requires_grad
-                            ]
-                            if terms:
-                                boundary_loss = sum(terms[1:], terms[0])
+                            )
 
                         assert ckpt.start_weight is not None
                         weight_in = (
@@ -715,7 +807,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                             accumulation_scale=1.0 / accumulation_steps,
                             initial_discount=ckpt.start_discount,
                             initial_weight=weight_in,
-                            boundary_loss=boundary_loss,
+                            boundary_adjoints=boundary_adjoints,
                             terminal_weight_grad=incoming_weight_grad,
                             bootstrap_terminal=(m == last_block),
                             return_horizon=spec.num_steps,
@@ -734,10 +826,12 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                             else weight_in.grad.detach().clone()
                         )
                         del (
+                            ckpt,
+                            obs,
                             chunk,
                             rollout,
                             state_out,
-                            boundary_loss,
+                            boundary_adjoints,
                             state_in,
                             weight_in,
                         )
@@ -749,17 +843,35 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                     )
                     trainer.collector._observation = restored_obs
                     trainer.collector.detach_state()
+                    del (
+                        restored_obs,
+                        checkpoints,
+                        post_pass1_tensors,
+                        post_pass1_meta,
+                        post_pass1_rng,
+                        post_pass1_buffers,
+                        incoming_state_grads,
+                        incoming_weight_grad,
+                    )
 
-                if trainer.observation_normalizer is not None and alive_obs_chunks:
-                    alive_observations = torch.cat(alive_obs_chunks, dim=0)
-                    if alive_observations.numel() > 0:
-                        trainer.observation_normalizer.update(alive_observations)
+                if trainer.observation_normalizer is not None:
+                    if streaming_moments is not None:
+                        streaming_moments.apply_to(trainer.observation_normalizer)
+                        del streaming_moments
+                    elif alive_obs_chunks:
+                        alive_observations = torch.cat(alive_obs_chunks, dim=0)
+                        del alive_obs_chunks
+                        if alive_observations.numel() > 0:
+                            trainer.observation_normalizer.update(alive_observations)
+                        del alive_observations
                 for key, value in spec.metadata.items():
                     metadata.setdefault(str(key), []).append(float(value))
                 trainer._rollout_index += 1
 
+            if device.type == "cuda":
+                torch.compiler.cudagraph_mark_step_begin()
             metrics = trainer.algorithm.finish_update()
-        except Exception:
+        except BaseException:
             trainer.algorithm.cancel_update()
             raise
 
@@ -799,16 +911,31 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
         growth_step: int = 1,
         max_clipped_fraction: float = 0.25,
     ) -> None:
-        if min_segment_length <= 0:
-            raise ValueError("min_segment_length must be positive.")
-        if not 0.0 < shrink_factor < 1.0:
+        if type(min_segment_length) is not int or min_segment_length <= 0:
+            raise ValueError("min_segment_length must be a positive int.")
+        if (
+            isinstance(shrink_factor, bool)
+            or not isinstance(shrink_factor, (int, float))
+            or not math.isfinite(shrink_factor)
+            or not 0.0 < float(shrink_factor) < 1.0
+        ):
             raise ValueError("shrink_factor must lie strictly in (0, 1).")
-        if growth_step < 0:
-            raise ValueError("growth_step cannot be negative.")
-        if not 0.0 <= max_clipped_fraction <= 1.0:
+        if type(growth_step) is not int or growth_step < 0:
+            raise ValueError("growth_step must be a non-negative int.")
+        if (
+            isinstance(max_clipped_fraction, bool)
+            or not isinstance(max_clipped_fraction, (int, float))
+            or not math.isfinite(max_clipped_fraction)
+            or not 0.0 <= float(max_clipped_fraction) <= 1.0
+        ):
             raise ValueError("max_clipped_fraction must lie in [0, 1].")
-        if contact_threshold is not None and contact_threshold < 0.0:
-            raise ValueError("contact_threshold cannot be negative.")
+        if contact_threshold is not None and (
+            isinstance(contact_threshold, bool)
+            or not isinstance(contact_threshold, (int, float))
+            or not math.isfinite(contact_threshold)
+            or float(contact_threshold) < 0.0
+        ):
+            raise ValueError("contact_threshold must be finite and non-negative.")
         self.min_segment_length = int(min_segment_length)
         self.cut_info_key = str(cut_info_key)
         self.contact_metric_key = str(contact_metric_key)
@@ -833,7 +960,9 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
         self, state: Mapping[str, Any], cfg: DifferentiableTrainerCfg
     ) -> None:
         """Require a valid segment cap within the configured interval."""
-        cap = state.get("segment_length")
+        if not isinstance(state, Mapping) or set(state.keys()) != {"segment_length"}:
+            raise ValueError("Invalid adaptive segment length in checkpoint.")
+        cap = state["segment_length"]
         if (
             type(cap) is not int
             or not self.min_segment_length <= cap <= cfg.segment_length
@@ -975,12 +1104,21 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
                 rollout = trainer._collect_rollout(
                     chunk_budget, stop_condition=_stop_condition
                 )
+                # Value-bootstrapped algorithms (e.g. APGActorCritic) bootstrap
+                # a full O(1) return on every chunk; weight each chunk by its
+                # fraction of the update horizon and keep one shared return
+                # denominator so shrinking or contact-cutting never amplifies
+                # gradients or inverts chunk weights.
+                bootstrapped = trainer.algorithm.supports_transition_weights
                 chunk = DifferentiableRolloutChunk(
                     rollout=rollout,
                     episode_boundary=EpisodeBoundaryMode.RESTART,
                     carry_discount=True,
                     objective_scale=1.0,
-                    accumulation_scale=1.0,
+                    accumulation_scale=(
+                        rollout.num_steps / steps if bootstrapped else 1.0
+                    ),
+                    return_horizon=steps if bootstrapped else None,
                 )
                 trainer.algorithm.accumulate(chunk)
                 trainer._update_observation_normalizer(rollout)
@@ -992,7 +1130,7 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
                 # Retire snapshots before the next collection or critic update.
                 del chunk, rollout
             metrics = trainer.algorithm.finish_update()
-        except Exception:
+        except BaseException:
             trainer.algorithm.cancel_update()
             raise
 

@@ -83,6 +83,8 @@ class DiffPhysicsParamSpec:
             raise TypeError(
                 "DiffPhysicsParamSpec.entity must be a non-empty str or int."
             )
+        if isinstance(self.entity, int) and self.entity < 0:
+            raise ValueError("DiffPhysicsParamSpec.entity index must be non-negative.")
         if isinstance(self.entity, str) and not self.entity:
             raise ValueError("DiffPhysicsParamSpec.entity cannot be empty.")
         if not isinstance(self.batched, bool):
@@ -94,6 +96,18 @@ class DiffPhysicsParamSpec:
                 raise ValueError(
                     "DiffPhysicsParamSpec.bounds must be a (lower, upper) 2-tuple."
                 )
+
+            def _has_bool(val: Any) -> bool:
+                if isinstance(val, bool):
+                    return True
+                if isinstance(val, (tuple, list)):
+                    return any(_has_bool(item) for item in val)
+                if isinstance(val, torch.Tensor):
+                    return val.dtype == torch.bool
+                return False
+
+            if _has_bool(self.bounds[0]) or _has_bool(self.bounds[1]):
+                raise TypeError("DiffPhysicsParamSpec.bounds cannot contain booleans.")
             lo_t = torch.as_tensor(self.bounds[0], dtype=torch.float32)
             hi_t = torch.as_tensor(self.bounds[1], dtype=torch.float32)
             allowed = ((), (2,)) if self.group in _PAIR_WIDTH_KEYS else ((),)

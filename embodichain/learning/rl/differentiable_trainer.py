@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -86,6 +86,22 @@ class DifferentiableTrainerCfg:
     best_eval_mode: str = "max"
     adversarial_dr: AdversarialDRCfg | None = None
     bptt_options: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.adversarial_dr is not None:
+            if isinstance(self.adversarial_dr, Mapping):
+                self.adversarial_dr = AdversarialDRCfg(**self.adversarial_dr)
+            elif not isinstance(self.adversarial_dr, AdversarialDRCfg):
+                raise TypeError(
+                    "DifferentiableTrainerCfg.adversarial_dr must be an "
+                    "AdversarialDRCfg, mapping, or None."
+                )
+        if self.bptt_options is not None:
+            if not isinstance(self.bptt_options, Mapping):
+                raise TypeError(
+                    "DifferentiableTrainerCfg.bptt_options must be a mapping or None."
+                )
+            self.bptt_options = dict(self.bptt_options)
 
 
 class DifferentiableTrainer:

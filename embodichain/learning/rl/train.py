@@ -21,7 +21,7 @@ import json
 import os
 import random
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from copy import deepcopy
 from pathlib import Path
@@ -185,15 +185,29 @@ def _differentiable_config(
 ) -> DifferentiableTrainerCfg:
     """Decode the same BPTT and Grad-AdvDR options for both environment routes."""
     segment_length = int(trainer_cfg.get("segment_length", 16))
-    update_horizon = int(trainer_cfg.get("update_horizon", segment_length))
+    raw_update_horizon = trainer_cfg.get("update_horizon")
+    update_horizon = (
+        segment_length if raw_update_horizon is None else int(raw_update_horizon)
+    )
     from .adversarial_dr import AdversarialDRCfg
 
     adversarial = trainer_cfg.get("adversarial_dr")
+    if adversarial is not None and not isinstance(
+        adversarial, (Mapping, AdversarialDRCfg)
+    ):
+        raise TypeError(
+            "trainer.adversarial_dr must be a mapping, AdversarialDRCfg, or null."
+        )
+    bptt_options = trainer_cfg.get("bptt_options")
+    if bptt_options is not None and not isinstance(bptt_options, Mapping):
+        raise TypeError("trainer.bptt_options must be a mapping or null.")
     return DifferentiableTrainerCfg(
         adversarial_dr=(
-            AdversarialDRCfg(**adversarial) if adversarial is not None else None
+            AdversarialDRCfg(**adversarial)
+            if isinstance(adversarial, Mapping)
+            else adversarial
         ),
-        bptt_options=trainer_cfg.get("bptt_options"),
+        bptt_options=dict(bptt_options) if bptt_options is not None else None,
         segment_length=segment_length,
         update_horizon=update_horizon,
         rollout_mode=str(trainer_cfg.get("rollout_mode", "segmented")),
@@ -386,8 +400,9 @@ def _train_differentiable(
     trainer: DifferentiableTrainer, trainer_cfg: dict, iterations: int
 ) -> None:
     """Use the same absolute budget for lightweight and Gym rollouts."""
-    if "total_timesteps" in trainer_cfg:
-        trainer.train(total_timesteps=int(trainer_cfg["total_timesteps"]))
+    total_timesteps = trainer_cfg.get("total_timesteps")
+    if total_timesteps is not None:
+        trainer.train(total_timesteps=int(total_timesteps))
     else:
         trainer.train(total_updates=iterations)
 
@@ -416,7 +431,8 @@ def train_from_config(
             curve with optimizer momentum retained.
 
     Returns:
-        The lightweight trainer summary, or ``None`` for simulator training.
+        The trainer summary for lightweight or differentiable simulator
+        training, or ``None`` for standard simulator training.
     """
     if profile_output is not None and not profile:
         raise ValueError("--profile_output requires --profile.")

@@ -29,6 +29,7 @@ collection logic, policy/model builders, and training entry points.
       AdaptiveTruncatedBPTTStrategy
       AdversarialDRCfg
       BPTTStrategy
+      BPTTStrategyFactory
       CheckpointedBPTTStrategy
       CheckpointedDifferentiableEnvProtocol
       DIFF_MUJOCO_PARAM_KEYS

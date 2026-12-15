@@ -160,7 +160,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         try:
             self.accumulate_segment(rollout)
             return self.finish_update()
-        except Exception:
+        except BaseException:
             self.cancel_update()
             raise
 
@@ -269,6 +269,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             objective=logged_objective,
             entropy=logged_entropy,
             logged_loss=loss,
+            boundary_adjoints=chunk.boundary_adjoints,
         )
 
     @staticmethod
@@ -350,6 +351,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         objective: torch.Tensor,
         entropy: torch.Tensor,
         logged_loss: torch.Tensor | None = None,
+        boundary_adjoints: tuple[tuple[torch.Tensor, torch.Tensor], ...] = (),
     ) -> None:
         """Validate and backpropagate one contribution to the active update."""
         scalars = (
@@ -379,7 +381,18 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         # Backward is also the lifecycle boundary for custom differentiable
         # simulator steps. Invoke it even when this accumulation window is
         # already invalid so every rollout can release its retained graph/tape.
-        loss.backward()
+        if boundary_adjoints:
+            outputs = [loss, *(out for out, _ in boundary_adjoints)]
+            grad_outputs = [
+                torch.ones_like(loss),
+                *(
+                    grad.detach().to(dtype=out.dtype, device=out.device)
+                    for out, grad in boundary_adjoints
+                ),
+            ]
+            torch.autograd.backward(outputs, grad_outputs)
+        else:
+            loss.backward()
         gradients = [
             parameter.grad
             for parameter in self._optimization_parameters()

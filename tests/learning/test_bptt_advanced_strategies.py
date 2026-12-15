@@ -477,11 +477,17 @@ def test_checkpointed_bptt_caps_live_graph_length_and_releases_rollouts(
                 for batch in algo._critic_batches
                 for value in (batch.inputs, batch.successors)
             )
+            hook_calls = 0
 
             def check_released(*args):
+                nonlocal hook_calls
+                hook_calls += 1
                 assert all(ref() is None for ref in refs)
 
             algo.critic_optimizer.register_step_pre_hook(check_released)
+            result = orig_finish()
+            assert hook_calls > 0
+            return result
         return orig_finish()
 
     monkeypatch.setattr(trainer.collector, "collect", tracked_collect)
@@ -632,6 +638,28 @@ def test_ahac_cuts_chunks_on_contact_flag_and_impulse_threshold(
     assert metrics2["bptt_event_cuts"] == 3.0
     assert metrics2["bptt_num_chunks"] == 3.0
     assert metrics2["bptt_mean_chunk_length"] == pytest.approx(2.0)
+
+    # Verify min_segment_length suppresses earlier step-1 contact cuts until step 2.
+    env_early = _StiffContactEnv(impact_step=1, emit_flag=True, emit_impulse=False)
+    policy3, algo3 = _make_policy_and_algo(
+        algo_name, obs_dim=1, act_dim=1, dtype=torch.float32
+    )
+    trainer3 = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="ahac",
+            segment_length=6,
+            update_horizon=6,
+            deterministic_actions=True,
+        ),
+        env_early,
+        policy3,
+        algo3,
+        bptt_strategy=AdaptiveTruncatedBPTTStrategy(min_segment_length=2),
+    )
+    metrics3 = trainer3.update_once()
+    assert metrics3["bptt_event_cuts"] == 3.0
+    assert metrics3["bptt_num_chunks"] == 3.0
+    assert metrics3["bptt_mean_chunk_length"] == pytest.approx(2.0)
 
 
 @pytest.mark.parametrize("impulse", [torch.tensor([float("nan"), 100.0]), float("nan")])
@@ -837,3 +865,320 @@ def test_ahac_closed_loop_horizon_shrinks_on_instability_and_recovers(
         )
         with pytest.raises(ValueError, match=rf"trainer_config\.{key}"):
             mismatched.load_checkpoint(ckpt)
+
+
+def test_ahac_actor_critic_shrink_and_contact_cut_do_not_amplify_gradients() -> None:
+    """Shrinking horizon or cutting on contacts must not inflate APG-AC gradients."""
+
+    class _ConstantDynamicsCutEnv(_StiffContactEnv):
+        def __init__(self, *, cut_step: int | None = None) -> None:
+            super().__init__(
+                num_envs=4, impact_step=99, impact_gain=1.0, emit_flag=False
+            )
+            self._cut_step = cut_step
+
+        def step(self, action: torch.Tensor):
+            obs, reward, term, trunc, info = super().step(action)
+            if self._cut_step is not None:
+                info["bptt_cut"] = torch.full(
+                    (self.num_envs,), self._step == self._cut_step, dtype=torch.bool
+                )
+            return obs, reward, term, trunc, info
+
+    def run_ahac(
+        cap: int, *, cut_step: int | None = None
+    ) -> tuple[float, float, float]:
+        torch.manual_seed(0)
+        env = _ConstantDynamicsCutEnv(cut_step=cut_step)
+        actor = nn.Linear(1, 1, bias=False)
+        critic = nn.Linear(1, 1, bias=False)
+        with torch.no_grad():
+            actor.weight.fill_(0.2)
+            critic.weight.fill_(-5.0)
+        policy = ActorCritic(1, 1, env.device, actor=actor, critic=critic)
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cpu",
+                gamma=0.99,
+                normalize_return=True,
+                critic_epochs=1,
+                critic_minibatches=1,
+            ),
+            policy,
+        )
+        strategy = AdaptiveTruncatedBPTTStrategy(min_segment_length=1)
+        strategy._current_segment_length = cap
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="ahac",
+                segment_length=16,
+                update_horizon=16,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+            bptt_strategy=strategy,
+        )
+        metrics = trainer.update_once()
+        return metrics["objective"], metrics["grad_norm"], metrics["bptt_event_cuts"]
+
+    obj_16, grad_16, _ = run_ahac(16)
+    obj_4, grad_4, _ = run_ahac(4)
+    obj_1, grad_1, _ = run_ahac(1)
+    assert abs(obj_1) < 2.0 * abs(obj_16)
+    assert grad_4 <= grad_16 * 1.15
+    assert grad_1 <= grad_16 * 1.15
+
+    # Contact cut at step 1 -> chunk lengths 1 and 15 on the exact same trajectory.
+    obj_cut, grad_cut, cuts = run_ahac(16, cut_step=1)
+    assert cuts == 1.0
+    assert abs(obj_cut) < 2.0 * abs(obj_16)
+    assert grad_cut <= grad_16 * 1.15
+
+
+def test_ahac_shrinks_on_high_clipped_fraction_and_validates_init_and_state(
+    tmp_path: Path,
+) -> None:
+    # 1. Init validation rejects NaN/Inf/bool contact_threshold and non-int steps.
+    for bad_kw in (
+        {"contact_threshold": float("nan")},
+        {"contact_threshold": float("inf")},
+        {"contact_threshold": True},
+        {"min_segment_length": 1.9},
+        {"min_segment_length": True},
+        {"growth_step": 0.5},
+        {"growth_step": True},
+        {"shrink_factor": True},
+        {"max_clipped_fraction": float("nan")},
+    ):
+        with pytest.raises(ValueError):
+            AdaptiveTruncatedBPTTStrategy(**bad_kw)  # type: ignore[arg-type]
+
+    # 2. Finite action adjoints exceeding max_clipped_fraction shrink segment cap.
+    env = _StiffContactEnv(num_envs=2, impact_step=99, emit_flag=False)
+    policy, algo = _make_policy_and_algo(
+        "apg_actor_critic", obs_dim=1, act_dim=1, dtype=torch.float32
+    )
+    strategy = AdaptiveTruncatedBPTTStrategy(
+        min_segment_length=2, shrink_factor=0.5, max_clipped_fraction=0.25
+    )
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="ahac",
+            segment_length=8,
+            update_horizon=8,
+            action_adjoint_max_norm=1e-6,
+            deterministic_actions=True,
+            checkpoint_dir=str(tmp_path),
+        ),
+        env,
+        policy,
+        algo,
+        bptt_strategy=strategy,
+    )
+    metrics = trainer.update_once()
+    assert metrics["skipped_update"] == 0.0
+    assert metrics["action_adjoint_clipped_fraction"] > 0.25
+    assert strategy.current_segment_length == 4
+
+    # 3. Checkpoint validation rejects None/extra-key/out-of-range bptt_state and
+    # reports rollout_mode incompatibility before strategy state errors.
+    ckpt_path = trainer.save_checkpoint(tmp_path / "ahac.pt")
+    for mutated in (
+        None,
+        {"segment_length": 4, "extra": 1},
+        {"segment_length": 99},
+    ):
+        payload = torch.load(ckpt_path, weights_only=True)
+        payload["bptt_state"] = mutated
+        bad_path = tmp_path / "bad_ahac.pt"
+        torch.save(payload, bad_path)
+        with pytest.raises(ValueError, match="Invalid adaptive segment length"):
+            trainer.load_checkpoint(bad_path)
+
+    # Cross-strategy resume reports rollout_mode mismatch rather than state error.
+    seg_trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="segmented",
+            segment_length=8,
+            update_horizon=8,
+            action_adjoint_max_norm=1e-6,
+            deterministic_actions=True,
+        ),
+        _StiffContactEnv(num_envs=2, impact_step=99, emit_flag=False),
+        *_make_policy_and_algo(
+            "apg_actor_critic", obs_dim=1, act_dim=1, dtype=torch.float32
+        ),
+    )
+    with pytest.raises(ValueError, match="trainer_config.rollout_mode"):
+        seg_trainer.load_checkpoint(ckpt_path)
+
+    # Stateless strategy rejects bptt_state=None (no fail-open).
+    seg_trainer.update_once()
+    seg_ckpt = seg_trainer.save_checkpoint(tmp_path / "seg.pt")
+    seg_payload = torch.load(seg_ckpt, weights_only=True)
+    seg_payload["bptt_state"] = None
+    torch.save(seg_payload, seg_ckpt)
+    with pytest.raises(ValueError, match="expected a mapping"):
+        seg_trainer.load_checkpoint(seg_ckpt)
+
+
+@pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
+def test_checkpointed_bptt_mixed_row_nonfinite_adjoint_matches_full_bptt(
+    algo_name: str,
+) -> None:
+    """Per-row NaN state adjoints isolate row 0 identically in full and checkpointed BPTT."""
+
+    class _MixedNaNStateEnv(_CheckpointedControlEnv):
+        def step(self, action: torch.Tensor):
+            obs, reward, term, trunc, info = super().step(action)
+            if self._step == 3 and obs.requires_grad:
+
+                def _poison_row0(grad: torch.Tensor) -> torch.Tensor:
+                    out = grad.clone()
+                    out[0] = float("nan")
+                    return out
+
+                obs.register_hook(_poison_row0)
+            return obs, reward, term, trunc, info
+
+    def run(mode: str):
+        torch.manual_seed(13)
+        env = _MixedNaNStateEnv(num_envs=2, dtype=torch.float32)
+        policy, algo = _make_policy_and_algo(
+            algo_name, obs_dim=2, act_dim=2, dtype=torch.float32
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode=mode,
+                segment_length=2,
+                update_horizon=4,
+                action_adjoint_max_norm=10.0,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        params = [p.detach().clone() for p in policy.actor.parameters()]
+        return metrics, params
+
+    m_full, p_full = run("complete")
+    m_ckpt, p_ckpt = run("checkpointed_bptt")
+    assert m_full["skipped_update"] == 0.0
+    assert m_ckpt["skipped_update"] == 0.0
+    assert m_ckpt["grad_norm"] == pytest.approx(m_full["grad_norm"], rel=1e-5, abs=1e-6)
+    for pf, pc in zip(p_full, p_ckpt, strict=True):
+        torch.testing.assert_close(pc, pf, rtol=1e-5, atol=1e-6)
+
+
+def test_checkpointed_bptt_releases_custom_autograd_ctx_each_block() -> None:
+    """Custom autograd.Function ctx objects stay bounded at <= segment_length and 0 at finish."""
+    ctx_refs: list[weakref.ReferenceType[Any]] = []
+
+    class _TrackedOp(torch.autograd.Function):
+        @staticmethod
+        def forward(
+            ctx: Any, pos: torch.Tensor, vel: torch.Tensor, a: torch.Tensor
+        ) -> tuple[torch.Tensor, torch.Tensor]:
+            ctx.payload = pos.detach().clone()
+            ctx_refs.append(weakref.ref(ctx))
+            new_vel = 0.85 * vel + 0.25 * a[:, :1]
+            new_pos = pos + 0.3 * new_vel + 0.05 * a[:, 1:2]
+            return new_pos, new_vel
+
+        @staticmethod
+        def backward(
+            ctx: Any, grad_pos: torch.Tensor, grad_vel: torch.Tensor
+        ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+            g_vel_total = grad_vel + 0.3 * grad_pos
+            g_a0 = 0.25 * g_vel_total
+            g_a1 = 0.05 * grad_pos
+            return grad_pos, 0.85 * g_vel_total, torch.cat([g_a0, g_a1], dim=-1)
+
+    class _TrackedEnv(_CheckpointedControlEnv):
+        def step(self, action: torch.Tensor):
+            self._step += 1
+            self._pos, self._vel = _TrackedOp.apply(self._pos, self._vel, action)
+            reward = -(self._pos[:, 0].square() + 0.2 * self._vel[:, 0].square())
+            done = torch.zeros(self.num_envs, dtype=torch.bool)
+            return self._obs(), reward, done, done, {}
+
+    env = _TrackedEnv(num_envs=2, dtype=torch.float32)
+    policy, algo = _make_policy_and_algo(
+        "apg_actor_critic", obs_dim=2, act_dim=2, dtype=torch.float32
+    )
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="checkpointed_bptt",
+            segment_length=3,
+            update_horizon=12,
+            normalize_observations=True,
+            deterministic_actions=True,
+        ),
+        env,
+        policy,
+        algo,
+    )
+    orig_collect = trainer.collector.collect
+    orig_finish = algo.finish_update
+    max_live_ctx = 0
+    live_at_finish = -1
+
+    def wrapped_collect(num_steps: int, *args: Any, **kwargs: Any):
+        nonlocal max_live_ctx
+        res = orig_collect(num_steps, *args, **kwargs)
+        live = sum(ref() is not None for ref in ctx_refs)
+        max_live_ctx = max(max_live_ctx, live)
+        return res
+
+    def wrapped_finish():
+        nonlocal live_at_finish
+        live_at_finish = sum(ref() is not None for ref in ctx_refs)
+        return orig_finish()
+
+    trainer.collector.collect = wrapped_collect  # type: ignore[method-assign]
+    algo.finish_update = wrapped_finish  # type: ignore[method-assign]
+    trainer.update_once()
+    assert max_live_ctx <= 3
+    assert live_at_finish == 0
+
+
+@pytest.mark.parametrize(
+    "rollout_mode",
+    ["segmented", "complete", "checkpointed_bptt", "ahac"],
+)
+def test_bptt_strategies_cancel_update_on_keyboard_interrupt(
+    rollout_mode: str,
+) -> None:
+    class _InterruptEnv(_CheckpointedControlEnv):
+        armed = True
+
+        def step(self, action: torch.Tensor):
+            if self.armed:
+                self.armed = False
+                raise KeyboardInterrupt("simulated interrupt")
+            return super().step(action)
+
+    env = _InterruptEnv(num_envs=2, dtype=torch.float32)
+    policy, algo = _make_policy_and_algo(
+        "apg_actor_critic", obs_dim=2, act_dim=2, dtype=torch.float32
+    )
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode=rollout_mode,
+            segment_length=2,
+            update_horizon=4,
+            deterministic_actions=True,
+        ),
+        env,
+        policy,
+        algo,
+    )
+    with pytest.raises(KeyboardInterrupt):
+        trainer.update_once()
+    assert not algo._update_active
+    metrics = trainer.update_once()
+    assert metrics["skipped_update"] == 0.0

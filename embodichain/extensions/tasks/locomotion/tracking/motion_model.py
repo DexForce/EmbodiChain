@@ -278,7 +278,17 @@ class MotionModelEnv:
                 self.motion.ends[self.motion.clip_ids(self.frame), None] - raw - 1
             ).clamp(0, 100).float() / 100
             ref = {k: v[:, : self.cfg.horizon + 1] for k, v in self._reference.items()}
-            self._reference_links = self._reference_links_fn(ref)
+            links = self._reference_links_fn(ref)
+            if self.cfg.compile_mode is not None:
+                # Clone compiled CUDA-graph outputs so block-level graph steps
+                # (e.g. CheckpointedBPTTStrategy) cannot overwrite them in place.
+                links = LinkKinematics(
+                    position=links.position.clone(),
+                    rotation=links.rotation.clone(),
+                    linear_velocity=links.linear_velocity.clone(),
+                    angular_velocity=links.angular_velocity.clone(),
+                )
+            self._reference_links = links
         return self._refresh(), {}
 
     def _observation_noise(self, shape: torch.Size | tuple[int, ...]) -> torch.Tensor:

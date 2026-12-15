@@ -631,3 +631,121 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
             torch.testing.assert_close(full[i][field], replay[i][field], rtol=0, atol=0)
     for x, y in zip(full[3], replay[3], strict=True):
         torch.testing.assert_close(x, y, rtol=1e-4, atol=1e-6)
+
+
+@pytest.mark.gpu
+def test_checkpointed_motion_model_compile_reduce_overhead_stays_bounded():
+    """Checkpointed BPTT on compiled MotionModelEnv must not leak CUDA graphs or alias _reference_links."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required for reduce-overhead CUDA graph regression test")
+    from torch._inductor import cudagraph_trees
+    from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
+    from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
+
+    device = torch.device("cuda:0")
+    torch._dynamo.reset()
+    cudagraph_trees.reset_cudagraph_trees()
+    torch.manual_seed(17)
+
+    qpos = np.zeros((32, 8), dtype=np.float32)
+    qpos[:, 2] = 1
+    qpos[:, 6] = 1
+    motion = MotionLibrary(
+        qpos,
+        np.zeros((32, 7), dtype=np.float32),
+        [32],
+        ["stand"],
+        ["joint"],
+        50,
+        device=device,
+    )
+    kin = TreeKinematics(URDF, ["joint"], device=device)
+    task = MotionTrackingTask(
+        kin,
+        torch.zeros(1, device=device),
+        torch.ones(1, device=device) * 0.5,
+        torch.tensor([[-1.0, 1.0]], device=device),
+        torch.ones(1, device=device),
+        ["base", "tip"],
+        MotionTrackingCfg(history_steps=2, future_offsets=(1, 2)),
+    )
+    wm = KinematicWorldModel(
+        URDF,
+        KinematicWorldModelCfg(
+            joint_names=("joint",),
+            resting_position=(0.0,),
+            action_dim=1,
+            context_dim=5,
+            hidden_dims=(16, 16),
+        ),
+    ).to(device)
+    env = MotionModelEnv(
+        8,
+        device,
+        model=wm,
+        motion=motion,
+        task=task,
+        cfg=MotionModelCfg(
+            horizon=8,
+            observation_noise=True,
+            goal_position_noise=0.05,
+            compile_mode="reduce-overhead",
+        ),
+    )
+    frame = torch.zeros(8, dtype=torch.long, device=device)
+    state = motion.frame(frame)
+    prev = torch.zeros(8, 1, device=device)
+    env.set_starts(
+        MotionModelStart(
+            pack_robot_state(state),
+            torch.zeros(8, 5, device=device),
+            frame,
+            task.observation(state, prev, torch.zeros_like(prev))[:, None].expand(
+                -1, 2, -1
+            ),
+            prev,
+            torch.ones(8, dtype=torch.bool, device=device),
+        )
+    )
+    policy = MotionTrackingPolicy(
+        MotionTrackingPolicyCfg(
+            history_dim=task.observation_dim * task.cfg.history_steps,
+            goal_dim=task.goal_dim,
+            critic_dim=env.single_observation_space["critic"].shape[0],
+            action_dim=1,
+            latent_dim=4,
+            encoder_hidden=(16,),
+            decoder_hidden=(16,),
+            critic_hidden=(16,),
+        ),
+        device=device,
+    )
+    policy.actor.compile(mode="reduce-overhead", fullgraph=True)
+    algo = APGActorCritic(
+        APGActorCriticCfg(device="cuda:0", critic_epochs=1, critic_minibatches=1),
+        policy,
+    )
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="checkpointed_bptt",
+            segment_length=4,
+            rollout_seed=5,
+            deterministic_actions=True,
+        ),
+        env,
+        policy,
+        algo,
+    )
+
+    graph_counts: list[int] = []
+    for _ in range(5):
+        torch.compiler.cudagraph_mark_step_begin()
+        with frozen_world_model(wm):
+            metrics = trainer.update_once()
+        assert metrics["skipped_update"] == 0.0
+        mgr = cudagraph_trees.get_container(0).tree_manager
+        assert mgr is not None
+        graph_counts.append(int(str(mgr.graph_counter).split("(")[1].rstrip(")")))
+
+    # Graph count must stabilize after warmup rather than growing every iteration.
+    assert graph_counts[-1] == graph_counts[-2] == graph_counts[-3]

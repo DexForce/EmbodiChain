@@ -108,8 +108,16 @@ class DiffMuJoCoCfg:
             raise TypeError(
                 "DiffMuJoCoCfg.params must be a sequence of DiffPhysicsParamSpec."
             )
+        decoded_params: list[DiffPhysicsParamSpec] = []
         seen_names: set[str] = set()
         for spec in self.params:
+            if isinstance(spec, Mapping):
+                data = dict(spec)
+                if isinstance(data.get("bounds"), list):
+                    data["bounds"] = tuple(
+                        tuple(x) if isinstance(x, list) else x for x in data["bounds"]
+                    )
+                spec = DiffPhysicsParamSpec(**data)
             if not isinstance(spec, DiffPhysicsParamSpec):
                 raise TypeError(
                     "Every entry in DiffMuJoCoCfg.params must be a DiffPhysicsParamSpec."
@@ -119,13 +127,14 @@ class DiffMuJoCoCfg:
                     f"Duplicate DiffPhysicsParamSpec name {spec.resolved_name!r}."
                 )
             seen_names.add(spec.resolved_name)
+            decoded_params.append(spec)
+        self.params = tuple(decoded_params)
 
-        if isinstance(self.trainable_param_groups, str):
+        if not isinstance(self.trainable_param_groups, (list, tuple)):
             raise TypeError(
-                "DiffMuJoCoCfg.trainable_param_groups must be a sequence of names, not str."
+                "DiffMuJoCoCfg.trainable_param_groups must be a list or tuple of group names."
             )
-        if isinstance(self.trainable_param_groups, list):
-            self.trainable_param_groups = tuple(self.trainable_param_groups)
+        self.trainable_param_groups = tuple(self.trainable_param_groups)
         for key in self.trainable_param_groups:
             if key not in DIFF_MUJOCO_PARAM_KEYS:
                 raise ValueError(
