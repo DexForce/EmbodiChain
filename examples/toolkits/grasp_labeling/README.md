@@ -47,14 +47,17 @@ and contact settings. The preload ratio alone cannot guarantee a force.
 Use `--preload-ratio` with a fraction in [0, 1] or set `preload_ratio` in the
 standalone YAML. With `--closing-mode fixed` the validator uses the configured
 `close_qpos` for all candidates. Fixed labels omit `target_gap`, `gap_range`,
-`saturated` and `calibration_fingerprint`. Both modes record the tested native
-hand command per label, with prismatic joints in metres and revolute joints
-in radians. Reuse that command directly when replaying a label.
+`saturated`, `calibration_fingerprint` and `target_digest`. Both modes record
+the tested native hand command per label, with prismatic joints in metres
+and revolute joints in radians. Reuse that command directly when replaying a label.
 
 The width-based mode skips candidates outside the physical opening range.
 When only the preload would exceed travel, the command stops at the minimum
 reachable gap and `saturated` marks that row. The label file keeps the original
 contact distance and the tested command from the same NMS representative.
+Before ranking, the planner verifies `target_digest` against the job key and
+the ordered pose, width, gap and command rows. Regenerate older labels and
+checkpoints in a fresh output directory.
 
 ## Sample a smaller set
 

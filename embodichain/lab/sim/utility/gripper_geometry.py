@@ -80,7 +80,7 @@ def _pad_mesh(hand: Robot, link: str) -> tuple[torch.Tensor, torch.Tensor]:
 
 def _mechanical_stroke(
     hand: Robot, cfg: ParallelJawGripperCfg, names: tuple[str, ...]
-) -> tuple[torch.Tensor, list[tuple[int, int, float, float]]]:
+) -> tuple[torch.Tensor, list[tuple[str, str, float, float]]]:
     """Use the declared synchronized direction up to its first joint limit."""
     import torch
 
@@ -108,7 +108,15 @@ def _mechanical_stroke(
             raise ValueError(f"Missing mimic master {hand.joint_names[parent]!r}.")
         expected = scale * commands[:, ids.index(parent)] + offset
         if child not in ids:
-            followers.append((child, parent, scale, offset))
+            # Joint indices can change across imports of the same hand.
+            followers.append(
+                (
+                    hand.joint_names[child],
+                    hand.joint_names[parent],
+                    float(scale),
+                    float(offset),
+                )
+            )
             commands = torch.cat((commands, expected[:, None]), dim=1)
             ids.append(child)
         elif not torch.allclose(
@@ -135,7 +143,7 @@ def _mechanical_stroke(
     # relative travel of synchronized joints matter for mechanical calibration.
     scale = ((end - opened)[moving] / direction[moving]).amin()
     stroke = torch.stack((opened, opened + scale * direction))[:, : len(names)]
-    return stroke.to(device=hand.device, dtype=torch.float32), followers
+    return stroke.float(), followers
 
 
 class GripperOpeningCalibration:
@@ -174,24 +182,19 @@ class GripperOpeningCalibration:
         )
 
     def __init__(self, hand: Robot, cfg: ParallelJawGripperCfg) -> None:
+        self._bind(cfg, hand.device)
+        self._stroke, self._followers = _mechanical_stroke(hand, cfg, self.joint_names)
+        self._sample(hand, cfg)
+
+    def _sample(self, hand: Robot, cfg: ParallelJawGripperCfg) -> None:
+        """Measure the prepared stroke only on a cache miss."""
         import hashlib
         import numpy as np
         import torch
         from embodichain.compute.geometry.gripper import FingerPadGap
 
-        self._bind(cfg, hand.device)
         self.pad_meshes = tuple(_pad_mesh(hand, link) for link in cfg.pad_links)
-        stroke, followers = _mechanical_stroke(hand, cfg, self.joint_names)
-        # Runtime joint indices may differ between independently imported hands.
-        self._followers = [
-            (
-                hand.joint_names[child],
-                hand.joint_names[parent],
-                float(scale),
-                float(offset),
-            )
-            for child, parent, scale, offset in followers
-        ]
+        stroke = self._stroke.to(hand.device)
         fractions = torch.linspace(0, 1, 129, device=hand.device)[:, None]
         samples = torch.lerp(stroke[0], stroke[1], fractions)
         poses = self.pad_poses(hand, samples)
@@ -254,8 +257,9 @@ class GripperOpeningCalibration:
     ) -> GripperOpeningCalibration:
         """Load a CPU calibration without a grasp target or an existing scene.
 
-        On a cache miss, prepare a headless hand, measure its physical pads and
-        release the scene. Reuse the returned object for successive width queries.
+        On a cache miss, a separate process prepares a headless hand and measures
+        its physical pads, leaving the caller's renderer unchanged. Reuse the
+        returned object for successive width queries.
 
         Args:
             gripper: Catalog ID or a standalone parallel-jaw configuration.
@@ -281,25 +285,30 @@ class GripperOpeningCalibration:
         hand: Robot | None = None,
         physics_config: dict | None = None,
     ) -> GripperOpeningCalibration:
-        from ._gripper_cache import _opening_data
-        from ._gripper_setup import _prepared_gripper
+        from ._gripper_cache import _opening_data, _standalone_record
 
-        live = None
-
-        def build():
-            nonlocal live
-            if hand is not None:
-                live = cls(hand, cfg)
-                return live._record()
-            with _prepared_gripper(cfg, physics, physics_config) as standalone:
-                return cls(standalone, cfg)._record()
-
-        data = _opening_data(cfg, physics, cache_dir, build)
-        if live is not None:
-            return live
         device = hand.device if hand is not None else "cpu"
         result = cls.__new__(cls)
         result._bind(cfg, device)
+        result._pads = None
+        travel = None
+        if hand is not None:
+            # Runtime joint limits can change independently of cfg.qpos_limits.
+            result._stroke, result._followers = _mechanical_stroke(
+                hand, cfg, result.joint_names
+            )
+            travel = (result._stroke.tolist(), result._followers)
+
+        def build():
+            if hand is None:
+                return _standalone_record(cfg, physics, physics_config)
+            result._sample(hand, cfg)
+            return result._record()
+
+        data = _opening_data(cfg, physics, cache_dir, build, travel=travel)
+        if result._pads is not None:
+            return result
+        result._stroke = data["stroke"]
         result._followers = data["followers"]
         result.gaps = data["gaps"].to(device)
         result.qpos = data["qpos"].to(device)
@@ -308,13 +317,13 @@ class GripperOpeningCalibration:
             (points.to(device), faces.to(device))
             for points, faces in data["pad_meshes"]
         )
-        result._pads = None
         return result
 
     def _record(self) -> dict:
         """Detach plain tensors only. Ray meshes belong to the current process."""
         return dict(
             joint_names=self.joint_names,
+            stroke=self._stroke,
             gaps=self.gaps.cpu(),
             qpos=self.qpos.cpu(),
             followers=self._followers,

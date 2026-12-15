@@ -258,6 +258,15 @@ def _placement(v, labels, i, report):
         raise ValueError(
             "Label calibration mismatch. Check the hand, backend and label revision."
         )
+    if "root_from_tcp" in labels:
+        recorded = torch.as_tensor(labels["root_from_tcp"]).to(v.root_tcp)
+        if recorded.shape != v.root_tcp.shape or not torch.allclose(
+            recorded, v.root_tcp, atol=1e-6, rtol=0
+        ):
+            raise ValueError(
+                "Label root_from_tcp differs from the current TCP. "
+                "Replay with the hand configuration used for labeling."
+            )
     saved, _, _ = cal.solve(
         cal.gaps.new_tensor([report["open_length_m"]]), labels["preload_ratio"]
     )

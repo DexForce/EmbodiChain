@@ -29,6 +29,24 @@ import xml.etree.ElementTree as ET
 __all__ = ["materialize_urdf_subtree"]
 
 
+def _subtree(document: ET.Element, root_link: str) -> tuple[set[str], list[ET.Element]]:
+    """Select descendant links and joints without changing their source order."""
+    links = {root_link}
+    if document.find(f"./link[@name='{root_link}']") is None:
+        raise ValueError(f"Missing hand root {root_link!r}.")
+    joints = document.findall("joint")
+    while True:
+        children = {
+            j.find("child").get("link")
+            for j in joints
+            if j.find("parent").get("link") in links
+        }
+        if children <= links:
+            break
+        links |= children
+    return links, [j for j in joints if j.find("parent").get("link") in links]
+
+
 def materialize_urdf_subtree(
     path: str | Path,
     root_link: str,
@@ -52,20 +70,7 @@ def materialize_urdf_subtree(
     source = Path(path).resolve(strict=True)
     content = source.read_bytes()
     document = ET.fromstring(content)
-    links = {root_link}
-    if document.find(f"./link[@name='{root_link}']") is None:
-        raise ValueError(f"Missing hand root {root_link!r}.")
-    joints = document.findall("joint")
-    while True:
-        children = {
-            j.find("child").get("link")
-            for j in joints
-            if j.find("parent").get("link") in links
-        }
-        if children <= links:
-            break
-        links |= children
-    selected = [j for j in joints if j.find("parent").get("link") in links]
+    links, selected = _subtree(document, root_link)
     names = {j.get("name") for j in selected}
     if any(
         j.find("mimic") is not None and j.find("mimic").get("joint") not in names

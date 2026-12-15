@@ -154,10 +154,12 @@ fixed joints; TCP stays fixed during hand actuation. An opposite-arm TCP is not
 a hand reference. Calibration comes from model descriptions and explicit binding.
 
 In `utility/gripper_geometry.py`, `GripperOpeningCalibration.from_gripper` loads
-the inverse gap table for a catalog hand or configuration. A miss prepares only
-the hand. For an existing robot use `calibrate_gripper_opening(hand, cfg)`.
-The two paths share the file-backed hand cache in `utility/_gripper_cache.py`
-across targets. Width and preload are query inputs. Calibration measures the
+the inverse gap table for a catalog hand or configuration. A miss prepares
+the hand in a separate process so DexSim leaves the caller's renderer unchanged.
+For an existing robot use `calibrate_gripper_opening(hand, cfg)`. The file cache
+in `utility/_gripper_cache.py` checks live travel, including implicit mimic
+followers, before reusing a table across targets. After changing runtime limits,
+request calibration again. Width and preload are query inputs. Calibration measures the
 opposing pad collision surfaces in the contact frame along the synchronized
 stroke. The open-to-grasp direction defines closure even when a revolute
 joint or mimic changes sign. The measured open gap determines preload.

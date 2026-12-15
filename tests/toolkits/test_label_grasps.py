@@ -87,6 +87,7 @@ def test_label_file_formats_and_completed_resume(
     compact = tmp_path / "compact.pt"
     main([*args, str(compact)])
     saved = torch.load(compact, weights_only=True)
+    assert saved["target_digest"]
     paired_tcp = torch.cat(
         (local_tcp, local_tcp @ torch.diag(torch.tensor([-1.0, -1.0, 1.0, 1.0])))
     )
@@ -128,6 +129,7 @@ def test_label_file_formats_and_completed_resume(
     )
     for path in (evidence, api_output):
         full = torch.load(path, weights_only=True)
+        assert full["target_digest"]
         torch.testing.assert_close(full["grasp_pose"], paired_tcp)
         torch.testing.assert_close(full["open_length"], torch.tensor([0.03, 0.03]))
         torch.testing.assert_close(full["object_pose"], placement)
@@ -188,10 +190,38 @@ def test_label_file_formats_and_completed_resume(
         assert validator._validate_targets.call_count == 2
 
 
+def test_replay_rejects_changed_tcp_before_restoring_placement() -> None:
+    from scripts.tools.gripper_open_length import _placement
+
+    validator = Mock(root_tcp=torch.eye(4))
+    _linear_hand(validator)
+    saved = dict(
+        calibration_fingerprint="linear",
+        joint_names=["left", "right"],
+        root_from_tcp=torch.eye(4),
+        preload_ratio=0.1,
+        target_gap=torch.tensor([0.022]),
+        close_qpos=torch.tensor([[0.011, 0.011]]),
+        grasp_pose=torch.eye(4)[None],
+        object_pose=torch.eye(4)[None],
+        object_pose_index=torch.tensor([0]),
+    )
+    validator.root_tcp[2, 3] = 0.01
+    with pytest.raises(ValueError, match="root_from_tcp"):
+        _placement(validator, saved, 0, {"open_length_m": 0.03})
+    validator.restore_placement.assert_not_called()
+    validator.root_tcp[2, 3] = 0
+    _placement(validator, saved, 0, {"open_length_m": 0.03})
+    validator.restore_placement.assert_called_once()
+
+
 def test_label_commands_require_matching_policy_order_and_physical_travel(
     tmp_path: Path,
 ) -> None:
-    from embodichain.lab.sim.affordance.grasp.cache import _validate_targets
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        _target_digest,
+        _validate_targets,
+    )
 
     urdf = tmp_path / "hand.urdf"
     urdf.write_text(
@@ -220,6 +250,7 @@ def test_label_commands_require_matching_policy_order_and_physical_travel(
         preload_ratio=0.1,
     )
     path = tmp_path / "hand.pt"
+    table["target_digest"] = _target_digest(path.stem, table)
     _validate_targets(table, path, config, urdf)
     for change, message in (
         ({"preload_ratio": 0.2}, "policy"),
@@ -230,9 +261,69 @@ def test_label_commands_require_matching_policy_order_and_physical_travel(
     ):
         with pytest.raises(ValueError, match=message):
             _validate_targets(table | change, path, config, urdf)
+    with pytest.raises(ValueError, match="exported grasp rows or job"):
+        _validate_targets(table, tmp_path / "other.pt", config, urdf)
     del table["close_qpos"]
     with pytest.raises(ValueError, match="Regenerate"):
         _validate_targets(table, path, config, urdf)
+
+    # JSON sorts command keys, but limit rows follow the hand subtree, including
+    # its implicit follower and excluding both the arm and the fixed mount.
+    urdf.write_text(
+        '<robot name="arm"><link name="hand"/>'
+        '<joint name="arm" type="revolute"><parent link="arm"/><child link="hand"/></joint>'
+        '<joint name="mount" type="fixed"><parent link="hand"/><child link="palm"/></joint>'
+        '<joint name="right" type="prismatic"><parent link="palm"/><child link="r"/>'
+        '<mimic joint="left" multiplier="-1"/></joint>'
+        '<joint name="follower" type="prismatic"><parent link="palm"/><child link="f"/>'
+        '<mimic joint="left"/></joint>'
+        '<joint name="left" type="prismatic"><parent link="palm"/><child link="l"/></joint>'
+        "</robot>"
+    )
+    config["gripper"] = {
+        "open_qpos": {"left": 0.04, "right": -0.04},
+        "description": {"qpos_limits": [[-0.04, 0.0], [0.0, 0.04], [0.0, 0.04]]},
+    }
+    table["close_qpos"] = torch.tensor([[0.011, -0.011]])
+    table["target_digest"] = _target_digest(path.stem, table)
+    _validate_targets(table, path, config, urdf, subtree_root="hand")
+
+
+def test_external_label_rejects_swapped_in_range_commands(tmp_path: Path) -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        _read_external_labels,
+        _target_digest,
+        _validate_targets,
+    )
+
+    urdf = tmp_path / "hand.urdf"
+    urdf.write_text(
+        '<robot name="hand"><joint name="finger" type="prismatic">'
+        '<limit lower="0" upper="0.04"/></joint></robot>'
+    )
+    path = tmp_path / "key.pt"
+    policy = dict(closing_mode="open_length", preload_ratio=0.1)
+    config = dict(policy, gripper=dict(open_qpos={"finger": 0.0}, description={}))
+    table = dict(
+        policy,
+        grasp_pose=torch.eye(4).repeat(2, 1, 1),
+        variant_pairs=torch.tensor([[0, -1], [1, -1]]),
+        authored_mask=torch.tensor([True, True]),
+        joint_names=["finger"],
+        open_length=torch.tensor([0.02, 0.05]),
+        close_qpos=torch.tensor([[0.034], [0.019]]),
+        target_gap=torch.tensor([0.012, 0.042]),
+        gap_range=[0.0, 0.08],
+        saturated=torch.tensor([False, False]),
+        calibration_fingerprint="linear",
+    )
+    table["grasp_pose"][1, 0, 3] = 0.03
+    table["target_digest"] = _target_digest(path.stem, table)
+    torch.save(table, path)
+    _validate_targets(_read_external_labels(path), path, config, urdf)
+    torch.save(table | {"close_qpos": table["close_qpos"].flip(0)}, path)
+    with pytest.raises(ValueError, match="exported grasp rows or job"):
+        _validate_targets(_read_external_labels(path), path, config, urdf)
 
 
 def test_object_frame_nms_keeps_width_and_verification_placement(

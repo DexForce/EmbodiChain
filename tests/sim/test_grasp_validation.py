@@ -514,10 +514,14 @@ def test_stage_preserves_relative_meshes_native_limits_and_rounded_pika_opening(
         for j in ET.parse(source).findall("joint")
         if j.get("type") != "fixed"
     ]
-    hand.qpos_limits = np.array([[0.0, 0.05], [-0.001, 0.05]])
+    lower = float(np.float32(0.025))
+    hand.qpos_limits = np.array([[lower, 0.05], [-0.001, 0.05]])
     hand.joint_drive_props.stiffness = {"eef": 1000.0}
     rounded = {name: float(np.float32(0.05)) for name in joints}
-    grasp_validation._stage(hand, stage, "default", open_qpos=rounded)
+    closed = dict.fromkeys(joints, 0.025)
+    grasp_validation._stage(
+        hand, stage, "default", close_qpos=closed, open_qpos=rounded
+    )
     staged = ET.parse(hand.fpath)
     assert staged.find("joint[@name='stage_mount']/child").get("link") == hand.root_link
     meshes = staged.findall(".//mesh")
@@ -526,8 +530,9 @@ def test_stage_preserves_relative_meshes_native_limits_and_rounded_pika_opening(
         Path(os.path.normpath(stage / mesh.attrib["filename"])).is_file()
         for mesh in meshes
     )
-    assert hand.qpos_limits == dict(zip(joints, [[0.0, 0.05], [-0.001, 0.05]]))
+    assert hand.qpos_limits == dict(zip(joints, [[lower, 0.05], [-0.001, 0.05]]))
     assert hand.joint_commands["open"] == dict.fromkeys(joints, 0.05)
+    assert hand.joint_commands["grasp"] == closed
     assert all(hand.joint_drive_props.stiffness[name] == 1000.0 for name in joints)
 
 

@@ -11,11 +11,10 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Registered actual hand geometry and runtime-TCP behavior, CPU only."""
+"""Registered hand geometry, physical calibration and runtime-TCP behavior."""
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from types import SimpleNamespace
 
 _GRIPPER_IDS = {
@@ -136,11 +135,30 @@ def test_opening_fingerprint_survives_reordered_convex_pieces():
     assert before.fingerprint != calibrate_gripper_opening(hand, hand.cfg).fingerprint
 
 
+@pytest.mark.gpu
+@pytest.mark.subprocess_sim
+def test_cold_calibration_leaves_process_renderer_available(tmp_path, monkeypatch):
+    from embodichain.lab.sim import SimulationManager
+    from embodichain.lab.sim.utility import _gripper_setup
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Standalone calibration initialized a World in the caller")
+
+    monkeypatch.setattr(_gripper_setup, "SimulationManager", unexpected)
+    renderer = SimulationManager._get_process_renderer()
+    calibration = GripperOpeningCalibration.from_gripper(
+        "DHPGI14080", physics="newton", cache_dir=tmp_path
+    )
+    assert SimulationManager._get_process_renderer() == renderer
+    assert calibration.solve(torch.tensor([0.05]))[2].item()
+
+
+@pytest.mark.parametrize("implicit_follower", [False, True])
 def test_calibration_cache_survives_hand_teardown_and_tracks_collision_assets(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, implicit_follower
 ):
     from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
-    from embodichain.lab.sim.utility import _gripper_setup
+    from embodichain.lab.sim.utility import _gripper_cache, _gripper_setup
 
     source = tmp_path / "hand.urdf"
     source.write_text(
@@ -158,10 +176,18 @@ def test_calibration_cache_survives_hand_teardown_and_tracks_collision_assets(
     cfg = ParallelJawGripperCfg(
         uid="hand", fpath=str(source), **vars(_TwoPadHand().cfg)
     )
+    if implicit_follower:
+        cfg.control_parts["eef"].remove("follower")
+        for command in cfg.joint_commands.values():
+            del command["follower"]
     cache = tmp_path / "cache"
     with monkeypatch.context() as setup:
         setup.setattr(
-            _gripper_setup, "_prepared_gripper", lambda *_: nullcontext(_TwoPadHand())
+            _gripper_cache,
+            "_standalone_record",
+            lambda mounted, *_: GripperOpeningCalibration(
+                _TwoPadHand(), mounted
+            )._record(),
         )
         first = GripperOpeningCalibration.from_gripper(cfg, cache_dir=cache)
 
@@ -170,7 +196,7 @@ def test_calibration_cache_survives_hand_teardown_and_tracks_collision_assets(
     def unexpected(*args, **kwargs):
         pytest.fail("Repeated calibration of an unchanged hand")
 
-    monkeypatch.setattr(_gripper_setup, "SimulationManager", unexpected)
+    monkeypatch.setattr(_gripper_cache, "_standalone_record", unexpected)
     second = GripperOpeningCalibration.from_gripper(cfg, cache_dir=cache)
     assert first.fingerprint == second.fingerprint
     with _gripper_setup._mounted_gripper(cfg, physics="default") as mounted:
@@ -182,6 +208,23 @@ def test_calibration_cache_survives_hand_teardown_and_tracks_collision_assets(
         assert valid.item()
         assert gap.item() == pytest.approx(0.036)
         torch.testing.assert_close(reused.measure(live, q)[0], gap, atol=1e-6, rtol=0)
+
+        # Changing runtime travel leaves the mounted configuration untouched.
+        width = torch.tensor([0.01])
+        assert reused.solve(width)[2].item()
+        live.travel = 0.5
+        limited = calibrate_gripper_opening(live, mounted, cache_dir=cache)
+        assert not limited.solve(width)[2].item()
+        assert limited.gaps[-1].item() == pytest.approx(
+            0.08 - 0.12 * np.sin(0.5), abs=1e-7
+        )
+        with monkeypatch.context() as setup:
+            setup.setattr(live, "compute_fk", unexpected)
+            cached = calibrate_gripper_opening(live, mounted, cache_dir=cache)
+        assert cached.fingerprint == limited.fingerprint
+        live.travel = 0.8
+        standalone = GripperOpeningCalibration.from_gripper(cfg, cache_dir=cache)
+        assert standalone.solve(width)[2].item()
 
         # A change in the referenced file is enough even with identical XML.
         mesh.write_text("v 0.001 0 0")

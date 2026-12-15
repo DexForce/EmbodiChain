@@ -129,12 +129,35 @@ def _compact_fields(mode: str) -> set[str]:
     }
     if mode == "open_length":
         fields.update(
-            {"target_gap", "saturated", "gap_range", "calibration_fingerprint"}
+            {
+                "target_gap",
+                "saturated",
+                "gap_range",
+                "calibration_fingerprint",
+                "target_digest",
+            }
         )
     return fields
 
 
-def _validate_targets(data: dict, path: Path, config: dict, urdf: Path) -> None:
+def _target_digest(key: str, labels: dict) -> str:
+    """Bind the ordered, physically tested command rows to their validation job."""
+    digest = hashlib.sha256()
+    digest.update(
+        json.dumps(
+            [key, labels["joint_names"], labels["calibration_fingerprint"]]
+        ).encode()
+    )
+    for name in ("grasp_pose", "open_length", "target_gap", "close_qpos"):
+        rows = labels[name].detach().cpu().contiguous()
+        digest.update(f"{name}:{rows.dtype}:{tuple(rows.shape)}".encode())
+        digest.update(rows.view(torch.uint8).reshape(-1).numpy())
+    return digest.hexdigest()
+
+
+def _validate_targets(
+    data: dict, path: Path, config: dict, urdf: Path, *, subtree_root: str | None = None
+) -> None:
     """Check an execution table against the mounted job before exposing any row."""
     from embodichain.lab.sim.utility.gripper_geometry import _native_joint_limits
 
@@ -203,9 +226,16 @@ def _validate_targets(data: dict, path: Path, config: dict, urdf: Path) -> None:
         raise ValueError(
             f"{path}: target_gap disagrees with the calibrated open_length."
         )
-    # The nominal grasp may stop short of the installed mechanical limits.
-    native = {node.get("name"): node for node in ET.parse(urdf).findall("joint")}
-    limits = _native_joint_limits(hand["description"].get("qpos_limits"), names)
+    # Match the rig's movable hand order even if serialization sorted the commands.
+    document = ET.parse(urdf).getroot()
+    if subtree_root is None:
+        joints = document.findall("joint")
+    else:
+        from embodichain.data.urdf import _subtree
+
+        _, joints = _subtree(document, subtree_root)
+    native = {j.attrib["name"]: j for j in joints if j.get("type") != "fixed"}
+    limits = _native_joint_limits(hand["description"].get("qpos_limits"), list(native))
     for i, name in enumerate(names):
         if name not in native:
             raise ValueError(f"{path}: unknown native joint {name!r}.")
@@ -227,6 +257,11 @@ def _validate_targets(data: dict, path: Path, config: dict, urdf: Path) -> None:
             )
             if not torch.allclose(commands[:, i], expected, atol=1e-7, rtol=1e-6):
                 raise ValueError(f"{path}: close_qpos violates mimic of {name!r}.")
+    if data["target_digest"] != _target_digest(path.stem, data):
+        raise ValueError(
+            f"{path}: closing commands do not match the exported grasp rows or job. "
+            "Regenerate the grasp labels."
+        )
 
 
 def _read_external_labels(path: Path, sha256: str | None = None) -> dict[str, object]:
@@ -1063,6 +1098,7 @@ class ValidatedGraspCache:
                             json.dumps(
                                 signature
                                 | {
+                                    "label_key": key,
                                     "mesh": str(mesh),
                                     "urdf": str(native_urdf),
                                     "save_evidence": output_dir is None,
@@ -1080,7 +1116,7 @@ class ValidatedGraspCache:
             poses = _validated_grasp_poses(data, path)
             config = signature["config"]
             fields = _compact_fields(config["closing_mode"])
-            _validate_targets(data, path, config, urdf)
+            _validate_targets(data, path, config, urdf, subtree_root=self._subtree_root)
             if data.keys() != fields:
                 raise ValueError(
                     f"{path} must contain only {sorted(fields)}. Choose an output directory for compact labels."
@@ -1108,6 +1144,12 @@ class ValidatedGraspCache:
             print(f"Grasp preview: {preview / 'hand.json'}", flush=True)
         return path
 
+    @property
+    def _subtree_root(self) -> str | None:
+        if self.hand.get("extract_subtree") or self.hand.get("mesh_paths"):
+            return self.hand["root_link"]
+        return None
+
     def _write_validation_assets(
         self, work: Path, urdf: Path, vertices: torch.Tensor, triangles: torch.Tensor
     ) -> Path:
@@ -1121,12 +1163,12 @@ class ValidatedGraspCache:
             process=False,
         ).export(work / "target.obj", digits=17)
         native_urdf = urdf
-        if self.hand.get("extract_subtree") or self.hand.get("mesh_paths"):
+        if (root := self._subtree_root) is not None:
             from embodichain.data.urdf import materialize_urdf_subtree
 
             native_urdf = materialize_urdf_subtree(
                 urdf,
-                self.hand["root_link"],
+                root,
                 mesh_paths={
                     k: get_data_path(v)
                     for k, v in self.hand.get("mesh_paths", {}).items()
@@ -1325,7 +1367,11 @@ class ValidatedGraspCache:
                 "Supply a label file containing opening widths."
             )
         _validate_targets(
-            labels, Path(f"{resolved_key}.pt"), signature.get("config", {}), urdf
+            labels,
+            Path(f"{resolved_key}.pt"),
+            signature.get("config", {}),
+            urdf,
+            subtree_root=self._subtree_root,
         )
         return labels, resolved_key, algorithm
 
@@ -1456,7 +1502,7 @@ def _generate(work: Path) -> None:
 
     job = json.loads((work / "job.json").read_text())
     label_grasps(
-        job["config"],
+        job["config"] | {"label_key": job["label_key"]},
         GraspSamplingCfg(**job["sampling"]),
         Path(job["mesh"]),
         Path(job["urdf"]),

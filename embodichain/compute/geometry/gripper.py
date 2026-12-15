@@ -80,6 +80,13 @@ def solve_gripper_opening(
         raise ValueError(
             "Expected calibrated gaps (S,), qpos (S,D) and floating widths (B,)."
         )
+    # Rounding adjacent calibration samples to the query dtype can erase the
+    # interval used for interpolation, even for a parked-open row.
+    query_dtype = widths.dtype
+    dtype = torch.promote_types(
+        torch.float32, torch.promote_types(gaps.dtype, query_dtype)
+    )
+    widths = widths.to(dtype=dtype)
     gaps, qpos = gaps.to(widths), qpos.to(widths)
     valid = torch.isfinite(widths) & (widths > 0) & (widths <= gaps[0])
     target = (widths - preload_ratio * gaps[0]).clamp_min(gaps[-1])
@@ -88,7 +95,8 @@ def solve_gripper_opening(
     high = torch.searchsorted(-gaps, -target).clamp(1, len(gaps) - 1)
     low = high - 1
     weight = (gaps[low] - target) / (gaps[low] - gaps[high])
-    return torch.lerp(qpos[low], qpos[high], weight[:, None]), target, valid
+    commands = torch.lerp(qpos[low], qpos[high], weight[:, None])
+    return commands.to(query_dtype), target.to(query_dtype), valid
 
 
 class FingerPadGap:

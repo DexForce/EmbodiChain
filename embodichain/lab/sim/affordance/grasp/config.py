@@ -28,7 +28,7 @@ from embodichain.utils import configclass
 __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
-VALIDATION_REVISION = 9
+VALIDATION_REVISION = 10
 DEFAULT_PRELOAD_RATIO = 0.1
 DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
 

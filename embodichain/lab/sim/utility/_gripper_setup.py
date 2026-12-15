@@ -176,12 +176,14 @@ def _stage(hand, directory, physics, close_qpos=None, *, open_qpos=None):
                 bounds = (float(limit.attrib["lower"]), float(limit.attrib["upper"]))
             if bounds is not None and not bounds[0] <= value <= bounds[1]:
                 bound = bounds[0] if value < bounds[0] else bounds[1]
-                # Runtime qpos buffers round exact URDF endpoints to float32.
-                if value != float(np.float32(bound)):
+                # Either the command or the installed limit can come from a
+                # float32 buffer. Keep the authored endpoint for mimic checks.
+                if value == float(np.float32(bound)):
+                    command[name] = float(bound)
+                elif bound != float(np.float32(value)):
                     raise ValueError(
                         f"{field} for {name!r} exceeds joint limits {bounds}"
                     )
-                command[name] = float(bound)
         for name, value in command.items():
             joint = joints[name]
             mimic = joint.find("mimic")

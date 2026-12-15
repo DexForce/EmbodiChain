@@ -57,7 +57,7 @@ from embodichain.toolkits.graspkit.pg_grasp import (
     GraspAnnotationCfg,
     ParallelJawGraspCollisionCfg,
 )
-from .cache import _authored_label_mask, _compact_fields
+from .cache import _authored_label_mask, _compact_fields, _target_digest
 from .config import (
     DEFAULT_PRELOAD_RATIO,
     VALIDATION_REVISION,
@@ -792,6 +792,11 @@ def _validate_and_save(
             engine_version=version("dexsim-engine"),
             sampling=sampling.to_dict(),
         )
+        if policy["closing_mode"] == "open_length":
+            # Standalone runs have a checkpoint fingerprint but no planning key.
+            labels["target_digest"] = _target_digest(
+                config.get("label_key", fingerprint), labels
+            )
         compact = {
             name: labels[name] for name in _compact_fields(policy["closing_mode"])
         }

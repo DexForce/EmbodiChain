@@ -1275,6 +1275,10 @@ def test_external_pick_transport_place_assemble_without_native_planning(
 ) -> None:
     from embodichain.lab.sim.atomic_skills import InstantiatedSkillMotion
     from embodichain.lab.sim.atomic_skills import RecoveryPolicy
+    from embodichain.lab.sim.atomic_skills.control import (
+        JointPositionCommand,
+        SkillControlOverrides,
+    )
 
     generator = _motion_generator()
     generator.robot.num_instances = 1
@@ -1346,6 +1350,26 @@ def test_external_pick_transport_place_assemble_without_native_planning(
             )
         generator.generate.assert_not_called()
         return
+    # An external source cannot certify an open hand by declaring it closed.
+    opened = Source({"approach": 2, "close": 2, "lift": 2}, [0] * 6, True)
+    forged = replace(
+        opened.instantiate(pick_invocation, context),
+        gripper_mode="semantic",
+        grasp_qpos=torch.zeros(1, 2),
+    )
+    opened.instantiate = Mock(return_value=forged)
+    override = JointPositionCommand(torch.tensor([0.73, 0.71]))
+    with pytest.raises(ValueError, match="grasp"):
+        _ACTION_ENGINES[id(pick)].plan(
+            replace(
+                pick_invocation,
+                control_overrides=SkillControlOverrides(
+                    endpoints={"primary": {"grasp": {"grasp": override}}}
+                ),
+            ),
+            context,
+            nominal_source=opened,
+        )
     pick_plan = _ACTION_ENGINES[id(pick)].plan(
         pick_invocation,
         context,
@@ -2141,18 +2165,16 @@ def test_pick_uses_normalized_prototype_and_rejects_moved_fixed_scene() -> None:
         },
     )
     rng = torch.get_rng_state().clone()
-    sampled = _ACTION_ENGINES[id(action)].plan(
-        replace(
-            refined_invocation,
-            goal=replace(refined_invocation.goal, grasp_xpos=None),
-            skill_options=replace(
-                refined_invocation.skill_options,
-                approach_direction=torch.tensor([0.0, 0.0, 1.0]),
-            ),
+    sampled_invocation = replace(
+        refined_invocation,
+        goal=replace(refined_invocation.goal, grasp_xpos=None),
+        skill_options=replace(
+            refined_invocation.skill_options,
+            approach_direction=torch.tensor([0.0, 0.0, 1.0]),
         ),
-        changed,
-        nominal_source=sampling_provider,
     )
+    engine = _ACTION_ENGINES[id(action)]
+    sampled = engine.plan(sampled_invocation, changed, nominal_source=sampling_provider)
     assert (
         sampled.diagnostics.metadata["refinement"]["anchor_origin"] == "affordance_mesh"
     )
@@ -2160,6 +2182,24 @@ def test_pick_uses_normalized_prototype_and_rejects_moved_fixed_scene() -> None:
         "source_grasp_translation_error_m"
     ] == pytest.approx(0.008, abs=1e-6)
     assert torch.equal(torch.get_rng_state(), rng)
+
+    # A refined anchor must keep the command tested for that exact TCP.
+    poses = torch.eye(4).repeat(2, 1, 1)
+    poses[0, 0, 3] = 0.005
+    commands = torch.tensor([[0.021, 0.021], [0.011, 0.011]])
+    ranked = _tested_grasps(poses, torch.tensor([[1, 0]]), commands)
+    hand = _GRASP_GENERATORS[id(action)]
+    hand.validated_labels = Mock(return_value=ranked)
+    refined = engine.plan(sampled_invocation, changed, nominal_source=refined_provider)
+    held = refined.expected_effects.held_object_updates["arm"]
+    torch.testing.assert_close(held.grasp_qpos, commands[1:])
+    for stale in (
+        replace(ranked, close_qpos=commands.flip(0)),
+        replace(ranked, poses=poses.flip(0)),
+    ):
+        sampled_generator.validated_labels = Mock(return_value=stale)
+        with pytest.raises(ValueError, match="External grasp"):
+            engine.plan(sampled_invocation, changed, nominal_source=sampling_provider)
     generator.generate.reset_mock()
     with pytest.raises(ValueError, match="correction budgets"):
         _ACTION_ENGINES[id(action)].plan(
@@ -4481,20 +4521,22 @@ def test_pickup_override_cannot_borrow_closed_hand_labels(
                 saturated=torch.tensor([False]),
                 calibration_fingerprint="franka_test",
             )
-        torch.save(
-            {
-                "grasp_pose": torch.eye(4).repeat(int(retained), 1, 1),
-                "variant_pairs": torch.tensor([[0, -1]])[: int(retained)],
-                "closing_mode": mode,
-                "preload_ratio": job["config"]["preload_ratio"],
-                "authored_mask": torch.ones(int(retained), dtype=torch.bool),
-                "joint_names": list(gripper["open_qpos"]),
-                "open_length": torch.full((int(retained),), 0.03),
-                "close_qpos": target.repeat(int(retained), 1),
-                **calibration_fields,
-            },
-            work / "labels.pt",
-        )
+        table = {
+            "grasp_pose": torch.eye(4).repeat(int(retained), 1, 1),
+            "variant_pairs": torch.tensor([[0, -1]])[: int(retained)],
+            "closing_mode": mode,
+            "preload_ratio": job["config"]["preload_ratio"],
+            "authored_mask": torch.ones(int(retained), dtype=torch.bool),
+            "joint_names": list(gripper["open_qpos"]),
+            "open_length": torch.full((int(retained),), 0.03),
+            "close_qpos": target.repeat(int(retained), 1),
+            **calibration_fields,
+        }
+        if mode == "open_length":
+            table["target_digest"] = cache_module._target_digest(
+                job["label_key"], table
+            )
+        torch.save(table, work / "labels.pt")
 
     monkeypatch.setattr(cache_module, "_LABEL_CACHE_DIR", tmp_path / "validated")
     monkeypatch.setattr(cache_module, "subprocess", SimpleNamespace(run=run_worker))

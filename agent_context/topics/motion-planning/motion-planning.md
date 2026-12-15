@@ -127,9 +127,10 @@ owns layout proposals and host integration. [Real2Sim](../data-pipeline/real2sim
 owns protected source mapping and retiming.
 
 The installed benchmark host is `embodichain.extensions.benchmarks.motion_generation`.
-It owns scene lifetime, frozen cases, evaluation and artifacts; adapters return
-`PlanResult` and expose `MotionGenerator` for Atomic evaluation. Configuration
-preflight and runtime capability declarations remain separate. Frozen inputs do
+It owns scene lifetime, frozen cases, evaluation and artifacts. Cases that
+freeze only the grasp TCP validate with the suite's fixed hand commands.
+Adapters return `PlanResult` and expose `MotionGenerator` for Atomic evaluation.
+Configuration preflight and runtime capability declarations remain separate. Frozen inputs do
 not guarantee identical stochastic outcomes across schedules. Parallel quality
 work uses spawned processes; performance replay stays serial and excludes
 contended timing. Population, masked-constraint, contact-scoring and uncertainty
@@ -165,19 +166,21 @@ and world-space approaches, then saves validated object-relative TCP poses under
 Both formats preserve `open_length` and the tested `close_qpos` in native
 `joint_names` order. By default `closing_mode=open_length` uses the opposing
 physical pads' open gap and `preload_ratio` to compute a per-row `target_gap`
-before testing. Fixed mode uses the configured command. Planning and replay
-use the selected row's tested joint targets directly. Regenerate older files
-when changing policies. Use `--save-evidence` for placements and trial measurements.
+before testing. Fixed mode uses the configured command. Width-aware labels
+bind the ordered poses, widths, gaps and commands to the job with a digest.
+Planning verifies it before ranking. Regenerate earlier labels and checkpoints.
+Use `--save-evidence` for placements and trial measurements. The opening
+replay tool checks the saved TCP transform when present.
 The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
 describes support-mode sampling, mixed-placement batches, checkpoints and the
 mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
 representative.
 
 Both deployment labeling commands discover mounted hands and targets from the
-Task Program's sampled-grasp calls. The physical cache key includes hand drives,
-contact settings, the physics backend, closing policy, resolved open/grasp
-commands and final TCP adjustments. Rows with different commands use their own
-labels. `affordance label-grasps --gym-config` writes one object-relative
+Task Program's sampled-grasp calls. The physical cache key includes mounted
+joint limits, drives, contact settings, the physics backend, closing policy,
+resolved open/grasp commands and final TCP adjustments. Rows with different
+commands use their own labels. `affordance label-grasps --gym-config` writes one object-relative
 pose file per key to `--output-dir` and reuses existing matching files.
 With `--record-video`, the NoRender labeling process passes the resolved mesh,
 mounted hand settings and label paths to a fresh FastRT process. The recorder

@@ -417,12 +417,16 @@ def test_all_examples_decode_through_one_composable_integration_schema(
     assert integration.adapter_factory.registration is registration
 
 
-def _handover_trial_commands(job, count):
+def _handover_trial_commands(job, poses):
     """Model the worker's tested rows without starting a second simulator."""
+    from embodichain.lab.sim.affordance.grasp.cache import _target_digest
+
+    count = len(poses)
     config = job["config"]
     hand = config["gripper"]
     names = list(hand["open_qpos"])
     targets = dict(
+        grasp_pose=poses,
         closing_mode=config["closing_mode"],
         preload_ratio=config["preload_ratio"],
         authored_mask=torch.ones(count, dtype=torch.bool),
@@ -439,6 +443,7 @@ def _handover_trial_commands(job, count):
             saturated=torch.zeros(count, dtype=torch.bool),
             calibration_fingerprint="recorded",
         )
+        targets["target_digest"] = _target_digest(job["label_key"], targets)
     return targets
 
 
@@ -480,9 +485,8 @@ def handover_label_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         jobs.append(job)
         torch.save(
             {
-                "grasp_pose": torch.empty(0, 4, 4),
                 "variant_pairs": torch.empty(0, 2, dtype=torch.long),
-                **_handover_trial_commands(job, 0),
+                **_handover_trial_commands(job, torch.empty(0, 4, 4)),
             },
             work / "labels.pt",
         )
@@ -575,6 +579,49 @@ def test_handover_physical_labels_use_mounted_drives_and_pad_contacts(
     cfg.link_attrs["gripper_fingers"].attrs.material_props.dynamic_friction = 0.5
     assert key("right_eef") != lower_effort
     assert key("left_eef") != baseline
+
+
+def test_handover_labels_follow_mounted_leader_and_follower_limits(
+    handover_label_jobs,
+) -> None:
+    from embodichain.lab.sim.utility.gripper_binding import prepare_robot_grippers
+
+    robot, key, jobs = (
+        handover_label_jobs.robot,
+        handover_label_jobs.key,
+        handover_label_jobs.jobs,
+    )
+    leader, follower = "gripper_finger1_joint_1", "gripper_finger2_joint_1"
+    robot.cfg.qpos_limits = {"left_gripper_finger[12]_joint_1": [0.0, 0.045]}
+    prepare_robot_grippers(robot.cfg)
+    baseline = key("right_eef")
+    limited = key("left_eef")
+    assert limited != baseline
+    assert jobs[-1]["config"]["gripper"]["description"]["qpos_limits"] == {
+        leader: [0.0, 0.045],
+        follower: [0.0, 0.045],
+    }
+
+    # The runtime state can reorder joints and override just the follower.
+    robot.joint_names = [
+        "right_" + leader,
+        "left_" + follower,
+        "left_" + leader,
+        "right_" + follower,
+    ]
+    bounds = torch.tensor([[[0.0, 0.04], [0.0, 0.045], [0.0, 0.045], [0.0, 0.04]]])
+    robot.body_data = SimpleNamespace(is_newton_backend=False, qpos_limits=bounds)
+    assert key("left_eef") == limited
+    bounds[0, 1, 1] = 0.041
+    assert key("left_eef") != limited
+    limits = jobs[-1]["config"]["gripper"]["description"]["qpos_limits"]
+    assert limits[leader] == [0.0, 0.045]
+    assert limits[follower] == pytest.approx([0.0, 0.041])
+    assert key("right_eef") == baseline
+    robot.body_data.qpos_limits = bounds.repeat(2, 1, 1)
+    robot.body_data.qpos_limits[1, 1, 1] = 0.04
+    with pytest.raises(ValueError, match="identical hand limits"):
+        key("left_eef")
 
 
 def test_exported_grasp_labels_use_planning_key_in_external_directory(
@@ -711,8 +758,7 @@ def handover_video_jobs(
         originals = torch.arange(len(poses))
         torch.save(
             {
-                "grasp_pose": poses,
-                **_handover_trial_commands(job, len(poses)),
+                **_handover_trial_commands(job, poses),
                 "variant_pairs": torch.stack(
                     (originals, torch.full_like(originals, -1)), dim=1
                 ),

@@ -1173,19 +1173,6 @@ class PickUp(
             device=self.device,
             dtype=context.robot.qpos.dtype,
         )
-        if motion.grasp_qpos is not None:
-            if motion.grasp_qpos.shape != closed.shape:
-                raise ValueError("External grasp_qpos does not match the hand binding")
-            closed = motion.grasp_qpos.to(closed)
-        hand_path = motion.trajectory.positions[
-            :, grasp_index - 1 :, list(hand_target.joint_ids)
-        ]
-        if not torch.allclose(
-            hand_path, closed[:, None].expand_as(hand_path), atol=1e-5, rtol=0
-        ):
-            raise ValueError(
-                "external Pick must close before lift and preserve the grasp command"
-            )
         if motion.grasp_pose is None:
             # A qpos-only source supplies no independent pose observation. Its
             # candidate is derived from the robot's FK at the declared anchor.
@@ -1242,6 +1229,43 @@ class PickUp(
             grasp_xpos, expected_grasp, atol=2e-3, rtol=0
         ):
             raise ValueError("external grasp conflicts with the requested grasp")
+        overridden = GRASP_COMMAND in hand.overridden_commands
+        if motion.grasp_qpos is not None:
+            if motion.grasp_qpos.shape != closed.shape:
+                raise ValueError("External grasp_qpos does not match the hand binding")
+            # A source cannot certify its own trajectory. Only the engine's
+            # label for this same refined TCP can replace the profile command.
+            report = motion.refinement_report
+            if (
+                not overridden
+                and expected_grasp is None
+                and isinstance(target, GraspGoal)
+                and isinstance(target.semantics.affordance, AntipodalAffordance)
+                and motion.authority == "eef_pose"
+                and report.get("anchor_origin") == "affordance_mesh"
+            ):
+                from .._prototype_refinement import _validated_pick_refinement_command
+
+                closed = _validated_pick_refinement_command(
+                    request,
+                    self.planning_services.grasp_pose_generators.get(
+                        hand_target.target_id
+                    ),
+                    object_pose.to(closed),
+                    grasp_xpos,
+                    report.get("candidate_index"),
+                ).to(closed)
+            if not torch.equal(motion.grasp_qpos.to(closed), closed):
+                raise ValueError("External grasp_qpos conflicts with the grasp command")
+        hand_path = motion.trajectory.positions[
+            :, grasp_index - 1 :, list(hand_target.joint_ids)
+        ]
+        if not torch.allclose(
+            hand_path, closed[:, None].expand_as(hand_path), atol=1e-5, rtol=0
+        ):
+            raise ValueError(
+                "external Pick must close before lift and preserve the grasp command"
+            )
         self._validate_nominal_anchor(
             motion.trajectory, index=grasp_index, endpoint=endpoint, target=grasp_xpos
         )
@@ -1266,7 +1290,7 @@ class PickUp(
             affordance_sample=None,
             replannable=False,
             provenance=motion.provenance(),
-            grasp_qpos=motion.grasp_qpos,
+            grasp_qpos=closed if overridden or motion.grasp_qpos is not None else None,
         )
 
     def _assemble_pick_plan(

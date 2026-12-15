@@ -25,7 +25,9 @@ from importlib.metadata import version
 import io
 import json
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import TYPE_CHECKING
 import xml.etree.ElementTree as ET
 
@@ -37,7 +39,14 @@ if TYPE_CHECKING:
 __all__: list[str] = []
 
 # Bump when changing the sampled stroke, pad measurement or stored data.
-_REVISION = 1
+_REVISION = 2
+
+
+def _serialize(value):
+    """Encode typed physics settings, path overrides and array-valued inputs."""
+    if isinstance(value, Path):
+        return str(value)
+    return value.to_dict() if hasattr(value, "to_dict") else value.tolist()
 
 
 def _opening_key(cfg: ParallelJawGripperCfg, physics: str) -> str:
@@ -58,11 +67,8 @@ def _opening_key(cfg: ParallelJawGripperCfg, physics: str) -> str:
         cfg.link_attrs or {},
     )
 
-    def serialize(value):
-        return value.to_dict() if hasattr(value, "to_dict") else value.tolist()
-
     digest = hashlib.sha256(
-        json.dumps(identity, sort_keys=True, default=serialize).encode()
+        json.dumps(identity, sort_keys=True, default=_serialize).encode()
     )
     # URDF bytes cover kinematics, joint limits, mimic ratios, primitive shapes
     # and local transforms. Mesh contents can change without a URDF edit.
@@ -74,11 +80,25 @@ def _opening_key(cfg: ParallelJawGripperCfg, physics: str) -> str:
     return digest.hexdigest()
 
 
+def _read_record(path: Path, key: str) -> dict | None:
+    """A truncated file or a record copied under a different key is a miss."""
+    if path.is_file():
+        with path.open("rb") as stream:
+            checksum, payload = stream.read(32), stream.read()
+        if hashlib.sha256(key.encode() + payload).digest() == checksum:
+            return torch.load(
+                io.BytesIO(payload), map_location="cpu", weights_only=True
+            )
+    return None
+
+
 def _opening_data(
     cfg: ParallelJawGripperCfg,
     physics: str,
     cache_dir: Path | None,
     build: Callable[[], dict],
+    *,
+    travel: tuple[list[list[float]], list[tuple[str, str, float, float]]] | None,
 ) -> dict:
     """Publish a complete record once, including when label workers race."""
     from embodichain.lab.sim import SIM_CACHE_DIR
@@ -91,15 +111,19 @@ def _opening_data(
     path = directory / f"{key}.cache"
     with path.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if path.is_file():
-            # Check integrity and identity before deserialization. A truncated
-            # file or a record copied under a different key is a cache miss.
-            with path.open("rb") as stream:
-                checksum, payload = stream.read(32), stream.read()
-            if hashlib.sha256(key.encode() + payload).digest() == checksum:
-                return torch.load(
-                    io.BytesIO(payload), map_location="cpu", weights_only=True
-                )
+        data = _read_record(path, key)
+        if data is not None and (
+            travel is None or travel == (data["stroke"].tolist(), data["followers"])
+        ):
+            return data
+        if travel is not None:
+            # A live hand can reuse a matching standalone table. Its runtime
+            # limits must never replace the unloaded standalone calibration.
+            key = hashlib.sha256(json.dumps([key, travel]).encode()).hexdigest()
+            path = directory / f"{key}.cache"
+            data = _read_record(path, key)
+            if data is not None:
+                return data
         data = build()
         stream = io.BytesIO()
         torch.save(data, stream)
@@ -114,3 +138,45 @@ def _opening_data(
             finally:
                 pending.unlink(missing_ok=True)
         return data
+
+
+def _standalone_record(
+    cfg: ParallelJawGripperCfg, physics: str, physics_config: dict | None
+) -> dict:
+    """Keep DexSim's process-wide renderer out of the calling application."""
+    with TemporaryDirectory() as tmp:
+        output = Path(tmp) / "calibration.pt"
+        subprocess.run(
+            [sys.executable, "-m", __name__, str(output)],
+            input=json.dumps(
+                [cfg.to_dict(), physics, physics_config], default=_serialize
+            ).encode(),
+            check=True,
+        )
+        record = torch.load(output, map_location="cpu", weights_only=True)
+        if isinstance(record, str):
+            raise ValueError(record)
+        return record
+
+
+if __name__ == "__main__":
+    from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
+    from embodichain.lab.sim.cfg.robot import RobotCfg
+    from ._gripper_setup import _prepared_gripper
+    from .gripper_geometry import GripperOpeningCalibration
+
+    values, physics, options = json.load(sys.stdin)
+    # The parent already resolved the catalog and mounted the URDF. Decode
+    # the nested robot settings without assembling a second translation stage.
+    robot = RobotCfg.from_dict(
+        {k: values.pop(k) for k in tuple(values) if k in RobotCfg.__dataclass_fields__}
+    )
+    cfg = ParallelJawGripperCfg(**vars(robot), **values)
+    try:
+        with _prepared_gripper(cfg, physics, options) as hand:
+            # The parent owns the cache lock. Never re-enter the cache here.
+            record = GripperOpeningCalibration(hand, cfg)._record()
+    except ValueError as error:
+        # Keep geometry and input errors actionable in the caller.
+        record = str(error)
+    torch.save(record, sys.argv[1])
