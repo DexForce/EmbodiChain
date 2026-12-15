@@ -194,8 +194,6 @@ BREAD_INIT_POS = (BREAD_INIT_POS[0], BREAD_INIT_POS[1], TABLE_TOP_Z + 0.045)
 PAN_INIT_POS = (PAN_INIT_POS[0], PAN_INIT_POS[1], TABLE_TOP_Z + 0.008)
 BREAD_GRASP_Z_CLEARANCE = 0.015
 PAN_GRASP_Z_CLEARANCE = 0.0
-# Use the straight outer handle rather than the rounded basin neck.
-PAN_GRASP_HANDLE_TIP_SHIFT = 0.055
 PAN_HANDLE_CLOSE_QPOS = 0.045
 DEXUNI_PAN_HANDLE_CLOSE_QPOS = 0.033
 PAN_PICK_SAMPLE_INTERVAL = 130
@@ -330,13 +328,17 @@ def create_pan(sim: SimulationManager) -> RigidObject:
                 compute_uv=False,
                 collision=MeshCollisionCfg(
                     approximation="convex_decomposition",
+                    # Preserve the thin basin floor. The default decomposition
+                    # raises its contact surface by about 7 mm at this scale.
+                    acd_method="vhacd",
                     max_hulls=16,
                 ),
             ),
             attrs=create_tutorial_rigid_body_physics(
                 mass=0.01,
-                dynamic_friction=0.97,
-                static_friction=0.99,
+                # Resist rotation about the pinched handle under the added load.
+                dynamic_friction=1.8,
+                static_friction=2.0,
                 angular_damping=2.0,
                 linear_damping=1.0,
                 contact_offset=0.001,
@@ -537,13 +539,13 @@ def run_coordinated_placement_demo(
         sim.device,
         z_clearance=BREAD_GRASP_Z_CLEARANCE,
     )
+    # Stay near the handle root to limit torque when the bread lands.
     pan_grasp_pose = build_pan_handle_grasp_pose(
         pan_pose,
         pan_vertices,
         sim.device,
         z_clearance=PAN_GRASP_Z_CLEARANCE,
     )
-    pan_grasp_pose[:3, 3] += PAN_GRASP_HANDLE_TIP_SHIFT * pan_grasp_pose[:3, 1]
     pick_invocations = (
         engine.make_invocation(
             "pick_up",
@@ -701,12 +703,15 @@ def run_coordinated_placement_demo(
         )
 
     support_target_pose = build_support_object_target_pose(pan_pose, sim.device)
+    # Release just above the inner floor. A drop from the rim can tip the pan.
+    pan_triangles = pan.get_triangles(env_ids=[0])[0]
     placing_target_pose = build_placing_object_target_pose(
         bread_pose,
         bread_vertices,
         pan_vertices,
         support_target_pose,
         sim.device,
+        pan_triangles=pan_triangles,
     )
     log_scene_targets(
         bread_pose,
@@ -811,7 +816,7 @@ def run_coordinated_placement_demo(
         bread_vertices,
         bread.get_triangles(env_ids=[0])[0],
         pan_vertices,
-        pan.get_triangles(env_ids=[0])[0],
+        pan_triangles,
         bread_final_pose,
         pan_final_pose,
         maximum_support_gap_m=0.008,

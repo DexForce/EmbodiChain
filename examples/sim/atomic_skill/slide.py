@@ -67,8 +67,10 @@ DRAWER_ASSET = "Drawer/model_split_links_with_inertials.urdf"
 HANDLE_LINK_NAME = "large_handle_bar"
 DRAWER_POSITION = (-1.1, 0.0, 0.0)
 DRAWER_ORIENTATION = (0.0, 0.0, 90.0)  # degrees
-TRAJECTORY_SAMPLE_COUNT = 140
-HAND_INTERP_STEPS = 12
+# Let both pads load the handle before translation. Slide reserves two hand
+# segments from the total, so keep the same 116 arm waypoints.
+HAND_INTERP_STEPS = 80
+TRAJECTORY_SAMPLE_COUNT = 116 + 2 * HAND_INTERP_STEPS
 POST_TRAJECTORY_STEPS = 240
 HANDLE_SCENE_ENTITY_ID = "drawer-large-handle"
 
@@ -184,6 +186,10 @@ def create_invocation(
             # Contact/path segments require exact Cartesian samples.
             strategy="ik_interp",
             sample_count=TRAJECTORY_SAMPLE_COUNT,
+            # After pushing, the empty hand returns across the full drawer
+            # stroke plus the approach distance. Budget time for that longer
+            # path while retaining the joint acceleration limit.
+            velocity_limit=0.25 if direction == "push" else None,
         ),
         skill_options=SlideOptions(
             direction=direction,
@@ -208,7 +214,11 @@ def run(args: argparse.Namespace) -> None:
         )
 
     sim = create_tutorial_simulation(args)
-    robot = add_ur5_handle_robot(sim)
+    # The drawer cannot move vertically to center itself between the pads.
+    # Limit arm sag under gravity so both fingers maintain contact.
+    robot = add_ur5_handle_robot(
+        sim, arm_stiffness=None if sim.is_newton_backend else 5e5
+    )
     drawer = create_drawer(sim)
     sim.prepare()
     hand_open, hand_close = get_hand_open_close_qpos(robot)

@@ -14,17 +14,58 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Mounted robot topology for the atomic-skill example planning tests."""
+"""Fixtures for planning and running atomic-skill examples."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+import os
+from pathlib import Path
 import re
+import signal
+import subprocess
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
 import pytest
 
 from examples.sim.atomic_skill.support import create_tutorial_robot_cfg
+
+
+@pytest.fixture
+def run_atomic_example() -> Callable[..., None]:
+    """Run an example and stop its GPU labeling workers if it times out."""
+
+    def run(command: list[str], log_path: Path, *, timeout: int = 600) -> None:
+        with (
+            log_path.open("w") as log,
+            subprocess.Popen(
+                command,
+                cwd=Path(__file__).resolve().parents[3],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                # Keep small planning kernels on one thread on large CI hosts.
+                env={
+                    **os.environ,
+                    "OMP_NUM_THREADS": "1",
+                    "MKL_NUM_THREADS": "1",
+                    "OPENBLAS_NUM_THREADS": "1",
+                },
+            ) as process,
+        ):
+            try:
+                process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                pytest.fail(
+                    f"Example exceeded {timeout}s. Log at {log_path}\n"
+                    + log_path.read_text(errors="replace")[-20000:],
+                    pytrace=False,
+                )
+        assert process.returncode == 0, log_path.read_text(errors="replace")[-20000:]
+
+    return run
 
 
 @pytest.fixture

@@ -1578,11 +1578,14 @@ def add_ur5_gripper_robot(
     return sim.add_robot(cfg=robot_cfg)
 
 
-def add_ur5_handle_robot(sim: SimulationManager) -> Robot:
+def add_ur5_handle_robot(
+    sim: SimulationManager, *, arm_stiffness: float | None = None
+) -> Robot:
     """Add the UR5/PGI fixture for pulling an articulated handle under load.
 
     Args:
         sim: Simulation that owns the handle scene.
+        arm_stiffness: Optional arm drive stiffness for tracking a constrained handle.
 
     Returns:
         The mounted robot shared by Slide and OpenDoor.
@@ -1591,6 +1594,8 @@ def add_ur5_handle_robot(sim: SimulationManager) -> Robot:
         init_qpos=[0.0, -1.57, 1.57, -3.14, -1.57, 0.0, 0.0, 0.0],
         tcp_point="grasp",
     )
+    if arm_stiffness is not None:
+        robot_cfg.joint_drive_props.stiffness["arm"] = arm_stiffness
     # Retain pad pressure under load at the width-specific closing target.
     robot_cfg.joint_drive_props.stiffness[GRIPPER_HAND_JOINT_PATTERN] = 5e3
     robot_cfg.joint_drive_props.damping[GRIPPER_HAND_JOINT_PATTERN] = 5e2

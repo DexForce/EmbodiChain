@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 
 import torch
 from typing import Sequence
@@ -184,6 +185,9 @@ def run(args: argparse.Namespace) -> None:
                 force_refresh=args.force_reannotate,
                 tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
                 approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+                # The settled cube rests on its local -Z face. Validate top
+                # grasps so the pads seat squarely before the quarter turn.
+                validation_support_up_axis=(0.0, 0.0, 1.0),
             )
         },
     )
@@ -229,6 +233,8 @@ def run(args: argparse.Namespace) -> None:
                         dtype=torch.float32,
                         device=sim.device,
                     ),
+                    # A tilted pinch lets the cube rotate as the pads seat.
+                    approach_alignment_max_angle=math.radians(1.0),
                     pre_grasp_distance=0.15,
                     lift_height=0.16,
                     hand_interp_steps=HAND_INTERP_STEPS,

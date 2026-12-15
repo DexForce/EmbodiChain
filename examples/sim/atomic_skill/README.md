@@ -51,11 +51,17 @@ keeps the old files separate. A held object keeps its tested command across
 motion, pouring, placement and handoff until release.
 
 Slide and OpenDoor validate the isolated handle with its own mass and
-contact properties. The handle and plastic tray examples sample stable
-placements using the local up axis and test downward approaches in the
-validation scene. The live scene still checks the requested TCP direction.
+contact properties. The handle, plastic tray and AxisAlign cube examples use the
+local up axis to sample stable placements and test downward approaches in
+the validation scene. The live scene still checks the requested TCP direction.
 If the log reports no eligible candidates before IK, check the validation
 placements and approach directions even when the cache contains many grasps.
+
+The upright AxisAlign example admits TCP approaches within 1° of vertical
+to keep the cube from twisting as the pads close. The object has a separate
+success criterion. Its local +X must align with world +Z within 0.1 rad
+(5.73°) at the end of the motion and after settling, as in the motion
+benchmark.
 
 Run from the repository root in the simulation environment. CLI distances are
 in metres and the Viser controls use millimetres.
@@ -128,7 +134,10 @@ speed and lateral travel during closure and settling before lift.
 
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
 variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm
-grasp model. Run it with either planner:
+grasp model. The stick rests with its local +Z face on the table. Its
+pickup accepts approaches within 25° of vertical so the oblique end grasps
+remain eligible. The receiving hand releases 12 mm above the measured
+resting height to limit rolling. Run it with either planner.
 
 ```bash
 embodichain run-example sim/atomic_skill/handover --is_horizontal --planner trapezoidal --headless --auto_play
@@ -244,6 +253,26 @@ Status `executed` means planning, expansion, and simulation playback completed;
 `measured_task_success` remains null. These demonstrations do not certify
 physical success or produce datasets. Failures and interruptions persist their
 reason and release simulation/recording resources.
+
+### Physical regression tests
+
+Each measured scene starts with a fresh label directory.
+The regular GPU cases use a smaller sampling budget for PickUp and the
+upright can. Include the slow cases for full-budget can and stick handoffs.
+
+```bash
+python -m pytest --run-gpu -m gpu -q tests/examples/atomic_skill/test_grasp_outcomes.py
+```
+
+Slide lets the fingers load the handle before moving. The Default physics
+fixture uses a stiffer arm to limit sag. The push uses a 0.25 rad/s joint
+speed limit to allow time for the longer return after release. Its test
+reads the drawer joint and checks both pads for positive handle impulses
+at every translation waypoint. The tray and handoff tests
+track the payload through each transfer and at the final target. The
+CoordinatedPlacement example uses explicit grasps. After release, the
+CPU and CUDA tests check that the pan and bread stay raised and the entire
+bread footprint is supported with a minimum floor gap of at most 8 mm.
 
 ## Fixture TCP calibration
 

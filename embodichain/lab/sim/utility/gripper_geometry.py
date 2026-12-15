@@ -592,12 +592,20 @@ def build_gripper_collision_geometry(
         != defaults["source_sha256"]
     ):
         raise ValueError("Gripper source asset differs from its pinned description.")
-    joint_limits = _native_joint_limits(
-        defaults.get("qpos_limits"),
-        defaults.get("control_parts", {}).get(
+    limits = defaults.get("qpos_limits")
+    if isinstance(limits, Mapping) and limits:
+        import xml.etree.ElementTree as ET
+        from embodichain.data.urdf import _subtree
+
+        # Mounted limits include implicit mimic followers even when the eef
+        # commands only their leader. Exclude joints outside this hand.
+        _, joints = _subtree(ET.parse(source_path).getroot(), defaults["root_link"])
+        names = [j.attrib["name"] for j in joints if j.get("type") != "fixed"]
+    else:
+        names = defaults.get("control_parts", {}).get(
             "eef", defaults["joint_commands"]["open"]
-        ),
-    )
+        )
+    joint_limits = _native_joint_limits(limits, names)
     geometry = FixedGripperCollisionGeometry.from_urdf(
         source_path,
         root_link=defaults["root_link"],

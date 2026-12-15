@@ -18,19 +18,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
-import os
 from pathlib import Path
-import subprocess
 import sys
 
 import pytest
 import torch
 
 pytestmark = [pytest.mark.gpu, pytest.mark.slow, pytest.mark.subprocess_sim]
-# Full scenes contain up to roughly 190 simulated seconds, plus cold planning.
-# This is a bounded correctness smoke, not a wall-time performance assertion.
-SMOKE_TIMEOUT_SECONDS = 600
 SMOKE_TRACEBACK_INTERVAL_SECONDS = 150
 
 
@@ -45,7 +41,7 @@ SMOKE_TRACEBACK_INTERVAL_SECONDS = 150
     ],
 )
 def test_atomic_cli_plans_and_replays_nominal_scene(
-    tmp_path: Path, robot: str, skill: str
+    tmp_path: Path, robot: str, skill: str, run_atomic_example: Callable[..., None]
 ) -> None:
     """Each preset produces finite, timed commands and finishes native cleanup."""
     output = tmp_path / f"{skill}_{robot}"
@@ -86,31 +82,8 @@ def test_atomic_cli_plans_and_replays_nominal_scene(
         str(output),
     ]
     log_path = tmp_path / f"{skill}_{robot}.log"
-    with log_path.open("w") as log:
-        try:
-            result = subprocess.run(
-                command,
-                cwd=Path(__file__).resolve().parents[3],
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=SMOKE_TIMEOUT_SECONDS,
-                # One environment should not inherit the runner's potentially
-                # hundreds of BLAS/OpenMP workers for small planning kernels.
-                env={
-                    **os.environ,
-                    "OMP_NUM_THREADS": "1",
-                    "MKL_NUM_THREADS": "1",
-                    "OPENBLAS_NUM_THREADS": "1",
-                },
-            )
-        except subprocess.TimeoutExpired:
-            pytest.fail(
-                f"CLI exceeded {SMOKE_TIMEOUT_SECONDS}s; log: {log_path}\n"
-                + log_path.read_text()[-20000:],
-                pytrace=False,
-            )
-    assert result.returncode == 0, log_path.read_text()[-20000:]
+    # HandOver can run 64,000 physical grasp trials before the first replay.
+    run_atomic_example(command, log_path, timeout=2400 if skill == "handover" else 600)
     manifest = json.loads((output / "expansion_manifest.json").read_text())
     assert manifest["status"] == "executed"
     assert manifest["variants"] == manifest["num_envs"] == 1

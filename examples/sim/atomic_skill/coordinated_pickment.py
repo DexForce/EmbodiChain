@@ -510,8 +510,7 @@ def run_coordinated_pickment_demo(
         f"Plan coordinated pickment cost time: {time.time() - start_time:.2f} seconds"
     )
     if not success.all():
-        logger.log_warning("Failed to plan coordinated pickment trajectory.")
-        return
+        raise RuntimeError(f"Coordinated pickment planning failed: {success.tolist()}")
     joint_ids = list(range(robot.dof))
     log_skill_plan(
         robot,
