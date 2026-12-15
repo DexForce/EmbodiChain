@@ -1080,7 +1080,10 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
             assert spec["close_wait_steps"] == defaults["close_wait_steps"]
             assert spec["collision_threshold"] == defaults["collision_threshold"]
             assert spec["min_rest_height_m"] == 0.06
-            assert spec["rigid"]["attrs"]["mass_props"]["mass"] == 0.035
+            assert spec["rigid"]["attrs"]["mass_props"]["mass"] == 0.015
+            dexuni = spec["dexuni"]
+            stiffness = dexuni.get("stiffness", spec["stiffness"])
+            assert dexuni["damping"] == pytest.approx(0.1 * stiffness)
             assert spec.get("rotation_shift_deg", [0, 0, 0]) == [0, 0, 0]
             assert (
                 spec["root_from_tcp"]

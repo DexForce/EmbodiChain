@@ -223,7 +223,7 @@ To select specific downloaded DexTrove categories in a custom suite, point
 `objects`. Each UUID appears under one category.
 Models with backend variants use the physics engine selected on the CLI.
 The shared `rigid.attrs.mass_props.mass` setting in `suite.yaml` defaults to
-0.035 kg. Adjust it for all categories or give one category its own rigid
+0.015 kg. Adjust it for all categories or give one category its own rigid
 settings. Inertia is recomputed for the configured mass.
 Each category's `rotation_shift_deg` gives the initial object rotation about
 the fixed arena X, Y and Z axes in degrees, applied in that order to the
@@ -294,11 +294,18 @@ Tianji Marvin calibration is
 grippers:
   TianjiMarvinGripper:
     dexuni:
+      damping: 20.0
       collision_link_mass_scale: 1000
       pad_solref: [0.005, 1.0]
       pad_condim: 4
       pad_mu_torsional: 0.01
 ```
+
+The bundled suite sets each hand's DexUni joint damping to 0.1 times its
+effective stiffness. DH uses 1,000 N/m and 100 N·s/m. The other prismatic
+hands use 200 N/m and 20 N·s/m. Both Robotiq hands use 10 N·m/rad and
+1 N·m·s/rad. These are explicit gains. If you change the stiffness in a
+custom suite, set `dexuni.damping` separately to preserve the ratio.
 
 The Marvin's source URDF gives each finger approximately 0.064 g. The
 benchmark estimates 64 g per finger and 0.57 kg for the base from the asset
