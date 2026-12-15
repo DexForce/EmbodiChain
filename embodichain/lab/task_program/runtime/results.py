@@ -450,6 +450,8 @@ def _recovery_policy_to_metadata(policy: RecoveryPolicy) -> dict[str, object]:
 
     if policy.retry_all_failed_plans is False:
         metadata["retry_all_failed_plans"] = False
+    if policy.defer_subset_replans:
+        metadata["defer_subset_replans"] = True
     for name in ("planning_recovery", "planning_budget"):
         declaration = getattr(policy, name, None)
         if declaration is not None:

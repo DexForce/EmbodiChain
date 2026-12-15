@@ -449,6 +449,15 @@ class RecoveryPolicy:
     bounded recovery; partial successes keep their existing classification.
     """
 
+    defer_subset_replans: bool = field(default=False, kw_only=True)
+    """Let unaffected rows finish before replanning affected rows at the barrier.
+
+    Deferred rows use the command sink's inactive-row safe state. Replans of
+    the full active cohort, whole-action retries, observed continuations, and
+    sessions with a nominal source or an explicit plan lifecycle keep their
+    usual behavior.
+    """
+
     planning_budget: PlanningBudget | None = field(default=None, kw_only=True)
     """Optional outer planning ledger/deadline; None preserves shared defaults.
 
@@ -466,6 +475,8 @@ class RecoveryPolicy:
     def __post_init__(self) -> None:
         if type(self.retry_all_failed_plans) is not bool:
             raise TypeError("retry_all_failed_plans must be bool.")
+        if type(self.defer_subset_replans) is not bool:
+            raise TypeError("defer_subset_replans must be bool.")
         if (
             self.planning_budget is not None
             and type(self.planning_budget) is not PlanningBudget
