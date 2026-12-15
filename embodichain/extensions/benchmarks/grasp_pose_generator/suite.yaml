@@ -175,7 +175,7 @@ dextrove_rigid: &desk_rigid
   asset_physics_mode: overlay
   attrs:
     mass_props:
-      mass: 0.015  # kg
+      mass: 0.035  # kg
       recompute_inertia: true
     material_props: {static_friction: 0.99, dynamic_friction: 0.97}
 objects:
