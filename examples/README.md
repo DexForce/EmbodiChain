@@ -96,6 +96,11 @@ rotation with native eight-scale, domain-randomized physics, EmbodiChain APG
 actor updates and the pinned upstream teacher/world model, then evaluates saved
 policies against frozen source receipts.
 
+The [Differentiable MuJoCo RL benchmark suite](learning/diff_mujoco_rl/README.md)
+benchmarks native DexSim GPU analytic adjoints across ten contact-rich
+manipulation and locomotion tasks (`S1`–`S5`, `S5b` Grad-AdvDR/SysID, and five
+ARX5 OmniReset tasks), with paired `SHAC` / `AHAC` / `CG-SHAC` vs `PPO` configs.
+
 The [Wuji in-hand example](learning/wuji_inhand/README.md) adapts that learner
 to the 20-joint Wuji hand with authored actuator limits and screened holding
 states. It is evaluated separately from Sharpa and does not imply identical
