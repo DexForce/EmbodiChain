@@ -84,6 +84,8 @@ jobs:
       needs_tests: ${{ steps.plan.outputs.needs_tests }}
       needs_docs: ${{ steps.plan.outputs.needs_docs }}
       needs_hardware: ${{ steps.plan.outputs.needs_hardware }}
+      needs_gpu: ${{ steps.plan.outputs.needs_gpu }}
+      gpu_shards: ${{ steps.plan.outputs.gpu_shards }}
       needs_gensim: ${{ steps.plan.outputs.needs_gensim }}
       needs_curobo: ${{ steps.plan.outputs.needs_curobo }}
     steps:
@@ -176,12 +178,18 @@ jobs:
               lane.removeprefix("slow-") in {"sim", "distributed", "gpu"}
               for lane in all_lanes
           )
+          needs_gpu = any(
+              lane.removeprefix("slow-") == "gpu" for lane in all_lanes
+          )
+          gpu_shards = [1, 2] if (needs_gpu and mode in {"full", "full-pr"}) else [1]
           print(f"mode={mode}")
           print(f"needs_tests={str(mode != 'docs-only').lower()}")
           print(
               f"needs_docs={str(any(lane.endswith('docs') for lane in all_lanes)).lower()}"
           )
           print(f"needs_hardware={str(hardware).lower()}")
+          print(f"needs_gpu={str(needs_gpu).lower()}")
+          print(f"gpu_shards={json.dumps(gpu_shards)}")
           install = plan.get("install", {})
           print(f"needs_gensim={str(bool(install.get('gensim'))).lower()}")
           print(f"needs_curobo={str(bool(install.get('curobo'))).lower()}")
@@ -234,6 +242,9 @@ jobs:
       NVIDIA_DRIVER_CAPABILITIES: all
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DISABLE_REQUIRE: 1
+      HF_ENDPOINT: https://hf-mirror.com
+      HF_HOME: /cache/huggingface
+      PIP_CACHE_DIR: /cache/pip
     container: &container_template
       image: 192.168.3.13:5000/dexsdk:ubuntu22.04-cuda12.8.0-h5ffmpeg-v4-py311-py312
       volumes:
@@ -357,7 +368,11 @@ jobs:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DISABLE_REQUIRE: 1
       HF_ENDPOINT: https://hf-mirror.com
+      HF_HOME: /cache/huggingface
       PIP_CACHE_DIR: /cache/pip
+      WARP_CACHE_PATH: /cache/warp-py311-cu128
+      CUDA_CACHE_PATH: /cache/nv-compute-cu128
+      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py311
       PYTHONFAULTHANDLER: "1"
       SDL_VIDEODRIVER: dummy
       XDG_RUNTIME_DIR: /tmp/embodichain-ci-runtime
@@ -427,6 +442,11 @@ jobs:
           source activate py311
           set -euo pipefail
           install -d -m 0700 "$XDG_RUNTIME_DIR"
+          for cache_dir in "${WARP_CACHE_PATH:-}" "${CUDA_CACHE_PATH:-}" "${TORCHINDUCTOR_CACHE_DIR:-}" "${HF_HOME:-}"; do
+            if [[ -n "${cache_dir}" ]]; then
+              mkdir -p "${cache_dir}" 2>/dev/null || true
+            fi
+          done
           # Login shells may use a different Git config from actions/checkout.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git -C "$GITHUB_WORKSPACE" rev-parse \
@@ -438,9 +458,8 @@ jobs:
           if [[ -f .pytest-duration-history/history.json ]]; then
             history_args=(--cpu-duration-history "${GITHUB_WORKSPACE}/.pytest-duration-history")
           fi
-          # Run GPU processes before the long DexSim lane.  Native Vulkan/CUDA
-          # teardown can briefly retain allocations after the sim subprocess;
-          # this order prevents the GPU lane from inheriting that pressure.
+          # Run CPU, distributed, and CPU simulation lanes here; GPU lanes run
+          # concurrently in dedicated ``test_gpu`` shard jobs.
           python scripts/ci/run_test_plan.py \
             --plan test-plan.json \
             --repo-root "${GITHUB_WORKSPACE}" \
@@ -451,7 +470,6 @@ jobs:
             --freeze-native-imports \
             --lane fast \
             --lane distributed \
-            --lane gpu \
             --lane sim
 
       - name: Update CPU duration hints
@@ -475,6 +493,131 @@ jobs:
         with:
           path: .pytest-duration-history
           key: pytest-cpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
+
+  test_gpu:
+    name: GPU tests (shard ${{ matrix.shard }})
+    if: >-
+      ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch') &&
+      needs.test_plan.outputs.needs_gpu == 'true'
+    needs: [lint, test_plan]
+    runs-on: Linux
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.test_plan.outputs.gpu_shards) }}
+    env:
+      NVIDIA_DRIVER_CAPABILITIES: all
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DISABLE_REQUIRE: 1
+      HF_ENDPOINT: https://hf-mirror.com
+      HF_HOME: /cache/huggingface
+      PIP_CACHE_DIR: /cache/pip
+      WARP_CACHE_PATH: /cache/warp-py311-cu128
+      CUDA_CACHE_PATH: /cache/nv-compute-cu128
+      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py311
+      PYTHONFAULTHANDLER: "1"
+      SDL_VIDEODRIVER: dummy
+      XDG_RUNTIME_DIR: /tmp/embodichain-ci-runtime
+      NEEDS_GENSIM: ${{ needs.test_plan.outputs.needs_gensim }}
+      NEEDS_CUROBO: ${{ needs.test_plan.outputs.needs_curobo }}
+    container: *container_template
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/activate-conda
+      - name: Download test plan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: test-plan
+          path: .
+      - name: Install test package
+        shell: bash -l {0}
+        run: |
+          source activate py311
+          set -euo pipefail
+          if [[ "${NEEDS_GENSIM}" == "true" ]]; then
+            package='.[gensim]'
+          else
+            package='.'
+          fi
+          dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
+          # The private index redirects public packages to a mirror with missing
+          # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
+          python -m pip --isolated install --index-url https://pypi.org/simple \
+            'msgspec>=0.18.6,<1.0.0'
+          pip install -e "${package}" "$dexsim_wheel" \
+            --index-url https://pypi.org/simple \
+            --extra-index-url http://pyp.open3dv.site:2345/simple/ \
+            --trusted-host pyp.open3dv.site \
+            --extra-index-url https://download.blender.org/pypi/
+          if [[ "${NEEDS_CUROBO}" == "true" ]]; then
+            pip install \
+              "nvidia-curobo[cu12] @ git+https://github.com/NVlabs/curobo.git@v0.9.0" \
+              --index-url https://pypi.org/simple \
+              --extra-index-url http://pyp.open3dv.site:2345/simple/ \
+              --trusted-host pyp.open3dv.site \
+              --extra-index-url https://download.blender.org/pypi/
+          fi
+          pip install --index-url https://pypi.org/simple pytest-xdist
+
+      - name: Restore GPU duration hints
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .pytest-duration-history
+          key: pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ matrix.shard }}
+          restore-keys: |
+            pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
+
+      - name: Run GPU tests
+        shell: bash -l {0}
+        run: |
+          source activate py311
+          set -euo pipefail
+          install -d -m 0700 "$XDG_RUNTIME_DIR"
+          for cache_dir in "${WARP_CACHE_PATH:-}" "${CUDA_CACHE_PATH:-}" "${TORCHINDUCTOR_CACHE_DIR:-}" "${HF_HOME:-}"; do
+            if [[ -n "${cache_dir}" ]]; then
+              mkdir -p "${cache_dir}" 2>/dev/null || true
+            fi
+          done
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" rev-parse \
+            --verify --end-of-options 'HEAD^{commit}'
+          history_args=()
+          if [[ -f .pytest-duration-history/history.json ]]; then
+            history_args=(--cpu-duration-history "${GITHUB_WORKSPACE}/.pytest-duration-history")
+          fi
+          python scripts/ci/run_test_plan.py \
+            --plan test-plan.json \
+            --repo-root "${GITHUB_WORKSPACE}" \
+            --metrics-dir "${GITHUB_WORKSPACE}/test-phase-metrics" \
+            "${history_args[@]}" \
+            --shard-index "${{ matrix.shard }}" \
+            --shard-total "${{ strategy.job-total }}" \
+            --no-finalize-resource-lanes \
+            --freeze-native-imports \
+            --lane gpu
+
+      - name: Update GPU duration hints
+        run: >-
+          python scripts/ci/duration_history.py --metrics test-phase-metrics
+          --history .pytest-duration-history/history.json
+
+      - name: Upload GPU test phase metrics
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-phase-metrics-gpu-${{ matrix.shard }}
+          path: test-phase-metrics/
+          if-no-files-found: ignore
+
+      - name: Save GPU duration hints
+        if: success() && hashFiles('.pytest-duration-history/history.json') != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .pytest-duration-history
+          key: pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ matrix.shard }}
 
   test_docs:
     name: Documentation tests
@@ -531,7 +674,7 @@ jobs:
       ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch')
-    needs: [lint, test_plan, test, test_docs]
+    needs: [lint, test_plan, test, test_gpu, test_docs]
     runs-on: ubuntu-latest
     steps:
       - name: Validate selected test result
@@ -539,9 +682,11 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           PLAN_RESULT: ${{ needs.test_plan.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          TEST_GPU_RESULT: ${{ needs.test_gpu.result }}
           DOCS_RESULT: ${{ needs.test_docs.result }}
           DOCS_NEEDED: ${{ needs.test_plan.outputs.needs_docs }}
           TESTS_NEEDED: ${{ needs.test_plan.outputs.needs_tests }}
+          GPU_NEEDED: ${{ needs.test_plan.outputs.needs_gpu }}
         shell: bash
         run: |
           set -euo pipefail
@@ -563,6 +708,14 @@ jobs:
           fi
           if [[ "${TESTS_NEEDED}" != "true" && "${TEST_RESULT}" != "skipped" ]]; then
             echo "unexpected selected test result: ${TEST_RESULT}"
+            exit 1
+          fi
+          if [[ "${GPU_NEEDED}" == "true" && "${TEST_GPU_RESULT}" != "success" ]]; then
+            echo "GPU test result: ${TEST_GPU_RESULT}"
+            exit 1
+          fi
+          if [[ "${GPU_NEEDED}" != "true" && "${TEST_GPU_RESULT}" != "skipped" ]]; then
+            echo "unexpected GPU test result: ${TEST_GPU_RESULT}"
             exit 1
           fi
 

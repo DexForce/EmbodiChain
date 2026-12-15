@@ -736,6 +736,7 @@ def _teardown_newton_physics() -> None:
     teardown_newton_physics()
 
 
+@pytest.mark.gpu
 class TestRobotNewton:
     """Focused Robot-on-Newton coverage (spawn, prepare, control surface).
 
@@ -757,10 +758,18 @@ class TestRobotNewton:
             "nconmax": 8192,
         }
         config = SimulationManagerCfg(
-            headless=True, device="cuda", num_envs=1, physics_cfg=physics_cfg
+            headless=True,
+            device="cuda",
+            num_envs=1,
+            physics_cfg=physics_cfg,
+            scene_node_capacity=512,
+            width=64,
+            height=64,
         )
         self.sim = SimulationManager(config)
         cfg = DexforceW1Cfg.from_dict({"uid": "dexforce_w1", "version": "v021"})
+        cfg.build_pk_chain = False
+        cfg.solver_cfg = None
         cfg.init_qpos = [0.0001 * (index + 1) for index in range(W1_ACTIVE_DOF)]
         cfg.root_props.newton_mimic_stabilizer = self.MIMIC_STABILIZER
         self.robot: Robot = self.sim.add_robot(cfg=cfg)

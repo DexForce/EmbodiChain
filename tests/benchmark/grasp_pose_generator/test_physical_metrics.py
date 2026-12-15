@@ -1452,8 +1452,8 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
     ("physics", "hand"),
     [
         ("newton", "FrankaPandaHand"),
-        ("newton", "CobotMagicV100Gripper"),
-        ("newton", "TianjiMarvinGripper"),
+        pytest.param("newton", "CobotMagicV100Gripper", marks=pytest.mark.slow),
+        pytest.param("newton", "TianjiMarvinGripper", marks=pytest.mark.slow),
         ("default", "FrankaPandaHand"),
     ],
 )
