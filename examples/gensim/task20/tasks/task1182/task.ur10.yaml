@@ -1,0 +1,9 @@
+id: GenSimTask1182Ur10VideoDemoA01-v0
+seed: 0
+environment: {component: envs/ur10.yaml}
+embodiment: {component: embodiments/ur10.yaml}
+task_program:
+  program: task_program/program.ur10.yaml
+  integration: task_program/integration.ur10.yaml
+  execution_policy: execution_policies/ur10.yaml
+collection: {target_episodes: 1, max_attempts: 1}

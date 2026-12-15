@@ -18,22 +18,6 @@
 - 每个构型匹配自己的场景网格哈希和腕部局部抓姿；空手预备姿态与实际夹持分开，杯、碗用虚拟 TCP 表达各自的夹持轴，不影响实体指爪。
 - Tianji 把原碗抓姿向水平闭合、碗心对齐插值 55%，抓姿抬高 6 mm；落盘用碗自己的竖轴偏航 +30 度，保持碗的竖直方向。杯的空手准备增加一个面向原抓姿的高路点（X +70 mm、Z +180 mm），避免横扫杯身。倾壶保留原生 `simulation.pour` 和原来的本构型进退路线。
 
-## 复跑
+## 从初态复跑
 
-从[来源清单](../../sources.yaml)取得 Task1179 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-deployment)核对 SHA-256，在 `examples/gensim/task20/assets/task1179` 保留旧归档布局。Tianji 依[短路径准备步骤](../../README.md#stage-short-tianji-paths)使用 `TASK20_TASK=1179` 和 `stock_cli/tianji/short-assets.yaml`；碰撞网格和 USD 依赖不替换。
-
-设置独立数据、日志和标签目录。仿真和渲染使用共享串行资源准入及进程树监控；整机 `MemAvailable <= 2 GiB` 时仅停止本次进程树。三构型使用已配置的固定抓姿，不运行标签生成。
-
-```bash
-robot=franka  # 或 ur10 / tianji
-config="examples/gensim/task20/tasks/task1179/task.${robot}.stock-cli.yaml"
-root="$(mktemp -d)"
-export EMBODICHAIN_DATA_ROOT="$root/data"
-mkdir -p "$root/labels"
-python examples/gensim/task20/prepare_stock_cli.py 1179
-python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
-python -m embodichain.lab.scripts.run_task \
-  --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \
-  --device cpu --headless --renderer no-render --max_episodes 1 \
-  --record_trajectory --trajectory_save_dir "$root/native" --debug-mode
-```
+按[统一准备与运行步骤](../../README.md#stage-assets-and-inspect-a-deployment)设置 `task=1179`，选择 `franka`、`ur10` 或 `tianji`。上面的时长和结果为历史复现记录。

@@ -28,6 +28,81 @@ the updated configurations.
 | [1189](tasks/task1189/STOCK-CLI-DEMOS.md) | Stand the cup, set it on the separate pad, press start once, and move the cup to the tray. |
 | [1190](tasks/task1190/STOCK-CLI-DEMOS.md) | Put the block in the tray, open the right drawer, hand over and store the bottle, and close the drawer. |
 
+## Stage assets and inspect a deployment
+
+Each deployment selects six repository YAML files: the entry point, environment,
+embodiment, program, integration and execution policy. No archive supplies
+executable code or configuration templates. Each task has **one** scene ZIP.
+The manifest maps shared and variant models to the correct deployments, including
+the smaller Tianji block and support in Task1190. Robot meshes come from pinned
+official packages. The separate robot variant ZIP contains only three derived
+URDFs. The optional frozen input ZIP contains collision meshes and sampled labels,
+not recorded commands.
+
+Start at the repository root with a writable copy of the suite, Python 3.12
+and EmbodiChain's pinned py312 dependencies. The preparation tool downloads
+missing files from the [Task20 release on Hugging Face](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/9ee56c1da9e28797da63f612effb6d074c5b0f8a/gen_sim_assets/task20)
+and the official robot and simulator packages from their own pinned revisions.
+It verifies the [manifest lock](sources.yaml), archive sizes and SHA-256 digests,
+selected members and all six configuration files. When switching releases,
+use a fresh cache and a suite without previously staged assets.
+
+```bash
+suite=examples/gensim/task20
+mirror="${TASK20_DATASET:-$HOME/.cache/task20}"
+task=1172
+robot=tianji
+state="$(mktemp -d /tmp/t20.XXXXXX)"
+config="$suite/tasks/task$task/task.$robot.yaml"
+python "$suite/prepare_stock_cli.py" "$task" --robot "$robot" \
+    --dataset-root "$mirror" --state-root "$state"
+HOME="$state/h" XDG_CACHE_HOME="$state/h/.cache" EMBODICHAIN_DATA_ROOT="$state/d" \
+python .agents/skills/add-task-program/scripts/inspect_deployment.py \
+    "$config" --strict-contracts
+```
+
+For an offline machine, prefetch all 60 deployments on a connected machine
+with the command below. Transfer the mirror without changing its directory
+layout, set `TASK20_DATASET` to its root and add `--offline` to the preparation
+command above. To prefetch just one deployment, include its task number and
+`--robot` in the download command.
+
+```bash
+python "$suite/prepare_stock_cli.py" --dataset-root "$mirror" --download-only
+```
+
+Without `--state-root` only the selected model inputs are staged under the
+ignored `assets/` directory. Keep the relative robot tree intact. A fresh
+`--state-root` also restores the registry, frozen collision meshes and exact
+grasp-label subsets. Use a separate empty state directory for every run.
+Do not apply historical subset indices to newly sampled labels. The remaining
+label and URDF recipes are provenance, not runtime dependencies.
+
+## Run from reset
+
+The following Bash example uses the same sensor and diagnostic choices as the
+fixed-input demonstration checks. Start from the repository root. Use a short
+checkout path to avoid exceeding the simulator's path limit. The simulator
+must be able to access the GPU; the CLI planning device is CPU.
+
+```bash
+flags=()
+case "$task-$robot" in
+    1171-franka) flags=(--disable_sensor --filter-dataset-saving) ;;
+    1171-*|117[2-9]-*|1180-*) ;;
+    1181-tianji) flags=(--dataset-dir "$state/diagnostics") ;;
+    1185-tianji) flags=(--filter-dataset-saving) ;;
+    *) flags=(--disable_sensor --filter-dataset-saving) ;;
+esac
+HOME="$state/h" XDG_CACHE_HOME="$state/h/.cache" EMBODICHAIN_DATA_ROOT="$state/d" \
+python -m embodichain run-task --gym_config "$config" --grasp-labels "$state/labels" \
+    --seed 0 --device cpu --headless --renderer no-render --max_episodes 1 \
+    --record_trajectory --trajectory_save_dir "$state/trajectory" --debug-mode "${flags[@]}"
+```
+
+Offline inputs do not guarantee identical physics. Inspect the resulting episode
+and required postconditions; a zero exit status alone is not acceptance.
+
 ## Validation boundary
 
 These are reproduction deployments, not full native qualifications.
@@ -37,12 +112,29 @@ completion, separate support windows, and a recorded video are not proof of
 the original measured outcome. The pour tasks demonstrate motion, not liquid
 transfer.
 
+## Standalone Docker checks
+
+All 60 deployments met the demonstration criteria on their first attempt in
+60 separate offline containers. The run used the standalone configurations
+with the runtime from `f2ef5d5f8`, Python 3.12.14, DexSim 0.7.0rc1, Newton
+1.8.0 and Torch 2.11.0+cu128, with default physics, seed 0 and 25 Hz.
+We checked 1,152 segments and 197 post-policy holds. Of the 60 episodes,
+31 reported native `success=true` and 57 had at least one unavailable
+historical outcome. These groups overlap.
+
+The simulation used a local mirror before publication. An anonymous download
+from the pinned Hub revision subsequently matched the tested inputs byte for
+byte. The download check was not another simulation run.
+
 ## Paired reset checks
+
+The following checks refer to the previous archive-based layout. They are not
+new simulation results for the standalone configuration files.
 
 All 60 deployments passed strict static inspection and met the demonstration
 criteria in both Conda and offline Docker. The runtime was EmbodiChain main
 `c7a128a92ae537359501c94ae0d6e873864b0ac0`.
-Use that revision with this Task20 directory to reproduce the tested pairing.
+Use the [previous Task20 tree](https://github.com/DexForce/EmbodiChain/tree/f2ef5d5f848a87f5ff5aa8b8a3ca23da37d3625b/examples/gensim/task20) for historical commands.
 The environments used separately built wheels with Python 3.12, DexSim
 0.7.0rc1, Newton 1.8.0 and Torch 2.11.0+cu128. The runs used the default
 physics backend, seed 0 and 25 Hz.
@@ -86,186 +178,3 @@ The earlier Docker campaign used runtime `635e987582` and reached 60/60
 after six Tianji fixes. The task notes retain those historical results and
 original video timings. The paired checks recorded new trajectories, not
 replacement videos.
-
-## Stage assets and inspect a deployment
-
-Start at the repository root with the [tested runtime](#paired-reset-checks)
-and this version of the Task20 directory. Select the task's entry under `archives` in [`sources.yaml`](sources.yaml).
-Verify the archive digest and extract it into `examples/gensim/task20/assets/<archive-key>/`.
-The key is the task name except for Task1190, which has one pinned bundle per
-robot (`task1190-franka`, `task1190-ur10`, `task1190-tianji`).
-Do not install cached SDKs or run launchers from the bundle.
-
-For example, download and extract the pinned Task1180 archive:
-
-```bash
-(
-  set -eu
-  suite="examples/gensim/task20"
-  revision="e49ccb9bca0a5ab5fb6f6afdab1db97aa6b731a7"
-  hf_root="https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/$revision/gen_sim_assets/task20"
-  archive_path="franka/task1180-reproduction-f3b68e10b.tar.zst"
-  sha256="2b24f8c1d7edda079785a4e7c939d51b1f683f5089c513d43e7515582de8377f"
-  dest="$suite/assets/task1180"
-
-  mkdir -p "$suite/assets"
-  mkdir "$dest"
-  curl --fail --location --output "$dest/input.tar.zst" "$hf_root/$archive_path"
-  printf '%s  %s\n' "$sha256" "$dest/input.tar.zst" | sha256sum --check -
-  tar --zstd --no-same-owner --no-same-permissions \
-    --exclude='*.whl' --exclude='*.py' --exclude='*.pyc' --exclude='*.mp4' \
-    -xf "$dest/input.tar.zst" -C "$dest"
-)
-```
-
-Follow the short-path and preparation steps below, then the task-specific run
-notes in the table. When a deployment requires sampled labels, use the stock
-label generator or already validated files for that exact cache key. Archived
-grasp priors and recorded motion are not launcher inputs.
-
-## Stage short Tianji paths
-
-The opt-in Tianji configs for Tasks1172 through 1180 resolve to shortened asset
-paths to avoid a DexSim path-length assertion. First verify and extract that
-task's archive from `sources.yaml` as above. From the repository root, stage
-the same input bytes and keep the robot dependencies' relative paths:
-
-```bash
-(
-  set -eu
-  suite="examples/gensim/task20"
-  task="${TASK20_TASK:-1172}"  # Set TASK20_TASK to the task number being staged.
-  short="$(mktemp -d /tmp/t20.XXXXXX)"
-  python - "$suite/assets/task$task" \
-    "$suite/tasks/task$task/stock_cli/tianji/short-assets.yaml" "$short" <<'PY'
-from hashlib import file_digest
-import json
-from pathlib import Path
-from shutil import copyfile
-import sys
-
-import yaml
-
-assets, spec, short = map(Path, sys.argv[1:])
-assets = assets.resolve(strict=True)
-spec = yaml.safe_load(spec.read_bytes())
-integrity = json.loads((assets / "integrity.json").read_bytes())
-
-def copy_verified(source, destination):
-    origin = (assets / source).resolve(strict=True)
-    target = (short / destination).resolve()
-    if not (origin.is_relative_to(assets) and target.is_relative_to(short)):
-        raise ValueError(f"Asset escapes the staging roots: {source}")
-    with origin.open("rb") as stream:
-        actual = file_digest(stream, "sha256").hexdigest()
-    if actual != integrity[source]:
-        raise ValueError(f"Archive member checksum differs: {source}")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    copyfile(origin, target)
-
-for destination, source in spec["scene_files"].items():
-    copy_verified(source, destination)
-
-robot = Path(spec["robot_directory"])
-members = [source for source in integrity if Path(source).is_relative_to(robot)]
-if not members:
-    raise ValueError(f"No robot dependencies in the archive manifest: {robot}")
-for source in members:
-    copy_verified(source, Path("r") / Path(source).relative_to(robot))
-PY
-  mkdir -p "$suite/assets/stock_cli_inputs"
-  ln -sT "$short" "$suite/assets/stock_cli_inputs/task$task-tianji"
-)
-```
-
-This only prepares assets. No motion is generated or replayed by the staging
-step. The link is under the ignored `assets/` directory and is not a PR file.
-
-## Prepare the opt-in stock-CLI inputs
-
-For Tasks1171 through 1190, keep the verified `input.tar.zst` alongside its
-extracted archive members. Where a Tianji short-path map exists, complete the
-applicable staging step (above or in the task's notes). Then run the
-preparation command for the task number:
-
-```bash
-suite="examples/gensim/task20"
-python "$suite/prepare_stock_cli.py" 1180
-python .agents/skills/add-task-program/scripts/inspect_deployment.py \
-  "$suite/tasks/task1180/"task.*.stock-cli.yaml --strict-contracts
-```
-
-Use `--archive PATH` if the pinned archive already exists elsewhere, or
-`--robot ROBOT` to prepare one of the available embodiments. For Task1190,
-use both options to prepare one external archive, or stage all three
-archives under their own keys and omit `--archive`. The
-preparation command checks its digest against `sources.yaml`, verifies the
-referenced bundle members, and applies only the recorded differences in
-`stock_cli/<robot>/inputs.yaml`. The assembled environment and embodiment
-YAML live under the ignored `assets/stock_cli_prepared/` directory; exactly
-identical robot declarations share one generated component. The task program,
-integration, and execution policy remain ordinary source YAML and the
-standard CLI reads the prepared files without a custom runtime loader.
-
-## Reproduce a Task1186-1190 deployment
-
-Use the task-specific notes for any staging exceptions. The reference runs
-use seed 0, 25 Hz, the compatible EmbodiChain runtime tree, DexSim 0.7.0rc1
-and no rendering during the native episode. Run label generation and
-simulation only after resource admission, in isolated data/log directories.
-Prefer the exact retained collision-cache and validated label files when
-reproducing a specific recorded episode.
-
-```bash
-(
-  set -eu
-  task=1186
-  robot=franka  # or ur10 / tianji
-  suite="examples/gensim/task20"
-  task_dir="$suite/tasks/task$task"
-  config="$task_dir/task.$robot.stock-cli.yaml"
-  root="$(mktemp -d /tmp/t20.XXXXXX)"
-  export EMBODICHAIN_DATA_ROOT="$root/data"
-  python "$suite/prepare_stock_cli.py" "$task" --robot "$robot"
-  python .agents/skills/add-task-program/scripts/inspect_deployment.py "$config" --strict-contracts
-  python -m embodichain affordance label-grasps --gym-config "$config" --output-dir "$root/raw"
-
-  python - "$robot" "$task_dir/stock_cli/label-subsets.yaml" "$root/raw" "$root/labels" <<'PY'
-from hashlib import sha256
-from pathlib import Path
-from shutil import copyfile
-import sys
-
-import torch
-import yaml
-
-robot, recipe, raw, labels = sys.argv[1:]
-raw, labels = Path(raw), Path(labels)
-labels.mkdir()
-entries = yaml.safe_load(Path(recipe).read_bytes())[robot]
-for name, entry in entries.items():
-    poses = torch.load(raw / name, map_location="cpu", weights_only=True)["grasp_pose"]
-    if len(poses) != entry["source_pose_count"]:
-        raise ValueError(f"Unexpected grasp count: {name}")
-    selected = poses[entry["indices"]].contiguous() if "indices" in entry else poses
-    actual = sha256(selected.contiguous().numpy().astype("<f4", copy=False).tobytes()).hexdigest()
-    if actual != entry["selected_float32_sha256"]:
-        raise ValueError(f"Unexpected grasp samples: {name}")
-    if "indices" in entry:
-        with (labels / name).open("xb") as out:
-            torch.save({"grasp_pose": selected}, out)
-    else:
-        copyfile(raw / name, labels / name)
-PY
-  python -m embodichain.lab.scripts.run_task \
-    --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \
-    --device cpu --headless --renderer no-render --disable_sensor \
-    --max_episodes 1 --record_trajectory --trajectory_save_dir "$root/native" \
-    --debug-mode --filter-dataset-saving
-)
-```
-
-If newly sampled labels do not match, do not apply the recorded subset indices
-to different poses. Verify the inputs or separately qualify a new label set.
-Render only the newly recorded native states and review the complete original-
-speed video. Do not alter the historical strict acceptance results.

@@ -15,6 +15,6 @@ Franka 与 UR10 在各自演示配置中将原动态杯垫质量由 10 g 调至 
 [双环境复检](../../README.md#paired-reset-checks)中，Tianji 调整杯子首次直立落桌的偏航和取物接近距离，
 给再次抓杯留出空间。两端均执行 17 段，Conda 为 64.16 s，Docker 为 64.20 s。
 
-## 复跑
+## 从初态复跑
 
-按[共用暂存与复跑说明](../../README.md#reproduce-a-task1186-1190-deployment)执行。兼容 EmbodiChain 运行时以 `c7a128a92ae537359501c94ae0d6e873864b0ac0` 为基线，DexSim 0.7.0rc1、Newton 1.8.0，seed 0。
+按[统一准备与运行步骤](../../README.md#stage-assets-and-inspect-a-deployment)设置 `task=1189`，选择 `franka`、`ur10` 或 `tianji`。上面的时长和结果为历史复现记录。

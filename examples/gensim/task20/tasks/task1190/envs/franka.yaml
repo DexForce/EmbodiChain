@@ -1,0 +1,151 @@
+max_episodes: 1
+max_episode_steps: 2400
+num_envs: 1
+arena_space: 2.5
+physics: default
+physics_config: {enable_ccd: true}
+env:
+  sim_steps_per_control: 4
+  events:
+    settle_objects_on_reset:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs: [{uid: rubiks_cube_001}, {uid: paper_cup_001}, {uid: bottle_001}, {uid: tray_001},
+          {uid: wooden_block_001}]
+        min_steps: 10
+        max_steps: 600
+        check_interval_steps: 2
+        required_stable_checks: 3
+        timeout_behavior: raise
+environment_id: task1190_franka_cohort60
+simulation:
+  light: {direct: [{uid: main_light, color: [0.6, 0.6, 0.6], intensity: 30.0, init_pos: [0.5, 0.0, 3.0]}]}
+  background:
+  - uid: table
+    shape: {shape_type: Mesh, fpath: ../../../assets/scene-b47c0d9b4b8f.glb, compute_uv: false, collision: {
+        approximation: convex_hull}}
+    init_pos: [0.0, 0.0, 0.0]
+    init_rot: [0.0, 0.0, 90.0]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: {mass_props: {mass: 10.0}, material_props: &material_props_1 {static_friction: 0.95, dynamic_friction: 0.9,
+        restitution: 0.01}}
+    body_type: kinematic
+    init_local_pose: [[2.220446049250313e-16, -1.0, 0.0, 0.0], [1.0, 2.220446049250313e-16, 0.0, 0.0], [
+        0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+  rigid_object:
+  - uid: rubiks_cube_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-f83ebfbab5b4.glb
+      compute_uv: false
+      collision: &collision_1 {approximation: convex_decomposition, max_hulls: 16, acd_method: visacd}
+    init_pos: [0.36687600910229856, -0.23661961902754447, 0.705223520013]
+    init_rot: [0.0, 0.0, 103.0593372630824]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: &attrs_1
+      mass_props: {mass: 0.01}
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props: {contact_offset: 0.003, rest_offset: 0.001}
+      material_props: *material_props_1
+    body_type: dynamic
+    init_local_pose:
+    - [-0.2259600209945051, -0.9741365761083827, 0.0, 0.36687600910229856]
+    - [0.9741365761083828, -0.2259600209945051, 0.0, -0.23661961902754447]
+    - [0.0, 0.0, 1.0, 0.705223520013]
+    - [0.0, 0.0, 0.0, 1.0]
+  - uid: paper_cup_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-df595c14bf6c.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [0.3318228688397523, 0.53333495466754, 0.705223520013]
+    init_rot: [0.0, 0.0, -57.414255186979084]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose:
+    - [0.5385611662208917, 0.8425864170747078, 0.0, 0.3318228688397523]
+    - [-0.8425864170747078, 0.5385611662208917, 0.0, 0.53333495466754]
+    - [0.0, 0.0, 1.0, 0.705223520013]
+    - [0.0, 0.0, 0.0, 1.0]
+  - uid: bottle_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-0f27bfaea71b.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [0.2, -0.28, 0.705223520013]
+    init_rot: [0.0, 0.0, -90.0]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose: [[2.220446049250313e-16, 1.0, 0.0, 0.2], [-1.0, 2.220446049250313e-16, -0.0, -0.28],
+      [-0.0, 0.0, 1.0, 0.705223520013], [0.0, 0.0, 0.0, 1.0]]
+  - uid: tray_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-a393f47f8189.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [-0.2, -0.42, 0.705223520013]
+    init_rot: [0.0, 0.0, 0.0]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose: [[1.0, 0.0, 0.0, -0.2], [0.0, 1.0, 0.0, -0.42], [0.0, 0.0, 1.0, 0.705223520013], [
+        0.0, 0.0, 0.0, 1.0]]
+  - uid: wooden_block_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-1f5e1d15b8e2.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [0.3, -0.5, 0.705223520013]
+    init_rot: [0.0, 0.0, -90.0]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose: [[2.220446049250313e-16, 1.0, 0.0, 0.3], [-1.0, 2.220446049250313e-16, -0.0, -0.5],
+      [-0.0, 0.0, 1.0, 0.705223520013], [0.0, 0.0, 0.0, 1.0]]
+  rigid_object_group: []
+  articulation:
+  - uid: cabinet_001
+    fpath: ../../../assets/scene-11dcfdc934f5.usdc
+    init_pos: [-0.19467038474, 0.3, 0.823891175303]
+    init_rot: [0.0, 0.0, 90.0]
+    body_scale: [0.624566614628, 0.624566614628, 0.624566614628]
+    center_xy: [-0.3, -0.17]
+    asset_physics_mode: overlay
+    init_local_pose: [[2.220446049250313e-16, -1.0, 0.0, -0.19467038474], [1.0, 2.220446049250313e-16, 0.0,
+        0.3], [0.0, 0.0, 1.0, 0.823891175303], [0.0, 0.0, 0.0, 1.0]]
+    root_props: {fixed_base: true}
+    build_pk_chain: false
+    link_attrs:
+      gen_sim_prismatic_link_mass: {link_names_expr: [right_drawer], attrs: {mass_props: {mass: 0.985}}}
+      task1190_original_left_drawer_mass: {link_names_expr: [left_drawer], attrs: {mass_props: {mass: 1.0}}}
+    joint_drive_props: {drive_type: none, friction: {left_slide: 0.01, right_slide: 0.01}}
+  - uid: bell_001
+    fpath: ../../../assets/scene-55406195fd7e.usdc
+    init_pos: [0.46919571012512784, 0.34288316183392453, 0.704397437431]
+    init_rot: [-0.1302631867818153, 0.14681631877820078, 92.52697959668728]
+    body_scale: [0.624935341157, 0.624935341157, 0.624935341157]
+    center_xy: [-0.3729839652143861, -0.4800134952952966]
+    asset_physics_mode: overlay
+    init_local_pose:
+    - [-0.044089672381417935, -0.9990247324130624, -0.002384285282298116, 0.46919571012512784]
+    - [0.9990242913791451, -0.04409552324019125, 0.0024596879009782017, 0.34288316183392453]
+    - [-0.0025624253541712185, -0.0022735120808789347, 0.9999941325423474, 0.704397437431]
+    - [0.0, 0.0, 0.0, 1.0]
+    root_props: {fixed_base: true}
+    build_pk_chain: false
+render_cfg: {renderer: no-render}
+demo_max_attempts: 1

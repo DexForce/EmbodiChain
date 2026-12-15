@@ -24,26 +24,6 @@
 - Tianji：保留杯顶抓、瓶侧抓、托盘局部双手配对、杯初始高度补偿 22 mm 和水瓶落垫偏航 25°。杯子落点不变，绕杯垫法向旋转 66°。托盘保持物理唤醒，收纳垫局部目标为 (4, 8, 16) mm，偏航 -3°、俯仰 -4°，补偿搬运时的倾角。
 - 各构型用旧包在本构型验证用过的 324 采样量满足 stock 双臂各动作的预算；原速度与验收不放宽。
 
-## 复跑
+## 从初态复跑
 
-从 [来源清单](../../sources.yaml) 取得 Task1178 归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-deployment)核对 SHA-256，并在 `examples/gensim/task20/assets/task1178` 保留旧目录。Tianji 按[短路径准备步骤](../../README.md#stage-short-tianji-paths)使用 `TASK20_TASK=1178` 与 `stock_cli/tianji/short-assets.yaml`。所需 USD 依赖和碰撞网格同源保留，不向 Git 写入资产、标签、轨迹或录像。
-
-设置独立数据、日志和标签目录。标签生成、仿真和渲染都需共享资源准入及进程树监控，整机 `MemAvailable` 不大于 2 GiB 时只停止自己的进程树。
-
-```bash
-robot=franka  # 或 ur10 / tianji
-config="examples/gensim/task20/tasks/task1178/task.${robot}.stock-cli.yaml"
-root="$(mktemp -d)"
-export EMBODICHAIN_DATA_ROOT="$root/data"
-mkdir -p "$root/labels"
-python examples/gensim/task20/prepare_stock_cli.py 1178
-python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
-# Franka / UR10 为相同的盘体与夹爪接口准备标准标签；Tianji 的配置已含定标配对。
-if [ "$robot" != tianji ]; then
-  python -m embodichain affordance label-grasps --gym-config "$config" --output-dir "$root/labels"
-fi
-python -m embodichain.lab.scripts.run_task \
-  --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \
-  --device cpu --headless --renderer no-render --max_episodes 1 \
-  --record_trajectory --trajectory_save_dir "$root/native" --debug-mode
-```
+按[统一准备与运行步骤](../../README.md#stage-assets-and-inspect-a-deployment)设置 `task=1178`，选择 `franka`、`ur10` 或 `tianji`。上面的时长和结果为历史复现记录。

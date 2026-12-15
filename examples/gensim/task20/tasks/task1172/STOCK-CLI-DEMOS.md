@@ -26,32 +26,4 @@ and 68.12 s in Docker.
 
 ## Run from the repository root
 
-Stage the pinned Task1172 archive listed in
-[`sources.yaml`](../../sources.yaml) at `examples/gensim/task20/assets/task1172`
-using the [suite instructions](../../README.md#stage-assets-and-inspect-a-deployment).
-Preserve the collision meshes and relative USD dependencies. For Tianji,
-follow [the short-path staging step](../../README.md#stage-short-tianji-paths)
-with `TASK20_TASK=1172` before using its selector.
-
-Use an independent writable data root and a compatible installed runtime.
-The standard robot asset resolver may need to prepare registry assets for
-that data root. Keep contact sensors enabled. Run one simulator at a time
-on a shared machine, under the workstation's resource supervisor.
-
-```bash
-(
-  set -eu
-  robot=ur10  # Or franka / tianji.
-  config="examples/gensim/task20/tasks/task1172/task.$robot.stock-cli.yaml"
-  root="$(mktemp -d)"
-  export EMBODICHAIN_DATA_ROOT="$root/data"
-  python examples/gensim/task20/prepare_stock_cli.py 1172
-  python .agents/skills/add-task-program/scripts/inspect_deployment.py "$config" --strict-contracts
-  python -m embodichain.lab.scripts.run_task \
-    --gym_config "$config" --seed 0 --device cpu --headless --renderer no-render \
-    --max_episodes 1 --record_trajectory --trajectory_save_dir "$root/native" --debug-mode
-)
-```
-
-Use the recorded scene and segment evidence to check the episode. In
-diagnostic mode a terminal validation failure can still produce a trajectory.
+Use the [shared preparation and launch steps](../../README.md#stage-assets-and-inspect-a-deployment) with `task=1172` and the selected robot. The results above refer to the earlier recorded runs.

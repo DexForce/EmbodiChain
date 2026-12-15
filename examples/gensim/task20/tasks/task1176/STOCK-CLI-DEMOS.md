@@ -19,22 +19,6 @@
 - UR10：用本构型自己的把手、夹爪和开关姿态。魔方放手位在同一屉内升高 24 mm、向屉口移 20 mm，避免指节开爪时刮后壁。
 - Tianji：保持左手开屉、右手关屉、右手按独立桌面按钮。仅给左手开屉加一个按原滑轨几何新解的预抓臂姿，启用专用的连续种子采样限制；开屉及关屉各四段，目标和验收区间保持不变。
 
-## 复跑
+## 从初态复跑
 
-从 [来源清单](../../sources.yaml) 取得 Task1176 的归档，按[示例说明](../../README.md#stage-assets-and-inspect-a-deployment)核对 SHA-256 并保留旧路径到 `examples/gensim/task20/assets/task1176`。Tianji 另按[短路径准备步骤](../../README.md#stage-short-tianji-paths)设置 `TASK20_TASK=1176`，利用 `stock_cli/tianji/short-assets.yaml` 将确切资产按归档完整性清单复制至短路径。保持 USD 相对依赖和碰撞几何，不向 Git 写入资产、标签、轨迹或视频。
-
-使用独立的可写数据根、日志、标签与记录路径。运行前检查整机内存、GPU 和共同准入锁；运行时整机 `MemAvailable` 不大于 2 GiB 时只停止本次执行的进程树。
-
-```bash
-robot=franka  # 或 ur10 / tianji
-config="examples/gensim/task20/tasks/task1176/task.${robot}.stock-cli.yaml"
-root="$(mktemp -d)"
-export EMBODICHAIN_DATA_ROOT="$root/data"
-mkdir -p "$root/labels"
-python examples/gensim/task20/prepare_stock_cli.py 1176
-python ".agents/skills/add-task-program/scripts/inspect_deployment.py" "$config" --strict-contracts
-python -m embodichain.lab.scripts.run_task \
-  --gym_config "$config" --grasp-labels "$root/labels" --seed 0 \
-  --device cpu --headless --renderer no-render --max_episodes 1 \
-  --record_trajectory --trajectory_save_dir "$root/native" --debug-mode
-```
+按[统一准备与运行步骤](../../README.md#stage-assets-and-inspect-a-deployment)设置 `task=1176`，选择 `franka`、`ur10` 或 `tianji`。上面的时长和结果为历史复现记录。

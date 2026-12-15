@@ -28,66 +28,6 @@
 本机两次从初态复跑后，断网 Docker 复检完成 14 段（69.16 s），量杯成功重抓。
 量杯返桌、落垫及白碗入托盘的支撑检查分别达到 3.0 s。上表视频为调整前的演示。
 
-## 从仓库根目录运行
+## 从初态复跑
 
-根据 [归档清单](../../sources.yaml) 和 [暂存说明](../../README.md#stage-assets-and-inspect-a-deployment)，
-将已校验的 Task1182 归档展开到 `examples/gensim/task20/assets/task1182`。
-保留内部相对路径、碰撞网格和 USD 依赖。Tianji 的挂载 URDF 应在较短的仓库路径下
-运行，例如 `/tmp/t20.XXXXXX/repo`；不要重命名或替换其物理模型。
-
-本例生成新的抓姿标签之后才运行仿真。两次重任务应串行运行；在共享机器上，
-使用本窗口的资源监控和共用准入锁，不接管其他窗口的作业。标签子集只保留
-标准 CLI 已物理验证的原始姿态，不修改姿态矩阵或伪造缓存签名。
-
-```bash
-(
-  set -eu
-  robot=franka  # 或 ur10 / tianji
-  task_dir="examples/gensim/task20/tasks/task1182"
-  config="$task_dir/task.$robot.stock-cli.yaml"
-  root="$(mktemp -d /tmp/task1182.XXXXXX)"
-  export EMBODICHAIN_DATA_ROOT="$root/data"
-
-  python examples/gensim/task20/prepare_stock_cli.py 1182 --robot "$robot"
-  python .agents/skills/add-task-program/scripts/inspect_deployment.py "$config" --strict-contracts
-  python -m embodichain affordance label-grasps --gym-config "$config" --output-dir "$root/raw"
-
-  labels="$root/raw"
-  if [ "$robot" != ur10 ]; then
-    labels="$root/labels"
-    python - "$robot" "$task_dir/stock_cli/label-subsets.yaml" "$root/raw" "$labels" <<'PY'
-import hashlib
-from pathlib import Path
-import sys
-
-import torch
-import yaml
-
-robot, recipe_path, raw_dir, labels_dir = sys.argv[1:]
-recipe = yaml.safe_load(Path(recipe_path).read_text())[robot]
-raw, labels = Path(raw_dir), Path(labels_dir)
-labels.mkdir()
-for name, item in recipe.items():
-    poses = torch.load(raw / name, map_location="cpu", weights_only=True)["grasp_pose"]
-    if len(poses) != item["source_pose_count"]:
-        raise ValueError(f"Grasp label count changed for {name}")
-    selected = poses[item["indices"]].contiguous()
-    digest = hashlib.sha256(selected.numpy().astype("<f4", copy=False).tobytes()).hexdigest()
-    if digest != item["selected_float32_sha256"]:
-        raise ValueError(f"Selected grasp poses changed for {name}")
-    with (labels / name).open("xb") as output:
-        torch.save({"grasp_pose": selected}, output)
-PY
-  fi
-
-  python -m embodichain.lab.scripts.run_task \
-    --gym_config "$config" --grasp-labels "$labels" --seed 0 \
-    --device cpu --headless --renderer no-render --disable_sensor \
-    --max_episodes 1 --record_trajectory --trajectory_save_dir "$root/native" \
-    --debug-mode --filter-dataset-saving
-)
-```
-
-应核对记录中的分段结算和三个支撑阶段，不仅看进程退出码。
-Tianji 的原生运行使用 `no-render`；已观察到 FastRT 从复位执行时部分物体未在
-桌面站稳。单独从本次保存的状态渲染录像，不再进行物理步进。
+按[统一准备与运行步骤](../../README.md#stage-assets-and-inspect-a-deployment)设置 `task=1182`，选择 `franka`、`ur10` 或 `tianji`。上面的时长和结果为历史复现记录。

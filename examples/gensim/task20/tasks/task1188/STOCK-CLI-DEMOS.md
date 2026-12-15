@@ -10,7 +10,7 @@
 
 Franka 和 UR10 独立演示入口按各自源网格将瓶架、准备垫从 10 g 调为 300 g、200 g；瓶归位容差 45 mm 至 50 mm。原有真实支撑与独立终态检查保留，未声称原严格共享收敛资格。
 
-Tianji 保留源几何、质量与运动轴，按实测真实肩轴重新表达原归档两个空坐标根并补偿相邻关节。原复跑独立核验 28 个其他链接的世界 FK 零差。准备器按 `stock_cli/tianji/urdf-origins.yaml` 重建四个原点及实际序列化，输入和输出均校验固定 SHA-256；原 URDF 与碰撞网格不改。
+Tianji 保留源几何、质量与运动轴，按实测真实肩轴重新表达原归档两个空坐标根并补偿相邻关节。原复跑独立核验 28 个其他链接的世界 FK 零差。准备器校验已按 `stock_cli/tianji/urdf-origins.yaml` 重建的 URDF 的 SHA-256；原 URDF 与碰撞网格不改。
 
 ## 双环境复检
 
@@ -23,6 +23,6 @@ Tianji 保留源几何、质量与运动轴，按实测真实肩轴重新表达�
 | UR10 | 69.96 s | 69.96 s | 仅将取物接近距离由 150 mm 改为 86 mm，改善交接后的夹持 |
 | Tianji | 83.12 s | 83.04 s | 调整取物距离、接杯方向筛选和倾倒前的持瓶位姿 |
 
-## 复跑
+## 从初态复跑
 
-按[共用暂存与复跑说明](../../README.md#reproduce-a-task1186-1190-deployment)执行，兼容 EmbodiChain 运行时以 `c7a128a92ae537359501c94ae0d6e873864b0ac0` 为基线，DexSim 0.7.0rc1、Newton 1.8.0，seed 0。
+按[统一准备与运行步骤](../../README.md#stage-assets-and-inspect-a-deployment)设置 `task=1188`，选择 `franka`、`ur10` 或 `tianji`。上面的时长和结果为历史复现记录。
