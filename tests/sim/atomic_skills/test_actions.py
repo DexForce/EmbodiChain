@@ -8416,6 +8416,35 @@ def test_handover_picks_with_nearer_arm_and_preserves_waypoint_rotations(
     }
 
 
+def test_bound_handover_cache_prepares_only_the_sampled_source():
+    from embodichain.lab.sim.atomic_skills import prepare_grasp_request
+
+    action = _bind_action(_dual_motion_generator(), HandOver())
+    semantics, affordance = _handover_semantics()
+    affordance.receive_object_to_eef = torch.eye(4)
+    invocation = SkillInvocation(
+        skill_id="hand_over",
+        invocation_id="transfer",
+        goal=HandOverGoal(semantics, target_pose=torch.eye(4)),
+        binding=_dual_binding(action, "source", "destination"),
+        skill_options=HandOverOptions(arm_selection="bound"),
+    )
+    context = _handover_context(torch.eye(4).repeat(NUM_ENVS, 1, 1))
+    request = action.resolve_request(invocation)
+    sources = {"left_hand": _StubGraspPoseGenerator()}
+    assert (
+        prepare_grasp_request(request, sources, context, require_all_hands=True) == {}
+    )
+
+    nearest = replace(
+        invocation, skill_options=HandOverOptions(arm_selection="nearest")
+    )
+    with pytest.raises(KeyError, match="right_hand"):
+        prepare_grasp_request(
+            action.resolve_request(nearest), sources, context, require_all_hands=True
+        )
+
+
 def test_handover_grasp_backoff_preserves_object_relative_calibration() -> None:
     action = _bind_action(_dual_motion_generator(), HandOver())
     semantics, _ = _handover_semantics()
