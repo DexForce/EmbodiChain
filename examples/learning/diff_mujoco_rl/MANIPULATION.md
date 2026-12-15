@@ -67,6 +67,43 @@ Each directory also provides short `shac.yaml` and `ppo.yaml` examples for
 the suite's `train-config` command. These use ordinary resets and the
 standard trainer. Use `run_manipulation` for the full protocol below.
 
+## Lift rewards and replay compatibility
+
+New Panda and OpenArm runs use `--lift-reward contact` by default. The contact
+variant adapts the idea of [contact-gated progress and success in Isaac Lab
+Franka](https://github.com/isaac-sim/IsaacLab/blob/v3.0.0/source/isaaclab_tasks/isaaclab_tasks/core/lift/mdp/rewards.py).
+The formulas and weights here are specific to this experiment.
+
+- During approach, a smooth distance-dependent target moves the pad spacing
+  from 82 mm toward 57 mm as the midpoint approaches the cube. This provides
+  a signal before any contact exists.
+- On the final physics substep, the task assigns contacts to each side using
+  the contact position relative to the cube and pads, the closing axis and
+  the contact normal. It excludes points within 2 mm of the table plane.
+  These are geometric estimates because the adjoint output has no geometry IDs.
+  Summing the normal force in channel 16 per pad avoids relying on slot order.
+- For each side with normal load `F` in newtons, the signal is `F / (F + 2)`.
+  The product of the two signals weights grasp, height, distance to the goal,
+  progress and a low-speed holding bonus. No transport or holding credit is
+  earned with an unloaded pad. The 2 N scale and shaping weights are initial
+  choices for the 0.2 kg cube.
+- APG and SHAC differentiate through active normal forces via the solver VJP.
+  Contact assignment is discrete. No derivative through the onset of contact
+  is assumed. PPO observes the same scalar reward. SuperMimic models two extra
+  bounded load signals alongside the physical state and uses the same reward
+  on imagined states. The actor observation stays at 49 elements.
+
+For the original distance and height baseline, train with `--lift-reward legacy`
+and a separate output directory. Checkpoints record the reward variant. Replay
+uses the stored variant and treats older lift checkpoints as legacy. The
+strict success test below is identical across variants. The insertion task
+has its own reward and rejects `--lift-reward`.
+
+With both descriptions installed and the CUDA adjoint available, run
+`python -m pytest --run-gpu tests/examples/test_diff_mujoco_manipulation.py`
+to compare the reward gradient with a centered difference of the gripper
+command in a stable scripted grasp and check measured world-model targets.
+
 ## What counts as a success
 
 **Lift.** The policy commands seven joint targets and a shared gripper opening.

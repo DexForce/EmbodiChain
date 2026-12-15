@@ -182,6 +182,8 @@ def _train(
         worlds=env.num_envs,
         ordered_contacts=ordered_contacts,
     )
+    if isinstance(env, TableLift):
+        base["lift_reward"] = env.lift_reward
     print("TRAIN", tag, base, flush=True)
 
     def snapshot(p, norm, name):
@@ -301,13 +303,12 @@ def _train(
 
 def _replay(
     env: TableLift | PandaPin,
-    checkpoint: Path,
+    data: dict[str, Any],
     output: Path,
     method: str,
     ordered_contacts: bool,
 ) -> None:
     """Evaluate a saved actor and its observation statistics without collecting updates."""
-    data = torch.load(checkpoint, map_location="cpu", weights_only=True)
     if (data["task"], data["algo"]) != (env.robot, method):
         raise ValueError("Checkpoint task or method does not match the requested run")
     if data.get("ordered_contacts", ordered_contacts) != ordered_contacts:
@@ -354,6 +355,11 @@ def main() -> None:
         type=Path,
         help="Evaluate a final actor on held-out resets in a new output directory.",
     )
+    parser.add_argument(
+        "--lift-reward",
+        choices=("contact", "legacy"),
+        help="Lift reward for training (default: contact). Replay reads the saved variant.",
+    )
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--out", type=Path, default=Path("outputs/manipulation"))
     parser.add_argument("--steps", type=int, default=STEPS)
@@ -372,16 +378,22 @@ def main() -> None:
         parser.error(
             "Each interval must contain a positive whole number of 16-step rollouts"
         )
+    if args.task == "pin" and args.lift_reward is not None:
+        parser.error("--lift-reward only applies to the two lift tasks")
     if args.replay is not None:
+        data = torch.load(args.replay, map_location="cpu", weights_only=True)
+        reward = data.get("lift_reward", "legacy")
+        if args.lift_reward is not None and args.lift_reward != reward:
+            parser.error("Replay must use the saved lift reward")
         ev = (
             PandaPin(args.eval_envs)
             if args.task == "pin"
-            else TableLift(args.task, args.eval_envs)
+            else TableLift(args.task, args.eval_envs, lift_reward=reward)
         )
         try:
             if args.ordered_contacts:
                 _order_contacts(ev)
-            _replay(ev, args.replay, args.out, args.method, args.ordered_contacts)
+            _replay(ev, data, args.out, args.method, args.ordered_contacts)
         finally:
             ev.close()
         return
@@ -389,10 +401,15 @@ def main() -> None:
         train_env = PandaPin(args.num_envs, seed=args.seed)
         evaluation = PandaPin(args.eval_envs)
     else:
+        reward = args.lift_reward or "contact"
         train_env = TableLift(
-            args.task, args.num_envs, seed=args.seed, curriculum_steps=args.steps
+            args.task,
+            args.num_envs,
+            seed=args.seed,
+            curriculum_steps=args.steps,
+            lift_reward=reward,
         )
-        evaluation = TableLift(args.task, args.eval_envs)
+        evaluation = TableLift(args.task, args.eval_envs, lift_reward=reward)
     try:
         if args.ordered_contacts:
             for env in (train_env, evaluation):

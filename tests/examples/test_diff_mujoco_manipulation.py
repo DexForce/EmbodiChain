@@ -22,7 +22,12 @@ import pytest
 import torch
 
 from examples.learning.diff_mujoco_rl.core.runner import build_actor_only
-from examples.learning.diff_mujoco_rl.tasks.table_lift import TableLift, _lift_status
+from examples.learning.diff_mujoco_rl.tasks.table_lift import (
+    TableLift,
+    _lift_status,
+    _pad_candidates,
+    _pad_loads,
+)
 from examples.learning.diff_mujoco_rl.tasks.panda_pin import _pin_status
 
 pytestmark = pytest.mark.no_sim
@@ -62,8 +67,74 @@ def test_lift_requires_continuous_two_sided_contact_at_goal() -> None:
     contacts[1, 1, 16] = 0
     st = torch.zeros(3, 31)
     st[:, 7:9] = 0.025
-    *_, held = _lift_status(left, right, cube, goal, st, contacts, torch.full((3,), 14))
+    *_, held = _lift_status(
+        left,
+        right,
+        cube,
+        goal,
+        st,
+        contacts,
+        torch.full((3,), 14),
+        _pad_candidates(left, right, cube, contacts),
+    )
     assert held.tolist() == [15, 0, 0]
+
+
+def test_pad_load_gradients_are_bilateral_and_ignore_unrelated_contacts() -> None:
+    cube = torch.tensor([[0.0, 0.0, 0.025]])
+    offset = torch.tensor([[0.0, 0.029, 0.0]])
+    a, b = cube + offset, cube - offset
+    con = torch.zeros(1, 6, 17)
+    # Two contacts on one side, one on the other, then the table, a
+    # transverse contact, and a far contact. Slot order has no meaning.
+    con[0, :, 1:4] = torch.tensor(
+        [
+            [0.0, 0.025, 0.020],
+            [0.0, 0.025, 0.030],
+            [0.0, -0.025, 0.025],
+            [0.0, 0.025, 0.0],
+            [0.0, -0.025, 0.025],
+            [0.08, 0.025, 0.025],
+        ]
+    )
+    con[0, :, 5] = torch.tensor([-1.0, -1.0, 1.0, 0.0, 0.0, -1.0])
+    con[0, 3:5, 6] = 1.0
+    con[0, :, 16] = torch.tensor([1.0, 1.0, 6.0, 30.0, 30.0, 30.0])
+    con.requires_grad_()
+
+    def loads(c: torch.Tensor) -> torch.Tensor:
+        return _pad_loads(a, b, cube, c, _pad_candidates(a, b, cube, c))
+
+    signal = loads(con)
+    torch.testing.assert_close(signal, torch.tensor([[0.5, 0.75]]))
+    torch.testing.assert_close(loads(con.flip(1)), signal)
+    (grad,) = torch.autograd.grad(signal.prod(), con)
+    torch.testing.assert_close(
+        grad[0, :, 16], torch.tensor([0.09375, 0.09375, 0.015625, 0.0, 0.0, 0.0])
+    )
+    assert loads(con[:, :2]).prod() == 0
+
+
+def test_lift_reward_requires_load_to_credit_transport_and_stillness() -> None:
+    env = TableLift.__new__(TableLift)
+    env.lift_reward = "contact"
+    env.goal = torch.tensor([0.45, 0.0, 0.155])
+    x = torch.zeros(5, 31)
+    x[:, 9:12] = env.goal
+    x[1, 11] = 0.025
+    x[4, 27] = 1.0
+    c = x[:, 9:12]
+    offset = torch.tensor([0.0, 0.029, 0.0])
+    parts = (c + offset, c - offset, c)
+    loads = torch.tensor(
+        [[0.0, 0.0], [0.0, 0.0], [1.0, 0.0], [0.8, 0.8], [0.8, 0.8]], requires_grad=True
+    )
+    act = torch.zeros(5, 8)
+    reward = env._reward(x, x, parts, act, act, loads)
+    torch.testing.assert_close(reward[:3], reward[0].expand(3))
+    assert reward[3] > reward[4] > reward[2]
+    (grad,) = torch.autograd.grad(reward.sum(), loads)
+    assert (grad[3] > 0).all()
 
 
 def test_pin_rejects_prior_penetration_tilt_or_shallow_insertion() -> None:
@@ -116,5 +187,60 @@ def test_registered_manipulation_reset_matches_solver_dtype(
         assert torch.isfinite(obs).all()
         repeated, _ = env.reset(seed=11)
         torch.testing.assert_close(obs, repeated)
+    finally:
+        env.close()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    "robot,asset", [("panda", "panda.xml"), ("openarm", "v1.urdf")]
+)
+def test_loaded_gripper_reward_matches_finite_difference(
+    robot: str, asset: str
+) -> None:
+    """Check the end-to-end force path on a stable two-pad contact branch."""
+    from examples.learning.diff_mujoco_rl.tasks.lift_models import ASSETS
+
+    if not torch.cuda.is_available() or not (ASSETS / asset).is_file():
+        pytest.skip("Requires CUDA and the robot description from MANIPULATION.md")
+    pytest.importorskip("dexsim.engine.newton_physics._pure_mujoco_forest_gpu")
+    env = TableLift(robot, 16, seed=11)
+    try:
+        with torch.no_grad():
+            env.spread = 0.0
+            env.reset(seed=11)
+            for _ in range(round(2.3 * env.hz)):
+                env.step(env.scripted())
+            assert (env._phys_state[:, 11] > 0.105).all() and (env._loads > 0.5).all()
+            checkpoint = env.capture_checkpoint_state()
+            x = env.extract_wm_state(env._phys_state)
+            previous = env._prev_action
+            action = env.scripted()
+        action.requires_grad_()
+        obs, reward, _, _, _ = env.step(action)
+        (grad,) = torch.autograd.grad(reward.sum(), action)
+        assert torch.isfinite(grad).all()
+        with torch.no_grad():
+            # The measured loads must round-trip through the supervised targets.
+            y = env.extract_wm_state(env._phys_state)
+            prediction = env.wm_integrate(x, env.wm_targets(x, y))
+            predicted_obs, predicted_reward, _ = env.wm_obs_and_reward(
+                x, action, previous, prediction
+            )
+            torch.testing.assert_close(predicted_obs, obs, atol=1e-5, rtol=1e-5)
+            torch.testing.assert_close(predicted_reward, reward, atol=1e-5, rtol=1e-5)
+            eps = 0.003
+            samples = []
+            for sign in (-1, 1):
+                env.restore_checkpoint_state(*checkpoint)
+                torch.testing.assert_close(env.extract_wm_state(env._phys_state), x)
+                perturbed = action.clone()
+                perturbed[:, 7] += sign * eps
+                samples.append(env.step(perturbed)[1])
+            fd = (samples[1] - samples[0]) / (2 * eps)
+            assert (fd.abs() > 0.1).all()
+            torch.testing.assert_close(grad[:, 7], fd, rtol=0.03, atol=0.02)
+            env.reset(seed=11)
+            assert not env._loads.any()
     finally:
         env.close()

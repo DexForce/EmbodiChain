@@ -324,7 +324,8 @@ class DiffMuJoCoBaseEnv(ABC):
             xmat=xmat,
             action=action,
             prev_action=self._prev_action,
-            con_out=con_out.detach() if self.use_end_contacts else con_avg,
+            # Keep the native contact VJP live for force-based rewards.
+            con_out=con_out if self.use_end_contacts else con_avg,
             step_count=next_step_count,
         )
         truncated = truncated | (next_step_count >= self.max_episode_steps)
