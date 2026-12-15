@@ -205,8 +205,10 @@ world. Hands with self-collision disabled use one negative collision group so
 their fingers still receive contact forces from the target. The benchmark
 uses an analytical support plane and multi-point MuJoCo contacts. Per-hand
 `dexuni` settings in the packaged suite configure solver substeps, drives,
-pad response and link masses, with proportional inertia scaling. These
-settings also apply to standalone cases. Each case records its calibration
+pad response and link masses. The suite derives pad centers of mass and
+inertia from collision geometry at the configured mass per pad. Other mass
+overrides scale the source tensor when available. These settings also apply
+to standalone cases. Each case records its calibration
 and the backend selected for generation and validation. DexUni builds target
 mesh collisions with VisACD from the whole object's visual geometry, with up to 16 hulls
 per object. Select PhysX with `--physics default` to use

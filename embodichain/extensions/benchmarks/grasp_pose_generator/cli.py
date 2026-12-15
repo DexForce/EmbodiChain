@@ -197,6 +197,7 @@ def _dexuni_settings(gripper: str, configured: dict) -> dict:
         "pad_solref",
         "pad_condim",
         "pad_mu_torsional",
+        "finger_mass_props",
         "collision_link_mass_scale",
         "link_masses_kg",
         *_DEXUNI_DRIVE_FIELDS,
@@ -247,6 +248,29 @@ def _dexuni_settings(gripper: str, configured: dict) -> dict:
                 f"{gripper}.dexuni.pad_mu_torsional must be finite and nonnegative"
             )
         result["pad_mu_torsional"] = float(torsion)
+    finger = settings.get("finger_mass_props")
+    if finger is not None:
+        if not isinstance(finger, dict) or finger.keys() - {
+            "mass_kg",
+            "recompute_inertia",
+        }:
+            raise ValueError(
+                f"{gripper}.dexuni.finger_mass_props expects mass_kg and recompute_inertia"
+            )
+        mass = finger.get("mass_kg")
+        recompute = finger.get("recompute_inertia", True)
+        if type(mass) not in (int, float) or not math.isfinite(mass) or mass <= 0:
+            raise ValueError(
+                f"{gripper}.dexuni.finger_mass_props.mass_kg must be finite and positive"
+            )
+        if type(recompute) is not bool:
+            raise ValueError(
+                f"{gripper}.dexuni.finger_mass_props.recompute_inertia must be a boolean"
+            )
+        result["finger_mass_props"] = {
+            "mass_kg": float(mass),
+            "recompute_inertia": recompute,
+        }
     scale = settings.get("collision_link_mass_scale", 1.0)
     if type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0:
         raise ValueError(
@@ -681,6 +705,7 @@ def _make_validator(
         )
 
         overrides = _dexuni_settings(options["gripper"], configured)
+        finger = overrides.get("finger_mass_props", {})
         options.update(
             {key: overrides[key] for key in _DEXUNI_DRIVE_FIELDS if key in overrides}
         )
@@ -712,6 +737,8 @@ def _make_validator(
                 ),
                 pad_condim=overrides.get("pad_condim"),
                 pad_mu_torsional=overrides.get("pad_mu_torsional"),
+                finger_mass_kg=finger.get("mass_kg"),
+                recompute_finger_inertia=finger.get("recompute_inertia", True),
                 link_masses_kg=overrides.get("link_masses_kg"),
                 collision_link_mass_scale=overrides.get(
                     "collision_link_mass_scale", 1.0

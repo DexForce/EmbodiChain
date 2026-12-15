@@ -1287,6 +1287,8 @@ def test_suite_gripper_ids_and_invalid_calibration(tmp_path: Path) -> None:
         {"pad_condim": True},
         {"pad_mu_torsional": -0.01},
         {"pad_mu_torsional": float("nan")},
+        {"finger_mass_props": {"mass_kg": 0}},
+        {"finger_mass_props": {"mass_kg": 0.02, "recompute_inertia": "false"}},
         {"collision_link_mass_scale": float("nan")},
         {"link_masses_kg": {"finger": -0.01}},
         {"damping": True},
@@ -1352,6 +1354,9 @@ def test_validate_case_inherits_and_overrides_dexuni_settings(tmp_path: Path) ->
     assert len(inherited) == 3
     source = next(item for item in inherited if "pad_condim" not in item["protocol"])
     assert "pad_mu_torsional" not in source["provenance"]
+    legacy = validate({"link_masses_kg": mass, "finger_mass_props": None})
+    assert len(legacy) == 4
+    assert sum("finger_mass_props" not in item["protocol"] for item in legacy) == 1
 
 
 def test_suite_close_wait_steps_defaults_to_zero_and_rejects_invalid_counts() -> None:
@@ -1670,6 +1675,7 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
         "pad_solref": [0.01, 1.0],
         "pad_condim": 4,
         "pad_mu_torsional": 0.007,
+        "finger_mass_props": {"mass_kg": 0.025, "recompute_inertia": True},
         "collision_link_mass_scale": 2.0,
         "link_masses_kg": {"fr3_leftfinger": 0.03},
         "stiffness": 325.0,

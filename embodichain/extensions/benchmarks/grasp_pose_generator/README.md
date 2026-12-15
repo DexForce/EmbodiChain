@@ -295,6 +295,7 @@ grippers:
   TianjiMarvinGripper:
     dexuni:
       damping: 20.0
+      finger_mass_props: {mass_kg: 0.1, recompute_inertia: true}
       collision_link_mass_scale: 1000
       pad_solref: [0.005, 1.0]
       pad_condim: 4
@@ -307,11 +308,12 @@ hands use 200 N/m and 20 N·s/m. Both Robotiq hands use 10 N·m/rad and
 1 N·m·s/rad. These are explicit gains. If you change the stiffness in a
 custom suite, set `dexuni.damping` separately to preserve the ratio.
 
-The Marvin's source URDF gives each finger approximately 0.064 g. The
-benchmark estimates 64 g per finger and 0.57 kg for the base from the asset
-dimensions. These are simulation estimates. The scale preserves each link's
-center of mass and scales its full inertia tensor about that center, including
-off-diagonal terms. Both Marvin variants use four solver substeps per 10 ms.
+All seven hands share a mass of **0.1 kg per pad link** in the bundled
+suite. Newton derives each link's center of mass and inertia tensor from
+its collision shapes at uniform density, scaled to the specified mass.
+The gripper's `pad_links` select the two links. On Robotiq hands these are
+the inner finger pads. The Marvin retains a separate scale correction for
+its base (about 0.57 kg). Both Marvin variants use four solver substeps per 10 ms.
 
 Both Robotiq hands use 16 substeps per 10 ms. Their DexUni settings limit
 each driven joint to 0.4 N·m and use a stiffer pad response to prevent the
@@ -337,12 +339,16 @@ a new checkpoint with `--resume`.
   coefficient in metres. It takes effect when the contact dimension is
   4 or 6. Multiple contact points alone do not enable this constraint.
 - `collision_link_mass_scale` multiplies the positive source masses of hand
-  links with enabled colliders. Use `1` to retain the source masses.
+  links with enabled colliders. Use `1` to disable this scaling.
+- `finger_mass_props` overrides the scale for each pad. Set `mass_kg` to a
+  positive mass. `recompute_inertia` defaults to `true` and requires an active
+  collider. Set it to `false` to scale the source tensor about its original
+  center of mass when available. Set the entire block to `null` to disable
+  this override and restore the previous hand-specific mass settings.
 - `link_masses_kg` maps exact URDF link names to individual masses in kg.
-  These values take precedence over the scale. A link with source inertia
-  keeps its inertia-to-mass ratio. Newton computes geometry-derived inertia
-  for links without a source tensor. Use an empty mapping to clear inherited
-  individual masses.
+  These values take precedence over both mass settings. Pads still follow
+  the configured inertia policy. Other links scale their source inertia
+  with mass when available. Use an empty mapping to clear inherited masses.
 - `pad_solref` sets the MuJoCo contact response on the two pad links.
   Positive entries specify time constant in seconds and damping ratio.
   Negative entries use MuJoCo's direct stiffness and damping format.

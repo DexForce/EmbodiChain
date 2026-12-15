@@ -76,8 +76,11 @@ def test_hand_mass_overrides_preserve_com_and_scale_full_source_inertia() -> Non
 
     prepare_dexuni_hand_collision(
         hand,
+        pad_links=["jaw", "other_jaw"],
+        finger_mass_kg=0.04,
+        recompute_finger_inertia=False,
         collision_link_mass_scale=1000,
-        link_masses_kg={"jaw": 0.06, "other_jaw": 0.04},
+        link_masses_kg={"jaw": 0.06},
     )
     for name, factor in (("palm", 1000), ("jaw", 6), ("inactive", 1), ("stage", 1)):
         body = hand.get_link_desc(name).rigid_body
@@ -88,6 +91,8 @@ def test_hand_mass_overrides_preserve_com_and_scale_full_source_inertia() -> Non
     assert body.mass == 0.04 and body.inertia is None and body.density is None
     with pytest.raises(KeyError, match="unknown_jaw"):
         prepare_dexuni_hand_collision(hand, link_masses_kg={"unknown_jaw": 0.01})
+    with pytest.raises(ValueError, match="inactive"):
+        prepare_dexuni_hand_collision(hand, ["inactive"], finger_mass_kg=0.02)
 
 
 def test_dexuni_rejects_a_preserved_kinematic_target(tmp_path: Path) -> None:
@@ -250,7 +255,9 @@ def test_dexuni_hand_override_applies_only_to_active_pads(
         for shape in (palm, disabled)
     ]
     pad_body = RigidBodyPhysicsDesc.dynamic(
-        mass=0.01, inertia=np.diag([1e-5, 2e-5, 2e-5])
+        mass=0.01,
+        inertia=np.diag([1e-5, 2e-5, 2e-5]),
+        com_position=np.array([0.01, 0, 0]),
     )
     hand = ArticulationDesc(
         name="hand",
@@ -295,8 +302,8 @@ def test_dexuni_hand_override_applies_only_to_active_pads(
     assert tuple(palm.newton.solref) == (0.03, 0.9) and palm.newton.mu == 0.56
     assert disabled.newton.collision_group == 0
     assert tuple(disabled.newton.solref) == (0.07, 0.8)
-    mass_scale = configured.get("collision_link_mass_scale", 1)
-    assert hand.links[1].rigid_body.mass == pytest.approx(0.01 * mass_scale)
-    np.testing.assert_array_equal(
-        hand.links[1].rigid_body.inertia, np.diag([1e-5, 2e-5, 2e-5]) * mass_scale
-    )
+    # With only mass authored, Newton derives both COM and tensor from the pad.
+    body = hand.get_link_desc("jaw").rigid_body
+    assert body.mass == pytest.approx(0.1)
+    assert body.density is None and body.inertia is None and body.com_position is None
+    assert hand.get_link_desc("base").rigid_body is None

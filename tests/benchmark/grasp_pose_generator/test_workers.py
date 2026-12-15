@@ -219,6 +219,7 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
             "pad_solref": None,
             "pad_condim": None,
             "pad_mu_torsional": None,
+            "finger_mass_props": None,
             "link_masses_kg": {},
             "collision_link_mass_scale": 1,
             "stiffness": None,

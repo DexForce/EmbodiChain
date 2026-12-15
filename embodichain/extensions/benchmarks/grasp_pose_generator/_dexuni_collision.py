@@ -43,6 +43,14 @@ __all__ = [
 MAX_HULLS = 16
 
 
+def _has_active_collision(shapes: Sequence[CollisionDesc]) -> bool:
+    return any(
+        shape.enable_collision is not False
+        and (shape.newton is None or shape.newton.collision_group != 0)
+        for shape in shapes
+    )
+
+
 def _configure_collision(
     shape: CollisionDesc,
     *,
@@ -80,6 +88,8 @@ def prepare_dexuni_hand_collision(
     pad_solref: tuple[float, float] | None = None,
     pad_condim: int | None = None,
     pad_mu_torsional: float | None = None,
+    finger_mass_kg: float | None = None,
+    recompute_finger_inertia: bool = True,
     link_masses_kg: Mapping[str, float] | None = None,
     collision_link_mass_scale: float = 1.0,
 ) -> None:
@@ -91,12 +101,17 @@ def prepare_dexuni_hand_collision(
         pad_solref: Optional MuJoCo contact response for those links.
         pad_condim: Optional MuJoCo contact dimension for the pad shapes.
         pad_mu_torsional: Optional torsional friction coefficient in metres.
-        link_masses_kg: Mass overrides keyed by URDF link. Changing a link's
-            mass scales its source inertia about its center of mass by the same
-            factor. With no source tensor, Newton derives one from the geometry.
+        finger_mass_kg: Mass of each pad link, overriding the hand-wide scale.
+        recompute_finger_inertia: With a finger mass set, derive the pad COM
+            and inertia from collision geometry at the effective mass.
+        link_masses_kg: Exact URDF link masses take precedence over both
+            defaults. Links outside the recomputation policy scale their
+            source inertia about the original COM when a tensor is available.
         collision_link_mass_scale: Scale the source mass and inertia of hand
             links with active colliders. An exact link mass takes precedence.
     """
+    from dexsim.spawn import RigidBodyPhysicsDesc
+
     masses = {}
     if collision_link_mass_scale != 1.0:
         for link in descriptor.links:
@@ -105,16 +120,32 @@ def prepare_dexuni_hand_collision(
                 body is not None
                 and body.mass is not None
                 and body.mass > 0
-                and any(
-                    shape.enable_collision is not False
-                    and (shape.newton is None or shape.newton.collision_group != 0)
-                    for shape in link.collisions
-                )
+                and _has_active_collision(link.collisions)
             ):
                 masses[link.name] = body.mass * collision_link_mass_scale
+    if finger_mass_kg is not None:
+        masses.update(dict.fromkeys(pad_links, finger_mass_kg))
     masses.update(link_masses_kg or {})
     for name, mass in masses.items():
         link = descriptor.get_link_desc(name)
+        if (
+            finger_mass_kg is not None
+            and recompute_finger_inertia
+            and name in pad_links
+        ):
+            if not _has_active_collision(link.collisions):
+                raise ValueError(
+                    f"Cannot derive inertia for finger {name!r} without active colliders."
+                )
+            descriptor.set_link_properties(
+                name,
+                rigid_body=RigidBodyPhysicsDesc.dynamic(mass=mass),
+                replace_inertial=True,
+            )
+            # DexSim clears the tensor but merges an omitted COM from the URDF.
+            # Clear both so Newton integrates the shapes about their own COM.
+            link.rigid_body.com_position = None
+            continue
         body = link.rigid_body
         if body is None:
             raise ValueError(
