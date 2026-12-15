@@ -115,6 +115,49 @@ def _tianji_stand_clearance(env: Any) -> float:
     return float(tabletop.bounds[0, 0] - column.bounds[1, 0])
 
 
+def _write_handover_labels(env: Any, output_dir: Path) -> None:
+    """Export recorded can grasps under the keys used by the mounted hands."""
+    import torch
+    import yaml
+
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _program_grasp_inputs,
+    )
+    from embodichain.lab.sim.affordance.grasp.cache import _cache_key
+
+    fixture = Path(__file__).parent / "data" / "handover_grasps.yaml"
+    recorded = yaml.safe_load(fixture.read_text(encoding="utf-8"))
+    adapter = env.task_program_adapter
+    program = adapter.compile(env.cfg.task_program)
+    assembly = adapter.assemble_runtime(program.integration)
+    for source in _program_grasp_inputs(assembly, program):
+        target = source.affordance
+        vertices, triangles = target.mesh_vertices, target.mesh_triangles
+        for commands in source.commands:
+            cache = source.cache.with_commands(commands)
+            key, urdf, signature, _ = cache._label_job(
+                vertices, triangles, target.validation_attrs, source.pose_adjustment
+            )
+            # Match every physical input with the recording, including the scaled
+            # mesh, collision shape, hand commands and TCP. The installed engine
+            # version can differ from the one used to validate the fixture.
+            recorded_key = _cache_key(
+                urdf, vertices, triangles, signature | {"engine": recorded["engine"]}
+            )
+            labels = recorded["labels"][recorded_key]
+            torch.save(
+                {
+                    "grasp_pose": torch.tensor(
+                        labels["grasp_pose"], dtype=torch.float32
+                    ),
+                    "variant_pairs": torch.tensor(
+                        labels["variant_pairs"], dtype=torch.long
+                    ),
+                },
+                output_dir / f"{key}.pt",
+            )
+
+
 def _run_real_sim_episode(
     task_name: str, seed: int, output_dir: Path, variant: str = "cobotmagic"
 ) -> dict[str, Any]:
@@ -163,7 +206,16 @@ def _run_real_sim_episode(
         if variant == "tianji_marvin" and task_name == "stack_blocks_two":
             stand_clearance = _tianji_stand_clearance(env)
             assert stand_clearance >= _MIN_STAND_CLEARANCE_M
-        result = execute_demo_episode(env)
+        if task_name == "hand_over":
+            from embodichain.lab.sim.affordance.grasp.cache import (
+                _external_grasp_label_files,
+            )
+
+            _write_handover_labels(env, output_dir)
+            with _external_grasp_label_files([output_dir]):
+                result = execute_demo_episode(env)
+        else:
+            result = execute_demo_episode(env)
         report = {
             "episode": result.to_metadata(),
             "expert_final": _physical_state(env, task_name),

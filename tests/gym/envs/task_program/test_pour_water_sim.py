@@ -135,7 +135,13 @@ def _run_episode(variant: str, seed: int, renderer: str) -> dict[str, Any]:
         env.step = tracked_step
         result = execute_demo_episode(env)
         episode = result.to_metadata()
-        assert result.all_success, episode["terminal_reason"]
+        assert result.all_success, {
+            "terminal_reason": episode["terminal_reason"],
+            "steps": len(poses),
+            "failed_segments": [
+                item for item in episode["segments"] if not item["success"]
+            ],
+        }
         segment = next(
             item for item in episode["segments"] if item["name"] == "pour_water"
         )
