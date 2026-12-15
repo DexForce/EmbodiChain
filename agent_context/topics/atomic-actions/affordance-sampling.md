@@ -64,8 +64,11 @@ receiving TCP angle limits independently in degrees. During vertical pickup, the
 approach uses the farther arm root when the TCP projects within the pre-grasp
 distance of the object in XY. This preserves a source-side approach after a
 drop beneath the gripper. The live angle limits reuse the same physical labels.
-Handle validation tests the isolated link mesh; Slide and
-OpenDoor check motion against the live joint. Suspended handles and receiving
+Handle validation tests the isolated link mesh. Slide and OpenDoor check
+motion against the live joint. In the validation cache,
+`validation_support_up_axis` is object-local and guides stable drops.
+`validation_approach_directions` is expressed in the validation world. Both
+affect the label key independently of the live TCP cone. Suspended handles and receiving
 hands skip the inferred tabletop. Explicit mirror, upright and retraction
 adjustments and PickUp's `grasp_frame_to_eef` are applied before physical
 validation and included in the cache key. New task labels always test both

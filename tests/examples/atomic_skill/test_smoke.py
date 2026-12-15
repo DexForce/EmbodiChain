@@ -34,8 +34,16 @@ SMOKE_TIMEOUT_SECONDS = 600
 SMOKE_TRACEBACK_INTERVAL_SECONDS = 150
 
 
-@pytest.mark.parametrize("robot", ["ur5", "franka"])
-@pytest.mark.parametrize("skill", ["place", "handover"])
+@pytest.mark.parametrize(
+    "skill, robot",
+    [
+        ("place", "ur5"),
+        ("place", "franka"),
+        ("handover", "ur5"),
+        ("handover", "franka"),
+        ("slide", "ur5"),
+    ],
+)
 def test_atomic_cli_plans_and_replays_nominal_scene(
     tmp_path: Path, robot: str, skill: str
 ) -> None:
@@ -107,6 +115,18 @@ def test_atomic_cli_plans_and_replays_nominal_scene(
     assert manifest["status"] == "executed"
     assert manifest["variants"] == manifest["num_envs"] == 1
     assert manifest["replays"]
+    if skill == "slide":
+        # The push replans from the measured handle, so the two reference
+        # positions also catch a successful plan that slipped during the pull.
+        pull, push = [
+            replay["stages"][0]["rows"][0]["affordance_samples"]["grasp"]
+            for replay in manifest["replays"]
+        ]
+        start = torch.tensor(pull["reference_poses"])[:3, 3]
+        opened = torch.tensor(push["reference_poses"])[:3, 3]
+        assert (opened - start).norm().item() == pytest.approx(0.18, abs=0.01)
+        for grasp in (pull, push):
+            assert 0 < grasp["target_gap"] < grasp["open_length"]
     for replay in manifest["replays"]:
         assert all(len(stage["rows"]) == 1 for stage in replay["stages"])
         trajectory = torch.load(replay["trajectory_path"], weights_only=True)

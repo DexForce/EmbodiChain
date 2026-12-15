@@ -571,21 +571,42 @@ def test_stable_orientations_ignore_translation_and_nearby_rotations() -> None:
 
 
 def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) -> None:
-    from embodichain.lab.sim.affordance.grasp.cache import _cache_key
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+    from embodichain.toolkits.graspkit.pg_grasp import ParallelJawGraspCollisionCfg
 
     hand = tmp_path / "hand.urdf"
     hand.write_text('<robot name="hand"><link name="jaw"/></robot>', encoding="utf-8")
+    cache = ValidatedGraspCache(
+        dict(
+            fpath=str(hand),
+            joint_commands={"open": {"jaw": 0.04}, "grasp": {"jaw": 0.0}},
+            default_root_from_tcp=torch.eye(4).tolist(),
+        ),
+        {},
+        ParallelJawGraspCollisionCfg(),
+        SimpleNamespace(
+            provenance=dict(
+                point_spacing_m=0.01, points_sha256="points", files_sha256={}
+            )
+        ),
+    )
     mesh = torch.eye(3), torch.tensor([[0, 1, 2]])
-    keys = [
-        _cache_key(
-            hand,
-            *mesh,
-            {"config": {"validation_approach_directions": [direction]}},
-        )
-        for direction in ([0.0, 0.0, -1.0], [-0.0, 0.0, -2.0], [0.0, 0.0, 1.0])
-    ]
+    keys = []
+    for direction in ((0.0, 0.0, -1.0), (-0.0, 0.0, -2.0), (0.0, 0.0, 1.0)):
+        cache.validation_approach_directions = (direction,)
+        key, _, signature, _ = cache._label_job(*mesh, None, None)
+        assert signature["sampling"]["support_up_axis"] is None
+        keys.append(key)
     assert keys[0] == keys[1]
     assert keys[0] != keys[2]
+
+    # The same world approach on a reoriented handle needs fresh physical trials.
+    cache.validation_support_up_axis = (0.0, -1.0, 0.0)
+    key, _, signature, _ = cache._label_job(*mesh, None, None)
+    assert signature["sampling"]["support_up_axis"] == [0.0, -1.0, 0.0]
+    assert key != keys[-1]
+    cache.validation_support_up_axis = (-0.0, -2.0, 0.0)
+    assert cache._label_job(*mesh, None, None)[0] == key
 
 
 def test_placement_budget_covers_support_modes_before_extra_yaws() -> None:

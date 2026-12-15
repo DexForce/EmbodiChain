@@ -813,6 +813,8 @@ class ValidatedGraspCache:
     closing_mode: str = "open_length"
     preload_ratio: float = DEFAULT_PRELOAD_RATIO
     export_dir: Path | None = None
+    validation_support_up_axis: tuple[float, float, float] | None = None
+    """Object-local up axis for sampling stable validation placements."""
     _refreshed: set[str] = field(default_factory=set, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -1224,6 +1226,7 @@ class ValidatedGraspCache:
             DEFAULT_NUM_ENVS,
             GraspSamplingCfg,
             VALIDATION_REVISION,
+            _normalize_validation_directions,
         )
 
         hand = self.hand
@@ -1246,7 +1249,13 @@ class ValidatedGraspCache:
             if k in hand
         }
         defaults = GraspSamplingCfg()
+        up = self.validation_support_up_axis
         sampling = GraspSamplingCfg(
+            support_up_axis=(
+                _normalize_validation_directions([up])[0].tolist()
+                if up is not None
+                else None
+            ),
             sample_count=self.algorithm.get("sample_count", defaults.sample_count),
             candidates_per_direction=self.algorithm.get(
                 "max_candidates", defaults.candidates_per_direction
@@ -1447,7 +1456,11 @@ class ValidatedGraspCache:
                 order = _group_ranked_variants(
                     order, pairs.to(order.device), len(poses)
                 )
-        print(f"Ranked {len(poses)} validated grasps from {key}.pt", flush=True)
+        print(
+            f"Ranked {len(poses)} validated grasps from {key}.pt"
+            + (" (no eligible candidates before IK)" if order.shape[1] == 0 else ""),
+            flush=True,
+        )
         if with_targets:
             names = (
                 self.hand.get("binding", {}).get("control_joint_names")

@@ -50,6 +50,13 @@ need regeneration. The example prepares matching labels automatically and
 keeps the old files separate. A held object keeps its tested command across
 motion, pouring, placement and handoff until release.
 
+Slide and OpenDoor validate the isolated handle with its own mass and
+contact properties. The handle and plastic tray examples sample stable
+placements using the local up axis and test downward approaches in the
+validation scene. The live scene still checks the requested TCP direction.
+If the log reports no eligible candidates before IK, check the validation
+placements and approach directions even when the cache contains many grasps.
+
 Run from the repository root in the simulation environment. CLI distances are
 in metres and the Viser controls use millimetres.
 

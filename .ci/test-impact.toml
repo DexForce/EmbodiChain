@@ -150,6 +150,7 @@ tests = ["tests/sim/atomic_skills/**"]
 contracts = [
   "tests/sim/atomic_skills/test_core.py",
   "tests/sim/atomic_skills/test_engine.py",
+  "tests/examples/atomic_skill/test_grasp_outcomes.py",
 ]
 
 [topics."task-programs"]
@@ -335,6 +336,27 @@ tests = [
   "tests/test_task_program_package_data.py",
 ]
 resource_hints = ["sim", "gpu"]
+risk = "medium"
+
+[[rules]]
+id = "sampled-grasp-deployments"
+paths = [
+  "embodichain/lab/sim/atomic_skills/_grasp_selection.py",
+  "embodichain/lab/sim/atomic_skills/primitives/pick_up.py",
+  "embodichain/lab/sim/atomic_skills/primitives/slide.py",
+  "embodichain/lab/task_program/integrations/*configured*.py",
+  "embodichain/lab/gym/envs/task_program/_grasp_preparation.py",
+  "embodichain/lab/gym/utils/_gripper_composition.py",
+  "embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/**",
+  "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/**",
+  "embodichain/extensions/tasks/configs/components/embodiments/ur5_dh_pgi_140_80.yaml",
+  "embodichain/extensions/tasks/configs/components/embodiments/franka_panda_cartesian.yaml",
+]
+tests = [
+  "tests/gym/envs/tasks/test_open_drawer.py",
+  "tests/benchmark/task_program/test_demo_success_cube_sim.py",
+]
+resource_hints = ["gpu"]
 risk = "medium"
 
 [[rules]]

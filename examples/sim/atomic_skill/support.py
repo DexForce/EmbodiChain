@@ -51,6 +51,7 @@ from embodichain.lab.sim.cfg import (
     LinkPhysicsOverrideCfg,
     MassPropertiesCfg,
     MarkerCfg,
+    MimicComplianceCfg,
     NewtonCollisionPropertiesCfg,
     NewtonPhysicsCfg,
     NewtonRigidBodyMaterialCfg,
@@ -63,7 +64,8 @@ from embodichain.lab.sim.cfg import (
     URDFCfg,
     physics_cfg_for_backend,
 )
-from embodichain.lab.sim.objects import RigidObject, Robot
+from embodichain.lab.sim.objects import Articulation, RigidObject, Robot
+from embodichain.lab.sim.shapes import MeshCfg
 from embodichain.lab.sim.motion.motion_generator import MotionGenCfg, MotionGenerator
 from embodichain.lab.sim.motion.planners import (
     CuroboPlannerCfg,
@@ -1576,6 +1578,33 @@ def add_ur5_gripper_robot(
     return sim.add_robot(cfg=robot_cfg)
 
 
+def add_ur5_handle_robot(sim: SimulationManager) -> Robot:
+    """Add the UR5/PGI fixture for pulling an articulated handle under load.
+
+    Args:
+        sim: Simulation that owns the handle scene.
+
+    Returns:
+        The mounted robot shared by Slide and OpenDoor.
+    """
+    robot_cfg = create_ur5_gripper_robot_cfg(
+        init_qpos=[0.0, -1.57, 1.57, -3.14, -1.57, 0.0, 0.0, 0.0],
+        tcp_point="grasp",
+    )
+    # Retain pad pressure under load at the width-specific closing target.
+    robot_cfg.joint_drive_props.stiffness[GRIPPER_HAND_JOINT_PATTERN] = 5e3
+    robot_cfg.joint_drive_props.damping[GRIPPER_HAND_JOINT_PATTERN] = 5e2
+    if not sim.is_newton_backend:
+        # Match the rigid finger coupling used by the default validation rig.
+        robot_cfg.mimic_compliance = {
+            GRIPPER_HAND_JOINT_PATTERN: MimicComplianceCfg(
+                natural_frequency=0.0, damping_ratio=0.0
+            )
+        }
+    configure_newton_gripper_contacts(sim, robot_cfg)
+    return sim.add_robot(cfg=robot_cfg)
+
+
 def add_tutorial_robot(
     sim: SimulationManager,
     robot_type: TutorialRobot,
@@ -1938,6 +1967,32 @@ def get_hand_open_close_qpos(
     )
 
 
+def handle_validation_attrs(articulation: Articulation, link_name: str) -> dict:
+    """Collect physical properties for validating a handle in isolation.
+
+    Args:
+        articulation: Spawned drawer or microwave.
+        link_name: Link whose mesh is used for grasp sampling.
+
+    Returns:
+        Body properties with the link contact overrides and measured mass.
+    """
+    cfg = articulation.cfg
+    attrs = cfg.attrs.to_dict()
+    if cfg.link_attrs:
+        from embodichain.lab.sim.utility.sim_utils import _resolve_link_physics_groups
+
+        groups = _resolve_link_physics_groups(articulation.link_names, cfg.link_attrs)
+        if override := groups.get(link_name):
+            for group, fields in override.attrs.to_dict().items():
+                if fields is not None:
+                    attrs[group] = (attrs.get(group) or {}) | {
+                        k: v for k, v in fields.items() if v is not None
+                    }
+    attrs["mass_props"] = {"mass": articulation.get_mass(link_name, env_ids=[0]).item()}
+    return attrs
+
+
 def create_antipodal_semantics(
     obj: RigidObject,
     *,
@@ -1953,13 +2008,17 @@ def create_antipodal_semantics(
     """
     vertices = obj.get_vertices(env_ids=[0], scale=True)[0]
     triangles = obj.get_triangles(env_ids=[0])[0]
+    attrs = obj.cfg.attrs.to_dict()
+    shape = obj.cfg.shape
+    if isinstance(shape, MeshCfg) and shape.collision is not None:
+        attrs["collision"] = shape.collision.to_dict()
     return ObjectSemantics(
         label=label,
         geometry={},
         affordance=AntipodalAffordance(
             mesh_vertices=vertices,
             mesh_triangles=triangles,
-            validation_attrs=obj.cfg.attrs.to_dict(),
+            validation_attrs=attrs,
         ),
         entity_id=obj.uid,
     )
@@ -1976,6 +2035,7 @@ def create_parallel_jaw_grasp_pose_generator(
     hand_commands: tuple[Sequence[float], Sequence[float]] | None = None,
     tcp_symmetry: str = "z_roll_180",
     approach_direction_samples: int = 4,
+    validation_support_up_axis: tuple[float, float, float] | None = None,
 ) -> AntipodalGraspPoseGenerator:
     """Create a standalone generator for the sample's mounted gripper.
 
@@ -1990,6 +2050,8 @@ def create_parallel_jaw_grasp_pose_generator(
         tcp_symmetry: Planning policy for independently validated jaw rolls.
         approach_direction_samples: Candidate approach draws; the fixed-scene
             CLI uses one to isolate geometric and trajectory factors.
+        validation_support_up_axis: When set, use this target-local axis to sample
+            stable placements and validate top-down grasps in the isolated scene.
 
     Returns:
         A generator with an independently owned gripper model.
@@ -2061,6 +2123,9 @@ def create_parallel_jaw_grasp_pose_generator(
         physics=_validation_backend(robot),
         tcp_symmetry=tcp_symmetry,
     )
+    if validation_support_up_axis is not None:
+        cache.validation_support_up_axis = validation_support_up_axis
+        cache.validation_approach_directions = ((0.0, 0.0, -1.0),)
     if hand_commands is not None:
         cache = cache.with_commands(
             torch.stack([torch.as_tensor(row) for row in hand_commands]).detach().cpu()
@@ -3176,12 +3241,14 @@ __all__ = [
     "TUTORIAL_ROBOTS",
     "add_tutorial_robot",
     "add_ur5_gripper_robot",
+    "add_ur5_handle_robot",
     "broadcast_pose_batch",
     "broadcast_waypoint_pose_batch",
     "clone_local_pose_from_first_env",
     "configure_newton_gripper_contacts",
     "configure_newton_link_contacts",
     "create_antipodal_semantics",
+    "handle_validation_attrs",
     "create_affordance_sampling_context",
     "create_parallel_jaw_grasp_pose_generator",
     "create_curobo_motion_generator",

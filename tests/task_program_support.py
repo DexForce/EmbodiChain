@@ -14,11 +14,14 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Terminal runtime fixture for tests of the production Task Program bridge."""
+"""Helpers for Task Program bridge and live deployment tests."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
+import subprocess
+import sys
 from unittest.mock import Mock
 
 import torch
@@ -28,6 +31,26 @@ from embodichain.lab.task_program.runtime.results import (
     SemanticExecutionResult,
     SemanticExecutionStatus,
 )
+
+
+def prepare_grasp_cache(deployment: Path) -> None:
+    """Prepare a live deployment's labels before its read-only execution phase."""
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "embodichain",
+            "affordance",
+            "precompute-grasp-cache",
+            "--gym-config",
+            str(deployment),
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=1200,
+    )
+    assert completed.returncode == 0, (completed.stdout + completed.stderr)[-8000:]
 
 
 def completed_runtime(env_ids: torch.Tensor) -> Mock:

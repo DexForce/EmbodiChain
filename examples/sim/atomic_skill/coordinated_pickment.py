@@ -106,6 +106,9 @@ class PickmentObjectPreset:
     target_translation: tuple[float, float, float]
     target_world_yaw_deg: float
     hand_close_qpos: float
+    validation_support_up_axis: tuple[float, float, float] | None = None
+    settle_steps: int = 0
+    final_hold_steps: int = 0
 
 
 OBJECT_PRESETS = {
@@ -147,12 +150,16 @@ OBJECT_PRESETS = {
         label="plastic_tray",
         mesh_path=get_data_path("PlasticTray/plastic_tray.glb"),
         init_xy=(-0.02, 0.02),
-        init_rot=(0.0, 0.0, 90.0),
+        # The GLB is Y-up. Keep the long rim along the two arms' baseline.
+        init_rot=(90.0, 90.0, 0.0),
         surface_clearance=0.008,
         body_scale=(1.0, 1.0, 1.0),
         target_translation=(-0.12, -0.03, 0.12),
         target_world_yaw_deg=0.0,
         hand_close_qpos=0.026,
+        validation_support_up_axis=(0.0, 1.0, 0.0),
+        settle_steps=60,
+        final_hold_steps=20,
     ),
 }
 PICKMENT_SAMPLE_INTERVAL = 96
@@ -382,7 +389,7 @@ def run_coordinated_pickment_demo(
     preset = OBJECT_PRESETS[args.object]
     create_support_surface(sim)
     obj = create_pickment_object(sim, preset)
-    settle_object(sim, obj, step=0)
+    settle_object(sim, obj, step=preset.settle_steps)
     object_pose_batch = clone_local_pose_from_first_env(obj)
     obj.clear_dynamics()
     object_pose = object_pose_batch[0].to(device=sim.device, dtype=torch.float32)
@@ -435,6 +442,7 @@ def run_coordinated_pickment_demo(
             n_sample=args.n_sample,
             force_refresh=args.force_reannotate,
             tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
+            validation_support_up_axis=preset.validation_support_up_axis,
         )
         for side, commands in (
             ("left", (left_open, left_close)),
@@ -534,7 +542,8 @@ def run_coordinated_pickment_demo(
         compiled.trajectory,
         args,
         video_prefix=f"coordinated_pickment_{args.object}_auto_play",
-        hold_steps=0,
+        # Give the loaded arms time to track the last transport waypoint.
+        hold_steps=preset.final_hold_steps,
         trajectory_sim_steps=TRAJECTORY_SIM_STEPS,
         on_trajectory_step=log_execution,
         look_at=PICKMENT_RECORD_LOOK_AT,

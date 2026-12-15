@@ -433,6 +433,9 @@ for assembly, source identity and TCP validation.
 Set `runtime_services.grasp_pose_generator_overrides.<part>.validation_approach_directions`
 when physical labels must cover specific task approaches. The label trials and
 cache key use the same normalized world-frame directions of tool travel.
+For suspended handles, `validation_support_up_axis` in the same override
+guides placement of the isolated mesh using an object-local axis. See
+[handle validation](../atomic-actions/affordance-sampling.md).
 Runtime selection still checks the live object pose and arm IK.
 The same per-part overrides accept `closing_mode` and `preload_ratio` for
 [physical label generation](../motion-planning/motion-planning.md). Changing

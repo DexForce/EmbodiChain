@@ -44,7 +44,7 @@ from embodichain.lab.sim.cfg import (
 from embodichain.lab.sim.objects import Articulation
 from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
-    add_ur5_gripper_robot,
+    add_ur5_handle_robot,
     configure_newton_link_contacts,
     create_affordance_sampling_context,
     create_parallel_jaw_grasp_pose_generator,
@@ -54,6 +54,7 @@ from examples.sim.atomic_skill.support import (
     create_tutorial_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
+    handle_validation_attrs,
     log_affordance_branch_diagnostics,
     parse_affordance_sampling_arguments,
     prepare_tutorial_scene,
@@ -141,6 +142,11 @@ def create_drawer_semantics(drawer: Articulation) -> ObjectSemantics:
         affordance=SlideAffordance(
             mesh_vertices=torch.as_tensor(vertices),
             mesh_triangles=torch.as_tensor(triangles),
+            mesh_scope="link",
+            validation_attrs={
+                **handle_validation_attrs(drawer, HANDLE_LINK_NAME),
+                "collision": {"approximation": "convex_hull"},
+            },
         ),
     )
 
@@ -202,11 +208,7 @@ def run(args: argparse.Namespace) -> None:
         )
 
     sim = create_tutorial_simulation(args)
-    robot = add_ur5_gripper_robot(
-        sim,
-        init_qpos=[0.0, -1.57, 1.57, -3.14, -1.57, 0.0, 0.0, 0.0],
-        tcp_point="grasp",
-    )
+    robot = add_ur5_handle_robot(sim)
     drawer = create_drawer(sim)
     sim.prepare()
     hand_open, hand_close = get_hand_open_close_qpos(robot)
@@ -240,6 +242,11 @@ def run(args: argparse.Namespace) -> None:
                 force_refresh=args.force_reannotate,
                 tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
                 approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+                # Rest the isolated bar with the pull side facing up so the
+                # support plane leaves room for both fingers during closure.
+                validation_support_up_axis=tuple(
+                    (-affordance.translation_axis).tolist()
+                ),
             )
         },
     )
