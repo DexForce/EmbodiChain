@@ -1396,6 +1396,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/rl/model_based",
+          "label": "Differentiable and model-based RL guide"
+        },
+        {
           "docname": "api_reference/embodichain/embodichain.lab.gym.envs",
           "label": "DifferentiableEnv documentation"
         }
@@ -1954,6 +1958,10 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/rl/model_based",
+          "label": "Differentiable and model-based RL guide"
+        },
         {
           "docname": "api_reference/embodichain/embodichain.learning.rl",
           "label": "DifferentiableTrainer documentation"

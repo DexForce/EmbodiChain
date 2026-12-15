@@ -1,6 +1,6 @@
 # Differentiable environments
 
-[Architecture and examples](../../../docs/architecture/differentiable-env-design.md)
+[User guide and examples](../../../docs/source/overview/rl/model_based.md)
 describe the two environment construction paths. Training consumes
 `DifferentiableEnvProtocol` in `embodichain/learning/rl/env.py`. Keep Tensor
 tasks independent of the Gym hierarchy. `embodichain/lab/differentiation.py`
