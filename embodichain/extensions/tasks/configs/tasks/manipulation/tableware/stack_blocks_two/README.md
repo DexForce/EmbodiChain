@@ -18,16 +18,17 @@ centers against a 35.36 mm radius derived from the placement segment's X/Y
 tolerance. Trajectory recordings include the raw poses used for this check so
 `run-task --replay` can report the recomputed and recorded acceptance.
 
-The pick declares a calibrated object-to-TCP transform: translation
-`[0.02, 0, -0.025]` m and the right arm's initial tool rotation. This retains
-the lower-edge side grasp and bypasses antipodal sampling, whose vertical
-candidates are not reachable in this scene. The transform follows each
-block's randomized yaw.
+The CobotMagic base sits at `[-0.055, 0.3, 0.9]` m. The right arm approaches
+from 90 mm away to keep the near edge of the pickup region reachable.
+The fixed object-to-TCP translation is
+`[0.02, 0, 0]` m. The side grasp follows the block's randomized yaw.
+When the blocks start close together, the approach can move block 1.
+Placement uses its measured pose after pickup.
 
-The shared execution policy uses 90 motion samples. `PickUpOptions` owns the
-45-step grasp dwell; all commands and settling holds pass through ordinary
-`env.step()`. No task-specific dynamics clearing is applied. Internal semantic
-effects are projected; the segment validators measure physical acceptance.
+The CobotMagic execution policy uses 220 motion samples and sequential IK.
+`PickUpOptions` sets a 45-step grasp dwell. All commands and settling holds
+pass through `env.step()`. The segment validators measure physical acceptance
+independently of the projected semantic effects.
 
 Run from the repository root with the project's simulation Python environment:
 
@@ -41,13 +42,9 @@ integration, and execution policy. Static deployment inspection checks their
 schemas and contracts; physical qualification additionally requires execution
 and successful measured segment results.
 
-Local Default-backend checks with sensors disabled passed expert execution and
-dynamic action replay for seed 0. Seeds 1 and 2 also fail in the former handwritten
-expert: seed 1 has an unreachable randomized pickup path, while seed 2 fails to
-lift the block. The configured runtime rejects seed 2 earlier when contact moves
-the target during approach. The existing randomization ranges and physical
-acceptance thresholds remain unchanged; this task does not claim reliable success
-across those ranges.
+The physical regression runs the CobotMagic expert and dynamic action replay
+on the Default backend with sensors disabled. Seed 2 exercises a pickup near
+the reach limit in addition to the seed 0 baseline.
 
 The dual-UR5 and Tianji Marvin deployments reuse this same program,
 reset distribution and measured acceptance gates. Their task-local integrations

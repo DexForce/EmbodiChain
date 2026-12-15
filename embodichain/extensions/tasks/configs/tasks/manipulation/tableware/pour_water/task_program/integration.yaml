@@ -34,6 +34,8 @@ profile:
   skill_options:
     pick:
       kind: pick_up
+      # Match the fluid deployment and leave time for the measured return.
+      pre_grasp_distance: 0.08
       hand_interp_steps: 44
       grasp_settle_steps: 100
       fixed_object_to_eef:
