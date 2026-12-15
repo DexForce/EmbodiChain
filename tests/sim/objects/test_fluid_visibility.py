@@ -18,64 +18,44 @@
 
 from __future__ import annotations
 
-import gc
 import json
 from pathlib import Path
 import subprocess
 import sys
-import traceback
 
 import pytest
 
 pytestmark = [pytest.mark.gpu, pytest.mark.subprocess_sim]
 
 
-@pytest.fixture(scope="module")
-def _visibility_reports(
-    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
-) -> dict[bool, list[dict[str, object]]]:
-    """Run all selected clipping modes in one FastRT subprocess."""
+@pytest.mark.parametrize("clipping", [False, True])
+def test_fluid_surface_changes_record_camera_pixels_in_every_environment(
+    tmp_path: Path, clipping: bool
+) -> None:
+    """Keep each FastRT visibility run in its own child process.
+
+    DexSim's FastRT camera group state is not guaranteed to survive a full
+    world teardown and second FastRT world creation inside the same process on
+    all SDK/driver combinations, while persistent Warp/CUDA caches keep the
+    second child process fast.
+    """
     from dexsim.engine.newton_physics import DexUniSolverCfg
 
     if "sph_cfg" not in getattr(DexUniSolverCfg, "__dataclass_fields__", {}):
         pytest.skip("This DexSim build lacks DexUni fluid composition.")
-    modes = list(
-        dict.fromkeys(
-            bool(item.callspec.params["clipping"])
-            for item in request.session.items
-            if getattr(item, "obj", None)
-            is test_fluid_surface_changes_record_camera_pixels_in_every_environment
-        )
-    )
-    assert modes
-    work_dir = tmp_path_factory.mktemp("fluid-visibility")
-    report_path = work_dir / "visibility-batch.json"
     result = subprocess.run(
         [
             sys.executable,
             str(Path(__file__).resolve()),
-            str(work_dir),
-            json.dumps(modes),
-            str(report_path),
+            str(tmp_path),
+            str(int(clipping)),
         ],
         capture_output=True,
         text=True,
-        timeout=180 * len(modes),
+        timeout=240,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert report_path.is_file(), result.stdout + result.stderr
-    payload = json.loads(report_path.read_text(encoding="utf-8"))
-    assert all(row["cleanup_passed"] is True for row in payload["results"])
-    return {bool(row["clipping"]): row for row in payload["results"]}
-
-
-@pytest.mark.parametrize("clipping", [False, True])
-def test_fluid_surface_changes_record_camera_pixels_in_every_environment(
-    _visibility_reports: dict[bool, dict[str, object]], clipping: bool
-):
-    entry = _visibility_reports[clipping]
-    assert entry["status"] == "passed", entry.get("error", entry)
-    results = entry["rows"]
+    results = json.loads((tmp_path / "visibility.json").read_text())
     assert results
     for row in results:
         assert row["visible_blue_pixels"] > 100
@@ -234,62 +214,11 @@ def _run_visibility_worker(output: Path, clipping: bool) -> None:
                 }
             )
         (output / "visibility.json").write_text(json.dumps(results, indent=2) + "\n")
-        return results
     finally:
         fluid = camera = None
         sim.destroy(exit_process=False)
         SimulationManager.flush_cleanup_queue()
 
 
-def _run_visibility_batch(work_dir: Path, modes: list[bool], report_path: Path) -> int:
-    import dexsim
-    from dexsim.engine.newton_physics import teardown_newton_physics
-    from embodichain.lab.sim import SimulationManager
-
-    batch_results = []
-    for clipping in modes:
-        errors: list[str] = []
-        cleanup_passed = True
-        rows: list[dict[str, object]] = []
-        case_dir = work_dir / f"clip-{int(clipping)}"
-        case_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            rows = _run_visibility_worker(case_dir, clipping)
-        except Exception:
-            errors.append(traceback.format_exc())
-        finally:
-            gc.collect()
-            try:
-                SimulationManager.flush_cleanup_queue()
-                teardown_newton_physics()
-                assert not SimulationManager._instances
-                assert dexsim.get_world_num() == 0
-            except Exception:
-                cleanup_passed = False
-                errors.append(traceback.format_exc())
-        entry: dict[str, object] = {
-            "clipping": clipping,
-            "status": "failed" if errors else "passed",
-            "cleanup_passed": cleanup_passed,
-            "rows": rows,
-        }
-        if errors:
-            entry["error"] = "\n".join(errors)
-        batch_results.append(entry)
-        if not cleanup_passed:
-            break
-    report_path.write_text(json.dumps({"results": batch_results}), encoding="utf-8")
-    return (
-        0
-        if len(batch_results) == len(modes)
-        and all(row["cleanup_passed"] is True for row in batch_results)
-        else 1
-    )
-
-
 if __name__ == "__main__":
-    raise SystemExit(
-        _run_visibility_batch(
-            Path(sys.argv[1]), json.loads(sys.argv[2]), Path(sys.argv[3])
-        )
-    )
+    _run_visibility_worker(Path(sys.argv[1]), bool(int(sys.argv[2])))

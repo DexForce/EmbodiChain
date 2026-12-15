@@ -103,7 +103,7 @@
       "contract": "All physical, kinematic, contact, planner, and backend/device assertions remain unchanged; native leak checks under pytest_no_finalize confirm zero worlds, managers, or queued cleanup at class/module/session exit. Nightly scheduled runs continue executing the slow tier."
     },
     {
-      "owner": "tests/gym/envs/test_auto_renderer_{lifecycle,integration}.py;tests/gym/envs/tasks/test_locomotion_cuda.py;tests/sim/test_dexuni_two_way.py;tests/sim/objects/test_{fluid_visibility,fluid_runtime,cable_object_cuda,deformable_attachments_cuda}.py;tests/benchmark/assembly/test_probes.py;tests/sim/motion/solvers/test_ssik_warp_dependency_isolation.py",
+      "owner": "tests/gym/envs/test_auto_renderer_{lifecycle,integration}.py;tests/gym/envs/tasks/test_locomotion_cuda.py;tests/sim/test_dexuni_two_way.py;tests/sim/objects/test_{fluid_runtime,cable_object_cuda,deformable_attachments_cuda}.py;tests/benchmark/assembly/test_probes.py;tests/sim/motion/solvers/test_ssik_warp_dependency_isolation.py",
       "changed": "Batch same-mode child-process simulation/GPU/isolation tests into one module- or class-scoped subprocess per configuration mode, asserting zero live SimulationManager instances and zero native worlds between sequential cases inside the child process; trim locomotion CUDA smoke rollouts (32->12 steps) and PPO resume rollout budget (32x24x3->16x16x2 + 8 eval steps) with matched step/update assertions.",
       "contract": "All per-case functional, numerical, render, isolation, and lifecycle-cleanup assertions are preserved; child-process isolation from the parent pytest process is retained for every suite."
     },
