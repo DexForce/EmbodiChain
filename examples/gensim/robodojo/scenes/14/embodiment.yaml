@@ -162,7 +162,7 @@ simulation:
       (left|right)_joint[78]: 145.0
     max_effort:
       (left|right)_joint[1-6]: 160.0
-      left_joint[78]: 38.0
+      left_joint[78]: 48.0
       right_joint[78]: 55.0
     max_velocity:
       (left|right)_joint[1-6]: 2.0
@@ -198,8 +198,8 @@ simulation:
           condim: 6
         material_props:
           backend: newton
-          dynamic_friction: 1.4
-          torsional_friction: 0.031
+          dynamic_friction: 1.8
+          torsional_friction: 0.046
           rolling_friction: 0.003
 sensor:
 - sensor_type: Camera
