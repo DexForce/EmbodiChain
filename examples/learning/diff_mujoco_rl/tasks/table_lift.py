@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import torch
 
@@ -42,7 +44,7 @@ def _pad_candidates(
     return left, right
 
 
-def _pad_loads(
+def _side_masks(
     a: torch.Tensor,
     b: torch.Tensor,
     c: torch.Tensor,
@@ -64,7 +66,27 @@ def _pad_loads(
         masks = torch.stack(
             (left & lateral & (side > 0), right & lateral & (side < 0)), -1
         )
-    force = torch.where(masks, con[..., 16:17], 0.0).sum(dim=1)
+    return masks
+
+
+def _pad_loads(
+    a: torch.Tensor,
+    b: torch.Tensor,
+    c: torch.Tensor,
+    con: torch.Tensor,
+    candidates: tuple[torch.Tensor, torch.Tensor],
+    *,
+    masks: torch.Tensor | None = None,
+    ordered: bool = False,
+) -> torch.Tensor:
+    """Keep the solver force path differentiable after discrete assignment."""
+    if masks is None:
+        masks = _side_masks(a, b, c, con, candidates)
+    per_slot = torch.where(masks, con[..., 16:17], 0.0)
+    if ordered:
+        # Contact slots are allocated in parallel even with sorted constraints.
+        per_slot = per_slot.sort(dim=1).values
+    force = per_slot.sum(dim=1)
     # A bounded input to both reward paths. A 2 N load gives half response.
     return force / (force + 2.0)
 
@@ -108,13 +130,13 @@ class TableLift(DiffMuJoCoBaseEnv):
         seed: int = 0,
         device: str = "cuda:0",
         curriculum_steps: int = 0,
-        lift_reward: str = "contact",
+        lift_reward: str = "precision",
     ) -> None:
-        if lift_reward not in ("contact", "legacy"):
+        if lift_reward not in ("precision", "contact", "legacy"):
             raise ValueError(f"Unknown lift reward: {lift_reward}")
         self.lift_reward = lift_reward
         # Legacy models predict just the physical state. Keep time last in both layouts.
-        self.wm_delta_dim = 33 if lift_reward == "contact" else 31
+        self.wm_delta_dim = 31 if lift_reward == "legacy" else 33
         self.wm_state_dim = self.wm_delta_dim + 1
         self.robot = robot
         self.hz = 30 if robot == "panda" else 50
@@ -155,13 +177,19 @@ class TableLift(DiffMuJoCoBaseEnv):
         )
         self.center = self.knots[:, 7:].mean(0)
         self.scale = (self.knots[:, 7:] - self.center).abs().amax(0) + 0.06
+        self.low = (self.knots[-1, 7:] - self.center) / self.scale
+        self.high = (self.knots[0, 7:] - self.center) / self.scale
         self.ranges = torch.tensor(
             m.actuator_ctrlrange, device=device, dtype=torch.float32
         )
         self.held = torch.zeros(num_envs, device=device, dtype=torch.long)
+        self.opposed_held = torch.zeros_like(self.held)
         self._loads = self.init.new_zeros((num_envs, self.wm_delta_dim - 31))
         self.spread = 0.012
         self._current = None
+        self.record_observation: Callable[[torch.Tensor, torch.Tensor], None] | None = (
+            None
+        )
         self._reset_rng = torch.Generator(device=device).manual_seed(seed + 100000)
         self.curriculum_steps = curriculum_steps
         self.interactions = 0
@@ -203,6 +231,11 @@ class TableLift(DiffMuJoCoBaseEnv):
             if reset_mask is None
             else torch.where(reset_mask[:, None], 0.0, self._loads)
         )
+        self.opposed_held = (
+            torch.zeros_like(self.opposed_held)
+            if reset_mask is None
+            else torch.where(reset_mask, 0, self.opposed_held)
+        )
         self.held = (
             torch.zeros_like(self.held)
             if reset_mask is None
@@ -216,6 +249,7 @@ class TableLift(DiffMuJoCoBaseEnv):
             self.counts.clone(),
             torch.tensor(self.interactions),
             self._loads,
+            self.opposed_held,
         )
 
     def _restore_extra_checkpoint_tensors(self, extra):
@@ -224,6 +258,7 @@ class TableLift(DiffMuJoCoBaseEnv):
         self.counts.copy_(extra[2])
         self.interactions = int(extra[3])
         self._loads = extra[4]
+        self.opposed_held = extra[5]
 
     def _action_to_ctrl(self, action):
         target = self.center + self.scale * action[:, :7]
@@ -287,6 +322,43 @@ class TableLift(DiffMuJoCoBaseEnv):
                 - 0.0003 * st[:, 16:23].square().sum(1)
             )
 
+        if self.lift_reward == "precision":
+            # Before contact the midpoint alone cannot tell a closed fist
+            # above the block from an open hand approaching from above.
+            offset = (a + b) * 0.5 - c
+            ready = torch.sigmoid((0.018 - dist) / 0.003)
+            # 8 N per side (normalized load 0.8) suffices. Smoothstep has
+            # zero slope at saturation and zero credit for a missing side.
+            u = (loads / 0.8).clamp(0, 1)
+            grip = (u.square() * (3 - 2 * u)).prod(1)
+            approach = 2 * close + torch.exp(-800 * offset[:, :2].square().sum(1))
+            # Regularize redundant joint targets towards the two static IK
+            # postures. No time-indexed trajectory or action override.
+            pose = torch.lerp(self.low, self.high, grip[:, None])
+            jaw = 0.89 - 1.31 * (ready + (1 - ready) * grip)
+            posture_cost = (act[:, :7] - pose).square().sum(1)
+            jaw_cost = (act[:, 7] - jaw).square()
+            speed_sq = st[:, 25:28].square().sum(1)
+            precise = torch.exp(-(error / 0.042).square())
+            still = torch.exp(-speed_sq / 0.10**2)
+            # Both the coarse and fine scales penalize horizontal drift,
+            # undershoot and overshoot, including above the target height.
+            transport = (
+                3
+                + 5 * torch.exp(-10 * error)
+                + 12 * progress
+                + 4 * precise
+                + 3 * precise * still
+            )
+            return (
+                (1 - grip) * approach
+                + grip * transport
+                - 0.65 * posture_cost
+                - (1.6 - 1.2 * grip) * jaw_cost
+                - 0.04 * (act - pa).square().sum(1)
+                - 0.0003 * st[:, 16:23].square().sum(1)
+            )
+
         # Provide gradients before first contact. Request an open approach,
         # then bring the pads together as their midpoint reaches the cube.
         aligned = torch.sigmoid((0.035 - dist) / 0.008)
@@ -320,6 +392,9 @@ class TableLift(DiffMuJoCoBaseEnv):
     ]:
         """Use the latest action in the terminal observation, zero history after reset."""
         self.interactions += self.num_envs
+        if self.lift_reward == "precision":
+            # Out-of-place: the collector retains the raw sample for log-probs.
+            action = action.clamp(-1, 1)
         self._current = action
         try:
             out = super().step(action)
@@ -334,6 +409,8 @@ class TableLift(DiffMuJoCoBaseEnv):
             ),
             1,
         )
+        if self.record_observation is not None:
+            self.record_observation(obs.detach(), self._loads)
         return obs, r, end, tr, info
 
     def _compute_reward_and_done(
@@ -351,19 +428,51 @@ class TableLift(DiffMuJoCoBaseEnv):
         a, b, c = parts
         candidates = _pad_candidates(a, b, c, con_out)
         loads = self._loads
-        if self.lift_reward == "contact":
-            loads = _pad_loads(a, b, c, con_out, candidates)
+        masks = _side_masks(a, b, c, con_out, candidates)
+        if self.lift_reward != "legacy":
+            loads = _pad_loads(
+                a,
+                b,
+                c,
+                con_out,
+                candidates,
+                masks=masks,
+                ordered=self.lift_reward == "precision",
+            )
             # Only the world-model supervision buffer is detached.
             self._loads = loads.detach()
         r = self._reward(prev_state, next_state, parts, action, prev_action, loads)
         lifted, reached, fingers, self.held = _lift_status(
             a, b, c, self.goal, next_state, con_out, self.held, candidates
         )
+        # Keep the historical metric intact. Audit its contact predicate
+        # against distinct load-bearing contacts on opposite sides.
+        sides = (masks & (con_out[..., 16:17] > 0.05)).any(1)
+        delta = ((a + b) * 0.5 - c).detach()
         timeout = step_count >= self.max_episode_steps
+        opposed = fingers & sides.all(1)
+        self.opposed_held = torch.where(
+            lifted & reached & opposed, self.opposed_held + 1, 0
+        )
+        proximity_success = timeout & (self.held >= self.hz // 2)
+        opposed_success = timeout & (self.opposed_held >= self.hz // 2)
         info = dict(
-            success=timeout & (self.held >= self.hz // 2),
+            success=(
+                opposed_success
+                if self.lift_reward == "precision"
+                else proximity_success
+            ),
+            proximity_success=proximity_success,
+            opposed_success=opposed_success,
             lifted=lifted,
             near=fingers,
+            left_loaded=sides[:, 0],
+            right_loaded=sides[:, 1],
+            opposed=opposed,
+            aperture=next_state[:, 7:9].detach().sum(1),
+            vertical=delta[:, 2],
+            horizontal=delta[:, :2].norm(dim=1),
+            goal_error=(self.goal - c.detach()).norm(dim=1),
             reached=reached,
             height=c[:, 2],
             finite=torch.isfinite(next_state).all(1),
@@ -375,15 +484,27 @@ class TableLift(DiffMuJoCoBaseEnv):
         return torch.cat((x, self._loads, self._step_count[:, None].float()), 1)
 
     def wm_targets(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-        """Learn physical and pad-load increments. Time advances deterministically."""
-        return y[:, :-1] - x[:, :-1]
+        """Predict absolute bounded loads in precision mode to avoid integrated drift."""
+        delta = y[:, :-1] - x[:, :-1]
+        if self.lift_reward == "precision":
+            return torch.cat((delta[:, :31], y[:, 31:33]), 1)
+        return delta
+
+    def wm_fit_error(
+        self, target: torch.Tensor, prediction: torch.Tensor, raw: torch.Tensor
+    ) -> torch.Tensor:
+        """Supervise unbounded load outputs even outside the integration clamp."""
+        return torch.cat(
+            (prediction[:, :31] - target[:, :31], raw[:, 31:33] - target[:, 31:33]), 1
+        )
 
     def wm_integrate(self, x: torch.Tensor, d: torch.Tensor) -> torch.Tensor:
         """Normalize the free body's quaternion after integration."""
         z = x[:, :-1] + d
+        loads = d[:, 31:] if self.lift_reward == "precision" else z[:, 31:]
         q = torch.nn.functional.normalize(z[:, 12:16], dim=1)
         return torch.cat(
-            (z[:, :12], q, z[:, 16:31], z[:, 31:].clamp(0, 1), x[:, -1:] + 1), 1
+            (z[:, :12], q, z[:, 16:31], loads.clamp(0, 1), x[:, -1:] + 1), 1
         )
 
     def wm_obs_and_reward(

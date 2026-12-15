@@ -276,6 +276,9 @@ class BenchConfig:
     seed: int = 0
     precision_mode: str = "fp32_refined"
     cosine_lr: bool = False
+    shac_initial_std: float = 0.3
+    shac_deterministic_fraction: float = 0.0
+    ppo_initial_std: float = 0.6
     out_dir: str = "outputs/diff_mujoco_rl_bench"
 
 
@@ -284,6 +287,8 @@ def run_benchmark(
     cfg: BenchConfig,
     *,
     evaluation_callback: Callable[..., dict[str, float]] | None = None,
+    auxiliary_update: Callable[[nn.Module, Any], None] | None = None,
+    training_state_callback: Callable[[dict[str, Any]], None] | None = None,
     checkpoint_callback: Callable[[nn.Module, Any], None] | None = None,
 ) -> dict[str, Any]:
     """Run one algorithm and record its learning curve.
@@ -292,7 +297,19 @@ def run_benchmark(
     and each recorded interval, excluding the unrecorded warm-up. The final
     callback gets the policy and any external observation normalizer.
     """
-    evaluate = evaluation_callback or evaluate_policy
+    actor_sched = critic_sched = None
+
+    def evaluate(*args, **kwargs):
+        if training_state_callback is not None:
+            training_state_callback(
+                dict(
+                    algorithm=algo.state_dict(),
+                    actor_schedule=actor_sched.state_dict() if actor_sched else None,
+                    critic_schedule=critic_sched.state_dict() if critic_sched else None,
+                )
+            )
+        return (evaluation_callback or evaluate_policy)(*args, **kwargs)
+
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     device = torch.device("cuda:0")
@@ -319,7 +336,7 @@ def run_benchmark(
             env.action_dim,
             device,
             hidden=cfg.hidden,
-            initial_std=0.6,
+            initial_std=cfg.ppo_initial_std,
             actor_obs_norm=True,
             critic_obs_norm=True,
         )
@@ -374,6 +391,8 @@ def run_benchmark(
             rollout = collector.collect(num_steps=rollout_steps, rollout=rollout)
             buffer.add(rollout)
             train_m = algo.update(buffer.get(flatten=False))
+            if auxiliary_update is not None:
+                auxiliary_update(policy, None)
             upd += 1
             env_steps += batch_total
             if env_steps >= next_eval or env_steps >= cfg.total_steps:
@@ -419,7 +438,7 @@ def run_benchmark(
                 env.action_dim,
                 device,
                 hidden=cfg.hidden,
-                initial_std=0.3,
+                initial_std=cfg.shac_initial_std,
                 actor_obs_norm=False,
                 critic_obs_norm=False,
             )
@@ -534,7 +553,13 @@ def run_benchmark(
             else None
         )
         while env_steps < cfg.total_steps:
+            if cfg.algo == "shac" and cfg.shac_deterministic_fraction:
+                trainer.cfg.deterministic_actions = upd >= est_total_upds * (
+                    1 - cfg.shac_deterministic_fraction
+                )
             collected, train_m = trainer.bptt_strategy.run_update(trainer)
+            if auxiliary_update is not None:
+                auxiliary_update(policy, trainer.observation_normalizer)
             if actor_sched is not None:
                 actor_sched.step()
             if critic_sched is not None:

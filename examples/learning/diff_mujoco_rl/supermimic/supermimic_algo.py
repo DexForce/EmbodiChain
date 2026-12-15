@@ -360,6 +360,7 @@ class SuperMimicTrainCfg:
     eval_interval_steps: int = 50_000
     collect_steps_per_iter: int = 16  # 16 * B real transitions per outer iter
     wm_window: int = 8
+    fit_real_values: bool = False
     horizon: int = 16
     wm_batch_size: int = 512
     wm_updates_per_iter: int = 12
@@ -390,6 +391,13 @@ def train_supermimic(
     eval_fn: Callable[[nn.Module], dict[str, Any]],
     cfg: SuperMimicTrainCfg,
     log_fn: Callable[[dict[str, Any]], None] | None = None,
+    *,
+    auxiliary_update: Callable[[nn.Module, Any], None] | None = None,
+    training_state_callback: Callable[[dict[str, Any]], None] | None = None,
+    fit_error: (
+        Callable[[torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor] | None
+    ) = None,
+    loss_weights: torch.Tensor | None = None,
 ) -> tuple[SuperMimicActor, list[dict[str, Any]], dict[str, Any]]:
     """Train SuperMimic (World-Model + Imagined APG) on an ``ARX5ManipulationEnv``."""
     torch.manual_seed(cfg.seed)
@@ -434,7 +442,34 @@ def train_supermimic(
     obs, _ = env.reset(seed=cfg.seed)
     prev_done = torch.ones(env.num_envs, dtype=torch.bool, device=device)
     prev_a = torch.zeros((env.num_envs, act_dim), dtype=torch.float32, device=device)
-    ev0 = eval_fn(actor)
+
+    def evaluate():
+        if training_state_callback is not None:
+            training_state_callback(
+                dict(
+                    wm=wm.state_dict(),
+                    replay=dict(
+                        ptr=buf.ptr,
+                        size=buf.size,
+                        s=buf.s,
+                        a=buf.a,
+                        prev_a=buf.prev_a,
+                        s1=buf.s1,
+                        done=buf.done,
+                        is_reset=buf.is_reset,
+                    ),
+                    prev_done=prev_done,
+                    prev_action=prev_a,
+                    critic=critic.state_dict(),
+                    optimizers=[opt.state_dict() for opt in (wm_opt, act_opt, cri_opt)],
+                    schedules=[
+                        sched.state_dict() for sched in (wm_sched, act_sched, cri_sched)
+                    ],
+                )
+            )
+        return eval_fn(actor)
+
+    ev0 = evaluate()
     records: list[dict[str, Any]] = []
     rec0 = {"env_steps": 0, "wall_sec": 0.0, "pure_train_sec": 0.0, "iter": 0, **ev0}
     records.append(rec0)
@@ -455,6 +490,7 @@ def train_supermimic(
 
         # 1. Real environment collection (no_grad)
         with torch.no_grad():
+            real_feats, real_rewards, real_dones = [], [], []
             for _ in range(cfg.collect_steps_per_iter):
                 s_pre = env.extract_wm_state(env._phys_state)
                 if it <= warmup_iters:
@@ -466,8 +502,12 @@ def train_supermimic(
                     act = (mu + cfg.action_noise * torch.randn_like(mu)).clamp(
                         -1.0, 1.0
                     )
-                next_obs, _, terminated, truncated, _ = env.step(act)
+                next_obs, reward, terminated, truncated, _ = env.step(act)
                 done = terminated | truncated
+                if cfg.fit_real_values:
+                    real_feats.append(torch.cat((s_pre, obs), dim=-1))
+                    real_rewards.append(reward)
+                    real_dones.append(done.float())
                 # Capture post-step state BEFORE reset (when done, extract from terminal or skip mask)
                 # Note: done masks subsequent open-loop window steps in buf.sample_windows!
                 s_post = env.extract_wm_state(env._phys_state)
@@ -483,7 +523,21 @@ def train_supermimic(
                 obs = next_obs
                 env_steps += env.num_envs
 
-        # 2. World-model 8-step open-loop fitting
+            if cfg.fit_real_values and it > warmup_iters:
+                # Actual timeouts stop bootstrapping across resets. Use the
+                # latest real rollout to anchor the imagined critic targets.
+                real_feats.append(torch.cat((s_post, obs), dim=-1))
+                batch = torch.stack(real_feats)
+                real_x = batch[:-1].flatten(0, 1)
+                real_y = _td_lambda_targets(
+                    torch.stack(real_rewards),
+                    torch.stack(real_dones),
+                    critic(batch.flatten(0, 1)).view(batch.shape[:2]),
+                    cfg.gamma,
+                    cfg.gae_lambda,
+                ).flatten()
+
+        # 2. World-model open-loop fitting
         wm_loss_val = 0.0
         if buf.size >= cfg.wm_window + 2:
             scale = torch.maximum(wm.out_norm.std(), error_floor).detach()
@@ -495,8 +549,16 @@ def train_supermimic(
                     mk = win["mask"][:, k]
                     delta_p = wm.predict_delta(s_cur, win["a"][:, k])
                     s_pred = env.wm_integrate(s_cur, delta_p)
-                    err = env.wm_targets(win["s1"][:, k], s_pred)
-                    step_mse = ((err / scale).square().mean(dim=-1) * mk).sum()
+                    target = win["s1"][:, k]
+                    err = (
+                        fit_error(target, s_pred, delta_p)
+                        if fit_error is not None
+                        else env.wm_targets(target, s_pred)
+                    )
+                    terms = (err / scale).square()
+                    if loss_weights is not None:
+                        terms = terms * loss_weights
+                    step_mse = (terms.mean(dim=-1) * mk).sum()
                     tot = tot + step_mse
                     s_cur = torch.where(mk.unsqueeze(-1) > 0.5, s_pred, win["s"][:, k])
                 loss = tot / win["mask"].sum().clamp_min(1.0)
@@ -573,6 +635,13 @@ def train_supermimic(
                         )
                         y_in = y_all.reshape(-1)[valid]
                         w_in = w_flat[valid]
+                        if cfg.fit_real_values:
+                            idx = torch.randint(
+                                len(real_x), (len(x_in),), device=device
+                            )
+                            x_in = torch.cat((x_in, real_x[idx]))
+                            y_in = torch.cat((y_in, real_y[idx]))
+                            w_in = torch.cat((w_in, torch.ones_like(w_in)))
                 if x_in.shape[0] >= 16:
                     for _ep in range(cfg.critic_epochs):
                         perm = torch.randperm(x_in.shape[0], device=device)
@@ -592,6 +661,8 @@ def train_supermimic(
                                 cri_opt.step()
             act_sched.step()
             cri_sched.step()
+            if auxiliary_update is not None:
+                auxiliary_update(actor, None)
 
         torch.cuda.synchronize()
         pure_train_sec += time.perf_counter() - ts
@@ -599,7 +670,7 @@ def train_supermimic(
         if env_steps >= next_eval or it == total_iters:
             torch.cuda.synchronize()
             wall = time.perf_counter() - t0
-            ev = eval_fn(actor)
+            ev = evaluate()
             rec = {
                 "env_steps": int(env_steps),
                 "wall_sec": round(wall, 3),

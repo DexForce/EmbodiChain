@@ -20,6 +20,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import random
 import time
 from pathlib import Path
 from typing import Any
@@ -80,6 +82,8 @@ def _evaluate(
     path: Path,
     *,
     world_model: bool = False,
+    sample: bool = False,
+    forecast: torch.nn.Module | None = None,
 ) -> dict:
     """Use unchanged blind table or randomized pin resets. Check all substeps for pin penetration."""
     obs, _ = ev.reset(seed=seed)
@@ -92,14 +96,42 @@ def _evaluate(
     p.eval()
     try:
         traj = []
+        diagnostics = []
+        opposed_terminal = None
+        states, commands = [], []
         for _ in range(ev.max_episode_steps):
             if world_model:
                 a = p(obs)
             else:
                 x = norm.normalize(obs) if norm is not None else obs
                 td = TensorDict({"obs": x}, batch_size=[len(x)], device=ev.device)
-                a = p.get_action(td, deterministic=True)["action"]
+                a = p.get_action(td, deterministic=not sample)["action"]
+            if forecast is not None:
+                states.append(ev.extract_wm_state(ev._phys_state))
+                commands.append(a.clamp(-1, 1))
             obs, r, term, tr, i = ev.step(a.clamp(-1, 1))
+            if isinstance(ev, TableLift):
+                opposed_terminal = i["opposed_success"]
+                # Preserve historical trace channel 3 for paired comparison.
+                i = dict(i, success=i["proximity_success"])
+                diagnostics.append(
+                    torch.stack(
+                        [
+                            i[m].float()
+                            for m in (
+                                "left_loaded",
+                                "right_loaded",
+                                "opposed",
+                                "aperture",
+                                "vertical",
+                                "horizontal",
+                                "goal_error",
+                            )
+                        ]
+                        + [(a.abs() > 1).float().mean(1)],
+                        1,
+                    )
+                )
             traj.append(
                 torch.stack(
                     [
@@ -131,7 +163,7 @@ def _evaluate(
     pos = int(a[-window:, :, 1:3].all((0, 2)).sum())
     if not 0 <= hits <= pos <= ev.num_envs:
         raise RuntimeError("Strict successes must satisfy the position criterion")
-    np.savez_compressed(path, initial=init, trace=a)
+    extra = {}
     res = dict(
         n=ev.num_envs,
         eval_return=float(a[:, :, 6].sum(0).mean()),
@@ -143,6 +175,52 @@ def _evaluate(
         end_mm=float(a[-1, :, 4].mean() * 1000),
         sha=hashlib.sha256(init.tobytes()).hexdigest(),
     )
+    if diagnostics:
+        d = torch.stack(diagnostics).cpu().numpy()
+        extra["grasp"] = d
+        opposed = d[:, :, 2].astype(bool)
+        carrying = opposed & a[:, :, 1].astype(bool)
+        strict = (carrying[-window:] & a[-window:, :, 2].astype(bool)).all(0)
+        assert not (strict & ~a[-1, :, 3].astype(bool)).any()
+        if not np.array_equal(strict, opposed_terminal.cpu().numpy()):
+            raise RuntimeError("Opposed-contact counter and terminal window disagree")
+        closed = d[: ev.hz, :, 3] < 0.055
+        ids = np.flatnonzero(closed.any(0))
+        first = d[closed.argmax(0)[ids], ids]
+        lifted = carrying.any(0)
+        res.update(
+            opposed_hits=int(strict.sum()),
+            opposed=int(opposed.any(0).sum()),
+            carried=int(lifted.sum()),
+            closed_first_second=len(ids),
+            close_vertical_mm=(
+                float(np.median(first[:, 4]) * 1000) if len(ids) else None
+            ),
+            close_horizontal_mm=(
+                float(np.median(first[:, 5]) * 1000) if len(ids) else None
+            ),
+            first_carry_s=(
+                float(np.median(carrying.argmax(0)[lifted] + 1) / ev.hz)
+                if lifted.any()
+                else None
+            ),
+            end_error_mm=float(d[-1, :, 6].mean() * 1000),
+            raw_clip_fraction=float(d[:, :, 7].mean()),
+        )
+        if forecast is not None:
+            # Score identical physical commands from disjoint, nonterminal
+            # windows. Never compare a terminal prediction to a reset.
+            s, u = torch.stack(states), torch.stack(commands)
+            starts = torch.arange(0, len(states) - 16, 16, device=ev.device)
+            pred = s[starts].flatten(0, 1)
+            for h in range(1, 17):
+                delta = forecast.predict_delta(pred, u[starts + h - 1].flatten(0, 1))
+                pred = ev.wm_integrate(pred, delta)
+                if h in (1, 6, 16):
+                    err = pred - s[starts + h].flatten(0, 1)
+                    res[f"xyz_{h}_mm"] = float(err[:, 9:12].norm(dim=1).mean() * 1000)
+                    res[f"load_{h}_mae"] = float(err[:, 31:33].abs().mean())
+    np.savez_compressed(path, initial=init, trace=a, **extra)
     if ev.robot == "pin":
         res.update(
             penalty_count=int((a[-1, :, 7] > 57).sum()),
@@ -150,6 +228,78 @@ def _evaluate(
             lateral_mm=float(a[-1, :, 8].mean()),
         )
     return res
+
+
+@torch.no_grad()
+def _posture_targets(
+    env: TableLift, obs: torch.Tensor, loads: torch.Tensor
+) -> torch.Tensor:
+    """Label physical training states using two static arm targets and measured support."""
+    delta = (obs[:, 31:34] + obs[:, 34:37]) * 0.5
+    aligned = (delta[:, 2].abs() < 0.017) & (delta[:, :2].norm(dim=1) < 0.026)
+    supported = (loads.amin(1) > 0.62) & (obs[:, 7:9].sum(1) < 0.055)
+    # Lead the supported cube by 45 mm rather than commanding an instant jump.
+    progress = ((obs[:, 11] + 0.045 - 0.026) / (env.goal[2] - 0.026)).clamp(0, 1)
+    arm = torch.lerp(env.low, env.high, (progress * supported)[:, None])
+    jaw = torch.where(aligned | supported, -0.55, 0.89)
+    return torch.cat((arm, jaw[:, None]), 1)
+
+
+class _PostureLoss:
+    """Train the mean action on recently visited physical states only."""
+
+    def __init__(self, env: TableLift, seed: int) -> None:
+        self.env = env
+        self.rng = torch.Generator(device=env.device).manual_seed(seed)
+        self.rows = env.goal.new_zeros((512, min(128, env.num_envs), env.obs_dim + 2))
+        self.count = 0
+        self.optimizer = None
+
+    @torch.no_grad()
+    def record(self, obs: torch.Tensor, loads: torch.Tensor) -> None:
+        """Store post-reset observations paired with the matching measured loads."""
+        batch = self.rows[self.count % len(self.rows)]
+        batch[:, :-2].copy_(obs[: len(batch)])
+        batch[:, -2:].copy_(loads[: len(batch)])
+        self.count += 1
+
+    def update(self, policy: torch.nn.Module, normalizer: Any) -> None:
+        """Fit the actor after the RL update without altering behavior samples."""
+        net = policy.net if isinstance(policy, SuperMimicActor) else policy.actor
+        if self.optimizer is None:
+            self.optimizer = torch.optim.Adam(net.parameters(), lr=0.001)
+        replay = self.rows[: self.count].flatten(0, 1)
+        idx = torch.randint(
+            len(replay), (6, 1024), generator=self.rng, device=replay.device
+        )
+        batch = replay[idx.flatten()]
+        x = batch[:, :-2]
+        targets = _posture_targets(self.env, x, batch[:, -2:])
+        # The last stationary hold dominates a uniform sample of a full episode.
+        weights = 1 + 4 * (x[:, -1] * self.env.max_episode_steps < self.env.hz)
+        if normalizer is not None:
+            x = normalizer.normalize(x)
+        elif isinstance(policy, SuperMimicActor):
+            x = policy.obs_norm(x)
+        else:
+            x = policy.actor_obs_normalizer(x)
+        for obs, target, w in zip(x.chunk(6), targets.chunk(6), weights.chunk(6)):
+            error = (net(obs) - target).square().sum(1)
+            loss = (w * error).mean()
+            self.optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+            self.optimizer.step()
+        self.optimizer.zero_grad(set_to_none=True)
+
+    def state_dict(self) -> dict:
+        """Save the auxiliary optimizer and its private sampler state."""
+        return dict(
+            optimizer=self.optimizer.state_dict() if self.optimizer else None,
+            rng=self.rng.get_state(),
+            count=self.count,
+            rows=self.rows[: self.count],
+        )
 
 
 def _train(
@@ -161,6 +311,7 @@ def _train(
     steps: int = STEPS,
     intervals: int = K,
     ordered_contacts: bool = False,
+    posture_loss: bool = False,
 ) -> None:
     """Keep final actors apart from validation and test snapshots."""
     tag = f"{env.robot}_{algo}_{seed}"
@@ -168,6 +319,7 @@ def _train(
     out.mkdir(exist_ok=False, parents=True)
     t0 = time.monotonic()
     torch.cuda.reset_peak_memory_stats()
+    random.seed(seed)
     torch.manual_seed(seed)
     np.random.seed(seed)
     env.reset(seed=seed)
@@ -184,7 +336,45 @@ def _train(
     )
     if isinstance(env, TableLift):
         base["lift_reward"] = env.lift_reward
+    precision = isinstance(env, TableLift) and env.lift_reward == "precision"
+    posture = None
+    if posture_loss:
+        if not precision:
+            raise ValueError(
+                "The auxiliary posture loss requires precision lift training"
+            )
+        posture = _PostureLoss(env, seed)
+        env.record_observation = posture.record
+        base["posture_loss"] = True
     print("TRAIN", tag, base, flush=True)
+    state = {}
+    forecast = None
+
+    def capture(data):
+        if posture is not None and not rows:
+            # A differentiable warm-up step precedes the real training reset.
+            posture.count = 0
+        state.clear()
+        state.update(data)
+
+    def save_training_state(j):
+        rng = np.random.get_state()
+        path = out / f"train{j}.pt"
+        torch.save(
+            dict(
+                **state,
+                posture=posture.state_dict() if posture else None,
+                cpu_rng=torch.get_rng_state(),
+                cuda_rng=torch.cuda.get_rng_state(),
+                numpy_rng=(rng[0], rng[1].tolist(), *rng[2:]),
+                python_rng=random.getstate(),
+                reset_rng=env._reset_rng.get_state(),
+                environment=env.capture_checkpoint_state(),
+                steps=env.interactions,
+            ),
+            path.with_suffix(".tmp"),
+        )
+        path.with_suffix(".tmp").replace(path)
 
     def snapshot(p, norm, name):
         path = out / (name + ".pt")
@@ -209,9 +399,33 @@ def _train(
     def score(p, norm=None):
         j = len(rows)
         r = _evaluate(
-            ev, p, norm, VAL, out / f"val{j}.npz", world_model=algo == "supermimic"
+            ev,
+            p,
+            norm,
+            VAL,
+            out / f"val{j}.npz",
+            world_model=algo == "supermimic",
+            forecast=forecast,
         )
+        if precision:
+            save_training_state(j)
+            if algo in ("shac", "ppo"):
+                # Use common random numbers without consuming training RNG.
+                with torch.random.fork_rng(devices=[torch.cuda.current_device()]):
+                    torch.cuda.manual_seed(VAL)
+                    sampled = _evaluate(
+                        ev, p, norm, VAL, out / f"sample{j}.npz", sample=True
+                    )
+                r.update(
+                    sample_hits=sampled["hits"],
+                    sample_opposed_hits=sampled["opposed_hits"],
+                    sample_clip_fraction=sampled["raw_clip_fraction"],
+                )
         snapshot(p, norm, f"val{j}")
+        if precision and (
+            not rows or r["opposed_hits"] > max(row["opposed_hits"] for row in rows)
+        ):
+            snapshot(p, norm, "best")
         metrics = dict(
             **base,
             steps=j * it,
@@ -236,7 +450,8 @@ def _train(
             total_steps=steps,
             eval_interval_steps=it,
             collect_steps_per_iter=16,
-            wm_window=6,
+            wm_window=16 if precision else 6,
+            fit_real_values=precision,
             horizon=16,
             wm_batch_size=256,
             wm_updates_per_iter=8,
@@ -249,8 +464,41 @@ def _train(
             seed=seed,
             use_bf16=False,
         )
+        weights = None
+        if precision:
+            weights = torch.ones(env.wm_delta_dim, device=env.device)
+            weights[9:12] = 4.0
+            weights[31:33] = 6.0
+
+        def capture_model(data):
+            nonlocal forecast
+            from .supermimic.supermimic_algo import SuperMimicWorldModel
+
+            capture(data)
+            if forecast is None:
+                with torch.random.fork_rng(devices=[torch.cuda.current_device()]):
+                    forecast = (
+                        SuperMimicWorldModel(
+                            env.wm_state_dim,
+                            env.action_dim,
+                            env.wm_delta_dim,
+                            hidden=cfg.wm_hidden,
+                            use_bf16=False,
+                        )
+                        .to(env.device)
+                        .eval()
+                    )
+            forecast.load_state_dict(data["wm"])
+
         _, records, _ = train_supermimic(
-            env, score, cfg, log_fn=lambda r: print("WM", tag, r, flush=True)
+            env,
+            score,
+            cfg,
+            log_fn=lambda r: print("WM", tag, r, flush=True),
+            auxiliary_update=posture.update if posture else None,
+            training_state_callback=capture_model if precision else None,
+            fit_error=env.wm_fit_error if precision else None,
+            loss_weights=weights,
         )
     else:
         cfg = runner.BenchConfig(
@@ -265,6 +513,12 @@ def _train(
             horizon=16,
             ppo_horizon=16,
             shac_critic_epochs=4,
+            cosine_lr=precision,
+            actor_lr=0.001 if precision and algo == "shac" else 0.002,
+            shac_initial_std=0.14 if precision else 0.3,
+            shac_deterministic_fraction=0.25 if precision else 0,
+            ppo_initial_std=0.32 if precision else 0.6,
+            ppo_ent_coef=0.0 if precision else 0.005,
             out_dir=str(out),
         )
 
@@ -278,7 +532,11 @@ def _train(
             cfg,
             evaluation_callback=callback,
             checkpoint_callback=final,
+            auxiliary_update=posture.update if posture else None,
+            training_state_callback=capture if precision else None,
         )["records"]
+    if posture is not None:
+        env.record_observation = None
     if not (
         len(rows) == intervals + 1
         and len(test) == 1
@@ -357,8 +615,13 @@ def main() -> None:
     )
     parser.add_argument(
         "--lift-reward",
-        choices=("contact", "legacy"),
-        help="Lift reward for training (default: contact). Replay reads the saved variant.",
+        choices=("precision", "contact", "legacy"),
+        help="Lift reward for training (default: precision). Replay reads the saved variant.",
+    )
+    parser.add_argument(
+        "--posture-loss",
+        action="store_true",
+        help="Add state-based action supervision during precision lift training only.",
     )
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--out", type=Path, default=Path("outputs/manipulation"))
@@ -378,13 +641,22 @@ def main() -> None:
         parser.error(
             "Each interval must contain a positive whole number of 16-step rollouts"
         )
+    if args.posture_loss and (
+        args.replay or args.task == "pin" or args.lift_reward not in (None, "precision")
+    ):
+        parser.error("--posture-loss only applies to precision lift training")
     if args.task == "pin" and args.lift_reward is not None:
         parser.error("--lift-reward only applies to the two lift tasks")
+    if args.task != "pin" and (args.lift_reward in (None, "precision")):
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     if args.replay is not None:
         data = torch.load(args.replay, map_location="cpu", weights_only=True)
         reward = data.get("lift_reward", "legacy")
         if args.lift_reward is not None and args.lift_reward != reward:
             parser.error("Replay must use the saved lift reward")
+        if reward == "precision":
+            torch.use_deterministic_algorithms(True)
+            torch.set_float32_matmul_precision("highest")
         ev = (
             PandaPin(args.eval_envs)
             if args.task == "pin"
@@ -401,7 +673,10 @@ def main() -> None:
         train_env = PandaPin(args.num_envs, seed=args.seed)
         evaluation = PandaPin(args.eval_envs)
     else:
-        reward = args.lift_reward or "contact"
+        reward = args.lift_reward or "precision"
+        if reward == "precision":
+            torch.use_deterministic_algorithms(True)
+            torch.set_float32_matmul_precision("highest")
         train_env = TableLift(
             args.task,
             args.num_envs,
@@ -423,6 +698,7 @@ def main() -> None:
             args.steps,
             args.intervals,
             args.ordered_contacts,
+            args.posture_loss,
         )
     finally:
         train_env.close()

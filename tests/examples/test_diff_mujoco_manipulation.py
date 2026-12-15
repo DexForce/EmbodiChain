@@ -22,11 +22,13 @@ import pytest
 import torch
 
 from examples.learning.diff_mujoco_rl.core.runner import build_actor_only
+from examples.learning.diff_mujoco_rl.run_manipulation import _posture_targets
 from examples.learning.diff_mujoco_rl.tasks.table_lift import (
     TableLift,
     _lift_status,
     _pad_candidates,
     _pad_loads,
+    _side_masks,
 )
 from examples.learning.diff_mujoco_rl.tasks.panda_pin import _pin_status
 
@@ -113,6 +115,18 @@ def test_pad_load_gradients_are_bilateral_and_ignore_unrelated_contacts() -> Non
         grad[0, :, 16], torch.tensor([0.09375, 0.09375, 0.015625, 0.0, 0.0, 0.0])
     )
     assert loads(con[:, :2]).prod() == 0
+    # Both nearby pads can see the very same contact on top of the cube.
+    pads = torch.tensor([[0.0, 0.009, 0.035]])
+    other = pads * torch.tensor([1, -1, 1])
+    top = con[:, :1].detach().clone()
+    top[:, :, 1:4] = torch.tensor([0.0, 0.0, 0.040])
+    top[:, :, 4:7] = torch.tensor([0.0, 0.0, 1.0])
+    near = _pad_candidates(pads, other, cube, top)
+    assert all(t.item() for t in near)
+    assert not _side_masks(pads, other, cube, top, near).any()
+    assert _side_masks(a, b, cube, con, _pad_candidates(a, b, cube, con))[0].sum(
+        0
+    ).tolist() == [2, 1]
 
 
 def test_lift_reward_requires_load_to_credit_transport_and_stillness() -> None:
@@ -135,6 +149,62 @@ def test_lift_reward_requires_load_to_credit_transport_and_stillness() -> None:
     assert reward[3] > reward[4] > reward[2]
     (grad,) = torch.autograd.grad(reward.sum(), loads)
     assert (grad[3] > 0).all()
+
+
+def test_precision_rewards_open_approach_and_accurate_hold_over_squeezing() -> None:
+    env = TableLift.__new__(TableLift)
+    env.lift_reward = "precision"
+    env.goal = torch.tensor([0.45, 0.0, 0.155])
+    env.low, env.high = torch.full((7,), -0.4), torch.full((7,), 0.4)
+    x = torch.zeros(7, 31)
+    x[:, 9:12] = env.goal
+    x[0:2, 11] = 0.025
+    x[4, 9] += 0.051
+    x[5, 25] = 0.2
+    c = x[:, 9:12]
+    center = c.clone()
+    center[:2, 2] += 0.11
+    off = torch.tensor([0.0, 0.029, 0.0])
+    u = torch.full((7, 8), 0.4)
+    u[:, 7] = -0.42
+    u[:2, :7] = env.low
+    u[0, 7] = 0.89
+    loads = torch.tensor(
+        [
+            [0.0, 0.0],
+            [0.0, 0.0],
+            [0.8, 0.8],
+            [0.98, 0.98],
+            [1.0, 1.0],
+            [1.0, 1.0],
+            [0.6, 0.6],
+        ],
+        requires_grad=True,
+    )
+    r = env._reward(x, x, (center + off, center - off, c), u, u, loads)
+    assert r[0] > r[1]
+    torch.testing.assert_close(r[2], r[3])
+    assert r[2] > r[4] and r[2] > r[5]
+    (grad,) = torch.autograd.grad(r.sum(), loads)
+    assert (grad[6] > 0).all() and not grad[3].any()
+
+
+def test_posture_supervision_waits_for_alignment_and_independent_support() -> None:
+    env = TableLift.__new__(TableLift)
+    env.goal = torch.tensor([0.45, 0.0, 0.155])
+    env.low, env.high = torch.full((7,), -0.4), torch.full((7,), 0.4)
+    obs = torch.zeros(5, 49)
+    obs[:, 7:9] = 0.025
+    obs[:, 11] = 0.025
+    obs[-1, 11] = 0.145
+    obs[0, [33, 36]] = 0.11
+    obs[1, [31, 34]] = 0.04
+    loads = torch.tensor([[0.0, 0.0], [0.0, 0.0], [0.9, 0.0], [0.8, 0.85], [0.8, 0.85]])
+    targets = _posture_targets(env, obs, loads)
+    assert (targets[:2, 7] > 0).all() and (targets[2:, 7] < 0).all()
+    torch.testing.assert_close(targets[:3, :7], env.low.expand(3, 7))
+    assert ((env.low < targets[3, :7]) & (targets[3, :7] < env.high)).all()
+    torch.testing.assert_close(targets[4, :7], env.high)
 
 
 def test_pin_rejects_prior_penetration_tilt_or_shallow_insertion() -> None:
@@ -195,8 +265,9 @@ def test_registered_manipulation_reset_matches_solver_dtype(
 @pytest.mark.parametrize(
     "robot,asset", [("panda", "panda.xml"), ("openarm", "v1.urdf")]
 )
+@pytest.mark.parametrize("reward_mode", ["contact", "precision"])
 def test_loaded_gripper_reward_matches_finite_difference(
-    robot: str, asset: str
+    robot: str, asset: str, reward_mode: str
 ) -> None:
     """Check the end-to-end force path on a stable two-pad contact branch."""
     from examples.learning.diff_mujoco_rl.tasks.lift_models import ASSETS
@@ -204,7 +275,7 @@ def test_loaded_gripper_reward_matches_finite_difference(
     if not torch.cuda.is_available() or not (ASSETS / asset).is_file():
         pytest.skip("Requires CUDA and the robot description from MANIPULATION.md")
     pytest.importorskip("dexsim.engine.newton_physics._pure_mujoco_forest_gpu")
-    env = TableLift(robot, 16, seed=11)
+    env = TableLift(robot, 16, seed=11, lift_reward=reward_mode)
     try:
         with torch.no_grad():
             env.spread = 0.0
@@ -216,6 +287,9 @@ def test_loaded_gripper_reward_matches_finite_difference(
             x = env.extract_wm_state(env._phys_state)
             previous = env._prev_action
             action = env.scripted()
+            if reward_mode == "precision":
+                # Relax the gripper to exercise unsaturated load gradients.
+                action[:, 7] = 0.0
         action.requires_grad_()
         obs, reward, _, _, _ = env.step(action)
         (grad,) = torch.autograd.grad(reward.sum(), action)
@@ -242,5 +316,10 @@ def test_loaded_gripper_reward_matches_finite_difference(
             torch.testing.assert_close(grad[:, 7], fd, rtol=0.03, atol=0.02)
             env.reset(seed=11)
             assert not env._loads.any()
+            if reward_mode == "precision":
+                raw = torch.full_like(action, 2.0)
+                o, *_ = env.step(raw)
+                assert (raw == 2).all()
+                assert (o[:, -9:-1] == 1).all() and (env._prev_action == 1).all()
     finally:
         env.close()

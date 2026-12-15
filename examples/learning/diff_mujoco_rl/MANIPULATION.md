@@ -69,7 +69,8 @@ standard trainer. Use `run_manipulation` for the full protocol below.
 
 ## Lift rewards and replay compatibility
 
-New Panda and OpenArm runs use `--lift-reward contact` by default. The contact
+Panda and OpenArm default to `--lift-reward precision`. To compare against the
+previous contact configuration, use `--lift-reward contact`. The contact
 variant adapts the idea of [contact-gated progress and success in Isaac Lab
 Franka](https://github.com/isaac-sim/IsaacLab/blob/v3.0.0/source/isaaclab_tasks/isaaclab_tasks/core/lift/mdp/rewards.py).
 The formulas and weights here are specific to this experiment.
@@ -92,6 +93,44 @@ The formulas and weights here are specific to this experiment.
   is assumed. PPO observes the same scalar reward. SuperMimic models two extra
   bounded load signals alongside the physical state and uses the same reward
   on imagined states. The actor observation stays at 49 elements.
+
+The precision variant routes normal loads through the same force adjoint and
+sorts the per-pad contributions before summing. Each pad's load response
+smoothly saturates at 8 N. The approach and jaw penalties taper as both pads
+load. Transport and low-speed hold bonuses use 3-D error, including horizontal
+drift and overshoot. Static IK endpoints regularize posture. The environment
+clips commands before simulation, reward and action history, leaving the raw
+Gaussian sample intact for likelihood calculation.
+
+In `run_manipulation`, precision training enables deterministic Torch operations,
+cosine schedules for APG and SHAC, SHAC actor LR 0.001, initial standard
+deviation 0.14 and deterministic actions in the last quarter. PPO starts with
+standard deviation 0.32 and zero entropy coefficient. SuperMimic fits 16-step
+windows to match imagination, predicts absolute loads with unclamped residuals
+for fitting, and weights cube coordinates and loads by 4 and 6 respectively.
+Its critic also fits TD(lambda) targets on the latest physical rollout.
+
+### Optional supervised posture loss
+
+The following recipe includes **additional training supervision**. Keep this
+flag visible when comparing results to runs trained with reward alone.
+
+```bash
+CUBLAS_WORKSPACE_CONFIG=:4096:8 python -m examples.learning.diff_mujoco_rl.run_manipulation \
+  --task panda --method shac --seed 11 --ordered-contacts \
+  --lift-reward precision --posture-loss --out outputs/supervised
+```
+
+The auxiliary objective fits the mean action to labels computed from real
+training observations and measured loads. For the low IK pose the jaw target
+stays open until the midpoint lies within 17 mm vertically and 26 mm laterally.
+With both normalized loads above 0.62 and aperture below 55 mm the arm target
+leads the cube by 45 mm along the two endpoint commands, up to the goal.
+The last 512 control steps from up to 128 worlds form a GPU ring. Six batches
+of 1,024 samples per policy update use a separate Adam optimizer at 0.001 and
+weight first-second states fivefold. There are no extra physics rollouts.
+Evaluation and replay execute only the learned actor on the original 49 inputs.
+The flag is training-only. Omit it for an ablation.
 
 For the original distance and height baseline, train with `--lift-reward legacy`
 and a separate output directory. Checkpoints record the reward variant. Replay
@@ -116,6 +155,14 @@ posture changes. At the horizon the cube center must have stayed above
 fingers must also register nearby loaded contacts throughout that window.
 Scoring reads the last physics substep of each control step. A momentary lift
 or a throw earns no success.
+
+For compatibility, `hits` keeps that exact test. Its proximity check can count
+a shared point or pressure on top of the cube. Report `opposed_hits` alongside
+it. Each step of the same window must also contain two distinct, laterally
+oriented contacts above 0.05 N, one on each side of the cube. These are still
+geometric estimates. Precision environments expose this stricter result as
+`info["success"]`. `opposed` and `carried` count episodes with at least one
+such grasp and one such grasp above the lift threshold respectively.
 
 **Pin.** The Panda starts with a free, chamfered pin between the pads.
 This measures insertion from an initial grasp. An IK lookup converts the
@@ -142,4 +189,17 @@ for evaluation. The NPZ files hold the initial states and a
 goal/seating, terminal success, height/depth (m), finite state, reward, peak
 wall penetration (µm) and lateral error (mm). The last two channels are zero
 for lifts. Check the initial-state digest and compare `trace[-1, :, 3]` for
-per-scene replay agreement.
+per-scene replay agreement. Lift files also have a `grasp` array with left
+load present, right load present, opposed contact, aperture, vertical and
+horizontal midpoint offsets, 3-D error (distances in m), and fraction of raw
+actions outside bounds.
+
+Precision runs record the first highest `opposed_hits` validation policy as
+`best.pt`. Only `final.pt` runs on the held-out scenes. For SHAC and PPO,
+`sample*.npz` separates stochastic validation from deterministic evaluation.
+SuperMimic logs mean 3-D prediction error and load MAE at 1, 6 and 16 steps on
+the physical validation commands. Pair each `valN.pt` with `trainN.pt` for
+optimizer, scheduler, RNG, environment and optional auxiliary replay state.
+SuperMimic also stores the world model, critic and physical replay buffer.
+These files support diagnosis. They do not implement a resume command or
+guarantee bitwise reproducibility of external simulation kernels.
