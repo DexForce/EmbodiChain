@@ -174,12 +174,13 @@ jobs:
           if not isinstance(slow_lanes, dict):
               slow_lanes = {}
           all_lanes = {**lanes, **slow_lanes}
+          active_lanes = all_lanes if mode == "full" else lanes
           hardware = mode in {"full", "full-pr"} or any(
               lane.removeprefix("slow-") in {"sim", "distributed", "gpu"}
-              for lane in all_lanes
+              for lane in active_lanes
           )
           needs_gpu = any(
-              lane.removeprefix("slow-") == "gpu" for lane in all_lanes
+              lane.removeprefix("slow-") == "gpu" for lane in active_lanes
           )
           gpu_shards = [1, 2] if (needs_gpu and mode in {"full", "full-pr"}) else [1]
           print(f"mode={mode}")

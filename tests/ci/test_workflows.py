@@ -29,6 +29,8 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
+pytestmark = pytest.mark.no_sim
+
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 

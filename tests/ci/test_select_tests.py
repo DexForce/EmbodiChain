@@ -35,6 +35,8 @@ from scripts.ci.select_tests import (
     path_matches,
 )
 
+pytestmark = pytest.mark.no_sim
+
 
 def _write(root: Path, relative: str, content: str = "") -> None:
     path = root / relative
