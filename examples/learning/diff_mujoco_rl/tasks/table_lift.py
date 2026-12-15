@@ -101,14 +101,13 @@ class TableLift(DiffMuJoCoBaseEnv):
             for side in ("left", "right")
         ]
         self.knots = torch.tensor(ref["knots"], device=device, dtype=torch.float32)
-        self.goal = torch.tensor([*ref["xy"], 0.155], device=device)
-        self.init = torch.tensor(
+        self.goal = self.knots.new_tensor([*ref["xy"], 0.155])
+        self.init = self.knots.new_tensor(
             ref["knots"][0][:7]
             + [0.038, 0.038]
             + ref["xy"]
             + [0.025, 1.0, 0.0, 0.0, 0.0]
             + [0.0] * 15,
-            device=device,
         )
         self.center = self.knots[:, 7:].mean(0)
         self.scale = (self.knots[:, 7:] - self.center).abs().amax(0) + 0.06

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Exercise manipulation reset and success criteria without the GPU adjoint."""
+"""Exercise manipulation resets, success criteria and the registered GPU environments."""
 
 from __future__ import annotations
 
@@ -85,3 +85,36 @@ def test_pin_rejects_prior_penetration_tilt_or_shallow_insertion() -> None:
 def test_apg_actor_honors_initial_std() -> None:
     actor = build_actor_only(4, 2, torch.device("cpu"), hidden=(8,), initial_std=0.2)
     torch.testing.assert_close(actor.log_std.exp(), torch.full_like(actor.log_std, 0.2))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    "name,asset",
+    [
+        ("DiffMuJoCoPandaLift-v1", "panda.xml"),
+        ("DiffMuJoCoOpenArmLift-v1", "v1.urdf"),
+        ("DiffMuJoCoPandaPin-v1", "panda.xml"),
+    ],
+)
+def test_registered_manipulation_reset_matches_solver_dtype(
+    name: str, asset: str
+) -> None:
+    """Exercise the generated IK initial state through the real batched FK path."""
+    from embodichain.learning.rl.env import build_learning_env
+    from examples.learning.diff_mujoco_rl import register_all_envs
+    from examples.learning.diff_mujoco_rl.tasks.lift_models import ASSETS
+
+    if not torch.cuda.is_available() or not (ASSETS / asset).is_file():
+        pytest.skip("Requires CUDA and the robot description from MANIPULATION.md")
+    pytest.importorskip("dexsim.engine.newton_physics._pure_mujoco_forest_gpu")
+    register_all_envs()
+    env = build_learning_env(name, num_envs=8, device="cuda:0")
+    try:
+        obs, _ = env.reset(seed=11)
+        assert obs.dtype == torch.float32 and obs.is_cuda
+        assert obs.shape == (8, env.obs_dim)
+        assert torch.isfinite(obs).all()
+        repeated, _ = env.reset(seed=11)
+        torch.testing.assert_close(obs, repeated)
+    finally:
+        env.close()
