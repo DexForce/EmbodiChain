@@ -270,6 +270,11 @@ def _grasp_label_inputs(
             if affordance.receive_object_to_eef is not None:
                 return
             endpoints = (request.binding.endpoint("destination", "grasp"),)
+        elif (
+            options.arm_selection == "bound"
+            and affordance.receive_object_to_eef is not None
+        ):
+            endpoints = (request.binding.endpoint("source", "grasp"),)
     elif (
         request.skill_id == "coordinated_pickment"
         and options.paired_object_to_eef is not None

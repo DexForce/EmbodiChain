@@ -523,8 +523,13 @@ transforms are relative to the rigid object's frame, or to the articulation
 root for a rigidized articulation. Use a 16-value row-major rigid transform,
 or a position in metres with an XYZW quaternion or rotation matrix.
 These fields choose the contact pose. The existing trajectory planner and live
-physical acquire, hold, and release verification still apply. For a
-position-controlled gripper that needs preload against the grasped object,
+physical acquire, hold, and release verification still apply. Asset materialization
+rejects inherited grasp calibration for a replaced object's affordance. With
+bound arms and a calibrated receiving grasp, a free-object handover prepares
+sampled grasp labels only for the pickup arm. Nearest-arm selection can still
+sample a pickup grasp for either arm.
+
+For a position-controlled gripper that needs preload against the grasped object,
 set `maintain_source_grasp_command: true` in the `hand_over` skill options
 to retain the configured grasp command until the receiver acquires the object.
 For a joint move scoped to an arm, set
@@ -697,6 +702,12 @@ persistence. The snapshot reports the configured rule's status and witness
 separately from the raw measurement-validity flag. With trajectory recording
 disabled, segment and process checks acquire only their active fields.
 Final-only fields are sampled at final queries and sealing.
+
+A binding of the form `fluids/<fluid UID>/<receiver UID>/received_volume`
+uses the unique configured `get_fluid_volume_in_region` observation for
+that pair. Use a separate observation for each bowl or bottle whose volume
+contributes to acceptance. The observation supplies the region geometry and
+radial profile used by the named rule.
 
 ## Asset role requirements
 

@@ -320,7 +320,15 @@ def test_materialized_files_can_move_and_detect_tampering(deployment, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "invalid", ["fixed_grasp", "local_axis", "absolute_target", "ambiguous_support"]
+    "invalid",
+    [
+        "fixed_grasp",
+        "local_axis",
+        "absolute_target",
+        "ambiguous_support",
+        "pick_object_to_eef",
+        "receive_object_to_eef",
+    ],
 )
 def test_materialization_rejects_unadapted_calibration(deployment, tmp_path, invalid):
     source, requirements, resolved = deployment
@@ -334,6 +342,25 @@ def test_materialization_rejects_unadapted_calibration(deployment, tmp_path, inv
         integration["scene_binding"]["rigid_objects"][0]["affordances"][0][
             "internal_axis"
         ] = [0, 0, 1]
+    elif invalid in {"pick_object_to_eef", "receive_object_to_eef"}:
+        integration["scene_binding"]["rigid_objects"][0]["affordances"][0][invalid] = [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+        ]
     elif invalid == "ambiguous_support":
         integration["scene_binding"]["rigid_objects"][1]["affordances"].append(
             {
@@ -354,7 +381,9 @@ def test_materialization_rejects_unadapted_calibration(deployment, tmp_path, inv
         }
         _write(program_path, program)
     _write(integration_path, integration)
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError, match=invalid if invalid.endswith("_to_eef") else None
+    ):
         materialize_asset_deployment(
             source, requirements, resolved, output_dir=tmp_path / "out"
         )

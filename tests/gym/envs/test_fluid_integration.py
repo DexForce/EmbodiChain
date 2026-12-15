@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
@@ -241,6 +242,13 @@ def test_cobotmagic_final_acceptance_counts_water_inside_cup_only(monkeypatch):
             get_fluid_object=lambda uid: water,
             get_rigid_object=lambda uid: cup,
         ),
+    )
+    received = cfg.observations.received_volume
+    residual = deepcopy(received)
+    residual.params["entity_cfgs"][1].uid = "bottle"
+    cfg.observations = SimpleNamespace(
+        residual_water=residual,
+        received_water=received,
     )
     (field,) = rule.required_fields
     sample = _get_evaluation_state(env, {}, field=field)
