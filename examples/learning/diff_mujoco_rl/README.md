@@ -6,7 +6,8 @@ suite built on EmbodiChain's unified differentiable RL stack (PR #1378:
 `AdaptiveTruncatedBPTTStrategy`, `CheckpointedBPTTStrategy`) and DexSim's
 native C++/CUDA `pure_mujoco` GPU analytic adjoint (`PureMuJoCoForestGPUAdjoint`),
 together with paired **SHAC / AHAC / CG-SHAC vs PPO** YAML training configs for
-every task.
+the original suites. For Panda and OpenArm lifts and free-pin insertion, see
+[the manipulation benchmark](MANIPULATION.md) for setup, training and replay.
 
 ## Included Tasks & Algorithms
 

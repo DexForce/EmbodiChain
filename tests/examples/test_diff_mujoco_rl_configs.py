@@ -69,6 +69,9 @@ def test_register_all_envs_and_cg_shac_bptt_strategy() -> None:
 
 @pytest.mark.no_sim
 def test_every_task_has_paired_differentiable_and_ppo_configs() -> None:
+    for rel_dir in ("panda_lift", "openarm_lift", "panda_pin"):
+        for filename in ("shac.yaml", "ppo.yaml"):
+            assert (_CONFIG_ROOT / rel_dir / filename).is_file()
     for rel_dir in _EXPECTED_TASK_DIRS:
         task_dir = _CONFIG_ROOT / rel_dir
         assert (

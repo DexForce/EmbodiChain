@@ -20,24 +20,20 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import gymnasium as gym
 from embodichain.lab.differentiation import DifferentiationSpec
 import mujoco
-import newton
 import numpy as np
 import torch
-import warp as wp
-
-from dexsim.engine.newton_physics import DexUniSolverCfg
-from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
-    PureMuJoCoForestGPUAdjoint,
-    PureMuJoCoForestGPUConfig,
-)
-from dexsim.engine.newton_physics.newton_backend import _build_solver
 
 from .fk import BatchedMuJoCoFK
+
+if TYPE_CHECKING:
+    from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
+        PureMuJoCoForestGPUConfig,
+    )
 
 
 def build_pure_mujoco_solver(
@@ -49,9 +45,15 @@ def build_pure_mujoco_solver(
     njmax: int = 128,
     device: str = "cuda:0",
     solver_iterations: int = 60,
+    enable_multiccd: bool | None = None,
     gravity: tuple[float, float, float] = (0.0, 0.0, -9.81),
 ) -> Any:
     """Build a DexUni pure_mujoco GPU solver from an MJCF XML string."""
+    import newton
+    import warp as wp
+    from dexsim.engine.newton_physics import DexUniSolverCfg
+    from dexsim.engine.newton_physics.newton_backend import _build_solver
+
     wp.init()
     builder = newton.ModelBuilder(gravity=gravity)
     builder.add_mjcf(xml)
@@ -71,6 +73,11 @@ def build_pure_mujoco_solver(
                 "iterations": int(solver_iterations),
                 "tolerance": 1e-10,
                 "use_mujoco_contacts": True,
+                **(
+                    {"enable_multiccd": enable_multiccd}
+                    if enable_multiccd is not None
+                    else {}
+                ),
                 "update_data_interval": 1,
                 "nconmax": int(nconmax),
                 "njmax": int(njmax),
@@ -86,6 +93,10 @@ def make_adjoint_config(
     precision_mode: str = "fp32_refined",
 ) -> PureMuJoCoForestGPUConfig:
     """Create RL-tuned PureMuJoCoForestGPUConfig."""
+    from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
+        PureMuJoCoForestGPUConfig,
+    )
+
     if precision_mode == "fp32":
         return PureMuJoCoForestGPUConfig.nabla_like(check_residual=False)
     if precision_mode == "fp32_refined":
@@ -106,6 +117,9 @@ class DiffMuJoCoBaseEnv(ABC):
     - Same-source no-grad execution for ``SyncCollector`` + ``PPO``
     """
 
+    # Use instantaneous contacts for grasp scoring. Observations keep substep averages.
+    use_end_contacts = False
+
     def __init__(
         self,
         *,
@@ -121,7 +135,12 @@ class DiffMuJoCoBaseEnv(ABC):
         solver_iterations: int = 60,
         gravity: tuple[float, float, float] = (0.0, 0.0, -9.81),
         seed: int = 0,
+        enable_multiccd: bool | None = None,
     ) -> None:
+        from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
+            PureMuJoCoForestGPUAdjoint,
+        )
+
         self.num_envs = int(num_envs)
         self.device = torch.device(device)
         self.dt = float(dt)
@@ -140,6 +159,7 @@ class DiffMuJoCoBaseEnv(ABC):
             device=str(self.device),
             solver_iterations=solver_iterations,
             gravity=gravity,
+            enable_multiccd=enable_multiccd,
         )
         self.mj_model: mujoco.MjModel = self.solver.mujoco_solver.mj_model
         self.nq = int(self.mj_model.nq)
@@ -304,7 +324,7 @@ class DiffMuJoCoBaseEnv(ABC):
             xmat=xmat,
             action=action,
             prev_action=self._prev_action,
-            con_out=con_avg,
+            con_out=con_out.detach() if self.use_end_contacts else con_avg,
             step_count=next_step_count,
         )
         truncated = truncated | (next_step_count >= self.max_episode_steps)

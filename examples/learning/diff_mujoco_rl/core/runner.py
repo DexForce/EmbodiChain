@@ -117,13 +117,15 @@ def build_actor_only(
     initial_std: float = 0.25,
 ) -> ActorOnly:
     actor = make_mlp(obs_dim, act_dim, hidden=hidden, last_tanh=True, last_scale=0.05)
-    return ActorOnly(
+    policy = ActorOnly(
         obs_dim=obs_dim,
         action_dim=act_dim,
         device=device,
         actor=actor,
-        initial_log_std=math.log(initial_std),
     ).to(device)
+    with torch.no_grad():
+        policy.log_std.fill_(math.log(initial_std))
+    return policy
 
 
 @torch.no_grad()
@@ -280,8 +282,17 @@ class BenchConfig:
 def run_benchmark(
     env_factory: Callable[[int, str, int], DiffMuJoCoBaseEnv],
     cfg: BenchConfig,
+    *,
+    evaluation_callback: Callable[..., dict[str, float]] | None = None,
+    checkpoint_callback: Callable[[nn.Module, Any], None] | None = None,
 ) -> dict[str, Any]:
-    """Run one algorithm on one task and record dual-axis (steps, wall_sec) curve."""
+    """Run one algorithm and record its learning curve.
+
+    An optional evaluator replaces the default policy evaluation at step zero
+    and each recorded interval, excluding the unrecorded warm-up. The final
+    callback gets the policy and any external observation normalizer.
+    """
+    evaluate = evaluation_callback or evaluate_policy
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     device = torch.device("cuda:0")
@@ -347,11 +358,12 @@ def run_benchmark(
         )
 
         # Warmup 1 step so Warp JIT is excluded from wall-clock training time.
-        _ = evaluate_policy(eval_env, policy, seed=cfg.seed + 777)
+        if evaluation_callback is None:
+            _ = evaluate_policy(eval_env, policy, seed=cfg.seed + 777)
         torch.cuda.synchronize()
         t0 = time.perf_counter()
 
-        ev0 = evaluate_policy(eval_env, policy, seed=cfg.seed + 777)
+        ev0 = evaluate(eval_env, policy, seed=cfg.seed + 777)
         _log({"env_steps": 0, "wall_sec": 0.0, "update": 0, **ev0})
 
         env_steps = 0
@@ -367,7 +379,7 @@ def run_benchmark(
             if env_steps >= next_eval or env_steps >= cfg.total_steps:
                 torch.cuda.synchronize()
                 wall = time.perf_counter() - t0
-                ev = evaluate_policy(eval_env, policy, seed=cfg.seed + 777)
+                ev = evaluate(eval_env, policy, seed=cfg.seed + 777)
                 rec = {
                     "env_steps": env_steps,
                     "wall_sec": round(wall, 3),
@@ -483,16 +495,17 @@ def run_benchmark(
         r_w.mean().backward()
         env.detach_state()
         trainer.collector.reset(seed=cfg.seed)
-        _ = evaluate_policy(
-            eval_env,
-            policy,
-            obs_normalizer=trainer.observation_normalizer,
-            seed=cfg.seed + 777,
-        )
+        if evaluation_callback is None:
+            _ = evaluate_policy(
+                eval_env,
+                policy,
+                obs_normalizer=trainer.observation_normalizer,
+                seed=cfg.seed + 777,
+            )
         torch.cuda.synchronize()
         t0 = time.perf_counter()
 
-        ev0 = evaluate_policy(
+        ev0 = evaluate(
             eval_env,
             policy,
             obs_normalizer=trainer.observation_normalizer,
@@ -531,7 +544,7 @@ def run_benchmark(
             if env_steps >= next_eval or env_steps >= cfg.total_steps:
                 torch.cuda.synchronize()
                 wall = time.perf_counter() - t0
-                ev = evaluate_policy(
+                ev = evaluate(
                     eval_env,
                     policy,
                     obs_normalizer=trainer.observation_normalizer,
@@ -557,6 +570,10 @@ def run_benchmark(
                 )
                 next_eval += cfg.eval_interval_steps
 
+    if checkpoint_callback is not None:
+        checkpoint_callback(
+            policy, None if cfg.algo == "ppo" else trainer.observation_normalizer
+        )
     return {
         "task": cfg.task_name,
         "algo": cfg.algo,

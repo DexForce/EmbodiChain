@@ -14,11 +14,12 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""PR #1378 learning_env & BPTT strategy registration for all 10 DiffMuJoCo tasks."""
+"""PR #1378 learning_env & BPTT strategy registration for the DiffMuJoCo tasks."""
 
 from __future__ import annotations
 
 import importlib
+from inspect import signature
 from typing import Any
 
 import torch
@@ -33,6 +34,18 @@ __all__ = [
 ]
 
 DIFF_MUJOCO_ENV_SPECS: dict[str, tuple[str, str]] = {
+    "DiffMuJoCoPandaPin-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.panda_pin",
+        "panda_pin",
+    ),
+    "DiffMuJoCoPandaLift-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.panda_lift",
+        "panda_lift",
+    ),
+    "DiffMuJoCoOpenArmLift-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.openarm_lift",
+        "openarm_lift",
+    ),
     "DiffMuJoCoBimanualFlip-v1": (
         "examples.learning.diff_mujoco_rl.tasks.s1_bimanual_flip",
         "s1_bimanual_flip",
@@ -98,7 +111,13 @@ def _make_standard_factory(module_path: str):
             )
         torch.cuda.set_device(dev)
         mod = importlib.import_module(module_path)
+        options = (
+            {"device": str(dev)}
+            if "device" in signature(mod.make_env).parameters
+            else {}
+        )
         return mod.make_env(
+            **options,
             num_envs=int(num_envs),
             precision_mode=str(precision_mode),
             seed=int(seed),
@@ -134,7 +153,7 @@ def _make_arx5_factory(module_path: str):
 
 
 def register_all_envs() -> tuple[str, ...]:
-    """Register all 10 DiffMuJoCo learning_envs and the ``cuda_graph_shac`` BPTT plugin."""
+    """Register the DiffMuJoCo learning_envs and the ``cuda_graph_shac`` BPTT plugin."""
     # Register the CUDA-Graph SHAC BPTT strategy ("cuda_graph_shac" / "cg_shac").
     import examples.learning.diff_mujoco_rl.core.cuda_graph_bptt  # noqa: F401
 

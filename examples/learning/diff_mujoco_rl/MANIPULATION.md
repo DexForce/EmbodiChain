@@ -1,0 +1,108 @@
+# Table lifts and free-pin insertion
+
+Run these experiments from the repository root with the CUDA environment
+described in the [suite README](README.md). The simulator requires the DexSim
+build that includes `_pure_mujoco_forest_gpu`. Model preparation uses MuJoCo,
+NumPy and SciPy. Training uses the same Torch, TensorDict, Newton and Warp
+stack as the other differentiable tasks.
+
+## Prepare the models
+
+The builders read two robot descriptions. They keep the arm kinematics and
+inertias, replace collision geometry with primitives and generate IK tables
+locally. The models omit most arm collisions. The actuator limits, pad geometry
+and gains in this example are simulation settings.
+
+```bash
+export LIFT_ASSETS="$HOME/.cache/embodichain/lift"
+mkdir -p "$LIFT_ASSETS"
+curl -fsSL https://raw.githubusercontent.com/google-deepmind/mujoco_menagerie/c78175e250ba36b0c131b8886bdce64eb77bb22a/franka_emika_panda/panda.xml -o "$LIFT_ASSETS/panda.xml"
+curl -fsSL https://raw.githubusercontent.com/enactic/openarm_description/1717c4fa8948cb8156fb1eea48307f5634a269e2/assets/robot/openarm_v1.0/urdf/example/v1.urdf -o "$LIFT_ASSETS/v1.urdf"
+(cd "$LIFT_ASSETS" && sha256sum -c - <<'SHA256'
+c047a49f3c770ff2393e2a74f7e0fbd9d99080a305407254f8ff53ac053cde3b  panda.xml
+b70f04e189cf97ca635657bb972cad3afaef5d04aa93074a21cffb019799ba69  v1.urdf
+SHA256
+)
+```
+
+See the upstream [Panda](https://github.com/google-deepmind/mujoco_menagerie/tree/c78175e250ba36b0c131b8886bdce64eb77bb22a/franka_emika_panda)
+and [OpenArm](https://github.com/enactic/openarm_description/tree/1717c4fa8948cb8156fb1eea48307f5634a269e2)
+repositories for model licenses.
+
+## Reproduce a run
+
+Contact row allocation can vary between worlds. With feedback control,
+small numerical differences can change the entire trajectory. The optional
+overlay sorts dense rigid contact blocks before Jacobian assembly and enables
+deterministic constraint and atomic operations. It copies the installed
+MuJoCo Warp 3.17.0 package into a fresh directory after checking the source
+digest. It leaves the installed package untouched. Use a separate shell for
+this experiment. The support is limited to the dense rigid models here and
+assumes the contact and constraint buffers have sufficient capacity.
+Ordering alone cannot guarantee bitwise reproducibility across devices.
+
+```bash
+python scripts/benchmark/assembly/prepare_contact_order.py outputs/order
+export PYTHONPATH="$PWD/outputs/order:$PWD${PYTHONPATH:+:$PYTHONPATH}"
+python -m examples.learning.diff_mujoco_rl.run_manipulation \
+  --task panda --method apg --seed 11 --ordered-contacts --out outputs/runs
+python -m examples.learning.diff_mujoco_rl.run_manipulation \
+  --task panda --method apg --ordered-contacts \
+  --replay outputs/runs/panda_apg_11/final.pt --out outputs/replay/panda_apg_11
+```
+
+Choose one task and one method per process. Methods are `apg`, `ppo`,
+`shac` and `supermimic`. Each run needs a fresh task/method/seed directory.
+Omit the overlay steps and `--ordered-contacts` together for stock contact
+ordering. For a short CLI check add `--steps 1024 --intervals 1 --num-envs 64
+--eval-envs 16` to the training command and use `--eval-envs 16` for replay.
+
+| Task | Registered environment | Control | Horizon | YAML directory |
+| --- | --- | --- | --- | --- |
+| `panda` | `DiffMuJoCoPandaLift-v1` | 30 Hz | 360 | `configs/panda_lift` |
+| `openarm` | `DiffMuJoCoOpenArmLift-v1` | 50 Hz | 250 | `configs/openarm_lift` |
+| `pin` | `DiffMuJoCoPandaPin-v1` | 14 ms | 150 | `configs/panda_pin` |
+
+Each directory also provides short `shac.yaml` and `ppo.yaml` examples for
+the suite's `train-config` command. These use ordinary resets and the
+standard trainer. Use `run_manipulation` for the full protocol below.
+
+## What counts as a success
+
+**Lift.** The policy commands seven joint targets and a shared gripper opening.
+A free 50 mm cube starts on the table with independent ±12 mm offsets.
+Training resets start with an open hand close to the cube with probabilities
+75%, 50% and 25% over the first three fifths of the interaction budget.
+The last 40% and all evaluations use the normal high start. Only the arm
+posture changes. At the horizon the cube center must have stayed above
+55 mm and within 50 mm of the goal for the last half second. Both closed
+fingers must also register nearby loaded contacts throughout that window.
+Scoring reads the last physics substep of each control step. A momentary lift
+or a throw earns no success.
+
+**Pin.** The Panda starts with a free, chamfered pin between the pads.
+This measures insertion from an initial grasp. An IK lookup converts the
+policy's axial command, lateral corrections and grip into position targets.
+The 32-wall socket has 57 µm nominal radial clearance. Initial X and Y
+offsets are limited to ±0.30 mm and ±0.20 mm. The hand follows the Y offset.
+For the last eight control steps, depth must be 24–25.1 mm, lateral error
+below 2.5 mm, tilt below about 1° and loaded contacts present on both sides.
+An estimated wall penetration over 57 µm at any 0.5 ms substep invalidates
+the episode. Contact position and force thresholds approximate pad and wall
+contacts. The lateral scoring tolerance is separate from geometric clearance.
+
+## Inspect results
+
+The default budget is 4,194,304 interactions in 512 worlds. Each validation
+uses the same 256 scenes (seed 610034) at step zero and eight equal intervals.
+The final actor runs once on 256 held-out scenes (seed 710035). Report
+`complete.json` → `test.hits / test.n`. Validation peaks are diagnostic.
+A single training seed gives no estimate of variation across training seeds.
+
+Each `val*.pt` and `final.pt` stores the actor and its normalization state
+for evaluation. The NPZ files hold the initial states and a
+`[step, world, channel]` trace. Channels in order are contact, lift/alignment,
+goal/seating, terminal success, height/depth (m), finite state, reward, peak
+wall penetration (µm) and lateral error (mm). The last two channels are zero
+for lifts. Check the initial-state digest and compare `trace[-1, :, 3]` for
+per-scene replay agreement.
