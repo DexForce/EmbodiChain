@@ -110,8 +110,9 @@ Package admission and dependency lifetime belong to the
 `resolve_gym_components()` in `lab.gym.utils.composition` exposes physical
 component expansion without Gym registration or simulator construction. Its
 `ResolvedGymComponents` owns independent config/profile/scene mappings for each
-call. Task Program selectors remain declarations; pass the returned skill
-profile to the public Task Program deployment composer for semantic preflight.
+call. Task Program selectors remain declarations. Pass both
+`embodiment_skill_profile` and `evaluation` from the resolved components to
+the public Task Program deployment composer for semantic preflight.
 This is not complete runtime-config validation.
 
 Both `resolve_gym_components` and `config_to_cfg` accept optional

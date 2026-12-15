@@ -4,6 +4,9 @@
 an ordered call witness. It accepts text, an optional image, or an external
 agent proposal. `goal_planning.py` owns the goal-authoring manifest, exact
 operand coverage, resource checks and optional configured deployment preflight.
+With `--deployment`, both the selected deployment and the proposed witness use
+the resolved evaluation library. The projection replaces the program and its
+segment checks while preserving deployment-owned final and process rules.
 Goal-route publication requires a verbatim instruction quote per terminal goal
 and milestone ID. Graph repair is bounded to two additional model proposals
 against the frozen objective; inspect `planning_history.json` for each candidate,
@@ -255,9 +258,10 @@ Firefox and WebKit; `tests/gen_sim/task_engine/browser_fixture.py` creates
 synthetic inputs through the public renderer without starting simulation.
 See [`web/README.md`](../../../web/README.md) for both frontend build paths.
 
-build_program_declaration preserves each graph call and segment identity while
-applying explicit owned post-policy and validator bindings. Deferred acceptance
-must retain every original check at the group terminal. The same pure projection
+`build_program_declaration` preserves each graph call and segment identity while
+applying explicit owned post-policy and validator bindings. Each group's
+`node_ids` must follow graph execution order so deferred checks run at its
+actual last call. Deferral retains every original check. The same pure projection
 validator is owned here for later bundle loading; it depends on no bundle reader,
 simulator, robot or motion service. Complete deployment preflight remains with
 the configured Task Program owner.

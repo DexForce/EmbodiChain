@@ -45,7 +45,8 @@ Inspect the selected:
 - nearest official Task Program example; and
 - tests covering the changed configuration boundary.
 
-Do not read the human-facing Sphinx docs unless the user asks for them.
+Skip the human-facing Sphinx docs during ordinary authoring unless updating
+user-facing documentation or asked for Sphinx docs.
 
 ## Preserve ownership boundaries
 

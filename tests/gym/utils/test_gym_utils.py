@@ -1993,9 +1993,10 @@ class TestConfigToCfgFromFile:
             config["embodiment"]["component"]
             == "../../../../components/embodiments/cobotmagic.yaml"
         )
-        assert config["embodiment"].get("overrides", {}) == (
-            {"init_pos": [0.0, 0.3, 0.9]} if task_name == "stack_blocks_two" else {}
+        expected_overrides = (
+            {"init_pos": [-0.055, 0.3, 0.9]} if task_name == "stack_blocks_two" else {}
         )
+        assert config["embodiment"].get("overrides", {}) == expected_overrides
         assert "robot" not in config
         assert "sensor" not in config
 
@@ -2006,8 +2007,8 @@ class TestConfigToCfgFromFile:
         )
 
         assert cfg.robot.uid == "CobotMagic"
-        if task_name == "stack_blocks_two":
-            assert cfg.robot.init_pos == pytest.approx([0.0, 0.3, 0.9])
+        if "init_pos" in expected_overrides:
+            assert cfg.robot.init_pos == pytest.approx(expected_overrides["init_pos"])
         assert [sensor.uid for sensor in cfg.sensor] == ["cam_high"]
         assert [sensor.uid for sensor in [*cfg.sensor, *cfg.robot.sensors]] == [
             "cam_high",

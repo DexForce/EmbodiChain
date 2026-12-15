@@ -31,9 +31,16 @@ Select `ur5` or `franka` in the config path.
 ```bash
 config=embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage/task.franka.yaml
 python .agents/skills/add-task-program/scripts/inspect_deployment.py "$config"
+python -m embodichain affordance precompute-grasp-cache --gym-config "$config"
 python -m embodichain run-task --gym-config "$config" \
   --headless --device cpu --renderer no-render --disable-sensor --seed 7
 ```
+
+Prepare the grasp cache once per deployment and again after changing the
+validation directions. The Franka profile samples oblique approaches during
+offline validation to cover front-facing grasps on the mounted handle.
+The base faces the drawer at 135 degrees so the first sweep clears the pickup
+table. After pulling, the hand retracts 50 mm along the tool axis before lifting.
 
 The deployments select their own base pose, gripper profile and motion
 calibration. The top-down grasp is calibrated to the selected tool frame.
@@ -55,7 +62,7 @@ positions come from the embodiment’s open command preset, and finger link
 names come from the embodiment component. The drawer
 interior bounds include 1 mm of contact tolerance.
 
-### Physical qualification
+### Historical physical qualification
 
 The shared-rule deployments ran on Default physics on CPU with
 `dexsim-engine 0.6.0rc1`, NoRender and sensors disabled. Each embodiment ran

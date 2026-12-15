@@ -528,10 +528,22 @@ def test_every_sample_defaults_to_one_reference_environment(skill: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "physics, expected_device", [("default", "cpu"), ("newton", "cuda:0")]
+    "options, expected_device, expected_gpu",
+    [
+        (["--skill", "pickup", "--physics", "default"], "cpu", 0),
+        (["--skill", "pickup", "--physics", "newton"], "cuda:0", 0),
+        (["--skill", "move_joint", "--gpu-id", "1"], "cuda:1", 1),
+        (["--skill", "move_joint", "--gpu-id", "1", "--device", "cuda"], "cuda:1", 1),
+        (["--skill", "move_joint", "--gpu-id", "1", "--device", "cuda:2"], "cuda:2", 2),
+        (["--skill", "move_joint", "--gpu-id", "1", "--device", "cpu"], "cpu", 1),
+        (["--skill", "move_joint", "--gpu-id", "1", "--physics", "default"], "cpu", 1),
+    ],
 )
-def test_sample_omitted_device_preserves_backend_default(
-    monkeypatch: pytest.MonkeyPatch, physics: str, expected_device: str
+def test_sample_resolves_compute_and_render_devices(
+    monkeypatch: pytest.MonkeyPatch,
+    options: list[str],
+    expected_device: str,
+    expected_gpu: int,
 ) -> None:
     from examples.sim.atomic_skill import support
 
@@ -545,12 +557,11 @@ def test_sample_omitted_device_preserves_backend_default(
         )
 
     monkeypatch.setattr(support, "SimulationManager", create_sim)
-    args = launcher._create_parser().parse_args(
-        ["--skill", "pickup", "--physics", physics]
-    )
+    args = launcher._create_parser().parse_args(options)
     cfg = launcher._resolve_sample(args)
     support.create_tutorial_simulation(_scene_args(cfg))
     assert captured["cfg"].device == expected_device
+    assert captured["cfg"].gpu_id == expected_gpu
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:2"])
