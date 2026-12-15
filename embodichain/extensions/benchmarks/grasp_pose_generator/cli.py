@@ -50,7 +50,7 @@ from embodichain.robot_registry import (
     resolve_gripper_defaults,
 )
 
-from .metrics import summarize
+from .metrics import _RETENTION_TIMES, summarize
 from ._dexuni_collision import MAX_HULLS
 from ._objects import _DEFAULT_PHYSICS, _suite_asset_root, suite_objects
 from ._reporting import (
@@ -308,6 +308,22 @@ def _run_candidate_limit(args: argparse.Namespace, visual: dict | None) -> int:
     return _RUN_CANDIDATES if limit is None else limit
 
 
+def _closing_settings(args: argparse.Namespace, generated: bool) -> dict:
+    """External pose files keep their fixed-command contract."""
+    if not generated:
+        return dict(closing_mode="fixed", preload_ratio=0.0)
+    from embodichain.lab.sim.affordance.grasp.config import (
+        DEFAULT_PRELOAD_RATIO,
+        _closing_policy,
+    )
+
+    ratio = getattr(args, "preload_ratio", None)
+    return _closing_policy(
+        getattr(args, "closing_mode", "open_length"),
+        DEFAULT_PRELOAD_RATIO if ratio is None else ratio,
+    )
+
+
 def _trial_protocol(
     physics: str,
     close_wait_steps: int,
@@ -317,6 +333,7 @@ def _trial_protocol(
     arena_limit: int,
     candidate_limit: int | None,
     generate_candidates: bool,
+    closing: dict,
     pair_capacity: int | None = None,
     dexuni: dict | None = None,
 ) -> dict:
@@ -327,6 +344,7 @@ def _trial_protocol(
         enable_disturbance=enable_disturbance,
         arena_limit=arena_limit,
         candidate_limit=candidate_limit,
+        **closing,
         **_physics_protocol(physics, pair_capacity, dexuni=dexuni),
     )
     if enable_disturbance:
@@ -568,6 +586,10 @@ def _run_case(spec, method, source, root, out, args):
     }
     if gripper_urdf is not None:
         protocol["gripper_files"] = gripper_files
+    closing = _closing_settings(args, source is None)
+    # Fixed commands keep their v10 keys, including pose-only external cases.
+    if closing["closing_mode"] == "open_length":
+        protocol.update(closing)
     case["protocol"] = _trial_protocol(
         args.physics,
         close_wait_steps,
@@ -576,6 +598,7 @@ def _run_case(spec, method, source, root, out, args):
         arena_limit=args.num_envs,
         candidate_limit=candidate_limit,
         generate_candidates=source is None,
+        closing=closing,
         pair_capacity=pair_capacity,
         dexuni=dexuni,
     )
@@ -605,6 +628,8 @@ def _run_case(spec, method, source, root, out, args):
             if saved.get("finished"):
                 return saved
             case = saved
+            # Legacy fixed checkpoints predate the explicit closing settings.
+            case["protocol"].update(closing)
     if hasattr(args, "invocation_id"):
         case["invocation_id"] = args.invocation_id
     options = dict(
@@ -751,6 +776,49 @@ def _rest_height_m(vertices, pose) -> float:
     return height
 
 
+def _freeze_openings(validator: GraspValidator, case: dict) -> None:
+    """Resolve widths once on the generation hand, before packing trial arenas."""
+    import torch
+
+    calibration = validator.calibration
+    metadata = case["candidate_metadata"]
+    widths = torch.tensor([row["opening_m"] for row in metadata], dtype=torch.float32)
+    commands, gaps, valid = calibration.solve(widths, case["protocol"]["preload_ratio"])
+    case["joint_names"] = list(calibration.joint_names)
+    case["calibration_fingerprint"] = calibration.fingerprint
+    for row, command, gap, accepted in zip(
+        metadata, commands.tolist(), gaps.tolist(), valid.tolist(), strict=True
+    ):
+        row["close_qpos"] = command if accepted else None
+        row["target_gap"] = gap if accepted else None
+        if not math.isfinite(row["opening_m"]):
+            row["opening_m"] = None  # Keep nonfinite rejected widths JSON-safe.
+
+
+def _completed_trials(case: dict) -> dict[int, dict]:
+    """Keep observed ranks and reject infeasible openings before allocating arenas."""
+    completed = {r["rank"]: r for r in case["trials"] if r["status"] == "ok"}
+    if case["protocol"]["closing_mode"] == "open_length":
+        for rank, row in enumerate(case["candidate_metadata"], 1):
+            if row["close_qpos"] is None:
+                # Consume the original rank without inventing physical evidence.
+                completed[rank] = dict(
+                    rank=rank,
+                    trial_id=f"{case['trial_id_prefix']}/{rank}",
+                    status="ok",
+                    success=False,
+                    failure_stage="opening",
+                    reason="open_length outside the calibrated gripping range",
+                    close_left_contact=None,
+                    close_right_contact=None,
+                    lift_success=None,
+                    disturbance=None,
+                    hold=None,
+                    retention=dict.fromkeys(_RETENTION_TIMES),
+                )
+    return completed
+
+
 def _evaluate_case(case, source, options, defaults, path, args):
     import psutil
     import torch
@@ -768,7 +836,8 @@ def _evaluate_case(case, source, options, defaults, path, args):
         torch.cuda.reset_peak_memory_stats(device)
     validator = None
     try:
-        if "poses" in case:
+        frozen_candidates = "poses" in case
+        if frozen_candidates:
             poses = _poses(case["poses"])
         else:
             candidates = source
@@ -819,9 +888,13 @@ def _evaluate_case(case, source, options, defaults, path, args):
                     for c in candidates
                 ],
             )
+            if len(poses) and case["protocol"]["closing_mode"] == "open_length":
+                _freeze_openings(validator, case)
+        completed = _completed_trials(case)
+        if not frozen_candidates or len(completed) == len(poses):
+            case["trials"] = [completed[rank] for rank in sorted(completed)]
+        if not frozen_candidates:
             _save(path, case)
-
-        completed = {r["rank"]: r for r in case["trials"] if r["status"] == "ok"}
         pending = [rank for rank in range(1, len(poses) + 1) if rank not in completed]
         arena_count = min(len(pending), args.num_envs)
         if arena_count:
@@ -886,6 +959,11 @@ def _validate_ranks(
     validator, poses, pending, completed, arena_count, case, path, label
 ):
     """Reuse a case's arena replicas across batches and checkpoint real ranks."""
+    import torch
+
+    use_opening = case["protocol"]["closing_mode"] == "open_length"
+    if use_opening and case["joint_names"] != list(validator.cfg.control_parts["eef"]):
+        raise ValueError("Frozen grasp commands do not match the validation hand.")
     for start in range(0, len(pending), arena_count):
         if start:
             validator.restore_placement(validator.initial)
@@ -895,8 +973,15 @@ def _validate_ranks(
                 f"Viewing {label} (candidate {batch[0]})",
                 flush=True,
             )
-        padded = batch + [batch[-1]] * (arena_count - len(batch))
-        results = validator.validate(poses[np.asarray(padded) - 1])
+        indices = np.asarray(batch + [batch[-1]] * (arena_count - len(batch))) - 1
+        if use_opening:
+            commands = torch.tensor(
+                [case["candidate_metadata"][i]["close_qpos"] for i in indices],
+                dtype=torch.float32,
+            )
+            results = validator._validate_targets(poses[indices], commands)
+        else:
+            results = validator.validate(poses[indices])
         if label is not None:
             trial = results[0]
             if trial["status"] != "ok":
@@ -1041,6 +1126,23 @@ def main(argv: list[str] | None = None) -> None:
         help="Write the DexTrove object inventory and exit before grasp trials.",
     )
     run.add_argument(
+        "--closing-mode",
+        choices=("open_length", "fixed"),
+        default="open_length",
+        help=(
+            "Close on each generated contact width (default) or use the fixed hand "
+            "command. External poses always use fixed commands."
+        ),
+    )
+    run.add_argument(
+        "--preload-ratio",
+        type=float,
+        help=(
+            "Fraction of the measured open gap to subtract from generated contact "
+            "widths in open_length mode (0 to 1, default 0.1)."
+        ),
+    )
+    run.add_argument(
         "--close-wait-steps",
         type=int,
         help="Override the suite's dwell after the closing ramp and before lift.",
@@ -1114,6 +1216,12 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("--workers must be positive")
     if args.command == "run" and args.preflight_only and args.dextrove_root is None:
         parser.error("--preflight-only requires --dextrove-root")
+    if (
+        args.command == "run"
+        and args.preload_ratio is not None
+        and not 0 <= args.preload_ratio <= 1
+    ):
+        parser.error("--preload-ratio must be between 0 and 1")
     args.output.mkdir(parents=True, exist_ok=True)
     if args.command == "validate":
         spec = yaml.load(args.case.read_text(), Loader=_SuiteLoader)
@@ -1294,6 +1402,7 @@ def main(argv: list[str] | None = None) -> None:
     cases = _export_trials(
         args.output, _run_individual(jobs, root, args, visual), inventory
     )
+    generated = any(algorithms[method] is None for method in methods)
     protocol = _trial_protocol(
         args.physics,
         close_wait_steps,
@@ -1302,10 +1411,11 @@ def main(argv: list[str] | None = None) -> None:
         pair_capacity=args.physx_found_lost_pairs_capacity,
         arena_limit=args.num_envs,
         candidate_limit=args.candidate_limit,
-        generate_candidates=any(algorithms[method] is None for method in methods),
+        generate_candidates=generated,
+        closing=_closing_settings(args, generated),
         dexuni={"gripper_overrides": hand_settings},
     )
-    if min_height and any(algorithms[method] is None for method in methods):
+    if min_height and generated:
         protocol["min_rest_height_m"] = min_height
     if visual is not None:
         report = _visual_report(cases, protocol)

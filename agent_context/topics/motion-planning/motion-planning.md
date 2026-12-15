@@ -193,7 +193,11 @@ checks the calibrated closing axis. It ranks eligible physical labels by
 contact-frame geometric cost before waypoint IK.
 
 The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
-freezes ranked object-local TCPs and records one physical trial per candidate.
+freezes ranked object-local TCPs. Built-in candidates default to `open_length`.
+The validator resolves each `opening_m` into a native joint command before
+arena packing. Out-of-range candidates keep their rank and fail at `opening`
+without physical evidence. Resuming matches the closing policy and reuses
+frozen targets by rank. Use `--closing-mode fixed` for earlier fixed runs.
 Both `run` and `validate` use Newton with DexUni by default. The benchmark
 imports each target as one dynamic rigid body. DexUni uses `coupling="auto"`
 so compatible scenes run on `pure_mujoco`. Each arena is a separate Newton
@@ -210,7 +214,7 @@ the asset's collision geometry.
 Its suite configures the hand, drives, open/closed commands, pre-lift wait,
 disturbance, object placements and attempt budgets. Generation and execution
 share the hand URDF, variant, frames and open command. External candidates
-go directly to physical validation. The leaderboard ranks by Precision@10.
+use fixed closure. The leaderboard ranks by Precision@10.
 Category stage rates use measured cases for sampling, pre-budget poses for
 collision checks and observed trials for each physical stage. The final
 pre-lift frame supplies bilateral close contact independently of the lift result.

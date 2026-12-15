@@ -246,6 +246,7 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
     "options",
     [
         ["--candidate-limit", "0"],
+        ["--preload-ratio", "nan"],
         ["--physx-found-lost-pairs-capacity", "0", "--physics", "default"],
         ["--physx-found-lost-pairs-capacity", str(2**32), "--physics", "default"],
         ["--physx-found-lost-pairs-capacity", "262144"],

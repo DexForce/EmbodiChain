@@ -667,9 +667,8 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
         cli.suite_objects(suite, suite_dir, representatives={"book": "absent"})
 
 
-def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _mock_worker_case(monkeypatch: pytest.MonkeyPatch) -> tuple[dict, Mock]:
+    """Keep the worker's real case handling while replacing simulation and GPU stats."""
     spec = dict(
         object="block",
         category="blocks",
@@ -678,6 +677,21 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
         placement="default",
         rigid={"uid": "target"},
     )
+    validator = Mock(initial=torch.eye(4))
+    monkeypatch.setattr(
+        grasp_validation, "GraspValidator", Mock(return_value=validator)
+    )
+    monkeypatch.setattr(torch.cuda, "init", lambda: None)
+    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda device: 0)
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda device: 0)
+    return spec, validator
+
+
+def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec, validator = _mock_worker_case(monkeypatch)
     visual = spec | {"visual_check": {"sample_count": 2000}}
     options = SimpleNamespace(
         physics="default", num_envs=1, resume=True, headless=True, command="run"
@@ -686,22 +700,14 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     second = np.eye(4)
     second[0, 3] = 0.02
     candidates = [{"T_object_tcp": pose.tolist()} for pose in (first, second)]
-    validator = Mock()
-    validator.initial = torch.eye(4)
     validator.validate.return_value = [{"status": "ok", "success": True}]
-    monkeypatch.setattr(
-        grasp_validation, "GraspValidator", lambda *args, **kwargs: validator
-    )
-    monkeypatch.setattr(torch.cuda, "init", lambda: None)
-    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda device: None)
-    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda device: 0)
-    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda device: 0)
 
     def run(case_spec, source):
         return cli._run_case(case_spec, "external", source, tmp_path, tmp_path, options)
 
     result = run(visual, candidates)
     assert result["finished"] and result["count"] == 1
+    assert result["protocol"]["closing_mode"] == "fixed"
     (poses,) = validator.validate.call_args.args
     np.testing.assert_array_equal(poses, first[None])
     assert result["protocol"]["enable_disturbance"] is True
@@ -753,6 +759,92 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     pad.write_text("v 0.001 0 0\n")
     after = run(packaged, candidates)
     assert before["trial_id_prefix"] != after["trial_id_prefix"]
+
+
+def test_generated_widths_keep_their_ranks_across_resume_and_padding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.compute.geometry.gripper import solve_gripper_opening
+
+    # Symmetric 80 mm jaw. The default preload subtracts 8 mm before
+    # splitting the remaining gap between the fingers. Rank 2 cannot fit.
+    widths = [0.030, 0.090, 0.050, 0.040, 0.020]
+    candidates = []
+    for rank, width in enumerate(widths, 1):
+        pose = np.eye(4)
+        pose[0, 3] = rank / 1000
+        candidates.append(dict(T_object_tcp=pose.tolist(), opening_m=width))
+    diagnostics = dict(sampled_poses=5, collision_tested=5, collision_passed=5)
+    monkeypatch.setattr(cli, "_generate", Mock(return_value=(candidates, diagnostics)))
+    spec, validator = _mock_worker_case(monkeypatch)
+    validator.cfg.control_parts = {"eef": ["left", "right"]}
+    gaps = torch.tensor([0.080, 0.0])
+    validator.calibration = SimpleNamespace(
+        fingerprint="linear",
+        joint_names=("left", "right"),
+        gaps=gaps,
+        solve=lambda widths, preload_ratio: solve_gripper_opening(
+            gaps, gaps[:, None].expand(-1, 2) / 2, widths, preload_ratio
+        ),
+    )
+    hit = _result(_trace(), True, False, close_contacts=(True, True))
+    expected = {1: 0.011, 3: 0.021, 4: 0.016, 5: 0.006}
+    batches = []
+
+    def validate(poses, close_qpos):
+        ranks = np.rint(poses[:, 0, 3] * 1000).astype(int).tolist()
+        batches.append(ranks)
+        targets = torch.tensor([[expected[rank]] * 2 for rank in ranks])
+        torch.testing.assert_close(close_qpos, targets.to(close_qpos))
+        return [hit] * len(ranks)
+
+    validator.validate.return_value = [hit, hit]
+    validator._validate_targets = validate
+
+    def run(**policy):
+        args = SimpleNamespace(
+            physics="default",
+            num_envs=2,
+            resume=True,
+            headless=True,
+            command="run",
+            **policy,
+        )
+        return cli._run_case(spec, "antipodal", None, tmp_path, tmp_path, args)
+
+    fixed = run(closing_mode="fixed")
+    assert fixed["finished"] and all(row["success"] for row in fixed["trials"])
+    validator.validate.reset_mock()
+    full = run()
+    assert full["finished"], full.get("error")
+    assert full["trial_id_prefix"] != fixed["trial_id_prefix"]
+    assert [row["rank"] for row in full["trials"]] == [1, 2, 3, 4, 5]
+    rejected = full["trials"][1]
+    assert rejected["status"] == "ok" and rejected["success"] is False
+    assert rejected["failure_stage"] == "opening"
+    stats = summarize([full])["overall"]["algorithms"]["antipodal"]
+    assert stats["trial_success_rate"] == 4 / 5
+    assert stats["flow"]["opening_rejected"] == 1
+    assert stats["flow"]["close_observed"] == stats["flow"]["lift_observed"] == 4
+    assert all(value is None for value in rejected["retention"].values())
+
+    assert batches == [[1, 3], [4, 5]]
+    checkpoint = tmp_path / (full["trial_id_prefix"] + ".json")
+    # First resume a sparse tail, then leave only the out-of-travel rank.
+    for done, pending in (([1], [[3, 4], [5, 5]]), ([1, 3, 4, 5], [])):
+        saved = [row for row in full["trials"] if row["rank"] in done]
+        checkpoint.write_text(json.dumps(full | {"finished": False, "trials": saved}))
+        batches.clear()
+        resumed = run()
+        assert resumed["finished"], resumed.get("error")
+        assert resumed["trials"] == full["trials"]
+        assert batches == pending
+    expected = {1: 0.015, 3: 0.025, 4: 0.020, 5: 0.010}
+    unloaded = run(preload_ratio=0.0)
+    assert unloaded["finished"], unloaded.get("error")
+    assert unloaded["trial_id_prefix"] != full["trial_id_prefix"]
+    assert batches == [[1, 3], [4, 5]]
+    validator.validate.assert_not_called()
 
 
 def test_fresh_retry_ignores_old_success_before_first_save(
@@ -1010,6 +1102,8 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
     cli.main(args)
     report = json.loads((output / "report.json").read_text())
     assert report["workers"] == 6
+    assert report["protocol"]["closing_mode"] == "open_length"
+    assert report["protocol"]["preload_ratio"] == 0.1
     assert {k: report["dextrove"][k] for k in counts} == counts
     assert report["dextrove"]["inventory"] == "dextrove_inventory.json"
     assert report["complete"]
