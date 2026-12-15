@@ -651,7 +651,7 @@
       },
       {
         "kind": "segment",
-        "name": "call_43",
+        "name": "right_opens_inner_pad_before_withdrawing",
         "steps": {
           "kind": "invoke",
           "call": {
@@ -660,6 +660,21 @@
             "arguments": {},
             "resources": {
               "primary": "right_opens_inner_pad_clear_of_the_hem"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "right_retracts_after_the_inner_pad_has_opened",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "right_retracts_after_the_inner_pad_has_opened"
             }
           }
         }
@@ -675,6 +690,51 @@
             "arguments": {},
             "resources": {
               "primary": "right_slides_the_open_pad_clear_before_lifting"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_releases_after_the_right_hand_is_clear",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "both_open_for_the_hem_1"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_withdraws_along_the_table_after_releasing_the_hem",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_withdraws_along_the_table_after_releasing_the_hem"
+            }
+          }
+        }
+      },
+      {
+        "kind": "segment",
+        "name": "left_lifts_only_when_both_hands_are_clear",
+        "steps": {
+          "kind": "invoke",
+          "call": {
+            "kind": "registered",
+            "call_id": "simulation.park",
+            "arguments": {},
+            "resources": {
+              "primary": "left_lifts_only_when_both_hands_are_clear"
             }
           }
         }

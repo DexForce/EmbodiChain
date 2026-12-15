@@ -505,6 +505,20 @@ simulation:
     - right_joint6
     - right_joint7
     - right_joint8
+    left_withdraws_along_the_table_after_releasing_the_hem:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
+    right_retracts_after_the_inner_pad_has_opened:
+    - right_joint1
+    - right_joint2
+    - right_joint3
+    - right_joint4
+    - right_joint5
+    - right_joint6
     right_raises_clear_of_the_folded_sleeve:
     - right_joint1
     - right_joint2
@@ -512,6 +526,13 @@ simulation:
     - right_joint4
     - right_joint5
     - right_joint6
+    left_lifts_only_when_both_hands_are_clear:
+    - left_joint1
+    - left_joint2
+    - left_joint3
+    - left_joint4
+    - left_joint5
+    - left_joint6
   solver_cfg:
     left_arm:
       class_type: SSIKSolver
@@ -1163,6 +1184,24 @@ skill_profile:
       command_preset: right_opens_the_lower_pad_after_cuff_clearance
       capabilities:
       - motion.joint_position
+  - resource_id: left_withdraws_along_the_table_after_releasing_the_hem
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_withdraws_along_the_table_after_releasing_the_hem
+      command_preset: left_withdraws_along_the_table_after_releasing_the_hem
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_retracts_after_the_inner_pad_has_opened
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_retracts_after_the_inner_pad_has_opened
+      command_preset: right_retracts_after_the_inner_pad_has_opened
+      capabilities:
+      - motion.joint_position
   - resource_id: right_raises_clear_of_the_folded_sleeve
     members:
     - right
@@ -1170,6 +1209,15 @@ skill_profile:
     - endpoint_id: motion
       control_part: right_raises_clear_of_the_folded_sleeve
       command_preset: right_raises_clear_of_the_folded_sleeve
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_lifts_only_when_both_hands_are_clear
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_lifts_only_when_both_hands_are_clear
+      command_preset: left_lifts_only_when_both_hands_are_clear
       capabilities:
       - motion.joint_position
   command_presets:
@@ -1738,26 +1786,26 @@ skill_profile:
     control_part: both_release_the_folded_hem_1
     commands:
       park:
-      - 0.044
-      - 0.044
-      - 0.022
+      - 0.0
+      - 0.0
+      - 0.017
       - 0.044
   - preset_id: both_clear_the_folded_cardigan_1
     control_part: both_clear_the_folded_cardigan_1
     commands:
       park:
-      - -0.0006332215270958841
-      - 2.4157285690307617
-      - 1.8522034883499146
-      - -1.121761441230774
-      - 1.0785852670669556
-      - 1.2623977661132812
-      - 0.3161747379772414
-      - 2.3669192882548926
-      - 1.992280367328294
-      - -0.8550244747636606
-      - -0.34276709425098545
-      - -0.8213579470673427
+      - -0.056620318442583084
+      - 2.389589548110962
+      - 1.7892805337905884
+      - -0.9802577495574951
+      - 1.0820673704147339
+      - 1.1437143087387085
+      - 0.37924978137016296
+      - 2.2709462642669678
+      - 1.8327585458755493
+      - -0.7710576057434082
+      - -0.3210515081882477
+      - -0.7587180137634277
   - preset_id: both_feed_the_hem_inward_before_lifting
     control_part: both_feed_the_hem_inward_before_lifting
     commands:
@@ -1778,12 +1826,12 @@ skill_profile:
     control_part: right_opens_inner_pad_clear_of_the_hem
     commands:
       park:
-      - 0.23334091329135181
-      - 2.6050302823479328
-      - 2.4644035357280494
-      - -1.1182324221360151
-      - -0.36935414367316366
-      - -0.9050638453376223
+      - 0.37924978137016296
+      - 2.2709462642669678
+      - 1.8327585458755493
+      - -0.7710576057434082
+      - -0.3210515081882477
+      - -0.7587180137634277
       - 0.044
       - 0.044
   - preset_id: right_slides_the_open_pad_clear_before_lifting
@@ -1808,6 +1856,26 @@ skill_profile:
       - 1.5929028987884521
       - 0.044
       - 0.044
+  - preset_id: left_withdraws_along_the_table_after_releasing_the_hem
+    control_part: left_withdraws_along_the_table_after_releasing_the_hem
+    commands:
+      park:
+      - 0.032795352941828435
+      - 2.447085661490475
+      - 1.8821915103390625
+      - -1.1817356223715696
+      - 1.0737468779179795
+      - 1.3320877896655205
+  - preset_id: right_retracts_after_the_inner_pad_has_opened
+    control_part: right_retracts_after_the_inner_pad_has_opened
+    commands:
+      park:
+      - 0.2966064512729645
+      - 2.461794137954712
+      - 2.219633102416992
+      - -0.9941582083702087
+      - -0.3492527902126312
+      - -0.8409827351570129
   - preset_id: right_raises_clear_of_the_folded_sleeve
     control_part: right_raises_clear_of_the_folded_sleeve
     commands:
@@ -1818,3 +1886,13 @@ skill_profile:
       - -1.380988551937853
       - -0.03789518992472166
       - 1.593855149783918
+  - preset_id: left_lifts_only_when_both_hands_are_clear
+    control_part: left_lifts_only_when_both_hands_are_clear
+    commands:
+      park:
+      - 0.08800951405203519
+      - 2.4616871597487564
+      - 1.9944651936907372
+      - -1.3772513718652781
+      - 1.0614236217800304
+      - 1.4437469900024984
