@@ -362,7 +362,11 @@ risk = "medium"
 [[rules]]
 id = "atomic-actions"
 paths = ["embodichain/lab/sim/atomic_skills/**"]
-tests = ["tests/sim/atomic_skills/**", "tests/examples/atomic_skill/test_support.py"]
+tests = [
+  "tests/sim/atomic_skills/**",
+  "tests/examples/atomic_skill/test_support.py",
+  "tests/examples/atomic_skill/test_grasp_outcomes.py",
+]
 resource_hints = ["sim"]
 risk = "medium"
 

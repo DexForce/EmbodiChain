@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Check the simulated object, including the handoff and the end of each hold."""
+"""Check measured object states during execution and for a second afterwards."""
 
 from __future__ import annotations
 
@@ -38,16 +38,20 @@ _JOINTS = {
     "slide": ("drawer", "cabinet_to_drawer"),
     "open_door": ("microwave", "door_hinge"),
 }
-_SCENES = (*_RIGID, *_JOINTS)
 _HANDOVERS = ("handover", "horizontal")
+_REGULAR_SCENES = (
+    *(scene for scene in _RIGID if scene not in _HANDOVERS),
+    *_JOINTS,
+    "handover_small",
+)
 
 
 def test_every_sampled_skill_has_a_physical_regression() -> None:
     """Require a measured outcome when another skill starts sampling grasps."""
     from embodichain.lab.sim.atomic_skills._grasp_selection import SAMPLED_GRASP_SKILLS
 
-    ids = {"pickup": "pick_up", **dict.fromkeys(_HANDOVERS, "hand_over")}
-    assert {ids.get(scene, scene) for scene in _SCENES} == SAMPLED_GRASP_SKILLS
+    ids = {"pickup": "pick_up", "handover_small": "hand_over"}
+    assert {ids.get(scene, scene) for scene in _REGULAR_SCENES} == SAMPLED_GRASP_SKILLS
 
 
 @pytest.mark.gpu
@@ -55,8 +59,7 @@ def test_every_sampled_skill_has_a_physical_regression() -> None:
 @pytest.mark.parametrize(
     "skill",
     [
-        *(scene for scene in _SCENES if scene not in _HANDOVERS),
-        "handover_small",
+        *_REGULAR_SCENES,
         *(pytest.param(scene, marks=pytest.mark.slow) for scene in _HANDOVERS),
         "placement_cpu",
         "placement_cuda",
@@ -87,12 +90,32 @@ def test_validated_grasp_outcome(
     ]
     if skill.startswith("placement_"):
         (result,) = runs
+        pan, bread = result["settled"].unbind(dim=1)
+        _assert_stable(pan)
+        # The bread can turn on the pan floor. Check the resting face (local
+        # -Z points up), height relative to the pan and actual mesh support.
+        relative = torch.linalg.inv(pan) @ bread
+        assert torch.isfinite(relative).all()
+        assert (-relative[:, 2, 2]).min() > math.cos(math.radians(15))
+        assert (relative[:, 2, 3] - relative[0, 2, 3]).abs().max() <= 0.01
+        assert result["release_error"] < 0.002
+        assert result["qualified"]
         assert result["covered"]
         assert 0 <= result["gap"] <= 0.008
         assert result["pan_height"] > 0.03
         assert result["bread_clearance"] > 0.02
     else:
         _assert_outcome(skill.removesuffix("_small"), runs)
+
+
+def _assert_stable(poses: torch.Tensor) -> None:
+    """Bound drift from the measured end pose at every subsequent sample."""
+    assert torch.isfinite(poses).all()
+    drift = (poses[:, :3, 3] - poses[0, :3, 3]).norm(dim=1)
+    assert drift.max() <= 0.01, drift
+    # trace(R_end.T @ R) = 1 + 2 cos(angle).
+    trace = (poses[:, :3, :3] * poses[0, :3, :3]).sum((1, 2))
+    assert trace.min() >= 1 + 2 * math.cos(0.1), trace
 
 
 def _assert_outcome(skill: str, runs: list[dict]) -> None:
@@ -107,6 +130,7 @@ def _assert_outcome(skill: str, runs: list[dict]) -> None:
             # fingers short of it, so check their command and the object separately.
             torch.testing.assert_close(grasp["command"], grasp["target"])
 
+    settled = runs[-1]["settled"]
     if skill == "slide":
         pull, push = (run["states"] for run in runs)
         for run, phase in zip(runs, ("pull", "push"), strict=True):
@@ -115,28 +139,35 @@ def _assert_outcome(skill: str, runs: list[dict]) -> None:
             # translation, excluding finger closure, release and retreat.
             contact = run["contacts"][ends["close"] : ends[phase]]
             assert len(contact) > 0 and contact.all(), (phase, contact.sum(dim=0))
+            # Keep the drawer on target through finger opening and withdrawal.
+            target = 0.18 if phase == "pull" else 0.0
+            released = run["states"][ends[phase] :]
+            assert (released - target).abs().max() <= 0.01, phase
         assert pull[0].item() == pytest.approx(0.0, abs=0.005)
-        assert pull[-1].item() == pytest.approx(0.18, abs=0.01)
         assert push[0].item() == pytest.approx(pull[-1].item(), abs=0.005)
-        assert push[-1].item() == pytest.approx(0.0, abs=0.01)
+        assert settled.abs().max() <= 0.01
         return
 
     run = runs[0]
     states = run["states"]
     if skill == "open_door":
         assert states[0].item() == pytest.approx(0.0, abs=0.02)
-        assert states[-1].item() == pytest.approx(math.radians(60), abs=0.1)
+        opened = torch.cat((states[run["ends"]["open"] :], settled))
+        assert (opened - math.radians(60)).abs().max() <= 0.1
         return
 
+    _assert_stable(settled)
     xyz = states[:, :3, 3]
-    delta = xyz[-1] - xyz[0]
+    final = settled[:, :3, 3]
+    delta = final - xyz[0]
     if skill in ("pickup", "axis_align"):
-        assert delta[2].item() == pytest.approx(0.16, abs=0.02)
-        assert delta[:2].norm() < 0.025
+        assert (delta[:, 2] - 0.16).abs().max() <= 0.02
+        assert delta[:, :2].norm(dim=1).max() < 0.025
         if skill == "axis_align":
             # Upright means local +X points along world +Z, with the correct sign.
             # Match the motion benchmark at motion end and after the hold.
             assert (states[-2:, 2, 0] >= math.cos(0.1)).all()
+            assert settled[:, 2, 0].min() >= math.cos(0.1)
     elif skill in _HANDOVERS:
         # Check the entire handoff, including the first hand's withdrawal.
         ends = run["ends"]
@@ -147,18 +178,20 @@ def _assert_outcome(skill: str, runs: list[dict]) -> None:
         assert lowering[:, 2].min() > xyz[0, 2]
         target = run["goal"][:3, 3]
         assert (xyz[ends["place"]] - target).norm() < 0.03
-        assert (xyz[-1, :2] - target[:2]).norm() < 0.03
-        assert abs(delta[2]) < 0.01
+        assert (final[:, :2] - target[:2]).norm(dim=1).max() < 0.03
+        assert delta[:, 2].abs().max() < 0.01
         if skill == "handover":
-            assert states[-1, 2, 1] > math.cos(math.radians(15))  # Y-up can
+            assert settled[:, 2, 1].min() > math.cos(math.radians(15))  # Y-up can
         else:
-            # The stick's long axis is local Y. It must rest horizontally.
-            assert abs(states[-1, 2, 1]) < math.sin(math.radians(5))
+            # Keep the stick horizontal and aligned with the target's long axis.
+            assert settled[:, 2, 1].abs().max() < math.sin(math.radians(5))
+            alignment = settled[:, :3, 1] @ run["goal"][:3, 1]
+            assert alignment.abs().min() > math.cos(math.radians(15))
     elif skill == "coordinated_pickment":
-        assert delta[2] > 0.08
-        assert (xyz[-1] - run["goal"][:3, 3]).norm() < 0.025
+        assert delta[:, 2].min() > 0.08
+        assert (final - run["goal"][:3, 3]).norm(dim=1).max() < 0.025
         # A tray can still reach the right center after dropping or spinning.
-        carried = states[run["ends"]["lift"] :]
+        carried = torch.cat((states[run["ends"]["lift"] :], settled))
         assert (carried[:, 2, 3] - xyz[0, 2]).min() > 0.04
         # trace(R_goal.T @ R) = 1 + 2 cos(angle).
         trace = (carried[:, :3, :3] * run["goal"][:3, :3]).sum((1, 2))
@@ -205,32 +238,72 @@ def _drawer_contacts(sim, robot):
     return read
 
 
-def _run_placement(device: str) -> list[dict]:
-    """Observe the example's settled support check after both picks and release."""
-    from unittest.mock import patch
+def _observe_settling(
+    sim, read: Callable[[], torch.Tensor], initial: torch.Tensor | None = None
+) -> torch.Tensor:
+    """Sample one more second of physics without commanding or resetting anything."""
+    samples = [read() if initial is None else initial]
+    steps = max(1, round(0.1 / sim.sim_config.physics_dt))
+    for _ in range(10):
+        sim.update(step=steps)
+        samples.append(read())
+    return torch.stack(samples).cpu()
 
+
+def _run_placement(device: str) -> list[dict]:
+    """Measure the released bread and held pan before the simulation is destroyed."""
     from examples.sim.atomic_skill import coordinated_placement as scene
 
     sys.argv.extend(["--device", device, "--no_vis_eef_axis"])
     observations = []
-    qualify = scene._placement_input_geometry
 
-    def measure(bread, faces, pan, triangles, placed, support, **kwargs):
-        evidence = qualify(bread, faces, pan, triangles, placed, support, **kwargs)
+    def measure():
+        scene.main()
+        sim = scene.SimulationManager.get_instance()
+        robot = sim.get_robot(sim.get_robot_uid_list()[0])
+        pan = sim.get_rigid_object("pan")
+        bread = sim.get_rigid_object("bread")
+        left_open, _ = scene.get_hand_open_close_qpos(
+            robot, hand_control_part="left_eef"
+        )
+        release_errors = []
+
+        def read():
+            actual = robot.get_qpos(name="left_eef", target=False)[0]
+            release_errors.append((actual - left_open).abs().max())
+            return torch.stack(
+                [obj.get_local_pose(to_matrix=True)[0] for obj in (pan, bread)]
+            )
+
+        settled = _observe_settling(sim, read)
+        support, placed = settled.unbind(dim=1)
+        vertices = scene.get_local_vertices(bread).cpu()
+        bottom = (placed[:, 2, :3] @ vertices.T).amin(dim=1) + placed[:, 2, 3]
+        # Qualify the measured meshes again after settling, independently of
+        # the example's own check at the end of playback.
+        evidence = scene._placement_input_geometry(
+            vertices,
+            bread.get_triangles(env_ids=[0])[0],
+            scene.get_local_vertices(pan),
+            pan.get_triangles(env_ids=[0])[0],
+            placed[-1:],
+            support[-1:],
+            maximum_support_gap_m=0.008,
+        )
         (row,) = evidence["rows"]
-        bottom = (bread @ placed[0, 2, :3]).amin() + placed[0, 2, 3]
         observations.append(
             {
+                "settled": settled,
+                "release_error": float(torch.stack(release_errors).max()),
+                "qualified": bool(row["qualified"]),
                 "covered": bool(row["footprint_covered"]),
-                "gap": float(row["minimum_sampled_floor_gap_m"]),
-                "pan_height": float(support[0, 2, 3]) - scene.TABLE_TOP_Z,
-                "bread_clearance": float(bottom) - scene.TABLE_TOP_Z,
+                "gap": row["minimum_sampled_floor_gap_m"],
+                "pan_height": float(support[:, 2, 3].min()) - scene.TABLE_TOP_Z,
+                "bread_clearance": float(bottom.min()) - scene.TABLE_TOP_Z,
             }
         )
-        return evidence
 
-    with patch.object(scene, "_placement_input_geometry", measure):
-        scene.run_tutorial(scene.main)
+    scene.run_tutorial(measure)
     return observations
 
 
@@ -358,6 +431,10 @@ def _run_scene(skill: str, output: Path) -> None:
         replay(sim, robot, trajectory, args, on_trajectory_step=on_step, **kwargs)
         assert len(states) == trajectory.positions.shape[1] + 1
         record["states"] = torch.stack(states).cpu()
+        # Slide plans the push from the observed pull result. Leave that handoff
+        # untouched and advance extra physics only after the final replay.
+        if skill != "slide" or "push" in record["ends"]:
+            record["settled"] = _observe_settling(sim, read, states[-1])
         if contacts:
             record["contacts"] = torch.stack(contacts).cpu()
 

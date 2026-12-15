@@ -264,6 +264,12 @@ upright can. Include the slow cases for full-budget can and stick handoffs.
 python -m pytest --run-gpu -m gpu -q tests/examples/atomic_skill/test_grasp_outcomes.py
 ```
 
+After the last replay, the tests advance physics for one more second without
+issuing commands. Every 100 ms they check the measured object pose or joint
+position. The drawer must stay closed and the door must stay open at 60°.
+Held and handed-off objects must stay within 10 mm and 0.1 rad of their
+end pose as well as meeting each task's target.
+
 Slide lets the fingers load the handle before moving. The Default physics
 fixture uses a stiffer arm to limit sag. The push uses a 0.25 rad/s joint
 speed limit to allow time for the longer return after release. Its test
@@ -271,8 +277,10 @@ reads the drawer joint and checks both pads for positive handle impulses
 at every translation waypoint. The tray and handoff tests
 track the payload through each transfer and at the final target. The
 CoordinatedPlacement example uses explicit grasps. After release, the
-CPU and CUDA tests check that the pan and bread stay raised and the entire
-bread footprint is supported with a minimum floor gap of at most 8 mm.
+CPU and CUDA tests check that the left hand opens, the pan stays raised
+and the bread stays flat relative to the pan. The final mesh check requires
+the whole bread footprint to lie inside the pan and the minimum sampled
+floor gap to be between 0 and 8 mm.
 
 ## Fixture TCP calibration
 

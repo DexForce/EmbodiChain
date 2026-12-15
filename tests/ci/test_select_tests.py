@@ -163,13 +163,15 @@ def test_example_changes_keep_launch_package_and_physical_smoke_coverage(
     assert smoke in updated_smoke.slow_lanes["slow-gpu"]
 
 
-def test_skill_only_change_selects_measured_grasp_regressions() -> None:
+@pytest.mark.parametrize("with_map", [True, False], ids=["default", "without-map"])
+def test_skill_only_change_selects_measured_grasp_regressions(with_map: bool) -> None:
     """A primitive change must exercise the physical examples in the PR GPU lane."""
     root = Path(__file__).resolve().parents[2]
     plan = build_plan(
         root,
         [ChangedPath("embodichain/lab/sim/atomic_skills/primitives/slide.py")],
         load_manifest(root / ".ci/test-impact.toml"),
+        map_data=None if with_map else {"topics": []},
     )
     assert {
         "tests/examples/atomic_skill/test_grasp_outcomes.py",
