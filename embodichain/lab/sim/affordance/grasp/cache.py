@@ -69,7 +69,18 @@ _EXTERNAL_LABELS: ContextVar[Callable[[str], dict[str, object]] | None] = Contex
 
 def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
     """Return the object-local TCP tensor or identify the malformed label file."""
-    poses = data.get("grasp_pose") if isinstance(data, dict) else None
+    poses = _validate_pose_field(data, "grasp_pose", path)
+    if "contact_pose" in data:
+        contact = _validate_pose_field(data, "contact_pose", path)
+        if contact.shape != poses.shape or data.get("closing_mode") != "open_length":
+            raise ValueError(
+                f"{path}: expected one contact_pose per width-aware grasp."
+            )
+    return poses
+
+
+def _validate_pose_field(data: object, name: str, path: Path) -> torch.Tensor:
+    poses = data.get(name) if isinstance(data, dict) else None
     if (
         not isinstance(poses, torch.Tensor)
         or not poses.is_floating_point()
@@ -77,7 +88,7 @@ def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
         or poses.shape[1:] != (4, 4)
     ):
         raise ValueError(
-            f"{path}: expected a dictionary with finite floating grasp_pose [N, 4, 4]."
+            f"{path}: expected a dictionary with finite floating {name} [N, 4, 4]."
         )
     if len(poses):
         dtype = torch.float64 if poses.dtype == torch.float64 else torch.float32
@@ -85,7 +96,7 @@ def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
             validate_rigid_pose_batch(poses.to(device="cpu", dtype=dtype), len(poses))
         except ValueError as error:
             raise ValueError(
-                f"{path}: grasp_pose must contain finite SE(3) transforms."
+                f"{path}: {name} must contain finite SE(3) transforms."
             ) from error
     return poses
 
@@ -115,7 +126,7 @@ def _authored_label_mask(labels: dict) -> torch.Tensor:
     return mask
 
 
-def _compact_fields(mode: str) -> set[str]:
+def _compact_fields(mode: str, data: dict | None = None) -> set[str]:
     """The fields required to execute a retained physical label without trial logs."""
     fields = {
         "grasp_pose",
@@ -128,6 +139,8 @@ def _compact_fields(mode: str) -> set[str]:
         "preload_ratio",
     }
     if mode == "open_length":
+        if data is not None and "contact_pose" in data:
+            fields.add("contact_pose")
         fields.update(
             {
                 "target_gap",
@@ -148,7 +161,10 @@ def _target_digest(key: str, labels: dict) -> str:
             [key, labels["joint_names"], labels["calibration_fingerprint"]]
         ).encode()
     )
-    for name in ("grasp_pose", "open_length", "target_gap", "close_qpos"):
+    names = ["grasp_pose", "open_length", "target_gap", "close_qpos"]
+    if "contact_pose" in labels:
+        names.append("contact_pose")
+    for name in names:
         rows = labels[name].detach().cpu().contiguous()
         digest.update(f"{name}:{rows.dtype}:{tuple(rows.shape)}".encode())
         digest.update(rows.view(torch.uint8).reshape(-1).numpy())
@@ -280,7 +296,7 @@ def _read_external_labels(path: Path, sha256: str | None = None) -> dict[str, ob
     labels: dict[str, object] = {"grasp_pose": poses}
     if "variant_pairs" in data:
         labels["variant_pairs"] = _validated_variant_pairs(
-            data["variant_pairs"], poses, path
+            data["variant_pairs"], data.get("contact_pose", poses), path
         )
         labels["authored_mask"] = _authored_label_mask(data)
     if "open_length" in data:
@@ -298,7 +314,7 @@ def _read_external_labels(path: Path, sha256: str | None = None) -> dict[str, ob
         labels.update(
             {
                 key: data[key]
-                for key in _compact_fields(data["closing_mode"])
+                for key in _compact_fields(data["closing_mode"], data)
                 if key in data
             }
         )
@@ -670,6 +686,7 @@ def _rank_labels(
     on_support: bool = True,
     qualify: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     allowed_labels: torch.Tensor | None = None,
+    contact_pose: torch.Tensor | None = None,
     alignment_angle: float | None = None,
     tcp_tolerance_deg: float | None = None,
 ) -> torch.Tensor:
@@ -703,7 +720,10 @@ def _rank_labels(
         if not len(label_ids):
             orders.append(label_ids)
             continue
-        world = pose @ contact[label_ids]
+        # Rank object regions and approach relative to the sampled contact,
+        # but test support clearance with the hand at its actual validated TCP.
+        placed = pose @ contact[label_ids]
+        world = placed if contact_pose is None else pose @ contact_pose[label_ids]
         mesh = vertices @ pose[:3, :3].T + pose[:3, 3]
         lo, hi = mesh.amin(0), mesh.amax(0)
         center = (lo + hi) / 2 if algorithm.center_mode == "bounds" else mesh.mean(0)
@@ -738,13 +758,13 @@ def _rank_labels(
             # A label can come from a different resting orientation. Recheck
             # the open hand against the current support, in bounded tiles.
             for begin in range(0, len(world), 256):
-                block = world[begin : begin + 256, 2]
+                block = placed[begin : begin + 256, 2]
                 clearance = (block[:, :3] @ points.T).amin(1) + block[:, 3] - lo[2]
                 valid[begin : begin + 256] &= clearance >= collision.collision_threshold
         if alignment_angle is not None:
             valid &= (world[:, :3, 2] @ approach) >= math.cos(alignment_angle)
         if qualify is not None:
-            valid &= qualify(world, label_ids)
+            valid &= qualify(placed, label_ids)
         ids = torch.where(valid)[0]
         if len(ids):
             costs = _grasp_costs(world[ids], centers[ids], approach, center, weights)
@@ -1115,13 +1135,15 @@ class ValidatedGraspCache:
             data = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
             poses = _validated_grasp_poses(data, path)
             config = signature["config"]
-            fields = _compact_fields(config["closing_mode"])
+            fields = _compact_fields(config["closing_mode"], data)
             _validate_targets(data, path, config, urdf, subtree_root=self._subtree_root)
             if data.keys() != fields:
                 raise ValueError(
                     f"{path} must contain only {sorted(fields)}. Choose an output directory for compact labels."
                 )
-            _validated_variant_pairs(data["variant_pairs"], poses, path)
+            _validated_variant_pairs(
+                data["variant_pairs"], data.get("contact_pose", poses), path
+            )
             _authored_label_mask(data)
         if self.export_dir is not None:
             # A preview is a local handoff, including cache hits. References
@@ -1437,6 +1459,9 @@ class ValidatedGraspCache:
             on_support=on_support,
             qualify=check,
             allowed_labels=allowed_labels,
+            contact_pose=(
+                labels["contact_pose"].to(poses) if "contact_pose" in labels else None
+            ),
             alignment_angle=self.algorithm.get("approach_alignment_angle"),
             tcp_tolerance_deg=tcp_tolerance_deg,
         )

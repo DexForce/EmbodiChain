@@ -1473,6 +1473,11 @@ def create_tutorial_simulation(
         A simulation manager with the tutorial key light configured.
     """
     physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
+    if getattr(args, "gripper", None) == "so101" and not isinstance(
+        physics_cfg, NewtonPhysicsCfg
+    ):
+        # Match the validator timestep for the small SO101 pads.
+        physics_cfg.num_substeps = 4
     if newton_solver_options is not None:
         if not isinstance(physics_cfg, NewtonPhysicsCfg):
             raise ValueError("Newton solver options require the Newton backend.")

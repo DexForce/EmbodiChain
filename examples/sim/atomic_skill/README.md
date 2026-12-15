@@ -32,6 +32,32 @@ same command reuses the labels. Add `--force_reannotate` to regenerate them.
 python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
 ```
 
+### Pick up a cube with the SO101 jaw
+
+The UR5 example can mount the SO101 follower's gripper subtree. Its fixed
+finger is part of `gripper_link` and its moving pad is on
+`moving_jaw_so101_v1_link`. This scene uses a 25 mm, 20 g cube and checks
+that its height is still more than 100 mm above its starting height after the
+final hold. The replay records `cube_lift_m` per environment.
+
+```bash
+python -m examples.sim.atomic_skill --skill pickup --gripper so101 --headless --renderer no-render
+python scripts/tools/gripper_open_length.py --gripper SO101Follower --open-length 0.025 --viser
+```
+
+The preview shows the nominal grasp and the corrected hand. The unloaded
+`contact_qpos` sets the rotation, while `close_qpos` includes preload.
+For a single pivot with a stationary pad the hand turns by half the finger
+angle in the opposite direction about the contact point. The translation
+tracks the pad midpoint and allows for the fixed finger's taper, assuming
+the part is as deep as it is wide. Check the actual object with the validator.
+
+For an uncorrected proposal use
+`object_from_tcp @ tcp_pose_right_offset` to preview the final tool pose.
+Pass the original proposal to `GraspValidator.validate` with `open_length`.
+The validator applies the correction once. Stored `grasp_pose` rows already
+include it. Set `poses_are_corrected=True` when replaying these rows.
+
 ### Inspect the closing target
 
 PickUp, AxisAlign, OpenDoor, Slide, HandOver and CoordinatedPickment use
@@ -233,9 +259,9 @@ The trajectory file contains executed `positions`, `velocities`, and `dt`, plus
 and final holds are included in the executed clock. Source zero-time joins
 retain their command and callback indices and do not advance physics.
 
-Status `executed` means planning, expansion, and simulation playback completed;
-`measured_task_success` remains null. These demonstrations do not certify
-physical success or produce datasets. Failures and interruptions persist their
+Status `executed` means planning, expansion, and simulation playback completed.
+SO101 PickUp sets `measured_task_success` from the retained cube height.
+Other scenes leave this field null. Failures and interruptions persist their
 reason and release simulation/recording resources.
 
 ## Fixture TCP calibration

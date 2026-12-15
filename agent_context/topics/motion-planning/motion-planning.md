@@ -155,7 +155,11 @@ Tests target production owners rather than importing tutorial implementations.
 `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
 one object-from-TCP pose per replicated arena. Pass `open_length` in metres per
 arena to `validate()` for collision-calibrated closure. Omitting widths retains
-the fixed command. The hand closes, lifts, optionally moves 3 cm out and back
+the fixed command. For a one-sided pivot, supply the nominal TCP. Validation
+applies the contact-frame translation and opposite half-angle rotation once.
+`scripts/tools/gripper_open_length.py` exposes both the contact and TCP
+offsets. Replay stored `grasp_pose` rows directly with their tested commands.
+The hand closes, lifts, optionally moves 3 cm out and back
 along world +X and then +Y, and by default holds for three seconds.
 `drop_objects()` and `restore_placement()` support replay from measured resting
 poses, including a different pose in each arena.
@@ -218,7 +222,10 @@ per object. Select PhysX with `--physics default` to use
 the asset's collision geometry.
 Its suite configures the hand, drives, open/closed commands, pre-lift wait,
 disturbance, object placements and attempt budgets. Generation and execution
-share the hand URDF, variant, frames and open command. External candidates
+share the hand URDF, variant, frames and open command. In a suite with a
+`gripper_root`, set `use_catalog_urdf: true` for an integrated hand such as
+`SO101Follower` whose jaw comes from the catalog. Width-aware hinge trials
+freeze the corrected TCP with the command before packing. External candidates
 use fixed closure. The leaderboard ranks by Precision@10.
 Category stage rates use measured cases for sampling, pre-budget poses for
 collision checks and observed trials for each physical stage. The final

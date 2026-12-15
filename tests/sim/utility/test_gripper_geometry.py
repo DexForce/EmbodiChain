@@ -124,6 +124,63 @@ def test_cooked_pad_gap_drives_nonlinear_mimic_stroke_and_measures_blocked_hand(
     assert actual.item() == pytest.approx(0.08 - 0.12 * np.sin(0.2), abs=1e-7)
 
 
+def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp():
+    # One fixed pad on the hand root and a jaw rotating about +Y 80 mm
+    # behind the contact plane. The TCP itself is 30 mm off the centerline.
+    hand = _TwoPadHand()
+    hand.joint_names = ["pivot"]
+    hand.mimic_ids = hand.mimic_parents = []
+    hand.mimic_multipliers = hand.mimic_offsets = []
+    hand.get_qpos_limits = lambda env_ids: torch.tensor([[[0.0, 0.5]]])
+    tcp = torch.eye(4)
+    tcp[0, 3] = 0.03
+    hand.cfg = SimpleNamespace(
+        root_link="base",
+        pad_links=["moving", "base"],
+        root_from_contact_frame=torch.eye(4).tolist(),
+        default_root_from_tcp=tcp,
+        control_parts={"eef": ["pivot"]},
+        joint_commands={"open": {"pivot": 0.5}, "grasp": {"pivot": 0.0}},
+    )
+
+    def shapes(link, env_id):
+        shape = _TwoPadHand.get_link_collision_shapes(hand, link, env_id)[0]
+        shape.local_pose[0, 3] = 0.005 if link == "moving" else -0.005
+        shape.local_pose[2, 3] = 0
+        return [shape]
+
+    def fk(states, link_names, qpos_joint_names):
+        angle = states[:, 0]
+        poses = torch.eye(4).repeat(len(angle), 3, 1, 1)
+        moving = poses[:, link_names.index("moving")]
+        moving[:, 0, 0] = moving[:, 2, 2] = angle.cos()
+        moving[:, 0, 2] = angle.sin()
+        moving[:, 2, 0] = -angle.sin()
+        moving[:, 0, 3] = 0.08 * angle.sin()
+        moving[:, 2, 3] = 0.08 * (angle.cos() - 1)
+        return poses
+
+    hand.get_link_collision_shapes = shapes
+    hand.compute_fk = fk
+    cal = calibrate_gripper_opening(hand, hand.cfg)
+    widths = torch.tensor([0.012, 0.025])
+    contact, _, valid = cal.solve(widths, 0.0)
+    assert cal.is_hinged and valid.all()
+    assert (cal.solve(widths)[0] < contact).all()
+    gaps, points = cal.measure(hand, contact)
+    torch.testing.assert_close(gaps, widths, atol=1e-6, rtol=0)
+    offset = cal.contact_offsets(widths)
+    angle = torch.atan2(offset[:, 0, 2], offset[:, 0, 0])
+    torch.testing.assert_close(angle, -contact[:, 0] / 2)
+    # The two planar faces intersect at the hinge. In bisector coordinates
+    # each half-gap is the distance to that pivot times tan(half-angle).
+    rotated = points @ offset[:, :3, :3].transpose(-1, -2)
+    depth = rotated[:, 0, 2] + 0.08 * angle.cos()
+    torch.testing.assert_close(widths, -2 * depth * angle.tan(), atol=1e-6, rtol=0)
+    torch.testing.assert_close(tcp @ cal.tcp_offsets(widths), offset @ tcp)
+    torch.testing.assert_close(cal.tcp_offsets(torch.tensor([0.2]))[0], torch.eye(4))
+
+
 def test_opening_fingerprint_survives_reordered_convex_pieces():
     hand = _TwoPadHand()
     before = calibrate_gripper_opening(hand, hand.cfg)

@@ -40,6 +40,7 @@ def _linear_hand(validator):
     )
     gaps = torch.tensor([0.080, 0.002])
     validator.calibration = SimpleNamespace(
+        is_hinged=False,
         joint_names=("left", "right"),
         fingerprint="linear",
         gaps=gaps,
@@ -47,6 +48,29 @@ def _linear_hand(validator):
             gaps, gaps[:, None].expand(-1, 2) / 2, widths, ratio
         ),
     )
+
+
+def test_hinged_half_turn_keeps_the_contact_point_with_an_offset_tcp() -> None:
+    contact = torch.eye(4)
+    contact[0, 3] = 0.4
+    tcp = torch.eye(4)
+    tcp[0, 3] = 0.03
+    delta = torch.eye(4)
+    delta[:3, :3] = torch.tensor([[0.8, 0, 0.6], [0, 1, 0], [-0.6, 0, 0.8]])
+    cal = SimpleNamespace(
+        is_hinged=True,
+        contact_from_tcp=tcp,
+        contact_offsets=lambda widths: delta.expand(len(widths), -1, -1),
+    )
+    paired = labels._paired_trials(
+        dict(poses=(contact @ tcp)[None], widths=torch.tensor([0.025])), cal
+    )
+    torch.testing.assert_close(
+        paired["contact_pose"][:, :, 3], contact[:, 3].expand(2, -1)
+    )
+    # Flipping the offset TCP directly would place both tools on the same side.
+    torch.testing.assert_close(paired["poses"][:, 0, 3], torch.tensor([0.424, 0.376]))
+    torch.testing.assert_close(paired["poses"][:, 0, 2], torch.tensor([0.6, -0.6]))
 
 
 def test_label_file_formats_and_completed_resume(
@@ -1194,6 +1218,20 @@ def test_validated_grasps_partition_contact_centers_per_arm_in_the_live_frame() 
         [2, 1, 3],
         [2, 1, 3],
     ]
+
+    # The pivot correction can move a TCP across a HandOver region boundary.
+    # Region checks still use the sampled point, clearance uses the actual hand.
+    sampled = tcp.clone()
+    tcp[:, 0, 3] *= 0.5
+    order = _rank_labels(
+        *args,
+        **params,
+        positive=True,
+        middle_gap=0.5,
+        contact_pose=sampled,
+        qualify=lambda placed, ids: placed[:, 0, 3].abs() < 0.5,
+    )
+    assert order.tolist() == [[4], [0]]
 
 
 def test_physical_label_adjustments_apply_in_local_tcp_axes_before_validation() -> None:

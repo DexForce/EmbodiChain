@@ -157,6 +157,7 @@ class GripperOpeningCalibration:
 
     Attributes:
         joint_names: Native command order including any declared mimic followers.
+        contact_from_tcp: Runtime tool transform expressed in the nominal contact frame.
         gaps: Descending measured gaps in metres (S,).
         qpos: Corresponding commanded positions (S, D).
         pad_meshes: Two link-local vertex and face tensor pairs in pad order.
@@ -181,6 +182,24 @@ class GripperOpeningCalibration:
             cfg.root_from_contact_frame, device=device, dtype=torch.float32
         )
 
+        tcp = getattr(cfg, "default_root_from_tcp", None)
+        self.contact_from_tcp = torch.linalg.inv(
+            self._root_from_contact
+        ) @ torch.as_tensor(
+            cfg.root_from_contact_frame if tcp is None else tcp,
+            device=device,
+            dtype=torch.float32,
+        )
+
+    def _bisect(self, poses: torch.Tensor, qpos: torch.Tensor) -> torch.Tensor:
+        """Rotate the two pads into the opening bisector about the contact origin."""
+        from embodichain.utils.math import axis_angle_to_rotation_matrix
+
+        rotation = axis_angle_to_rotation_matrix(-0.5 * self._axis * qpos)
+        result = poses.clone()
+        result[:, :, :3] = rotation[:, None] @ poses[:, :, :3]
+        return result
+
     def __init__(self, hand: Robot, cfg: ParallelJawGripperCfg) -> None:
         self._bind(cfg, hand.device)
         self._stroke, self._followers = _mechanical_stroke(hand, cfg, self.joint_names)
@@ -198,8 +217,26 @@ class GripperOpeningCalibration:
         fractions = torch.linspace(0, 1, 129, device=hand.device)[:, None]
         samples = torch.lerp(stroke[0], stroke[1], fractions)
         poses = self.pad_poses(hand, samples)
-        self._pads = FingerPadGap(self.pad_meshes, poses[:1])
-        gaps, _ = self._pads.measure(poses)
+        self._axis = self._centers = None
+        if len(self.joint_names) == 1:
+            # Detect one stationary pad and a turning pad from actual FK.
+            # A single master may instead translate both pads via mimics.
+            from embodichain.utils.math import axis_angle_from_quat, quat_from_matrix
+
+            fixed = (poses - poses[:1]).abs().amax((0, 2, 3)) < 1e-6
+            if fixed.sum() == 1:
+                moving = poses[:, ~fixed, :3, :3].squeeze(1)
+                delta = moving[1] @ moving[0].T
+                axis = axis_angle_from_quat(quat_from_matrix(delta)) / (
+                    samples[1] - samples[0]
+                )
+                if axis.norm() > 1e-4:
+                    self._axis = axis / axis.norm()
+                    poses = self._bisect(poses, samples)
+        self._pads = FingerPadGap(
+            self.pad_meshes, poses[:1], hinged=self._axis is not None
+        )
+        gaps, points = self._pads.measure(poses)
         # Sub-micron noise in the two independent float32 ray intersections
         # must not exclude a nominally exact width such as a 50 mm PGC jaw.
         gaps = gaps.round(decimals=7)
@@ -212,15 +249,33 @@ class GripperOpeningCalibration:
                 raise ValueError("The open command has no positive physical gap.")
             weight = gaps[end - 1] / (gaps[end - 1] - gaps[end])
             samples[end] = torch.lerp(samples[end - 1], samples[end], weight)
+            points[end] = torch.lerp(points[end - 1], points[end], weight)
             gaps[end] = 0
             gaps, samples = gaps[: end + 1], samples[: end + 1]
-        if not torch.isfinite(gaps).all() or not (gaps[:-1] > gaps[1:]).all():
+        elif self._axis is not None and not torch.isfinite(gaps[-1]):
+            # At the mechanical stop a pivoting finger can roll beyond the
+            # opposing patch. Only trim an unmeasurable suffix, never a hole.
+            end = int(torch.isfinite(gaps).sum())
+            gaps, samples = gaps[:end], samples[:end]
+        if (
+            len(gaps) < 2
+            or not torch.isfinite(gaps).all()
+            or not (gaps[:-1] > gaps[1:]).all()
+        ):
             raise ValueError(
                 "Pad gap must decrease continuously during closure. Check the "
                 "contact frame, paired surfaces and native command directions."
             )
         self.gaps, self.qpos = gaps, samples
         digest = hashlib.sha256()
+        if self._axis is not None:
+            self._centers = points[: len(gaps)].mean(1)
+            # A tapered fixed pad can push the part aside before closure.
+            # Reserve the intrusion over half a width toward the palm.
+            self._centers[:, 0] -= self._pads._fixed_pad_clearance(
+                poses[: len(gaps)], int(fixed.long().argmax()), points[: len(gaps)]
+            )
+            digest.update(self._centers.cpu().numpy().tobytes())
         digest.update(
             repr(
                 (self.joint_names, self._links, hand.body_data.is_newton_backend)
@@ -313,6 +368,10 @@ class GripperOpeningCalibration:
         result.gaps = data["gaps"].to(device)
         result.qpos = data["qpos"].to(device)
         result.fingerprint = data["fingerprint"]
+        result._axis = result._centers = None
+        if data["axis"] is not None:
+            result._axis = data["axis"].to(device)
+            result._centers = data["centers"].to(device)
         result.pad_meshes = tuple(
             (points.to(device), faces.to(device))
             for points, faces in data["pad_meshes"]
@@ -324,6 +383,8 @@ class GripperOpeningCalibration:
         return dict(
             joint_names=self.joint_names,
             stroke=self._stroke,
+            axis=None if self._axis is None else self._axis.cpu(),
+            centers=None if self._centers is None else self._centers.cpu(),
             gaps=self.gaps.cpu(),
             qpos=self.qpos.cpu(),
             followers=self._followers,
@@ -347,6 +408,56 @@ class GripperOpeningCalibration:
         from embodichain.compute.geometry.gripper import solve_gripper_opening
 
         return solve_gripper_opening(self.gaps, self.qpos, widths, preload_ratio)
+
+    @property
+    def is_hinged(self) -> bool:
+        """Whether exactly one finger pivots relative to a stationary finger."""
+        return self._axis is not None
+
+    def contact_offsets(self, widths: torch.Tensor) -> torch.Tensor:
+        """Center unloaded pad contact and undo half the moving finger rotation.
+
+        Args:
+            widths: Full object widths (B,) in metres, before preload.
+
+        Returns:
+            Right-hand offsets (B,4,4) for nominal contact-frame poses.
+            Parallel pads and unreachable widths receive identity transforms.
+        """
+        import torch
+        from embodichain.compute.geometry.gripper import solve_gripper_opening
+        from embodichain.utils.math import axis_angle_to_rotation_matrix
+
+        offsets = torch.eye(4, device=widths.device, dtype=widths.dtype).repeat(
+            len(widths), 1, 1
+        )
+        if self._axis is not None:
+            rows, _, valid = solve_gripper_opening(
+                self.gaps, torch.cat((self.qpos, self._centers), dim=1), widths, 0.0
+            )
+            offsets[:, :3, :3] = axis_angle_to_rotation_matrix(
+                -0.5 * rows[:, :1] * self._axis.to(widths)
+            )
+            offsets[:, :3, 3] = -rows[:, 1:]
+            offsets[~valid] = torch.eye(4, device=widths.device, dtype=widths.dtype)
+        return offsets
+
+    def tcp_offsets(self, widths: torch.Tensor) -> torch.Tensor:
+        """Express the contact correction in the configured tool frame.
+
+        Args:
+            widths: Full object widths (B,) in metres, before preload.
+
+        Returns:
+            Right multipliers (B,4,4) for the proposed object-from-TCP poses.
+        """
+        from embodichain.utils.math import pose_inv
+
+        delta = self.contact_offsets(widths)
+        if self._axis is None:
+            return delta
+        contact_from_tcp = self.contact_from_tcp.to(widths)
+        return pose_inv(contact_from_tcp) @ delta @ contact_from_tcp
 
     def _fk_states(self, hand: Robot, qpos: torch.Tensor) -> torch.Tensor:
         """Expand the commanded columns and implicit followers for full-hand FK."""
@@ -405,10 +516,23 @@ class GripperOpeningCalibration:
         if self._pads is None:
             from embodichain.compute.geometry.gripper import FingerPadGap
 
+            opened = self.pad_poses(hand, self.qpos[:1])
+            if self._axis is not None:
+                opened = self._bisect(opened, self.qpos[:1])
             self._pads = FingerPadGap(
-                self.pad_meshes, self.pad_poses(hand, self.qpos[:1])
+                self.pad_meshes, opened, hinged=self._axis is not None
             )
-        return self._pads.measure(self.pad_poses(hand, qpos))
+        poses = self.pad_poses(hand, qpos)
+        if self._axis is None:
+            return self._pads.measure(poses)
+        from embodichain.utils.math import axis_angle_to_rotation_matrix
+
+        if qpos is None:
+            qpos = hand.get_qpos()[:, [hand.joint_names.index(self.joint_names[0])]]
+        qpos = qpos.to(poses)
+        gaps, points = self._pads.measure(self._bisect(poses, qpos))
+        rotation = axis_angle_to_rotation_matrix(-0.5 * self._axis * qpos)
+        return gaps, points @ rotation
 
 
 def calibrate_gripper_opening(

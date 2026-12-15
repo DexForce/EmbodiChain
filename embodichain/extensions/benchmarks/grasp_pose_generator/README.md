@@ -33,7 +33,7 @@ and replaced by the convex hull of each group. This preserves all pieces
 but can fill small gaps. PhysX still uses the asset's collision geometry.
 
 The runner evaluates every eligible
-object in its source orientation with the bundled seven grippers. This
+object in its source orientation with the eight bundled grippers. This
 example uses four workers. The headless default
 is six. Each object–gripper pair uses 10,000 antipodal samples,
 80 disturbance steps and 40 hold steps under the bundled protocol. By default,
@@ -139,7 +139,7 @@ in sequence.
 python -m embodichain benchmark grasp-pose-generator run --suite "$d/suite.yaml" --no-headless --num-envs 3 --output outputs/benchmarks/grasp-desk-view
 ```
 
-For a quick visual check of all seven hands, use the single-arena preset.
+For a quick visual check of all eight hands, use the single-arena preset.
 
 ```bash
 python -m embodichain benchmark grasp-pose-generator run --suite "$d/visual_check.yaml" --output outputs/benchmarks/grasp-visual-check
@@ -147,7 +147,7 @@ python -m embodichain benchmark grasp-pose-generator run --suite "$d/visual_chec
 
 The preset references `suite.yaml` for hand calibration, object physics and
 placement. Its `objects` mapping selects one model ID per category. Each of
-the 28 hand/category pairs uses the first configured seed, method and placement.
+the 32 hand/category pairs uses the first configured seed, method and placement.
 The visual preset's `sample_count` sets a budget of 2,000 surface rays per
 pair. The native window shows the top-ranked candidate's lift,
 optional disturbance and 0.4 s hold. A pair with zero candidates skips playback and
@@ -237,9 +237,9 @@ rigid config fields.
 
 `grippers` accepts a list of catalog IDs or a mapping from each ID to its
 settings. The bundled suite evaluates the Franka FR3 hand, DH PGI-140-80,
-Robotiq 2F-85 and 2F-140, CobotMagic V100, Pika, and the left Tianji Marvin
-hand. Each entry specifies its TCP, drive stiffness and maximum drive effort.
-The common settings use the catalog defaults when omitted.
+Robotiq 2F-85 and 2F-140, CobotMagic V100, Pika, the left Tianji Marvin hand
+and the SO101 follower jaw. This gives 120 object–hand pairs before resting
+height exclusions. Omitted hand settings use the catalog defaults.
 
 Set `gripper_root` to the directory containing
 `<catalog_id>/<catalog_id>.urdf` and each hand's relative mesh and material
@@ -252,6 +252,10 @@ the archive on first use. Both roots also accept absolute paths or existing
 directories relative to the suite YAML. For single-case validation, set
 `gripper_urdf` to the standalone URDF path in the case YAML.
 
+- Set `use_catalog_urdf: true` on an individual hand to use its catalog asset
+  even when the suite sets `gripper_root`. The SO101 entry uses the
+  `SO101Follower` catalog model, which provides its jaw subtree and TCP.
+  The other hands continue to use the standalone files in the archive.
 - `variant` selects a catalog model for both candidate generation and physical
   execution. For `TianjiMarvinGripper`, specify `left` or `right`. Single-case
   validation accepts the same field alongside `gripper`.
@@ -266,7 +270,9 @@ directories relative to the suite YAML. For single-case validation, set
 - `max_effort` sets the drive force limit (N for prismatic joints) or torque
   limit (N·m for revolute joints) on each active hand joint. Fingertip
   contact forces also depend on the linkage and contact location. The bundled
-  suite sets `max_effort` to 30 for each hand. The translation stage uses
+  suite sets the SO101 torque limit to 1.3 N·m on PhysX and 0.4 N·m on
+  DexUni. The other hands use 30 in their native units before DexUni
+  overrides. The translation stage uses
   its own drive limits. Changing either hand setting creates a distinct
   trial checkpoint. Single-case validation accepts both fields.
 - `open_qpos` sets the joint positions used to sample the open-hand collision
@@ -308,7 +314,7 @@ hands use 200 N/m and 20 N·s/m. Both Robotiq hands use 10 N·m/rad and
 1 N·m·s/rad. These are explicit gains. If you change the stiffness in a
 custom suite, set `dexuni.damping` separately to preserve the ratio.
 
-All seven hands share a mass of **0.1 kg per pad link** in the bundled
+All eight hands share a mass of **0.1 kg per pad link** in the bundled
 suite. Newton derives each link's center of mass and inertia tensor from
 its collision shapes at uniform density, scaled to the specified mass.
 The gripper's `pad_links` select the two links. On Robotiq hands these are
@@ -323,7 +329,13 @@ are independent for the 2F-85 and 2F-140.
 Franka, DH, CobotMagic and Pika use four substeps with
 `pad_solref=[-30000, -350]` to reduce sustained fingertip penetration.
 
-Franka, DH, Pika and Tianji Marvin use torsional friction on their active
+SO101 uses 16 substeps per 10 ms, stiffness of 15 N·m/rad and damping of
+1.5 N·m·s/rad. It shares the Robotiq torque limit and stiffer contact
+response (`pad_solref=[-400000, -2000]`) for the light desktop objects.
+Its fixed pad belongs to `gripper_link` and its moving pad to
+`moving_jaw_so101_v1_link`. Both pad links receive the benchmark mass override.
+
+Franka, DH, Pika, SO101 and Tianji Marvin use torsional friction on their active
 finger-pad colliders. This helps resist rotation about the contact normal
 when the load is concentrated near the centre of a pad. Both Robotiq hands
 and CobotMagic retain their source contact dimensions and friction values.
@@ -383,6 +395,13 @@ and the physical pad calibration to compute each joint target. The default
 contact distance, bounded by the minimum reachable gap. Use a fraction in
 [0, 1]. Zero requests contact without preload. External JSONL poses and
 single-case `validate` retain the fixed hand command.
+
+For SO101 the generator uses the catalog's qualified 20–32 mm contact
+width range. A case with no candidates contributes zero to Precision@10 and
+Hit@10. It supplies no physical trials. For a one-sided hinge, the benchmark
+rotates the hand opposite to half the unloaded finger angle at the sampled
+contact and compensates for the pad displacement. Checkpoints store the
+corrected TCP together with the preloaded command. Resume reuses both directly.
 
 An infeasible width keeps its original rank and scores a failure at
 `failure_stage="opening"`. It uses no validation arena and contributes no

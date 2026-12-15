@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import argparse
 
+import numpy as np
 import torch
 
+from embodichain.lab.sim import SimulationManager, VisualMaterialCfg
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
     create_simulation_atomic_skill_engine,
@@ -30,7 +32,7 @@ from embodichain.lab.sim.atomic_skills import (
     MotionPolicy,
 )
 from embodichain.lab.sim.cfg import RigidObjectCfg
-from embodichain.lab.sim.objects import RigidObject
+from embodichain.lab.sim.objects import RigidObject, Robot
 from embodichain.lab.sim.shapes import CubeCfg
 from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
@@ -79,6 +81,7 @@ def parse_arguments() -> argparse.Namespace:
         "Demonstrate PickUp on a cube.",
         features=("affordance_sampling", "grasp_sampling", "visualize_axes"),
     )
+    parser.add_argument("--gripper", choices=("default", "so101"), default="default")
     parser.add_argument(
         "--approach", choices=[*APPROACH_DIRECTIONS, "custom"], default="top"
     )
@@ -86,19 +89,95 @@ def parse_arguments() -> argparse.Namespace:
     return parse_affordance_sampling_arguments(parser)
 
 
-def create_pick_object(sim) -> RigidObject:
+def _so101_fixture(
+    sim: SimulationManager,
+) -> tuple[Robot, torch.Tensor, torch.Tensor, dict]:
+    """Mount the follower jaw with its native TCP and tabletop drive settings."""
+    from embodichain.data import get_data_path
+    from embodichain.data.urdf import materialize_urdf_subtree
+    from embodichain.extensions.robots import URRobotCfg
+    from embodichain.robot_registry import resolve_gripper_defaults
+    from embodichain.lab.sim.utility.gripper_geometry import (
+        build_gripper_collision_geometry,
+    )
+
+    hand = resolve_gripper_defaults("SO101Follower")
+    source = materialize_urdf_subtree(get_data_path(hand["fpath"]), hand["root_link"])
+    mount = np.diag([-1.0, 1.0, -1.0, 1.0])
+    names = hand["control_parts"]["eef"]
+    opened, closed = (
+        torch.tensor([hand["joint_commands"][key][j] for j in names], device=sim.device)
+        for key in ("open", "grasp")
+    )
+    drives = {
+        k: {"eef": v} for k, v in hand["joint_drive_props"].items() if k != "drive_type"
+    }
+    for key, value in (("stiffness", 5e4), ("damping", 5e3), ("max_effort", 1e6)):
+        drives[key]["arm"] = value
+    # Follow the SO101 tabletop deployment's grip force limit.
+    drives["max_effort"]["eef"] = 1.3
+    drives["stiffness"]["eef"] = 15.0
+    cfg = URRobotCfg.from_dict(
+        {
+            "robot_type": "ur5",
+            "init_qpos": [0.0, -1.57, 1.57, -1.57, -1.57, 0.0, *opened.tolist()],
+            "urdf_cfg": {
+                "fname": "pickup_ur5_so101",
+                "components": [
+                    {
+                        "component_type": "hand",
+                        "urdf_path": str(source),
+                        "transform": mount,
+                    }
+                ],
+            },
+            "control_parts": {"eef": names},
+            "solver_cfg": {
+                "arm": {"tcp": mount @ np.asarray(hand["default_root_from_tcp"])}
+            },
+            "joint_drive_props": drives,
+            "link_attrs": {
+                "finger_friction": {
+                    "link_names_expr": hand["pad_links"],
+                    "attrs": {
+                        "material_props": {
+                            "static_friction": 1.5,
+                            "dynamic_friction": 1.5,
+                        }
+                    },
+                }
+            },
+        }
+    )
+    return (
+        sim.add_robot(cfg=cfg),
+        opened,
+        closed,
+        dict(
+            gripper_data=hand, collision_geometry=build_gripper_collision_geometry(hand)
+        ),
+    )
+
+
+def create_pick_object(sim: SimulationManager, *, so101: bool = False) -> RigidObject:
     """Create a settled cube for antipodal grasp planning."""
+    size = (0.025,) * 3 if so101 else OBJECT_SIZE
+    shape = CubeCfg(size=list(size))
+    if so101:
+        shape.visual_material = VisualMaterialCfg(
+            uid="pickup_cube_blue", base_color=[0.02, 0.22, 0.95, 1.0], roughness=0.5
+        )
     obj = sim.add_rigid_object(
         cfg=RigidObjectCfg(
             uid="cube",
-            shape=CubeCfg(size=list(OBJECT_SIZE)),
+            shape=shape,
             attrs=create_tutorial_rigid_body_physics(
-                mass=0.05,
-                dynamic_friction=0.97,
-                static_friction=0.99,
+                mass=0.02 if so101 else 0.05,
+                dynamic_friction=1.5 if so101 else 0.97,
+                static_friction=1.5 if so101 else 0.99,
                 newton_contact=sim.is_newton_backend,
             ),
-            init_pos=[*OBJECT_XY, OBJECT_SIZE[2]],
+            init_pos=[*OBJECT_XY, size[2]],
         )
     )
     sim.prepare()
@@ -135,17 +214,24 @@ def run(args: argparse.Namespace) -> None:
     """
     sampling = create_affordance_sampling_context(args)
     sim = create_tutorial_simulation(args)
-    robot = add_tutorial_robot(sim, args.robot, tcp_point="grasp")
-    obj = create_pick_object(sim)
-    sim.prepare()
-    hand_open, hand_close = get_hand_open_close_qpos(
-        robot,
-        close_qpos=(
-            DEXUNI_CUBE_CLOSE_QPOS
-            if args.robot == "ur5" and sim.physics.solver_type == "dexuni"
-            else DEFAULT_GRIPPER_CLOSE_QPOS
-        ),
-    )
+    so101 = getattr(args, "gripper", "default") == "so101"
+    geometry = {}
+    if so101:
+        if args.robot != "ur5":
+            raise ValueError("The SO101 fixture requires the UR5 arm.")
+        robot, hand_open, hand_close, geometry = _so101_fixture(sim)
+    else:
+        robot = add_tutorial_robot(sim, args.robot, tcp_point="grasp")
+    obj = create_pick_object(sim, so101=so101)
+    if not so101:
+        hand_open, hand_close = get_hand_open_close_qpos(
+            robot,
+            close_qpos=(
+                DEXUNI_CUBE_CLOSE_QPOS
+                if args.robot == "ur5" and sim.physics.solver_type == "dexuni"
+                else DEFAULT_GRIPPER_CLOSE_QPOS
+            ),
+        )
     initialize_pre_pick_robot_pose(robot, obj, hand_open)
     motion_gen = create_curobo_motion_generator(
         robot,
@@ -153,6 +239,7 @@ def run(args: argparse.Namespace) -> None:
         planner=getattr(args, "planner", "trapezoidal"),
     )
     generator = create_parallel_jaw_grasp_pose_generator(
+        **geometry,
         hand_commands=(hand_open, hand_close),
         robot=robot,
         n_sample=args.n_sample,
@@ -160,6 +247,13 @@ def run(args: argparse.Namespace) -> None:
         tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
         approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
     )
+    if so101:
+        generator.validated_labels.algorithm.update(
+            ray_deviation_angle=0.0, approach_deviation_angle=0.035
+        )
+        generator.validated_labels.validation_approach_directions = (
+            tuple(resolve_approach_direction(args, sim.device).tolist()),
+        )
     engine = create_simulation_atomic_skill_engine(
         motion_generator=motion_gen,
         scene_entities=(obj,),
@@ -185,7 +279,8 @@ def run(args: argparse.Namespace) -> None:
         approach_direction=resolve_approach_direction(args, sim.device),
         pre_grasp_distance=0.15,
         lift_height=0.16,
-        hand_interp_steps=HAND_INTERP_STEPS,
+        hand_interp_steps=40 if so101 else HAND_INTERP_STEPS,
+        grasp_settle_steps=60 if so101 else 0,
     )
     compiled = _compile_demo(
         engine,
@@ -219,6 +314,7 @@ def run(args: argparse.Namespace) -> None:
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the PickUp demo...")
     clear_after_step = compiled.segment(0, "lift").start
+    initial_z = obj.get_local_pose(to_matrix=True)[:, 2, 3].clone()
     replay_trajectory(
         sim,
         robot,
@@ -226,9 +322,26 @@ def run(args: argparse.Namespace) -> None:
         args,
         video_prefix="pickup_cube_auto_play",
         hold_steps=POST_TRAJECTORY_STEPS,
-        on_trajectory_step=make_clear_dynamics_callback(obj, clear_after_step),
+        look_at=(
+            ((-0.78, -0.28, 0.24), (*OBJECT_XY, 0.12), (0.0, 0.0, 1.0))
+            if so101
+            else None
+        ),
+        on_trajectory_step=(
+            None if so101 else make_clear_dynamics_callback(obj, clear_after_step)
+        ),
         compiled=compiled,
     )
+    if so101:
+        lift = obj.get_local_pose(to_matrix=True)[:, 2, 3] - initial_z
+        print(f"SO101 cube lift after hold (m): {lift.tolist()}", flush=True)
+        retained = bool((lift > 0.1).all())
+        if getattr(args, "run", None) is not None:
+            record = args.run.replays[-1]
+            record.update(measured_task_success=retained, cube_lift_m=lift.tolist())
+            args.run.write_replay(record)
+        if not retained:
+            raise RuntimeError("SO101 failed to retain the cube after lift.")
     if wait_for_user:
         sim.wait_for_input("Press Enter to exit the simulation...")
 

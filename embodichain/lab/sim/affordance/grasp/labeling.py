@@ -484,10 +484,29 @@ def _paired_nms_sources(poses, passed, ordered, sampling):
     return torch.from_numpy(source), torch.from_numpy(swapped)
 
 
-def _paired_trials(group):
-    """Interleave each authored TCP with its half-turn for independent trials."""
-    paired = {name: value.repeat_interleave(2, dim=0) for name, value in group.items()}
+def _paired_trials(group, calibration=None, candidate_transform=None):
+    """Generate both sides at one grasp point before freezing the tested TCPs."""
+    poses = group["poses"]
+    hinged = calibration is not None and calibration.is_hinged
+    if hinged:
+        # An offset TCP orbits the contact point during mirroring and roll.
+        contact_from_tcp = calibration.contact_from_tcp.to(poses)
+        poses = poses @ torch.linalg.inv(contact_from_tcp)
+    if candidate_transform is not None:
+        poses = candidate_transform(poses)
+    paired = {
+        name: value.repeat_interleave(2, dim=0)
+        for name, value in (group | {"poses": poses}).items()
+    }
     paired["poses"][1::2, :3, :2] *= -1
+    if hinged:
+        paired["contact_pose"] = paired["poses"]
+        delta = calibration.contact_offsets(group["widths"])
+        paired["poses"] = (
+            paired["contact_pose"]
+            @ delta.repeat_interleave(2, dim=0)
+            @ contact_from_tcp
+        )
     return paired
 
 
@@ -496,7 +515,9 @@ def _label_representatives(trials, sampling):
     label_ids = torch.full_like(trials["candidate_index"], -1)
     passed = trials["success"].reshape(-1, 2)
     ordered = trials["costs"][::2].argsort(stable=True)
-    source, swapped = _paired_nms_sources(trials["poses"], passed, ordered, sampling)
+    source, swapped = _paired_nms_sources(
+        trials.get("contact_pose", trials["poses"]), passed, ordered, sampling
+    )
     retained = ordered[source[ordered] == ordered]
     rows = 2 * retained[:, None] + torch.arange(2)
     representatives = rows[passed[retained]]
@@ -524,6 +545,10 @@ def _labels(groups, placements, directions, sampling, physics):
             "disturbance",
         )
     }
+    if "contact_pose" in groups[0][2]:
+        trials["contact_pose"] = torch.cat(
+            [group["contact_pose"] for _, _, group, _ in groups]
+        )
     trials["object_pose_index"] = torch.cat(
         [torch.full((len(g["poses"]),), p, dtype=torch.long) for p, _, g, _ in groups]
     )
@@ -552,6 +577,8 @@ def _labels(groups, placements, directions, sampling, physics):
         failure_stages=list(_FAILURE_STAGES),
         physics=physics,
     )
+    if "contact_pose" in trials:
+        labels["contact_pose"] = trials["contact_pose"][representatives]
     labels["authored_mask"] = _authored_label_mask(labels)
     for name in ("close_qpos", "target_gap", "saturated"):
         if name in groups[0][2]:
@@ -612,7 +639,8 @@ def label_grasps(
         save_evidence: Include placements and trial measurements. Both formats
             include widths, tested closing commands and paired label indices.
         generator_settings: Effective mounted generator settings, when available.
-        candidate_transform: Invocation-specific TCP adjustment applied before validation.
+        candidate_transform: Invocation-specific adjustment before validation.
+            For a single hinged jaw it acts about the sampled contact frame.
         tcp_symmetry: Legacy keyword. Both accepted values generate paired trials.
     """
     if tcp_symmetry not in ("none", "z_roll_180"):
@@ -717,12 +745,12 @@ def _validate_and_save(
                 v = None
         if v is None:
             v = scene(num_envs)
-        if policy["closing_mode"] == "open_length":
-            calibration = v.calibration.fingerprint
+        calibration = v.calibration if policy["closing_mode"] == "open_length" else None
+        if calibration is not None:
             if "calibration_fingerprint" not in state:
-                state["calibration_fingerprint"] = calibration
+                state["calibration_fingerprint"] = calibration.fingerprint
                 _save(manifest, state)
-            elif state["calibration_fingerprint"] != calibration:
+            elif state["calibration_fingerprint"] != calibration.fingerprint:
                 raise ValueError(
                     "Hand collision calibration changed; choose a fresh output."
                 )
@@ -753,9 +781,7 @@ def _validate_and_save(
                     np.random.seed(group_seed)
                     torch.manual_seed(group_seed)
                     group = _candidates(gen, mesh, placement, direction)
-                    if candidate_transform is not None:
-                        group["poses"] = candidate_transform(group["poses"])
-                    group = _paired_trials(group)
+                    group = _paired_trials(group, calibration, candidate_transform)
                     _save(path, group)
                 groups.append((p, d, group, path))
         header = _trial_targets(v, groups, policy)
@@ -798,7 +824,8 @@ def _validate_and_save(
                 config.get("label_key", fingerprint), labels
             )
         compact = {
-            name: labels[name] for name in _compact_fields(policy["closing_mode"])
+            name: labels[name]
+            for name in _compact_fields(policy["closing_mode"], labels)
         }
         _save(output, labels if save_evidence else compact)
         elapsed = time.perf_counter() - started

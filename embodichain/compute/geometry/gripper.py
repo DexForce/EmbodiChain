@@ -106,6 +106,7 @@ class FingerPadGap:
         meshes: Two pad-link-local collision meshes, including all physical
             pieces of each pad. Their order stays fixed throughout the stroke.
         opened: Open contact-from-link transforms, shape (1, 2, 4, 4).
+        hinged: Measure sloping faces in the rotating jaw bisector frame.
 
     The contact frame's X axis is the opening direction. A small, continuous
     patch near the contact origin disambiguates the pad from proximal geometry
@@ -117,6 +118,8 @@ class FingerPadGap:
         self,
         meshes: tuple[tuple[torch.Tensor, torch.Tensor], ...],
         opened: torch.Tensor,
+        *,
+        hinged: bool = False,
     ) -> None:
         from .raycast import TriangleRayMesh
 
@@ -129,17 +132,22 @@ class FingerPadGap:
         # origins keep the gap signed even after the fingers cross.
         self._reach = max(float(v.norm(dim=-1).amax()) for v, _ in meshes) + 0.001
         # The nominal contact origin can sit just beyond an open fingertip.
-        # Select the nearest fully covered 4 mm patch within a 24 mm window.
-        grid = torch.arange(-12, 13, device=opened.device, dtype=opened.dtype) * 0.001
+        # Search a wider window with a smaller patch for tilted fingertips.
+        self._hinged = hinged
+        radius = 32 if hinged else 12
+        size = 2 * radius + 1
+        grid = torch.arange(
+            -radius, radius + 1, device=opened.device, dtype=opened.dtype
+        ) * (0.0005 if hinged else 0.001)
         yz = torch.cartesian_prod(grid, grid)[None]
         distance = yz.square().sum(-1)
         candidates = []
         for order in ((0, 1), (1, 0)):
             x = self._surfaces(opened, yz, order)
-            windows = x.reshape(25, 25, 2).unfold(0, 5, 1).unfold(1, 5, 1)
+            windows = x.reshape(size, size, 2).unfold(0, 5, 1).unfold(1, 5, 1)
             # Bound local slope of each face and reject holes, steps and edges.
             span = windows.amax((-1, -2)) - windows.amin((-1, -2))
-            covered = torch.zeros((25, 25), device=x.device, dtype=torch.bool)
+            covered = torch.zeros((size, size), device=x.device, dtype=torch.bool)
             covered[2:-2, 2:-2] = (span <= 0.002).all(-1)
             valid = covered.flatten() & (x[..., 1] > x[..., 0])
             score = torch.where(valid, distance, torch.inf)
@@ -159,7 +167,12 @@ class FingerPadGap:
         )
         # Increase local resolution for sloping/curved faces. Each face's
         # initial variation was bounded independently in the coarser window.
-        self._offsets = torch.cartesian_prod(grid[10:15], grid[10:15]) * 0.5
+        self._offsets = (
+            torch.cartesian_prod(
+                grid[radius - 2 : radius + 3], grid[radius - 2 : radius + 3]
+            )
+            * 0.5
+        )
 
     def _surfaces(
         self, poses: torch.Tensor, yz: torch.Tensor, order: tuple[int, int]
@@ -180,6 +193,21 @@ class FingerPadGap:
             hits.append(origin + sign * distance)
         return torch.stack(hits, dim=-1)
 
+    def _fixed_pad_clearance(
+        self, poses: torch.Tensor, fixed: int, points: torch.Tensor
+    ) -> torch.Tensor:
+        """Estimate lateral intrusion at the proximal edge of a width-deep part."""
+        side = self._order.index(fixed)
+        # Sweep the near edge across the width. A central ray alone misses
+        # the first contact on rounded, tapered or off-center fixed fingers.
+        half = 0.5 * (points[:, 1, 0] - points[:, 0, 0]).clamp_min(0)
+        lateral = torch.linspace(-1, 1, 21, device=poses.device, dtype=poses.dtype)
+        edge = torch.stack((lateral, -torch.ones_like(lateral)), dim=-1)
+        yz = points[:, :1, 1:] + half[:, None, None] * edge
+        hits = self._surfaces(poses, yz, self._order)[:, :, side]
+        shifts = torch.where(torch.isfinite(hits), points[:, side, :1] - hits, 0.0)
+        return shifts.amax(1).clamp_min(0) if side else shifts.amin(1).clamp_max(0)
+
     def measure(self, poses: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Measure signed distances at a common YZ location on both inner faces.
 
@@ -192,21 +220,28 @@ class FingerPadGap:
         """
         ordered = poses[:, self._order]
         centers = ordered[..., :3, :3] @ self._anchors + ordered[..., :3, 3:]
-        yz = centers[:, :, 1:, 0].mean(1, keepdim=True) + self._offsets
+        yz = centers[:, :, 1:, 0].mean(1, keepdim=True)
+        if self._hinged:
+            # Track the more distal anchor along the approach direction.
+            yz[..., 1] = centers[:, :, 2, 0].amax(1, keepdim=True)
+        yz = yz + self._offsets
         x = self._surfaces(poses, yz, self._order)
         gaps = x[..., 1] - x[..., 0]
         # A low order statistic captures first contact while ignoring isolated
         # triangle-edge outliers. Require most rays to see the same pad region.
         values, ids = gaps.sort(dim=1)
         rows = torch.arange(len(poses), device=poses.device)
-        selected = ids[:, 2]
-        stable = (values[:, 20] - values[:, 2]) <= 0.002
+        # For inclined faces use the central ray. A minimum over a patch
+        # would shift the grasp center as the jaw changes inclination.
+        selected = torch.full_like(rows, 12) if self._hinged else ids[:, 2]
+        stable = (values[:, 20] - values[:, 2]) <= (0.004 if self._hinged else 0.002)
+        stable &= torch.isfinite(gaps[rows, selected])
         points = torch.cat(
             (x[rows, selected, :, None], yz[rows, selected, None].expand(-1, 2, -1)),
             dim=-1,
         )
         return (
-            torch.where(stable, values[:, 2], torch.nan),
+            torch.where(stable, gaps[rows, selected], torch.nan),
             torch.where(stable[:, None, None], points, torch.nan),
         )
 

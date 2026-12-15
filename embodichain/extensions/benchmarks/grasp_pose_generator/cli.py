@@ -409,6 +409,10 @@ def _suite_grippers(
             raise ValueError("grippers must contain unique, nonempty catalog IDs")
         if not isinstance(fields, dict):
             raise ValueError(f"grippers.{name} must be a settings mapping")
+        fields = fields.copy()
+        use_catalog = fields.pop("use_catalog_urdf", False)
+        if not isinstance(use_catalog, bool):
+            raise ValueError(f"grippers.{name}.use_catalog_urdf must be a boolean")
         unknown = fields.keys() - {
             "dexuni",
             "variant",
@@ -445,7 +449,7 @@ def _suite_grippers(
                     ]
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"grippers.{name}.{field}: {exc}") from exc
-        if gripper_root is not None:
+        if gripper_root is not None and not use_catalog:
             options["gripper_urdf"] = str(
                 (gripper_root / name / f"{name}.urdf").resolve(strict=True)
             )
@@ -803,14 +807,19 @@ def _rest_height_m(vertices, pose) -> float:
     return height
 
 
-def _freeze_openings(validator: GraspValidator, case: dict) -> None:
-    """Resolve widths once on the generation hand, before packing trial arenas."""
+def _freeze_openings(
+    validator: GraspValidator, case: dict, poses: np.ndarray
+) -> np.ndarray:
+    """Resolve tested TCPs and native commands together, before packing arenas."""
     import torch
 
     calibration = validator.calibration
     metadata = case["candidate_metadata"]
     widths = torch.tensor([row["opening_m"] for row in metadata], dtype=torch.float32)
     commands, gaps, valid = calibration.solve(widths, case["protocol"]["preload_ratio"])
+    # Replays consume frozen poses and commands directly, bypassing validate().
+    if calibration.is_hinged:
+        poses = poses @ calibration.tcp_offsets(widths).numpy()
     case["joint_names"] = list(calibration.joint_names)
     case["calibration_fingerprint"] = calibration.fingerprint
     for row, command, gap, accepted in zip(
@@ -820,6 +829,7 @@ def _freeze_openings(validator: GraspValidator, case: dict) -> None:
         row["target_gap"] = gap if accepted else None
         if not math.isfinite(row["opening_m"]):
             row["opening_m"] = None  # Keep nonfinite rejected widths JSON-safe.
+    return poses
 
 
 def _completed_trials(case: dict) -> dict[int, dict]:
@@ -908,7 +918,6 @@ def _evaluate_case(case, source, options, defaults, path, args):
             poses = _poses([c["T_object_tcp"] for c in candidates])
             case.update(
                 count=len(poses),
-                poses=poses.tolist(),
                 trial_id_prefix=path.stem,
                 candidate_metadata=[
                     {k: v for k, v in c.items() if k != "T_object_tcp"}
@@ -916,7 +925,8 @@ def _evaluate_case(case, source, options, defaults, path, args):
                 ],
             )
             if len(poses) and case["protocol"]["closing_mode"] == "open_length":
-                _freeze_openings(validator, case)
+                poses = _freeze_openings(validator, case, poses)
+            case["poses"] = poses.tolist()
         completed = _completed_trials(case)
         if not frozen_candidates or len(completed) == len(poses):
             case["trials"] = [completed[rank] for rank in sorted(completed)]

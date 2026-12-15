@@ -64,6 +64,12 @@ def _create_parser() -> argparse.ArgumentParser:
         help="Sample robot preset (default: ur5).",
     )
     parser.add_argument(
+        "--gripper",
+        choices=("default", "so101"),
+        default="default",
+        help="Mount the SO101 follower jaw for the UR5 PickUp example.",
+    )
+    parser.add_argument(
         "--planner",
         choices=PLANNERS,
         default="trapezoidal",
@@ -129,6 +135,9 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
     cfg = _sample_defaults(
         args.skill, physics=args.physics, robot=args.robot, planner=args.planner
     )
+    cfg.gripper = args.gripper
+    if cfg.gripper == "so101" and (cfg.skill, cfg.robot) != ("pickup", "ur5"):
+        raise ValueError("--gripper so101 requires --skill pickup --robot ur5")
     cfg.variants = args.variants
     cfg.expansion = args.expansion
     if cfg.variants < 1:
@@ -263,6 +272,12 @@ def cli(argv: Sequence[str] | None = None) -> None:
         manifest["error"] = f"{type(exc).__name__}: {exc}"
         raise
     finally:
+        if run.replays and all(
+            r.get("measured_task_success") is not None for r in run.replays
+        ):
+            manifest["measured_task_success"] = all(
+                r["measured_task_success"] for r in run.replays
+            )
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 
 
