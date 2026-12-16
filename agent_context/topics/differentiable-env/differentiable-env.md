@@ -22,8 +22,9 @@ The Scene binding in `lab/sim/diff/_transition.py` selects:
 
 - `kinematics` uses `semi_implicit` for model preparation and owned Warp FK
   for the control step. No native integration runs.
-- `dynamics` requires the CUDA DexUni pure MuJoCo adjoint. Declare the
-  complete target actuator order. Named parameters patch only selected
+- `dynamics` uses the CUDA DexUni `composed` kernel with the pure MuJoCo
+  adjoint. DexUniCHA requires gradients disabled. Declare the complete
+  target actuator order. Named parameters patch only selected
   rows. External body wrenches are explicit step inputs.
 - `ndm` uses a functional effort provider such as NeRD. Match the export
   time step, set `num_substeps=1` and disable the external collision
@@ -32,9 +33,8 @@ The Scene binding in `lab/sim/diff/_transition.py` selects:
 `Scene.functional_step(publish=False)` handles the solver substeps in one
 physics interval. Repeat for `sim_steps_per_control` without advancing the
 Manager clock. Validate Scene and topology identity on every access, plus
-provider identity when the SDK exposes it. The pinned DexSim 0.7.0rc1
-supports NeRD through the Scene step and reset methods. Only DexUni
-adjoint access requires `Scene.functional_dynamics`.
+provider identity when the SDK exposes it. NeRD uses the Scene step and
+reset methods. Only DexUni adjoint access requires `Scene.functional_dynamics`.
 Reset selected rows by Spawn replica name, never by the raw Scene arena
 index. Preserve the full terminal observation before same-step replacement.
 Keep unselected state and gradients intact. New tasks must explicitly

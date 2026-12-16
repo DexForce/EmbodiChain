@@ -38,11 +38,6 @@ import pytest
 )
 def test_differentiable_gym_training(mode: str, tmp_path: Path) -> None:
     """Give NoRender its own process, independent of any existing renderer."""
-    if mode == "dynamics":
-        from dexsim.engine import newton_physics
-
-        if not hasattr(newton_physics, "MuJoCoAdjointCfg"):
-            pytest.skip("Requires a DexSim build with a MuJoCo adjoint.")
     result = subprocess.run(
         [sys.executable, str(Path(__file__).resolve()), mode],
         cwd=tmp_path,

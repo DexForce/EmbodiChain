@@ -41,25 +41,10 @@ from embodichain.learning.rl.algo import APG, APGCfg
 from embodichain.learning.rl.policies import ActorOnly
 from embodichain.learning.rl.utils import OptimizerCfg
 
-
-def _has_dexsim_mujoco_adjoint() -> bool:
-    if not torch.cuda.is_available():
-        return False
-    try:
-        from dexsim.engine.newton_physics import (  # noqa: F401
-            DifferentiableContactView,
-            MuJoCoAdjointCfg,
-            PureMuJoCoFunctionalDynamics,
-        )
-    except (ImportError, AttributeError):
-        return False
-    return True
-
-
-pytestmark = pytest.mark.skipif(
-    not _has_dexsim_mujoco_adjoint(),
-    reason="CUDA and DexSim MuJoCoAdjointCfg are required for end-to-end GPU tests.",
-)
+pytestmark = [
+    pytest.mark.gpu,
+    pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable."),
+]
 
 
 class _DiffCartpoleMuJoCoEnv(DiffMuJoCoEnvMixin):

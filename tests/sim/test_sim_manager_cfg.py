@@ -292,9 +292,8 @@ def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
     from dexsim.engine import newton_physics
     from embodichain.learning.rl import DiffMuJoCoCfg
 
-    if not hasattr(newton_physics, "MuJoCoAdjointCfg"):
-        pytest.skip("DexSim build lacks the pure MuJoCo adjoint")
     options = {
+        "kernel": "composed",
         "adjoint": {"precision": "mixed", "trainable_params": ["body_mass"]},
         "mujoco_options": {"njmax": 513},
     }
@@ -313,14 +312,18 @@ def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
     assert native.solver_cfg.adjoint.precision == "mixed"
     assert native.solver_cfg.adjoint.trainable_params == ("body_mass",)
     assert native.solver_cfg.mujoco_options["njmax"] == 528
+    restored = NewtonPhysicsCfg(**cfg.to_dict()).to_dexsim_cfg(0)
+    assert restored.solver_cfg.kernel == "composed"
+    assert restored.solver_cfg.adjoint == native.solver_cfg.adjoint
+    assert restored.solver_cfg.mujoco_options["njmax"] == 528
     assert options["mujoco_options"]["njmax"] == 513
 
 
 def test_newton_dexuni_adjoint_requires_matching_gradient_mode() -> None:
-    from dexsim.engine import newton_physics
-
-    if not hasattr(newton_physics, "MuJoCoAdjointCfg"):
-        pytest.skip("DexSim build lacks the pure MuJoCo adjoint")
+    with pytest.raises(ValueError, match="adjoint.*cha"):
+        NewtonPhysicsCfg(
+            requires_grad=True, solver_cfg={"kernel": "cha", "adjoint": {}}
+        ).to_dexsim_cfg(0)
     with pytest.raises(ValueError, match="requires_grad=True"):
         NewtonPhysicsCfg(solver_cfg={"adjoint": {}}).to_dexsim_cfg(0)
     with pytest.raises(ValueError, match="CUDA device"):

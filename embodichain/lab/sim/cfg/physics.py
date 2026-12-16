@@ -493,7 +493,7 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
             )
 
     def to_dict(self) -> dict[str, Any]:
-        """Serialize native CHA selections using the portable DexUni kernel mapping."""
+        """Serialize CHA and registered DexUni options as portable solver mappings."""
         from embodichain.utils.configclass import class_to_dict
 
         data = class_to_dict(self)
@@ -512,13 +512,11 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
             }
         elif (
             isinstance(solver, newton_physics.RegisteredNewtonSolverCfg)
-            and solver.options.get("kernel") == "cha"
-            and _normalize_newton_solver_type(solver.solver_type) == "dexuni"
+            and _builtin_newton_solver_type(solver.solver_type) == "dexuni"
         ):
-            data["solver_cfg"] = {
-                **data["solver_cfg"]["options"],
-                "solver_type": "dexuni",
-            }
+            data["solver_cfg"] = _builtin_solver_mapping(
+                "dexuni", data["solver_cfg"]["options"]
+            )
         return data
 
     def to_dexsim_cfg(
@@ -708,13 +706,8 @@ def _align_mujoco_adjoint_capacity(solver: DexUniSolverCfg) -> DexUniSolverCfg:
     return replace(solver, mujoco_options={**options, "njmax": aligned})
 
 
-def _normalize_newton_solver_type(solver_type: str) -> str:
-    """Normalize public EmbodiChain and DexSim Newton solver aliases."""
-    key = solver_type.replace("-", "_").lower()
-    if key in {"sph", "sphsolvercfg", "sph_solver_cfg"}:
-        logger.log_error(
-            "Unsupported Newton solver type 'sph'; configure DexUni with sph_cfg."
-        )
+def _builtin_newton_solver_type(solver_type: str) -> str | None:
+    """Recognize built-in aliases without discovering optional providers."""
     aliases = {
         "mjwarp": "mujoco_warp",
         "mjwarpsolver": "mujoco_warp",
@@ -744,18 +737,32 @@ def _normalize_newton_solver_type(solver_type: str) -> str:
         "vbdsolver": "vbd",
         "vbdsolvercfg": "vbd",
     }
-    if key not in aliases:
-        try:
-            from dexsim.engine.newton_physics import normalize_newton_solver_name
-        except ImportError as exc:
-            raise ValueError(
-                f"Solver {solver_type!r} requires a DexSim build with named solver extensions"
-            ) from exc
-        try:
-            return normalize_newton_solver_name(solver_type)
-        except ValueError as exc:
-            logger.log_error(f"Unsupported Newton solver type {solver_type!r}. {exc}")
-    return aliases[key]
+    return aliases.get(solver_type.replace("-", "_").lower())
+
+
+def _normalize_newton_solver_type(solver_type: str) -> str:
+    """Normalize public EmbodiChain and DexSim Newton solver aliases."""
+    builtin = _builtin_newton_solver_type(solver_type)
+    if builtin is not None:
+        return builtin
+    if solver_type.replace("-", "_").lower() in {
+        "sph",
+        "sphsolvercfg",
+        "sph_solver_cfg",
+    }:
+        logger.log_error(
+            "Unsupported Newton solver type 'sph'; configure DexUni with sph_cfg."
+        )
+    try:
+        from dexsim.engine.newton_physics import normalize_newton_solver_name
+    except ImportError as exc:
+        raise ValueError(
+            f"Solver {solver_type!r} requires a DexSim build with named solver extensions"
+        ) from exc
+    try:
+        return normalize_newton_solver_name(solver_type)
+    except ValueError as exc:
+        logger.log_error(f"Unsupported Newton solver type {solver_type!r}. {exc}")
 
 
 def _effective_newton_solver_type(solver_cfg: Mapping[str, Any] | object | None) -> str:
@@ -789,6 +796,13 @@ def _require_cha_runtime(device_type: str, requires_grad: bool) -> None:
         raise ValueError("DexUniCHA requires requires_grad=False.")
 
 
+def _builtin_solver_mapping(name: str, options: Mapping[str, Any]) -> dict[str, Any]:
+    """Use the same flat fields for registered built-ins at save and load time."""
+    if {"solver_type", "class_type"}.intersection(options):
+        raise ValueError("Builtin solver options cannot override the registered name")
+    return {"solver_type": name, **options}
+
+
 def _newton_solver_cfg_to_dexsim(
     solver_cfg: Mapping[str, Any] | object | None,
     solver_cfg_map: Mapping[str, type],
@@ -803,11 +817,7 @@ def _newton_solver_cfg_to_dexsim(
         name = _normalize_newton_solver_type(str(solver_cfg.solver_type))
         if name not in solver_cfg_map:
             return RegisteredNewtonSolverCfg(name, options=dict(solver_cfg.options))
-        if {"solver_type", "class_type"}.intersection(solver_cfg.options):
-            raise ValueError(
-                "Builtin solver options cannot override the registered name"
-            )
-        solver_cfg = {"solver_type": name, **solver_cfg.options}
+        solver_cfg = _builtin_solver_mapping(name, solver_cfg.options)
 
     if not isinstance(solver_cfg, Mapping):
         if not hasattr(solver_cfg, "solver_type"):
