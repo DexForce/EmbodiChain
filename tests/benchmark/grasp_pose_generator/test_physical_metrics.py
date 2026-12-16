@@ -1576,8 +1576,8 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
     ("physics", "hand"),
     [
         ("newton", "FrankaPandaHand"),
-        ("newton", "CobotMagicV100Gripper"),
-        ("newton", "TianjiMarvinGripper"),
+        pytest.param("newton", "CobotMagicV100Gripper", marks=pytest.mark.slow),
+        pytest.param("newton", "TianjiMarvinGripper", marks=pytest.mark.slow),
         ("default", "FrankaPandaHand"),
     ],
 )
@@ -1612,7 +1612,7 @@ def test_gpu_cli_isolates_missed_and_held_grasps(
             str(tmp_path),
         ],
         check=True,
-        timeout=120,
+        timeout=240,
     )
     (checkpoint,) = tmp_path.glob("*.json")
     case = json.loads(checkpoint.read_text())

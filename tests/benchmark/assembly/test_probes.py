@@ -204,48 +204,128 @@ def test_native_constrained_probe_rejects_newton_selection_on_default_before_pre
         )
 
 
-@pytest.mark.gpu
-@pytest.mark.subprocess_sim
-@pytest.mark.parametrize("family", ["mujoco_warp", "dexuni"])
-def test_native_solver_family_retains_colliders_and_seats_a_peg(tmp_path, family):
-    """A real prepared scene must use the selected solver and preserve behavior."""
+@pytest.fixture(scope="module")
+def _native_probe_batch(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> dict[str, dict[str, object]]:
+    """Run all selected GPU assembly probes in one shared worker subprocess."""
     import json
+    from pathlib import Path
     import subprocess
     import sys
 
-    source = _square_asset()
-    xml = source.source_mjcf.replace(
-        "<worldbody>", '<worldbody><geom type="plane" size="1 1 .01"/>'
-    )
-    asset = import_mjcf(xml, config=source.config)
-    manifest = asset.save(tmp_path / "asset.json")
-    output = tmp_path / "result.json"
+    tasks: list[dict[str, str]] = []
+    work_dir = tmp_path_factory.mktemp("assembly-native-probes")
+    for item in request.session.items:
+        obj = getattr(item, "obj", None)
+        if obj is test_native_solver_family_retains_colliders_and_seats_a_peg:
+            family = str(item.callspec.params["family"])
+            source = _square_asset()
+            xml = source.source_mjcf.replace(
+                "<worldbody>", '<worldbody><geom type="plane" size="1 1 .01"/>'
+            )
+            asset = import_mjcf(xml, config=source.config)
+            manifest = asset.save(work_dir / f"passive-{family}-asset.json")
+            tasks.append(
+                {
+                    "key": f"passive:{family}",
+                    "kind": "passive",
+                    "family": family,
+                    "input": str(manifest),
+                    "work_dir": str(work_dir / f"passive-{family}-runtime"),
+                }
+            )
+        elif (
+            obj
+            is test_s2_circle_retains_ten_micrometre_budget_at_every_integration_step
+        ):
+            family = str(item.callspec.params["family"])
+            fixture = (
+                Path(__file__).resolve().parents[2]
+                / "fixtures/assembly/circle_100um.xml"
+            )
+            tasks.append(
+                {
+                    "key": f"s2:{family}",
+                    "kind": "s2",
+                    "family": family,
+                    "input": str(fixture),
+                    "work_dir": str(work_dir / f"s2-{family}-runtime"),
+                }
+            )
+    assert tasks
+    output = work_dir / "batch.json"
     program = """
-import json, sys
+import gc, json, sys, traceback
 from pathlib import Path
-from embodichain.toolkits.assembly import AssemblyAsset
+from dexsim.engine.newton_physics import teardown_newton_physics
+from embodichain.lab.sim import SimulationManager
+from embodichain.toolkits.assembly import AssemblyAsset, import_mjcf
 from embodichain.extensions.benchmarks.assembly.precision import PrecisionRunCfg, run_passive_probe
-asset = AssemblyAsset.load(sys.argv[1])
-result = run_passive_probe(asset, PrecisionRunCfg(
-    backend='newton', newton_solver=sys.argv[3], duration=.2, work_dir=sys.argv[4]))
-Path(sys.argv[2]).write_text(json.dumps(result, allow_nan=False))
+from embodichain.extensions.benchmarks.assembly.probes import ConstrainedProbeCfg, run_native_probe
+
+tasks = json.loads(sys.argv[1])
+results = {}
+for task in tasks:
+    try:
+        if task["kind"] == "passive":
+            asset = AssemblyAsset.load(task["input"])
+            result = run_passive_probe(
+                asset,
+                PrecisionRunCfg(
+                    backend="newton",
+                    newton_solver=task["family"],
+                    duration=0.2,
+                    work_dir=task["work_dir"],
+                ),
+            )
+        else:
+            asset = import_mjcf(
+                Path(task["input"]).read_text(),
+                config={
+                    "kind": "peg",
+                    "hole": {"type": "circle", "radius": 0.008, "n": 32},
+                    "clearance": 0.0001,
+                    "plate_thickness": 0.01,
+                    "peg_length": 0.03,
+                },
+            )
+            result = run_native_probe(
+                asset,
+                ConstrainedProbeCfg(probe="S2", num_directions=4, duration=0.3),
+                newton_solver=task["family"],
+                work_dir=task["work_dir"],
+            )
+        results[task["key"]] = {"status": "passed", "result": result}
+    except Exception:
+        results[task["key"]] = {"status": "failed", "error": traceback.format_exc()}
+    finally:
+        gc.collect()
+        SimulationManager.flush_cleanup_queue()
+        teardown_newton_physics()
+Path(sys.argv[2]).write_text(json.dumps(results, allow_nan=False))
 """
     completed = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            program,
-            str(manifest),
-            str(output),
-            family,
-            str(tmp_path / "runtime"),
-        ],
+        [sys.executable, "-c", program, json.dumps(tasks), str(output)],
         capture_output=True,
         text=True,
-        timeout=120,
+        timeout=180 * len(tasks),
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    result = json.loads(output.read_text())
+    assert output.is_file(), completed.stdout + completed.stderr
+    return json.loads(output.read_text())
+
+
+@pytest.mark.gpu
+@pytest.mark.subprocess_sim
+@pytest.mark.parametrize("family", ["mujoco_warp", "dexuni"])
+def test_native_solver_family_retains_colliders_and_seats_a_peg(
+    _native_probe_batch, family
+):
+    """A real prepared scene must use the selected solver and preserve behavior."""
+    entry = _native_probe_batch[f"passive:{family}"]
+    assert entry["status"] == "passed", entry.get("error", entry)
+    result = entry["result"]
     assert result["status"] == "unverified", result
     assert result["newton_solver"] == family
     assert result["solver_diagnostics"]["solver_type"] == family
@@ -287,43 +367,11 @@ def test_constrained_integration_refines_time_without_changing_force_or_error_bu
 @pytest.mark.subprocess_sim
 @pytest.mark.parametrize("family", ["mujoco_warp", "dexuni"])
 def test_s2_circle_retains_ten_micrometre_budget_at_every_integration_step(
-    tmp_path, family
+    _native_probe_batch, family
 ):
-    import json
-    from pathlib import Path
-    import subprocess
-    import sys
-
-    fixture = Path(__file__).resolve().parents[2] / "fixtures/assembly/circle_100um.xml"
-    output = tmp_path / "result.json"
-    program = """
-import json,sys
-from pathlib import Path
-from embodichain.toolkits.assembly import import_mjcf
-from embodichain.extensions.benchmarks.assembly.probes import ConstrainedProbeCfg,run_native_probe
-asset = import_mjcf(Path(sys.argv[1]).read_text(), config={
-    'kind':'peg','hole':{'type':'circle','radius':.008,'n':32},
-    'clearance':.0001,'plate_thickness':.01,'peg_length':.03})
-result = run_native_probe(asset, ConstrainedProbeCfg(probe='S2',num_directions=4,duration=.3),
-    newton_solver=sys.argv[3], work_dir=sys.argv[4])
-Path(sys.argv[2]).write_text(json.dumps(result,allow_nan=False))
-"""
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            program,
-            str(fixture),
-            str(output),
-            family,
-            str(tmp_path / "runtime"),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
-    result = json.loads(output.read_text())
+    entry = _native_probe_batch[f"s2:{family}"]
+    assert entry["status"] == "passed", entry.get("error", entry)
+    result = entry["result"]
     assert result["behavior_status"] == "passed", result
     assert (
         result["status"] == "unverified"

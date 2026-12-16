@@ -18,8 +18,11 @@
 
 from __future__ import annotations
 
+import gc
+import json
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -277,16 +280,29 @@ def _check_controls(graph: bool) -> None:
         SimulationManager.flush_cleanup_queue()
 
 
-@pytest.mark.parametrize("case", ["mount", "controls"])
-@pytest.mark.parametrize("graph", [False, True])
-def test_deformable_connections(case: str, graph: bool, tmp_path: Path) -> None:
+def _deformable_key(case: str, graph: bool) -> str:
+    return f"{case}-{int(graph)}"
+
+
+@pytest.fixture(scope="module")
+def _deformable_reports(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> dict[str, dict[str, object]]:
+    """Run all selected deformable attachment cases in one NoRender subprocess."""
     import dexsim.spawn as spawn
 
     if not torch.cuda.is_available():
         pytest.skip("CUDA is required for DexUni deformable connections.")
     if not hasattr(spawn, "AttachmentDesc"):
         pytest.skip("This DexSim SDK predates deformable attachments.")
-    joint_file = tmp_path / "carriage.urdf"
+    cases = [
+        (str(item.callspec.params["case"]), bool(item.callspec.params["graph"]))
+        for item in request.session.items
+        if getattr(item, "obj", None) is test_deformable_connections
+    ]
+    assert cases
+    work_dir = tmp_path_factory.mktemp("deformable-attachments")
+    joint_file = work_dir / "carriage.urdf"
     joint_file.write_text(
         """<robot name="carriage"><link name="base"/>
 <link name="slider"><inertial><mass value="0.4"/><inertia ixx=".002" iyy=".002" izz=".002" ixy="0" ixz="0" iyz="0"/></inertial>
@@ -295,19 +311,89 @@ def test_deformable_connections(case: str, graph: bool, tmp_path: Path) -> None:
 <axis xyz="0 1 0"/><limit lower="-.5" upper=".5" effort="5" velocity="2"/></joint></robot>""",
         encoding="utf-8",
     )
+    report_path = work_dir / "report.json"
     child = subprocess.run(
-        [sys.executable, __file__, case, str(int(graph)), str(joint_file)],
+        [
+            sys.executable,
+            __file__,
+            json.dumps(cases),
+            str(joint_file),
+            str(report_path),
+        ],
         capture_output=True,
         text=True,
-        timeout=280,
+        timeout=280 * len(cases),
     )
     assert child.returncode == 0, child.stdout + child.stderr
+    assert report_path.is_file(), child.stdout + child.stderr
+    payload = json.loads(report_path.read_text(encoding="utf-8"))
+    assert all(row["cleanup_passed"] is True for row in payload["results"])
+    return {str(row["key"]): row for row in payload["results"]}
+
+
+@pytest.mark.parametrize("case", ["mount", "controls"])
+@pytest.mark.parametrize("graph", [False, True])
+def test_deformable_connections(
+    case: str,
+    graph: bool,
+    _deformable_reports: dict[str, dict[str, object]],
+) -> None:
+    entry = _deformable_reports[_deformable_key(case, graph)]
+    assert entry["status"] == "passed", entry.get("error", entry)
+
+
+def _run_deformable_batch(
+    cases: list[list[object]], joint_file: Path, report_path: Path
+) -> int:
+    import dexsim
+    from dexsim.engine.newton_physics import teardown_newton_physics
+
+    results: list[dict[str, object]] = []
+    for case_raw, graph_raw in cases:
+        case = str(case_raw)
+        graph = bool(graph_raw)
+        errors: list[str] = []
+        cleanup_passed = True
+        try:
+            if case == "controls":
+                _check_controls(graph)
+            else:
+                for feedback in (0.0, 1.0):
+                    _check_mount(graph, joint_file, feedback)
+        except Exception:
+            errors.append(traceback.format_exc())
+        finally:
+            gc.collect()
+            try:
+                SimulationManager.flush_cleanup_queue()
+                teardown_newton_physics()
+                assert not SimulationManager._instances
+                assert dexsim.get_world_num() == 0
+            except Exception:
+                cleanup_passed = False
+                errors.append(traceback.format_exc())
+        row: dict[str, object] = {
+            "key": _deformable_key(case, graph),
+            "status": "failed" if errors else "passed",
+            "cleanup_passed": cleanup_passed,
+        }
+        if errors:
+            row["error"] = "\n".join(errors)
+        results.append(row)
+        if not cleanup_passed:
+            break
+    report_path.write_text(json.dumps({"results": results}), encoding="utf-8")
+    return (
+        0
+        if len(results) == len(cases)
+        and all(row["cleanup_passed"] is True for row in results)
+        else 1
+    )
 
 
 if __name__ == "__main__":
-    graph = bool(int(sys.argv[2]))
-    if sys.argv[1] == "controls":
-        _check_controls(graph)
-    else:
-        for feedback in (0.0, 1.0):
-            _check_mount(graph, Path(sys.argv[3]), feedback)
+    raise SystemExit(
+        _run_deformable_batch(
+            json.loads(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+        )
+    )

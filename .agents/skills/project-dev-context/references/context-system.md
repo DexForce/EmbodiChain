@@ -14,6 +14,7 @@ Read this for context maintenance. The routing procedure lives only in
 | `paths` | Default overview Markdown paths relative to `agent_context/` |
 | `source_of_truth` | Prioritized repository-relative implementation files or narrow search directories |
 | `watch_paths` (optional) | Repository-relative files/directories for change impact, without increasing read load |
+| `user_docs` (optional) | Repository-relative Sphinx user documentation files or narrow directories under `docs/source/` (excluding `docs/source/api_reference/`), surfaced by `affected --explain` without increasing default read load |
 | `related_topics` | Registered topic ids; never auto-load them |
 | `status` | `active` or `deprecated` |
 | `replaced_by` | Required active topic id when deprecated |
@@ -29,11 +30,14 @@ or freshness. Review those against the owning implementation and focused tests.
 
 `affected --base REF --explain` compares the merge base with the checkout,
 including staged, unstaged and untracked files. Impact uses both baseline and
-current `source_of_truth`/`watch_paths`, so deleted or renamed paths still identify
-their former owners after metadata is updated. Context edits identify their
-owning topic. Reasons distinguish source, watch, context and registry changes;
-they identify review candidates, not required prose edits. Omit `--explain` to
-retain the topic-ID-only output.
+current `source_of_truth`/`watch_paths`/`user_docs`, so deleted or renamed paths
+still identify their former owners after metadata is updated. Context edits
+identify their owning topic. Reasons distinguish source, watch, user-doc,
+context and registry changes; they identify review candidates, not required
+prose edits. In `--explain` mode, each affected topic that declares `user_docs`
+also prints its mapped Sphinx user documentation paths so user-facing pages can
+be reviewed alongside `agent_context`. Omit `--explain` to retain the
+topic-ID-only output.
 
 MAP changes compare parsed entries by stable id: additions, removals and updates
 select those entries; comments, formatting and topic-list order do not. Global

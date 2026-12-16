@@ -50,6 +50,11 @@ and failure scope; `SkillPlan.segments` remain descriptive command ranges.
 registered trajectory source. It resolves each chunk after the preceding command is
 acknowledged and supplies the original host cadence and velocity targets.
 
+The opt-in `ObservedCartesianControl` uses that continuation boundary for
+current-state full-joint feedback. Its source supplies geometry and availability;
+Atomic planning owns control generation. See [execution](execution.md) for source
+lifetime and control-cadence boundaries.
+
 Row-local planning within a larger World must carry the same explicit
 `context.env_ids` through FK/IK, root poses and diagnostics. HandOver applies this
 to both source/destination arms, including its continuation and failed-waypoint

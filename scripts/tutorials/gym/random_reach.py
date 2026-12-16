@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 from embodichain.cli.sim import (
+    _demo_device_kwargs,
     add_sim_args_to_parser,
     add_seed_arg_to_parser,
     resolve_seed,
@@ -30,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Demo for running a random reach environment."
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, scope="task environment")
     return parser
 
@@ -76,6 +78,7 @@ class RandomReachEnv(BaseEnv):
         physics_cfg="default",
         seed: int | None = None,
         visualization: VisualizationCfg | None = None,
+        gpu_id: int = 0,
         **kwargs,
     ) -> None:
         env_cfg = EnvCfg(
@@ -84,6 +87,7 @@ class RandomReachEnv(BaseEnv):
                 headless=headless,
                 arena_space=2.0,
                 device=device,
+                gpu_id=gpu_id,
                 render_cfg=RenderCfg(renderer=renderer),
                 physics_cfg=physics_cfg_for_backend(physics_cfg),
                 visualization=visualization or VisualizationCfg(),
@@ -177,7 +181,7 @@ if __name__ == "__main__":
         seed=seed,
         num_envs=args.num_envs,
         headless=args.headless,
-        device=args.device,
+        **_demo_device_kwargs(args),
         renderer=args.renderer,
         physics_cfg=args.physics,
         visualization=visualization_cfg_from_args(args),

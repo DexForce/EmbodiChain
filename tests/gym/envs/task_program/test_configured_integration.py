@@ -6357,3 +6357,68 @@ def test_boundary_policy_decoding_keeps_existing_tracking_requirements():
     assert policy.terminal.settle_duration == 0.4
     assert raw["boundary_stop"] is True
     assert not _decode_tracking_policy({"kind": "timed"}, path="tracking").boundary_stop
+
+
+def test_observed_feedback_factories_are_closed_and_fingerprint_their_qualification():
+    from embodichain.lab.task_program.integrations.extensions import (
+        declare_registered_semantic_lowerer_factory,
+    )
+    from embodichain.lab.sim.atomic_skills import ObservedCartesianControl, SkillOptions
+
+    for kind in ("stack_cube_feedback", "push_cube_feedback"):
+        factory = _decode_registered_lowerer({"kind": kind}, path="test.feedback")
+        declaration = declare_registered_semantic_lowerer_factory(factory)
+        assert (
+            declaration.feedback_contract
+            == "observed_cartesian.current_state_receipts@1"
+        )
+        assert factory.target_descriptor == ObservedCartesianControl.descriptor()
+        with pytest.raises(ValueError, match="unsupported fields"):
+            _decode_registered_lowerer(
+                {"kind": kind, "unqualified": True}, path="test.feedback"
+            )
+    assert (
+        type(
+            _decode_skill_options(
+                {"kind": "observed_cartesian_control"}, path="test.options"
+            )
+        )
+        is SkillOptions
+    )
+
+
+def test_feedback_contract_preserves_legacy_identity_and_seals_active_qualification():
+    from dataclasses import replace
+    from embodichain.lab.task_program.integrations.catalog import (
+        _canonical_value,
+        _digest,
+    )
+    from embodichain.lab.task_program.integrations._configured_services import (
+        _ParkLowererFactory,
+    )
+    from embodichain.lab.task_program.integrations.extensions import (
+        declare_registered_semantic_lowerer_factory,
+    )
+
+    # The existing Park declaration had exactly these three identity fields
+    # before optional feedback qualification was introduced.
+    factory = _ParkLowererFactory()
+    legacy = _canonical_value(declare_registered_semantic_lowerer_factory(factory))
+    assert legacy["fields"] == {
+        "factory_type": {
+            "type": f"{type(factory).__module__}.{type(factory).__qualname__}"
+        },
+        "call_id": factory.call_id,
+        "revision": factory.revision,
+    }
+    active = declare_registered_semantic_lowerer_factory(
+        _decode_registered_lowerer(
+            {"kind": "stack_cube_feedback"}, path="test.feedback"
+        )
+    )
+    token = "observed_cartesian.current_state_receipts@1"
+    assert _canonical_value(active)["fields"]["feedback_contract"] == token
+    changed = replace(
+        active, feedback_contract="observed_cartesian.current_state_receipts@2"
+    )
+    assert _digest(active) != _digest(changed)

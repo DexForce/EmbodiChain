@@ -93,7 +93,13 @@ directory into the chosen data root before launching.
 
 The bottle retains the previous local Z bounds and grasp frame. The cup retains
 its height with a 62 mm outer diameter. Both start just above the table's 875 mm
-support height, avoiding deep initial interpenetration. For the CobotMagic fluid deployment the rigid contacts use axial cylinder sections and the water contacts use separate, open, watertight shell boundaries. The cup has 30 g mass; reset waits for both objects to settle.
+support height, avoiding deep initial interpenetration.
+Both CobotMagic deployments use Z-axis cylinders for the table and axial
+cylinder sections for rigid bottle and cup contacts. This keeps the support
+surface and grasp geometry consistent with or without rendering the GLB
+visuals. The cup has a mass of 30 g. Reset waits for both objects to settle.
+
+Only the fluid deployment uses separate watertight shells for water contacts.
 The bottle shell and cup shell use closed outer and inner surfaces joined at the lip and base, with an open cavity. Profiles are in metres in the container frame. The bottle includes a narrow neck. The CobotMagic shell inertias are calculated about their centres of mass. The cup observation uses a conservative axial profile inside the wall and excludes the space above its rim.
 
 ## Sources and redistribution
@@ -341,7 +347,10 @@ The legacy rigid environments select the Hybrid renderer. The CobotMagic fluid e
 use the glTF Y-up root frame, which the native loader converts to simulation
 Z-up. In the current DexSim runtime, the NoRender mesh path does not apply that
 conversion. Disabling sensor acquisition therefore retains Hybrid; explicitly
-forcing NoRender was outside that earlier rigid-body validation.
+forcing NoRender was outside that earlier rigid-body validation. The current
+CobotMagic rigid deployment has a separate NoRender regression. It uses an
+80 mm pre-grasp distance to leave time for returning the bottle within the
+3,200-step episode.
 
 ## Grasp retention and UR5 deployment
 

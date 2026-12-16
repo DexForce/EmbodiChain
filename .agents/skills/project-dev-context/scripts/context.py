@@ -29,7 +29,14 @@ from urllib.parse import unquote
 
 import yaml
 
-__all__ = ["affected_topics", "load_map", "main", "route_topics", "validate_map"]
+__all__ = [
+    "affected_topics",
+    "affected_user_docs",
+    "load_map",
+    "main",
+    "route_topics",
+    "validate_map",
+]
 
 _REQUIRED_TOPIC_FIELDS = {
     "id",
@@ -46,6 +53,8 @@ _LINK_PATTERN = re.compile(r"!?\[[^\]]*\]\(([^)]*)\)")
 _CJK_PATTERN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _EXTERNAL_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 _MAP_PATH = "agent_context/MAP.yaml"
+_USER_DOCS_ROOT = "docs/source"
+_API_REFERENCE_ROOT = "docs/source/api_reference"
 _GLOBAL_CONTEXT_PATHS = (
     "agent_context/conventions",
     ".agents/skills/project-dev-context",
@@ -174,6 +183,57 @@ def _validate_topic_reachability(
             )
 
 
+def _validate_user_docs(
+    repository_root: Path, values: Sequence[str], label: str, errors: list[str]
+) -> None:
+    docs_source_resolved = (repository_root / _USER_DOCS_ROOT).resolve()
+    api_reference_resolved = (repository_root / _API_REFERENCE_ROOT).resolve()
+    for value in values:
+        path = _safe_path(repository_root, value, f"{label}.user_docs", errors)
+        if path is None:
+            continue
+        normalized = _normalize_repo_path(value)
+        if normalized == _USER_DOCS_ROOT:
+            errors.append(
+                f"{label}.user_docs: {value!r} must reference a file or subdirectory under '{_USER_DOCS_ROOT}/'"
+            )
+            continue
+        if not normalized.startswith(f"{_USER_DOCS_ROOT}/"):
+            errors.append(
+                f"{label}.user_docs: {value!r} must live under '{_USER_DOCS_ROOT}/'"
+            )
+            continue
+        if normalized == _API_REFERENCE_ROOT or normalized.startswith(
+            f"{_API_REFERENCE_ROOT}/"
+        ):
+            errors.append(
+                f"{label}.user_docs: {value!r} must not reference '{_API_REFERENCE_ROOT}/'"
+            )
+            continue
+        resolved = path.resolve()
+        try:
+            resolved.relative_to(docs_source_resolved)
+        except ValueError:
+            errors.append(f"{label}.user_docs: {value!r} escapes '{_USER_DOCS_ROOT}/'")
+            continue
+        if resolved == docs_source_resolved:
+            errors.append(
+                f"{label}.user_docs: {value!r} must reference a file or subdirectory under '{_USER_DOCS_ROOT}/'"
+            )
+            continue
+        try:
+            resolved.relative_to(api_reference_resolved)
+        except ValueError:
+            pass
+        else:
+            errors.append(
+                f"{label}.user_docs: {value!r} must not reference '{_API_REFERENCE_ROOT}/'"
+            )
+            continue
+        if not path.exists():
+            errors.append(f"{label}.user_docs: {value!r} does not exist")
+
+
 def validate_map(root: str | Path, data: dict[str, Any]) -> list[str]:
     """Check registry structure and local references without importing project code.
 
@@ -249,6 +309,9 @@ def validate_map(root: str | Path, data: dict[str, Any]) -> list[str]:
         watch_paths: list[str] = []
         if "watch_paths" in topic:
             watch_paths = _string_list(topic, "watch_paths", label, errors)
+        user_docs: list[str] = []
+        if "user_docs" in topic:
+            user_docs = _string_list(topic, "user_docs", label, errors)
 
         for value in lists["paths"]:
             path = _safe_path(context_root, value, f"{label}.paths", errors)
@@ -267,6 +330,7 @@ def validate_map(root: str | Path, data: dict[str, Any]) -> list[str]:
                 path = _safe_path(repository_root, value, f"{label}.{field}", errors)
                 if path is not None and not path.exists():
                     errors.append(f"{label}.{field}: {value!r} does not exist")
+        _validate_user_docs(repository_root, user_docs, label, errors)
 
         status = topic.get("status")
         if status not in ("active", "deprecated"):
@@ -405,6 +469,33 @@ def affected_topics(
     return list(_affected_reasons(data, paths, previous_data=previous_data))
 
 
+def affected_user_docs(
+    data: dict[str, Any],
+    paths: Sequence[str],
+    *,
+    previous_data: dict[str, Any] | None = None,
+) -> list[str]:
+    """Collect mapped Sphinx user documentation paths for affected topics.
+
+    Args:
+        data: Context registry with topic mappings and optional ``user_docs``.
+        paths: Changed repository-relative paths, including deleted paths.
+        previous_data: Baseline map for entry-level comparison and old scopes.
+
+    Returns:
+        Deduplicated repository-relative ``user_docs`` paths from current
+        definitions of affected topics, preserving registry order.
+    """
+    current = _topics_by_id(data)
+    docs: list[str] = []
+    for topic_id in affected_topics(data, paths, previous_data=previous_data):
+        topic = current.get(topic_id, {})
+        raw_docs = topic.get("user_docs", [])
+        if isinstance(raw_docs, list):
+            docs.extend(doc for doc in raw_docs if isinstance(doc, str))
+    return list(dict.fromkeys(docs))
+
+
 def _topics_by_id(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {
         topic["id"]: topic
@@ -455,7 +546,7 @@ def _affected_reasons(
         for prefix, version in versions:
             scopes = [
                 (field, scope)
-                for field in ("source_of_truth", "watch_paths")
+                for field in ("source_of_truth", "watch_paths", "user_docs")
                 for scope in version.get(field, [])
                 if isinstance(scope, str)
             ]
@@ -662,7 +753,9 @@ def _parser() -> argparse.ArgumentParser:
         help="include tracked changes and untracked files relative to a Git ref",
     )
     affected_parser.add_argument(
-        "--explain", action="store_true", help="show matching paths and impact reasons"
+        "--explain",
+        action="store_true",
+        help="show matching paths, impact reasons, and mapped user_docs",
     )
     return parser
 
@@ -739,6 +832,7 @@ def main(argv: Sequence[str] | None = None, *, root: str | Path | None = None) -
     if not reasons:
         print("no affected topics")
     else:
+        current_topics = _topics_by_id(data)
         shared = (
             set.intersection(*(set(matches) for matches in reasons.values()))
             if args.explain and len(reasons) > 1
@@ -755,6 +849,14 @@ def main(argv: Sequence[str] | None = None, *, root: str | Path | None = None) -
                 for reason in matches:
                     if reason not in shared:
                         print(f"  - {reason}")
+                raw_user_docs = current_topics.get(topic_id, {}).get("user_docs", [])
+                user_docs = (
+                    [doc for doc in raw_user_docs if isinstance(doc, str)]
+                    if isinstance(raw_user_docs, list)
+                    else []
+                )
+                if user_docs:
+                    print(f"  - user_docs: {', '.join(user_docs)}")
     return 0
 
 

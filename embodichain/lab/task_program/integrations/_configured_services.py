@@ -329,6 +329,7 @@ class _ParkLowererFactory(RegisteredSemanticLowererFactory):
     """Create the stateless profile-bound Park lowerer."""
 
     call_id: ClassVar[str] = _PARK_CALL_ID
+    preserves_symbolic_state: ClassVar[bool] = _ParkLowerer.preserves_symbolic_state
     revision: ClassVar[str] = "1"
     target_descriptor: ClassVar[SkillDescriptor] = MoveJoints.descriptor()
 
