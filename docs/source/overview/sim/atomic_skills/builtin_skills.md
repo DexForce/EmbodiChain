@@ -597,6 +597,8 @@ Important `PickUpOptions` fields:
 | `pick_object_part` | Affordance region: currently `center`, `top`, or `bottom` |
 | `approach_alignment_max_angle` | Optional TCP approach-alignment filter |
 | `downstream_object_target_poses` | Optional future reachability constraints used in grasp selection |
+| `downstream_feasibility` | Optional sampled carry, approach, release and retreat checks before committing to a grasp |
+| `downstream_place_options` | For direct Python calls, identifies the last downstream pose as a native Place target |
 | `obj_upright_direction`, `rotate_upright` | Optional orientation-selection behavior |
 
 `grasp_variant` controls the symmetric branch of sampled grasps, not candidate
@@ -614,6 +616,52 @@ live pose does not create an automatic scene dependency.
 deprecated entity-only fallback. For canonical snapshot grounding and moving
 target recovery, see
 `examples/sim/atomic_skill/moving_target_recovery.py`.
+
+### Screen the path after lifting
+
+By default, sampled grasps are checked at the supplied downstream endpoints.
+To also check intermediate TCP poses, add this block to the pick action in an
+full integration profile. The smaller `integration.overrides` allowlist does
+not expose this option. Existing tasks need no configuration changes.
+
+```yaml
+profile:
+  action_options:
+    pick:
+      kind: pick_up
+      downstream_feasibility:
+        path_samples: 4
+        candidate_batch_size: 128
+        check_retreat: true
+```
+
+Task Program derives the ordered targets from the subsequent calls. Only a
+known terminal `Place` adds its above-target approach and open-hand retreat,
+including its height cap. A transport waypoint alone never implies release.
+For direct Python use, set `PickUpOptions.downstream_object_target_poses`,
+pass `downstream_feasibility=DownstreamFeasibility()` and, for a final placement,
+set `downstream_place_options` to the same `PlaceOptions` used for execution.
+Targets and Place options are compiler-owned in configured programs.
+
+Each leg has `path_samples` equal intervals (at least two). The check starts
+with the lift IK result and seeds each solve from the preceding sample.
+Translation is linear and rotation follows the shortest arc. Explicit and
+fixed grasp poses also have to pass when the option and targets are present.
+`candidate_batch_size` bounds the number of candidates processed together per
+environment without discarding later candidates. More samples increase IK cost.
+
+- `max_joint_step` optionally bounds the absolute change per interval in
+  control-part joint order (radians or metres).
+- `segment_duration` optionally assigns each leg a duration in seconds for
+  checking the sampled changes against the robot's runtime velocity limits.
+  It does not set the duration of the executed trajectory.
+- `check_release_clearance: true` requires a full object mesh and a compatible
+  open-gripper query. It checks the released object at the release pose and,
+  when enabled, the retreat samples. The default is off.
+
+This is a discrete planning filter. It does not establish continuous collision
+freedom for the arm or check nearby obstacles. The actual Place still plans
+from the observed hold and verifies release independently.
 
 ### Picking articulated targets
 

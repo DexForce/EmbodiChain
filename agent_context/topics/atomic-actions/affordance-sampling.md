@@ -64,6 +64,13 @@ receiving TCP angle limits independently in degrees. During vertical pickup, the
 approach uses the farther arm root when the TCP projects within the pre-grasp
 distance of the object in XY. This preserves a source-side approach after a
 drop beneath the gripper. The live angle limits reuse the same physical labels.
+Optional `PickUpOptions.downstream_feasibility` screens the ordered carry path
+from lift IK in `primitives/_downstream.py`. Preserve row IDs and candidate
+order across chunks. Only an explicit terminal Place adds approach and retreat
+geometry, shared with `primitives/place.py`. An open-hand query uses the
+released object's frame. These checks never commit held state or certify the
+executed motion.
+
 Handle validation tests the isolated link mesh; Slide and
 OpenDoor check motion against the live joint. Suspended handles and receiving
 hands skip the inferred tabletop. Explicit mirror, upright and retraction

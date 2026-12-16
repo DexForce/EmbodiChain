@@ -79,6 +79,7 @@ from embodichain.lab.sim.atomic_skills import (
     OpenDoorGoal,
     OpenDoorOptions,
     PARK_COMMAND,
+    DownstreamFeasibility,
     PickUp,
     PickUpOptions,
     Place,
@@ -4354,6 +4355,163 @@ def test_pick_holds_only_environment_without_a_feasible_grasp() -> None:
     held = projected.get_held_object("arm")
     assert held is not None
     assert held.env_mask.tolist() == [True, False]
+
+
+def test_pick_downstream_path_screens_midpoints_without_mixing_rows_or_rolls() -> None:
+    """A wrist can reach both ends of a 90-degree turn but miss the midpoint."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp(), env_ids=(1, 0))
+    arm = JointPositionTarget("arm", tuple(range(ARM_DOF)))
+    obj = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    target = obj.clone()
+    target[0, :2, :2] = torch.tensor([[0.0, -1.0], [1.0, 0.0]])
+    poses = obj[:, None, None].repeat(1, 3, 2, 1, 1)
+    poses[:, :, 1, :3, :2] *= -1
+    valid = torch.ones(NUM_ENVS, 3, 2, dtype=torch.bool)
+    valid[1, 1, 0] = False
+
+    def solve(*, pose, name, joint_seed, env_ids):
+        assert tuple(env_ids) == (1, 0)
+        assert torch.isfinite(joint_seed).all()
+        assert torch.isfinite(pose).all()
+        # The original roll crosses +45 degrees. The mirrored roll does not.
+        blocked = torch.isclose(pose[..., 0, 0], pose.new_tensor(math.sqrt(0.5)))
+        return ~blocked, joint_seed.masked_fill(blocked[..., None], torch.nan)
+
+    generator.robot.compute_batch_ik.side_effect = solve
+    options = PickUpOptions(downstream_object_target_poses=(target,))
+    args = (poses, obj, torch.zeros(NUM_ENVS, ARM_DOF), arm)
+    assert torch.equal(action._grasp_path_feasibility(*args, options, valid), valid)
+    expected = valid.clone()
+    expected[0, :, 0] = False
+    for chunk in (2, 8):
+        path = DownstreamFeasibility(path_samples=2, candidate_batch_size=chunk)
+        ok, travel = action._grasp_path_feasibility(
+            *args,
+            replace(options, downstream_feasibility=path),
+            valid,
+            return_travel=True,
+        )
+        assert torch.equal(ok, expected)
+        # Travel is a ranking cost measured up to contact, independent of eligibility.
+        assert torch.equal(travel[ok], torch.zeros_like(travel[ok]))
+
+    invalid_start = args[2].clone()
+    invalid_start[0, 0] = torch.nan
+    expected[0] = False
+    assert torch.equal(
+        action._grasp_path_feasibility(
+            poses,
+            obj,
+            invalid_start,
+            arm,
+            replace(options, downstream_feasibility=path),
+            valid,
+        ),
+        expected,
+    )
+    target[0, 0, 3] = torch.nan
+    bad = replace(
+        options, downstream_object_target_poses=(target,), downstream_feasibility=path
+    )
+    assert torch.equal(action._grasp_path_feasibility(*args, bad, valid), expected)
+
+
+def test_pick_place_only_retracts_at_release_and_uses_open_hand_clearance() -> None:
+    """A transport waypoint is not a release. The open hand can hit on exit."""
+    action = _bind_action(_motion_generator(), PickUp())
+    arm = JointPositionTarget("arm", tuple(range(ARM_DOF)))
+    obj = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    target = obj.clone()
+    target[:, 0, 3] = 0.4
+    target[1, 2, 3] = 0.07
+    options = PickUpOptions(
+        downstream_feasibility=DownstreamFeasibility(
+            path_samples=2, check_release_clearance=True
+        ),
+        downstream_object_target_poses=(obj, target),
+        downstream_place_options=PlaceOptions(
+            approach_lift_height=0.02, lift_height=0.10, max_approach_retract_z=0.10
+        ),
+    )
+
+    def clear(relative):
+        # Only the first row passes through a 5 cm lip. The second is
+        # capped at 3 cm of withdrawal above the release position.
+        return (relative[..., 2, 3] - 0.05).abs() > 1e-5
+
+    args = (obj[:, None, None], obj, torch.zeros(NUM_ENVS, ARM_DOF), arm)
+    assert action._grasp_path_feasibility(
+        *args, options, None, clear
+    ).flatten().tolist() == [False, True]
+    no_retreat = replace(options.downstream_feasibility, check_retreat=False)
+    assert action._grasp_path_feasibility(
+        *args, replace(options, downstream_feasibility=no_retreat), None, clear
+    ).all()
+    with pytest.raises(ValueError, match="one boolean per pose"):
+        action._grasp_path_feasibility(
+            *args, options, None, lambda poses: clear(poses).all(-1)
+        )
+    with pytest.raises(ValueError, match="finite motion distances"):
+        replace(options, downstream_place_options=PlaceOptions(lift_height=math.nan))
+
+
+@pytest.mark.parametrize("fixed", [False, True])
+def test_pick_downstream_limits_hold_only_the_infeasible_row(fixed: bool) -> None:
+    """Neither a fixed nor a supplied grasp may bypass an opted-in path check."""
+    generator = _motion_generator()
+    action = _bind_action(generator, PickUp())
+    target = torch.eye(4)
+    target[0, 3] = 0.4
+    obj = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    goal = GraspGoal(
+        semantics=ObjectSemantics(
+            affordance=Affordance(), entity_id="part", geometry={}, label="part"
+        ),
+        object_pose=obj,
+        grasp_xpos=None if fixed else obj,
+    )
+    limits = torch.ones(NUM_ENVS, ARM_DOF)
+    limits[1, 0] = 0.3
+
+    def velocity_limits(name=None, **kwargs):
+        if name == "arm":
+            return limits
+        return torch.full((NUM_ENVS, ROBOT_DOF), TEST_JOINT_VELOCITY_LIMIT)
+
+    generator.robot.get_qvel_limits.side_effect = velocity_limits
+
+    def linear_ik(*, pose, joint_seed, **kwargs):
+        q = joint_seed.clone()
+        q[..., 0] = pose[..., 0, 3]
+        return torch.ones_like(q[..., 0], dtype=torch.bool), q
+
+    generator.robot.compute_batch_ik.side_effect = linear_ik
+    options = PickUpOptions(
+        fixed_object_to_eef=torch.eye(4) if fixed else None,
+        downstream_object_target_poses=(target,),
+        downstream_feasibility=DownstreamFeasibility(
+            path_samples=2, segment_duration=1.0
+        ),
+    )
+    invocation = replace(_invocation(action, goal), skill_options=options)
+    plan = _plan_action(action, invocation, _context())
+    assert plan.plan_success.tolist() == [True, False]
+    assert all(not frame.active_mask[1].item() for frame in plan.commands.frames)
+    strict = replace(
+        options,
+        downstream_feasibility=DownstreamFeasibility(
+            path_samples=2, max_joint_step=(0.19,) * ARM_DOF
+        ),
+    )
+    assert not action._grasp_path_feasibility(
+        obj[:, None, None],
+        obj,
+        torch.zeros(NUM_ENVS, ARM_DOF),
+        JointPositionTarget("arm", tuple(range(ARM_DOF))),
+        strict,
+        None,
+    ).any()
 
 
 def test_pick_normalizes_integer_batch_ik_success_masks() -> None:

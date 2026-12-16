@@ -461,6 +461,9 @@ class AnalyzedSemanticCall:
     opaque_symbolic_effect: bool = False
     effect_monitor_ref: EffectMonitorRef | None = None
     downstream_object_targets: tuple[SemanticObjectTarget, ...] = ()
+    downstream_place_options: PlaceOptions | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
     handover_source_pick_object_part: str | None = None
     requires_verified_held_object: bool = False
     requires_fresh_observation: bool = True
@@ -506,6 +509,11 @@ class AnalyzedSemanticCall:
                 "SemanticObjectTarget values."
             )
         object.__setattr__(self, "downstream_object_targets", targets)
+        if self.downstream_place_options is not None:
+            if type(self.downstream_place_options) is not PlaceOptions:
+                raise TypeError("downstream_place_options must be exact PlaceOptions.")
+            if not targets:
+                raise ValueError("Downstream Place requires a terminal object target.")
         if self.handover_source_pick_object_part is not None and (
             type(self.handover_source_pick_object_part) is not str
             or not self.handover_source_pick_object_part
@@ -1541,10 +1549,10 @@ class SemanticCallCompiler:
             )
             if dependency is not None:
                 dependencies.append(dependency)
-            downstream_targets = (
+            downstream_targets, downstream_place_options = (
                 self._downstream_targets(index, bound_calls)
                 if type(call) is Pick
-                else ()
+                else ((), None)
             )
             handover_source_pick_object_part = (
                 self._handover_source_pick_object_part(index, bound_calls)
@@ -1570,6 +1578,7 @@ class SemanticCallCompiler:
                     opaque_symbolic_effect=opaque_symbolic_effect,
                     effect_monitor_ref=effect_monitor_ref,
                     downstream_object_targets=downstream_targets,
+                    downstream_place_options=downstream_place_options,
                     handover_source_pick_object_part=(handover_source_pick_object_part),
                     requires_verified_held_object=dependency is not None,
                     handover_from_held=effect_kind is SemanticEffectKind.TRANSFER,
@@ -2028,8 +2037,8 @@ class SemanticCallCompiler:
         self,
         pick_index: int,
         bound_calls: list[BoundSemanticCall],
-    ) -> tuple[SemanticObjectTarget, ...]:
-        """Propagate object targets until the picked object is released."""
+    ) -> tuple[tuple[SemanticObjectTarget, ...], PlaceOptions | None]:
+        """Propagate retained targets and the optional final native Place policy."""
         pick = bound_calls[pick_index].linked.call
         assert type(pick) is Pick
         object_id = pick.object.entity_id
@@ -2095,8 +2104,16 @@ class SemanticCallCompiler:
                         ),
                     )
                 )
+                # Only a native Place has a known approach and post-release
+                # retreat. Registered targets remain ordinary waypoints.
+                pick_options = bound_calls[pick_index].preset.skill_option_template(
+                    pick.semantic_id
+                )
+                assert type(pick_options) is PickUpOptions
+                if pick_options.downstream_feasibility is not None:
+                    return tuple(targets), place_options
                 break
-        return tuple(targets)
+        return tuple(targets), None
 
     def _handover_source_pick_object_part(
         self,
@@ -2152,6 +2169,12 @@ class SemanticCallCompiler:
                     grounded_target,
                     object_id=call.object.entity_id,
                     context=context,
+                    previous_target=(
+                        downstream_targets[-1]
+                        if option_template.downstream_feasibility is not None
+                        and downstream_targets
+                        else None
+                    ),
                 )
             downstream_targets.append(grounded_target)
         return SemanticLowering(
@@ -2163,6 +2186,7 @@ class SemanticCallCompiler:
                     or option_template.pick_object_part
                 ),
                 downstream_object_target_poses=tuple(downstream_targets),
+                downstream_place_options=analyzed.downstream_place_options,
             ),
         )
 
@@ -3328,8 +3352,9 @@ class SemanticCallCompiler:
         *,
         object_id: str,
         context: PlanningContext,
+        previous_target: PoseGoalValue | None = None,
     ) -> PoseGoalValue:
-        """Keep a place target's position while retaining live object rotation."""
+        """Keep current rotation, predicted from the previous waypoint in look-ahead."""
         try:
             observed_entity = context.scene.entities[object_id]
         except KeyError as exc:
@@ -3343,10 +3368,14 @@ class SemanticCallCompiler:
                 f"object {object_id!r}."
             )
         observed_object_pose = resolve_pose_goal(
-            SceneEntityPose(object_id),
+            SceneEntityPose(object_id) if previous_target is None else previous_target,
             context,
             name="Place observed object",
         )
+        if previous_target is not None:
+            observed_object_pose = self._broadcast_pose(
+                observed_object_pose, context, name="Previous object target"
+            )
         target_pose = resolve_pose_goal(
             object_target,
             context,

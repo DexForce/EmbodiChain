@@ -36,6 +36,7 @@ from embodichain.lab.sim.atomic_skills import (
     BATCH_INVERSE_KINEMATICS_CAPABILITY,
     CARTESIAN_POSE_CAPABILITY,
     ControlPartCommandProfile,
+    DownstreamFeasibility,
     DynamicCollisionMode,
     EntityState,
     FORWARD_KINEMATICS_CAPABILITY,
@@ -1964,6 +1965,7 @@ def test_analysis_is_provider_free_and_propagates_object_target() -> None:
     assert type(options) is PickUpOptions
     assert options.pick_object_part == "top"
     assert options.pre_grasp_distance == 0.08
+    assert options.downstream_place_options is None
     torch.testing.assert_close(
         options.downstream_object_target_poses[0],
         drop.to_matrix(),
@@ -2538,6 +2540,64 @@ def test_registered_lowerer_can_certify_retained_object_lookahead() -> None:
         targets[0].pose.to_matrix(), registered_target.to_matrix()
     )
     torch.testing.assert_close(targets[1].pose.to_matrix(), place_target.to_matrix())
+
+
+@pytest.mark.parametrize("preserve", [False, True])
+def test_pick_path_screen_distinguishes_waypoints_from_native_place(
+    preserve: bool,
+) -> None:
+    """Only a terminal native Place supplies its selected approach and retreat."""
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates(registered=True)
+    templates["pick"] = PickUpOptions(downstream_feasibility=DownstreamFeasibility())
+    profile = _profile(preset=_preset("safe", skill_option_templates=templates))
+    placement = PlaceOptions(
+        approach_lift_height=0.08,
+        lift_height=0.12,
+        max_approach_retract_z=0.55,
+        preserve_current_object_orientation=preserve,
+    )
+    profile = replace(
+        profile,
+        presets={
+            **profile.presets,
+            "low": _preset(
+                "low", skill_option_templates={**templates, "place": placement}
+            ),
+        },
+    )
+    waypoint = SemanticPose((0.25, 0.1, 0.4), (0.0, 0.0, 1.0, 0.0))
+    compiler, _ = _compiler(
+        registry,
+        registered=True,
+        profile=profile,
+        registered_lowerers=(_RetainingInspectLowerer(waypoint),),
+    )
+    cube = SceneObjectRef("cube")
+    prefix = (Pick(object=cube), RegisteredSemanticCall(call_id="vendor.inspect"))
+    context = _context(registry)
+    transit = compiler.ground(
+        compiler.analyze(prefix), 0, context
+    ).invocation.skill_options
+    assert transit.downstream_place_options is None
+    assert len(transit.downstream_object_target_poses) == 1
+
+    drop = SemanticPose((0.3, 0.0, 0.2), (0.0, 0.0, 0.0, 1.0))
+    workflow = compiler.analyze(
+        (*prefix, Place(object=cube, at=drop)), preset_ids=(None, None, "low")
+    )
+    pick = compiler.ground(workflow, 0, context).invocation.skill_options
+    middle, release = pick.downstream_object_target_poses
+    torch.testing.assert_close(middle, waypoint.to_matrix())
+    if preserve:
+        expected = drop.to_matrix().expand(context.batch_size, 4, 4).clone()
+        expected[:, :3, :3] = middle[:3, :3]
+        torch.testing.assert_close(release, expected)
+    else:
+        torch.testing.assert_close(release, drop.to_matrix())
+    assert pick.downstream_place_options.approach_lift_height == 0.08
+    assert pick.downstream_place_options.lift_height == 0.12
+    assert pick.downstream_place_options.max_approach_retract_z == 0.55
 
 
 @pytest.mark.parametrize(

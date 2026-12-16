@@ -205,6 +205,22 @@ class PlaceOptions(SkillOptions):
             raise TypeError("preserve_current_object_orientation must be a bool.")
 
 
+def _lifted_place_pose(
+    release_xpos: torch.Tensor,
+    options: PlaceOptions,
+    *,
+    height: float | None = None,
+) -> torch.Tensor:
+    """Shared Place and pickup look-ahead geometry, with arbitrary leading axes."""
+    lifted = release_xpos.clone()
+    z = release_xpos[..., 2, 3]
+    elevated = z + (options.lift_height if height is None else height)
+    if options.max_approach_retract_z is not None:
+        elevated = torch.maximum(z, elevated.clamp_max(options.max_approach_retract_z))
+    lifted[..., 2, 3] = elevated
+    return lifted
+
+
 class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOptions]):
     """Lower the held object to a place pose, open the gripper, retract.
 
@@ -846,21 +862,7 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
         height: float | None = None,
     ) -> torch.Tensor:
         """Build an above-release pose while respecting the optional TCP z cap."""
-        lifted_xpos = release_xpos.clone()
-        lift = options.lift_height if height is None else height
-        lifted_z = release_xpos[:, 2, 3] + lift
-        if options.max_approach_retract_z is not None:
-            max_z = torch.as_tensor(
-                options.max_approach_retract_z,
-                dtype=release_xpos.dtype,
-                device=release_xpos.device,
-            )
-            lifted_z = torch.maximum(
-                release_xpos[:, 2, 3],
-                torch.clamp_max(lifted_z, max_z),
-            )
-        lifted_xpos[:, 2, 3] = lifted_z
-        return lifted_xpos
+        return _lifted_place_pose(release_xpos, options, height=height)
 
     def _translation_keyframes(
         self,

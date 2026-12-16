@@ -29,6 +29,12 @@ Grasp generation has three stages:
 3. Remove candidates that collide with the object or ground, rank the remaining
    poses, and return the best candidates with their required opening lengths.
 
+For a previously selected grasp, ``AntipodalGraspPoseGenerator.open_gripper_clearance``
+checks an arbitrary batch of object-local TCP poses against one mesh at the
+configured open width. It uses the generator's TCP calibration and sampled
+surfaces. The result excludes the ground, other obstacles and the rest of the
+arm. PickUp can request this check for the release and retreat of a future Place.
+
 Tutorial Source
 ---------------
 

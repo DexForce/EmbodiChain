@@ -112,6 +112,7 @@ from embodichain.lab.sim.atomic_skills import (
     SkillOptions,
     AxisAlignOptions,
     CoordinatedPickmentOptions,
+    DownstreamFeasibility,
     DynamicCollisionMode,
     ExecutionRunnerCfg,
     HandOverOptions,
@@ -1051,6 +1052,55 @@ def _decode_command_preset(
     )
 
 
+def _decode_downstream_feasibility(
+    value: object, *, path: str
+) -> DownstreamFeasibility:
+    """Decode the pick path screen without accepting compiler-owned targets."""
+    config = _mapping(
+        value,
+        path=path,
+        required=frozenset(),
+        optional=frozenset(
+            {
+                "path_samples",
+                "candidate_batch_size",
+                "check_retreat",
+                "check_release_clearance",
+                "max_joint_step",
+                "segment_duration",
+            }
+        ),
+    )
+    kwargs: dict[str, object] = {}
+    for name, minimum in (("path_samples", 2), ("candidate_batch_size", 1)):
+        if name in config:
+            kwargs[name] = _integer(
+                config[name], path=f"{path}.{name}", minimum=minimum
+            )
+    for name in ("check_retreat", "check_release_clearance"):
+        if name in config:
+            kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
+    if "max_joint_step" in config:
+        steps = _sequence(config["max_joint_step"], path=f"{path}.max_joint_step")
+        kwargs["max_joint_step"] = tuple(
+            _real(
+                step,
+                path=f"{path}.max_joint_step[{index}]",
+                minimum=0.0,
+                strict_minimum=True,
+            )
+            for index, step in enumerate(steps)
+        )
+    if "segment_duration" in config:
+        kwargs["segment_duration"] = _real(
+            config["segment_duration"],
+            path=f"{path}.segment_duration",
+            minimum=0.0,
+            strict_minimum=True,
+        )
+    return DownstreamFeasibility(**kwargs)
+
+
 def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
     """Decode one allowlisted atomic-skill option template."""
     if isinstance(value, Mapping) and value.get("kind") in {"twist", "open_door"}:
@@ -1129,6 +1179,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "least_motion_candidates",
                 "grasp_variant",
                 "joint_motion_weights",
+                "downstream_feasibility",
                 "grasp_commit_fraction",
                 "approach_direction",
                 "left_to_right_arm_direction",
@@ -1204,6 +1255,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                             "grasp_variant",
                             "least_motion_candidates",
                             "joint_motion_weights",
+                            "downstream_feasibility",
                         )
                         if kind == "pick_up"
                         else ()
@@ -1213,6 +1265,10 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             ),
         )
         kwargs: dict[str, object] = {}
+        if "downstream_feasibility" in config:
+            kwargs["downstream_feasibility"] = _decode_downstream_feasibility(
+                config["downstream_feasibility"], path=f"{path}.downstream_feasibility"
+            )
         if "grasp_variant" in config:
             kwargs["grasp_variant"] = _identifier(
                 config["grasp_variant"], path=f"{path}.grasp_variant"

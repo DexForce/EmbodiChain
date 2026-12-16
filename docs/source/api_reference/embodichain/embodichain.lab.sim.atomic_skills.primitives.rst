@@ -25,6 +25,7 @@ full-robot timed trajectory and uncommitted expected effects.
       MoveJointsOptions
       ObservedCartesianControl
       PickUp
+      DownstreamFeasibility
       PickUpOptions
       AxisAlign
       AxisAlignOptions

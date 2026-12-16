@@ -3650,6 +3650,7 @@ embodichain.lab.sim.atomic_skills
    ObservedJointTrajectorySource
    ObjectSkillGoal
    OPEN_COMMAND
+   DownstreamFeasibility
    PickUpOptions
    PlaceOptions
    PoseGoalValue
@@ -3912,6 +3913,7 @@ fixed object-to-tool relation.
    GraspGoal
    ContactGraspGoal
    PickUp
+   DownstreamFeasibility
    PickUpOptions
 
 embodichain.lab.sim.atomic_skills.requirements

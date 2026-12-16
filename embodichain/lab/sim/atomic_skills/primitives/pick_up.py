@@ -38,6 +38,7 @@ from embodichain.lab.sim.atomic_skills.primitives.contact import (
 )
 
 from collections.abc import Callable
+from functools import partial
 import math
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
@@ -117,6 +118,8 @@ from embodichain.lab.sim.atomic_skills.trajectory_ops import (
 from embodichain.lab.sim.atomic_skills.primitives._binding_contracts import (
     make_manipulation_slot,
 )
+from embodichain.lab.sim.atomic_skills.primitives.place import PlaceOptions
+from embodichain.lab.sim.atomic_skills.primitives._downstream import screen_paths
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -207,6 +210,56 @@ def _validate_single_se3(value: torch.Tensor, name: str) -> None:
         raise ValueError(f"{name} must contain a proper SE(3) rotation.")
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DownstreamFeasibility:
+    """Opt in to sampled Cartesian screening of future rigid-object motions.
+
+    Args:
+        path_samples: IK intervals per leg, including its end but not its start.
+        candidate_batch_size: Maximum grasp candidates per environment per
+            downstream solve. All variants of a candidate stay together.
+        check_retreat: Include the open-hand retract leg of a known Place.
+        check_release_clearance: Check the open gripper against the released
+            object's mesh at release and along the requested retreat.
+        max_joint_step: Optional positive increments in control-part joint
+            order (radians or metres). Empty disables this additional limit.
+        segment_duration: Optional seconds per leg for screening against
+            runtime joint velocity limits. This does not retime execution.
+    """
+
+    path_samples: int = 4
+    candidate_batch_size: int = 128
+    check_retreat: bool = True
+    check_release_clearance: bool = False
+    max_joint_step: tuple[float, ...] = ()
+    segment_duration: float | None = None
+
+    def __post_init__(self) -> None:
+        for name, minimum in (("path_samples", 2), ("candidate_batch_size", 1)):
+            value = getattr(self, name)
+            if type(value) is not int or value < minimum:
+                raise ValueError(f"{name} must be an integer >= {minimum}.")
+        for name in ("check_retreat", "check_release_clearance"):
+            if type(getattr(self, name)) is not bool:
+                raise TypeError(f"{name} must be boolean.")
+        object.__setattr__(self, "max_joint_step", tuple(self.max_joint_step))
+        for name, values in (
+            ("max_joint_step", self.max_joint_step),
+            (
+                "segment_duration",
+                () if self.segment_duration is None else (self.segment_duration,),
+            ),
+        ):
+            if any(
+                isinstance(v, bool)
+                or not isinstance(v, (int, float))
+                or not math.isfinite(v)
+                or v <= 0
+                for v in values
+            ):
+                raise ValueError(f"{name} must contain positive finite values.")
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class PickUpOptions(SkillOptions):
     """Per-invocation pickup behavior."""
@@ -239,6 +292,16 @@ class PickUpOptions(SkillOptions):
 
     downstream_object_target_poses: tuple[PoseGoalValue, ...] = ()
     """Future object poses that must be reachable with the selected grasp."""
+
+    downstream_feasibility: DownstreamFeasibility | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
+    """Optional path screening. Omission preserves endpoint-only look-ahead."""
+
+    downstream_place_options: PlaceOptions | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
+    """Marks only the last downstream target as a Place. Supplied by Task Program."""
 
     obj_upright_direction: torch.Tensor | None = None
     """Optional object local direction used to choose the upright grasp rotation."""
@@ -309,6 +372,29 @@ class PickUpOptions(SkillOptions):
     """Per-arm-joint weights of the joint-travel cost; empty weighs every joint 1."""
 
     def __post_init__(self) -> None:
+        if self.downstream_feasibility is not None and not isinstance(
+            self.downstream_feasibility, DownstreamFeasibility
+        ):
+            raise TypeError("downstream_feasibility must be DownstreamFeasibility.")
+        if self.downstream_place_options is not None:
+            if not isinstance(self.downstream_place_options, PlaceOptions):
+                raise TypeError("downstream_place_options must be PlaceOptions.")
+            if (
+                self.downstream_feasibility is None
+                or not self.downstream_object_target_poses
+            ):
+                raise ValueError(
+                    "downstream_place_options requires path screening and a downstream target."
+                )
+        if self.downstream_feasibility is not None:
+            distances = [self.lift_height, self.pre_grasp_distance]
+            place = self.downstream_place_options
+            if place is not None:
+                distances.extend((place.lift_height, place.max_approach_retract_z))
+            if any(v is not None and not math.isfinite(v) for v in distances):
+                raise ValueError(
+                    "Downstream screening requires finite motion distances."
+                )
         for name in (
             "prefer_least_joint_motion",
             "prefer_least_joint_motion_within_pair",
@@ -930,6 +1016,7 @@ class PickUp(
 
         # The fixed grasp a half-turn twin replaced, to plan where the twin fails.
         authored_grasp: torch.Tensor | None = None
+        clearance = None
         if isinstance(target, ContactGraspGoal):
             object_pose = None
             affordance_sample = None
@@ -941,6 +1028,28 @@ class PickUp(
             is_success = torch.ones(self.num_envs, dtype=torch.bool, device=self.device)
         else:
             sem = target.semantics
+            if (
+                options.downstream_place_options is not None
+                and options.downstream_feasibility is not None
+                and options.downstream_feasibility.check_release_clearance
+            ):
+                generator = self.planning_services.grasp_pose_generator(
+                    end_effector.target_id
+                )
+                query = getattr(generator, "open_gripper_clearance", None)
+                mesh = sem.affordance
+                if (
+                    not callable(query)
+                    or not isinstance(mesh, AntipodalAffordance)
+                    or mesh.mesh_scope != "object"
+                    or mesh.mesh_vertices is None
+                    or mesh.mesh_triangles is None
+                ):
+                    raise ValueError(
+                        "check_release_clearance requires a full object mesh and "
+                        "a grasp service with open_gripper_clearance."
+                    )
+                clearance = partial(query, mesh.mesh_vertices, mesh.mesh_triangles)
             if target.object_pose is None:
                 object_pose = _resolve_object_pose(
                     sem,
@@ -979,6 +1088,7 @@ class PickUp(
                         approach_direction,
                         context,
                         hand_commands=(hand_open_qpos, hand_grasp_qpos),
+                        **({"clearance": clearance} if clearance is not None else {}),
                         **(
                             {"check_selection": check_selection}
                             if check_path is not None
@@ -1002,6 +1112,7 @@ class PickUp(
                             start_arm_qpos,
                             manipulator,
                             options,
+                            clearance=clearance,
                         )
                     is_success = torch.ones(
                         self.num_envs,
@@ -1055,6 +1166,22 @@ class PickUp(
                         pickup_trajectory,
                     )
                 )
+            # Explicit poses and fixed grasps bypass sampling. Check the actual
+            # selected TCP, including a fallback from the symmetric variant.
+            if (
+                object_pose is not None
+                and options.downstream_feasibility is not None
+                and options.downstream_object_target_poses
+            ):
+                grasp_success &= self._grasp_path_feasibility(
+                    grasp_xpos[:, None, None],
+                    object_pose,
+                    start_arm_qpos,
+                    manipulator,
+                    options,
+                    None,
+                    clearance,
+                )[:, 0, 0]
         success_mask = grasp_success & normalize_success_mask(
             trajectory_success,
             num_envs=self.num_envs,
@@ -1356,6 +1483,7 @@ class PickUp(
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor],
         sample_key: str,
+        clearance: Callable[[torch.Tensor], torch.Tensor] | None = None,
         check_selection: (
             Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
         ) = None,
@@ -1393,6 +1521,7 @@ class PickUp(
                 context,
                 sample_key,
                 check_selection=check_selection,
+                clearance=clearance,
             )
         obj_longest_axis = None
         is_positive_part = True
@@ -1416,6 +1545,7 @@ class PickUp(
             options,
             approach_direction,
             candidate_valid=candidates.valid,
+            clearance=clearance,
         )
         costs = candidates.costs
         valid = candidates.valid & ik_success
@@ -1502,6 +1632,7 @@ class PickUp(
         approach_direction: torch.Tensor,
         *,
         candidate_valid: torch.Tensor | None = None,
+        clearance: Callable[[torch.Tensor], torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Choose a TCP-roll variant with a feasible pickup and transport path.
 
@@ -1540,6 +1671,7 @@ class PickUp(
             manipulator,
             options,
             eligible,
+            clearance,
             return_travel=measure,
         )
         variant_travel = None
@@ -1654,6 +1786,8 @@ class PickUp(
         start_qpos: torch.Tensor,
         manipulator: JointPositionTarget,
         options: PickUpOptions,
+        *,
+        clearance: Callable[[torch.Tensor], torch.Tensor] | None = None,
     ) -> torch.Tensor:
         """Take a fixed grasp or its half-turn twin, whichever needs less joint travel.
 
@@ -1679,6 +1813,7 @@ class PickUp(
             manipulator,
             options,
             eligible=None,  # An authored grasp explicitly fixes the TCP.
+            clearance=clearance,
             return_travel=True,
         )
         travel = torch.where(feasible, travel.nan_to_num(nan=torch.inf), torch.inf)[
@@ -1700,6 +1835,7 @@ class PickUp(
         context: PlanningContext,
         sample_key: str,
         *,
+        clearance: Callable[[torch.Tensor], torch.Tensor] | None = None,
         check_selection: (
             Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
         ) = None,
@@ -1722,7 +1858,13 @@ class PickUp(
             variants = poses.unsqueeze(2)
             if not least_motion:
                 return self._grasp_path_feasibility(
-                    variants, object_pose, start_qpos, manipulator, options, None
+                    variants,
+                    object_pose,
+                    start_qpos,
+                    manipulator,
+                    options,
+                    None,
+                    clearance,
                 ).squeeze(2)
             ok, screened = self._grasp_path_feasibility(
                 variants,
@@ -1731,6 +1873,7 @@ class PickUp(
                 manipulator,
                 options,
                 None,
+                clearance,
                 return_travel=True,
             )
             return ok.squeeze(2), screened.squeeze(2)
@@ -1797,6 +1940,7 @@ class PickUp(
         manipulator: JointPositionTarget,
         options: PickUpOptions,
         eligible: torch.Tensor | None,
+        clearance: Callable[[torch.Tensor], torch.Tensor] | None = None,
         *,
         return_travel: bool = False,
     ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
@@ -1812,6 +1956,28 @@ class PickUp(
             eligible = torch.ones(
                 grasp_variants.shape[:3], dtype=torch.bool, device=grasp_variants.device
             )
+        path = (
+            options.downstream_feasibility
+            if options.downstream_object_target_poses
+            else None
+        )
+        if path is not None:
+            # Invalid or padded rows must not put non-finite inputs into a
+            # shared solve, even if a backend returns a finite fallback seed.
+            identity = torch.eye(
+                4, device=grasp_variants.device, dtype=grasp_variants.dtype
+            )
+            valid_object = torch.isfinite(object_poses).all((-1, -2))
+            object_poses = torch.where(
+                valid_object[:, None, None], object_poses, identity
+            )
+            finite = torch.isfinite(grasp_variants).all((-1, -2))
+            valid_start = torch.isfinite(start_qpos).all(-1)
+            start_qpos = torch.where(valid_start[:, None], start_qpos, 0.0)
+            eligible = eligible & finite & (valid_object & valid_start)[:, None, None]
+            grasp_variants = torch.where(
+                finite[..., None, None], grasp_variants, identity
+            )
         pre_grasp_variants = pre_grasp_pose(grasp_variants, options.pre_grasp_distance)
         lift_variants = grasp_variants.clone()
         lift_variants[..., :3, 3] += torch.tensor(
@@ -1822,26 +1988,41 @@ class PickUp(
 
         origin = (
             self._motion_origin(start_qpos, manipulator, options)
-            if return_travel
+            if return_travel or path is not None
             else start_qpos
         )
+        if path is not None and origin is not start_qpos:
+            valid_origin = torch.isfinite(origin).all(-1)
+            origin = torch.where(valid_origin[:, None], origin, start_qpos)
+            eligible = eligible & valid_origin[:, None, None]
         pre_grasp_success, pre_grasp_qpos = self._compute_batch_candidate_ik(
             pre_grasp_variants, origin, manipulator
         )
+        if path is not None:
+            pre_grasp_success = pre_grasp_success & torch.isfinite(pre_grasp_qpos).all(
+                -1
+            )
+            pre_grasp_qpos = torch.where(
+                pre_grasp_success[..., None], pre_grasp_qpos, 0.0
+            )
         grasp_success, grasp_qpos = self._compute_batch_candidate_ik(
             grasp_variants, pre_grasp_qpos, manipulator
         )
+        if path is not None:
+            grasp_success = grasp_success & torch.isfinite(grasp_qpos).all(-1)
+            grasp_qpos = torch.where(grasp_success[..., None], grasp_qpos, 0.0)
         lift_success, lift_qpos = self._compute_batch_candidate_ik(
             lift_variants, grasp_qpos, manipulator
         )
         pickup_success = eligible & pre_grasp_success & grasp_success & lift_success
-        downstream_success_counts: list[list[int]] = []
+        downstream_success_counts: list[torch.Tensor] = []
         object_to_eef_variants = torch.matmul(
             pose_inv(object_poses)[:, None, None], grasp_variants
         )
         # MoveHeldObject begins after the lift, so screen its target from the
         # same joint state that the execution stream will use.
         downstream_seed = lift_qpos
+        targets = []
         for object_target_pose in options.downstream_object_target_poses:
             object_target_pose = object_target_pose.to(
                 device=self.device, dtype=torch.float32
@@ -1856,6 +2037,9 @@ class PickUp(
                     f"(4, 4) or ({num_envs}, 4, 4), but got "
                     f"{object_target_pose.shape}."
                 )
+            if path is not None:
+                targets.append(object_target_pose)
+                continue
             downstream_eef_variants = torch.matmul(
                 object_target_pose[:, None, None], object_to_eef_variants
             )
@@ -1863,7 +2047,32 @@ class PickUp(
                 downstream_eef_variants, downstream_seed, manipulator
             )
             pickup_success &= downstream_success
-            downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
+            downstream_success_counts.append(pickup_success.sum(dim=(1, 2)))
+        if path is not None and targets:
+            limits = None
+            if path.segment_duration is not None:
+                limits = self.robot.get_qvel_limits(
+                    name=manipulator.control_part,
+                    env_ids=self.planning_services.env_ids,
+                ).to(lift_qpos)
+                if limits.shape != (num_envs, lift_qpos.shape[-1]):
+                    raise ValueError(
+                        "Expected runtime velocity limits per environment and joint."
+                    )
+            pickup_success = screen_paths(
+                partial(self._compute_batch_candidate_ik, manipulator=manipulator),
+                path,
+                object_poses,
+                object_to_eef_variants,
+                lift_variants,
+                lift_qpos,
+                pickup_success,
+                tuple(targets),
+                options.downstream_place_options,
+                limits,
+                clearance,
+            )
+            downstream_success_counts.append(pickup_success.sum(dim=(1, 2)))
         if not pickup_success.any(dim=(1, 2)).all():
             logger.log_warning(
                 "PickUp found no candidate with a feasible pickup path: "
@@ -1871,7 +2080,7 @@ class PickUp(
                 f"pre_grasp={pre_grasp_success.sum(dim=(1, 2)).tolist()}, "
                 f"grasp={(pre_grasp_success & grasp_success).sum(dim=(1, 2)).tolist()}, "
                 f"lift={(pre_grasp_success & grasp_success & lift_success).sum(dim=(1, 2)).tolist()}, "
-                f"downstream={downstream_success_counts}."
+                f"downstream={[counts.tolist() for counts in downstream_success_counts]}."
             )
 
         if return_travel:

@@ -307,6 +307,46 @@ def test_prepare_mesh_reuses_backend_and_returns_owned_pairs(
     assert torch.equal(second, torch.ones(1, 2, 3))
 
 
+def test_open_gripper_clearance_uses_calibrated_cached_surfaces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.toolkits.graspkit.pg_grasp import gripper_collision_checker
+
+    class Plane:
+        def query_batch_points(self, points, *, collision_threshold):
+            distance = points[..., 0]
+            return distance <= collision_threshold, distance
+
+    checker = Mock(return_value=Plane())
+    sample = Mock(return_value=torch.ones(1, 2, 3))
+    monkeypatch.setattr(gripper_collision_checker, "ConvexCollisionChecker", checker)
+    monkeypatch.setattr(_AntipodalMeshBackend, "_generate_hit_point_pairs", sample)
+    calibration = torch.eye(4)
+    calibration[0, 3] = 0.04
+    generator = AntipodalGraspPoseGenerator(
+        min_opening_width=0.004,
+        max_opening_width=0.12,
+        collision_geometry=FixedGripperCollisionGeometry(
+            torch.tensor([[0.01, 0.0, 0.0]]), {"grasp_from_tcp": calibration.tolist()}
+        ),
+        collision_cfg=ParallelJawGraspCollisionCfg(collision_threshold=0.002),
+        annotation_cfg=GraspAnnotationCfg(disk_cache=False),
+    )
+    vertices, triangles = _geometry()
+    # The open hand point is 30 mm behind TCP X. Its negative local Z must
+    # never be mistaken for penetration of a world support plane.
+    poses = torch.eye(4).repeat(2, 2, 1, 1)
+    poses[..., 2, 3] = -0.1
+    poses[..., 0, 3] = torch.tensor([[0.029, 0.035], [0.031, torch.nan]])
+    clear = generator.open_gripper_clearance(vertices, triangles, poses.transpose(0, 1))
+    assert torch.equal(clear, torch.tensor([[False, False], [True, False]]))
+    sample.assert_not_called()
+    generator.prepare_mesh(mesh_vertices=vertices, mesh_triangles=triangles)
+    assert generator.open_gripper_clearance(vertices, triangles, poses[0, 1]).item()
+    checker.assert_called_once()
+    sample.assert_called_once()
+
+
 def test_candidate_metadata_keeps_pose_width_and_cost_aligned(
     backend: type[_Backend], monkeypatch: pytest.MonkeyPatch
 ) -> None:
