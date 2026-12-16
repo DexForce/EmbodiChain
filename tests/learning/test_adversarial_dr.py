@@ -630,3 +630,240 @@ def test_grad_advdr_normalized_heterogeneous_grads_interval_and_cancel() -> None
     torch.testing.assert_close(delta_sign, expected_sign, rtol=1e-5, atol=1e-6)
     torch.testing.assert_close(delta_norm, expected_norm, rtol=1e-5, atol=1e-6)
     assert not torch.allclose(delta_sign[:3], delta_norm[:3])
+
+
+def test_diff_mujoco_cfg_newton_guards_and_lazy_sim_import() -> None:
+    """to_dexsim_newton_cfg disables Newton CUDA graph, rejects CPU/CHA, and stays lazy."""
+    import os
+    import subprocess
+    import sys
+
+    rl_cfg = DiffMuJoCoCfg.for_rl(
+        params=(DiffPhysicsParamSpec("body_mass", 0, bounds=(0.5, 1.5), name="mass"),)
+    )
+    with pytest.raises(ValueError, match="DexUniCHA"):
+        rl_cfg.to_dexsim_solver_cfg(kernel="cha")
+    with pytest.raises(ValueError, match="CUDA"):
+        rl_cfg.to_dexsim_newton_cfg(dt=0.01, num_substeps=1, device="cpu")
+
+    newton_cfg = rl_cfg.to_dexsim_newton_cfg(
+        dt=0.01,
+        num_substeps=1,
+        device="cuda:0",
+        dexuni_kwargs={"mujoco_options": {"njmax": 100}},
+    )
+    assert newton_cfg.use_cuda_graph is False
+    assert newton_cfg.solver_cfg.mujoco_options["njmax"] % 16 == 0
+    assert newton_cfg.solver_cfg.mujoco_options["njmax"] >= 100
+
+    # Importing DiffMuJoCoCfg and building a solver config must not import lab.sim.
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; "
+                "from embodichain.learning.rl.diff_mujoco import DiffMuJoCoCfg; "
+                "DiffMuJoCoCfg.for_rl().to_dexsim_solver_cfg(); "
+                "assert 'embodichain.lab.sim' not in sys.modules; "
+                "assert 'embodichain.lab.sim.sim_manager' not in sys.modules"
+            ),
+        ],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert probe.returncode == 0, probe.stdout + probe.stderr
+
+
+def test_grad_advdr_multidim_pair_friction_and_binding_collision() -> None:
+    """GradAdvDRController handles (num_envs, 2) params and binding rejects duplicate rows."""
+    from types import SimpleNamespace
+    from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
+
+    dynamics = SimpleNamespace(
+        param_spec=SimpleNamespace(
+            index=lambda group, entity: 0, patch=lambda base, **groups: groups
+        ),
+        device="cpu",
+        worlds=2,
+        parameters=dict,
+    )
+    with pytest.raises(ValueError, match="Duplicate physics binding"):
+        DiffMuJoCoParamBinding(
+            dynamics,
+            DiffMuJoCoCfg(
+                params=(
+                    DiffPhysicsParamSpec("body_mass", "body_a", name="m_a"),
+                    DiffPhysicsParamSpec("body_mass", 0, name="m_b"),
+                )
+            ),
+        )
+
+    class _PairParamEnv(_SyntheticParamDiffEnv):
+        def physics_param_bounds(self):
+            return {
+                "pair_scalar": (0.1, 0.9),
+                "pair_vec": (
+                    torch.tensor([0.2, 0.4], device=self.device),
+                    torch.tensor([0.8, 1.2], device=self.device),
+                ),
+            }
+
+        def default_physics_params(self, *, batched: bool = True):
+            shape = (self.num_envs, 2) if batched else (2,)
+            return {
+                "pair_scalar": torch.full(shape, 0.5, device=self.device),
+                "pair_vec": torch.full(shape, 0.5, device=self.device),
+            }
+
+    for update_mode in ("sign", "normalized"):
+        env = _PairParamEnv(num_envs=4, device="cpu")
+        ctrl = GradAdvDRController(
+            AdversarialDRCfg(
+                adv_frac=0.5,
+                adv_alpha=0.2,
+                adv_warmup_updates=0,
+                adv_interval=1,
+                adv_reseed_every_adv=0,
+                update_mode=update_mode,  # type: ignore[arg-type]
+                seed=21,
+            ),
+            env,
+        )
+        assert ctrl.current_params()["pair_scalar"].shape == (4, 2)
+        assert ctrl.current_params()["pair_vec"].shape == (4, 2)
+        ctrl.before_update(0)
+        assert env._phi is not None
+        loss = (
+            env._phi["pair_scalar"][:, 0]
+            - 2.0 * env._phi["pair_scalar"][:, 1]
+            + 3.0 * env._phi["pair_vec"][:, 0]
+            - env._phi["pair_vec"][:, 1]
+        ).sum()
+        loss.backward()
+        telemetry = ctrl.after_update(0, {"skipped_update": 0.0})
+        assert telemetry["adv_dr/stepped"] == 1.0
+        state = ctrl.state_dict()
+        ctrl2 = GradAdvDRController(ctrl.cfg, _PairParamEnv(num_envs=4, device="cpu"))
+        ctrl2.load_state_dict(state)
+        for key in ("pair_scalar", "pair_vec"):
+            torch.testing.assert_close(
+                ctrl2.current_params()[key], ctrl.current_params()[key], rtol=0, atol=0
+            )
+
+
+@pytest.mark.gpu
+def test_checkpointed_bptt_compile_reduce_overhead_preserves_advdr_param_grads() -> (
+    None
+):
+    """Checkpointed BPTT + reduce-overhead CUDA graphs preserves exact AdvDR param grads."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required for reduce-overhead Grad-AdvDR regression test")
+    from torch._inductor import cudagraph_trees
+
+    class _CheckpointedParamEnv(_SyntheticParamDiffEnv):
+        def capture_checkpoint_state(self) -> tuple[tuple[torch.Tensor, ...], Any]:
+            return (self._state,), {"step_count": self._step_count.clone()}
+
+        def restore_checkpoint_state(
+            self,
+            state_tensors: tuple[torch.Tensor, ...],
+            metadata: Any,
+        ) -> torch.Tensor:
+            (self._state,) = state_tensors
+            self._step_count = metadata["step_count"].clone()
+            return self._state
+
+        def step(self, action: torch.Tensor):
+            a = action.reshape(self.num_envs, 1)
+            if self._phi is not None:
+                drag = self._phi["drag"]
+                bonus = self._phi["bonus"]
+            else:
+                defaults = self.default_physics_params(batched=True)
+                drag = defaults["drag"]
+                bonus = defaults["bonus"]
+            # Make drag and bonus couple through state dynamics across checkpoint blocks.
+            next_x = (0.8 - 0.05 * drag.unsqueeze(-1)) * self._state[:, 0:1] + 0.5 * a
+            next_v = 0.5 * self._state[:, 1:2] + (0.2 + 0.05 * bonus.unsqueeze(-1)) * a
+            next_state = torch.cat((next_x, next_v), dim=1)
+            reward = (
+                -(next_x.squeeze(-1) - 0.5).square()
+                - 0.2 * next_v.squeeze(-1).square()
+                - 0.4 * drag
+                + 0.3 * bonus
+            )
+            self._step_count += 1
+            done = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+            self._state = next_state
+            return next_state, reward, done, done.clone(), {}
+
+    def run(rollout_mode: str, *, compile_actor: bool):
+        torch.manual_seed(42)
+        torch.cuda.manual_seed_all(42)
+        env = _CheckpointedParamEnv(num_envs=8, device="cuda:0", max_steps=32)
+        actor = nn.Sequential(nn.Linear(2, 16), nn.Tanh(), nn.Linear(16, 1)).to(
+            env.device
+        )
+        policy = ActorOnly(2, 1, env.device, actor=actor)
+        if compile_actor:
+            policy.actor = torch.compile(
+                policy.actor, mode="reduce-overhead", fullgraph=True
+            )
+        algo = APG(
+            APGCfg(
+                device="cuda:0",
+                gamma=0.95,
+                optimizer=OptimizerCfg(learning_rate=1e-2),
+            ),
+            policy,
+        )
+        adv_cfg = AdversarialDRCfg(
+            adv_frac=0.5,
+            adv_alpha=0.15,
+            adv_warmup_updates=0,
+            adv_interval=1,
+            adv_reseed_every_adv=0,
+            update_mode="normalized",
+            seed=17,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode=rollout_mode,
+                segment_length=2,
+                update_horizon=5,
+                deterministic_actions=True,
+                rollout_seed=11,
+                adversarial_dr=adv_cfg,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = []
+        for _ in range(2):
+            if compile_actor:
+                torch.compiler.cudagraph_mark_step_begin()
+            metrics.append(trainer.update_once())
+        assert trainer.adversarial_dr is not None
+        return metrics, trainer.adversarial_dr.current_params()
+
+    torch._dynamo.reset()
+    cudagraph_trees.reset_cudagraph_trees()
+    try:
+        ref_metrics, ref_phi = run("complete", compile_actor=False)
+        comp_metrics, comp_phi = run("checkpointed_bptt", compile_actor=True)
+        for m_ref, m_comp in zip(ref_metrics, comp_metrics, strict=True):
+            assert m_comp["skipped_update"] == 0.0
+            assert m_comp["adv_dr/stepped"] == 1.0
+            for key in ("loss", "grad_norm"):
+                assert m_comp[key] == pytest.approx(m_ref[key], rel=1e-3, abs=1e-4)
+        for key in ("drag", "bonus"):
+            torch.testing.assert_close(
+                comp_phi[key], ref_phi[key], rtol=1e-3, atol=1e-4
+            )
+    finally:
+        cudagraph_trees.reset_cudagraph_trees()
+        torch._dynamo.reset()

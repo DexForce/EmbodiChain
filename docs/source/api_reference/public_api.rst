@@ -7851,20 +7851,31 @@ Differentiable environment configuration
 
 .. currentmodule:: embodichain.lab.differentiation
 
-Scene tasks select the transition through the Gym configuration. A bound
-environment describes its actual rollout lifecycle separately so that a
-model-only environment can use the same collector without a simulator.
+Scene tasks select the transition and optional named MuJoCo physics parameters
+through the Gym configuration.
+:class:`~embodichain.learning.rl.env.DifferentiationSpec` is re-exported here
+from :mod:`embodichain.learning.rl.env` so simulator and model-only
+environments share one rollout capability contract.
 
 .. autosummary::
 
+   DIFF_MUJOCO_PARAM_KEYS
+   DiffPhysicsParamSpec
    DifferentiationCfg
    DifferentiationSpec
+
+.. autodata:: DIFF_MUJOCO_PARAM_KEYS
+
+.. autoclass:: DiffPhysicsParamSpec
+   :members:
+   :no-index:
 
 .. autoclass:: DifferentiationCfg
    :members:
 
 .. autoclass:: DifferentiationSpec
    :members:
+   :no-index:
 
 Functional hover task
 ---------------------

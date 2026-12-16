@@ -28,14 +28,21 @@ __all__ = ["main"]
 class _RequireExecution:
     def __init__(self) -> None:
         self.skipped: list[str] = []
+        self.deselected: list[str] = []
+        self.executed: int = 0
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         if report.skipped:
             self.skipped.append(report.nodeid)
 
+    def pytest_deselected(self, items: list[pytest.Item]) -> None:
+        self.deselected.extend(item.nodeid for item in items)
+
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.skipped:
             self.skipped.append(report.nodeid)
+        elif report.when == "call":
+            self.executed += 1
 
 
 def main() -> int:
@@ -55,10 +62,13 @@ def main() -> int:
         ],
         plugins=[gate],
     )
-    if result == pytest.ExitCode.OK and gate.skipped:
+    if result == pytest.ExitCode.OK and (
+        gate.skipped or gate.deselected or gate.executed == 0
+    ):
         print(
             "DexUni qualification requires CUDA and a DexSim build with the MuJoCo adjoint. "
-            f"{len(gate.skipped)} required cases did not run.",
+            f"executed={gate.executed}, skipped={len(gate.skipped)}, "
+            f"deselected={len(gate.deselected)}.",
             file=sys.stderr,
         )
         return pytest.ExitCode.TESTS_FAILED

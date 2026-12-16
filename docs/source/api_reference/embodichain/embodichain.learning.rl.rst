@@ -44,6 +44,7 @@ collection logic, policy/model builders, and training entry points.
       DifferentiableTrainer
       DifferentiableTrainerCfg
       DifferentiableRolloutSpec
+      DifferentiationSpec
       DifferentiableEnvProtocol
       EpisodeBoundaryMode
       FullBPTTStrategy

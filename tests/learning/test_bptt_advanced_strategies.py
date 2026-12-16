@@ -436,6 +436,181 @@ def test_checkpointed_bptt_matches_full_bptt_to_machine_precision(
             ckpt_trainer.observation_normalizer.count
             == full_trainer.observation_normalizer.count
         )
+    assert list(ckpt_trainer.ret_window) == list(full_trainer.ret_window)
+    assert list(ckpt_trainer.len_window) == list(full_trainer.len_window)
+
+
+@pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
+def test_checkpointed_bptt_sparse_terminal_reward_without_entropy_matches_full_bptt(
+    algo_name: str,
+) -> None:
+    """Zero detached block-0 reward + missing entropy still backpropagates boundary adjoints."""
+
+    class _TerminalRewardOnlyEnv(_CheckpointedControlEnv):
+        def step(self, action: torch.Tensor):
+            obs, reward, term, trunc, info = super().step(action)
+            if self._step < 4:
+                reward = torch.zeros(self.num_envs, dtype=self.dtype)
+            return obs, reward, term, trunc, info
+
+    class _NoEntropyActorOnly(ActorOnly):
+        def get_action(self, *args: Any, **kwargs: Any) -> dict[str, torch.Tensor]:
+            out = super().get_action(*args, **kwargs)
+            out.pop("entropy", None)
+            return out
+
+    class _NoEntropyActorCritic(ActorCritic):
+        def get_action(self, *args: Any, **kwargs: Any) -> dict[str, torch.Tensor]:
+            out = super().get_action(*args, **kwargs)
+            out.pop("entropy", None)
+            return out
+
+    def run(mode: str):
+        torch.manual_seed(31)
+        env = _TerminalRewardOnlyEnv(num_envs=2, dtype=torch.float64)
+        actor = nn.Sequential(nn.Linear(2, 4), nn.Tanh(), nn.Linear(4, 2))
+        if algo_name == "apg":
+            policy: torch.nn.Module = _NoEntropyActorOnly(
+                2, 2, torch.device("cpu"), actor=actor
+            ).to(dtype=torch.float64)
+            algo: APG = APG(
+                APGCfg(
+                    device="cpu",
+                    optimizer=OptimizerCfg(name="sgd", learning_rate=0.05),
+                    gamma=0.95,
+                    ent_coef=0.05,
+                    max_grad_norm=100.0,
+                ),
+                policy,
+            )
+        else:
+            critic = nn.Sequential(nn.Linear(2, 4), nn.Tanh(), nn.Linear(4, 1))
+            policy = _NoEntropyActorCritic(
+                2, 2, torch.device("cpu"), actor=actor, critic=critic
+            ).to(dtype=torch.float64)
+            algo = APGActorCritic(
+                APGActorCriticCfg(
+                    device="cpu",
+                    optimizer=OptimizerCfg(name="sgd", learning_rate=0.05),
+                    critic_optimizer=OptimizerCfg(name="adam", learning_rate=0.01),
+                    critic_epochs=1,
+                    critic_minibatches=1,
+                    gamma=0.95,
+                    ent_coef=0.05,
+                    max_grad_norm=100.0,
+                    critic_max_grad_norm=100.0,
+                ),
+                policy,
+            )
+        before = [p.detach().clone() for p in policy.actor.parameters()]
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode=mode,
+                segment_length=2,
+                update_horizon=4,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        after = [p.detach().clone() for p in policy.actor.parameters()]
+        return metrics, before, after
+
+    m_full, before_full, after_full = run("complete")
+    m_ckpt, _, after_ckpt = run("checkpointed_bptt")
+    assert m_full["skipped_update"] == 0.0
+    assert m_ckpt["skipped_update"] == 0.0
+    assert m_ckpt["grad_norm"] > 0.0
+    assert m_ckpt["grad_norm"] == pytest.approx(
+        m_full["grad_norm"], rel=1e-10, abs=1e-10
+    )
+    assert any(
+        not torch.equal(b, a) for b, a in zip(before_full, after_ckpt, strict=True)
+    )
+    for pf, pc in zip(after_full, after_ckpt, strict=True):
+        torch.testing.assert_close(pc, pf, rtol=1e-10, atol=1e-10)
+
+
+def test_checkpointed_bptt_critic_obs_normalizer_matches_full_bptt() -> None:
+    """Multi-block critic_obs_normalizer updates match complete BPTT across done/valid masks."""
+
+    def run(mode: str):
+        torch.manual_seed(123)
+        env = _CheckpointedControlEnv(
+            num_envs=3,
+            dtype=torch.float64,
+            terminate_env0_at=4,
+            truncate_env1_at=6,
+            transition_weights=True,
+        )
+        actor = nn.Sequential(nn.Linear(2, 4), nn.Tanh(), nn.Linear(4, 2))
+        critic = nn.Sequential(nn.Linear(2, 4), nn.Tanh(), nn.Linear(4, 1))
+        policy = ActorCritic(
+            2,
+            2,
+            torch.device("cpu"),
+            actor=actor,
+            critic=critic,
+            critic_obs_normalization=True,
+        ).to(dtype=torch.float64)
+        policy.update_critic_normalization = policy.critic_obs_normalizer.update  # type: ignore[attr-defined]
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cpu",
+                optimizer=OptimizerCfg(name="adam", learning_rate=0.02),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=0.01),
+                critic_epochs=2,
+                critic_minibatches=2,
+                gamma=0.95,
+                gae_lambda=0.85,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+                update_critic_normalization=True,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode=mode,
+                segment_length=3,
+                update_horizon=10,
+                gradient_accumulation_steps=2,
+                deterministic_actions=True,
+                rollout_seed=7,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        torch.manual_seed(2026)
+        metrics = (trainer.update_once(), trainer.update_once())
+        return policy, metrics
+
+    full_policy, full_metrics = run("complete")
+    ckpt_policy, ckpt_metrics = run("checkpointed_bptt")
+    assert int(ckpt_policy.critic_obs_normalizer.count) > 0
+    assert int(ckpt_policy.critic_obs_normalizer.count) == int(
+        full_policy.critic_obs_normalizer.count
+    )
+    torch.testing.assert_close(
+        ckpt_policy.critic_obs_normalizer.mean,
+        full_policy.critic_obs_normalizer.mean,
+        rtol=1e-10,
+        atol=1e-10,
+    )
+    torch.testing.assert_close(
+        ckpt_policy.critic_obs_normalizer.variance,
+        full_policy.critic_obs_normalizer.variance,
+        rtol=1e-10,
+        atol=1e-10,
+    )
+    for fm, cm in zip(full_metrics, ckpt_metrics, strict=True):
+        for key in ("loss", "grad_norm", "critic_loss"):
+            assert cm[key] == pytest.approx(fm[key], rel=1e-10, abs=1e-10)
+    for pf, pc in zip(full_policy.parameters(), ckpt_policy.parameters(), strict=True):
+        torch.testing.assert_close(pc, pf, rtol=1e-10, atol=1e-10)
 
 
 @pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
@@ -927,14 +1102,129 @@ def test_ahac_actor_critic_shrink_and_contact_cut_do_not_amplify_gradients() -> 
     obj_4, grad_4, _ = run_ahac(4)
     obj_1, grad_1, _ = run_ahac(1)
     assert abs(obj_1) < 2.0 * abs(obj_16)
-    assert grad_4 <= grad_16 * 1.15
-    assert grad_1 <= grad_16 * 1.15
+    assert grad_16 * 0.25 <= grad_4 <= grad_16 * 1.15
+    assert grad_16 * 0.1 <= grad_1 <= grad_16 * 1.15
 
     # Contact cut at step 1 -> chunk lengths 1 and 15 on the exact same trajectory.
     obj_cut, grad_cut, cuts = run_ahac(16, cut_step=1)
     assert cuts == 1.0
     assert abs(obj_cut) < 2.0 * abs(obj_16)
-    assert grad_cut <= grad_16 * 1.15
+    assert grad_16 * 0.5 <= grad_cut <= grad_16 * 1.15
+
+    # Independent 2-parameter oracle: obs=[1,0] on step 1, [0,1] on steps 2..16,
+    # reward = action, critic = 0, gamma = 1, normalize_return = True.
+    # True gradient is (-1/16, -15/16) regardless of shrink cap or [1, 15] contact cut,
+    # and entropy gradients + logged loss consistency must stay invariant too.
+    class _TwoRegimeCutEnv:
+        num_envs = 2
+        device = torch.device("cpu")
+        single_observation_space = Box(-10.0, 10.0, (2,))
+        single_action_space = Box(-10.0, 10.0, (1,))
+
+        def __init__(self, *, cut_step: int | None = None) -> None:
+            self._cut_step = cut_step
+            self._step = 0
+
+        def _obs(self) -> torch.Tensor:
+            vec = [1.0, 0.0] if self._step == 0 else [0.0, 1.0]
+            return (
+                torch.tensor(vec, dtype=torch.float64).expand(self.num_envs, 2).clone()
+            )
+
+        def reset(self, *, seed=None, options=None):
+            del seed, options
+            self._step = 0
+            return self._obs(), {}
+
+        def step(self, action: torch.Tensor):
+            self._step += 1
+            reward = action[:, 0]
+            done = torch.zeros(self.num_envs, dtype=torch.bool)
+            obs = self._obs()
+            info: dict[str, Any] = {"terminal_observation": obs}
+            if self._cut_step is not None:
+                info["bptt_cut"] = torch.full(
+                    (self.num_envs,), self._step == self._cut_step, dtype=torch.bool
+                )
+            return obs, reward, done, done.clone(), info
+
+        def detach_state(self) -> torch.Tensor:
+            return self._obs()
+
+        def close(self) -> None:
+            return None
+
+    def run_oracle(
+        cap: int,
+        *,
+        cut_step: int | None = None,
+        ent_coef: float = 0.0,
+        deterministic: bool = True,
+    ) -> tuple[torch.Tensor, float | None, dict[str, float]]:
+        torch.manual_seed(17)
+        env = _TwoRegimeCutEnv(cut_step=cut_step)
+        actor = nn.Linear(2, 1, bias=False)
+        critic = nn.Linear(2, 1, bias=False)
+        with torch.no_grad():
+            actor.weight.copy_(torch.tensor([[0.3, -0.4]]))
+            critic.weight.zero_()
+        policy = ActorCritic(2, 1, env.device, actor=actor, critic=critic).to(
+            dtype=torch.float64
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cpu",
+                optimizer=OptimizerCfg(name="sgd", learning_rate=0.0),
+                gamma=1.0,
+                ent_coef=ent_coef,
+                normalize_return=True,
+                critic_epochs=1,
+                critic_minibatches=1,
+                max_grad_norm=1e6,
+            ),
+            policy,
+        )
+        strategy = AdaptiveTruncatedBPTTStrategy(min_segment_length=1)
+        strategy._current_segment_length = cap
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="ahac",
+                segment_length=16,
+                update_horizon=16,
+                deterministic_actions=deterministic,
+            ),
+            env,
+            policy,
+            algo,
+            bptt_strategy=strategy,
+        )
+        metrics = trainer.update_once()
+        assert policy.actor.weight.grad is not None
+        std_grad = (
+            None if policy.log_std.grad is None else float(policy.log_std.grad.item())
+        )
+        return policy.actor.weight.grad.detach().clone(), std_grad, metrics
+
+    expected_w_grad = torch.tensor([[-1.0 / 16.0, -15.0 / 16.0]], dtype=torch.float64)
+    for cap, cut_step in ((16, None), (16, 1), (4, None), (1, None)):
+        w_grad, _, m = run_oracle(cap, cut_step=cut_step)
+        torch.testing.assert_close(w_grad, expected_w_grad, rtol=1e-10, atol=1e-10)
+        assert m["loss"] == pytest.approx(-m["objective"], rel=1e-10, abs=1e-10)
+
+    # With ent_coef > 0, entropy gradient and logged loss must also remain invariant.
+    _, std_grad_16, m_ent_16 = run_oracle(16, ent_coef=0.5, deterministic=False)
+    assert std_grad_16 is not None and abs(std_grad_16) > 0.1
+    for cap, cut_step in ((16, 1), (4, None), (1, None)):
+        _, std_grad, m_ent = run_oracle(
+            cap, cut_step=cut_step, ent_coef=0.5, deterministic=False
+        )
+        assert std_grad == pytest.approx(std_grad_16, rel=1e-8, abs=1e-8)
+        assert m_ent["entropy"] == pytest.approx(
+            m_ent_16["entropy"], rel=1e-8, abs=1e-8
+        )
+        assert m_ent["loss"] == pytest.approx(
+            -m_ent["objective"] - 0.5 * m_ent["entropy"], rel=1e-8, abs=1e-8
+        )
 
 
 def test_ahac_shrinks_on_high_clipped_fraction_and_validates_init_and_state(
@@ -1180,5 +1470,46 @@ def test_bptt_strategies_cancel_update_on_keyboard_interrupt(
     with pytest.raises(KeyboardInterrupt):
         trainer.update_once()
     assert not algo._update_active
+    metrics = trainer.update_once()
+    assert metrics["skipped_update"] == 0.0
+
+
+def test_checkpointed_bptt_pass2_interrupt_restores_buffers_and_recovers() -> None:
+    """Interrupting Pass 2 replay restores Pass-1 buffers/state and cancels cleanly."""
+
+    class _Pass2InterruptEnv(_CheckpointedControlEnv):
+        armed = True
+
+        def step(self, action: torch.Tensor):
+            if self.armed and torch.is_grad_enabled() and self._step == 1:
+                self.armed = False
+                raise KeyboardInterrupt("simulated pass-2 interrupt")
+            return super().step(action)
+
+    torch.manual_seed(9)
+    bn = nn.BatchNorm1d(2)
+    actor = nn.Sequential(bn, nn.Linear(2, 2))
+    policy = ActorOnly(2, 2, torch.device("cpu"), actor=actor).double()
+    algo = APG(APGCfg(device="cpu", gamma=0.95), policy)
+    env = _Pass2InterruptEnv(num_envs=3, dtype=torch.float64)
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="checkpointed_bptt",
+            segment_length=2,
+            update_horizon=4,
+            deterministic_actions=True,
+        ),
+        env,
+        policy,
+        algo,
+    )
+    mean_before = bn.running_mean.detach().clone()
+    with pytest.raises(KeyboardInterrupt, match="simulated pass-2 interrupt"):
+        trainer.update_once()
+    assert not algo._update_active
+    assert env._step == 4
+    # Pass-1's post-sweep BatchNorm buffers were restored rather than block-0's initial zero mean.
+    assert not torch.allclose(bn.running_mean, mean_before)
+    assert all(p.grad is None for p in policy.parameters())
     metrics = trainer.update_once()
     assert metrics["skipped_update"] == 0.0

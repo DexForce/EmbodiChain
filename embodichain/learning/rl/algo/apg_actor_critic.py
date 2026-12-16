@@ -123,6 +123,7 @@ class APGActorCritic(APG):
     """
 
     supports_transition_weights = True
+    bootstraps_chunks = True
 
     def __init__(self, cfg: APGActorCriticCfg, policy: torch.nn.Module) -> None:
         if not hasattr(policy, "optimization_parameter_groups"):
@@ -385,6 +386,11 @@ class APGActorCritic(APG):
             backward_loss = (
                 loss if chunk.boundary_loss is None else loss + chunk.boundary_loss
             )
+            logged_objective = (
+                objective * accumulation_scale * chunk.objective_log_scale
+            )
+            logged_entropy = entropy * accumulation_scale
+            logged_loss = -logged_objective - self.cfg.ent_coef * logged_entropy
             boundary_adjoints = chunk.boundary_adjoints
             if chunk.terminal_weight_grad is not None and weight.requires_grad:
                 boundary_adjoints = (
@@ -411,9 +417,9 @@ class APGActorCritic(APG):
             self._accumulate_loss(
                 rollout,
                 loss=backward_loss,
-                objective=objective * accumulation_scale,
-                entropy=entropy * accumulation_scale,
-                logged_loss=loss,
+                objective=logged_objective,
+                entropy=logged_entropy,
+                logged_loss=logged_loss,
                 boundary_adjoints=boundary_adjoints,
             )
 

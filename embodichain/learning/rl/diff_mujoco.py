@@ -38,6 +38,7 @@ from embodichain.lab._mujoco_parameters import (
     DIFF_MUJOCO_PARAM_KEYS,
     DiffMuJoCoParamBinding,
     DiffPhysicsParamSpec,
+    _align_mujoco_adjoint_capacity,
 )
 from embodichain.utils import configclass
 
@@ -233,9 +234,9 @@ class DiffMuJoCoCfg:
         Returns:
             A :class:`dexsim.engine.newton_physics.DexUniSolverCfg`.
         """
+        if self.enabled and dexuni_kwargs.get("kernel") == "cha":
+            raise ValueError("DexUniCHA requires requires_grad=False.")
         from dexsim.engine.newton_physics import DexUniSolverCfg
-
-        from embodichain.lab.sim.cfg.physics import _align_mujoco_adjoint_capacity
 
         solver = DexUniSolverCfg(
             adjoint=self.to_dexsim_adjoint_cfg(),
@@ -257,7 +258,10 @@ class DiffMuJoCoCfg:
 
         if not math.isfinite(dt) or dt <= 0.0:
             raise ValueError("dt must be positive and finite.")
-        return NewtonCfg(
+        torch_device = torch.device(device)
+        if self.enabled and torch_device.type != "cuda":
+            raise ValueError("DexUni MuJoCo adjoint requires a CUDA device.")
+        cfg = NewtonCfg(
             device=device,
             dt=float(dt),
             num_substeps=int(num_substeps),
@@ -265,6 +269,11 @@ class DiffMuJoCoCfg:
             solver_cfg=self.to_dexsim_solver_cfg(**dict(dexuni_kwargs or {})),
             **newton_kwargs,
         )
+        if self.enabled:
+            # Newton step graph capture is disabled in gradient mode; the
+            # analytic adjoint owns its own forward CUDA graph independently.
+            cfg.use_cuda_graph = False
+        return cfg
 
 
 class DiffMuJoCoEnvMixin:

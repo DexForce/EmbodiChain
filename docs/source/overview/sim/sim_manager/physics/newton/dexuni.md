@@ -106,6 +106,7 @@ scene combinations are summarized at the end of this page.
 | Object material settings | Supported | Object-specific elasticity, friction, and damping |
 | GPU execution and CUDA Graphs | Supported | CUDA simulation and repeated execution for compatible scenes |
 | Batched environments | Supported | Independent environments, batched state access, and selected-environment reset |
+| Differentiable rigid dynamics (MuJoCo adjoint) | Supported on CUDA | Analytic backward gradients through rigid controls, contacts, and named physics parameters via `solver_cfg.adjoint` and `requires_grad=True`; see {doc}`runtime_qualification` and {doc}`/overview/rl/model_based` |
 
 ## Typical applications
 

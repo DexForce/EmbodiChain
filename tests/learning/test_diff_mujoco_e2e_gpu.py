@@ -75,7 +75,7 @@ class _DiffCartpoleMuJoCoEnv(DiffMuJoCoEnvMixin):
             collision_pipeline_cfg=None,
             dexuni_kwargs={"request_body_acceleration": False},
         )
-        newton_cfg.use_cuda_graph = False
+        assert not newton_cfg.use_cuda_graph
         self._backend = NewtonBackend(newton_cfg)
 
         for _ in range(self.num_envs):

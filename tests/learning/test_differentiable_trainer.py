@@ -135,6 +135,14 @@ class _EpisodeStatsEnv(_QuadraticActionEnv):
         done = self.steps % self.horizons == 0
         return self._state, reward, done, torch.zeros_like(done), {}
 
+    def capture_checkpoint_state(self):
+        return (self._state,), {"steps": self.steps}
+
+    def restore_checkpoint_state(self, state_tensors, metadata):
+        (self._state,) = state_tensors
+        self.steps = int(metadata["steps"])
+        return self._state
+
 
 def _make_components(
     ent_coef: float = 0.0,
@@ -337,7 +345,9 @@ def test_trainer_updates_policy_and_detaches_each_segment(monkeypatch) -> None:
     ] == [1, 2]
 
 
-@pytest.mark.parametrize("rollout_mode", ["segmented", "complete", "ahac"])
+@pytest.mark.parametrize(
+    "rollout_mode", ["segmented", "complete", "checkpointed_bptt", "ahac"]
+)
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 def test_episode_statistics_preserve_completion_order_and_bounded_history(
     rollout_mode: str,
@@ -347,11 +357,12 @@ def test_episode_statistics_preserve_completion_order_and_bounded_history(
         pytest.skip("CUDA is unavailable")
     env = _EpisodeStatsEnv(device)
     policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
+    is_complete_like = rollout_mode in {"complete", "checkpointed_bptt"}
     trainer = DifferentiableTrainer(
         DifferentiableTrainerCfg(
             rollout_mode=rollout_mode,
-            segment_length=112,
-            update_horizon=112 if rollout_mode == "complete" else 224,
+            segment_length=56 if rollout_mode == "checkpointed_bptt" else 112,
+            update_horizon=112 if is_complete_like else 224,
             gradient_accumulation_steps=2,
             deterministic_actions=True,
         ),
@@ -366,7 +377,7 @@ def test_episode_statistics_preserve_completion_order_and_bounded_history(
     expected = []
     returns, lengths = [0.0] * 3, [0] * 3
     for control in range(1, 225):
-        env_step = (control - 1) % 112 + 1 if rollout_mode == "complete" else control
+        env_step = (control - 1) % 112 + 1 if is_complete_like else control
         for row, (reward, horizon) in enumerate(((1.0, 2), (10.0, 3), (100.0, 5))):
             returns[row] += reward
             lengths[row] += 1

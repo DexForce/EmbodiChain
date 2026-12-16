@@ -22,15 +22,17 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from embodichain.lab.differentiation import DifferentiationSpec
-
 import gymnasium as gym
 import torch
 from tensordict import TensorDict
 
 from embodichain.compute.kinematics import LinkKinematics
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
-from embodichain.learning.rl.env import DifferentiableRolloutSpec, register_learning_env
+from embodichain.learning.rl.env import (
+    DifferentiableRolloutSpec,
+    DifferentiationSpec,
+    register_learning_env,
+)
 from embodichain.utils import configclass
 from embodichain.extensions.models.dynamics.rwm import (
     KinematicWorldModel,

@@ -367,9 +367,12 @@ class DifferentiableTrainer:
             collected_steps, metrics = self.bptt_strategy.run_update(
                 self, update_steps=num_steps
             )
-        except BaseException:
+        except BaseException as exc:
             if self.adversarial_dr is not None:
-                self.adversarial_dr.cancel_update()
+                try:
+                    self.adversarial_dr.cancel_update()
+                except Exception as cleanup_error:
+                    exc.add_note(f"Grad-AdvDR cleanup also failed: {cleanup_error!r}")
             raise
         if self.adversarial_dr is not None:
             adv_metrics = self.adversarial_dr.after_update(self.num_updates, metrics)

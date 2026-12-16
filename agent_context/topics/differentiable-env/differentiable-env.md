@@ -1,10 +1,11 @@
 # Differentiable environments
 
 [User guide and examples](../../../docs/source/overview/rl/model_based.md)
-describe the two environment construction paths. Training consumes
-`DifferentiableEnvProtocol` in `embodichain/learning/rl/env.py`. Keep Tensor
+describe the two environment construction paths. Training consumes `DifferentiableEnvProtocol` and the optional immutable
+`DifferentiationSpec` in `embodichain/learning/rl/env.py`. Keep Tensor
 tasks independent of the Gym hierarchy. `embodichain/lab/differentiation.py`
-owns the optional immutable `DifferentiationSpec` and Gym `DifferentiationCfg`.
+owns the Gym `DifferentiationCfg` and re-exports `DifferentiationSpec` plus
+`DiffPhysicsParamSpec`.
 Transition source, episode lifecycle and temporal gradient strategy are
 independent. Validate capabilities before collection.
 

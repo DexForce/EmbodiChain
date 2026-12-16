@@ -18,71 +18,27 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
-from dataclasses import MISSING, dataclass
+from dataclasses import MISSING
 from typing import Literal
 
-from embodichain.lab._mujoco_parameters import DiffPhysicsParamSpec
+from embodichain.lab._mujoco_parameters import (
+    DIFF_MUJOCO_PARAM_KEYS,
+    DiffPhysicsParamSpec,
+)
+from embodichain.learning.rl.env import DifferentiationSpec
 from embodichain.utils import configclass
+from embodichain.utils.configclass import _validate
 
-__all__ = ["DifferentiationCfg", "DifferentiationSpec"]
+__all__ = [
+    "DIFF_MUJOCO_PARAM_KEYS",
+    "DiffPhysicsParamSpec",
+    "DifferentiationCfg",
+    "DifferentiationSpec",
+]
 
 _Mode = Literal["kinematics", "dynamics", "ndm"]
 _MODES = ("kinematics", "dynamics", "ndm")
-
-
-@dataclass(frozen=True)
-class DifferentiationSpec:
-    """Describe a bound transition and its rollout semantics.
-
-    Args:
-        mode: Source of the state transition, independent of the host.
-        lifecycle: Same-step row replacement, independent finite horizons,
-            or a legacy tape that must finish backward before reset.
-        step_dt: Duration of one policy action in seconds.
-        recurrent_grad: Whether state gradients propagate across steps.
-        terminal_batch: Whether truncation exposes a full pre-reset observation.
-        checkpoint_replay: Whether backward replay can restore the complete state.
-        physics_params: Whether physical parameters can be bound by name.
-        signals: Additional per-transition info fields consumed by the algorithm.
-    """
-
-    mode: _Mode
-    lifecycle: Literal["same_step", "fixed_horizon", "deferred"]
-    step_dt: float
-    recurrent_grad: bool = True
-    terminal_batch: bool = False
-    checkpoint_replay: bool = False
-    physics_params: bool = False
-    signals: frozenset[str] = frozenset()
-
-    def __post_init__(self) -> None:
-        if self.mode not in _MODES or self.lifecycle not in (
-            "same_step",
-            "fixed_horizon",
-            "deferred",
-        ):
-            raise ValueError("Unknown differentiation mode or lifecycle.")
-        if (
-            isinstance(self.step_dt, bool)
-            or not math.isfinite(self.step_dt)
-            or self.step_dt <= 0
-        ):
-            raise ValueError("step_dt must be positive and finite.")
-        for flag in (
-            self.recurrent_grad,
-            self.terminal_batch,
-            self.checkpoint_replay,
-            self.physics_params,
-        ):
-            if type(flag) is not bool:
-                raise TypeError("Differentiation capabilities must be booleans.")
-        if isinstance(self.signals, str) or any(
-            not isinstance(key, str) or not key for key in self.signals
-        ):
-            raise TypeError("signals must contain nonempty field names.")
-        object.__setattr__(self, "signals", frozenset(self.signals))
 
 
 @configclass
@@ -98,7 +54,9 @@ class DifferentiationCfg:
     actuator_names: tuple[str, ...] = ()
     params: tuple[DiffPhysicsParamSpec, ...] = ()
 
-    def __post_init__(self) -> None:
+    def _validate_invariants(self, *, require_mode: bool = False) -> None:
+        if require_mode and self.mode is MISSING:
+            raise TypeError("DifferentiationCfg.mode is MISSING.")
         if self.mode is not MISSING and self.mode not in _MODES:
             raise ValueError(f"differentiation.mode must be one of {_MODES}.")
         if not isinstance(self.actuator_names, (tuple, list)) or not all(
@@ -111,6 +69,7 @@ class DifferentiationCfg:
         if not isinstance(self.params, (list, tuple)):
             raise TypeError("params must be a sequence of physics parameter specs.")
         params = []
+        seen_names: set[str] = set()
         for item in self.params:
             if isinstance(item, Mapping):
                 data = dict(item)
@@ -123,6 +82,11 @@ class DifferentiationCfg:
                 raise TypeError(
                     "Expected DiffPhysicsParamSpec in differentiation.params."
                 )
+            if item.resolved_name in seen_names:
+                raise ValueError(
+                    f"Duplicate DiffPhysicsParamSpec name {item.resolved_name!r}."
+                )
+            seen_names.add(item.resolved_name)
             params.append(item)
         self.params = tuple(params)
         if (
@@ -133,3 +97,21 @@ class DifferentiationCfg:
             raise ValueError(
                 "Named physics parameters and actuators require dynamics mode."
             )
+
+    def __post_init__(self) -> None:
+        self._validate_invariants(require_mode=False)
+
+
+def _validate_differentiation_cfg(
+    self: DifferentiationCfg, prefix: str = ""
+) -> list[str]:
+    """Validate MISSING fields and DifferentiationCfg invariants after assembly."""
+    missing = _validate(self, prefix=prefix)
+    if prefix == "":
+        self._validate_invariants(require_mode=True)
+    return missing
+
+
+_validate_differentiation_cfg.__name__ = "validate"
+_validate_differentiation_cfg.__qualname__ = "DifferentiationCfg.validate"
+DifferentiationCfg.validate = _validate_differentiation_cfg  # type: ignore[method-assign]

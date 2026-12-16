@@ -130,6 +130,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
     rollout_kind = RolloutKind.DIFFERENTIABLE
 
     supports_transition_weights = False
+    bootstraps_chunks = False
 
     def __init__(self, cfg: APGCfg, policy: torch.nn.Module) -> None:
         if cfg.max_grad_norm_before_clip < 0.0:
@@ -382,15 +383,19 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         # simulator steps. Invoke it even when this accumulation window is
         # already invalid so every rollout can release its retained graph/tape.
         if boundary_adjoints:
-            outputs = [loss, *(out for out, _ in boundary_adjoints)]
-            grad_outputs = [
-                torch.ones_like(loss),
-                *(
-                    grad.detach().to(dtype=out.dtype, device=out.device)
-                    for out, grad in boundary_adjoints
-                ),
-            ]
-            torch.autograd.backward(outputs, grad_outputs)
+            outputs: list[torch.Tensor] = []
+            grad_outputs: list[torch.Tensor] = []
+            if loss.requires_grad:
+                outputs.append(loss)
+                grad_outputs.append(torch.ones_like(loss))
+            for out, grad in boundary_adjoints:
+                if out.requires_grad:
+                    outputs.append(out)
+                    grad_outputs.append(
+                        grad.detach().to(dtype=out.dtype, device=out.device)
+                    )
+            if outputs:
+                torch.autograd.backward(outputs, grad_outputs)
         else:
             loss.backward()
         gradients = [

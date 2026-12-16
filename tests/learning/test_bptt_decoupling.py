@@ -576,7 +576,6 @@ class _CustomTwoPhaseBPTTStrategy(BPTTStrategy):
     """Example third BPTT strategy injected without modifying APG / APG-AC."""
 
     canonical_mode = "custom_two_phase"
-    prefers_update_budget = False
 
     def __init__(self) -> None:
         self.chunk_lengths: list[int] = []

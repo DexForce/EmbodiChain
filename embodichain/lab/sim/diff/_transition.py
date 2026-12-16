@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -32,6 +32,59 @@ if TYPE_CHECKING:
     from embodichain.lab.sim import SimulationManager
 
 __all__: list[str] = []
+
+
+def _world_to_env_map(
+    scene: Any,
+    arenas: tuple[str, ...],
+    body_world: torch.Tensor,
+) -> torch.Tensor:
+    """Resolve Newton world indices back to Spawn environment rows."""
+    num_envs = len(arenas)
+    handles = getattr(scene, "handles", None)
+    if not handles:
+        return torch.arange(num_envs, dtype=torch.long, device=body_world.device)
+    arena_to_env = {name: idx for idx, name in enumerate(arenas)}
+    body_world_list = body_world.detach().cpu().tolist()
+    env_to_world: dict[int, int] = {}
+    for handle in handles.values():
+        arena_name = getattr(handle, "arena_name", None)
+        if arena_name not in arena_to_env:
+            continue
+        binding = getattr(handle, "_physics_binding", None)
+        if binding is None:
+            continue
+        world: int | None = None
+        raw_world = getattr(binding, "world_index", None)
+        if raw_world is not None:
+            world = int(raw_world)
+        else:
+            root_link = getattr(binding, "root_link", None)
+            if root_link is not None and hasattr(root_link, "body_id"):
+                world = int(body_world_list[int(root_link.body_id)])
+        if world is None:
+            continue
+        env_idx = arena_to_env[arena_name]
+        existing = env_to_world.get(env_idx)
+        if existing is not None and existing != world:
+            raise ValueError(
+                f"Arena {arena_name!r} maps to multiple Newton worlds "
+                f"({existing} and {world})."
+            )
+        env_to_world[env_idx] = world
+    if not env_to_world:
+        return torch.arange(num_envs, dtype=torch.long, device=body_world.device)
+    if len(env_to_world) != num_envs or set(env_to_world.values()) != set(
+        range(num_envs)
+    ):
+        raise ValueError(
+            "Kinematics per-row reset requires a one-to-one mapping between "
+            "Spawn arenas and Newton worlds."
+        )
+    world_to_env = [0] * num_envs
+    for env_idx, world in env_to_world.items():
+        world_to_env[world] = env_idx
+    return torch.tensor(world_to_env, dtype=torch.long, device=body_world.device)
 
 
 class _SceneTransition:
@@ -72,18 +125,29 @@ class _SceneTransition:
             self.initial = self._fk(
                 snapshot, {k: snapshot.physical[k] for k in ("joint_q", "joint_qd")}
             )
-            self._world = {}
+            raw_world: dict[str, torch.Tensor] = {}
             for key in ("joint_q", "joint_qd"):
-                self._world[key] = torch.repeat_interleave(
+                raw_world[key] = torch.repeat_interleave(
                     meta["joint_world"].long(),
                     meta[key + "_start"].diff().long(),
                     output_size=self.initial.physical[key].shape[0],
                 )
-            self._world["body_q"] = self._world["body_qd"] = meta["body_world"].long()
-            if any(bool((index < 0).any()) for index in self._world.values()):
+            body_world = meta["body_world"].long()
+            raw_world["body_q"] = raw_world["body_qd"] = body_world
+            if any(
+                bool(((index < 0) | (index >= sim.num_envs)).any())
+                for index in raw_world.values()
+            ):
                 raise ValueError(
                     "Per-row FK reset cannot address global bodies or joints."
                 )
+            world_to_env = _world_to_env_map(scene, tuple(self.arenas), body_world)
+            self._world = {
+                key: world_to_env.to(index.device)[index].to(
+                    self.initial.physical[key].device
+                )
+                for key, index in raw_world.items()
+            }
             return
 
         # Older Scene APIs expose functional stepping and reset for providers
@@ -110,12 +174,15 @@ class _SceneTransition:
                     [cfg.actuator_names.index(name) for name in names],
                     device=self.service.device,
                 )
-        elif tuple(scene.dynamics_capabilities().supported_control_fields or ()) != (
-            "joint_f",
-        ):
-            raise ValueError(
-                "ndm requires a functional effort provider with joint_f controls."
-            )
+        elif cfg.mode == "ndm":
+            if tuple(scene.dynamics_capabilities().supported_control_fields or ()) != (
+                "joint_f",
+            ):
+                raise ValueError(
+                    "ndm requires a functional effort provider with joint_f controls."
+                )
+        else:
+            raise ValueError(f"Unknown differentiation mode {cfg.mode!r}.")
         self.initial = scene.create_functional_state()
 
     def check_current(self) -> None:

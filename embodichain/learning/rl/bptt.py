@@ -124,6 +124,11 @@ class DifferentiableRolloutChunk:
             ``boundary_loss``).
         return_horizon: Optional denominator used by ``APGActorCritic`` when
             ``normalize_return=True``; defaults to ``rollout.num_steps``.
+        objective_log_scale: Positive multiplier applied only to logged
+            ``objective`` and ``loss`` metrics (never to backward gradients).
+            Used by multi-chunk bootstrapped strategies such as AHAC so the
+            reported objective stays step-weighted while per-step actor and
+            entropy gradients keep uniform ``1 / return_horizon`` scaling.
         critic_sequence_id: Optional identifier grouping detached critic
             batches from split checkpoint blocks so ``APGActorCritic`` computes
             TD(lambda) targets over the chronological full sequence.
@@ -145,6 +150,7 @@ class DifferentiableRolloutChunk:
     terminal_weight_grad: torch.Tensor | None = None
     bootstrap_terminal: bool = True
     return_horizon: int | None = None
+    objective_log_scale: float = 1.0
     critic_sequence_id: int | None = None
     critic_chunk_index: int = 0
     metadata: Mapping[str, float] = field(default_factory=dict)
@@ -156,13 +162,19 @@ class DifferentiableRolloutChunk:
                 "episode_boundary",
                 EpisodeBoundaryMode(self.episode_boundary),
             )
+        if (
+            isinstance(self.objective_log_scale, bool)
+            or not isinstance(self.objective_log_scale, (int, float))
+            or not math.isfinite(self.objective_log_scale)
+            or float(self.objective_log_scale) <= 0.0
+        ):
+            raise ValueError("objective_log_scale must be finite and positive.")
 
 
 class BPTTStrategy(ABC):
     """Controls temporal rollout unrolling, truncation boundaries, and cleanup."""
 
     canonical_mode: str
-    prefers_update_budget: bool = False
     supports_fixed_horizon: bool = False
 
     def state_dict(self) -> dict[str, Any]:
@@ -243,7 +255,6 @@ class TruncatedBPTTStrategy(BPTTStrategy):
     """
 
     canonical_mode = "segmented"
-    prefers_update_budget = False
 
     def validate_config(
         self,
@@ -328,7 +339,6 @@ class FullBPTTStrategy(BPTTStrategy):
     """
 
     canonical_mode = "complete"
-    prefers_update_budget = True
     supports_fixed_horizon = True
 
     def validate_config(
@@ -547,7 +557,6 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
     """
 
     canonical_mode = "checkpointed_bptt"
-    prefers_update_budget = True
     supports_fixed_horizon = True
 
     def validate_config(
@@ -633,6 +642,12 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                 for p in trainer.algorithm._optimization_parameters()
                 if p.is_cuda and p.requires_grad
             }
+            if trainer.adversarial_dr is not None:
+                pending_grads.update(
+                    leaf
+                    for leaf in trainer.adversarial_dr.active_grad_tensors()
+                    if leaf.is_cuda and leaf.requires_grad
+                )
             for mb_idx in range(accumulation_steps):
                 spec = FullBPTTStrategy._prepare_rollout(trainer)
                 seed = trainer.cfg.rollout_seed if trainer._rollout_index == 0 else None
@@ -674,7 +689,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                                 tuple(t.clone() for t in saved_tensors),
                                 deepcopy(saved_meta),
                             )
-                            trainer.collector._observation = obs
+                            trainer.collector.set_observation(obs)
                     with torch.no_grad():
                         rollout = trainer._collect_rollout(block_len)
                     sample_reward = rollout.transitions[0].reward
@@ -776,7 +791,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                         obs = env.restore_checkpoint_state(
                             state_in, deepcopy(ckpt.metadata)
                         )
-                        trainer.collector._observation = obs
+                        trainer.collector.set_observation(obs)
                         _restore_torch_rng(ckpt.rng_state, device)
                         _restore_policy_buffers(trainer.policy, ckpt.policy_buffers)
 
@@ -853,7 +868,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                     restored_obs = env.restore_checkpoint_state(
                         post_pass1_tensors, post_pass1_meta
                     )
-                    trainer.collector._observation = restored_obs
+                    trainer.collector.set_observation(restored_obs)
                     trainer.collector.detach_state()
                     del (
                         restored_obs,
@@ -910,7 +925,6 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
     """
 
     canonical_mode = "adaptive_truncated_bptt"
-    prefers_update_budget = False
 
     def __init__(
         self,
@@ -1116,21 +1130,28 @@ class AdaptiveTruncatedBPTTStrategy(BPTTStrategy):
                 rollout = trainer._collect_rollout(
                     chunk_budget, stop_condition=_stop_condition
                 )
-                # Value-bootstrapped algorithms (e.g. APGActorCritic) bootstrap
-                # a full O(1) return on every chunk; weight each chunk by its
-                # fraction of the update horizon and keep one shared return
-                # denominator so shrinking or contact-cutting never amplifies
-                # gradients or inverts chunk weights.
-                bootstrapped = trainer.algorithm.supports_transition_weights
+                # Value-bootstrapped algorithms (e.g. APGActorCritic)
+                # differentiate through every policy step inside each chunk;
+                # dividing by one shared return_horizon keeps every step's
+                # actor and entropy gradient weighted by 1 / steps across
+                # contact cuts and horizon shrinks without double-scaling by
+                # rollout.num_steps / steps, while objective_log_scale keeps
+                # the reported bootstrapped objective step-weighted.
+                bootstrapped = getattr(
+                    trainer.algorithm,
+                    "bootstraps_chunks",
+                    trainer.algorithm.supports_transition_weights,
+                )
                 chunk = DifferentiableRolloutChunk(
                     rollout=rollout,
                     episode_boundary=EpisodeBoundaryMode.RESTART,
                     carry_discount=True,
                     objective_scale=1.0,
-                    accumulation_scale=(
+                    accumulation_scale=1.0,
+                    return_horizon=steps if bootstrapped else None,
+                    objective_log_scale=(
                         rollout.num_steps / steps if bootstrapped else 1.0
                     ),
-                    return_horizon=steps if bootstrapped else None,
                 )
                 trainer.algorithm.accumulate(chunk)
                 trainer._update_observation_normalizer(rollout)

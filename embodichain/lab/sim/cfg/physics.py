@@ -27,6 +27,7 @@ from typing import Any, Literal, Sequence, TYPE_CHECKING
 import numpy as np
 import torch
 
+from embodichain.lab._mujoco_parameters import _align_mujoco_adjoint_capacity
 from embodichain.utils import configclass, logger
 
 if TYPE_CHECKING:
@@ -687,23 +688,6 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
         )
         cfg.use_cuda_graph = self.use_cuda_graph and not self.requires_grad
         return cfg
-
-
-def _align_mujoco_adjoint_capacity(solver: DexUniSolverCfg) -> DexUniSolverCfg:
-    """Keep dense MuJoCo Warp constraint arrays on the same per-world stride."""
-    # DexSim's adjoint uses one stride for all constraints. MuJoCo Warp
-    # pads J, D and state to 16 rows but leaves type and force unpadded.
-    # Mismatched strides silently drop contact gradients after world zero.
-    options = solver.mujoco_options
-    rows = options.get("njmax")
-    if rows is None:
-        # Four pyramidal rows per contact plus space for joint limits.
-        contacts = max(options.get("nconmax") or 64, solver.adjoint.max_contacts or 0)
-        rows = 4 * contacts + 128
-    aligned = (rows + 15) // 16 * 16
-    if options.get("njmax") == aligned:
-        return solver
-    return replace(solver, mujoco_options={**options, "njmax": aligned})
 
 
 def _builtin_newton_solver_type(solver_type: str) -> str | None:

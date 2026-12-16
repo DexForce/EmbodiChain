@@ -16,7 +16,7 @@ lightweight learning environments remain independent.
 | Policy API, registry and observation groups | `embodichain/learning/rl/policies/` |
 | Standard collection/storage | `embodichain/learning/rl/collector/`, `buffer/` |
 | Standard trainer and optimizer scheduling | `embodichain/learning/rl/utils/trainer.py`, `utils/optimizer.py` |
-| Differentiable collection/training | `embodichain/learning/rl/differentiable_trainer.py`, `collector/` |
+| Differentiable collection/training | `embodichain/learning/rl/differentiable_trainer.py`, `bptt.py`, `collector/` |
 | Completed-episode evaluation | `embodichain/learning/rl/evaluation.py` |
 | Checkpoint, manifest and policy Viewer | `embodichain/learning/rl/checkpoint.py`, `policy_evaluation/` |
 | Official deployment/agent settings | `embodichain/extensions/tasks/configs/tasks/<domain>/<task>/agents/` |

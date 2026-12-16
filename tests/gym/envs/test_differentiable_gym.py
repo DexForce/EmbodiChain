@@ -78,16 +78,29 @@ def _exercise(mode: str) -> None:
         obs, *_ = env.step(torch.zeros_like(action))
         (grad,) = torch.autograd.grad(obs[:, 0].sum(), action)
         assert grad[0].abs().sum() == 0 and grad[1, 0] > 0
+        if mode == "kinematics":
+            assert grad[1, 0].item() == pytest.approx(
+                env.differentiation_spec.step_dt, rel=1e-5
+            )
         env.detach_state()
         final_action = torch.zeros_like(action, requires_grad=True)
         live, _, _, truncated, info = env.step(final_action)
         assert truncated.tolist() == [False, True]
+        assert info["terminal_observation_mask"].tolist() == [False, True]
         terminal = info["terminal_observation"]
         assert terminal.shape == live.shape == (2, 6)
         torch.testing.assert_close(terminal[0], live[0])
+        assert not torch.allclose(terminal[1], live[1])
         assert env.elapsed_steps.tolist() == [2, 0]
         terminal[:, 0].sum().backward()
         assert (final_action.grad[:, 0] > 0).all()
+        if mode == "kinematics":
+            torch.testing.assert_close(
+                final_action.grad[:, 0],
+                torch.full((2,), env.differentiation_spec.step_dt, device=env.device),
+                rtol=1e-5,
+                atol=1e-6,
+            )
         assert env.sim.spawn_result.get_simulation_step() == clock
     finally:
         env.close(exit_process=False)
@@ -117,6 +130,7 @@ def _exercise(mode: str) -> None:
     recipe["algorithm"]["cfg"].update(critic_epochs=1, critic_minibatches=1)
     if mode == "dynamics":
         recipe["trainer"]["adversarial_dr"]["adv_warmup_updates"] = 0
+        recipe["trainer"]["adversarial_dr"]["update_mode"] = "normalized"
     results = []
     for rollout_mode in ("complete", "checkpointed_bptt"):
         recipe["trainer"]["rollout_mode"] = rollout_mode
@@ -269,9 +283,17 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
     """Verify DifferentiationCfg/Spec, _SceneTransition target reordering, and contact_impulse."""
     from types import SimpleNamespace
     import torch
-    from embodichain.lab.differentiation import DifferentiationCfg, DifferentiationSpec
-    from embodichain.lab._mujoco_parameters import DiffPhysicsParamSpec
+    import embodichain.lab
+    from embodichain.lab.differentiation import (
+        DIFF_MUJOCO_PARAM_KEYS,
+        DiffPhysicsParamSpec,
+        DifferentiationCfg,
+        DifferentiationSpec,
+    )
     from embodichain.lab.sim.diff import _transition as transition_mod
+
+    assert embodichain.lab.differentiation.DifferentiationCfg is DifferentiationCfg
+    assert "body_mass" in DIFF_MUJOCO_PARAM_KEYS
 
     # 1. DifferentiationSpec / DifferentiationCfg validation & deferred MISSING assembly.
     spec = DifferentiationSpec(
@@ -283,7 +305,8 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
     with pytest.raises(TypeError, match="booleans"):
         DifferentiationSpec("kinematics", "same_step", 0.02, recurrent_grad=1)  # type: ignore[arg-type]
 
-    # Deferred MISSING assembly allows setting params/actuator_names before mode.
+    # Deferred MISSING assembly allows setting params/actuator_names before mode,
+    # and validate() enforces mode spelling, non-dynamics exclusions, and uniqueness.
     deferred = DifferentiationCfg(
         actuator_names=("b", "a"),
         params=(
@@ -296,6 +319,26 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
     deferred.validate()
     with pytest.raises(ValueError, match="dynamics mode"):
         DifferentiationCfg(mode="kinematics", actuator_names=("a",))
+    with pytest.raises(ValueError, match="differentiation\\.mode must be one of"):
+        DifferentiationCfg(mode="dynamic")  # type: ignore[arg-type]
+    bad_deferred = DifferentiationCfg(actuator_names=("a",))
+    bad_deferred.mode = "kinematics"
+    with pytest.raises(ValueError, match="dynamics mode"):
+        bad_deferred.validate()
+    bad_mode = DifferentiationCfg()
+    bad_mode.mode = "dynamic"  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="differentiation\\.mode must be one of"):
+        bad_mode.validate()
+    with pytest.raises(ValueError, match="Duplicate actuator_names"):
+        DifferentiationCfg(mode="dynamics", actuator_names=("a", "a"))
+    with pytest.raises(ValueError, match="Duplicate DiffPhysicsParamSpec"):
+        DifferentiationCfg(
+            mode="dynamics",
+            params=(
+                DiffPhysicsParamSpec("body_mass", 0, name="m"),
+                DiffPhysicsParamSpec("body_mass", 1, name="m"),
+            ),
+        )
 
     # 2. _SceneTransition actuator_names reordering, wrench-only safety, excess columns,
     # and num_substeps=1 contact_impulse accumulation.
@@ -393,14 +436,85 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
     with pytest.raises(ValueError, match="actuator columns"):
         tr.advance(tr.initial, {"target": torch.zeros(2, 4)})
 
+    # Topology revision change must invalidate check_current() immediately.
+    sim.spawn_result.topology_revision = 2
+    with pytest.raises(RuntimeError, match="Differentiable scene changed"):
+        tr.check_current()
+
+    # 3. Kinematics partial reset must remap Spawn arenas -> Newton worlds even when
+    # Spawn replica order differs from Newton world indices.
+    monkeypatch.setattr(
+        transition_mod,
+        "_newton_fk",
+        lambda _model, q, qd: (q.clone(), qd.clone()),
+    )
+    kin_scene = SimpleNamespace(
+        topology_revision=1,
+        handles={
+            "h0": SimpleNamespace(
+                arena_name="arena_0", _physics_binding=SimpleNamespace(world_index=0)
+            ),
+            "h1": SimpleNamespace(
+                arena_name="arena_1", _physics_binding=SimpleNamespace(world_index=2)
+            ),
+            "h2": SimpleNamespace(
+                arena_name="arena_2", _physics_binding=SimpleNamespace(world_index=1)
+            ),
+        },
+        dynamics_metadata=lambda: {
+            "world_count": 3,
+            "particle_count": 0,
+            "solver_type": "semi_implicit",
+            "joint_world": torch.tensor([0, 1, 2]),
+            "joint_q_start": torch.tensor([0, 1, 2, 3]),
+            "joint_qd_start": torch.tensor([0, 1, 2, 3]),
+            "body_world": torch.tensor([0, 1, 2]),
+        },
+        dynamics_snapshot=lambda: _FakeState(
+            physical={
+                "joint_q": torch.tensor([10.0, 20.0, 30.0]),
+                "joint_qd": torch.zeros(3),
+            }
+        ),
+    )
+    kin_sim = SimpleNamespace(
+        num_envs=3,
+        spawn_result=kin_scene,
+        _spawn_scene=SimpleNamespace(arena_names=("arena_0", "arena_1", "arena_2")),
+        differentiable_runtime=SimpleNamespace(model=object()),
+        sim_config=SimpleNamespace(
+            physics_dt=0.02,
+            physics_cfg=SimpleNamespace(num_substeps=1),
+        ),
+    )
+    kin_tr = transition_mod._SceneTransition(
+        kin_sim, DifferentiationCfg(mode="kinematics"), intervals=1
+    )
+    live_q = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)
+    live_state = _FakeState(
+        physical={
+            "joint_q": live_q,
+            "joint_qd": torch.zeros(3),
+            "body_q": live_q,
+            "body_qd": torch.zeros(3),
+        }
+    )
+    # Reset Spawn env 1 (arena_1 -> Newton world 2); worlds 0 and 1 must keep values & grads.
+    after_reset = kin_tr.reset_rows(live_state, torch.tensor([1]), (1,))
+    torch.testing.assert_close(
+        after_reset.physical["joint_q"], torch.tensor([1.0, 2.0, 30.0])
+    )
+    (grad_q,) = torch.autograd.grad(after_reset.physical["joint_q"].sum(), live_q)
+    torch.testing.assert_close(grad_q, torch.tensor([1.0, 1.0, 0.0]))
+
 
 def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> None:
     """Verify NoRender/Viser/sync_to_renderer/add_events guards and reset edge cases on CPU."""
     import torch
     from types import SimpleNamespace
-    from embodichain.lab.differentiation import DifferentiationCfg
+    from embodichain.lab.differentiation import DifferentiationCfg, DifferentiationSpec
     from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
-    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnvCfg
+    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv, EmbodiedEnvCfg
     from embodichain.lab.gym.envs.episode_context import EpisodeContext
     from embodichain.lab.sim.cfg import NewtonPhysicsCfg
     from embodichain.lab.sim.sim_manager import SimulationManagerCfg
@@ -428,6 +542,8 @@ def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> No
         DifferentiableEnv(make_cfg(visualization=VisualizationCfg(backend="viser")))
     with pytest.raises(ValueError, match="headless NoRender"):
         DifferentiableEnv(make_cfg(sync_to_renderer=True))
+    with pytest.raises(ValueError, match="DifferentiableEnv"):
+        EmbodiedEnv(make_cfg())
 
     # Bare managed env to exercise add_events and empty/non-contiguous/all-done resets.
     env = object.__new__(DifferentiableEnv)
@@ -453,7 +569,14 @@ def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> No
     env._observe = lambda state, task: state.physical["x"] + 0.0 * task["goal"]
 
     class _MockExec:
+        stale = False
+
+        def check_current(self) -> None:
+            if self.stale:
+                raise RuntimeError("Differentiable scene changed.")
+
         def reset_rows(self, state, ids, rows):
+            self.check_current()
             if len(rows) == 3:
                 return SimpleNamespace(
                     physical={"x": torch.zeros(3, 1)},
@@ -473,6 +596,9 @@ def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> No
             )
 
     env._executor = _MockExec()
+    env.differentiation_spec = DifferentiationSpec(
+        "kinematics", "same_step", 0.02, checkpoint_replay=True
+    )
 
     # add_events rejects non-empty events on managed differentiable env.
     with pytest.raises(ValueError, match="events"):
@@ -496,6 +622,72 @@ def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> No
     torch.testing.assert_close(obs_full, torch.zeros(3, 1))
     assert not obs_full.requires_grad
     assert env._elapsed_steps.tolist() == [0, 0, 0]
+
+    # Checkpoint capture/restore preserves history, valid_history_lengths, and int task state.
+    class _StateObj:
+        def __init__(self, physical, history, valid_history_lengths):
+            self.physical = physical
+            self.history = history
+            self.valid_history_lengths = valid_history_lengths
+
+    env._state = _StateObj(
+        {"x": torch.tensor([[1.0], [2.0], [3.0]])},
+        {"h": torch.tensor([[4.0], [5.0], [6.0]])},
+        torch.tensor([1, 2, 3], dtype=torch.long),
+    )
+    env._task_state = {
+        "goal": torch.tensor([[10.0], [20.0], [30.0]]),
+        "phase": torch.tensor([0, 1, 2], dtype=torch.long),
+    }
+    env._elapsed_steps = torch.tensor([2, 3, 4], dtype=torch.long)
+    tensors, meta = env.capture_checkpoint_state()
+    assert len(tensors) == 3  # x, h, goal (int phase stays in metadata)
+    restored_obs = env.restore_checkpoint_state(
+        tuple(t.detach().clone().requires_grad_(True) for t in tensors), meta
+    )
+    assert restored_obs.requires_grad
+    assert env._state.valid_history_lengths.tolist() == [1, 2, 3]
+    assert env._task_state["phase"].tolist() == [0, 1, 2]
+    assert env._elapsed_steps.tolist() == [2, 3, 4]
+    env._state.valid_history_lengths.zero_()
+    env.restore_checkpoint_state(tensors, meta)
+    assert env._state.valid_history_lengths.tolist() == [1, 2, 3]
+    with pytest.raises(ValueError, match="Incompatible functional checkpoint"):
+        env.restore_checkpoint_state(tensors, {**meta, "binding": -1})
+
+    # BaseException in reset() aborts EpisodeContext initialization and clears _started.
+    orig_init_task = env._initial_task_state
+
+    def _interrupt_init(_ids, _rng):
+        raise KeyboardInterrupt("reset interrupted")
+
+    env._initial_task_state = _interrupt_init
+    with pytest.raises(KeyboardInterrupt, match="reset interrupted"):
+        env.reset()
+    assert not env._started
+    env._initial_task_state = orig_init_task
+    env._started = True
+
+    # Stale scene revision and _closed must guard detach_state & physics param accessors.
+    env._executor.stale = True
+    for fn in (
+        env.detach_state,
+        env.physics_param_bounds,
+        env.default_physics_params,
+        lambda: env.set_physics_params(None),
+    ):
+        with pytest.raises(RuntimeError, match="Differentiable scene changed"):
+            fn()
+    env._executor.stale = False
+    env._closed = True
+    for fn in (
+        env.detach_state,
+        env.physics_param_bounds,
+        env.default_physics_params,
+        lambda: env.set_physics_params(None),
+    ):
+        with pytest.raises(RuntimeError, match="closed"):
+            fn()
 
 
 def test_differentiable_trainer_and_collector_spec_guards(tmp_path: Path) -> None:

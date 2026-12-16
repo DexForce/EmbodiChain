@@ -171,11 +171,6 @@ class DifferentiableEnv(EmbodiedEnv):
 
         cfg = self.cfg.differentiation
         self._executor = _SceneTransition(self.sim, cfg, self.cfg.sim_steps_per_control)
-        signals = (
-            frozenset({"contact_impulse"})
-            if cfg.mode == "dynamics" and self.sim_cfg.physics_cfg.num_substeps == 1
-            else frozenset()
-        )
         self.differentiation_spec = DifferentiationSpec(
             cfg.mode,
             "same_step",
@@ -183,7 +178,7 @@ class DifferentiableEnv(EmbodiedEnv):
             terminal_batch=True,
             checkpoint_replay=self._supports_replay,
             physics_params=bool(cfg.params),
-            signals=signals,
+            signals=self._differentiation_signals(),
         )
         self._started = False
         self._state = self._executor.initial
@@ -194,6 +189,21 @@ class DifferentiableEnv(EmbodiedEnv):
                 torch.arange(self.num_envs, device=self.device), preview_rng
             )
             self._obs = self._observe(self._state, self._task_state)
+
+    def _differentiation_signals(self) -> frozenset[str]:
+        """Declare per-transition info signal names exposed by this managed task."""
+        if (
+            self._managed
+            and self.cfg.differentiation.mode == "dynamics"
+            and self.sim_cfg.physics_cfg.num_substeps == 1
+        ):
+            return frozenset({"contact_impulse"})
+        return frozenset()
+
+    def _require_active_managed(self) -> None:
+        if self._closed:
+            raise RuntimeError("DifferentiableEnv is closed.")
+        self._executor.check_current()
 
     def _initial_task_state(
         self, ids: torch.Tensor, rng: torch.Generator
@@ -317,7 +327,7 @@ class DifferentiableEnv(EmbodiedEnv):
                 self._started = True
                 if not self._replaying:
                     context._finish_initialization(ids)
-            except Exception as exc:
+            except BaseException as exc:
                 self._started = False
                 if not self._replaying:
                     context._abort_initialization(ids, exc)
@@ -331,6 +341,8 @@ class DifferentiableEnv(EmbodiedEnv):
         torch.Tensor,
         dict[str, Any],
     ]:
+        if self._closed:
+            raise RuntimeError("DifferentiableEnv is closed.")
         if not self._started:
             raise RuntimeError("Call reset() before a functional step.")
         action = torch.as_tensor(action, device=self.device, dtype=torch.float32)
@@ -371,6 +383,7 @@ class DifferentiableEnv(EmbodiedEnv):
         """Detach recurrent tensors while keeping episode progress and parameters."""
         if not self._managed:
             raise RuntimeError("Legacy Warp tasks own their recurrent state.")
+        self._require_active_managed()
         s = self._state
         self._state = type(s)(
             {k: v.detach() for k, v in s.physical.items()},
@@ -383,6 +396,8 @@ class DifferentiableEnv(EmbodiedEnv):
 
     def physics_param_bounds(self) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
         """Return bounds for the selected physical parameters."""
+        if self._managed:
+            self._require_active_managed()
         return (
             self._executor.binding.physics_param_bounds()
             if self.differentiation_spec.physics_params
@@ -393,6 +408,8 @@ class DifferentiableEnv(EmbodiedEnv):
         self, *, batched: bool = True
     ) -> dict[str, torch.Tensor]:
         """Return detached nominal values, optionally batched by world."""
+        if self._managed:
+            self._require_active_managed()
         return (
             self._executor.binding.default_physics_params(batched=batched)
             if self.differentiation_spec.physics_params
@@ -401,6 +418,8 @@ class DifferentiableEnv(EmbodiedEnv):
 
     def set_physics_params(self, params: Mapping[str, torch.Tensor] | None) -> None:
         """Bind named parameters to future steps without detaching their gradients."""
+        if self._managed:
+            self._require_active_managed()
         if not self.differentiation_spec.physics_params:
             raise ValueError("This task exposes no differentiable physics parameters.")
         self._executor.binding.set_physics_params(params)
@@ -420,6 +439,8 @@ class DifferentiableEnv(EmbodiedEnv):
         self,
     ) -> tuple[tuple[torch.Tensor, ...], dict[str, Any]]:
         """Return connected continuous tensors plus discrete state for replay."""
+        if self._closed:
+            raise RuntimeError("DifferentiableEnv is closed.")
         if not self.differentiation_spec.checkpoint_replay or not self._started:
             raise RuntimeError("Task is not ready for checkpoint replay.")
         self._executor.check_current()
@@ -459,6 +480,8 @@ class DifferentiableEnv(EmbodiedEnv):
         Returns:
             The reconstructed current observation, without resampling.
         """
+        if self._closed:
+            raise RuntimeError("DifferentiableEnv is closed.")
         if not self.differentiation_spec.checkpoint_replay or metadata["binding"] != id(
             self._executor
         ):
@@ -471,7 +494,8 @@ class DifferentiableEnv(EmbodiedEnv):
             }
             for group in metadata["fields"]
         )
-        state = type(self._state)(physical, history, metadata["lengths"])
+        lengths = None if metadata["lengths"] is None else metadata["lengths"].clone()
+        state = type(self._state)(physical, history, lengths)
         self._elapsed_steps = metadata["elapsed"].clone()
         self.get_generator("differentiation").set_state(metadata["rng"].cpu())
         self._state, self._task_state = state, task
