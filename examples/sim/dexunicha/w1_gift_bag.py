@@ -45,6 +45,10 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg
+from embodichain.lab.visualization import (
+    add_viser_args_to_parser,
+    visualization_cfg_from_args,
+)
 
 from ._scene import DT, frames, simulation
 
@@ -312,6 +316,7 @@ def main() -> None:
         default=960,
         help="Run 2–960 steps. The complete 16 s motion takes 960 steps.",
     )
+    add_viser_args_to_parser(parser)
     args = parser.parse_args()
     if not 2 <= args.steps <= 960:
         parser.error("--steps must be between 2 and 960")
@@ -321,6 +326,7 @@ def main() -> None:
     with TemporaryDirectory(prefix="cha_w1_") as directory:
         sim = simulation(
             headless=args.headless,
+            visualization=visualization_cfg_from_args(args),
             video=args.video,
             graph=not args.no_cuda_graph,
             gift=True,

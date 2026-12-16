@@ -36,6 +36,7 @@ from embodichain.lab.sim.cfg import (
     RenderCfg,
     SurfaceDeformablePhysicsCfg,
 )
+from embodichain.lab.visualization import VisualizationCfg
 from embodichain.utils import configclass
 
 if TYPE_CHECKING:
@@ -55,7 +56,12 @@ class _GiftBagRenderCfg(RenderCfg):
 
 
 def simulation(
-    *, headless: bool, graph: bool, video: Path | None, gift: bool = False
+    *,
+    headless: bool,
+    visualization: VisualizationCfg,
+    graph: bool,
+    video: Path | None,
+    gift: bool = False,
 ) -> SimulationManager:
     """Build one CUDA scene with full-surface rigid/cloth contacts."""
     from dexsim.engine import newton_physics
@@ -67,16 +73,17 @@ def simulation(
             "These examples require DexSim's DexUniCHA solver and "
             "EmbodiChain's newton_cha cloth material support."
         )
+    headless = headless or video is not None or visualization.backend != "none"
     if (
         sys.platform.startswith("linux")
         and not os.environ.get("DISPLAY")
         and not os.environ.get("WAYLAND_DISPLAY")
     ):
-        if video is not None:
+        if video is not None or visualization.backend == "dexsim-web":
             os.environ.setdefault("SDL_VIDEODRIVER", "offscreen")
         elif not headless and not os.environ.get("SDL_VIDEODRIVER"):
             raise RuntimeError(
-                "No display detected. Use --headless or --video output.mp4."
+                "No display detected. Use --viser, --web, --headless or --video output.mp4."
             )
     physics = NewtonPhysicsCfg(
         device="cuda:0",
@@ -103,7 +110,8 @@ def simulation(
             "soft_contact_max": 131072 if gift else 16384,
         },
     )
-    renderer = "no-render" if headless and video is None else "rt"
+    native = not headless or video is not None or visualization.backend == "dexsim-web"
+    renderer = "rt" if native else "no-render"
     render_cfg = (
         _GiftBagRenderCfg(renderer="rt", max_bounces=16)
         if gift and renderer == "rt"
@@ -112,7 +120,8 @@ def simulation(
     return SimulationManager(
         SimulationManagerCfg(
             physics_cfg=physics,
-            headless=headless or video is not None,
+            headless=headless,
+            visualization=visualization,
             enable_ground_plane=False,
             enable_entity_gizmo=False,
             robot_ik_gizmo=None,
@@ -132,7 +141,8 @@ def frames(
 ) -> Iterator[int]:
     """Yield the prepared state at frame zero, then advance physics at 60 Hz."""
     window = not sim.sim_config.headless
-    if window or video is not None:
+    browser = sim.sim_config.visualization.backend != "none"
+    if sim.has_native_renderer:
         sim.add_light(
             LightCfg(
                 uid="key",
@@ -188,14 +198,15 @@ def frames(
                 sim.render_camera_group([camera.group_id])
         for frame in range(1, steps + 1):
             start = time.monotonic()
-            sim.update(step=1, render_final_step=window)
+            # Recorded frames publish browser updates inside render_frame below.
+            sim.update(step=1, render_final_step=window or (browser and video is None))
             if video is not None and (frame % 2 == 0 or frame == steps):
                 with sim.render_frame():
                     sim.render_camera_group([camera.group_id])
                     camera.update(fetch_only=True)
                 writer.append_data(camera.get_data()["color"][0, ..., :3].cpu().numpy())
             yield frame
-            if window:
-                if not sim.is_viewer_open:
-                    return
+            if window and not sim.is_viewer_open:
+                return
+            if window or browser:
                 time.sleep(max(0.0, DT - (time.monotonic() - start)))

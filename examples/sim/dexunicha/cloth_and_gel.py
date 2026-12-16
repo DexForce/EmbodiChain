@@ -36,6 +36,10 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.shapes import CubeCfg, MeshCfg
+from embodichain.lab.visualization import (
+    add_viser_args_to_parser,
+    visualization_cfg_from_args,
+)
 
 from ._scene import frames, simulation
 
@@ -194,11 +198,15 @@ def main() -> None:
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--no-cuda-graph", action="store_true")
     parser.add_argument("--steps", type=int, default=180)
+    add_viser_args_to_parser(parser)
     args = parser.parse_args()
     if args.steps < 1:
         parser.error("--steps must be positive")
     sim = simulation(
-        headless=args.headless, video=args.video, graph=not args.no_cuda_graph
+        headless=args.headless,
+        visualization=visualization_cfg_from_args(args),
+        video=args.video,
+        graph=not args.no_cuda_graph,
     )
     try:
         _run(sim, args.steps, args.video)

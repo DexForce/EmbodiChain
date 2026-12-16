@@ -297,25 +297,16 @@ def _run_composed(tmp_path):
         sim.destroy(exit_process=False)
 
 
-def _in_subprocess(case: str, tmp_path: Path) -> None:
-    instruction = (
-        "import runpy, sys\n"
-        "from pathlib import Path\n"
-        "from embodichain.lab.sim import SimulationManager\n"
-        "case = runpy.run_path(sys.argv[1])[sys.argv[2]]\n"
-        "try:\n"
-        "    case(Path(sys.argv[3]))\n"
-        "finally:\n"
-        "    SimulationManager.flush_cleanup_queue()\n"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", instruction, __file__, case, str(tmp_path)],
+def _in_subprocess(case: str, tmp_path: Path, *, timeout: int = 240) -> None:
+    # Let pytest capture the child's output, including stack snapshots if
+    # subprocess.run kills the worker before it can return a result.
+    watchdog = Path(__file__).resolve().parents[3] / "scripts/ci/subprocess_watchdog.py"
+    subprocess.run(
+        [sys.executable, "-u", str(watchdog), __file__, case, str(tmp_path)],
         env=dict(os.environ, EMBODICHAIN_SIM_EXIT_PROCESS="0"),
-        capture_output=True,
-        text=True,
-        timeout=240,
+        check=True,
+        timeout=timeout,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def _run_cable_weld(tmp_path):
@@ -659,4 +650,21 @@ def test_cha_usd_gym_and_selected_reset_on_cuda(tmp_path, case):
 
     if not hasattr(newton_physics, "DexUniCHASolverCfg"):
         pytest.skip("Requires DexUniCHA.")
-    _in_subprocess(case, tmp_path)
+    # A cold worker compiles and loads CHA contact and articulation kernels
+    # on its first step. Keep the shorter limit for the composed cases.
+    _in_subprocess(case, tmp_path, timeout=600)
+
+
+if __name__ == "__main__":
+    from embodichain.lab.sim import SimulationManager
+
+    cases = {
+        "_run_composed": _run_composed,
+        "_run_cable_weld": _run_cable_weld,
+        "_run_cha_gym": _run_cha_gym,
+        "_run_cha_selected_reset": _run_cha_selected_reset,
+    }
+    try:
+        cases[sys.argv[1]](Path(sys.argv[2]))
+    finally:
+        SimulationManager.flush_cleanup_queue()

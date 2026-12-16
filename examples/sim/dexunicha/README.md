@@ -10,8 +10,13 @@ Keep the external `collision_cfg` enabled for full-surface contacts.
 See the [kernel selection guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md)
 and [panel material fields](../../../docs/source/overview/sim/sim_surface_deformable_object.md).
 
-Run without presentation flags for the native window. Use `--headless` for
-physics only or `--video path.mp4` for offscreen 1280 × 720 recording at
+Run without presentation flags for the native window. Use `--viser` for
+the browser scene or `--web` for the native WebRTC stream. Both modes
+run without a native window. Use WebRTC only on trusted networks because
+the native server listens on all IPv4 interfaces.
+
+Use `--headless` for physics only or
+`--video path.mp4` for offscreen 1280 × 720 recording at
 30 fps. Recording requires OfflineRT, ImageIO and imageio-ffmpeg with libx264.
 The output path is relative to the caller's working directory. Use
 `--no-cuda-graph` to disable graph replay and `--steps N` for a shorter run.
@@ -21,6 +26,7 @@ Both examples advance physics at 60 Hz and verify the selected kernel.
 
 ```bash
 embodichain run-example sim/dexunicha/cloth_and_gel
+embodichain run-example sim/dexunicha/cloth_and_gel --viser --steps 900
 embodichain run-example sim/dexunicha/cloth_and_gel --video outputs/cloth.mp4
 ```
 

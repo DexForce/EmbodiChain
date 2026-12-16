@@ -58,6 +58,10 @@ run the following from the repository root.
 embodichain run-example sim/dexunicha/cloth_and_gel --headless
 ```
 
+For a browser view, replace `--headless` with `--viser` for
+{doc}`Viser <../../../visualization/viser>` or `--web` for WebRTC.
+Use `--steps 900` to keep the cloth scene running for 15 simulated seconds.
+
 The [W1 gift bag example](https://github.com/DexForce/EmbodiChain/tree/main/examples/sim/dexunicha#w1-gift-bag)
 also requires the V030 robot and its meshes. Use
 `sim.reset_objects_state(env_ids=[0])` to restore the complete selected
