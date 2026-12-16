@@ -219,6 +219,7 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
             "pad_solref": None,
             "pad_condim": None,
             "pad_mu_torsional": None,
+            "finger_mass_props": None,
             "link_masses_kg": {},
             "collision_link_mass_scale": 1,
             "stiffness": None,
@@ -246,6 +247,7 @@ def test_resume_keeps_long_protocol_separate_from_short_protocol_and_limits(
     "options",
     [
         ["--candidate-limit", "0"],
+        ["--preload-ratio", "nan"],
         ["--physx-found-lost-pairs-capacity", "0", "--physics", "default"],
         ["--physx-found-lost-pairs-capacity", str(2**32), "--physics", "default"],
         ["--physx-found-lost-pairs-capacity", "262144"],

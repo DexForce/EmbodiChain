@@ -295,7 +295,7 @@ def test_native_batch_scene_expansion_prepares_restores_and_isolates_rows(
     command = "import os,runpy,sys; runpy.run_path(sys.argv[1])['_run_batch_scene_expansion_smoke'](sys.argv[2], tuple(map(int, sys.argv[3].split(','))), int(sys.argv[4])); sys.stdout.flush(); sys.stderr.flush(); os._exit(0)"
     result = subprocess.run(
         native_grasp_probe(
-            "recorded",
+            "workloads",
             "-c",
             command,
             __file__,
@@ -328,7 +328,7 @@ def test_native_scene_expansion_records_and_restores_measured_task(
     )
     child_env["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     completed = subprocess.run(
-        native_grasp_probe("recorded", "-c", _RUN_CHILD, __file__, str(report_path)),
+        native_grasp_probe("workloads", "-c", _RUN_CHILD, __file__, str(report_path)),
         cwd=_REPOSITORY_ROOT,
         env=child_env,
         capture_output=True,

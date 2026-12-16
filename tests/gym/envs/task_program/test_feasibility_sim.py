@@ -27,18 +27,6 @@ import numpy as np
 import pytest
 import yaml
 
-_WITHOUT_FCL = """
-import importlib.abc, runpy, sys
-assert "fcl" not in sys.modules
-class NoFCL(importlib.abc.MetaPathFinder):
-    def find_spec(self, fullname, path=None, target=None):
-        if fullname == 'fcl' or fullname.startswith('fcl.'):
-            raise ModuleNotFoundError('FCL is deliberately unavailable')
-sys.meta_path.insert(0, NoFCL())
-sys.argv = ['embodichain', *sys.argv[1:]]
-runpy.run_module('embodichain', run_name='__main__')
-"""
-
 
 def _source_environment(root: Path) -> dict[str, str]:
     """Keep bundled extensions in the same checkout as the tested core."""
@@ -71,9 +59,10 @@ def test_native_joint_search_preserves_actual_start_and_measured_receipts(
     env = _source_environment(root)
     result = subprocess.run(
         native_grasp_probe(
-            "recorded",
-            "-c",
-            _WITHOUT_FCL,
+            "workloads",
+            "--without-fcl",
+            "-m",
+            "embodichain",
             "search-scene-feasibility",
             "--config",
             str(path),
@@ -154,9 +143,10 @@ def test_native_hand_over_example_requires_transfer_place_and_independent_collis
     env = _source_environment(root)
     result = subprocess.run(
         native_grasp_probe(
-            "recorded:feasibility_handover",
-            "-c",
-            _WITHOUT_FCL,
+            "feasibility_handover",
+            "--without-fcl",
+            "-m",
+            "embodichain",
             "search-scene-feasibility",
             "--config",
             str(path),

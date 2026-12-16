@@ -54,7 +54,6 @@ from examples.sim.atomic_skill.support import (
     draw_axis_marker,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
-    make_clear_dynamics_callback,
     prepare_tutorial_scene,
     expand_tutorial_task_space_variants,
     expand_tutorial_trajectory_variants,
@@ -353,7 +352,6 @@ def run(args: argparse.Namespace) -> None:
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the Place demo...")
-    clear_after_step = compiled.segment(0, "lift").start
     replay_trajectory(
         sim,
         robot,
@@ -365,7 +363,6 @@ def run(args: argparse.Namespace) -> None:
         args,
         video_prefix="place_auto_play",
         hold_steps=POST_TRAJECTORY_STEPS,
-        on_trajectory_step=make_clear_dynamics_callback(obj, clear_after_step),
         compiled=compiled,
     )
     if wait_for_user:

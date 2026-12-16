@@ -324,7 +324,7 @@ def test_franka_drawer_storage_contact_pairs(native_grasp_probe) -> None:
     path = Path(__file__).resolve()
     completed = subprocess.run(
         native_grasp_probe(
-            "recorded:franka_drawer",
+            "franka_drawer",
             "-c",
             "import runpy, sys; runpy.run_path(sys.argv[1])['_run_franka_contact_episode']()",
             str(path),

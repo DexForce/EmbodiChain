@@ -5,9 +5,13 @@ enable_disturbance: true
 # Open-gripper clearance in metres for antipodal candidate filtering.
 collision_threshold: 0.005  # 5 mm from the object and the inferred ground plane.
 # Joint targets use metres for prismatic joints and radians for revolute joints.
+# DexUni damping is set to 0.1 times each hand's effective stiffness.
 grippers:
   FrankaPandaHand:
     dexuni:
+      # Per pad link. Newton derives the COM and inertia from its collision shapes.
+      finger_mass_props: &finger_mass_props {mass_kg: 0.1, recompute_inertia: true}
+      damping: 20.0
       pad_solref: [-30000, -350]
       pad_condim: 4
       pad_mu_torsional: 0.01
@@ -27,6 +31,9 @@ grippers:
       fr3_finger_joint2: 0.0
   DHPGI14080:
     dexuni:
+      finger_mass_props: *finger_mass_props
+      stiffness: 1000.0  # N/m
+      damping: 100.0
       pad_solref: [-30000, -350]
       pad_condim: 4
       pad_mu_torsional: 0.01
@@ -47,9 +54,10 @@ grippers:
       gripper_finger2_joint_1: 0.040
   RobotiqArg2F85:
     dexuni:
+      finger_mass_props: *finger_mass_props
       solver_substeps: 16
       stiffness: 10.0
-      damping: 0.7
+      damping: 1.0
       max_effort: 0.4
       pad_solref: [-400000, -2000]
     # TCP in robotiq_arg2f_base_link coordinates.
@@ -76,9 +84,10 @@ grippers:
       right_inner_finger_joint: -0.8
   RobotiqArg2F140:
     dexuni:
+      finger_mass_props: *finger_mass_props
       solver_substeps: 16
       stiffness: 10.0
-      damping: 0.7
+      damping: 1.0
       max_effort: 0.4
       pad_solref: [-400000, -2000]
     # TCP in robotiq_arg2f_base_link coordinates.
@@ -105,6 +114,8 @@ grippers:
       right_inner_finger_joint: 0.7
   CobotMagicV100Gripper:
     dexuni:
+      finger_mass_props: *finger_mass_props
+      damping: 20.0
       pad_solref: [-30000, -350]
     # TCP in gripper_base coordinates.
     root_from_tcp:
@@ -122,6 +133,8 @@ grippers:
       joint8: 0.0
   PikaGripper:
     dexuni:
+      finger_mass_props: *finger_mass_props
+      damping: 20.0
       pad_solref: [-30000, -350]
       pad_condim: 4
       pad_mu_torsional: 0.01
@@ -141,7 +154,9 @@ grippers:
       FINGER2_JOINT: 0.0
   TianjiMarvinGripper:
     dexuni:
-      # Source base mass is about 0.000571 kg. Scale its mass and inertia with the fingers.
+      finger_mass_props: *finger_mass_props
+      damping: 20.0
+      # Correct the 0.000571 kg source base. The pad masses above take priority.
       collision_link_mass_scale: 1000
       pad_solref: [0.005, 1.0]
       pad_condim: 4
@@ -174,7 +189,7 @@ dextrove_rigid: &desk_rigid
   asset_physics_mode: overlay
   attrs:
     mass_props:
-      mass: 0.035  # kg
+      mass: 0.015  # kg
       recompute_inertia: true
     material_props: {static_friction: 0.99, dynamic_friction: 0.97}
 objects:

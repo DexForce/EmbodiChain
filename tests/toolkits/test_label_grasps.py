@@ -29,6 +29,24 @@ import pytest
 import torch
 
 from embodichain.lab.sim.affordance.grasp import labeling as labels
+from embodichain.compute.geometry.gripper import solve_gripper_opening
+
+
+def _linear_hand(validator):
+    """Two 40 mm fingers close symmetrically down to a 2 mm stop."""
+    validator.cfg = SimpleNamespace(
+        control_parts={"eef": ["left", "right"]},
+        joint_commands={"grasp": {"left": 0.003, "right": 0.003}},
+    )
+    gaps = torch.tensor([0.080, 0.002])
+    validator.calibration = SimpleNamespace(
+        joint_names=("left", "right"),
+        fingerprint="linear",
+        gaps=gaps,
+        solve=lambda widths, ratio: solve_gripper_opening(
+            gaps, gaps[:, None].expand(-1, 2) / 2, widths, ratio
+        ),
+    )
 
 
 def test_label_file_formats_and_completed_resume(
@@ -42,11 +60,12 @@ def test_label_file_formats_and_completed_resume(
     local_tcp = torch.eye(4)[None]
     local_tcp[0, 2, 3] = 0.02
     validator = Mock()
+    _linear_hand(validator)
     validator.sim.num_envs = 1
     validator.root_tcp = torch.eye(4)
     validator.obj.get_semantic_mesh.return_value = ([torch.eye(3)], [[[0, 1, 2]]])
     validator.drop_objects.return_value = (placement, torch.zeros(1, 3))
-    validator.validate.return_value = [
+    validator._validate_targets.return_value = [
         dict(status="ok", success=True, failure_stage=None, hold=None, disturbance=None)
     ]
     generator = Mock()
@@ -68,14 +87,31 @@ def test_label_file_formats_and_completed_resume(
     compact = tmp_path / "compact.pt"
     main([*args, str(compact)])
     saved = torch.load(compact, weights_only=True)
+    assert saved["target_digest"]
     paired_tcp = torch.cat(
         (local_tcp, local_tcp @ torch.diag(torch.tensor([-1.0, -1.0, 1.0, 1.0])))
     )
-    assert saved.keys() == {"grasp_pose", "variant_pairs", "authored_mask"}
+    assert "trials" not in saved
+    assert saved["joint_names"] == ["left", "right"]
+    assert saved["calibration_fingerprint"] == "linear"
+    torch.testing.assert_close(saved["open_length"], torch.full((2,), 0.030))
+    # A 30 mm object with 8 mm preload leaves 11 mm on each side.
+    torch.testing.assert_close(saved["target_gap"], torch.full((2,), 0.022))
+    torch.testing.assert_close(saved["close_qpos"], torch.full((2, 2), 0.011))
+    torch.testing.assert_close(
+        validator._validate_targets.call_args.args[1], saved["close_qpos"][-1:]
+    )
     assert saved["authored_mask"].tolist() == [True, False]
     assert saved["variant_pairs"].tolist() == [[0, 1]]
     torch.testing.assert_close(saved["grasp_pose"], paired_tcp)
     main([*args, str(compact), "--resume"])
+    with pytest.raises(ValueError, match="changed"):
+        main([*args, str(compact), "--resume", "--preload-ratio", "0.2"])
+    fixed = tmp_path / "fixed.pt"
+    main([*args, str(fixed), "--closing-mode", "fixed"])
+    fixed_data = torch.load(fixed, weights_only=True)
+    assert "target_gap" not in fixed_data
+    torch.testing.assert_close(fixed_data["close_qpos"], torch.full((2, 2), 0.003))
     with pytest.raises(FileExistsError):
         main([*args, str(compact), "--resume", "--save-evidence"])
 
@@ -93,6 +129,7 @@ def test_label_file_formats_and_completed_resume(
     )
     for path in (evidence, api_output):
         full = torch.load(path, weights_only=True)
+        assert full["target_digest"]
         torch.testing.assert_close(full["grasp_pose"], paired_tcp)
         torch.testing.assert_close(full["open_length"], torch.tensor([0.03, 0.03]))
         torch.testing.assert_close(full["object_pose"], placement)
@@ -106,7 +143,8 @@ def test_label_file_formats_and_completed_resume(
     original = local_tcp @ calibration
     half_turn = original @ torch.diag(torch.tensor([-1.0, -1.0, 1.0, 1.0]))
 
-    def judge(poses):
+    def judge(poses, commands):
+        torch.testing.assert_close(commands, torch.full((1, 2), 0.011))
         passed = bool(poses[0, 0, 0] < 0)
         return [
             dict(
@@ -118,7 +156,7 @@ def test_label_file_formats_and_completed_resume(
             )
         ]
 
-    validator.validate.side_effect = judge
+    validator._validate_targets.side_effect = judge
     for full in (False, True):
         destination = tmp_path / f"paired-{full}.pt"
         kwargs = dict(
@@ -133,10 +171,12 @@ def test_label_file_formats_and_completed_resume(
             tcp_symmetry="none" if full else "z_roll_180",
             candidate_transform=lambda poses: poses @ calibration,
         )
-        validator.validate.reset_mock()
+        validator._validate_targets.reset_mock()
         labels.label_grasps(**kwargs)
         tested = torch.from_numpy(
-            np.concatenate([call.args[0] for call in validator.validate.call_args_list])
+            np.concatenate(
+                [call.args[0] for call in validator._validate_targets.call_args_list]
+            )
         )
         torch.testing.assert_close(tested, torch.cat((original, half_turn)))
         saved = torch.load(destination, weights_only=True)
@@ -147,7 +187,143 @@ def test_label_file_formats_and_completed_resume(
             assert saved["trials"]["success"].tolist() == [False, True]
         labels.label_grasps(**kwargs, resume=True)
         labels.label_grasps(**(kwargs | {"tcp_symmetry": "none", "resume": True}))
-        assert validator.validate.call_count == 2
+        assert validator._validate_targets.call_count == 2
+
+
+def test_replay_rejects_changed_tcp_before_restoring_placement() -> None:
+    from scripts.tools.gripper_open_length import _placement
+
+    validator = Mock(root_tcp=torch.eye(4))
+    _linear_hand(validator)
+    saved = dict(
+        calibration_fingerprint="linear",
+        joint_names=["left", "right"],
+        root_from_tcp=torch.eye(4),
+        preload_ratio=0.1,
+        target_gap=torch.tensor([0.022]),
+        close_qpos=torch.tensor([[0.011, 0.011]]),
+        grasp_pose=torch.eye(4)[None],
+        object_pose=torch.eye(4)[None],
+        object_pose_index=torch.tensor([0]),
+    )
+    validator.root_tcp[2, 3] = 0.01
+    with pytest.raises(ValueError, match="root_from_tcp"):
+        _placement(validator, saved, 0, {"open_length_m": 0.03})
+    validator.restore_placement.assert_not_called()
+    validator.root_tcp[2, 3] = 0
+    _placement(validator, saved, 0, {"open_length_m": 0.03})
+    validator.restore_placement.assert_called_once()
+
+
+def test_label_commands_require_matching_policy_order_and_physical_travel(
+    tmp_path: Path,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        _target_digest,
+        _validate_targets,
+    )
+
+    urdf = tmp_path / "hand.urdf"
+    urdf.write_text(
+        '<robot name="hand">'
+        '<joint name="left" type="prismatic"><limit lower="0" upper="0.04"/></joint>'
+        '<joint name="right" type="prismatic"><limit lower="0" upper="0.04"/>'
+        '<mimic joint="left"/></joint></robot>'
+    )
+    config = {
+        "closing_mode": "open_length",
+        "preload_ratio": 0.1,
+        "gripper": {"open_qpos": {"left": 0.04, "right": 0.04}, "description": {}},
+    }
+    table = dict(
+        grasp_pose=torch.eye(4)[None],
+        variant_pairs=torch.tensor([[0, -1]]),
+        authored_mask=torch.tensor([True]),
+        joint_names=["left", "right"],
+        open_length=torch.tensor([0.03]),
+        close_qpos=torch.tensor([[0.011, 0.011]]),
+        target_gap=torch.tensor([0.022]),
+        gap_range=[0.0, 0.08],
+        saturated=torch.tensor([False]),
+        calibration_fingerprint="linear",
+        closing_mode="open_length",
+        preload_ratio=0.1,
+    )
+    path = tmp_path / "hand.pt"
+    table["target_digest"] = _target_digest(path.stem, table)
+    _validate_targets(table, path, config, urdf)
+    for change, message in (
+        ({"preload_ratio": 0.2}, "policy"),
+        ({"joint_names": ["right", "left"]}, "joint_names"),
+        ({"target_gap": torch.tensor([0.014])}, "target_gap"),
+        ({"close_qpos": torch.tensor([[0.05, 0.05]])}, "travel"),
+        ({"close_qpos": torch.tensor([[0.01, 0.02]])}, "mimic"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            _validate_targets(table | change, path, config, urdf)
+    with pytest.raises(ValueError, match="exported grasp rows or job"):
+        _validate_targets(table, tmp_path / "other.pt", config, urdf)
+    del table["close_qpos"]
+    with pytest.raises(ValueError, match="Regenerate"):
+        _validate_targets(table, path, config, urdf)
+
+    # JSON sorts command keys, but limit rows follow the hand subtree, including
+    # its implicit follower and excluding both the arm and the fixed mount.
+    urdf.write_text(
+        '<robot name="arm"><link name="hand"/>'
+        '<joint name="arm" type="revolute"><parent link="arm"/><child link="hand"/></joint>'
+        '<joint name="mount" type="fixed"><parent link="hand"/><child link="palm"/></joint>'
+        '<joint name="right" type="prismatic"><parent link="palm"/><child link="r"/>'
+        '<mimic joint="left" multiplier="-1"/></joint>'
+        '<joint name="follower" type="prismatic"><parent link="palm"/><child link="f"/>'
+        '<mimic joint="left"/></joint>'
+        '<joint name="left" type="prismatic"><parent link="palm"/><child link="l"/></joint>'
+        "</robot>"
+    )
+    config["gripper"] = {
+        "open_qpos": {"left": 0.04, "right": -0.04},
+        "description": {"qpos_limits": [[-0.04, 0.0], [0.0, 0.04], [0.0, 0.04]]},
+    }
+    table["close_qpos"] = torch.tensor([[0.011, -0.011]])
+    table["target_digest"] = _target_digest(path.stem, table)
+    _validate_targets(table, path, config, urdf, subtree_root="hand")
+
+
+def test_external_label_rejects_swapped_in_range_commands(tmp_path: Path) -> None:
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        _read_external_labels,
+        _target_digest,
+        _validate_targets,
+    )
+
+    urdf = tmp_path / "hand.urdf"
+    urdf.write_text(
+        '<robot name="hand"><joint name="finger" type="prismatic">'
+        '<limit lower="0" upper="0.04"/></joint></robot>'
+    )
+    path = tmp_path / "key.pt"
+    policy = dict(closing_mode="open_length", preload_ratio=0.1)
+    config = dict(policy, gripper=dict(open_qpos={"finger": 0.0}, description={}))
+    table = dict(
+        policy,
+        grasp_pose=torch.eye(4).repeat(2, 1, 1),
+        variant_pairs=torch.tensor([[0, -1], [1, -1]]),
+        authored_mask=torch.tensor([True, True]),
+        joint_names=["finger"],
+        open_length=torch.tensor([0.02, 0.05]),
+        close_qpos=torch.tensor([[0.034], [0.019]]),
+        target_gap=torch.tensor([0.012, 0.042]),
+        gap_range=[0.0, 0.08],
+        saturated=torch.tensor([False, False]),
+        calibration_fingerprint="linear",
+    )
+    table["grasp_pose"][1, 0, 3] = 0.03
+    table["target_digest"] = _target_digest(path.stem, table)
+    torch.save(table, path)
+    _validate_targets(_read_external_labels(path), path, config, urdf)
+    torch.save(table | {"close_qpos": table["close_qpos"].flip(0)}, path)
+    with pytest.raises(ValueError, match="exported grasp rows or job"):
+        _validate_targets(_read_external_labels(path), path, config, urdf)
 
 
 def test_object_frame_nms_keeps_width_and_verification_placement(
@@ -189,6 +365,13 @@ def test_object_frame_nms_keeps_width_and_verification_placement(
     higher["failure_stage"][:] = torch.tensor([0, 1])
     higher["hold"][0] = torch.tensor([2.0, 1.0, 1.0])
     lower, higher = labels._paired_trials(lower), labels._paired_trials(higher)
+    validator = SimpleNamespace()
+    _linear_hand(validator)
+    labels._trial_targets(
+        validator,
+        [(0, 0, lower, None), (1, 1, higher, None)],
+        dict(closing_mode="open_length", preload_ratio=0.1),
+    )
     for group in (lower, higher):
         group["success"][1::2] = False
         group["failure_stage"][1::2] = 1
@@ -205,8 +388,9 @@ def test_object_frame_nms_keeps_width_and_verification_placement(
     assert result["object_pose_index"].tolist() == [1]
     evidence = tmp_path / "validated.pt"
     torch.save(result, evidence)
-    replay_tcp, replay_placement = _video_rows(evidence)
-    torch.testing.assert_close(replay_tcp, local[:1])
+    replay, replay_placement = _video_rows(evidence)
+    torch.testing.assert_close(replay["grasp_pose"], local[:1])
+    torch.testing.assert_close(replay["close_qpos"], torch.tensor([[0.011, 0.011]]))
     torch.testing.assert_close(replay_placement, placements[1:])
     torch.testing.assert_close(result["approach_direction_world"], directions[1:])
     assert result["physics"] == "default"
@@ -292,7 +476,11 @@ def test_partial_batch_retries_only_missing_observations(tmp_path: Path) -> None
         disturbance=None,
     )
 
-    def validate(batch):
+    def validate(batch, commands):
+        # These per-row targets identify the pose they belong to through padding
+        # and retry. Row 2's 5 mm width bottoms out at the 2 mm physical stop.
+        expected = torch.tensor([0.011, 0.016, 0.001])[batch[:, 0, 3].astype(int)]
+        torch.testing.assert_close(commands, expected[:, None].expand(-1, 2))
         calls.append(batch[:, 0, 3].tolist())
         if len(calls) == 1:
             return [
@@ -310,18 +498,20 @@ def test_partial_batch_retries_only_missing_observations(tmp_path: Path) -> None
     v = SimpleNamespace(
         sim=SimpleNamespace(num_envs=2),
         restore_placement=lambda p: restores.append(p[:, 1, 3].tolist()),
-        validate=validate,
+        _validate_targets=validate,
     )
-    poses = torch.eye(4).repeat(3, 1, 1)
-    poses[:, 0, 3] = torch.arange(3)
+    _linear_hand(v)
+    poses = torch.eye(4).repeat(4, 1, 1)
+    poses[:, 0, 3] = torch.arange(4)
     group = dict(
         poses=poses,
-        tested=torch.zeros(3, dtype=torch.bool),
-        success=torch.zeros(3, dtype=torch.bool),
-        arena_index=torch.full((3,), -1),
-        failure_stage=torch.full((3,), -1, dtype=torch.int8),
-        hold=torch.full((3, 3), torch.nan),
-        disturbance=torch.full((3, 3), torch.nan),
+        widths=torch.tensor([0.030, 0.040, 0.005, 0.081]),
+        tested=torch.zeros(4, dtype=torch.bool),
+        success=torch.zeros(4, dtype=torch.bool),
+        arena_index=torch.full((4,), -1),
+        failure_stage=torch.full((4,), -1, dtype=torch.int8),
+        hold=torch.full((4, 3), torch.nan),
+        disturbance=torch.full((4, 3), torch.nan),
     )
     placements = torch.eye(4).repeat(2, 1, 1)
     placements[1, 1, 3] = 0.25
@@ -334,6 +524,9 @@ def test_partial_batch_retries_only_missing_observations(tmp_path: Path) -> None
             tmp_path / "second.pt",
         ),
     ]
+    labels._trial_targets(
+        v, groups, dict(closing_mode="open_length", preload_ratio=0.1)
+    )
     assert labels._validate_groups(v, placements, groups) == dict(
         missing=1, real_trials=3, arena_slots=4
     )
@@ -346,9 +539,10 @@ def test_partial_batch_retries_only_missing_observations(tmp_path: Path) -> None
     assert calls == [[0, 1], [2, 2], [1, 1]]
     assert restores == [[0, 0.25], [0.25, 0.25], [0.25, 0.25]]
     assert loaded[0][2]["failure_stage"].tolist() == [1]
-    assert loaded[1][2]["success"].tolist() == [True, True]
-    assert loaded[1][2]["arena_index"].tolist() == [0, 0]
-    assert loaded[1][2]["hold"][:, 0].tolist() == [5.0, 5.0]
+    assert loaded[1][2]["success"].tolist() == [True, True, False]
+    assert loaded[1][2]["arena_index"].tolist() == [0, 0, -1]
+    assert loaded[1][2]["saturated"].tolist() == [False, True, False]
+    assert loaded[1][2]["hold"][:2, 0].tolist() == [5.0, 5.0]
 
 
 def test_stable_orientations_ignore_translation_and_nearby_rotations() -> None:
@@ -377,21 +571,42 @@ def test_stable_orientations_ignore_translation_and_nearby_rotations() -> None:
 
 
 def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) -> None:
-    from embodichain.lab.sim.affordance.grasp.cache import _cache_key
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+    from embodichain.toolkits.graspkit.pg_grasp import ParallelJawGraspCollisionCfg
 
     hand = tmp_path / "hand.urdf"
     hand.write_text('<robot name="hand"><link name="jaw"/></robot>', encoding="utf-8")
+    cache = ValidatedGraspCache(
+        dict(
+            fpath=str(hand),
+            joint_commands={"open": {"jaw": 0.04}, "grasp": {"jaw": 0.0}},
+            default_root_from_tcp=torch.eye(4).tolist(),
+        ),
+        {},
+        ParallelJawGraspCollisionCfg(),
+        SimpleNamespace(
+            provenance=dict(
+                point_spacing_m=0.01, points_sha256="points", files_sha256={}
+            )
+        ),
+    )
     mesh = torch.eye(3), torch.tensor([[0, 1, 2]])
-    keys = [
-        _cache_key(
-            hand,
-            *mesh,
-            {"config": {"validation_approach_directions": [direction]}},
-        )
-        for direction in ([0.0, 0.0, -1.0], [-0.0, 0.0, -2.0], [0.0, 0.0, 1.0])
-    ]
+    keys = []
+    for direction in ((0.0, 0.0, -1.0), (-0.0, 0.0, -2.0), (0.0, 0.0, 1.0)):
+        cache.validation_approach_directions = (direction,)
+        key, _, signature, _ = cache._label_job(*mesh, None, None)
+        assert signature["sampling"]["support_up_axis"] is None
+        keys.append(key)
     assert keys[0] == keys[1]
     assert keys[0] != keys[2]
+
+    # The same world approach on a reoriented handle needs fresh physical trials.
+    cache.validation_support_up_axis = (0.0, -1.0, 0.0)
+    key, _, signature, _ = cache._label_job(*mesh, None, None)
+    assert signature["sampling"]["support_up_axis"] == [0.0, -1.0, 0.0]
+    assert key != keys[-1]
+    cache.validation_support_up_axis = (-0.0, -2.0, 0.0)
+    assert cache._label_job(*mesh, None, None)[0] == key
 
 
 def test_placement_budget_covers_support_modes_before_extra_yaws() -> None:
@@ -563,6 +778,24 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
     )
     from embodichain.toolkits.graspkit.pg_grasp import ParallelJawGraspCollisionCfg
 
+    class LegacyPoseCache(ValidatedGraspCache):
+        """Replay a historical pose-only query, never a width-driven command."""
+
+        def _label_job(self, vertices, triangles, attrs, pose_adjustment):
+            _, path, signature, algorithm = super()._label_job(
+                vertices, triangles, attrs, pose_adjustment
+            )
+            signature["schema"] = 6
+            signature.pop("joint_names")
+            for field in ("closing_mode", "preload_ratio"):
+                signature["config"].pop(field)
+            return (
+                _cache_key(path, vertices, triangles, signature),
+                path,
+                signature,
+                algorithm,
+            )
+
     hand_file = tmp_path / "hand.urdf"
     hand_file.write_text('<robot name="hand"><link name="jaw"/></robot>')
     tcp = torch.eye(4)
@@ -575,7 +808,7 @@ def test_grouped_labels_filter_each_side_and_preserve_legacy_command_rows(
             files_sha256={"mesh": "mesh"},
         ),
     )
-    cache = ValidatedGraspCache(
+    cache = LegacyPoseCache(
         dict(
             fpath=str(hand_file),
             control_parts={"eef": ["jaw"]},

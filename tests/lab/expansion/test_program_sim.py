@@ -335,7 +335,7 @@ def test_native_task_program_two_rows_one_world(source, native_grasp_probe):
     root = Path(__file__).resolve().parents[3]
     command = "import os,runpy,sys;runpy.run_path(sys.argv[1])['_probe'](sys.argv[2]);sys.stdout.flush();sys.stderr.flush();os._exit(0)"
     interpreter = (
-        [sys.executable] if source == "real2sim" else native_grasp_probe("recorded")
+        [sys.executable] if source == "real2sim" else native_grasp_probe("workloads")
     )
     result = subprocess.run(
         [*interpreter, "-c", command, str(Path(__file__).resolve()), source],
@@ -381,7 +381,7 @@ def test_native_engine_keeps_distinct_recipes_with_equal_physical_parameters(
     command = "import os,runpy,sys;runpy.run_path(sys.argv[1])['_equal_parameter_engine_probe'](sys.argv[2]);sys.stdout.flush();sys.stderr.flush();os._exit(0)"
     result = subprocess.run(
         native_grasp_probe(
-            "recorded",
+            "workloads",
             "-c",
             command,
             str(Path(__file__).resolve()),

@@ -209,6 +209,10 @@ selector. It loads the referenced integration relative to the deployment and
 applies an owned, allowlisted patch before ordinary contract/catalog validation.
 Overrides may select `integration_id`, `requires.embodiment_contract`, and
 existing `profile.skill_options` entries' grasp/placement tuning fields.
+For sampled PickUp, `approach_alignment_max_angle` sets the allowed TCP
+deviation in radians at planning time. The Franka cube deployment uses 5°
+while the shared UR5 integration retains 20°. This filter can reuse the same
+physical labels. Each affordance branch carries its selected label's hand target.
 `skill_options` is the canonical authoring key; the legacy `action_options`
 alias remains readable, and specifying both is rejected.
 Existing `profile.defaults` call/slot bindings may select another explicitly
@@ -436,7 +440,14 @@ for assembly, source identity and TCP validation.
 Set `runtime_services.grasp_pose_generator_overrides.<part>.validation_approach_directions`
 when physical labels must cover specific task approaches. The label trials and
 cache key use the same normalized world-frame directions of tool travel.
+For suspended handles, `validation_support_up_axis` in the same override
+guides placement of the isolated mesh using an object-local axis. See
+[handle validation](../atomic-actions/affordance-sampling.md).
 Runtime selection still checks the live object pose and arm IK.
+The same per-part overrides accept `closing_mode` and `preload_ratio` for
+[physical label generation](../motion-planning/motion-planning.md). Changing
+the closing policy requires matching labels. An explicit grasp command
+override selects fixed validation for that endpoint.
 In a `run-task` deployment, `task_program.tcp_symmetry` selects the planning
 policy for every grasp endpoint. An explicit deployment value overrides each
 generator's policy. The default is `z_roll_180`; `none` selects original-side

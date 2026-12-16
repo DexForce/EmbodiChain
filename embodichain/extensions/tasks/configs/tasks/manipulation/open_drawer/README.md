@@ -22,11 +22,17 @@ The UR5 deployment references `expansion/open_drawer.yaml` through
 policy, permits a small joint residual only during the free pull phase, and
 requests three trajectory variants.
 
-Run the configured expansion through the formal task entry point:
+Prepare grasp labels for the selected deployment before the first run and
+after changes to the hand or validation settings. The drawer uses a specific
+support axis and approach for the isolated handle, so older labels generated
+with unrestricted orientations have a different cache key. Match the
+deployment and physics backend in both commands.
 
 ```bash
+task=embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task.ur5.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$task"
 embodichain run-task \
-  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/task.ur5.yaml \
+  --gym-config "$task" \
   --disable-sensor \
   --device cpu --headless --seed 7 \
   --output-dir /tmp/open-drawer-expansion \

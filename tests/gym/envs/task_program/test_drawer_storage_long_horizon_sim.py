@@ -239,7 +239,7 @@ def test_long_horizon_drawer_storage_completes_with_supported_release_and_contac
     destination = tmp_path / "drawer_storage_long_horizon.json"
     completed = subprocess.run(
         native_grasp_probe(
-            "recorded:long_drawer", str(Path(__file__).resolve()), str(destination)
+            "long_drawer", str(Path(__file__).resolve()), str(destination)
         ),
         cwd=_REPOSITORY_ROOT,
         capture_output=True,

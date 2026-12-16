@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
@@ -129,19 +130,21 @@ def test_headless_cpu_gym_config_decodes_outside_task_directory(tmp_path: Path) 
 
 @pytest.mark.requires_sim
 @pytest.mark.subprocess_sim
+@pytest.mark.gpu
 @pytest.mark.slow
-@pytest.mark.gpu  # The CPU episode prepares missing grasp labels on CUDA.
 def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
     tmp_path: Path,
-    native_grasp_probe,
 ) -> None:
     """Run one no-retry seed through the public live benchmark entry point."""
+    from task_program_support import prepare_grasp_cache
+
     gym_config_path = _write_headless_cpu_gym_config(tmp_path)
+    prepare_grasp_cache(gym_config_path)
     raw_path = tmp_path / "open_drawer_raw.json"
     report_path = tmp_path / "open_drawer_report.md"
     completed = subprocess.run(
-        native_grasp_probe(
-            "prepare",
+        [
+            sys.executable,
             "-c",
             _RUN_PUBLIC_MAIN,
             "--run-simulation",
@@ -163,7 +166,7 @@ def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
             "--num_envs",
             str(_NUM_ENVS),
             "--filter_dataset_saving",
-        ),
+        ],
         cwd=_REPOSITORY_ROOT,
         capture_output=True,
         text=True,

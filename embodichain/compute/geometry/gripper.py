@@ -20,12 +20,19 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from numbers import Real
+from typing import TYPE_CHECKING
 
 import torch
 
 from embodichain.utils.math import pose_inv
 
+if TYPE_CHECKING:
+    from .raycast import TriangleRayMesh
+
 __all__ = [
+    "FingerPadGap",
+    "solve_gripper_opening",
     "interpolate_hand_samples",
     "closing_ground_clearance",
     "full_object_opening_mask",
@@ -33,6 +40,175 @@ __all__ = [
     "adaptive_grasp_approaches",
     "opposite_grasp_end",
 ]
+
+
+def solve_gripper_opening(
+    gaps: torch.Tensor,
+    qpos: torch.Tensor,
+    widths: torch.Tensor,
+    preload_ratio: float = 0.1,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Invert an already calibrated open-to-contact stroke, one row per grasp.
+
+    Args:
+        gaps: Strictly descending full pad distances in metres, shape (S,).
+            The calibration owner checks monotonicity once when building the table.
+        qpos: Joint commands at the corresponding samples, shape (S, D).
+        widths: Candidate full contact widths in metres, shape (B,).
+        preload_ratio: Fraction of the physical open gap to subtract once.
+            Zero requests the unloaded contact pose.
+
+    Returns:
+        Target joint positions (B, D), unloaded target gaps (B,) and a boolean
+        validity mask (B,) on the input widths' device. Invalid rows are parked
+        open. The caller must exclude them from physical qualification.
+    """
+    if (
+        isinstance(preload_ratio, bool)
+        or not isinstance(preload_ratio, Real)
+        or not 0 <= preload_ratio <= 1
+    ):
+        raise ValueError("preload_ratio must be a finite fraction in [0, 1].")
+    if (
+        gaps.ndim != 1
+        or len(gaps) < 2
+        or qpos.ndim != 2
+        or len(qpos) != len(gaps)
+        or widths.ndim != 1
+        or not widths.is_floating_point()
+    ):
+        raise ValueError(
+            "Expected calibrated gaps (S,), qpos (S,D) and floating widths (B,)."
+        )
+    # Rounding adjacent calibration samples to the query dtype can erase the
+    # interval used for interpolation, even for a parked-open row.
+    query_dtype = widths.dtype
+    dtype = torch.promote_types(
+        torch.float32, torch.promote_types(gaps.dtype, query_dtype)
+    )
+    widths = widths.to(dtype=dtype)
+    gaps, qpos = gaps.to(widths), qpos.to(widths)
+    valid = torch.isfinite(widths) & (widths > 0) & (widths <= gaps[0])
+    target = (widths - preload_ratio * gaps[0]).clamp_min(gaps[-1])
+    valid &= (target < widths) if preload_ratio else (widths >= gaps[-1])
+    target = torch.where(valid, target, gaps[0])
+    high = torch.searchsorted(-gaps, -target).clamp(1, len(gaps) - 1)
+    low = high - 1
+    weight = (gaps[low] - target) / (gaps[low] - gaps[high])
+    commands = torch.lerp(qpos[low], qpos[high], weight[:, None])
+    return commands.to(query_dtype), target.to(query_dtype), valid
+
+
+class FingerPadGap:
+    """Track opposing collision surfaces in a calibrated parallel-jaw contact frame.
+
+    Args:
+        meshes: Two pad-link-local collision meshes, including all physical
+            pieces of each pad. Their order stays fixed throughout the stroke.
+        opened: Open contact-from-link transforms, shape (1, 2, 4, 4).
+
+    The contact frame's X axis is the opening direction. A small, continuous
+    patch near the contact origin disambiguates the pad from proximal geometry
+    on the same link. The patch follows the pads even when their closure arc
+    moves in depth. All distances are in metres.
+    """
+
+    def __init__(
+        self,
+        meshes: tuple[tuple[torch.Tensor, torch.Tensor], ...],
+        opened: torch.Tensor,
+    ) -> None:
+        from .raycast import TriangleRayMesh
+
+        if len(meshes) != 2 or opened.shape != (1, 2, 4, 4):
+            raise ValueError("Two collision pads and their open poses are required.")
+        self._meshes: tuple[TriangleRayMesh, ...] = tuple(
+            TriangleRayMesh(vertices, triangles) for vertices, triangles in meshes
+        )
+        # Cast from outside each link towards its inner face. Independent ray
+        # origins keep the gap signed even after the fingers cross.
+        self._reach = max(float(v.norm(dim=-1).amax()) for v, _ in meshes) + 0.001
+        # The nominal contact origin can sit just beyond an open fingertip.
+        # Select the nearest fully covered 4 mm patch within a 24 mm window.
+        grid = torch.arange(-12, 13, device=opened.device, dtype=opened.dtype) * 0.001
+        yz = torch.cartesian_prod(grid, grid)[None]
+        distance = yz.square().sum(-1)
+        candidates = []
+        for order in ((0, 1), (1, 0)):
+            x = self._surfaces(opened, yz, order)
+            windows = x.reshape(25, 25, 2).unfold(0, 5, 1).unfold(1, 5, 1)
+            # Bound local slope of each face and reject holes, steps and edges.
+            span = windows.amax((-1, -2)) - windows.amin((-1, -2))
+            covered = torch.zeros((25, 25), device=x.device, dtype=torch.bool)
+            covered[2:-2, 2:-2] = (span <= 0.002).all(-1)
+            valid = covered.flatten() & (x[..., 1] > x[..., 0])
+            score = torch.where(valid, distance, torch.inf)
+            index = score.argmin()
+            candidates.append((float(score[0, index]), order, index, x))
+        nearest, self._order, index, x = min(candidates, key=lambda item: item[0])
+        if not math.isfinite(nearest) or candidates[0][0] == candidates[1][0]:
+            raise ValueError(
+                "No unambiguous pair of opposing collision surfaces near the contact frame."
+            )
+        centers = torch.cat(
+            (x[:, index, :, None], yz[:, index, None].expand(-1, 2, -1)), dim=-1
+        )
+        inverse = pose_inv(opened[:, self._order])
+        self._anchors = (
+            inverse[..., :3, :3] @ centers.unsqueeze(-1) + inverse[..., :3, 3:]
+        )
+        # Increase local resolution for sloping/curved faces. Each face's
+        # initial variation was bounded independently in the coarser window.
+        self._offsets = torch.cartesian_prod(grid[10:15], grid[10:15]) * 0.5
+
+    def _surfaces(
+        self, poses: torch.Tensor, yz: torch.Tensor, order: tuple[int, int]
+    ) -> torch.Tensor:
+        from .raycast import cast_rays
+
+        hits = []
+        for pad, sign in zip(order, (-1, 1), strict=True):
+            origin = poses[:, pad, 0, 3:4] - sign * self._reach
+            rays = torch.cat(
+                (origin[..., None].expand(-1, yz.shape[1], -1), yz), dim=-1
+            )
+            directions = torch.zeros_like(rays)
+            directions[..., 0] = sign
+            distance, _ = cast_rays(
+                rays, directions, [(self._meshes[pad], poses[:, pad])], self._reach * 2
+            )
+            hits.append(origin + sign * distance)
+        return torch.stack(hits, dim=-1)
+
+    def measure(self, poses: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Measure signed distances at a common YZ location on both inner faces.
+
+        Args:
+            poses: Contact-from-link transforms in original pad order, (B, 2, 4, 4).
+
+        Returns:
+            Signed gap (B,) and negative/positive X endpoints (B, 2, 3).
+            Rows without stable opposing surface coverage return NaNs.
+        """
+        ordered = poses[:, self._order]
+        centers = ordered[..., :3, :3] @ self._anchors + ordered[..., :3, 3:]
+        yz = centers[:, :, 1:, 0].mean(1, keepdim=True) + self._offsets
+        x = self._surfaces(poses, yz, self._order)
+        gaps = x[..., 1] - x[..., 0]
+        # A low order statistic captures first contact while ignoring isolated
+        # triangle-edge outliers. Require most rays to see the same pad region.
+        values, ids = gaps.sort(dim=1)
+        rows = torch.arange(len(poses), device=poses.device)
+        selected = ids[:, 2]
+        stable = (values[:, 20] - values[:, 2]) <= 0.002
+        points = torch.cat(
+            (x[rows, selected, :, None], yz[rows, selected, None].expand(-1, 2, -1)),
+            dim=-1,
+        )
+        return (
+            torch.where(stable, values[:, 2], torch.nan),
+            torch.where(stable[:, None, None], points, torch.nan),
+        )
 
 
 def closing_ground_clearance(

@@ -36,14 +36,18 @@ __all__ = ["use_recorded_grasps"]
 
 
 @contextmanager
-def use_recorded_grasps(probe: str, *, cache_dir: Path | None = None) -> Iterator[None]:
-    """Replay labels directly or seed a test's cache during its preparation."""
+def use_recorded_grasps(probe: str) -> Iterator[None]:
+    """Replay physical labels for each mounted hand and contact frame."""
     path = Path(__file__).parent / "fixtures/validated_grasps.yaml"
     fixtures = yaml.safe_load(path.read_text(encoding="utf-8"))[probe]
 
-    def fixture_labels(
-        cache: ValidatedGraspCache, vertices: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
+    def lookup(
+        cache: ValidatedGraspCache,
+        vertices: torch.Tensor,
+        triangles: torch.Tensor,
+        attrs: dict | None,
+        pose_adjustment: dict | None,
+    ) -> tuple[dict[str, torch.Tensor], str, AntipodalGraspPoseGeneratorCfg]:
         root = cache.hand["root_link"]
         contact_frame = cache.hand["root_from_contact_frame"]
         matches = [
@@ -60,62 +64,23 @@ def use_recorded_grasps(probe: str, *, cache_dir: Path | None = None) -> Iterato
             atol=1e-6,
             rtol=0,
         )
-        return {
-            field: torch.tensor(entry[field], dtype=torch.float32)
-            for field in ("grasp_pose", "open_length")
-            if field in entry
-        }
-
-    def lookup(
-        cache: ValidatedGraspCache,
-        vertices: torch.Tensor,
-        triangles: torch.Tensor,
-        attrs: dict | None,
-        pose_adjustment: dict | None,
-    ) -> tuple[dict[str, torch.Tensor], str, AntipodalGraspPoseGeneratorCfg]:
+        # These archived trials were executed with the configured fixed grip.
+        cache.closing_mode = "fixed"
         key, _, _, algorithm = cache._label_job(
             vertices, triangles, attrs, pose_adjustment
         )
-        return fixture_labels(cache, vertices), key, algorithm
-
-    if cache_dir is None:
-        with patch.object(ValidatedGraspCache, "_lookup", lookup):
-            yield
-        return
-
-    prepare = ValidatedGraspCache._prepare_labels
-
-    def seed_cache(
-        cache: ValidatedGraspCache,
-        key: str,
-        urdf: Path,
-        vertices: torch.Tensor,
-        triangles: torch.Tensor,
-        signature: dict,
-        output_dir: Path | None,
-        *,
-        prepared_mesh: Path | None = None,
-    ) -> Path:
-        assert output_dir is None and not cache.force_refresh
-        path = cache_dir / f"{key}.pt"
-        if not path.exists():
-            labels = fixture_labels(cache, vertices)
-            indices = torch.arange(len(labels["grasp_pose"]))
-            labels["variant_pairs"] = torch.stack(
-                (indices, torch.full_like(indices, -1)), dim=1
-            )
-            labels["authored_mask"] = torch.ones_like(indices, dtype=torch.bool)
-            torch.save(labels, path)
-        return prepare(
-            cache,
-            key,
-            urdf,
-            vertices,
-            triangles,
-            signature,
-            output_dir,
-            prepared_mesh=prepared_mesh,
+        labels = {
+            field: torch.tensor(entry[field], dtype=torch.float32)
+            for field in ("grasp_pose", "open_length")
+        }
+        fixed = cache.hand["joint_commands"]["grasp"]
+        labels.update(
+            joint_names=list(fixed),
+            close_qpos=torch.tensor(list(fixed.values())).repeat(
+                len(labels["grasp_pose"]), 1
+            ),
         )
+        return labels, key, algorithm
 
-    with patch.object(ValidatedGraspCache, "_prepare_labels", seed_cache):
+    with patch.object(ValidatedGraspCache, "_lookup", lookup):
         yield

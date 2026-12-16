@@ -39,8 +39,8 @@ def native_grasp_probe(
     runner = Path(__file__).with_name("native_grasp_probe.py")
     cache = tmp_path_factory.mktemp("native-grasp-labels")
 
-    def command(mode: str, *args: str) -> list[str]:
-        return [sys.executable, str(runner), str(cache), mode, *args]
+    def command(probe: str, *args: str) -> list[str]:
+        return [sys.executable, str(runner), str(cache), probe, *args]
 
     return command
 

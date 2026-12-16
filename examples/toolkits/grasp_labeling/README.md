@@ -14,8 +14,8 @@ python -m embodichain affordance label-grasps \
   --output outputs/grasp-labeling/cobotmagic_cup.pt
 ```
 
-By default the file contains a dictionary with a single entry, `grasp_pose`.
-Its CPU tensor has shape `[N, 4, 4]`. Each matrix gives the gripper TCP pose
+The compact file contains a dictionary of aligned CPU tensors. The
+`grasp_pose` tensor has shape `[N, 4, 4]`. Each matrix gives the gripper TCP pose
 in the object's frame, with translation in metres. To express a grasp in a
 scene, left-multiply it by the object's current world pose.
 
@@ -24,7 +24,40 @@ import torch
 
 labels = torch.load("outputs/grasp-labeling/cobotmagic_cup.pt", weights_only=True)
 object_from_tcp = labels["grasp_pose"]
+contact_width = labels["open_length"]  # [N], metres
+target_gap = labels["target_gap"]      # [N], unloaded pad gap in metres
+close_qpos = labels["close_qpos"]      # [N, D], columns follow labels["joint_names"]
 ```
+
+## How the hand closes
+
+The default `closing_mode` is `open_length`. Each sampled width is the distance
+between a pair of points on the object. The validator measures the opposing
+collision surfaces of the two pads along the calibrated contact-frame X axis.
+It maps the requested gap to the native joints using the hand's closing stroke,
+including revolute links and mimic joints. The configured `max_opening_width`
+remains a sampling limit.
+
+For a hand with an 80 mm open gap and a 50 mm sampled width, the default
+`preload_ratio` of 0.1 gives a 42 mm target gap. The controller keeps sending
+the corresponding position target through lift and hold. Contact can prevent
+the pads from reaching that gap. The resulting force depends on the drive
+and contact settings. The preload ratio alone cannot guarantee a force.
+
+Use `--preload-ratio` with a fraction in [0, 1] or set `preload_ratio` in the
+standalone YAML. With `--closing-mode fixed` the validator uses the configured
+`close_qpos` for all candidates. Fixed labels omit `target_gap`, `gap_range`,
+`saturated`, `calibration_fingerprint` and `target_digest`. Both modes record
+the tested native hand command per label, with prismatic joints in metres
+and revolute joints in radians. Reuse that command directly when replaying a label.
+
+The width-based mode skips candidates outside the physical opening range.
+When only the preload would exceed travel, the command stops at the minimum
+reachable gap and `saturated` marks that row. The label file keeps the original
+contact distance and the tested command from the same NMS representative.
+Before ranking, the planner verifies `target_digest` against the job key and
+the ordered pose, width, gap and command rows. Regenerate older labels and
+checkpoints in a fresh output directory.
 
 ## Sample a smaller set
 
@@ -76,6 +109,8 @@ parallel-jaw URDF, replace `model` with a `description` mapping containing
 `root_from_contact_frame`, `min_opening_width` and `max_opening_width`.
 Set `root_from_tcp`, `open_qpos` and `close_qpos` alongside `description`.
 Both commands must cover every moving hand joint, including mimic followers.
+For width-based trials, the open-to-close direction defines the synchronized
+stroke up to the first joint limit or pad contact.
 
 Both output modes save frozen placements, candidate poses and trial outcomes
 in a sibling `.checkpoints` directory. Add `--resume` to the same command after
@@ -112,12 +147,15 @@ try:
     tcp = np.tile(np.diag([1., -1., -1., 1.]), (2, 1, 1))
     tcp[:, 2, 3] = 0.035
     tcp[1, 0, 3] = 0.15  # Deliberate miss.
-    for result in validator.validate(tcp):
+    for result in validator.validate(tcp, open_length=[0.065, 0.065]):
         print(result["status"], result.get("failure_stage"), result.get("hold"))
 finally:
     validator.close()
 ```
 
+Calling `validate(tcp)` without widths retains the fixed-command behavior.
+With widths, pass one distance in metres per arena. Use `validator.calibration`
+to inspect the physical opening curve before running trials.
 Set `headless=False` to watch arena 0. Use `restore_placement(T)` before
 `validate` to replay one recorded table pose across all arenas, or pass a
 tensor of shape `[num_envs, 4, 4]` for mixed placements. To acquire resting
@@ -137,7 +175,7 @@ measurements when comparing borderline grasps or different backends.
 
 ## Inspect validation evidence
 
-To save opening widths, placements and per-trial measurements, run the CLI
+To save placements and per-trial measurements, run the CLI
 with `--save-evidence` and a separate output path.
 
 ```bash
@@ -157,8 +195,8 @@ arena_from_tcp = arena_from_object @ labels["grasp_pose"]
 directions = labels["approach_direction_world"]      # [N, 3], inward unit vectors
 ```
 
-During validation the hand starts at `open_qpos` and closes towards
-`close_qpos`. Each retained grasp passed in its indexed placement.
+During validation the hand starts at `open_qpos` and closes towards the
+selected row of `close_qpos`. Each retained grasp passed in its indexed placement.
 The evidence file records `physics`, `engine_version`, the mounted `root_from_tcp`,
 `sampling`, and each placement's `support_mode`, `support_region`,
 `support_normal_object` and measured `support_center_object`. Every completed
@@ -179,7 +217,8 @@ The quality columns are maximum gripper-relative COM slip (mm), maximum
 gripper-relative object rotation (degrees), and fraction of samples with
 bilateral pad contact. Values are relative to the start of each window.
 An unreached or disabled window has NaN measurements. `failure_stages` decodes
-the integer stage. Failed trials have `label_index == -1`. Each passing trial
+the integer stage. An infeasible width is recorded as `opening` with
+`arena_index == -1`. Failed trials have `label_index == -1`. Each passing trial
 references its first greedy cost-ordered NMS representative. An NMS group can
 contain trials from different placements. `arena_index` identifies the
 physical row of the measurement. `run_stats.real_trials / run_stats.arena_slots`
@@ -193,8 +232,11 @@ and retained representatives.
 Use `label-grasps --gym-config "$task" --output-dir "$labels"` to create
 portable pose files for a deployment. The command discovers the mounted hand
 and target used by each sampled-grasp call in the Task Program. The scaled
-target mesh, physical settings, effective hand commands and final TCP determine
-the cache key. Calls with the same key share one file.
+target mesh, physical settings, effective hand commands, closing policy and final TCP
+determine the cache key. Calls with the same key share one file. Configure
+`closing_mode` and `preload_ratio` on the deployment's grasp generator or in
+its per-hand `grasp_pose_generator_overrides`. Generate fresh labels after
+changing the policy. Earlier files with widths alone lack the tested commands.
 For a task-bound cohort, labeling follows the program selected by
 `expansion.trajectory.program`. When a `HandOver` with `release_at_target: false`
 continues an existing hold, only the receiving hand needs a new grasp label.
@@ -224,8 +266,8 @@ For each gripper, target and cache key, the recorder keeps the first 64 cached
 poses that match a requested task approach, in file order. It compares the
 gripper axes and approach directions in the same frame. World-space directions
 stay fixed. Slide and OpenDoor link-local directions rotate with the target
-in each replay placement. The recorder replays the cached poses with the object
-in its settled placement. CoordinatedPickment
+in each replay placement. The recorder replays each cached pose with its tested
+closing command and the object in its settled placement. CoordinatedPickment
 uses each hand's search directions, including the lateral and diagonal alternatives.
 
 The preview first checks that the calibrated closing axis is within the
@@ -242,7 +284,7 @@ The labeling command resolves the deployment and cache keys under NoRender.
 Once all label files are available and the discovery world has closed,
 a fresh Python process initializes FastRT. It reads the exact label paths
 and uses the scaled target mesh, mounted hand URDF and physical settings
-passed by the discovery process. Each pair runs one `GraspValidator.validate`
+passed by the discovery process. Each pair runs one `GraspValidator`
 batch. Each arena has its own
 128 × 128 RGB camera. Every 40 ms of simulation time, the recorder tiles the
 64 views in row-major order and streams a 1024 × 1024 frame to FFmpeg.
@@ -291,9 +333,9 @@ during planning reports the missing key and the preparation command. The
 standalone CLI writes the dataset at `--output`. The Python `label_grasps()`
 function defaults to the full evidence format, which the deployment cache also uses.
 
-## CobotMagic cup reference run
+## Historical CobotMagic cup reference with fixed commands
 
-One fresh seed-0 run of the full example on an RTX 5090 D v2, GPU PhysX,
+One seed-0 run with the original fixed closing command on an RTX 5090 D v2, GPU PhysX,
 DexSim 0.6.0, and four CPU math threads gave the following coverage. Each NMS
 representative is counted under the placement of its tested TCP.
 

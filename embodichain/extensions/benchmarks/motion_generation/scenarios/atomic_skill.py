@@ -1723,6 +1723,13 @@ class AtomicSkillScenario(ScenarioProvider):
             },
         )
 
+    def _frozen_grasp_labels(self, labels: ValidatedGraspCache) -> ValidatedGraspCache:
+        """Validate pose-only cases at the same open and grasp states as replay."""
+        if self.end_effector_part is None:
+            return labels
+        commands = self._configured_grippers()[self.end_effector_part]
+        return labels.with_commands(torch.stack(commands).detach().cpu())
+
     def _ranked_antipodal_grasp_pools(
         self,
         handle: AtomicObjectHandle,
@@ -1772,7 +1779,7 @@ class AtomicSkillScenario(ScenarioProvider):
                     else {}
                 ),
             )
-            labels = generator.validated_labels
+            labels = self._frozen_grasp_labels(generator.validated_labels)
             labels.precompute(
                 affordance.mesh_vertices,
                 affordance.mesh_triangles,
@@ -2079,7 +2086,7 @@ class AtomicSkillScenario(ScenarioProvider):
                 gripper_data=self.grasp_model(),
                 root_from_tcp=self.grasp_root_from_tcp(),
             )
-            labels = generator.validated_labels
+            labels = self._frozen_grasp_labels(generator.validated_labels)
             labels.precompute(mesh_vertices, mesh_triangles)
             candidates, costs = labels.ranked_world_poses(
                 mesh_vertices=mesh_vertices,

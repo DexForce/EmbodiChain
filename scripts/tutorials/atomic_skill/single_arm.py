@@ -50,7 +50,6 @@ from examples.sim.atomic_skill.support import (
     create_tutorial_simulation,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
-    make_clear_dynamics_callback,
     prepare_tutorial_scene,
     replay_trajectory,
     run_tutorial,
@@ -130,9 +129,6 @@ def main() -> None:
         args,
         video_prefix="single_arm_walkthrough",
         hold_steps=120,
-        on_trajectory_step=make_clear_dynamics_callback(
-            obj, compiled.segment(0, "lift").start
-        ),
     )
     if wait:
         sim.wait_for_input("Press Enter to finish the walkthrough...")
