@@ -46,6 +46,7 @@ from embodichain.lab.sim.atomic_skills import (
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     CollisionPropertiesCfg,
+    DefaultPhysicsCfg,
     DefaultRigidBodyPropertiesCfg,
     LightCfg,
     LinkPhysicsOverrideCfg,
@@ -1458,6 +1459,7 @@ def create_tutorial_simulation(
     *,
     arena_space: float = 2.5,
     sun_direction: Sequence[float] = DEFAULT_TUTORIAL_SUN_DIRECTION,
+    default_num_substeps: int | None = None,
     newton_solver_options: Mapping[str, object] | None = None,
 ) -> SimulationManager:
     """Create the shared simulation setup used by atomic-skill tutorials.
@@ -1468,6 +1470,8 @@ def create_tutorial_simulation(
         arena_space: Spacing between parallel simulation arenas in meters.
         sun_direction: Direction of the single global sun light. The vector
             points from the light toward the scene.
+        default_num_substeps: Native contact steps per manager step on the
+            Default backend. Omit to retain the backend's configuration.
         newton_solver_options: Scene-specific Newton solver options, applied
             before model construction.
 
@@ -1484,6 +1488,8 @@ def create_tutorial_simulation(
             "Use --headless without --auto_play for playback with --renderer no-render."
         )
     physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
+    if isinstance(physics_cfg, DefaultPhysicsCfg) and default_num_substeps is not None:
+        physics_cfg.num_substeps = default_num_substeps
     if newton_solver_options is not None:
         if not isinstance(physics_cfg, NewtonPhysicsCfg):
             raise ValueError("Newton solver options require the Newton backend.")
