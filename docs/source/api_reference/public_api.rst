@@ -4840,8 +4840,8 @@ embodichain.lab.sim.utility.dynamic_pybind
 ----------------------------------------
 
 Install the projective UV helper on DexSim render bodies. The helper projects
-vertices across mesh segments and adapts UV storage to the pinned DexSim
-0.5.1rc1 binding before writing each segment.
+vertices across mesh segments and adapts UV storage to the installed DexSim
+binding before writing each segment.
 
 .. currentmodule:: embodichain.lab.sim.utility.dynamic_pybind
 

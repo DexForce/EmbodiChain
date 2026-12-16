@@ -286,8 +286,10 @@ and 0.1 rad target tolerances from the final move waypoint through the hold
 and settling period.
 The handoff tests track the payload through each transfer and at the final target.
 
-CoordinatedPlacement uses explicit grasps and default VisACD
-decomposition for both meshes. The default approach height keeps the fingers
+CoordinatedPlacement uses explicit grasps and VisACD decomposition for both
+meshes. On the Default backend, two 5 ms physics substeps per 10 ms manager
+step resolve contact as the fingers release the bread onto the pan.
+The default approach height keeps the fingers
 above the pan rim during transfer. The bread release target adds 7 mm to
 the 6 mm floor clearance for the raised collision surface. After release, the
 CPU and CUDA tests check that the left hand opens, the pan stays raised

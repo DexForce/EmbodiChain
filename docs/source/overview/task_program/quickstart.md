@@ -6,8 +6,8 @@ Run an existing Franka task, edit one YAML file, measure the result, and save
 one episode. This tutorial assumes you have completed {doc}`/quick_start/install`
 and have access to the robot assets described in {doc}`/resources/assets`.
 
-**Validated setup:** SDK source baseline `a8226e14`, installed as a wheel;
-DexSim `0.5.1rc1`, Warp `1.17.0`, Python 3.11, Linux, NVIDIA RTX PRO 5000.
+The walkthrough used the wheel built from `a8226e14` and its DexSim
+dependency on Linux with Python 3.11, Warp `1.17.0` and an NVIDIA RTX PRO 5000.
 All runs use Default physics, seed **7**, one environment and one episode.
 Commands below use the current `run-task` entry point. See {doc}`validation`
 for the physical-run baseline, command migration and validation limits.

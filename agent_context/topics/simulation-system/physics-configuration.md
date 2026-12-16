@@ -32,11 +32,16 @@ Contact-free or model-authored-boundary scenes disable it explicitly. A Gym
 environment component owns this setting; deployments cannot repeat it.
 
 Newton `solver_cfg=None` preserves DexSim's scene-aware `DexUniSolverCfg`.
-DexUni resolves its ownership and contact paths from the complete Spawn scene;
-the configured solver type is exposed through `NewtonPhysicsBackend.solver_type`.
-Do not guess a solver-specific robot preset while scene ownership is unresolved.
-Explicit selection uses `dexuni`; `contact_mode="auto"` retains the native
-contact-path policy. Expert settings use the native option groups
+The default `composed` kernel resolves ownership and contacts from the complete
+Spawn scene. Explicit configuration uses `solver_type: dexuni` and
+`kernel: cha` to select DexUniCHA. Put CHA settings under
+`cha_options`, or pass a native `DexUniCHASolverCfg` in Python. CHA requires
+CUDA without gradients. Preflight and `NewtonPhysicsBackend.solver_type`
+resolve it to `dexunicha`. See [deformables](deformables.md#dexunicha-cloth)
+for its material and attachment requirements.
+
+For composed scenes, `contact_mode="auto"` retains the native contact-path
+policy. Expert settings use the native option groups
 (`vbd_options`, `mujoco_options`, `collision_options`); unknown solver names
 are rejected for mappings and native config objects, and flat DexUni options
 are rejected by native validation.
@@ -46,8 +51,9 @@ joints in one arena, including fixed and free-body joints. The manager expands
 ownership across arenas and checks the finalized joint count. This option is
 exclusive with explicit native joint and articulation selectors.
 Fluid settings belong under [DexUni's nested DFSPH configuration](fluids.md);
-there is no separate fluid solver family. Robot presets select
-`newton_dexuni` before the MuJoCo aliases and portable fallbacks. Gradient mode
+there is no separate DFSPH solver family. Composed robot presets select
+`newton_dexuni` before the MuJoCo aliases and portable fallbacks. CHA picks
+`newton_dexunicha` before the portable Newton and default presets. Gradient mode
 requires an explicit `semi_implicit` solver or a direct/named provider supporting
 the requested gradient mode. Functional Scene calls additionally require its
 functional dynamics service. Python callers pass DexSim's
@@ -77,11 +83,14 @@ the query require an upgrade instead of guessing support from solver names.
 `collision_cfg` owns the external Newton contact pipeline. Its
 `update_interval=None` updates at the first local solver substep; positive `k`
 updates at `0, k, 2k, ...`, reusing contacts between updates. `collision_cfg=None`
-omits that pipeline. Solvers using internal contacts (including DexUni and
+omits that pipeline. Solvers using internal contacts (including composed DexUni and
 MuJoCo-Warp with `use_mujoco_contacts=True`) need their own configuration;
 external-pipeline tuning does not configure internal contact generation.
 The manual differentiable trajectory requires the external pipeline; see
 [differentiable environment](../differentiable-env/differentiable-env.md).
+CHA uses the external pipeline. Its optional
+`collision_cfg.enable_rigid_soft_full_surface_contact` requests face and edge
+witnesses on supporting SDK builds.
 
 DexUni preserves its one-way contact policy unless `coupling="two_way"` is
 explicit. Two-way feedback requires dynamically integrated MuJoCo joints and
@@ -183,8 +192,8 @@ finalized solver-array mutations. `has_particle_collision` is
 per-shape participation; Arena isolation remains scene-owned.
 
 Rigid USD import rejects a parsed disabled body with authored child colliders
-but no retained collision pieces. Use direct compound construction with DexSim
-0.6.0rc1, 0.6.0rc2, 0.6.0 and 0.6.1rc1, whose USD parsers drop these colliders.
+but no retained collision pieces. Use direct compound construction if the
+installed USD parser drops these colliders.
 
 File-backed Newton collision queries read each prepared shape independently,
 including cooked hulls, local poses and scales. Explicit particle-only boundaries

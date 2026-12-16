@@ -196,7 +196,7 @@ mesh can have different vertices and indexing. See
 
 Declare {class}`~cfg.CableObjectCfg` with ordered centreline points and a
 radius through `sim.add_cable_object()`. Cables require the Newton backend
-with DexUni on CUDA and gradients disabled. Declare them before `prepare()`.
+with composed DexUni on CUDA and gradients disabled. Declare them before `prepare()`.
 They expose per-segment state and loads through `data.segment_state_w`,
 `set_force()`, and `set_torque()`. For a full cable episode reset, call
 `sim.reset_objects_state()` so the selected environments and attached
@@ -256,6 +256,60 @@ object handles by their source keys and the manager registers them by runtime
 UID. Call `sim.prepare()` before reading their state. The USD import recipes
 section in {doc}`simulation configuration </api_reference/embodichain/embodichain.lab.sim.cfg>`
 includes a complete example.
+
+(composite-usd-import)=
+### Import connected USD assets
+
+Use one `UsdImportCfg` to declare the connected objects together. The
+importer resolves the relationship endpoints after applying UID overrides.
+For example, if a USD cloth is mounted on a rail at
+`/Assembly/Rail`, rename the rail through its source path.
+
+```python
+from embodichain.lab.sim.cfg import UsdImportCfg, UsdSourceCfg
+
+recipe = UsdImportCfg(
+    name="workcell",
+    source=UsdSourceCfg(file_path="workcell.usda", root_prim_path="/Assembly"),
+    namespace="cell",
+    asset_cfgs={"/Assembly/Rail": {"uid": "holder"}},
+)
+imported = sim.add_usd(recipe)
+sim.prepare()
+rail = imported["/Assembly/Rail"]
+assert imported.resource_uids["/Assembly/Rail"] == "holder"
+```
+
+Here `sim` uses composed DexUni on CUDA. Mount the cloth on a dynamic or
+kinematic rigid body or an articulation link. When links share a name,
+the importer preserves the SDK's qualified link path, such as
+`./base/left/pad`.
+
+Three names serve different purposes.
+
+| Name in the example | Where to use it |
+| :--- | :--- |
+| `/Assembly/Rail` | Source prim path for `asset_cfgs` and lookup in the import result. |
+| `holder` | Runtime UID for manager lookups and task bindings. |
+| `cell::Seam` | SDK attachment name for a seam named `Seam` in namespace `cell`. Use it in `attachment_rest_lengths`. |
+
+Inspect `imported.resource_types` and `imported.resource_uids` for
+relationships. The mapping `imported[key]` returns object handles only.
+Relationships without a source prim key use their SDK name. Mounts and
+seams have type `deformable_attachment` and collision filters have type
+`deformable_collision_filter`.
+
+Use Newton on CUDA with gradients disabled for these relationships.
+
+| Relationship | Kernel and requirements |
+| :--- | :--- |
+| Cloth or soft body mounted to a rigid body or link | Composed DexUni. |
+| Ordered particle pairs | Composed DexUni or {ref}`DexUniCHA <dexunicha>`. USD point seams parse with zero rest length. For CHA supply a positive length in metres for each seam and use zero damping. |
+| Deformable collision filter | Composed DexUni with MJVBD point contacts. Full-surface contacts are incompatible. |
+| Cable endpoint weld | Composed DexUni. Keep cables in a separate scene from cloth and soft bodies. |
+
+For a complete set of panel fields and a named seam override, see the
+{ref}`Gym USD example <gym-usd-scene>`.
 
 ## Visual Materials
 

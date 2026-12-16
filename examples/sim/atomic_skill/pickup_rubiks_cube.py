@@ -242,6 +242,7 @@ def main() -> None:
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
                 tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
+                validation_approach_directions=(APPROACH_DIRECTION,),
             )
         },
     )

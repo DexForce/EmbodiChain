@@ -1,6 +1,6 @@
 # Installation
 
-EmbodiChain is a Python framework built on the [DexSim](https://github.com/DexForce) simulation engine (`dexsim_engine` on PyPI). This guide covers system requirements, package indexes, Docker and local install paths, optional policy deployment, NMG input gradients, generative-simulation dependencies, and verification.
+EmbodiChain is a Python framework built on the [DexSim](https://github.com/DexForce) simulation engine (`dexsim_engine`). This guide covers system requirements, package indexes, Docker and local install paths, optional policy deployment, NMG input gradients, generative-simulation dependencies, and verification.
 
 After installation, follow {doc}`first_run` to create a scene or preview an
 official task.
@@ -68,10 +68,9 @@ python -m pip install torch==2.11.0 torchvision==0.26.0 torchcodec==0.11.1 \
 
 The SDK matrix CI checks a clean CPU installation, recording/loading, video
 decoding, and an official ACT update/checkpoint/reset. GPU simulation and full policy learning acceptance
-are separate checks. This release requires Python >=3.11 and pins DexSim
-0.6.0rc1. The DexForce index provides Linux x86_64 wheels for CPython 3.11 and
-3.12; use one of those versions for this release. Python 3.10 is unsupported,
-and versions above 3.12 are outside the current wheel/validation matrix.
+are separate checks. Install EmbodiChain with the DexForce index enabled so
+the package manager selects the matching `dexsim_engine` wheel. The index
+provides Linux x86_64 wheels for CPython 3.11 and 3.12.
 
 Recordings retain the existing task/subtask table and depth-sidecar schema on
 both routes. LeRobot 0.6.1 exposes `subtask_index` but does not automatically
@@ -117,9 +116,8 @@ select `py311` or `py312` with `EMBODICHAIN_ENV`. See the
 for internal registry access, environment selection, source development, and
 dependency locks.
 
-The published image digests in the container guide's validation record belong
-to the earlier DexSim 0.5.1rc1 runtime. For this checkout's DexSim 0.6.0rc1
-requirements, build a candidate from the current source or follow the guide's
+The container guide's published image digests describe an earlier dependency
+set. To match this checkout, build the image from source or follow the guide's
 source-development instructions to update the selected environment.
 
 ### Prerequisites

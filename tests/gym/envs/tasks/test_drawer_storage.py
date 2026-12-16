@@ -316,27 +316,33 @@ def _run_franka_contact_episode() -> None:
 @pytest.mark.requires_sim
 @pytest.mark.subprocess_sim
 @pytest.mark.slow
-def test_franka_drawer_storage_contact_pairs() -> None:
+def test_franka_drawer_storage_contact_pairs(native_grasp_probe) -> None:
     """Reject a successful episode that hits unintended scene geometry in transit."""
-    from pathlib import Path
+    import os
     import subprocess
-    import sys
 
     path = Path(__file__).resolve()
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import runpy, sys; runpy.run_path(sys.argv[1])['_run_franka_contact_episode']()",
-            str(path),
-        ],
-        cwd=path.parents[4],
-        text=True,
-        capture_output=True,
-        timeout=180,
-        check=False,
+    watchdog = path.parents[4] / "scripts/ci/subprocess_watchdog.py"
+    executable, *args = native_grasp_probe(
+        "franka_drawer",
+        "-c",
+        "import runpy, sys; runpy.run_path(sys.argv[1])['_run_franka_contact_episode']()",
+        str(path),
     )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
+    # Thousands of sequential single-arm IK solves and per-substep contact
+    # reads use small CPU tensors. Keep the worker independent of host core count.
+    subprocess.run(
+        [executable, "-u", str(watchdog), *args],
+        cwd=path.parents[4],
+        env=dict(
+            os.environ,
+            OMP_NUM_THREADS="1",
+            MKL_NUM_THREADS="1",
+            OPENBLAS_NUM_THREADS="1",
+        ),
+        timeout=600,
+        check=True,
+    )
 
 
 @pytest.mark.parametrize("tableware", [False, True])

@@ -70,6 +70,7 @@ def _write_headless_cpu_gym_config(tmp_path: Path) -> Path:
     env_config["events"] = {}
     env_config["observations"] = {}
     env_config["dataset"] = {}
+    payload.update(renderer="no-render", enable_sensor=False)
     task_program = payload["task_program"]
     assert type(task_program) is dict
     for field_name in ("program", "integration", "execution_policy"):
