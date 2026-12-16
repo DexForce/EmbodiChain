@@ -296,6 +296,7 @@ class SimulationManagerCfg:
         enable_ground_plane: bool = True,
         ground_plane_attrs: RigidBodyPhysicsCfg | None = None,
         web: bool = False,
+        arena_collision_policy: Literal["isolated", "shared"] = "isolated",
     ) -> None:
         if not isinstance(enable_ground_plane, bool):
             raise TypeError("enable_ground_plane must be boolean")
@@ -314,6 +315,7 @@ class SimulationManagerCfg:
         self.cpu_num = cpu_num
         self.num_envs = num_envs
         self.arena_space = arena_space
+        self.arena_collision_policy = arena_collision_policy
         self.enable_entity_gizmo = enable_entity_gizmo
         self.robot_ik_gizmo = deepcopy(robot_ik_gizmo)
         if physics_cfg is None:
@@ -453,6 +455,9 @@ class SimulationManagerCfg:
     arena_space: float = 5.0
     """The distance between each arena when building multiple arenas."""
 
+    arena_collision_policy: Literal["isolated", "shared"] = "isolated"
+    """DexSim replication policy. Shared preserves the scene's collision groups."""
+
     physics_cfg: PhysicsBackendCfg = field(default_factory=DefaultPhysicsCfg)
     """Physics backend configuration (type selects default vs Newton backend).
 
@@ -487,6 +492,8 @@ class SimulationManagerCfg:
             raise TypeError("enable_ground_plane must be a boolean.")
         if self.startup_summary not in ("compact", "full", "off"):
             raise ValueError("startup_summary must be 'compact', 'full', or 'off'.")
+        if self.arena_collision_policy not in ("isolated", "shared"):
+            raise ValueError("arena_collision_policy must be 'isolated' or 'shared'.")
         validate_physics_cfg(self.physics_cfg)
         if isinstance(self.robot_ik_gizmo, dict):
             self.robot_ik_gizmo = GizmoCfg(**self.robot_ik_gizmo)
@@ -853,6 +860,7 @@ class SimulationManager:
             num_envs=sim_config.num_envs,
             spacing=(sim_config.arena_space, sim_config.arena_space, 0.0),
             renderer=sim_config.render_cfg.renderer,
+            collision_policy=sim_config.arena_collision_policy,
         )
         self._arenas = list(self._spawn_scene.builder.prepare_arenas())
         self._prepared_spawn_topology_revision = -1

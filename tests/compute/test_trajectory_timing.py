@@ -45,6 +45,53 @@ def test_batched_duplicates_padding_and_stationary_rows() -> None:
     assert torch.equal(velocity[1], torch.zeros_like(velocity[1]))
 
 
+def test_nonuniform_derivatives_exclude_invalid_padding_and_use_true_endpoints() -> (
+    None
+):
+    t = torch.tensor([[0.0, 0.1, 0.4, 1.0]], dtype=torch.float64).expand(4, -1)
+    dt = torch.cat((t[:, :1], t.diff(dim=1)), 1).clone()
+    q = t.square()[..., None].clone()
+    lengths = torch.tensor([4, 3, 1, 0])
+    mask = torch.arange(4)[None] >= lengths[:, None]
+    q[mask] = float("nan")
+    dt[mask] = float("nan")
+    velocity = trajectory.differentiate_positions(q, dt, path_lengths=lengths)
+    acceleration = trajectory.differentiate_positions(
+        q, dt, path_lengths=lengths, order=2
+    )
+    torch.testing.assert_close(
+        velocity[..., 0],
+        q.new_tensor(
+            [[0.1, 0.2, 0.8, 1.4], [0.1, 0.2, 0.5, 0], [0, 0, 0, 0], [0, 0, 0, 0]]
+        ),
+    )
+    torch.testing.assert_close(
+        acceleration[..., 0],
+        q.new_tensor([[2, 2, 2, 2], [2, 2, 2, 0], [0, 0, 0, 0], [0, 0, 0, 0]]),
+    )
+    finite_q = torch.nan_to_num(q).requires_grad_()
+    assert torch.autograd.gradcheck(
+        lambda values: trajectory.differentiate_positions(
+            values, dt, path_lengths=lengths, order=2
+        ),
+        (finite_q,),
+    )
+
+
+def test_second_derivative_zero_duration_stencils_and_short_prefixes() -> None:
+    q = torch.tensor([[[0.0], [1.0], [1.0]], [[0.0], [1.0], [2.0]]])
+    dt = torch.tensor([[0.0, 1.0, 0.0], [0.0, 1.0, 1.0]])
+    assert torch.equal(
+        trajectory.differentiate_positions(q, dt, order=2), torch.zeros_like(q)
+    )
+    assert torch.equal(
+        trajectory.differentiate_positions(q[:, :2], dt[:, :2], order=2),
+        torch.zeros_like(q[:, :2]),
+    )
+    with pytest.raises(ValueError, match="path_lengths"):
+        trajectory.differentiate_positions(q, dt, path_lengths=torch.tensor([2, 4]))
+
+
 @pytest.mark.parametrize("count", [0, 1, 2])
 def test_short_constant_trajectories(count: int) -> None:
     q = torch.ones(2, count, 3)

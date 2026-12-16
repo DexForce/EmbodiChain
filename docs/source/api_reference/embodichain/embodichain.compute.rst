@@ -71,13 +71,34 @@ Timing and velocity
 ~~~~~~~~~~~~~~~~~~~
 
 Timed trajectories use ``dt`` arrival intervals. ``differentiate_positions``
-accepts repeated timestamps when the corresponding positions are unchanged.
-``resample_in_time`` preserves endpoints and total duration. Recompute
-derivatives after changing the samples or timing.
+uses nonuniform central differences and one-sided velocity endpoints. ``order=2``
+uses three-point quadratic curvature, including the nearest three samples at
+each valid endpoint. ``path_lengths`` excludes arbitrary tail padding; derivatives
+there are zero. Fewer than three samples or a degenerate time stencil yields
+zero acceleration. Valid repeated timestamps require unchanged positions. Units
+are rad/s and rad/s² for radian inputs. This does not impose rest boundaries
+or motion limits. ``resample_in_time`` preserves endpoints and total duration
+while sampling the original time profile; callers must recompute derivatives
+after changing samples or timing.
 
 ``retime_joint_paths`` fits and times a path with shared velocity and
 acceleration limits. Its outputs include the timed trajectory, validity,
 and lengths. Duration is the sum of the arrival intervals.
+
+``retime_joint_paths_at_arrivals`` adds a seventh output containing mapped event
+indices. Only the explicitly declared source arrival indices become rest
+boundaries; intermediate source knots retain PCHIP geometry and remain sampled
+without extra stops. Distinct visits to the same configuration keep separate
+positive-time command slots. An unsuccessful phase fails its entire row, with
+length zero and event indices -1. ``sample_dt`` is an upper bound on solved
+spacing, not an exact controller period; acceleration at a shared boundary is
+the incoming phase's one-sided value and can jump in the outgoing phase.
+
+``retime_synchronized_joint_paths`` accepts named parts with different joint
+counts and limits on one shared source sample grid and arrival table. It solves
+their concatenated joint path once, then restores each part's columns. Returned
+parts share read-only clock, success, length and event-index tensors. Callers
+own event correspondence, any preexisting waiting holds and physical acceptance.
 
 .. currentmodule:: embodichain.compute.trajectory
 
@@ -88,6 +109,8 @@ and lengths. Duration is the sum of the arrival intervals.
    resample_in_time
    retime_to_control_grid
    retime_joint_paths
+   retime_joint_paths_at_arrivals
+   retime_synchronized_joint_paths
 
 .. autofunction:: differentiate_positions
 

@@ -257,7 +257,9 @@ Check:
   docs, non-simulation, simulation, distributed, GPU, and release jobs.
 - Public API changes are reachable from documented import paths and pass the
   read-only API docs checker. Documentation examples use current configuration
-  and package names.
+  and package names. Major or user-visible changes update the owning Sphinx
+  user documentation under `docs/source/` rather than leaving user guidance
+  only in standalone `docs/architecture/*.md` notes.
 
 Evidence surfaces: CLI dispatch and tests, package metadata/build scripts,
 workflow-specific tests or `actionlint`, API docs checker, Sphinx dummy build,
@@ -278,10 +280,11 @@ Check:
   the canonical behavior.
 - References are linked directly from `SKILL.md`, scripts are deterministic and
   tested, and no auxiliary README or process-history files are added.
-- `agent_context/MAP.yaml` resolves topics by ID, aliases, then keywords; paths
-  and `source_of_truth` remain current. Affected topics are reviewed using the
-  context lifecycle's no-update/revise/add decision. Required edits update the
-  owning contract without copying full explanations into every consumer.
+- `agent_context/MAP.yaml` resolves topics by ID, aliases, then keywords; paths,
+  `source_of_truth`, and mapped `user_docs` remain current. Affected topics are
+  reviewed using the context lifecycle's no-update/revise/add decision. Required
+  edits update the owning contract without copying full explanations into every
+  consumer.
 - New canonical skills pass `quick_validate.py`; adapters and the project skill
   index expose them consistently.
 

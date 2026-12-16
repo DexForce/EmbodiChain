@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
+from itertools import pairwise
 import json
 import re
 from typing import Any, Final, TypeAlias
@@ -170,6 +171,7 @@ def validate_semantic_task_graph(value: Mapping[str, Any]) -> SemanticTaskGraph:
     groups: list[dict[str, Any]] = []
     group_ids: set[str] = set()
     assigned_nodes: set[str] = set()
+    positions = {node["id"]: index for index, node in enumerate(nodes)}
     for index, raw in enumerate(raw_groups):
         context = f"SemanticTaskGraph.task_groups[{index}]"
         if type(raw) is not dict:
@@ -187,6 +189,10 @@ def validate_semantic_task_graph(value: Mapping[str, Any]) -> SemanticTaskGraph:
         unknown = sorted(set(group["node_ids"]) - node_ids)
         if unknown:
             raise ValueError(f"{context} references unknown node IDs {unknown}.")
+        # Projection defers acceptance to the last member of this group.
+        members = group["node_ids"]
+        if any(positions[a] > positions[b] for a, b in pairwise(members)):
+            raise ValueError(f"{context}.node_ids must follow graph execution order.")
         overlap = assigned_nodes.intersection(group["node_ids"])
         if overlap:
             raise ValueError(

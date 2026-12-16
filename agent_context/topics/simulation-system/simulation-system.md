@@ -32,6 +32,9 @@ materialization, arenas and backend handles. `add_*` returns declared facades;
 
 Backend differences belong in physics hooks or object adapters; tasks do not
 perform native access. Spawn owns replication/isolation and source overlays.
+The default `arena_collision_policy="isolated"` assigns per-arena collision
+groups. The DexUni grasp benchmark uses `"shared"` to preserve the hand's
+authored groups and keeps arenas independent through separate solver worlds.
 Contact sensors use the finalized Scene query boundary. Cameras/lights use the
 same Scene, including its pre-finalization prepared-Arena phase.
 

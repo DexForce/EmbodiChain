@@ -17,6 +17,8 @@
 from __future__ import annotations
 
 import hashlib
+import multiprocessing
+import pickle
 from pathlib import Path
 
 import numpy as np
@@ -126,3 +128,50 @@ def test_vhacd_cache_does_not_reuse_legacy_backend(
 
     assert calls == [16]
     assert checker.cache_path == str(tmp_path / f"{mesh_hash}_16_vhacd_v1.pkl")
+
+
+def _request_same_mesh(cache: Path, ready) -> None:
+    vertices, faces = _tetrahedron()
+    module.CONVEX_DECOMPOSITION_CACHE_DIR = cache
+
+    def decompose(mesh, *, max_convex_hull_num):
+        # A second rebuild of the same key will fail here.
+        (cache / "rebuilt").touch(exist_ok=False)
+        return True, (mesh,)
+
+    module.convex_decomposition_vhacd = decompose
+    ready.wait(timeout=60)
+    checker = ConvexCollisionChecker(
+        torch.from_numpy(vertices), torch.from_numpy(faces), 16
+    )
+    assert checker.plane_equations["plane_equation_counts"].tolist() == [4]
+
+
+def test_concurrent_workers_repair_truncated_vhacd_cache(tmp_path: Path) -> None:
+    vertices, faces = _tetrahedron()
+    digest = hashlib.md5(vertices.tobytes() + faces.tobytes()).hexdigest()
+    path = tmp_path / f"{digest}_16_vhacd_v1.pkl"
+    path.write_bytes(pickle.dumps({"plane_equations": None})[:5])
+    original = path.stat().st_ino
+    context = multiprocessing.get_context("spawn")
+    ready = context.Barrier(2)
+    workers = [
+        context.Process(target=_request_same_mesh, args=(tmp_path, ready))
+        for _ in range(2)
+    ]
+    for worker in workers:
+        worker.start()
+    try:
+        for worker in workers:
+            worker.join(timeout=90)
+            assert worker.exitcode == 0
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.kill()
+                worker.join()
+    assert (tmp_path / "rebuilt").is_file()
+    assert path.stat().st_ino != original
+    cached = pickle.loads(path.read_bytes())
+    assert cached["plane_equation_counts"].tolist() == [4]
+    assert cached["plane_equations"].shape == (1, 4, 4)

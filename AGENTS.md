@@ -7,8 +7,9 @@ then follow [.agents/skills/project-dev-context/SKILL.md](.agents/skills/project
 Load only the matched overview; follow its detail links when the request needs
 them. Verify relevant facts against current code before recommending a change.
 `MAP.yaml` is the sole topic inventory; conventions are loaded for context
-maintenance, not ordinary reads. Do not read `docs/source/` unless the user
-asks for Sphinx documentation.
+maintenance, not ordinary reads. Skip `docs/source/` during ordinary code
+navigation unless the user asks for Sphinx documentation or the change
+requires user-facing Sphinx documentation review (below).
 
 Canonical skills live under `.agents/skills/`. `.claude/skills/` and
 `.github/copilot/` contain thin adapters, not independent instructions.
@@ -28,6 +29,7 @@ the official `tasks`, `robots`, `models`, `solvers`, `sensors`, and
 | Shared asset downloads, cache and registry | `embodichain/data/` |
 | Online datasets and depth video | `embodichain/data_pipeline/` |
 | Scene Engine and SimReady generation | `embodichain/gen_sim/` |
+| Simulator-independent planner registration and neural provider contracts | `embodichain/planning/` |
 | Simulation world, objects, sensors, solvers, planning | `embodichain/lab/sim/` |
 | Gym environments and manager functors | `embodichain/lab/gym/` |
 | Task Program language, semantics, compiler, runtime and integrations | `embodichain/lab/task_program/` |
@@ -55,7 +57,7 @@ contact-data adaptation belongs to sensors. New trajectory consumers import
 `embodichain.compute.trajectory`; existing `utils/warp` and pure
 `lab/sim/utility/action_utils` exports remain compatibility surfaces.
 
-Motion APIs live under `embodichain.lab.sim.motion.{solvers,planners,workspace,expansion}`.
+Simulation motion APIs live under `embodichain.lab.sim.motion.{solvers,planners,workspace,expansion}`.
 `motion/motion_generator.py` owns `MotionGenerator`, `MotionGenCfg`, and
 `MotionGenOptions`, composing the planner backends. Planners do not re-export it.
 The motion parent and workspace analyzer exports remain lazy to preserve Robot
@@ -126,11 +128,22 @@ not switch it. Use a separate environment config for each backend.
   `python docs/scripts/check_api_docs.py`. Sphinx sources live in `docs/source/`;
   build with `pip install -r docs/requirements.txt`, then `make -C docs html`.
   For locale errors use `LC_ALL=C.UTF-8` and `LANG=C.UTF-8`.
-- When routed behavior changes, review affected context in the same change:
+- When routed behavior changes, review affected context and mapped user docs in
+  the same change:
   `python .agents/skills/project-dev-context/scripts/context.py affected --base origin/main --explain`.
   Follow the context skill's no-update/revise/add decision. Review does not
   require an edit when guidance remains accurate and sufficient; state the
   reason in the PR or task result.
+- When a change introduces or materially alters user-facing capabilities, CLI
+  commands or flags, configuration schemas or defaults, workflows, training or
+  simulation modes, supported capability matrices, or breaking behavior, update
+  the owning Sphinx documentation under `docs/source/` (`overview/`, `guides/`,
+  `tutorial/`, `features/`, `resources/`) in the same PR. Do not substitute
+  standalone `docs/architecture/*.md` design notes for user-facing Sphinx
+  documentation; `docs/architecture/` owns architecture-explorer data and
+  internal cross-subsystem design records, not user guides. Validate changed
+  Sphinx pages with `python -m sphinx -b dummy docs/source docs/build/docs-check`
+  when Sphinx is available.
 
 ## Contribution routes
 

@@ -42,6 +42,12 @@ from .move_held_object import (
     MoveHeldObject,
     MoveHeldObjectOptions,
 )
+from .observed_cartesian import (
+    ObservedCartesianControl,
+    ObservedCartesianGoal,
+    ResolvedCartesianFeedback,
+    CartesianFeedbackSource,
+)
 from .move_joints import (
     JointPositionGoal,
     MoveJoints,
@@ -82,6 +88,7 @@ from .twist import Twist, TwistGoal, TwistOptions
 
 BUILTIN_SKILL_TYPES: tuple[type[AtomicSkill], ...] = (
     ExecuteDemoSkill,
+    ObservedCartesianControl,
     MoveEndEffector,
     MoveJoints,
     PickUp,
@@ -101,6 +108,10 @@ BUILTIN_SKILL_TYPES: tuple[type[AtomicSkill], ...] = (
 """Built-in action implementations instantiated once per action engine."""
 
 __all__ = [
+    "ObservedCartesianControl",
+    "ObservedCartesianGoal",
+    "ResolvedCartesianFeedback",
+    "CartesianFeedbackSource",
     "DemoSkillGoal",
     "ExecuteDemoSkill",
     "AssembleGoal",

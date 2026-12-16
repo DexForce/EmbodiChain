@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 from concurrent.futures import Future
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -64,10 +65,10 @@ pytestmark = pytest.mark.no_sim
         (
             "nmg_onnx",
             {
-                "policy_frame_from_world_by_control_part",
-                "preserve_waypoint_arrivals",
-                "batch_control_parts",
-                "onnx_cuda_use_tf32",
+                "provider_config",
+                "named_scene_bindings",
+                "multi_part",
+                "arrival_retiming",
             },
         ),
         ("ik_interpolate", set()),
@@ -833,6 +834,20 @@ def test_parallel_merges_initialized_and_unsupported_only_nmg_workers(
     monkeypatch.setattr(fake_runtime[2], "generate_cases", generate)
     monkeypatch.setattr(NmgOnnxAdapter, "availability", lambda self: (True, None))
     monkeypatch.setattr(
+        NmgOnnxAdapter,
+        "_provider_preflight",
+        property(
+            lambda self: (
+                SimpleNamespace(
+                    identity="fixture",
+                    goal_capacity=5,
+                    modalities=("joint", "position", "orientation", "pose"),
+                ),
+                None,
+            )
+        ),
+    )
+    monkeypatch.setattr(
         NmgOnnxAdapter, "build", lambda self: self.resolve_motion_limits()
     )
     monkeypatch.setattr(NmgOnnxAdapter, "plan", ExternalAdapter.plan)
@@ -853,7 +868,15 @@ def test_parallel_merges_initialized_and_unsupported_only_nmg_workers(
     suite.protocol.measured_trials = 1
     suite.planners = [
         PlannerSpecCfg(
-            id="nmg", adapter="nmg_onnx", enabled=True, config={"num_waypoints": 5}
+            id="nmg",
+            adapter="nmg_onnx",
+            enabled=True,
+            config={
+                "provider_config": {
+                    "bundle_path": "/fixture/bundle",
+                    "task_config": {"goal_capacity": 5},
+                }
+            },
         )
     ]
     corpus = prepare_case_manifest(suite, tmp_path / "frozen.json", device="cpu")

@@ -17,7 +17,9 @@ embodichain run-example sim/atomic_skill --skill place --variants 8 --expansion 
 
 The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
-`push_object`. Defaults are `--robot ur5 --physics default --planner trapezoidal`.
+`push_object`. The default robot is `ur5` and the default planner is
+`trapezoidal`. `move_joint` defaults to `--physics newton` (DexUni). The other
+samples default to `--physics default`.
 For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
 either physically validated jaw orientation. `--tcp-symmetry none` selects only
 validated original orientations. Both settings use the same label file.

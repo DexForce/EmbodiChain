@@ -32,7 +32,7 @@ import numpy as np
 import torch
 
 from embodichain.data import get_data_path
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.visualization import visualization_cfg_from_args
 from embodichain.lab.sim.atomic_skills import (
@@ -230,7 +230,7 @@ def create_tutorial_argument_parser(
     parser.add_argument(
         "--auto_play",
         action="store_true",
-        help="Run the demo without waiting for keyboard input.",
+        help="Skip prompts and record video. Use --headless alone for playback without recording.",
     )
     parser.add_argument(
         "--auto_play_video_path",
@@ -1470,6 +1470,15 @@ def create_tutorial_simulation(
     Returns:
         A simulation manager with the tutorial key light configured.
     """
+    if (
+        getattr(args, "run", None) is None
+        and getattr(args, "auto_play", False)
+        and args.renderer == "no-render"
+    ):
+        raise ValueError(
+            "--auto_play records video and requires a renderer. "
+            "Use --headless without --auto_play for playback with --renderer no-render."
+        )
     physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
     if newton_solver_options is not None:
         if not isinstance(physics_cfg, NewtonPhysicsCfg):
@@ -1486,8 +1495,7 @@ def create_tutorial_simulation(
             height=VIEWER_HEIGHT,
             headless=True,
             num_envs=args.num_envs,
-            device=args.device,
-            gpu_id=getattr(args, "gpu_id", 0),
+            **_demo_device_kwargs(args),
             physics_cfg=physics_cfg,
             render_cfg=RenderCfg(renderer=args.renderer),
             physics_dt=1.0 / 100.0,

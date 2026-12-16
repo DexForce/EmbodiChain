@@ -1,14 +1,17 @@
 EmbodiChain Documentation
 =========================
 
-EmbodiChain is a GPU-accelerated robotics simulation framework for embodied AI
-research. It provides tools for building, generating, and processing simulation
+**Generative Simulation and Model Learning for Physical AI**
+
+EmbodiChain provides tools for building, generating, and processing simulation
 assets and scenes; inspecting headless or remote simulations in a browser;
 creating robot learning environments; generating expert demonstration data;
 training policies with imitation learning and reinforcement learning; and
 deploying models into the real world.
 
-The framework is built on top of `DexSim <https://github.com/DexForce>`_, a high-performance physics and rendering engine, designed for Embodied AI research and production use.
+EmbodiChain uses DexSim_ for GPU-accelerated physics and rendering.
+
+.. _DexSim: https://dexforce.github.io/embodichain-site/downloads/2026-12-11/EmbodiChain-Technical-Report.pdf
 
 Start Here
 ----------
@@ -73,7 +76,7 @@ Table of Contents
    resources/task/index*
    resources/models/index
    resources/roadmap.md
-   resources/publications/README.md
+   Academic Publications <https://dexforce.github.io/embodichain-site/en/research/>
 
 .. toctree::
    :maxdepth: 2

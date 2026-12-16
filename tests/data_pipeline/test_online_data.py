@@ -602,6 +602,31 @@ def test_config_buffer_allocates_independent_action_width() -> None:
     assert legacy["actions"].shape == (2, 5, 9)
 
 
+def test_optional_payload_fields_share_the_native_cpu_buffer() -> None:
+    engine = OnlineDataEngine(
+        OnlineDataEngineCfg(
+            gym_config={"num_envs": 2, "max_episode_steps": 4, "enable_sensor": False},
+            buffer_size=4,
+            max_episode_steps=4,
+            state_dim=1,
+            refill_policy="manual",
+            include_provenance=True,
+            group_release_policy="consumer_ack",
+            payload_fields={
+                "labels": {"shape": [3, 1], "dtype": "float32"},
+                "source": {"shape": [], "dtype": "int64"},
+            },
+        )
+    )
+    try:
+        assert engine.shared_buffer["labels"].shape == (4, 4, 3, 1)
+        assert engine.shared_buffer["source"].shape == (4, 4)
+        assert engine.shared_buffer["labels"].is_shared()
+        assert engine.shared_buffer["source"].dtype == torch.int64
+    finally:
+        engine.stop()
+
+
 def test_new_config_options_preserve_legacy_positional_arguments() -> None:
     cfg = OnlineDataEngineCfg(16, 300, 9, "cpu")
     assert cfg.state_dim == 9 and cfg.buffer_device == "cpu"
@@ -2652,3 +2677,492 @@ def test_lifecycle_capacity_accounts_for_initial_overlapping_write_window() -> N
                 buffer_size=5, gym_config={"num_envs": 4}, lifecycle_event_capacity=10
             )
         )
+
+
+def test_group_commit_and_retirement_are_per_episode_and_exactly_once() -> None:
+    engine = _make_fake_engine(buffer_size=4, max_episode_steps=4)
+    engine._progress = engine_module._ProducerProgress(engine._mp_ctx)
+    engine._progress.values[:2] = [2, 2]
+    engine._gym_num_envs = 2
+    engine.cfg.group_min_draws = engine._group_draw_floor = 192
+    engine._group_counts = [192, 191, 0, 0]
+    engine._last_group_release = None
+    engine._group_batch_active = False
+    b = engine.shared_buffer
+    b["ods_episode_id"] = torch.arange(4)[:, None].expand(4, 4).clone()
+    b["valid"].zero_()
+    b["valid"][1, 0] = True
+    b["valid"][1, 1] = True
+    b["continuity_id"][1, 1] = -1
+    with pytest.raises(engine_module.DataUnavailableError):
+        engine.request_refill()
+    with pytest.raises(ArithmeticError):
+        with engine.group_batch(1, 3, anchor_fields=["obs"]):
+            raise ArithmeticError("failed optimizer")
+    assert engine.try_refill_group() is None
+    generator = torch.Generator(device="cpu").manual_seed(1)
+    cm = engine.group_batch(1, 3, anchor_fields=["obs"], generator=generator)
+    with torch.device("cuda"), cm as batch:
+        # Padding must not cross a continuity boundary or charge padded steps.
+        assert batch["action_is_pad"].tolist() == [[False, True, True]]
+        torch.testing.assert_close(
+            batch["actions"][0], b["actions"][1, :1].expand(3, -1)
+        )
+        assert engine.try_refill_group() is None
+        with pytest.raises(RuntimeError, match="outstanding"):
+            with engine.group_batch(1, 1, anchor_fields=["obs"]):
+                pass
+    cm.__exit__(None, None, None)
+    assert (
+        engine._progress.values[6] == 2
+    )  # both delivered; just one successful optimizer update
+    assert engine._group_counts == [192, 192, 0, 0]
+    assert engine.try_refill_group() == engine.request_refill() == 3
+    assert engine.get_group_release() == {
+        "requested_generation": 3,
+        "episode_ids": [0, 1],
+        "committed_draws": [192, 192],
+    }
+    assert engine._group_counts == [0, 0, 0, 0]
+    # A pending request excludes its old rows even before the writer wakes.
+    with pytest.raises(engine_module.DataUnavailableError):
+        with engine.group_batch(1, 1, anchor_fields=["obs"]):
+            pass
+    with pytest.raises(engine_module.DataUnavailableError):
+        engine.snapshot_group(1, ["actions"])
+    snapshot = engine.snapshot_group(2, ["actions"])
+    original = snapshot["actions"].clone()
+    b["actions"].zero_()
+    torch.testing.assert_close(snapshot["actions"], original)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"group_min_draws": 0},
+        {"buffer_size": 2},
+        {"buffer_size": 3},
+        {"refill_policy": "sample_threshold"},
+        {"include_provenance": False},
+    ],
+)
+def test_group_configuration_preflight(options: dict) -> None:
+    cfg = {
+        "group_min_draws": 192,
+        "buffer_size": 4,
+        "gym_config": {"num_envs": 2},
+        "include_provenance": True,
+        "refill_policy": "manual",
+        **options,
+    }
+    with pytest.raises(ValueError, match="Grouped ODS"):
+        OnlineDataEngine(OnlineDataEngineCfg(**cfg))
+
+
+def test_group_worker_first_readiness_and_rotation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each wake publishes exactly one group, including the first fill and wrap."""
+    import gymnasium as gym
+    from embodichain.lab.gym.envs import demo
+    from embodichain.lab.gym.utils import gym_utils, registration
+
+    context = mp.get_context("forkserver")
+    lock = context.Array("i", [0, 2])
+    ready, close = context.Event(), context.Event()
+    progress = engine_module._ProducerProgress(context)
+    cfg = OnlineDataEngineCfg(
+        gym_config={"id": "Fake-v1", "num_envs": 2},
+        buffer_size=4,
+        refill_policy="manual",
+        group_min_draws=192,
+        include_provenance=True,
+    )
+    sim_cfg = SimpleNamespace(
+        headless=True, render_cfg=SimpleNamespace(renderer=None), gpu_id=0
+    )
+    env = MagicMock()
+    monkeypatch.setattr(registration, "discover_task_packages", lambda: [])
+    monkeypatch.setattr(registration, "execute_init_hooks", lambda: [])
+    monkeypatch.setattr(
+        gym_utils,
+        "config_to_cfg",
+        lambda *a, **kw: SimpleNamespace(sim_cfg=sim_cfg, num_envs=2),
+    )
+    monkeypatch.setattr(gym_utils, "get_manager_modules", lambda: [])
+    monkeypatch.setattr(gym, "make", lambda *a, **kw: env)
+    buffer = TensorDict(
+        {"valid": torch.zeros(4, 2, dtype=torch.bool)}, batch_size=[4, 2]
+    )
+    for key in (
+        "ods_run_id",
+        "ods_episode_id",
+        "ods_generation",
+        "ods_frame_index",
+        "ods_accepted_at_ns",
+    ):
+        buffer[key] = torch.full((4, 2), -1, dtype=torch.long)
+    windows = []
+
+    def rollout(*args, **kwargs):
+        lo, hi = lock[:]
+        windows.append((lo, hi))
+        buffer["valid"][lo:hi] = True
+        return SimpleNamespace(completed=True, all_success=True)
+
+    monkeypatch.setattr(demo, "execute_demo_episode", rollout)
+    observed = []
+    fill = MagicMock()
+
+    def wake():
+        n = progress.values[1]
+        assert n <= 3
+        if n:
+            assert ready.is_set() and lock[:] == [-1, -1]
+            observed.append(buffer["ods_episode_id"][:, 0].tolist())
+        if n == 3:
+            close.set()
+
+    fill.wait.side_effect = wake
+    engine_module._run_sim_worker(
+        cfg,
+        buffer,
+        lock,
+        fill,
+        ready,
+        close,
+        context.Array("B", engine_module._ERROR_BUFFER_SIZE),
+        context.Value("i", 0),
+        context.Event(),
+        context.Value(
+            "i", engine_module._STATE_TO_CODE[OnlineDataEngineState.STARTING]
+        ),
+        [False],
+        progress=progress,
+    )
+    assert windows == [(0, 2), (2, 4), (0, 2)]
+    assert observed == [[0, 1, -1, -1], [0, 1, 2, 3], [4, 5, 2, 3]]
+
+
+def test_group_retirement_copies_owned_anchors_with_live_padding() -> None:
+    engine = _make_fake_engine(buffer_size=4, max_episode_steps=4)
+    engine.run_id = 1
+    engine._progress = engine_module._ProducerProgress(engine._mp_ctx)
+    engine._progress.values[:2] = [2, 2]
+    engine._gym_num_envs = 2
+    engine._group_draw_floor = 192
+    engine._group_counts = [192, 191, 0, 0]
+    engine._last_group_release = None
+    engine._group_batch_active = False
+    buf = engine.shared_buffer
+    buf["ods_episode_id"] = torch.arange(4)[:, None].expand(4, 4).clone()
+    buf["ods_frame_index"] = torch.arange(4)[None, :].expand(4, 4).clone()
+    buf["valid"][0, 1:] = False
+    buf["valid"][1, 3] = False
+    buf["continuity_id"][1, 2] = 1
+    fields = ["obs", "ods_frame_index"]
+    copy = engine.try_refill_group_with_anchors
+    assert copy(4, 3, anchor_fields=fields) == (None, ())
+    engine._group_counts[1] += 1
+    with pytest.raises(KeyError):
+        copy(4, 3, anchor_fields=["missing_field"])
+    assert engine.get_group_release() is None
+    gen, episodes = copy(4, 3, anchor_fields=fields)
+    assert gen == 3 and len(episodes) == 2
+    assert engine.get_group_release()["committed_draws"] == [192, 192]
+    assert copy(4, 3, anchor_fields=fields) == (3, ())
+    assert engine.get_stats()["sampled_chunks"] == 0
+    for slot, batch in enumerate(episodes):
+        assert batch["ods_episode_id"].tolist() == [slot] * 4
+        frames = batch["ods_frame_index"].tolist()
+        assert set(frames) == ({0} if slot == 0 else {0, 1, 2})
+        for k, frame in enumerate(frames):
+            end = 1 if slot == 1 and frame == 0 else frame
+            selected = [min(frame + i, end) for i in range(3)]
+            torch.testing.assert_close(
+                batch["actions"][k], buf["actions"][slot, selected]
+            )
+            torch.testing.assert_close(batch["obs"][k], buf["obs"][slot, frame])
+            assert batch["action_is_pad"][k].tolist() == [
+                frame + i > end for i in range(3)
+            ]
+    saved = episodes[1]["obs"].clone()
+    buf["obs"][1].fill_(123.0)
+    torch.testing.assert_close(episodes[1]["obs"], saved)
+
+
+def test_labelled_fragment_preserves_absolute_time_after_unsuccessful_episode():
+    from embodichain.data_pipeline.engine.data import LabelledGroup
+
+    valid = torch.tensor([[False, True, True, False]])
+    buf = TensorDict(
+        dict(
+            valid=valid,
+            continuity_id=torch.tensor([[-1, 7, 7, -1]]),
+            actions=torch.tensor([[[0.0], [4.0], [5.0], [0.0]]]),
+        ),
+        batch_size=[1, 4],
+    )
+    group = LabelledGroup((3,), (False,), "place")
+    group.validate(buf)
+    engine_module._populate_provenance(
+        buf.update(
+            {
+                key: torch.zeros_like(valid, dtype=torch.long)
+                for key in (
+                    "ods_run_id",
+                    "ods_generation",
+                    "ods_episode_id",
+                    "ods_frame_index",
+                    "ods_accepted_at_ns",
+                )
+            }
+        ),
+        run_id=5,
+        generation=3,
+        episode_start=20,
+        accepted_at_ns=0,
+    )
+    assert buf["ods_frame_index"].tolist() == [[-1, 1, 2, -1]]
+    batch = engine_module._group_anchors(
+        buf,
+        valid,
+        buf["continuity_id"],
+        torch.tensor([0]),
+        torch.tensor([2]),
+        2,
+        ["ods_frame_index"],
+    )
+    assert batch["action_is_pad"].tolist() == [[False, True]]
+    assert batch["actions"].flatten().tolist() == [5.0, 5.0]
+
+
+@pytest.mark.parametrize("bad", ["empty", "hole", "nonfinite", "boundary"])
+def test_labelled_fragment_rejects_invalid_supervision(bad):
+    from embodichain.data_pipeline.engine.data import LabelledGroup
+
+    buf = TensorDict(
+        dict(
+            valid=torch.ones(1, 3, dtype=torch.bool),
+            continuity_id=torch.zeros(1, 3, dtype=torch.long),
+            actions=torch.ones(1, 3, 1),
+        ),
+        batch_size=[1, 3],
+    )
+    if bad == "empty":
+        buf["valid"].zero_()
+    if bad == "hole":
+        buf["valid"][0, 1] = False
+    if bad == "nonfinite":
+        buf["actions"][0, 1] = float("nan")
+    if bad == "boundary":
+        buf["continuity_id"][0, 2] = 1
+    with pytest.raises(ValueError):
+        LabelledGroup((3,), (True,), "place").validate(buf)
+
+
+@pytest.mark.parametrize("balance", ["frames", "episodes"])
+def test_group_balance_does_not_starve_a_one_frame_fragment(balance: str) -> None:
+    """A one-frame label and a 100-frame demo can receive equal episode credit."""
+    engine = _make_fake_engine(buffer_size=2, max_episode_steps=100)
+    engine._progress = engine_module._ProducerProgress(engine._mp_ctx)
+    engine._progress.values[:2] = [2, 2]
+    engine._gym_num_envs = 1
+    engine._group_draw_floor = 192
+    engine._group_counts = [0, 0]
+    engine._last_group_release = None
+    engine._group_batch_active = False
+    b = engine.shared_buffer
+    b["valid"][0, 1:] = False
+    b["ods_episode_id"] = torch.arange(2)[:, None].expand(2, 100).clone()
+    generator = torch.Generator(device="cpu").manual_seed(42)
+    with engine.group_batch(
+        2000, 3, anchor_fields=["obs"], generator=generator, balance=balance
+    ) as batch:
+        ids = batch["ods_episode_id"]
+        fraction = float((ids == 0).float().mean())
+        if balance == "episodes":
+            # Analytical episode probability is 1/2, independently of its length.
+            assert 0.45 < fraction < 0.55
+        else:
+            # Legacy frame probability is 1/101 and stays backward compatible.
+            assert fraction < 0.03
+        assert batch["action_is_pad"][ids == 0].tolist() == [[False, True, True]] * int(
+            (ids == 0).sum()
+        )
+    assert sum(engine._group_counts) == 2000
+    with pytest.raises(ArithmeticError):
+        with engine.group_batch(16, 1, anchor_fields=["obs"], balance=balance):
+            raise ArithmeticError("unsuccessful optimizer")
+    assert sum(engine._group_counts) == 2000
+    engine._lock_index[:] = [0, 1]
+    with engine.group_batch(16, 1, anchor_fields=["obs"], balance=balance) as batch:
+        assert batch["ods_episode_id"].tolist() == [1] * 16
+
+
+def _l2_engine(*, release_policy="min_draws"):
+    engine = _make_fake_engine(buffer_size=4, max_episode_steps=4)
+    engine.run_id = 17
+    engine._progress = engine_module._ProducerProgress(engine._mp_ctx)
+    engine._progress.values[:2] = [2, 2]
+    engine._gym_num_envs = 2
+    engine._group_draw_floor = 2
+    engine._group_counts = [2, 1, 0, 0]
+    engine._group_acknowledged = set()
+    engine.cfg.group_release_policy = release_policy
+    engine._group_batch_active = False
+    engine._last_group_release = None
+    buf = engine.shared_buffer
+    buf["ods_episode_id"] = torch.arange(4)[:, None].expand(4, 4).clone()
+    buf["ods_run_id"] = torch.full((4, 4), 17, dtype=torch.long)
+    buf["ods_generation"] = torch.tensor([1, 1, 2, 2])[:, None].expand(4, 4).clone()
+    buf["ods_frame_index"] = torch.arange(4)[None, :].expand(4, 4).clone()
+    buf["valid"][0, 1:] = False
+    buf["valid"][1, 3] = False
+    buf["continuity_id"][1, 2] = 1
+    return engine
+
+
+@pytest.mark.parametrize("horizon", [1, 3], ids=["bc-step", "act-chunk"])
+def test_l2_handoff_precedes_overwrite_and_preserves_targets_without_credits(horizon):
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+
+    engine = _l2_engine()
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=1 << 20, max_entries=2),
+        anchors_per_episode=4,
+        horizon=horizon,
+        anchor_fields=["obs"],
+        generator=torch.Generator().manual_seed(5),
+    )
+    assert engine.try_refill_group() is None
+    assert cache.entries() == ()
+    engine._group_counts[1] += 1
+    source = engine.shared_buffer.clone()
+    # Emulate a writer replacing the released rows as soon as it is authorized.
+    engine._fill_signal.set = lambda: engine.shared_buffer["obs"].fill_(999)
+    assert engine.try_refill_group() == 3
+    assert [e.key for e in cache.entries()] == ["ods:17:0", "ods:17:1"]
+    assert engine.try_refill_group() == 3  # coalesced, no second insertion
+    for slot, entry in enumerate(cache.entries()):
+        batch = cache.read(entry.key)
+        assert batch["ods_run_id"].tolist() == [17] * 4
+        assert batch["ods_generation"].tolist() == [1] * 4
+        for k, frame in enumerate(batch["ods_frame_index"].tolist()):
+            end = 1 if slot == 1 and frame == 0 else frame
+            assert batch["action_is_pad"][k].tolist() == [
+                frame + t > end for t in range(horizon)
+            ]
+            torch.testing.assert_close(
+                batch["actions"][k],
+                source["actions"][slot, [min(frame + t, end) for t in range(horizon)]],
+            )
+            torch.testing.assert_close(batch["obs"][k], source["obs"][slot, frame])
+        batch["obs"].zero_()
+    assert engine._group_counts == [0, 0, 0, 0]
+    assert engine.get_stats()["sampled_chunks"] == 0
+    assert cache.read("ods:17:0")["obs"].ne(0).any()
+    with pytest.raises(ValueError, match="automatic L2"):
+        engine.try_refill_group_with_anchors(4, horizon, anchor_fields=["obs"])
+
+
+def test_l2_failed_copy_cannot_authorize_reuse_or_partially_replace_cache():
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+
+    engine = _l2_engine()
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=1 << 20),
+        anchors_per_episode=4,
+        horizon=2,
+        anchor_fields=["obs"],
+    )
+    cache.put("prior", torch.tensor([7.0]))
+    engine._group_counts[1] += 1
+    # The first row is copied, but the second has no valid anchor.
+    engine.shared_buffer["valid"][1].zero_()
+    with pytest.raises(engine_module.DataUnavailableError):
+        engine.try_refill_group()
+    assert [e.key for e in cache.entries()] == ["prior"]
+    assert engine._progress.values[0] == 2
+    assert engine._group_counts == [2, 2, 0, 0]
+    assert engine.get_group_release() is None
+    assert not engine._fill_signal.is_set()
+
+
+def test_l2_does_not_bypass_durable_consumer_ack():
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+
+    engine = _l2_engine(release_policy="consumer_ack")
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=1 << 20),
+        anchors_per_episode=2,
+        horizon=1,
+        anchor_fields=["obs"],
+    )
+    assert engine.try_refill_group() is None
+    assert cache.entries() == ()
+    engine.acknowledge_group(1)
+    assert engine.try_refill_group() == 3
+    assert len(cache.entries()) == 2
+    assert engine.get_group_release()["release_policy"] == "consumer_ack"
+
+
+def test_l2_capacity_preflight_and_disabled_capture():
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+
+    engine = _l2_engine()
+    for cfg in (TensorCacheCfg(max_bytes=1), TensorCacheCfg(max_entries=1)):
+        with pytest.raises(ValueError, match="complete captured producer group"):
+            engine.configure_l2_cache(
+                cfg, anchors_per_episode=4, horizon=3, anchor_fields=["obs"]
+            )
+    assert engine.l2_cache is None
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=0),
+        anchors_per_episode=4,
+        horizon=3,
+        anchor_fields=["obs"],
+    )
+    engine._group_counts[1] += 1
+    assert engine.try_refill_group() == 3
+    assert cache.entries() == ()
+
+
+def test_bc_update_from_retired_l2_rows_leaves_online_credits_unchanged():
+    from embodichain.data_pipeline.datasets import TensorCacheCfg
+    from embodichain.learning.sl import SupervisedBatch, SupervisedLearner, LossResult
+
+    engine = _l2_engine()
+    engine.shared_buffer["obs"].zero_()
+    engine.shared_buffer["obs"][..., 0] = 1
+    engine.shared_buffer["actions"].fill_(2)
+    engine._group_counts[1] += 1
+    cache = engine.configure_l2_cache(
+        TensorCacheCfg(max_bytes=1 << 20),
+        anchors_per_episode=4,
+        horizon=1,
+        anchor_fields=["obs"],
+    )
+    engine.try_refill_group()
+    rows = cache.read("ods:17:0", torch.tensor([2, 0]))
+    batch = SupervisedBatch(rows["obs"], rows["actions"][:, 0])
+
+    class BCObjective:
+        def compute_loss(self, model, batch):
+            return LossResult(
+                (model(batch.inputs) - batch.targets).square().mean(),
+                weight=len(batch.targets),
+            )
+
+    model = torch.nn.Linear(OBS_DIM, ACTION_DIM, bias=False)
+    torch.nn.init.zeros_(model.weight)
+    learner = SupervisedLearner(
+        model, BCObjective(), torch.optim.SGD(model.parameters(), lr=0.1)
+    )
+    learner.update(batch)
+    # For x[0]=1, target=2 and mean over A actions: gradient=-4/A.
+    torch.testing.assert_close(
+        model.weight[:, 0], torch.full((ACTION_DIM,), 0.4 / ACTION_DIM)
+    )
+    assert engine._group_counts == [0, 0, 0, 0]
+    assert engine.get_stats()["sampled_chunks"] == 0

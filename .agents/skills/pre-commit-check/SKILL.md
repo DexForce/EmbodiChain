@@ -52,6 +52,29 @@ If it reports missing exports, use `$update-api-docs` to add useful Sphinx
 entries and descriptions. Do not change `__all__` solely to make this check
 pass.
 
+### 3b. Check User-Facing Sphinx Docs and Agent Context
+
+When routed source, configuration, CLI, or workflow files change, inspect
+affected topics and their mapped `user_docs`:
+
+```bash
+python .agents/skills/project-dev-context/scripts/context.py affected --base origin/main --explain
+```
+
+- Apply the context lifecycle decision (**no update**, **revise**, or **add**)
+  to affected `agent_context/` pages and state the outcome in the summary or PR.
+- For major or user-visible changes (new capabilities, CLI flags, config
+  schemas or defaults, workflows, training/simulation modes, or breaking
+  behavior), update the owning Sphinx user docs under `docs/source/` rather
+  than adding standalone `docs/architecture/*.md` notes as user documentation.
+- When `docs/source/` files change and Sphinx is available, run a dry-run build
+  (if `architecture_sphinx` rejects uncommitted `MAP.yaml` or curated source/doc
+  inputs, run it right after committing):
+
+```bash
+LC_ALL=C.UTF-8 LANG=C.UTF-8 python -m sphinx -b dummy docs/source docs/build/docs-check
+```
+
 ### 4. Check Apache 2.0 Copyright Header
 
 Every `.py` file must begin with the 15-line copyright block. For each changed/new `.py` file, verify the first line is:
@@ -196,6 +219,7 @@ Pre-Commit Check Results
 ========================
 [PASS] Black formatting
 [PASS] Public API docs coverage
+[PASS] User-facing Sphinx docs & agent context — reviewed affected topics and mapped user_docs
 [PASS] Apache 2.0 headers (5/5 files)
 [FAIL] from __future__ import annotations — missing in: foo.py
 [PASS] __all__ exports
@@ -239,6 +263,8 @@ every local change.
 | Black formatting | `black --check --diff --color ./` |
 | Auto-fix formatting | `black .` |
 | Public API docs | `python docs/scripts/check_api_docs.py` |
+| Affected context & user docs | `python .agents/skills/project-dev-context/scripts/context.py affected --base origin/main --explain` |
+| Sphinx docs dry-run | `python -m sphinx -b dummy docs/source docs/build/docs-check` |
 | Header check | Verify first line is `# ---...---` |
 | `__future__` import | Grep for `from __future__ import annotations` |
 | `__all__` export | Grep for `__all__` in module |
