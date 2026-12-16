@@ -331,10 +331,9 @@ jobs:
           python -m pip --isolated install --index-url https://pypi.org/simple \
             pymeshlab==2023.12.post3
 
-          echo "Building dev docs for main branch..."
           # Only rebuild main/ — other versions come from cache + live Pages merge
           rm -rf build/html/main
-          sphinx-build source build/html/main
+          sphinx-build -t ci source build/html/main
           cd build/html
 
           # Regenerate versions.json and root index.html from all present dirs
