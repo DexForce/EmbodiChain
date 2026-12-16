@@ -34,7 +34,7 @@ environment component owns this setting; deployments cannot repeat it.
 Newton `solver_cfg=None` preserves DexSim's scene-aware `DexUniSolverCfg`.
 The default `composed` kernel resolves ownership and contacts from the complete
 Spawn scene. Explicit configuration uses `solver_type: dexuni` and
-`kernel: cha` to select DexUniCHA in DexSim 0.7.0. Put CHA settings under
+`kernel: cha` to select DexUniCHA. Put CHA settings under
 `cha_options`, or pass a native `DexUniCHASolverCfg` in Python. CHA requires
 CUDA without gradients. Preflight and `NewtonPhysicsBackend.solver_type`
 resolve it to `dexunicha`. See [deformables](deformables.md#dexunicha-cloth)
@@ -192,8 +192,8 @@ finalized solver-array mutations. `has_particle_collision` is
 per-shape participation; Arena isolation remains scene-owned.
 
 Rigid USD import rejects a parsed disabled body with authored child colliders
-but no retained collision pieces. Use direct compound construction with DexSim
-0.6.0rc1, 0.6.0rc2, 0.6.0 and 0.6.1rc1, whose USD parsers drop these colliders.
+but no retained collision pieces. Use direct compound construction if the
+installed USD parser drops these colliders.
 
 File-backed Newton collision queries read each prepared shape independently,
 including cooked hulls, local poses and scales. Explicit particle-only boundaries

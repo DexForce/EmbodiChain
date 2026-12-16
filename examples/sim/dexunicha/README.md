@@ -1,8 +1,8 @@
 # DexUniCHA examples
 
 These examples use one Newton Arena on CUDA device 0 with full-surface
-rigid–soft contact. Install the repository's pinned DexSim 0.7.0 wheel
-for DexUniCHA support.
+rigid–soft contact. Follow the [installation guide](../../../docs/source/quick_start/install.md)
+to install EmbodiChain with a matching DexSim wheel.
 
 The examples select `solver_type="dexuni"` and `kernel="cha"` in
 `NewtonPhysicsCfg.solver_cfg`. The resolved solver name is `dexunicha`.

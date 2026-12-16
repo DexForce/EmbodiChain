@@ -64,7 +64,8 @@ def simulation(
         field.name == "newton_cha" for field in fields(SurfaceDeformablePhysicsCfg)
     ):
         raise RuntimeError(
-            "These examples require EmbodiChain with DexUniCHA support and DexSim 0.7.0."
+            "These examples require DexSim's DexUniCHA solver and "
+            "EmbodiChain's newton_cha cloth material support."
         )
     if (
         sys.platform.startswith("linux")

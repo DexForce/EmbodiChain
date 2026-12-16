@@ -1,5 +1,5 @@
 # Object-local TCPs recorded for real simulation acceptance tests.
-# The extension and workload grasps were labeled by GraspValidator on PhysX (DexSim 0.6.0).
+# The extension and workload grasps were labeled by GraspValidator on PhysX.
 # The handover probes used 2 stable placements, 16 directions, 100 candidates per
 # direction, 16 drop attempts and 256 arenas. The cube labels used the deployment
 # defaults for the nominal and shifted contact frames.

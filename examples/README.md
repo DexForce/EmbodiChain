@@ -23,7 +23,7 @@ embodichain run-example sim/atomic_skill/coordinated_pickment --help
 The [DexUniCHA examples](sim/dexunicha/README.md) drape a sewn cloth over a
 beam, drop a deformable cube and pack a jar into a flexible bag with a W1.
 Both support a native viewer, headless physics and offscreen MP4 recording.
-They use DexSim 0.7.0 on CUDA. The cloth example generates its meshes.
+Both require CUDA. The cloth example generates its meshes.
 The W1 example requires the V030 parallel-gripper URDF and its mesh files.
 
 ```bash

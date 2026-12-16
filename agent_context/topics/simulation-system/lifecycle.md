@@ -75,7 +75,7 @@ before any facade state changes.
 Other resource exclusions and environment selections remain honored.
 
 Default root-pose writes reuse their Scene batch to publish descendant poses.
-With DexSim 0.6.0rc2, a standalone selected CUDA kinematics update waits on the
+A standalone selected CUDA kinematics update waits on the
 Torch stream that produced its indices before calling the native API.
 
 The backend may handle physical reset atomically before the per-object path.

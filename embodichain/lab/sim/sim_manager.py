@@ -6276,11 +6276,8 @@ class SimulationManager:
     def _capture_window_fallback_frame(self) -> np.ndarray | None:
         """Capture the current window pose through an offscreen camera fallback.
 
-        DexSim 0.5.0 does not expose a CPU readback for every native renderer
-        (notably Hybrid and Fast-RT window surfaces).  The fallback keeps the
-        current camera pose and asks the renderer's regular camera readback
-        path for one frame, so callers still receive the simulation viewport
-        rather than an empty placeholder.
+        When a native window surface lacks CPU readback, the fallback uses
+        the current viewer pose and reads one frame from an offscreen camera.
         """
         if self._window is None:
             return None
@@ -6323,8 +6320,8 @@ class SimulationManager:
         frame. If the method is missing or returns an empty frame, an offscreen
         camera is rendered at the current viewer pose. A native readback error
         returns ``None`` without querying the possibly retired window camera. The
-        fallback is needed by the DexSim 0.5.0 Hybrid and Fast-RT window
-        implementations, whose swapchain does not expose a CPU buffer.
+        fallback supports Hybrid and Fast-RT window implementations whose
+        swapchain does not expose a CPU buffer.
 
         Args:
             save_path: Optional PNG path.  A ``.png`` suffix is added when it

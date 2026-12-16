@@ -22,8 +22,8 @@ DexSim's Newton backend in EmbodiChain.
 (dexunicha)=
 ### DexUniCHA
 
-DexSim 0.7.0 provides the CHA kernel for Newton on CUDA. Use
-`requires_grad=False` and a single Arena when combining deformables with
+DexUniCHA runs on Newton with CUDA and `requires_grad=False`.
+Use a single Arena when combining deformables with
 rigid bodies or articulations. The settings below enable face and edge
 contacts between rigid and deformable objects.
 
