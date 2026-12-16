@@ -95,9 +95,11 @@ def test_from_dict_new_types() -> None:
     assert cfg.direction == (0.0, 0.0, -1.0) or cfg.direction == [0.0, 0.0, -1.0]
 
 
+@pytest.mark.requires_sim
 class TestLight:
-    def setup_method(self):
-        # Setup SimulationManager
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _class_sim(cls):
         config = SimulationManagerCfg(
             headless=True,
             device="cpu",
@@ -106,9 +108,7 @@ class TestLight:
             width=TEST_VIEWPORT_SIZE,
             height=TEST_VIEWPORT_SIZE,
         )
-        self.sim = SimulationManager(config)
-
-        # Create batch of lights
+        sim = SimulationManager(config)
         cfg_dict = {
             "light_type": "point",
             "color": [0.1, 0.1, 0.1],
@@ -116,8 +116,23 @@ class TestLight:
             "init_pos": [0.0, 0.0, 2.0],
             "uid": "point_light",
         }
-        self.light = self.sim.add_light(cfg=LightCfg.from_dict(cfg_dict))
-        self.sim.prepare()
+        light = sim.add_light(cfg=LightCfg.from_dict(cfg_dict))
+        sim.prepare()
+        try:
+            yield sim, light
+        finally:
+            light = None
+            sim.destroy()
+            sim = None
+            SimulationManager.flush_cleanup_queue()
+
+    @pytest.fixture(autouse=True)
+    def _bind_and_reset(self, _class_sim):
+        self.sim, self.light = _class_sim
+        self.light.reset()
+        yield
+        self.light.reset()
+        self.__dict__.clear()
 
     def test_set_color_with_env_ids(self) -> None:
         """A point light loaded from the legacy dictionary supports selected writes."""
@@ -228,38 +243,46 @@ class TestLight:
                 result_matrix[i][:3, 3], expected, atol=1e-5
             ), f"Translation matrix mismatch at env {i}"
 
-    def teardown_method(self):
-        """Clean up resources after each test method."""
-        self.sim.destroy()
-        # Drop test-owned views before queued child/parent destruction runs.
-        self.__dict__.clear()
-        import embodichain.lab.sim as om
 
-        om.SimulationManager.flush_cleanup_queue()
-
-
+@pytest.mark.requires_sim
 class TestLightTypes:
     """Tests for all six supported light types."""
 
-    @pytest.fixture(autouse=True)
-    def setup(self):
-        """Create a SimulationManager for each test."""
-        config = SimulationManagerCfg(
-            headless=True,
-            device="cpu",
-            num_envs=4,
-            scene_node_capacity=TEST_SCENE_NODE_CAPACITY,
-            width=TEST_VIEWPORT_SIZE,
-            height=TEST_VIEWPORT_SIZE,
+    @staticmethod
+    def _create_sim() -> SimulationManager:
+        return SimulationManager(
+            SimulationManagerCfg(
+                headless=True,
+                device="cpu",
+                num_envs=4,
+                scene_node_capacity=TEST_SCENE_NODE_CAPACITY,
+                width=TEST_VIEWPORT_SIZE,
+                height=TEST_VIEWPORT_SIZE,
+            )
         )
-        self.sim = SimulationManager(config)
-        yield
-        self.sim.destroy()
-        # Drop test-owned views before queued child/parent destruction runs.
-        self.__dict__.clear()
-        import embodichain.lab.sim as om
 
-        om.SimulationManager.flush_cleanup_queue()
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _shared_sim(cls):
+        """Share one unprepared SimulationManager across light-type tests."""
+        sim = cls._create_sim()
+        try:
+            yield sim
+        finally:
+            sim.destroy()
+            sim = None
+            SimulationManager.flush_cleanup_queue()
+
+    @pytest.fixture(autouse=True)
+    def setup(self, _shared_sim):
+        """Bind the shared SimulationManager and clean up added lights per test."""
+        self.sim = _shared_sim
+        before_uids = set(self.sim.asset_uids)
+        yield
+        for uid in list(self.sim.asset_uids):
+            if uid not in before_uids:
+                self.sim.remove_asset(uid)
+        self.__dict__.clear()
 
     # ------------------------------------------------------------------
     # Creation tests
@@ -303,86 +326,98 @@ class TestLightTypes:
         """Fused fields preserve other rows and reject invalid writes atomically."""
         import numpy as np
 
-        light = self.sim.add_light(
-            LightCfg(
-                uid="batched_spot",
-                light_type="spot",
-                init_pos=(0.2, 0.3, 2),
-                color=(0.1, 0.2, 0.3),
-                intensity=12,
+        sim = self._create_sim()
+        light = None
+        try:
+            light = sim.add_light(
+                LightCfg(
+                    uid="batched_spot",
+                    light_type="spot",
+                    init_pos=(0.2, 0.3, 2),
+                    color=(0.1, 0.2, 0.3),
+                    intensity=12,
+                )
             )
-        )
-        self.sim.prepare()
-        rows = torch.tensor([3, 1], device=input_device)
-        color = torch.tensor([[0.8, 0.2, 0.1], [0.2, 0.7, 0.4]], device=input_device)
-        intensity = torch.tensor([30.0, 40.0], device=input_device)
-        positions = torch.tensor(
-            [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], device=input_device
-        )
-        light.apply_state(
-            color=color,
-            intensity=intensity,
-            position=positions,
-            direction=torch.tensor([1.0, 0.0, -1.0], device=input_device),
-            shadow_enabled=torch.tensor([0, 1], device=input_device),
-            env_ids=rows,
-        )
-
-        def snapshot():
-            return self.sim.spawn_result.create_light_batch(
-                light._light_handles
-            ).fetch_state(
-                fields=("color", "intensity", "position", "shadow_enabled"),
-                frame="local",
+            sim.prepare()
+            rows = torch.tensor([3, 1], device=input_device)
+            color = torch.tensor(
+                [[0.8, 0.2, 0.1], [0.2, 0.7, 0.4]], device=input_device
             )
-
-        state = snapshot()
-        np.testing.assert_allclose(state["color"][[3, 1]], color.cpu())
-        np.testing.assert_allclose(state["color"][[0, 2]], [[0.1, 0.2, 0.3]] * 2)
-        np.testing.assert_allclose(state["intensity"], [12, 40, 12, 30])
-        np.testing.assert_allclose(state["position"][[3, 1]], positions.cpu())
-        np.testing.assert_array_equal(
-            state["shadow_enabled"], [True, True, True, False]
-        )
-        with pytest.raises(ValueError):
-            light.apply_state(
-                color=torch.ones_like(color),
-                intensity=torch.tensor([5.0, -1.0], device=input_device),
-                env_ids=rows,
+            intensity = torch.tensor([30.0, 40.0], device=input_device)
+            positions = torch.tensor(
+                [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], device=input_device
             )
-        for field, expected in state.items():
-            np.testing.assert_allclose(snapshot()[field], expected)
-        light.apply_state(color=color[:0], intensity=intensity[:0], env_ids=rows[:0])
-        before = light.get_local_pose(to_matrix=True)
-        matrices = torch.eye(4, device=input_device).repeat(2, 1, 1)
-        matrices[:, 0, 0] = matrices[:, 1, 1] = -1
-        matrices[:, :3, 3] = -positions
-        light.set_local_pose(matrices, env_ids=rows, to_matrix=True)
-        updated = light.get_local_pose(to_matrix=True)
-        torch.testing.assert_close(updated[:, :3, :3], before[:, :3, :3])
-        torch.testing.assert_close(updated[[3, 1], :3, 3], -positions.cpu())
-        # Old read results own their storage across later writes and reads.
-        torch.testing.assert_close(before[[3, 1], :3, 3], positions.cpu())
-        light.reset(env_ids=[3])
-        state = snapshot()
-        # Local reads round-trip float32 world coordinates through Arena offsets.
-        np.testing.assert_allclose(state["position"][3], [0.2, 0.3, 2], atol=2e-6)
-        np.testing.assert_allclose(state["position"][1], [-4, -5, -6])
-        np.testing.assert_allclose(state["color"][3], [0.1, 0.2, 0.3])
-        for selection, expected_color in (
-            ([3, 3], color[1]),
-            ([-1, 1], color[0]),
-        ):
             light.apply_state(
                 color=color,
                 intensity=intensity,
-                env_ids=torch.tensor(selection, device=input_device),
+                position=positions,
+                direction=torch.tensor([1.0, 0.0, -1.0], device=input_device),
+                shadow_enabled=torch.tensor([0, 1], device=input_device),
+                env_ids=rows,
             )
-            torch.testing.assert_close(light.get_color()[3], expected_color.cpu())
-        torch.testing.assert_close(light.get_color()[1], color[1].cpu())
-        self.sim.remove_asset(light.uid)
-        with pytest.raises(RuntimeError, match="destroyed"):
-            light.set_intensity(torch.tensor(10.0))
+
+            def snapshot():
+                return sim.spawn_result.create_light_batch(
+                    light._light_handles
+                ).fetch_state(
+                    fields=("color", "intensity", "position", "shadow_enabled"),
+                    frame="local",
+                )
+
+            state = snapshot()
+            np.testing.assert_allclose(state["color"][[3, 1]], color.cpu())
+            np.testing.assert_allclose(state["color"][[0, 2]], [[0.1, 0.2, 0.3]] * 2)
+            np.testing.assert_allclose(state["intensity"], [12, 40, 12, 30])
+            np.testing.assert_allclose(state["position"][[3, 1]], positions.cpu())
+            np.testing.assert_array_equal(
+                state["shadow_enabled"], [True, True, True, False]
+            )
+            with pytest.raises(ValueError):
+                light.apply_state(
+                    color=torch.ones_like(color),
+                    intensity=torch.tensor([5.0, -1.0], device=input_device),
+                    env_ids=rows,
+                )
+            for field, expected in state.items():
+                np.testing.assert_allclose(snapshot()[field], expected)
+            light.apply_state(
+                color=color[:0], intensity=intensity[:0], env_ids=rows[:0]
+            )
+            before = light.get_local_pose(to_matrix=True)
+            matrices = torch.eye(4, device=input_device).repeat(2, 1, 1)
+            matrices[:, 0, 0] = matrices[:, 1, 1] = -1
+            matrices[:, :3, 3] = -positions
+            light.set_local_pose(matrices, env_ids=rows, to_matrix=True)
+            updated = light.get_local_pose(to_matrix=True)
+            torch.testing.assert_close(updated[:, :3, :3], before[:, :3, :3])
+            torch.testing.assert_close(updated[[3, 1], :3, 3], -positions.cpu())
+            # Old read results own their storage across later writes and reads.
+            torch.testing.assert_close(before[[3, 1], :3, 3], positions.cpu())
+            light.reset(env_ids=[3])
+            state = snapshot()
+            # Local reads round-trip float32 world coordinates through Arena offsets.
+            np.testing.assert_allclose(state["position"][3], [0.2, 0.3, 2], atol=2e-6)
+            np.testing.assert_allclose(state["position"][1], [-4, -5, -6])
+            np.testing.assert_allclose(state["color"][3], [0.1, 0.2, 0.3])
+            for selection, expected_color in (
+                ([3, 3], color[1]),
+                ([-1, 1], color[0]),
+            ):
+                light.apply_state(
+                    color=color,
+                    intensity=intensity,
+                    env_ids=torch.tensor(selection, device=input_device),
+                )
+                torch.testing.assert_close(light.get_color()[3], expected_color.cpu())
+            torch.testing.assert_close(light.get_color()[1], color[1].cpu())
+            sim.remove_asset(light.uid)
+            with pytest.raises(RuntimeError, match="destroyed"):
+                light.set_intensity(torch.tensor(10.0))
+        finally:
+            light = None
+            sim.destroy()
+            sim = None
+            SimulationManager.flush_cleanup_queue()
 
     def test_angle_and_rectangle_batches_preserve_unselected_rows(self):
         """Coupled field setters validate complete pairs before mutation."""

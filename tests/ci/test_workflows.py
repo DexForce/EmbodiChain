@@ -29,6 +29,8 @@ from zipfile import ZipFile
 import pytest
 import yaml
 
+pytestmark = pytest.mark.no_sim
+
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -74,6 +76,7 @@ def _eligible_jobs(
                     "required": "true",
                     "packaging": "true" if packaging else "false",
                     "needs_tests": "true",
+                    "needs_gpu": "true",
                     "needs_docs": "true",
                 },
             }
@@ -257,6 +260,7 @@ def test_release_dispatch_reports_child_without_timing_out_while_queued() -> Non
     ("workflow_name", "job_name", "step_name"),
     [
         ("main.yml", "test", "Install test package"),
+        ("main.yml", "test_gpu", "Install test package"),
         ("main.yml", "build", "Build docs"),
         ("docs-pages.yml", "build-and-deploy", "Build docs site"),
     ],
@@ -403,40 +407,93 @@ def test_test_job_restores_git_access_before_running_selected_tests(
 
 
 def test_gpu_test_job_prepares_headless_sdl_runtime() -> None:
-    job = _load_workflow("main.yml")["jobs"]["test"]
-    assert job["env"]["SDL_VIDEODRIVER"] == "dummy"
-    assert job["env"]["XDG_RUNTIME_DIR"] == "/tmp/embodichain-ci-runtime"
-    selected = next(
-        step for step in job["steps"] if step.get("name") == "Run selected tests"
+    jobs = _load_workflow("main.yml")["jobs"]
+    assert jobs["build"]["env"]["PIP_CACHE_DIR"] == "/cache/pip"
+    for job_name, step_name in (
+        ("test", "Run selected tests"),
+        ("test_gpu", "Run GPU tests"),
+    ):
+        job = jobs[job_name]
+        assert job["env"]["SDL_VIDEODRIVER"] == "dummy"
+        assert job["env"]["XDG_RUNTIME_DIR"] == "/tmp/embodichain-ci-runtime"
+        assert job["env"]["WARP_CACHE_PATH"] == "/cache/warp-py311-cu128"
+        assert job["env"]["CUDA_CACHE_PATH"] == "/cache/nv-compute-cu128"
+        assert job["env"]["TORCHINDUCTOR_CACHE_DIR"] == "/cache/torchinductor-py311"
+        assert job["env"]["HF_HOME"] == "/cache/huggingface"
+        selected = next(step for step in job["steps"] if step.get("name") == step_name)
+        assert 'install -d -m 0700 "$XDG_RUNTIME_DIR"' in selected["run"]
+
+
+def test_accelerator_lane_runs_in_parallel_sharded_job() -> None:
+    jobs = _load_workflow("main.yml")["jobs"]
+    test_run = next(
+        step["run"]
+        for step in jobs["test"]["steps"]
+        if step.get("name") == "Run selected tests"
     )
-    assert 'install -d -m 0700 "$XDG_RUNTIME_DIR"' in selected["run"]
+    gpu_run = next(
+        step["run"]
+        for step in jobs["test_gpu"]["steps"]
+        if step.get("name") == "Run GPU tests"
+    )
+    assert "--lane gpu" not in test_run
+    assert "--lane fast" in test_run and "--lane sim" in test_run
+    assert "--lane gpu" in gpu_run
+    assert "--shard-index" in gpu_run and "--shard-total" in gpu_run
+    assert (
+        jobs["test_gpu"]["strategy"]["matrix"]["shard"]
+        == "${{ fromJson(needs.test_plan.outputs.gpu_shards) }}"
+    )
+    assert "needs_gpu" in jobs["test_plan"]["outputs"]
+    assert "gpu_shards" in jobs["test_plan"]["outputs"]
 
 
 @pytest.mark.parametrize(
-    ("test_result", "packaging_needed", "packaging_result", "expected"),
+    (
+        "test_result",
+        "gpu_needed",
+        "gpu_result",
+        "packaging_needed",
+        "packaging_result",
+        "expected",
+    ),
     [
-        ("success", "false", "skipped", 0),
-        ("failure", "false", "skipped", 1),
-        ("success", "true", "success", 0),
-        ("success", "true", "failure", 1),
-        ("success", "true", "skipped", 1),
+        ("success", "true", "success", "true", "success", 0),
+        ("failure", "true", "success", "false", "skipped", 1),
+        ("success", "true", "failure", "false", "skipped", 1),
+        ("success", "true", "skipped", "false", "skipped", 1),
+        ("success", "false", "skipped", "false", "skipped", 0),
+        ("success", "false", "failure", "false", "skipped", 1),
+        ("success", "false", "skipped", "true", "failure", 1),
+        ("success", "false", "skipped", "true", "skipped", 1),
     ],
 )
 def test_metrics_upload_is_optional_but_required_checks_block(
-    test_result: str, packaging_needed: str, packaging_result: str, expected: int
+    test_result: str,
+    gpu_needed: str,
+    gpu_result: str,
+    packaging_needed: str,
+    packaging_result: str,
+    expected: int,
 ) -> None:
     jobs = _load_workflow("main.yml")["jobs"]
-    steps = jobs["test"]["steps"]
-    upload = next(
-        step for step in steps if step.get("name") == "Upload test phase metrics"
+    for job_name, upload_name, run_name in (
+        ("test", "Upload test phase metrics", "Run selected tests"),
+        ("test_gpu", "Upload GPU test phase metrics", "Run GPU tests"),
+    ):
+        steps = jobs[job_name]["steps"]
+        upload = next(step for step in steps if step.get("name") == upload_name)
+        assert upload["if"] == "always()"
+        assert upload["continue-on-error"] == "true"
+        selected = next(step for step in steps if step.get("name") == run_name)
+        assert selected.get("continue-on-error", "false") == "false"
+        assert jobs[job_name].get("continue-on-error", "false") == "false"
+    assert {"test", "test_gpu", "docs-changes", "release-build"} <= set(
+        jobs["test_gate"]["needs"]
     )
-    assert upload["if"] == "always()"
-    assert upload["continue-on-error"] == "true"
-    selected = next(step for step in steps if step.get("name") == "Run selected tests")
-    assert selected.get("continue-on-error", "false") == "false"
-    assert jobs["test"].get("continue-on-error", "false") == "false"
     gate = jobs["test_gate"]["steps"][0]
     assert gate["env"]["TEST_RESULT"] == "${{ needs.test.result }}"
+    assert gate["env"]["TEST_GPU_RESULT"] == "${{ needs.test_gpu.result }}"
     result = subprocess.run(
         ["bash", "-c", gate["run"]],
         env={
@@ -449,6 +506,8 @@ def test_metrics_upload_is_optional_but_required_checks_block(
             "DOCS_NEEDED": "true",
             "TESTS_NEEDED": "true",
             "TEST_RESULT": test_result,
+            "GPU_NEEDED": gpu_needed,
+            "TEST_GPU_RESULT": gpu_result,
         },
         capture_output=True,
         text=True,

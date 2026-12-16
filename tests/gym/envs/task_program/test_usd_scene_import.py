@@ -37,7 +37,7 @@ from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.sim import SimulationManager
 from embodichain.utils.utility import load_config
 
-pytestmark = [pytest.mark.subprocess_sim, pytest.mark.gpu]
+pytestmark = pytest.mark.subprocess_sim
 
 
 @pytest.mark.parametrize(
@@ -46,10 +46,13 @@ pytestmark = [pytest.mark.subprocess_sim, pytest.mark.gpu]
         "usd",
         pytest.param(
             "gaussian_zip",
-            marks=pytest.mark.skipif(
-                find_spec("embodichain.lab.sim.cfg.visuals") is None,
-                reason="Requires Gaussian visual integration from PR #934",
-            ),
+            marks=[
+                pytest.mark.gpu,
+                pytest.mark.skipif(
+                    find_spec("embodichain.lab.sim.cfg.visuals") is None,
+                    reason="Requires Gaussian visual integration from PR #934",
+                ),
+            ],
         ),
     ],
 )

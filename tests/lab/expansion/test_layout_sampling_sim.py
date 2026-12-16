@@ -23,8 +23,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
 
-def _probe(output: Path) -> None:
+
+def _probe(output: Path, row_count: int = 4) -> None:
     import json
     import yaml
     import torch
@@ -44,12 +46,12 @@ def _probe(output: Path) -> None:
     cfg = yaml.safe_load((fixture / "expansion.yaml").read_text())
     cfg["engine"].update(
         workload_count=1,
-        batch_size=8,
-        episodes_per_operator=8,
-        max_attempts=32,
+        batch_size=row_count,
+        episodes_per_operator=row_count,
+        max_attempts=row_count * 4,
         nominal_seed=7,
     )
-    cfg["scene_sampling"].update(strategy="bidirectional", max_rollouts=32)
+    cfg["scene_sampling"].update(strategy="bidirectional", max_rollouts=row_count * 4)
     path = output / "expansion.yaml"
     path.write_text(yaml.safe_dump(cfg))
     result = run_task_program_expansion(
@@ -58,17 +60,17 @@ def _probe(output: Path) -> None:
     execution = json.loads((output / "collection/workload-execution.json").read_text())
     reference = json.loads((output / "collection/reference-scene.json").read_text())
     assert (reference["seed"], reference["sampling_seed"]) == (7, 11)
-    assert execution["num_envs"] == 8 and execution["world"]["world_count"] == 1
+    assert execution["num_envs"] == row_count and execution["world"]["world_count"] == 1
     group = result["operators"]["object_pose"]
     receipts = ArtifactEpisodeSink(group["directory"]).inspect()
-    assert len(receipts) == group["committed_episodes"] == 8
+    assert len(receipts) == group["committed_episodes"] == row_count
     selected = set()
     for receipt in receipts:
         episode = load_expansion_episode(receipt.storage_id)
         assert episode.validation.accepted
         assert len(episode.timestamps) == len(episode.actions) + 1
         selected.add(episode.metadata["source_env_id"])
-    assert selected == set(range(8))
+    assert selected == set(range(row_count))
     directory = Path(group["directory"])
     sampling = json.loads((directory / "pose-sampling.json").read_text())
     assert {
@@ -89,13 +91,23 @@ def _probe(output: Path) -> None:
         entity="cube",
         cell_size_m=0.01,
     )
-    assert report["before"] == report["after"] == 8
+    assert report["before"] == report["after"] == row_count
     assert report["comparison_kind"] == "cumulative"
 
 
-def test_conditional_layout_uses_one_world_and_eight_real_rows(tmp_path):
+@pytest.mark.subprocess_sim
+@pytest.mark.parametrize(
+    "row_count",
+    [
+        pytest.param(4, id="four-rows"),
+        pytest.param(8, marks=pytest.mark.slow, id="eight-rows"),
+    ],
+)
+def test_conditional_layout_uses_one_world_and_real_rows(
+    tmp_path: Path, row_count: int
+) -> None:
     result = subprocess.run(
-        [sys.executable, __file__, str(tmp_path)],
+        [sys.executable, __file__, str(tmp_path), str(row_count)],
         env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         capture_output=True,
         text=True,
@@ -105,4 +117,4 @@ def test_conditional_layout_uses_one_world_and_eight_real_rows(tmp_path):
 
 
 if __name__ == "__main__":
-    _probe(Path(sys.argv[1]))
+    _probe(Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 4)

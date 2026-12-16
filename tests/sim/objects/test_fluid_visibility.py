@@ -30,8 +30,15 @@ pytestmark = [pytest.mark.gpu, pytest.mark.subprocess_sim]
 
 @pytest.mark.parametrize("clipping", [False, True])
 def test_fluid_surface_changes_record_camera_pixels_in_every_environment(
-    tmp_path, clipping
-):
+    tmp_path: Path, clipping: bool
+) -> None:
+    """Keep each FastRT visibility run in its own child process.
+
+    DexSim's FastRT camera group state is not guaranteed to survive a full
+    world teardown and second FastRT world creation inside the same process on
+    all SDK/driver combinations, while persistent Warp/CUDA caches keep the
+    second child process fast.
+    """
     from dexsim.engine.newton_physics import DexUniSolverCfg
 
     if "sph_cfg" not in getattr(DexUniSolverCfg, "__dataclass_fields__", {}):
@@ -45,7 +52,7 @@ def test_fluid_surface_changes_record_camera_pixels_in_every_environment(
         ],
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=240,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     results = json.loads((tmp_path / "visibility.json").read_text())

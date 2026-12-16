@@ -33,6 +33,10 @@ from setuptools import Distribution
 from setuptools.command.build_py import build_py
 from setuptools.config.pyprojecttoml import apply_configuration
 
+from wheel_support import build_shared_wheel
+
+pytestmark = pytest.mark.no_sim
+
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _EXTERNAL_FIXTURE = _REPOSITORY_ROOT / "tests/fixtures/external_task"
 _PROGRAMS = (
@@ -627,26 +631,15 @@ def test_drawer_storage_readme_links_survive_wheel_installation(
 
 
 @pytest.fixture(scope="module")
-def task_wheels(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Path]:
-    """Build the core, official extensions, and external fixture wheels."""
-    workspace = tmp_path_factory.mktemp("task-wheels")
-    source = workspace / "source"
-    source.mkdir()
-    for name in ("setup.py", "pyproject.toml", "README.md", "VERSION", "MANIFEST.in"):
-        shutil.copyfile(_REPOSITORY_ROOT / name, source / name)
-    for name in ("embodichain", "examples"):
-        shutil.copytree(
-            _REPOSITORY_ROOT / name,
-            source / name,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info"),
-        )
-
-    extensions = workspace / "extensions"
-    shutil.copytree(
-        Path(__file__).resolve().parents[1] / "extensions",
-        extensions,
-        ignore=shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__"),
+def task_wheels(
+    tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config
+) -> tuple[Path, Path, Path]:
+    """Reuse the shared distributions and build an independent task plugin."""
+    wheel = build_shared_wheel(tmp_path_factory, pytestconfig)
+    extension_wheel = build_shared_wheel(
+        tmp_path_factory, pytestconfig, extensions=True
     )
+    workspace = tmp_path_factory.mktemp("task-wheels")
     external = workspace / "external"
     shutil.copytree(
         _EXTERNAL_FIXTURE,
@@ -667,15 +660,11 @@ def task_wheels(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, P
             "--no-index",
             "--wheel-dir",
             str(wheel_dir),
-            ".",
-            str(extensions),
             str(external),
         ],
-        cwd=source,
+        cwd=workspace,
         check=True,
     )
-    (wheel,) = wheel_dir.glob("embodichain-*.whl")
-    (extension_wheel,) = wheel_dir.glob("embodichain_extensions-*.whl")
     (external_wheel,) = wheel_dir.glob("embodichain_external_task_example-*.whl")
     return wheel, extension_wheel, external_wheel
 
@@ -689,6 +678,7 @@ def _install_task_wheels(target: Path, *wheels: Path) -> None:
             "install",
             "--no-deps",
             "--no-index",
+            "--no-compile",
             "--target",
             str(target),
             *(str(wheel) for wheel in wheels),
