@@ -31,9 +31,9 @@ __all__ = ["build_act_train_config", "dataset_fingerprint"]
 
 
 def _require_sdk() -> None:
-    if version("lerobot") != "0.6.1":
+    if version("lerobot") != "0.7.1":
         raise RuntimeError(
-            "The official ACT example requires Python 3.12 and lerobot[training]==0.6.1"
+            "The official ACT example requires Python 3.12 and lerobot[training]==0.7.1"
         )
 
 
@@ -94,7 +94,7 @@ def build_act_train_config(
         ValueError: If the stored schema differs from the declared live control contract.
     """
     _require_sdk()
-    from lerobot.configs.default import DatasetConfig, WandBConfig
+    from lerobot.configs.default import DatasetConfig, TrackioConfig
     from lerobot.configs.train import TrainPipelineConfig
     from lerobot.datasets.lerobot_dataset import LeRobotDatasetMetadata
 
@@ -139,7 +139,7 @@ def build_act_train_config(
         env_eval_freq=0,
         eval_steps=0,
         log_freq=100,
-        wandb=WandBConfig(enable=False),
+        trackio=TrackioConfig(enable=False),
     )
 
 

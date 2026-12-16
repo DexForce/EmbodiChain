@@ -70,7 +70,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 12):
-        parser.error("This example is qualified on Python 3.12 with LeRobot 0.6.1")
+        parser.error("This example is qualified on Python 3.12 with LeRobot 0.7.1")
     if min(args.updates, args.batch_size, args.eval_every) < 1:
         parser.error("updates, batch-size and eval-every must be positive")
     train = _report(args.train_report)

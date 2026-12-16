@@ -147,7 +147,7 @@ def _lerobot_version() -> str | None:
 
 
 _REQUIRE_LEROBOT_061 = pytest.mark.skipif(
-    _lerobot_version() != "0.6.1", reason="Native ACT requires LeRobot 0.6.1"
+    _lerobot_version() != "0.7.1", reason="Native ACT requires LeRobot 0.7.1"
 )
 
 
