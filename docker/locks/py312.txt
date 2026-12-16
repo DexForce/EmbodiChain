@@ -46,7 +46,7 @@ dash==4.5.0
 datasets==4.8.5
 datetime==6.0
 decorator==5.3.1
-dexsim-engine @ http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.0rc1-cp312-cp312-manylinux_2_31_x86_64.whl#sha256=f3614df6efd226fc0f2b23ef5a490844f470b3139514b54276fc1be59653fc4b
+dexsim-engine @ http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.0-cp312-cp312-manylinux_2_31_x86_64.whl#sha256=41973b06be73e5ea09ea1a48b6d62b01a3a396f72b151a73be20dbda79bc5956
 dill==0.4.1
 distro==1.9.0
 draccus==0.11.6

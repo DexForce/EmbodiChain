@@ -1,10 +1,8 @@
 # DexUniCHA examples
 
 These examples use one Newton Arena on CUDA device 0 with full-surface
-rigid–soft contact. Use an EmbodiChain checkout with
-[the CHA integration](https://github.com/DexForce/EmbodiChain/pull/1370)
-and a compatible DexSim build. The examples were exercised on Python 3.12
-with DexSim `0.7.0+1c5c690796`. The repository pin `0.7.0rc1` predates CHA.
+rigid–soft contact. Install the repository's pinned DexSim 0.7.0 wheel
+for DexUniCHA support.
 
 Run without presentation flags for the native window. Use `--headless` for
 physics only or `--video path.mp4` for offscreen 1280 × 720 recording at

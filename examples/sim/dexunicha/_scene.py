@@ -64,8 +64,7 @@ def simulation(
         field.name == "newton_cha" for field in fields(SurfaceDeformablePhysicsCfg)
     ):
         raise RuntimeError(
-            "Install EmbodiChain with PR #1370 and a DexSim build with DexUniCHA. "
-            "The pinned 0.7.0rc1 wheel lacks the required features."
+            "These examples require EmbodiChain with DexUniCHA support and DexSim 0.7.0."
         )
     if (
         sys.platform.startswith("linux")
