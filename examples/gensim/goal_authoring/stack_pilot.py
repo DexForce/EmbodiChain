@@ -37,6 +37,7 @@ from embodichain.gen_sim.workflow import (
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
 from embodichain.lab.gym.envs.demo import execute_demo_episode
+from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 
 
@@ -190,10 +191,7 @@ def run(root):
             artifacts={p.name: digest(p) for p in scene.iterdir()},
         ),
     )
-    configs = (
-        Path(__file__).resolve().parents[3]
-        / "embodichain/extensions/tasks/configs/components"
-    )
+    configs = resolve_config_path("embodichain/extensions/tasks/configs/components")
     embodiment = yaml.safe_load(
         (configs / "embodiments/ur5_dh_pgi_140_80.yaml").read_text()
     )

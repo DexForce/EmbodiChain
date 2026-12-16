@@ -460,7 +460,9 @@ def run_all_benchmarks() -> None:
         source_paths = [source]
         # Baseline revisions can predate the move into the main package.
         extension_container = source / "extensions"
-        if extension_container.is_dir():
+        if (extension_container / "src/embodichain/extensions").is_dir():
+            source_paths.append(extension_container / "src")
+        elif extension_container.is_dir():
             source_paths.append(extension_container)
             source_paths.extend(
                 path

@@ -1,8 +1,11 @@
 Extensions
 ==========
 
-The ``embodichain`` wheel bundles these official packages under
-``embodichain.extensions``.
+The ``embodichain-extensions`` wheel provides these packages under
+``embodichain.extensions``. Follow the
+:ref:`installation instructions <official-task-environments>` to install
+the matching SDK and extensions.
+Use ``embodichain doctor`` to check both versions and import paths.
 
 .. grid:: 1 2 2 2
    :gutter: 2

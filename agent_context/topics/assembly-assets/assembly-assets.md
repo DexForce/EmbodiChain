@@ -9,8 +9,8 @@ Native preparation is an explicit opt-in through `embodichain.toolkits.assembly.
 |---|---|
 | Pinned mjfit provider, manifests, sampling and USD format export | `embodichain/toolkits/assembly/` |
 | Native compound configs and actual hinge articulations | `embodichain/toolkits/assembly/native.py` |
-| Robot-held mating geometry recipes | `embodichain/extensions/tasks/manipulation/assembly/assets.py` |
-| Reference execution, analytic probes and measurement | `embodichain/extensions/benchmarks/assembly/` |
+| Robot-held mating geometry recipes | `extensions/src/embodichain/extensions/tasks/manipulation/assembly/assets.py` |
+| Reference execution, analytic probes and measurement | `extensions/src/embodichain/extensions/benchmarks/assembly/` |
 
 `build_assembly` produces source body-local geometry, independent visual parts,
 mass/COM/inertia, world attachments and source contact metadata. Loading a

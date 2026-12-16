@@ -117,11 +117,14 @@ def _clip(tmp_path, actor, **overrides):
 
 def test_clip_must_match_the_actor(tmp_path, monkeypatch) -> None:
     from embodichain.lab.sim.dexsim_session import rp1
+    from embodichain.extensions.models.policy import partymimic, _partymimic_mirror
 
     actor = SimpleNamespace(keypoint_names=("pelvis", "torso"), joint_names=("a", "b"))
-    monkeypatch.setattr(rp1.PartyMimicPolicy, "from_onnx", lambda path: actor)
+    monkeypatch.setattr(partymimic.PartyMimicPolicy, "from_onnx", lambda path: actor)
     monkeypatch.setattr(rp1.mujoco.MjModel, "from_xml_path", lambda path: None)
-    monkeypatch.setattr(rp1, "SagittalMirror", lambda model, names: "mirror")
+    monkeypatch.setattr(
+        _partymimic_mirror, "SagittalMirror", lambda model, names: "mirror"
+    )
 
     def request(clip):
         return SimpleNamespace(

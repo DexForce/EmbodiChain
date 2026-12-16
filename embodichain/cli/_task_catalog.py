@@ -94,7 +94,7 @@ def _task_path_from_module(
 
 
 def _package_resource_roots(package: str) -> tuple[Traversable, ...]:
-    """Resolve a top-level package's resources without running its initializer."""
+    """Resolve a package's resources without running its initializer."""
     spec = importlib.util.find_spec(package)
     if spec is None:
         return ()
@@ -130,6 +130,10 @@ def _task_config_roots(
                     continue
             else:
                 package, *parts = config_package.split(".")
+                if package == "embodichain" and parts[0] == "extensions":
+                    # An optional extension install has a separate resource root.
+                    package = "embodichain.extensions"
+                    parts = parts[1:]
                 candidates = tuple(
                     root.joinpath(*parts, "tasks")
                     for root in _package_resource_roots(package)

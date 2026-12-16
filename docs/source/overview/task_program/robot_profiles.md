@@ -37,6 +37,14 @@ below. The reusable physical environment variants own none of this Task
 Program metadata, so changing environments does not copy the robot profile and
 changing a compatible embodiment does not rewrite the source program.
 
+For sampled parallel-jaw grasps, each hand can override `preload_ratio` under
+`runtime_services.grasp_pose_generator_overrides` in the task integration.
+Label preparation subtracts this fraction of the maximum pad gap from the sampled
+width and clamps the target to the gripper's travel. The Tianji Marvin can
+handover uses 0.6 for both `left_eef` and `right_eef` to maintain contact
+through the transfer. After changing the ratio, regenerate the labels with
+`embodichain affordance precompute-grasp-cache --gym-config <deployment.yaml>`.
+
 ## Motion-policy schema migration
 
 The keyword-only `MotionPolicy.interpolation_mode` and `ik_seed_mode` fields

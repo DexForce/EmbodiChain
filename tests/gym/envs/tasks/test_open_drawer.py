@@ -26,7 +26,7 @@ import pytest
 
 _TASK = (
     Path(__file__).resolve().parents[4]
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer"
 )
 
 

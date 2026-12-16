@@ -68,6 +68,7 @@ def _relocate(source: SourceRepository, proof: dict[str, Any], owner: str) -> No
 
 
 def _module_name(path: str) -> str:
+    path = path.removeprefix("extensions/src/")
     return path.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
 
 

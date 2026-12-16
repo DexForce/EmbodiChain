@@ -114,7 +114,7 @@ python -m pip install 'embodichain[rigidformer]'
 embodichain run-example learning/rigidformer --help
 ```
 
-For a source checkout, install with `python -m pip install -e '.[rigidformer]'`.
+For a source checkout, install with `python -m pip install -e '.[rigidformer]' -e ./extensions`.
 The default attention backend is Torch SDPA. The optional `flash` backend needs
 a compatible Flash-Attention build. The external community `rigidformer`
 package is not used by this implementation.
@@ -311,7 +311,7 @@ NeurIPS. [arXiv:2605.09196](https://arxiv.org/abs/2605.09196)
   checkpoint, data source, objective and trainer interfaces.
 - [Acceptance protocol](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/rigidformer/research/acceptance.md):
   frozen sources, numerical checks, evaluation and retraining requirements.
-- [Public model package](https://github.com/DexForce/EmbodiChain/tree/main/embodichain/extensions/models/dynamics/rigidformer):
+- [Public model package](https://github.com/DexForce/EmbodiChain/tree/main/extensions/src/embodichain/extensions/models/dynamics/rigidformer):
   model/config, checkpoint, source, objective and trainer APIs.
 - [All neural dynamics models](index.md).
 

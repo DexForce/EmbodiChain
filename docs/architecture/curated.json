@@ -286,7 +286,7 @@
       ],
       "evidence": [
         {
-          "path": "embodichain/extensions/benchmarks/motion_generation/__init__.py",
+          "path": "extensions/src/embodichain/extensions/benchmarks/motion_generation/__init__.py",
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 21,
@@ -635,7 +635,7 @@
       ],
       "evidence": [
         {
-          "path": "embodichain/extensions/tasks/__init__.py",
+          "path": "extensions/src/embodichain/extensions/tasks/__init__.py",
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 23,
@@ -648,7 +648,7 @@
           "label": "Supported tasks"
         }
       ],
-      "details": "Official tasks are bundled in the same distribution under the embodichain.extensions.tasks import package. Import-backed tasks register during discovery, while supported configuration-defined Task Programs register when their Gym configuration is loaded."
+      "details": "The optional embodichain-extensions distribution provides official tasks under the embodichain.extensions.tasks import package. Import-backed tasks register during discovery, while supported configuration-defined Task Programs register when their Gym configuration is loaded."
     },
     {
       "id": "components",
@@ -3447,7 +3447,7 @@
       "topic_ids": [
         "neural-dynamics"
       ],
-      "summary": "Bundles the causal NeRD network, physical codec, trajectory windows and supervised recipe in the main wheel.",
+      "summary": "Bundles the causal NeRD network, physical codec, trajectory windows and supervised recipe in the official extension wheel.",
       "details": "embodichain.extensions.models.dynamics.nerd owns the concrete model, portable checkpoints, physical representations, HDF5 windows and installable SL recipe. Generic MLP/normalization and supervised orchestration stay in core. The model extension imports neither the showcase nor simulation; collection, historical training and reference research belong to the example.",
       "boundaries": [
         "The core does not import concrete model implementations.",
@@ -3455,7 +3455,7 @@
       ],
       "evidence": [
         {
-          "path": "embodichain/extensions/models/dynamics/nerd/model.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/nerd/model.py",
           "symbol": "NeRDModel",
           "start_line": 201,
           "end_line": 201,
@@ -3547,35 +3547,35 @@
       ],
       "evidence": [
         {
-          "path": "embodichain/extensions/models/dynamics/rwm/model.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/model.py",
           "symbol": "RobotWorldModel",
           "start_line": 73,
           "end_line": 73,
           "excerpt": "class RobotWorldModel(nn.Module):"
         },
         {
-          "path": "embodichain/extensions/models/dynamics/rwm/predictor.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/predictor.py",
           "symbol": "RWMPredictor",
           "start_line": 31,
           "end_line": 31,
           "excerpt": "class RWMPredictor:"
         },
         {
-          "path": "embodichain/extensions/models/dynamics/rwm/replay.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/replay.py",
           "symbol": "TransitionReplay",
           "start_line": 35,
           "end_line": 35,
           "excerpt": "class TransitionReplay:"
         },
         {
-          "path": "embodichain/extensions/models/dynamics/rwm/supervised.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/supervised.py",
           "symbol": "RobotWorldModelObjective",
           "start_line": 59,
           "end_line": 59,
           "excerpt": "class RobotWorldModelObjective:"
         },
         {
-          "path": "embodichain/extensions/models/dynamics/rwm/sl_recipe.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/sl_recipe.py",
           "symbol": "build_rwm_trainer",
           "start_line": 39,
           "end_line": 39,
@@ -3607,14 +3607,14 @@
       ],
       "evidence": [
         {
-          "path": "embodichain/extensions/models/dynamics/lewm/model.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/lewm/model.py",
           "symbol": "LeWM",
           "start_line": 101,
           "end_line": 101,
           "excerpt": "class LeWM(nn.Module):"
         },
         {
-          "path": "embodichain/extensions/models/dynamics/lewm/planner.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/lewm/planner.py",
           "symbol": "LeWMCEMPlanner",
           "start_line": 74,
           "end_line": 74,
@@ -4364,7 +4364,7 @@
           "symbol": "main",
           "start_line": 267,
           "end_line": 268,
-          "excerpt": "    handler = _load_handler(command.target)\n    handler(arguments[1:])"
+          "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
     },
@@ -4396,7 +4396,7 @@
           "symbol": "main",
           "start_line": 194,
           "end_line": 195,
-          "excerpt": "    handler = _load_handler(command.target)\n    handler(arguments[1:])"
+          "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
     },
@@ -4428,7 +4428,7 @@
           "symbol": "main",
           "start_line": 194,
           "end_line": 195,
-          "excerpt": "    handler = _load_handler(command.target)\n    handler(arguments[1:])"
+          "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
     },
@@ -4460,10 +4460,10 @@
       "provenance": "source-reviewed",
       "evidence": [
         {
-          "path": "pyproject.toml",
+          "path": "extensions/pyproject.toml",
           "symbol": "<document>",
-          "start_line": 79,
-          "end_line": 80,
+          "start_line": 21,
+          "end_line": 22,
           "excerpt": "[project.entry-points.\"embodichain.tasks\"]\nofficial_tasks = \"embodichain.extensions.tasks\""
         },
         {
@@ -6190,7 +6190,7 @@
       "scope": "BenchmarkRunner._create_simulation.",
       "evidence": [
         {
-          "path": "embodichain/extensions/benchmarks/motion_generation/runner.py",
+          "path": "extensions/src/embodichain/extensions/benchmarks/motion_generation/runner.py",
           "symbol": "BenchmarkRunner._create_simulation",
           "start_line": 276,
           "end_line": 287,
@@ -6208,7 +6208,7 @@
       "scope": "The installable NeRD supervised recipe only; the core does not resolve or import model families eagerly.",
       "evidence": [
         {
-          "path": "embodichain/extensions/models/dynamics/nerd/sl_recipe.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/nerd/sl_recipe.py",
           "symbol": "build_supervised_trainer",
           "start_line": 167,
           "end_line": 167,
@@ -6244,14 +6244,14 @@
       "scope": "The installable RWM supervised recipe only; acquisition and simulation are outside this factory, and the core does not import the model family.",
       "evidence": [
         {
-          "path": "embodichain/extensions/models/dynamics/rwm/sl_recipe.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/sl_recipe.py",
           "symbol": "build_rwm_trainer",
           "start_line": 108,
           "end_line": 108,
           "excerpt": "    learner = SupervisedLearner(model, objective, optimizer, max_grad_norm=maximum_norm)"
         },
         {
-          "path": "embodichain/extensions/models/dynamics/rwm/sl_recipe.py",
+          "path": "extensions/src/embodichain/extensions/models/dynamics/rwm/sl_recipe.py",
           "symbol": "build_rwm_trainer",
           "start_line": 138,
           "end_line": 138,

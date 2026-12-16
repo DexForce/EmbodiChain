@@ -18,8 +18,35 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path as _Path
 
 embodichain_dir = os.path.dirname(__file__)
+
+
+def _extension_path() -> str | None:
+    """Accept a separate extension root without merging other SDK checkouts."""
+    sdk = _Path(embodichain_dir).resolve()
+    if (sdk / "extensions" / "__init__.py").is_file():
+        return None  # Both wheels share the same site-packages directory.
+    local = sdk.parent / "extensions" / "src"
+    for entry in sys.path:
+        if not isinstance(entry, str) or not entry:
+            continue
+        parent = _Path(entry) / "embodichain"
+        if not (parent / "extensions" / "__init__.py").is_file():
+            continue
+        if (parent / "__init__.py").is_file():
+            continue  # Never add another full SDK to this package.
+        if local.is_dir() and parent.parent.resolve() != local:
+            # Allow an installed extension wheel but never a foreign source project.
+            if (parent.parent.parent / "pyproject.toml").is_file():
+                continue
+        return str(parent)
+    return None
+
+
+if _extensions := _extension_path():
+    __path__.append(_extensions)
 
 # Keep public planner imports available from the package root on demand.
 __path__.append(os.path.join(embodichain_dir, "planning", "_compat"))
