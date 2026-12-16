@@ -110,6 +110,9 @@ rollout's objective scale, and averages `gradient_accumulation_steps` full
 trajectories before one optimizer step. A scheduled horizon remains complete
 even at the `total_timesteps` boundary. Checkpointed replay restores registered
 policy buffers at every block entry and retains the first sweep's final state.
+CUDA graph steps can reuse backward output storage. Checkpointed BPTT copies
+each parameter's first accumulated CUDA gradient into independent storage
+before starting the next block. Unused parameters keep `grad=None`.
 Segmented and AHAC strategies collect one horizon per attempt regardless of
 `gradient_accumulation_steps`.
 

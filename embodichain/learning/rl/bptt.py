@@ -537,7 +537,7 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
     2. **Reverse-order autograd replay** (from block ``M - 1`` down to ``0``):
        restores block ``m`` with ``requires_grad=True`` boundary tensors,
        replays ``C`` differentiable steps, couples the outgoing state with the
-       incoming adjoint from block ``m + 1`` via ``chunk.boundary_loss``, calls
+       incoming adjoint from block ``m + 1`` via ``chunk.boundary_adjoints``, calls
        ``algorithm.accumulate(chunk)``, and immediately frees the block graph
        and simulator tape before replaying block ``m - 1``.
 
@@ -625,6 +625,14 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
 
         trainer.algorithm.begin_update()
         try:
+            # A first backward can give param.grad a CUDA Graph output buffer.
+            # Own it before the next graph step reuses that storage. Later
+            # backwards accumulate in place, including across microbatches.
+            pending_grads = {
+                p
+                for p in trainer.algorithm._optimization_parameters()
+                if p.is_cuda and p.requires_grad
+            }
             for mb_idx in range(accumulation_steps):
                 spec = FullBPTTStrategy._prepare_rollout(trainer)
                 seed = trainer.cfg.rollout_seed if trainer._rollout_index == 0 else None
@@ -816,6 +824,10 @@ class CheckpointedBPTTStrategy(BPTTStrategy):
                             metadata=spec.metadata,
                         )
                         trainer.algorithm.accumulate(chunk)
+                        for param in tuple(pending_grads):
+                            if param.grad is not None:
+                                param.grad = param.grad.detach().clone()
+                                pending_grads.remove(param)
                         incoming_state_grads = tuple(
                             None if s.grad is None else s.grad.detach().clone()
                             for s in state_in

@@ -127,7 +127,7 @@ Graph capture) supports three explicit differentiable paths through
    Newton dynamics or collision pipelines.
 
 2. **Functional rigid dynamics (`env.differentiation.mode: dynamics`)** with
-   CUDA DexUni and an enabled native MuJoCo adjoint (`MuJoCoAdjointCfg` /
+   CUDA DexUni's `composed` kernel and an enabled native MuJoCo adjoint (`MuJoCoAdjointCfg` /
    {class}`~embodichain.learning.rl.DiffMuJoCoCfg`). The analytic adjoint
    manages its own forward CUDA graph, automatically aligns
    `mujoco_options["njmax"]` to a multiple of 16 across worlds, and requires an
@@ -138,7 +138,7 @@ Graph capture) supports three explicit differentiable paths through
 3. **Functional neural dynamics (`env.differentiation.mode: ndm`)** with a
    functional effort provider such as NeRD (`num_substeps=1`,
    `collision_cfg=None`, `joint_f` inputs), supported on the pinned DexSim
-   `0.7.0rc1` build.
+   `0.7.0` build.
 
 Managed functional training runs on headless `NoRender` isolated scenes
 (`arena_collision_policy="isolated"`, `Scene.functional_step(..., publish=False)`)

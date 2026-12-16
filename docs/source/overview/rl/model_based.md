@@ -100,7 +100,9 @@ example `min_segment_length`, `contact_threshold`, `contact_metric_key`,
   (preserving BatchNorm running statistics and spectral normalization vectors),
   then restores the first sweep's final buffers on exit. Built-in
   {class}`~embodichain.learning.rl.RunningObservationNormalizer` statistics are
-  accumulated in `O(obs_dim)` streaming moments during Pass 1. Hidden
+  accumulated in `O(obs_dim)` streaming moments during Pass 1. With CUDA
+  Graphs, each parameter's first gradient is copied once per update so later
+  blocks can safely reuse the graph's output buffers. Hidden
   mutable state outside the replay contract is unsupported.
 
 See the {doc}`RL Python API </api_reference/embodichain/embodichain.learning.rl>`
@@ -258,14 +260,13 @@ Mode-specific input contracts:
   without sensors, ordinary manager terms (`actions`, `events`, `rewards`,
   `observations`, `dataset`), recording, distributed training, or trainer
   events.
-- **SDK and fixed-root boundaries.** The pinned DexSim `0.7.0rc1` supports
-  Scene-hosted NeRD through functional step/reset APIs. Native `dynamics`
-  mode requires CUDA and a DexSim build exposing `MuJoCoAdjointCfg` and
-  `PureMuJoCoFunctionalDynamics` (verify locally with
-  `python -m scripts.ci.check_mujoco_adjoint`, which fails on any skipped
-  case). Current adjoint builds lower articulated fixed roots to mocap bodies
-  and reject them; the free-body `DifferentiableHover` task validates gradient
-  correctness and integration but does not qualify fixed-base articulated arms.
+- **SDK and fixed-root boundaries.** The pinned DexSim `0.7.0` supports both
+  Scene-hosted NeRD and the native MuJoCo adjoint. For `dynamics`, use CUDA
+  and DexUni's default `composed` kernel. DexUniCHA requires gradients disabled.
+  Run `python -m scripts.ci.check_mujoco_adjoint` to verify the adjoint locally.
+  Skipped cases fail this check. The adjoint rejects articulated fixed roots
+  lowered to mocap bodies. The free-body `DifferentiableHover` example
+  validates the free-body path only.
 
 (rl-apg-pointmass)=
 ## Examples and evaluation

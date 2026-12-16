@@ -720,6 +720,10 @@ def test_checkpointed_motion_model_compile_reduce_overhead_stays_bounded():
         ),
         device=device,
     )
+    # Unused parameters must keep grad=None even when the replay needs
+    # persistent buffers for gradients from earlier blocks.
+    unused = torch.nn.Parameter(torch.ones(1, device=device))
+    policy.actor.register_parameter("unused", unused)
     policy.actor.compile(mode="reduce-overhead", fullgraph=True)
     algo = APGActorCritic(
         APGActorCriticCfg(device="cuda:0", critic_epochs=1, critic_minibatches=1),
@@ -737,15 +741,18 @@ def test_checkpointed_motion_model_compile_reduce_overhead_stays_bounded():
         algo,
     )
 
+    initial_weight = policy.actor.decoder[-1].weight.detach().clone()
     graph_counts: list[int] = []
     for _ in range(5):
         torch.compiler.cudagraph_mark_step_begin()
         with frozen_world_model(wm):
             metrics = trainer.update_once()
         assert metrics["skipped_update"] == 0.0
+        assert unused.grad is None
         mgr = cudagraph_trees.get_container(0).tree_manager
         assert mgr is not None
         graph_counts.append(int(str(mgr.graph_counter).split("(")[1].rstrip(")")))
 
     # Graph count must stabilize after warmup rather than growing every iteration.
     assert graph_counts[-1] == graph_counts[-2] == graph_counts[-3]
+    assert not torch.equal(policy.actor.decoder[-1].weight, initial_weight)
