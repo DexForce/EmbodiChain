@@ -36,8 +36,10 @@ The runner evaluates every eligible
 object in its source orientation with the bundled seven grippers. This
 example uses four workers. The headless default
 is six. Each object–gripper pair uses 10,000 antipodal samples,
-80 disturbance steps and 40 hold steps under the bundled protocol. Matching
-v10 checkpoints resume in the same output directory. The output directory contains
+80 disturbance steps and 40 hold steps under the bundled protocol. By default,
+the hand closes to a calibrated target for each generated contact width.
+Use `--closing-mode fixed` to resume older fixed-command runs.
+The output directory contains
 `dextrove_inventory.json` with the category and eligibility of every UUID,
 reasons for exclusions, and the planned case count. Success metrics cover
 eligible placements. Add `--preflight-only` to check imports without simulating
@@ -128,7 +130,7 @@ To watch the suite execute grasps, use `run --no-headless`. The terminal
 shows scene preparation and candidate generation. The window opens when
 the first candidate is in its pre-grasp pose. A case with zero candidates
 prints a message and skips playback. The camera starts on arena 0 and the
-terminal shows the object, gripper, candidate rank and result. Each candidate
+terminal shows the object, gripper, candidate rank and result. Each feasible candidate
 gets one trial from approach through hold. Multiple arenas run different
 candidate ranks in parallel. Use `--num-envs 1` to watch every candidate
 in sequence.
@@ -221,7 +223,7 @@ To select specific downloaded DexTrove categories in a custom suite, point
 `objects`. Each UUID appears under one category.
 Models with backend variants use the physics engine selected on the CLI.
 The shared `rigid.attrs.mass_props.mass` setting in `suite.yaml` defaults to
-0.035 kg. Adjust it for all categories or give one category its own rigid
+0.015 kg. Adjust it for all categories or give one category its own rigid
 settings. Inertia is recomputed for the configured mass.
 Each category's `rotation_shift_deg` gives the initial object rotation about
 the fixed arena X, Y and Z axes in degrees, applied in that order to the
@@ -268,8 +270,9 @@ directories relative to the suite YAML. For single-case validation, set
   its own drive limits. Changing either hand setting creates a distinct
   trial checkpoint. Single-case validation accepts both fields.
 - `open_qpos` sets the joint positions used to sample the open-hand collision
-  geometry and to reset and approach in simulation. `close_qpos` sets the
-  targets for the closing motion. Each map names every moving hand joint,
+  geometry and to reset and approach in simulation. `close_qpos` defines the
+  closing direction and relative joint travel for calibration. It also sets
+  the final target in fixed mode. Each map names every moving hand joint,
   including mimic followers, in metres for prismatic joints or radians for
   revolute joints. Omitting either map uses its catalog command. The bundled
   suite lists both maps for every hand, including the DH PGI-140-80's
@@ -291,17 +294,26 @@ Tianji Marvin calibration is
 grippers:
   TianjiMarvinGripper:
     dexuni:
+      damping: 20.0
+      finger_mass_props: {mass_kg: 0.1, recompute_inertia: true}
       collision_link_mass_scale: 1000
       pad_solref: [0.005, 1.0]
       pad_condim: 4
       pad_mu_torsional: 0.01
 ```
 
-The Marvin's source URDF gives each finger approximately 0.064 g. The
-benchmark estimates 64 g per finger and 0.57 kg for the base from the asset
-dimensions. These are simulation estimates. The scale preserves each link's
-center of mass and scales its full inertia tensor about that center, including
-off-diagonal terms. Both Marvin variants use four solver substeps per 10 ms.
+The bundled suite sets each hand's DexUni joint damping to 0.1 times its
+effective stiffness. DH uses 1,000 N/m and 100 N·s/m. The other prismatic
+hands use 200 N/m and 20 N·s/m. Both Robotiq hands use 10 N·m/rad and
+1 N·m·s/rad. These are explicit gains. If you change the stiffness in a
+custom suite, set `dexuni.damping` separately to preserve the ratio.
+
+All seven hands share a mass of **0.1 kg per pad link** in the bundled
+suite. Newton derives each link's center of mass and inertia tensor from
+its collision shapes at uniform density, scaled to the specified mass.
+The gripper's `pad_links` select the two links. On Robotiq hands these are
+the inner finger pads. The Marvin retains a separate scale correction for
+its base (about 0.57 kg). Both Marvin variants use four solver substeps per 10 ms.
 
 Both Robotiq hands use 16 substeps per 10 ms. Their DexUni settings limit
 each driven joint to 0.4 N·m and use a stiffer pad response to prevent the
@@ -327,12 +339,16 @@ a new checkpoint with `--resume`.
   coefficient in metres. It takes effect when the contact dimension is
   4 or 6. Multiple contact points alone do not enable this constraint.
 - `collision_link_mass_scale` multiplies the positive source masses of hand
-  links with enabled colliders. Use `1` to retain the source masses.
+  links with enabled colliders. Use `1` to disable this scaling.
+- `finger_mass_props` overrides the scale for each pad. Set `mass_kg` to a
+  positive mass. `recompute_inertia` defaults to `true` and requires an active
+  collider. Set it to `false` to scale the source tensor about its original
+  center of mass when available. Set the entire block to `null` to disable
+  this override and restore the previous hand-specific mass settings.
 - `link_masses_kg` maps exact URDF link names to individual masses in kg.
-  These values take precedence over the scale. A link with source inertia
-  keeps its inertia-to-mass ratio. Newton computes geometry-derived inertia
-  for links without a source tensor. Use an empty mapping to clear inherited
-  individual masses.
+  These values take precedence over both mass settings. Pads still follow
+  the configured inertia policy. Other links scale their source inertia
+  with mass when available. Use an empty mapping to clear inherited masses.
 - `pad_solref` sets the MuJoCo contact response on the two pad links.
   Positive entries specify time constant in seconds and damping ratio.
   Negative entries use MuJoCo's direct stiffness and damping format.
@@ -357,6 +373,23 @@ distance of 5 mm or less to the object's convex hulls, or lies less than 5 mm
 above the inferred ground plane. Omitting the setting uses zero. Changing it
 selects a new checkpoint for generated candidates. External JSONL poses go
 directly to physical validation.
+
+### Closing policy
+
+`run` defaults to `--closing-mode open_length` for built-in antipodal candidates.
+The validator uses the sampled contact distance (`opening_m`, in metres)
+and the physical pad calibration to compute each joint target. The default
+`--preload-ratio 0.1` subtracts 10% of the measured fully open gap from the
+contact distance, bounded by the minimum reachable gap. Use a fraction in
+[0, 1]. Zero requests contact without preload. External JSONL poses and
+single-case `validate` retain the fixed hand command.
+
+An infeasible width keeps its original rank and scores a failure at
+`failure_stage="opening"`. It uses no validation arena and contributes no
+contact, lift, disturbance or hold evidence. The report counts these ranks
+in `flow.opening_rejected`.
+
+### Trial sequence
 
 After one simulated second, the validator checks the target pose every 0.1 s.
 It takes a snapshot once every arena stays within 1 mm and 0.005 rad of its
@@ -388,7 +421,11 @@ leg raises the commanded peak acceleration from 1.92 to 4.33 m/s².
 Each object-instance/gripper/placement/seed/method
 case freezes its ranked poses before validation. A checkpoint includes the
 protocol version, backend, asset fingerprints, settings and candidate/arena limits.
-Matching v10 runs can resume with the same input assets. The DexUni checkpoint
+For generated poses, `--resume` also matches the closing mode and effective
+preload ratio. Partial runs reuse the saved joint commands by rank. Fixed
+mode and external poses retain their original v10 checkpoint keys. When
+reusing an output directory across policies, select the current files by
+`case_inventory[].trial_id_prefix` in `report.json`. The DexUni checkpoint
 key includes the VisACD target collision policy and the coupling setting.
 `--resume` re-evaluates cases previously tested with USD-authored collisions,
 a 32-hull budget, `two_way` coupling or the earlier hand collision filters.
@@ -421,7 +458,7 @@ Each percentage shows its numerator and measured denominator.
 | Shake without drop | No loss of all pad contacts and no table contact during both X/Y round trips / observed trials that entered the disturbance. |
 | Shake protocol pass | Pass the same window with continuous 2 cm clearance and bilateral end contact / observed trials that entered the disturbance. |
 | Hold protocol pass | Pass the 0.4 s window with continuous clearance, retention and bilateral end contact / trials with an observed hold after entry. With disturbance disabled, the hold follows the lift directly. |
-| Final pass after collision check | Successful generator poses / selected, physically executed generator poses with collision evidence and a known final outcome. |
+| Final pass after collision check | Successful generator poses / selected poses with collision evidence and a known outcome, including rejected openings. |
 
 The report shows selected poses and recorded trials alongside the geometry
 counts. An external ranked file bypasses generation and collision checks.
@@ -448,5 +485,9 @@ identity, contact and lift evidence, outcome/failure stage, retention,
 drop time/censoring, motion, bilateral contact fraction and peak acceleration.
 `<case-hash>.json` stores frozen object-local TCP poses, candidate metadata
 (including opening and cost for generated poses), measured starting placement,
-generation counts, provenance and per-rank results. Use a fresh output directory
+generation counts, provenance and per-rank results. In `open_length` mode,
+the checkpoint records the calibration fingerprint and `joint_names` for
+nonempty cases. Each candidate's metadata stores `target_gap` in metres
+and `close_qpos` in that joint order. Both are null for rejected widths.
+Use a fresh output directory
 when changing datasets or replacing referenced USD layers.

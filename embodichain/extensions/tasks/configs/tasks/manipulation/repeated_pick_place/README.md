@@ -72,14 +72,13 @@ has index `-1`. Labeling suppresses duplicates in either finger ordering and
 prefers a complete pair when it covers the same successful sides.
 The per-label `authored_mask` records which retained orientations represent
 a successful original trial, including originals mapped to the second column.
-Older full-evidence files recover this information from their trial table.
-Older compact pairs can identify only the original side of the representative;
-regenerate them in a fresh output directory to recover all original orientations.
 Set `task_program.tcp_symmetry: none` in the deployment to plan with original
 sides only. The default, `z_roll_180`, considers both sides of the same file.
-Keep the keyed filename when moving the file. Older pose-only
-files remain usable as single orientations; rerun the labeling command to
-obtain independent validation for both sides.
+Keep the keyed filename when moving the file. Regenerate older pose-only files
+in a fresh output directory. Each selected label now supplies the tested
+`close_qpos` for that grasp, including when expansion selects another branch.
+The default target subtracts 10% of the measured maximum jaw gap from
+`open_length` and clamps the result to the reachable stroke.
 `--grasp-labels "$labels"` finds each required key in the output directory.
 It also accepts individual files and multiple paths, including the shell
 expansion `"$labels"/*.pt`. A missing key is reported during planning.
@@ -90,7 +89,9 @@ and omit `--grasp-labels` when running the task. This uses the full evidence
 file in `~/.cache/embodichain/grasp_annotator_cache/validated/`.
 
 For each placement, PickUp first filters the calibrated TCP +Z against the
-requested approach direction (default 20° inclusive). It ranks grasps that pass
+requested approach direction. Franka uses a 5° cone around vertical to keep
+the fingers clear of the cube during approach. UR5 retains the 20° default.
+PickUp ranks grasps that pass
 the geometry and clearance checks by contact-frame cost, preserving label order
 for equal costs. It checks pre-grasp, grasp and lift in batches of up to 50 TCPs.
 By default, groups with a reachable wrist roll nearer to the starting orientation

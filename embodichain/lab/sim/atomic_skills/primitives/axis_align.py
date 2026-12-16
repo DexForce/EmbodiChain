@@ -33,6 +33,9 @@ from embodichain.utils.math import (
 )
 
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    RankedGraspSample,
+    grasp_close_qpos,
+    sampled_close_qpos,
     tcp_approach_alignment,
     external_label_direction,
     grasp_commands,
@@ -289,6 +292,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             align_motion=align_motion,
             object_part=options.pick_object_part,
             hand_commands=(hand_open_qpos, hand_grasp_qpos),
+            fixed_grasp=GRASP_COMMAND in grasp_endpoint.overridden_commands,
             sample_key=(request.invocation_id or self.skill_id) + ":grasp",
         )
         if not grasp_sample.success.any():
@@ -297,7 +301,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
                 request, context, message="Failed to resolve a grasp pose."
             )
 
-        if "validated_cache" not in grasp_sample.metadata:
+        if not isinstance(grasp_sample, RankedGraspSample):
             grasp_xpos = find_symmetric_nearest_xpos(
                 grasp_sample.poses,
                 reference_xpos=self.robot.compute_fk(
@@ -320,15 +324,15 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             options.hand_interp_steps,
         )
         interpolation_dt = context.require_control_dt()
-        hand_close = interpolate_hand_qpos(
-            hand_open_qpos,
-            hand_grasp_qpos,
-            n_waypoints=options.hand_interp_steps,
-        )
 
         def plan_trajectory(
-            grasp: torch.Tensor,
+            selected: AffordanceSample,
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+            grasp = selected.poses
+            close = grasp_close_qpos(selected, hand_grasp_qpos)
+            hand_close = interpolate_hand_qpos(
+                hand_open_qpos, close, n_waypoints=options.hand_interp_steps
+            )
             # Each gripper state needs one continuous two-target arm plan.
             pre_grasp = pre_grasp_pose(grasp, options.pre_grasp_distance)
             pre_ok, pre_arm = self._plan_pose_phase(
@@ -366,17 +370,22 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
             full[:, approach_end:close_end, arm_joint_ids] = pre_arm[:, -1:]
             full[:, approach_end:close_end, hand_joint_ids] = hand_close
             full[:, close_end:, arm_joint_ids] = post_arm
-            full[:, close_end:, hand_joint_ids] = hand_grasp_qpos[:, None]
+            full[:, close_end:, hand_joint_ids] = close[:, None]
             return pre_ok & post_ok, full, lengths
 
         grasp_sample, success, full, segment_lengths = plan_grasp_trajectory(
             grasp_sample, plan_trajectory, active=context.planning_mask
         )
 
+        selected_close = sampled_close_qpos(grasp_sample)
         held_object = HeldObjectState(
             semantics=target.semantics,
             object_to_eef=pose_inv(object_pose) @ grasp_sample.poses,
             grasp_xpos=align_motion @ grasp_sample.poses,
+            grasp_qpos=selected_close,
+            grasp_joint_ids=(
+                end_effector.joint_ids if selected_close is not None else ()
+            ),
         )
         coordinated_updates = {
             key: None
@@ -434,6 +443,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         grasp_target_id: str,
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor],
+        fixed_grasp: bool = False,
         manipulator: JointPositionTarget,
         options: AxisAlignOptions,
         start_qpos: torch.Tensor,
@@ -469,6 +479,7 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
         labels = validated_label_provider(
             generator,
             hand_commands,
+            fixed_grasp=fixed_grasp,
             group_variants=True,
             tcp_tolerance_deg=tcp_tolerance_deg,
         )

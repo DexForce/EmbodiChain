@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -191,6 +191,13 @@ class HeldObjectState:
     env_mask: torch.Tensor | None = None
     """Environments in which the relation is active."""
 
+    grasp_qpos: torch.Tensor | None = None
+    """Validated position targets (B, D), distinct from blocked finger positions."""
+    grasp_joint_ids: tuple[int, ...] = ()
+    """Robot columns corresponding to the stored targets."""
+    grasp_mask: torch.Tensor | None = None
+    """Rows with a stored target, for merges with older or pose-only holds."""
+
     def __post_init__(self) -> None:
         from .core import ObjectSemantics
 
@@ -201,6 +208,35 @@ class HeldObjectState:
         explicit_batches = {
             size for size in (object_batch, grasp_batch) if size is not None
         }
+        q = self.grasp_qpos
+        ids = tuple(self.grasp_joint_ids)
+        object.__setattr__(self, "grasp_joint_ids", ids)
+        if q is None:
+            if ids or self.grasp_mask is not None:
+                raise ValueError("Grasp joint IDs and mask require grasp_qpos.")
+        else:
+            if (
+                not isinstance(q, torch.Tensor)
+                or q.ndim != 2
+                or not q.is_floating_point()
+                or q.device != self.object_to_eef.device
+                or not ids
+                or len(set(ids)) != len(ids)
+                or q.shape[1] != len(ids)
+                or any(type(i) is not int or i < 0 for i in ids)
+                or not torch.isfinite(q).all()
+            ):
+                raise ValueError(
+                    "grasp_qpos must be finite (B,D) with unique grasp_joint_ids on the pose device."
+                )
+            explicit_batches.add(q.shape[0])
+            mask = _normalize_mask(
+                self.grasp_mask,
+                batch_size=q.shape[0],
+                device=q.device,
+                name="grasp_mask",
+            )
+            object.__setattr__(self, "grasp_mask", mask)
         if len(explicit_batches) > 1:
             raise ValueError("Held-object poses must use the same batch size.")
         if self.object_to_eef.device != self.grasp_xpos.device:
@@ -218,6 +254,33 @@ class HeldObjectState:
                     name="env_mask",
                 ),
             )
+
+
+def held_grasp_qpos(
+    held: HeldObjectState | None, joint_ids: Sequence[int], fallback: torch.Tensor
+) -> torch.Tensor:
+    """Resolve the retained PD target in the receiving endpoint's order.
+
+    Args:
+        held: Relation which owns the grasp, if any.
+        joint_ids: Robot columns in the current hand binding.
+        fallback: Existing command for rows without a width-qualified grasp.
+
+    Returns:
+        One hand command per row in the device and dtype of ``fallback``.
+    """
+    if held is None or held.grasp_qpos is None:
+        return fallback
+    ids = held.grasp_joint_ids
+    if len(joint_ids) != len(ids) or set(joint_ids) != set(ids):
+        raise ValueError("The current hand does not match the held grasp joint IDs.")
+    q = held.grasp_qpos.to(fallback)
+    if tuple(joint_ids) != ids:
+        q = q[:, [ids.index(i) for i in joint_ids]]
+    mask = held.grasp_mask
+    if held.env_mask is not None:
+        mask = mask & held.env_mask
+    return torch.where(mask.to(q.device)[:, None], q, fallback)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -284,6 +347,9 @@ def _normalize_held(
             device=device,
             name="HeldObjectState.grasp_xpos",
         ),
+        grasp_qpos=None if value.grasp_qpos is None else value.grasp_qpos.clone(),
+        grasp_joint_ids=value.grasp_joint_ids,
+        grasp_mask=value.grasp_mask,
         env_mask=_normalize_mask(
             value.env_mask,
             batch_size=batch_size,

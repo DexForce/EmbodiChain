@@ -5562,9 +5562,16 @@ Resolve source geometry and project numerical generator inputs at the Sim bounda
 .. autosummary::
    :nosignatures:
 
+   GripperOpeningCalibration
+   calibrate_gripper_opening
    build_gripper_collision_geometry
    build_gripper_closing_geometry
    grasp_generator_parameters
+
+.. autoclass:: GripperOpeningCalibration
+   :members:
+
+.. autofunction:: calibrate_gripper_opening
 
 .. autofunction:: build_gripper_collision_geometry
 

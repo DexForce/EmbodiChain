@@ -531,16 +531,15 @@ def test_open_drawer_config_owns_registered_lowerer_factory() -> None:
     integration = _drawer_integration()
     registration = integration.registration
 
-    # Registration includes the shared PickUp goal types and motion policies.
-    # The integration also includes the UR5 grasp generator's default z_roll_180
-    # wrist symmetry.
+    # The integration also signs the isolated handle placement and approach,
+    # independently of the registered Slide call.
     assert (
         registration.fingerprint
         == "8c26f478773895d74399f6f50e7784625719062b20ce76dc3c3c94b8ac7a7005"
     )
     assert (
         integration.integration_fingerprint
-        == "0dfb052c4cff77acde704f743d1bbb54de5d82e3a5f4ec780fc751640a3bb161"
+        == "7473bf680a4af88a9f5ff69dd807684900c71c5dd219110af897fde89891b1f3"
     )
     assert tuple(registration.catalog.registered_semantic_lowerer_declarations) == (
         _OPEN_DRAWER_CALL_ID,

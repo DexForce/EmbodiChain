@@ -291,11 +291,6 @@ def main() -> None:
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the PickUp demo...")
-    # Rigid-object tutorials freeze the target with make_clear_dynamics_callback
-    # at the start of the lift. That helper takes a RigidObject, and applying it
-    # to this floating-base articulation clears the root velocity exactly as the
-    # gripper begins to lift: the grasp breaks and the cube drops back after
-    # rising ~3 mm. The articulation needs no such freeze.
     replay_trajectory(
         sim,
         robot,

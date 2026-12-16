@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 
 import torch
 from typing import Sequence
@@ -51,7 +52,6 @@ from examples.sim.atomic_skill.support import (
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
     log_affordance_branch_diagnostics,
-    make_clear_dynamics_callback,
     parse_affordance_sampling_arguments,
     prepare_tutorial_scene,
     replay_trajectory,
@@ -184,6 +184,9 @@ def run(args: argparse.Namespace) -> None:
                 force_refresh=args.force_reannotate,
                 tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
                 approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+                # The settled cube rests on its local -Z face. Validate top
+                # grasps so the pads seat squarely before the quarter turn.
+                validation_support_up_axis=(0.0, 0.0, 1.0),
             )
         },
     )
@@ -229,6 +232,8 @@ def run(args: argparse.Namespace) -> None:
                         dtype=torch.float32,
                         device=sim.device,
                     ),
+                    # A tilted pinch lets the cube rotate as the pads seat.
+                    approach_alignment_max_angle=math.radians(1.0),
                     pre_grasp_distance=0.15,
                     lift_height=0.16,
                     hand_interp_steps=HAND_INTERP_STEPS,
@@ -251,7 +256,6 @@ def run(args: argparse.Namespace) -> None:
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the AxisAlign demo...")
-    clear_after_step = compiled.segment(0, "manipulate").start
     replay_trajectory(
         sim,
         robot,
@@ -259,7 +263,6 @@ def run(args: argparse.Namespace) -> None:
         args,
         video_prefix=f"axis_align_{args.alignment}_cube_auto_play",
         hold_steps=POST_TRAJECTORY_STEPS,
-        on_trajectory_step=make_clear_dynamics_callback(obj, clear_after_step),
         look_at=RECORD_LOOK_AT,
         compiled=compiled,
     )

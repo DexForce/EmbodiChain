@@ -58,6 +58,7 @@ _FLOW_FIELDS = {
     "top10_returned",
     "attempted_trials",
     "observed_trials",
+    "opening_rejected",
     "close_left_only",
     "close_right_only",
     "close_neither",
@@ -101,6 +102,7 @@ def _case_flow(case: dict) -> Counter:
     )
     counts["disturbance_enabled_cases"] = int(enabled)
     counts["attempted_trials"] = counts["observed_trials"] = 0
+    counts["opening_rejected"] = 0
     counts["close_observed"] = counts["lift_observed"] = 0
     counts["disturbance_enabled_trials"] = 0
     if generated:
@@ -118,7 +120,10 @@ def _case_flow(case: dict) -> Counter:
             counts["post_collision_observed"] += 1
             counts["post_collision_successes"] += int(row["success"])
 
-        _count_physical_stages(counts, row, enabled, outcome_observed)
+        if row.get("failure_stage") == "opening":
+            counts["opening_rejected"] += 1
+        else:
+            _count_physical_stages(counts, row, enabled, outcome_observed)
     return counts
 
 

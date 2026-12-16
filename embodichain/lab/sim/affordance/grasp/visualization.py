@@ -57,13 +57,14 @@ class _VideoJob:
     approach_filter: _VideoFilter
 
 
-def _video_rows(path: Path) -> tuple[torch.Tensor, torch.Tensor | None]:
+def _video_rows(path: Path) -> tuple[dict, torch.Tensor | None]:
+    """Keep the complete row mapping until the replay's placement filter runs."""
     data = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
     poses = _validated_grasp_poses(data, path)
     if not len(poses):
-        return poses, None
+        return data, None
     if "object_pose" not in data and "object_pose_index" not in data:
-        return poses, None
+        return data, None
 
     placements, indices = data.get("object_pose"), data.get("object_pose_index")
     if (
@@ -78,7 +79,7 @@ def _video_rows(path: Path) -> tuple[torch.Tensor, torch.Tensor | None]:
             f"{path}: invalid object placement evidence for the cached grasps."
         )
     validate_rigid_pose_batch(placements, len(placements))
-    return poses, placements[indices]
+    return data, placements[indices]
 
 
 def _collect_video_jobs(
@@ -101,8 +102,10 @@ def _collect_video_jobs(
     jobs: dict[tuple[str, str, str], _VideoJob] = {}
     # Imported render meshes can differ by renderer. Discover the same physical
     # inputs as label-grasps, including when replaying an existing cache.
-    with _deployment_program(str(gym_config), physics) as (assembly, program):
-        for source in _program_grasp_inputs(assembly, program, for_visualization=True):
+    with _deployment_program(str(gym_config), physics) as (assembly, program, recorded):
+        for source in _program_grasp_inputs(
+            assembly, program, for_visualization=True, recorded_refinements=recorded
+        ):
             assert source.approach is not None
             mesh = source.affordance
             for commands in source.commands:
