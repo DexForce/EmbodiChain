@@ -61,6 +61,13 @@ hardcoded fallback when an expected DexSim API is absent.
 `mesh_bvh_constructor` selects the mesh and heightfield query acceleration
 structure. `None` keeps the native default.
 
+The optional `alloy` entry lives in
+`embodichain/extensions/solvers/physics/alloy/`. Rigid scenes use the host-state
+bridge. The single-world authored route uses Spawn's external particle-provider
+contract to publish a fixed cloth/fluid set and an optional free body.
+`examples/sim/alloy/README.md` describes the JIT runtime and qualification
+scenes. The manager-owned DexUni fluid lifecycle remains scoped to DexUni.
+
 The spring-slider provider lives only in
 `scripts/tutorials/sim/simple_newton_solver/`; see its
 [tutorial](../../../docs/source/tutorial/simple_newton_solver.rst) for functional
