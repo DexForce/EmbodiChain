@@ -1962,7 +1962,7 @@ def _compile_joint_properties(
                     default_desc.max_force = scalar
                     joint_common[joint_name]["effort_limit"] = scalar
                     if (
-                        newton_solver_type == "dexuni"
+                        newton_solver_type in {"dexuni", "dexunicha"}
                         and source.has_explicit_max_effort
                     ):
                         # A source USD can carry a solver-specific limit that

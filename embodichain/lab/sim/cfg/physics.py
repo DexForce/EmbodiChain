@@ -297,7 +297,12 @@ class NewtonCollisionPipelineCfg:
     """Generate face and edge contacts through DexSim's external pipeline."""
 
     def __post_init__(self) -> None:
-        """Validate external collision-pipeline scheduling."""
+        """Validate external collision-pipeline options."""
+        if type(self.enable_rigid_soft_full_surface_contact) is not bool:
+            raise TypeError(
+                "NewtonCollisionPipelineCfg.enable_rigid_soft_full_surface_contact "
+                "must be a boolean."
+            )
         if self.update_interval is not None and (
             type(self.update_interval) is not int or self.update_interval < 1
         ):
@@ -413,10 +418,10 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     Set ``kernel='cha'`` for the CUDA DexUniCHA kernel and pass its settings
     under ``cha_options``. Omitting the kernel selects the composed solver.
     Native solver config objects use the same supported solver families.
-    Unset ownership selectors retain automatic scene partitioning;
+    With the composed kernel, unset ownership selectors retain automatic scene
+    partitioning.
     ``contact_mode='auto'`` independently selects the native contact path.
-    For ``solver_type='dexuni'``, the current DexSim contract keeps expert
-    options under ``vbd_options``, ``mujoco_options`` and
+    The composed kernel keeps expert options under ``vbd_options``, ``mujoco_options`` and
     ``collision_options``. ``joint_mode`` controls joint integration.
     ``coupling='two_way'`` enables contact reactions
     on dynamically integrated articulations. Optional ``coupling_options``
@@ -450,8 +455,9 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     )
     """Optional external collision-pipeline configuration.
 
-    The default preserves external contact generation for ordinary rigid-body
-    scenes. Set to ``None`` to avoid constructing or executing the external
+    Keep the pipeline enabled for DexUniCHA. Set
+    ``enable_rigid_soft_full_surface_contact=True`` for face and edge contacts.
+    Set to ``None`` to avoid constructing or executing the external
     pipeline, for example when particle solvers use rigid shapes solely as
     one-way SDF boundaries.
     """
@@ -480,6 +486,35 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
                 "NewtonPhysicsCfg.capture_acquire_timeout must be None or a "
                 "finite non-negative number of seconds."
             )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize native CHA selections using the portable DexUni kernel mapping."""
+        from embodichain.utils.configclass import class_to_dict
+
+        data = class_to_dict(self)
+        solver = self.solver_cfg
+        if solver is None or isinstance(solver, Mapping):
+            return data
+
+        from dexsim.engine import newton_physics
+
+        if isinstance(solver, getattr(newton_physics, "DexUniCHASolverCfg", ())):
+            # The native solver_type is a non-init field absent from __dict__.
+            data["solver_cfg"] = {
+                "solver_type": "dexuni",
+                "kernel": "cha",
+                "cha_options": data["solver_cfg"],
+            }
+        elif (
+            isinstance(solver, newton_physics.RegisteredNewtonSolverCfg)
+            and solver.options.get("kernel") == "cha"
+            and _normalize_newton_solver_type(solver.solver_type) == "dexuni"
+        ):
+            data["solver_cfg"] = {
+                **data["solver_cfg"]["options"],
+                "solver_type": "dexuni",
+            }
+        return data
 
     def to_dexsim_cfg(
         self,
@@ -699,13 +734,14 @@ def _effective_newton_solver_type(solver_cfg: Mapping[str, Any] | object | None)
     else:
         name = getattr(solver_cfg, "solver_type", "dexuni")
         kernel = getattr(solver_cfg, "kernel", None)
-        if kernel is None and name == "dexuni":
-            kernel = getattr(solver_cfg, "options", {}).get("kernel")
     if name == "provider":
         return "provider"
     normalized = _normalize_newton_solver_type(str(name))
-    if normalized == "dexuni" and kernel == "cha":
-        return "dexunicha"
+    if normalized == "dexuni":
+        if kernel is None:
+            kernel = getattr(solver_cfg, "options", {}).get("kernel")
+        if kernel == "cha":
+            return "dexunicha"
     return normalized
 
 

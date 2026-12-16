@@ -351,23 +351,23 @@ class NewtonPhysicsBackend(PhysicsBackend):
                 for controls in getattr(manager, "_material_point_cuts", {}).values():
                     for env_id in ids:
                         controls[env_id].prepare_episode_reset(tuple(ids))()
-                # MJMPM also needs the authored physical joint pose restored.
-                # Deformable mounts use the initial FK pose owned by the model.
+                # Explicit state writes can change the Newton model's joint
+                # defaults. Composed mounts retain their model-owned FK pose.
+                restore_joints = mjmpm or cha
                 for articulation in (
                     *manager._robots.values(),
                     *manager._articulations.values(),
                 ):
-                    if cha:
-                        articulation._reset_appearance(ids)
-                        articulation._restore_default_physical_properties(ids)
-                    if mjmpm:
+                    if restore_joints:
                         articulation.reset(ids, clear_dynamics=False)
                     interpolated_targets = getattr(
                         articulation, "_interpolated_targets", None
                     )
                     if interpolated_targets is not None:
                         interpolated_targets.reset(ids)
-                    if not cha and articulation.dof:
+                    # Scene.reset restores joint state but leaves the previous
+                    # episode's position, velocity and effort commands in place.
+                    if articulation.dof:
                         zeros = torch.zeros(
                             (len(ids), articulation.dof),
                             dtype=torch.float32,
@@ -375,8 +375,10 @@ class NewtonPhysicsBackend(PhysicsBackend):
                         )
                         articulation.set_state(
                             env_ids=ids,
-                            qvel=zeros if mjmpm else None,
-                            target_qpos=None if mjmpm else articulation.get_qpos()[ids],
+                            qvel=zeros if restore_joints else None,
+                            target_qpos=(
+                                None if restore_joints else articulation.get_qpos()[ids]
+                            ),
                             target_qvel=zeros,
                             qf=zeros,
                         )

@@ -654,6 +654,13 @@ def test_newton_physics_cfg_directly_accepts_dexsim_solver_cfg_object() -> None:
     assert dexsim_cfg.solver_cfg.enable_restitution is True
 
 
+def test_full_surface_contact_rejects_quoted_false() -> None:
+    with pytest.raises(TypeError, match="enable_rigid_soft_full_surface_contact"):
+        NewtonPhysicsCfg(
+            collision_cfg={"enable_rigid_soft_full_surface_contact": "false"}
+        )
+
+
 def test_dexuni_cha_config_resolves_for_native_world_and_robot_preset() -> None:
     from dexsim.engine import newton_physics
 
@@ -674,8 +681,11 @@ def test_dexuni_cha_config_resolves_for_native_world_and_robot_preset() -> None:
 
     for solver in (
         {**selection, "cha_options": {"nonlinear_iterations": 3}},
+        newton_physics.RegisteredNewtonSolverCfg(
+            "DexUniSolverCfg", options={"kernel": "cha"}
+        ),
         newton_physics.DexUniSolverCfg(kernel="cha"),
-        newton_physics.DexUniCHASolverCfg(),
+        newton_physics.DexUniCHASolverCfg(nonlinear_iterations=7),
     ):
         cfg = NewtonPhysicsCfg(
             solver_cfg=solver,
@@ -693,6 +703,12 @@ def test_dexuni_cha_config_resolves_for_native_world_and_robot_preset() -> None:
                 "nonlinear_iterations": 3
             }
         assert _Preset().resolve(cfg).uid == "cha"
+        restored = NewtonPhysicsCfg(**cfg.to_dict())
+        assert _Preset().resolve(restored).uid == "cha"
+        native = restored.to_dexsim_cfg(gpu_id=0).solver_cfg
+        assert native.kernel == "cha"
+        if isinstance(solver, newton_physics.DexUniCHASolverCfg):
+            assert native.cha_options["nonlinear_iterations"] == 7
     assert _Preset().resolve(NewtonPhysicsCfg()).uid == "composed"
 
     with pytest.raises(ValueError, match="requires a CUDA device"):

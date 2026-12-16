@@ -387,6 +387,16 @@ def test_inventory_matches_runtime_compiler_without_world(scene_files, kind):
         )
 
 
+def test_inventory_rejects_implicit_visual_uid_reserved_for_sensor(tmp_path):
+    path = tmp_path / "visual.usda"
+    stage = Usd.Stage.CreateNew(str(path))
+    UsdGeom.Cube.Define(stage, "/World/camera").CreateSizeAttr(0.1)
+    stage.GetRootLayer().Save()
+    recipe = UsdImportCfg(name="demo", source=UsdSourceCfg(file_path=str(path)))
+    with pytest.raises(ValueError, match="camera"):
+        _inspect_usd_scene(recipe, reserved_uids=("camera",))
+
+
 def test_inventory_rejects_missing_target_uid_conflict_and_gravity(scene_files):
     recipe = _recipe(scene_files["usd"])
     with pytest.raises(ValueError, match="already exists"):

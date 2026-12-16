@@ -195,6 +195,62 @@ def test_composite_preflight_and_declaration_preserve_relationships(tmp_path):
         _inspect_usd_scene(recipe, physics_backend="newton")
 
 
+@pytest.mark.no_sim
+def test_usd_relationships_keep_qualified_links_after_uid_override(tmp_path):
+    """Both jaws have a pad. Keep the selected pad's articulation-relative path."""
+    from embodichain.lab.sim.spawn.usd_import import _compile_usd_import
+
+    path = tmp_path / "gripper.usda"
+    stage = _stage(path)
+    root = "/Assembly/Gripper"
+    UsdPhysics.ArticulationRootAPI.Apply(UsdGeom.Xform.Define(stage, root).GetPrim())
+    _box(stage, "Gripper/base", (0, 0, 0), (0.04,) * 3)
+    anchor = UsdPhysics.FixedJoint.Define(stage, f"{root}/anchor")
+    anchor.CreateBody1Rel().SetTargets([f"{root}/base"])
+    for side, x in (("left", -0.1), ("right", 0.1)):
+        for child, parent, z in ((side, "base", 0), (f"{side}/pad", side, 0.1)):
+            _box(stage, f"Gripper/{child}", (x, 0, z), (0.04,) * 3)
+            joint = UsdPhysics.PrismaticJoint.Define(stage, f"{root}/{child}/joint")
+            joint.CreateBody0Rel().SetTargets([f"{root}/{parent}"])
+            joint.CreateBody1Rel().SetTargets([f"{root}/{child}"])
+            joint.CreateAxisAttr("X")
+            joint.CreateLowerLimitAttr(-0.01)
+            joint.CreateUpperLimitAttr(0.01)
+    fabric = _cloth(stage, "Fabric", [(0, 0, 0.18)])
+    _connect(
+        stage,
+        "Mount",
+        "OmniPhysicsVtxXformAttachment",
+        fabric,
+        f"{root}/left/pad",
+        vtxIndicesSrc0=(Sdf.ValueTypeNames.IntArray, [1]),
+        stiffness=(Sdf.ValueTypeNames.Float, 1000.0),
+    )
+    _connect(
+        stage,
+        "Filter",
+        "OmniPhysicsElementCollisionFilter",
+        fabric,
+        f"{root}/right/pad/Collider",
+    )
+    stage.GetRootLayer().Save()
+    recipe = UsdImportCfg(
+        name="cell",
+        source=UsdSourceCfg(file_path=str(path)),
+        asset_cfgs={root: {"uid": "tool"}},
+    )
+    scene = _compile_usd_import(
+        None, recipe, physics_backend="newton", device_type="cuda"
+    ).source
+    (mount,) = scene.attachments
+    (collision_filter,) = scene.deformable_collision_filters
+    assert (mount.target, mount.link_name) == ("tool", "./base/left/pad")
+    assert (collision_filter.target, collision_filter.link_name) == (
+        "tool",
+        "./base/right/pad",
+    )
+
+
 def _run_composed(tmp_path):
     import torch
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -441,11 +497,7 @@ def test_cha_preflight_validates_panel_material_and_relationship_solver(tmp_path
         )
 
 
-def _run_cha_gym(tmp_path):
-    import torch
-    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
-    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-
+def _write_slider(tmp_path: Path) -> Path:
     urdf = tmp_path / "slider.urdf"
     urdf.write_text(
         """<robot name="slider">
@@ -463,6 +515,15 @@ def _run_cha_gym(tmp_path):
         </robot>""",
         encoding="utf-8",
     )
+    return urdf
+
+
+def _run_cha_gym(tmp_path):
+    import torch
+    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+
+    urdf = _write_slider(tmp_path)
     recipe = _write_cha(tmp_path / "cha.usda")
     cfg = config_to_cfg(
         {
@@ -526,6 +587,7 @@ def _run_cha_gym(tmp_path):
         torch.testing.assert_close(fabric.data.nodal_pos_w, initial_cloth)
         torch.testing.assert_close(gel.data.nodal_pos_w, initial_gel)
         torch.testing.assert_close(robot.get_qpos(), initial_qpos)
+        torch.testing.assert_close(robot.get_qpos(target=True), initial_qpos)
     finally:
         env.close()
 
@@ -533,7 +595,7 @@ def _run_cha_gym(tmp_path):
 def _run_cha_selected_reset(tmp_path):
     import torch
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-    from embodichain.lab.sim.cfg import RenderCfg, RigidObjectCfg
+    from embodichain.lab.sim.cfg import ArticulationCfg, RenderCfg, RigidObjectCfg
     from embodichain.lab.sim.shapes import CubeCfg
 
     sim = SimulationManager(
@@ -551,16 +613,38 @@ def _run_cha_selected_reset(tmp_path):
                 uid="box", shape=CubeCfg(size=[0.1] * 3), init_pos=(0, 0, 0.5)
             )
         )
+        slider = sim.add_articulation(
+            ArticulationCfg(
+                uid="slider", fpath=str(_write_slider(tmp_path)), init_qpos=[0.04]
+            )
+        )
         sim.prepare()
         initial = box.get_local_pose().clone()
         sim.update(step=3)
         moved = box.get_local_pose().clone()
         assert bool((moved[:, 2] < initial[:, 2]).all())
+        command = torch.tensor([[0.1], [0.15]], device=sim.device)
+        slider.set_state(
+            qpos=command,
+            qvel=command,
+            target_qpos=command,
+            target_qvel=command,
+            qf=command,
+        )
         steps = sim.physics_step_index
         sim.reset_objects_state(env_ids=[0])
         assert sim.physics_step_index == steps
         torch.testing.assert_close(box.get_local_pose()[0], initial[0])
         torch.testing.assert_close(box.get_local_pose()[1], moved[1], rtol=0, atol=0)
+        for state, expected in (
+            (slider.get_qpos(), 0.04),
+            (slider.get_qvel(), 0.0),
+            (slider.get_qpos(target=True), 0.04),
+            (slider.get_qvel(target=True), 0.0),
+            (slider.get_qf(), 0.0),
+        ):
+            torch.testing.assert_close(state[0], torch.full_like(command[0], expected))
+            torch.testing.assert_close(state[1], command[1])
         sim.update(step=1)
         assert sim.physics_step_index == steps + 1
     finally:

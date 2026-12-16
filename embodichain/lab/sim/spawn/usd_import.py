@@ -228,12 +228,17 @@ def _rebind_deformable_relationships(
     ) -> tuple[str, MeshObjectDesc | LinkDesc]:
         target = bodies.get(renamed.get(name))
         if isinstance(target, ArticulationDesc):
-            for link in target.links:
-                if link.name == link_name:
-                    return target.name, link
-            raise ValueError(
-                f"USD relationship {relationship_name!r} has missing link {link_name!r} on {name!r}."
-            )
+            if not link_name:
+                raise ValueError(
+                    f"USD relationship {relationship_name!r} requires a link on {name!r}."
+                )
+            try:
+                return target.name, target.get_link_desc(link_name)
+            except (KeyError, ValueError) as exc:
+                raise ValueError(
+                    f"USD relationship {relationship_name!r} cannot resolve link "
+                    f"{link_name!r} on {name!r}: {exc}"
+                ) from exc
         if target is None or target.physics is None or link_name is not None:
             raise ValueError(
                 f"USD relationship {relationship_name!r} has invalid rigid endpoint {name!r}."
@@ -659,7 +664,9 @@ def _compile_usd_import(
                 "Whole-scene visual overrides are not supported; use a selected "
                 "UsdSourceCfg object with visuals or link_visuals."
             )
-        if is_visual and uid in occupied:
+        # Gym reserves UIDs for entities (e.g. cameras) that may only be
+        # declared after the USD import. Renaming here would diverge at runtime.
+        if is_visual and uid in occupied and uid not in reserved_uids:
             uid = f"{recipe.name}_{uid}"
         if uid in occupied:
             raise ValueError(f"USD asset UID already exists: {uid!r}.")

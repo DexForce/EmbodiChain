@@ -378,8 +378,10 @@ class RobotPresetCfg:
 
     Subclasses declare complete :class:`RobotCfg` alternatives as fields.  A
     ``default`` field is required; optional fields use Newton backend or solver
-    profile names such as ``newton``, ``newton_mujoco_warp``, or
-    ``newton_mjwarp``. The active :class:`PhysicsBackendCfg` selects one
+    profile names. DexUniCHA tries ``newton_dexunicha``, ``newton``, then
+    ``default``. Composed DexUni tries ``newton_dexuni``, ``newton_mujoco_warp``
+    and ``newton_mjwarp`` before the portable fallbacks.
+    The active :class:`PhysicsBackendCfg` selects one
     complete alternative at
     :meth:`SimulationManager.add_robot`; alternatives are never field-merged.
 
