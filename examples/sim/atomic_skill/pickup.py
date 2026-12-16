@@ -91,7 +91,7 @@ def parse_arguments() -> argparse.Namespace:
 def _so101_fixture(
     sim: SimulationManager,
 ) -> tuple[Robot, torch.Tensor, torch.Tensor, dict]:
-    """Mount the follower jaw with its native TCP and tabletop drive settings."""
+    """Mount the follower jaw with its native TCP and benchmark finger dynamics."""
     from embodichain.data import get_data_path
     from embodichain.data.urdf import materialize_urdf_subtree
     from embodichain.extensions.robots import URRobotCfg
@@ -113,9 +113,20 @@ def _so101_fixture(
     }
     for key, value in (("stiffness", 5e4), ("damping", 5e3), ("max_effort", 1e6)):
         drives[key]["arm"] = value
-    # Follow the SO101 tabletop deployment's grip force limit.
-    drives["max_effort"]["eef"] = 1.3
-    drives["stiffness"]["eef"] = 15.0
+    # Scale damping with stiffness as in the benchmark, with softer PhysX gains.
+    stiffness = 15.0 if sim.is_newton_backend else 14.5
+    drives["stiffness"]["eef"] = stiffness
+    drives["damping"]["eef"] = stiffness / 10.0
+    drives["max_effort"]["eef"] = 0.4 if sim.is_newton_backend else 1.3
+    pad_attrs = {
+        "mass_props": {"mass": 0.1, "recompute_inertia": True},
+        "material_props": {"static_friction": 1.5, "dynamic_friction": 1.5},
+    }
+    if sim.is_newton_backend:
+        pad_attrs["collision_props"] = {"condim": 4}
+        pad_attrs["material_props"].update(
+            solref=(-400000, -2000), torsional_friction=0.01
+        )
     cfg = URRobotCfg.from_dict(
         {
             "robot_type": "ur5",
@@ -136,14 +147,9 @@ def _so101_fixture(
             },
             "joint_drive_props": drives,
             "link_attrs": {
-                "finger_friction": {
+                "finger_pads": {
                     "link_names_expr": hand["pad_links"],
-                    "attrs": {
-                        "material_props": {
-                            "static_friction": 1.5,
-                            "dynamic_friction": 1.5,
-                        }
-                    },
+                    "attrs": pad_attrs,
                 }
             },
         }
@@ -247,6 +253,13 @@ def run(args: argparse.Namespace) -> None:
         approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
     )
     if so101:
+        # Mounted-hand validation inherits contact materials but omits mass.
+        generator.validated_labels.hand["link_attrs"] = {
+            "finger_pads": robot.cfg.link_attrs["finger_pads"].to_dict()
+        }
+        generator.validated_labels.validation_physics_config = {
+            "num_substeps": sim.sim_config.physics_cfg.num_substeps
+        }
         generator.validated_labels.algorithm.update(
             ray_deviation_angle=0.0, approach_deviation_angle=0.035
         )
@@ -278,7 +291,8 @@ def run(args: argparse.Namespace) -> None:
         approach_direction=resolve_approach_direction(args, sim.device),
         pre_grasp_distance=0.15,
         lift_height=0.16,
-        hand_interp_steps=40 if so101 else HAND_INTERP_STEPS,
+        # Slow the moving jaw before contact to limit rebound against the cube.
+        hand_interp_steps=100 if so101 else HAND_INTERP_STEPS,
         grasp_settle_steps=60 if so101 else 0,
     )
     compiled = _compile_demo(

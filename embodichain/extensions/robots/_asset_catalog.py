@@ -167,8 +167,8 @@ ROBOT_ASSETS = {
         "class_path": "embodichain.extensions.robots.dexforce.w1.assets:DexforceW1RightArmV021",
         "category": "w1",
     },
-    "SO101FollowerAssets": {
-        "class_path": "embodichain.extensions.robots.the_robot_studio.so101.assets:SO101FollowerAssets",
+    "SO101FollowerVis": {
+        "class_path": "embodichain.extensions.robots.the_robot_studio.so101.assets:SO101FollowerVis",
         "category": "robot",
     },
     "DH_PGC_140_50": {

@@ -114,8 +114,8 @@ Catalogs are cached for the process lifetime; refresh editable metadata and rest
 after changing entry points.
 
 Migrated robot assets live in `embodichain.extensions.robots`, alongside each model or at
-vendor level for shared archives. The legacy `robot_assets`, `w1_assets`,
-`so101_assets` and migrated `locomotion_assets` names forward to the same class objects.
+vendor level for shared archives. The legacy `robot_assets`, `w1_assets`
+and migrated `locomotion_assets` names forward to the same class objects.
 Discovery excludes these imported aliases so IDs register once. Keep class names,
 asset IDs, URLs, digests and cache prefixes stable across ownership moves.
 EEF asset classes live in vendor/model `assets.py` modules
@@ -139,10 +139,11 @@ and exits nonzero if any requested asset failed.
 `_ensure_extract()` copies non-ZIP downloads into the extract tree
 when needed. Solver/planner checkpoint download helpers can have separate paths.
 
-`SO101FollowerAssets` in `embodichain.extensions.robots.the_robot_studio.so101.assets` also belongs to the robot CLI
-category. It resolves a pinned official URDF and individual STL/reference files,
-verifies every SHA256, and repairs dependencies under the shared dataset lock.
-Keep its source revision and complete file checksums together when updating it.
+`SO101FollowerVis` is the sole SO101 robot asset ID. Its versioned archive
+`robot_assets/SO101FollowerVisACD8.zip` contains the URDF with eight VisACD
+hulls for the fixed jaw and housing plus a separate servo collider.
+The `SO101Follower` arm and standalone jaw use the same URDF. When updating
+the archive, verify its MD5, the jaw's source SHA256 and the offline URDF fixture.
 
 ZIP bundles must include directory entries before nested files for Open3D
 extraction. Validate new bundles through `get_data_path()` with an empty cache.

@@ -33,7 +33,6 @@ _CATEGORY_MODULES: dict[str, tuple[str, ...]] = {
     "robot": (
         "embodichain.data.assets.robot_assets",
         "embodichain.data.assets.locomotion_assets",
-        "embodichain.data.assets.so101_assets",
     ),
     "scene": ("embodichain.data.assets.scene_assets",),
     "task": ("embodichain.data.assets.task_assets",),

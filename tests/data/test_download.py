@@ -63,11 +63,7 @@ def test_migrated_robot_assets_keep_legacy_class_identity() -> None:
         legacy = (
             "w1_assets"
             if name.startswith("DexforceW1")
-            else (
-                "locomotion_assets"
-                if name in LOCOMOTION_ASSETS
-                else "so101_assets" if name == "SO101FollowerAssets" else "robot_assets"
-            )
+            else "locomotion_assets" if name in LOCOMOTION_ASSETS else "robot_assets"
         )
         if name in {
             "AgibotG1",
@@ -247,13 +243,13 @@ def test_robot_asset_listing_includes_locomotion_and_existing_robots(capsys) -> 
         "CartPole",
         "FlexivRizon4S",
         "FlexivRizon4SMenagerie",
-        "SO101FollowerAssets",
         "AgibotG2",
         "RoboPartyRP1",
         "RoboPartyRPO",
         "XHumanoidTianyi2Pro",
         "XHumanoidTiangong3",
     }.issubset(names)
+    assert [name for name in names if name.startswith("SO101")] == ["SO101FollowerVis"]
     assert names == sorted(set(names))
     assert all(not name.startswith("_") for name in names)
     download.cmd_list(Namespace(category="robot"))
