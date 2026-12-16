@@ -101,7 +101,7 @@ windows cannot cross trajectory or train/validation/test boundaries.
 Prepare the published weights and trajectories, evaluate transitions, or
 train a new model with the [Cartpole and Ant examples](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/nerd).
 Use the installed EmbodiChain package with PyTorch on CPU or CUDA. For a
-source checkout, install it with `python -m pip install -e .`.
+source checkout, install it with `python -m pip install -e . -e ./extensions`.
 
 ### Prepare and evaluate
 
@@ -377,7 +377,7 @@ Datasets and models use `neural_dynamics/nerd/<robot>/v1`, where `<robot>` is
 `cartpole` or `ant`. Raw assets use `demo/nerd/reference_assets/v1`; the verified
 archive includes the URDF/XML, attribution and license. These downloaded
 payloads are stored outside Git and the wheel. The model implementation and its
-third-party license ship in the main EmbodiChain wheel with the same version.
+third-party license ship in the matching `embodichain-extensions` wheel.
 
 Dataset manifests publish trajectory-level train/validation/test splits and
 physical provenance. Trajectories have T+1 states and T effort/contact inputs;

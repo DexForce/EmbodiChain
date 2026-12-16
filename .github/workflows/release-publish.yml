@@ -100,5 +100,28 @@ jobs:
           run-id: ${{ steps.tag-build.outputs.run-id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish to PyPI
+      - name: Verify paired release files
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          shopt -s nullglob dotglob
+          artifacts=(dist/*)
+          if [[ "${#artifacts[@]}" != 4 ]]; then
+            echo "Expected exactly two wheels and two source archives for $RELEASE_TAG"
+            exit 1
+          fi
+          for package in embodichain embodichain_extensions; do
+            for suffix in -py3-none-any.whl .tar.gz; do
+              file="dist/${package}-${version}${suffix}"
+              if [[ ! -f "$file" || ! -s "$file" ]]; then
+                echo "Missing or empty release artifact $file"
+                exit 1
+              fi
+            done
+          done
+
+      - name: Publish SDK and official extensions to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

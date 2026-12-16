@@ -1,0 +1,2 @@
+include VERSION requirements.txt
+global-exclude *.py[cod]

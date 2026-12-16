@@ -273,10 +273,10 @@ layouts/devices retain sequential checks.
 
 | Example | Environment path | Config location |
 |---------|------------------|-----------------|
-| CartPole | registered simulator Gym env | `embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/` |
-| PushCube | registered simulator Gym env | `embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/` |
-| PointMass PPO | registered lightweight env, standard rollout | `embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/ppo.yaml` |
-| PointMass APG | differentiable lightweight env | `embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml` |
+| CartPole | registered simulator Gym env | `extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/` |
+| PushCube | registered simulator Gym env | `extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/` |
+| PointMass PPO | registered lightweight env, standard rollout | `extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/ppo.yaml` |
+| PointMass APG | differentiable lightweight env | `extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml` |
 | Newton planar reach | experimental differentiable FK reference | `embodichain/learning/rl/experimental/newton/` |
 
 `PointMassRL` is the reference environment for comparing standard and
@@ -317,7 +317,7 @@ sampling, adaptive-KL scheduling and optimization boundaries.
 5. Expose `observation_normalize_mask` when semantic dimensions must remain
    raw during normalization.
 6. Add an official config under
-   `embodichain/extensions/tasks/configs/tasks/<domain>/<task>/agents/` when it is a
+   `extensions/src/embodichain/extensions/tasks/configs/tasks/<domain>/<task>/agents/` when it is a
    bundled task.
 
 Use `check_learning_env(factory)` offline with a fresh environment factory to

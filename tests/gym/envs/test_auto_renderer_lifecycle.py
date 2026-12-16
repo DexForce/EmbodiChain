@@ -145,7 +145,7 @@ def _run_single_scenario(scenario: str, task: str, work_dir: Path) -> dict[str, 
         )
         sim_cfg.DEFAULT_RENDERER = "auto"
         task_path = Path(
-            f"embodichain/extensions/tasks/configs/tasks/locomotion/velocity/{task}/env.newton.yaml"
+            f"extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/velocity/{task}/env.newton.yaml"
         )
         raw = load_config(task_path)
         agent = load_config(task_path.parent / "agents/ppo.newton.yaml")

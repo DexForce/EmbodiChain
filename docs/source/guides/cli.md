@@ -7,9 +7,37 @@ Run ``embodichain --help`` to list commands or
 
 ---
 
+## Installation diagnostics
+
+Run `embodichain doctor` to see the active SDK and extension paths and versions.
+See the {ref}`installation guide <official-task-environments>` for paired
+installations and upgrades.
+
+---
+
 ## MCP
 
 Use `embodichain mcp --session ID` to read configured robot joints from an existing DexSim World. See the [stdio connection guide](mcp.rst).
+
+## Inspect a Task Program
+
+Use `embodichain task-program inspect` to check a deployment without starting a
+simulator. Pass one or more runnable deployment files. The following example
+uses the official repeated pick-and-place task.
+
+```bash
+embodichain task-program inspect \
+  embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
+  --explain --json
+```
+
+`--explain` adds compiled calls, scene bindings, effective parameter values and
+their sources. `--strict-contracts` requires complete segment contracts.
+`--json` returns one report containing `deployments` and `errors`. The command
+processes every input and exits with status 1 if any deployment fails.
+Static checks do not measure physical success.
+
+---
 
 ## Asset Download
 
@@ -221,10 +249,10 @@ between dataset/video/trajectory recording, and all three replay modes, see
 
 Task environments are **auto-discovered**: any installed package that declares
 an ``embodichain.tasks`` entry point is imported at startup, registering its
-environments via ``@register_env``. The main ``embodichain`` distribution
-already includes and registers the official ``embodichain.extensions.tasks`` import
-package, so no separate task installation is needed. Repository-style task
-config paths resolve from the source checkout or installed wheel. The task to
+environments via ``@register_env``. The optional ``embodichain-extensions`` distribution
+registers ``embodichain.extensions.tasks``. Install it using the
+{ref}`official task instructions <official-task-environments>`. Logical task
+config paths resolve from the extension checkout or installed wheel. The task to
 launch is selected by the ``"id"`` field of the gym config. Pass a runnable
 config (for example ``task.ur5.yaml``), not a pure reusable environment
 component that has only ``environment_id``. A componentized task may select one

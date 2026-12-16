@@ -48,9 +48,8 @@ geometry or scale.
 
 ## VLP16 preset
 
-Install this checkout or its wheel so the `embodichain.sensors` entry point
-is visible. For an editable checkout, use `python -m pip install -e .` in the
-same environment as the following command.
+Install `embodichain[extensions]` or run `python scripts/install_dev.py` from a
+checkout to register the official sensor presets.
 
 ```bash
 python -m examples.sim.sensors.ray_scan.demo --mode vlp16 --output-dir /tmp/vlp16 --video

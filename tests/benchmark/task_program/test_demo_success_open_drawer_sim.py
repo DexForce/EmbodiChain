@@ -32,7 +32,9 @@ from scripts.benchmark.task_program.demo_success import (
 )
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-_TASK_CONFIG_ROOT = _REPOSITORY_ROOT / "embodichain/extensions/tasks/configs"
+_TASK_CONFIG_ROOT = (
+    _REPOSITORY_ROOT / "extensions/src/embodichain/extensions/tasks/configs"
+)
 _OPEN_DRAWER_GYM_CONFIG = (
     _TASK_CONFIG_ROOT / "tasks/manipulation/open_drawer/task.ur5.yaml"
 )
@@ -187,9 +189,6 @@ def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
     assert trial.seed == _SEED
     assert len(trial.rows) == _NUM_ENVS
     row = trial.rows[0]
-    assert row.success
-    assert row.terminal_reason == "success"
-    assert row.length > 0
 
     segments = trial.episode_result["segments"]
     assert isinstance(segments, list)
@@ -198,6 +197,9 @@ def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
     assert isinstance(segment, dict)
     assert segment["name"] == "open_drawer"
     runtime = segment["metadata"]["runtime"]
+    assert row.success, runtime
+    assert row.terminal_reason == "success"
+    assert row.length > 0
     assert runtime["kind"] == "skill_result"
     assert runtime["status"] == "completed"
     calls = runtime["calls"]

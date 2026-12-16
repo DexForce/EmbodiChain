@@ -145,6 +145,6 @@ embodichain run-task \
 ```
 
 Each task has a `task.w1_v030.yaml` under its own manipulation task directory.
-See the [task deployment notes](https://github.com/DexForce/EmbodiChain/tree/main/embodichain/extensions/tasks#w1-v030-material-point-tasks)
+See the [task deployment notes](https://github.com/DexForce/EmbodiChain/tree/main/extensions/src/embodichain/extensions/tasks#w1-v030-material-point-tasks)
 for asset dependencies and the [material-point examples](https://github.com/DexForce/EmbodiChain/tree/main/examples#dexuni-material-points)
 for the standalone bread-cutting tutorial and its intact control.

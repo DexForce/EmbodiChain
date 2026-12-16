@@ -41,7 +41,7 @@ index. Preserve the full terminal observation before same-step replacement.
 Keep unselected state and gradients intact. New tasks must explicitly
 qualify deterministic checkpoint replay, including RNG and task memory.
 
-See `embodichain/extensions/tasks/classic_control/differentiable_hover.py`
+See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py`
 and its task-local agents. A free-body hover does not qualify an arbitrary
 fixed-root URDF or a mimic-constrained scene for the adjoint.
 
@@ -143,3 +143,8 @@ Newton dynamics.
 - `tests/gym/envs/tasks/test_motion_model.py` and `tests/learning/test_nerd_env.py`
   for learned transitions
 - `tests/learning/test_bptt_advanced_strategies.py` for replay and AHAC
+
+## Related topics
+
+- env-framework
+- rl-learning

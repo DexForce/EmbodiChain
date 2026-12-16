@@ -105,6 +105,6 @@ right_urdf = get_data_path("SharpaWave/right_sharpa_wave/right_sharpa_wave.urdf"
 The [published V1 archive](https://huggingface.co/datasets/DexForceAI/embodichain_data/blob/541650b05674ead90b58e9edcac650e87d1a35a6/eef_assets/SharpaWaveV1.zip)
 contains both sides and uses the `SharpaWaveV1` cache. Source:
 [sharpa-robotics/sharpa-urdf-usd-xml at `0d19cac602f4`](https://github.com/sharpa-robotics/sharpa-urdf-usd-xml/tree/0d19cac602f46456b819e4b6a2c09a74982c9a3e).
-The model-owned [provenance record](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/robots/sharpa/wave/README.md)
+The model-owned [provenance record](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/robots/sharpa/wave/README.md)
 records licensing, preparation, archive hashes and native MJCF resources.
 Host assemblies own mount transforms, naming prefixes and task-specific interfaces.

@@ -69,7 +69,9 @@ class _Scene:
 
 def _adapter(monkeypatch, action, *, policy_dt=0.1):
     model = _Model(action)
-    monkeypatch.setattr(act, "load_act_policy", lambda path, device: model)
+    from embodichain.extensions.models.policy.act import runtime
+
+    monkeypatch.setattr(runtime, "load_act_policy", lambda path, device: model)
     adapter = act.ACTAdapter(
         SimpleNamespace(
             config={

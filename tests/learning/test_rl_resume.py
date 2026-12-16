@@ -1226,7 +1226,7 @@ def test_saved_policy_task_program_reloads_from_unrelated_directory(
 
     source = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
     raw = yaml.safe_load(source.read_text())
     if export_resources:
@@ -1345,7 +1345,7 @@ def test_checkpoint_resume_ignores_non_semantic_episode_context_in_info(tmp_path
 
     comp_root_path = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
     comp_raw = yaml.safe_load(comp_root_path.read_text())
     env_comp_file = resolve_config_path(

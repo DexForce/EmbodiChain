@@ -148,4 +148,4 @@ Lagrangian Particle Dynamics via Transformer*. [arXiv:2605.15305](https://arxiv.
 ```
 
 The upstream revision, source-file hashes and retained licenses, including the
-ToMe notice, are recorded in the [source provenance](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/models/dynamics/worldparticle/PROVENANCE.json).
+ToMe notice, are recorded in the [source provenance](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/models/dynamics/worldparticle/PROVENANCE.json).

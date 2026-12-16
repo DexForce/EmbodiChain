@@ -58,7 +58,7 @@ scope after checking references and replacement playback.
 ## Publication checks
 
 For publication, verify the release commit's version, dependency metadata,
-bundled extension packages and tag-build outcome. Main/PR CI success does not
+paired SDK and extension wheels, source archives and tag-build outcome. Main/PR CI success does not
 establish that the tag-only distribution gate passed. Keep local checks, CI,
 physical qualification and historical demo results distinct.
 

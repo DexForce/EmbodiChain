@@ -1,6 +1,6 @@
 # Models
 
-EmbodiChain bundles its model families in `embodichain.extensions.models`.
+Install the {ref}`official extensions <official-task-environments>` to use `embodichain.extensions.models`.
 Choose a policy to generate actions from observations and goals. Choose a
 dynamics model to predict the next robot state, visual embedding, or geometry.
 Each guide links to its runnable workflow. For the launcher syntax and a

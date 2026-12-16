@@ -1,5 +1,8 @@
 # Running examples
 
+The SDK includes the example scripts. Examples that use official tasks, robots,
+models, or benchmarks also require `pip install 'embodichain[extensions]'`.
+
 The [Gaussian scene Pick/Place example](gym/gaussian_pick_place/README.md)
 records the official `gaussian_pick_place` task deployments from the task
 extension, using standardized public 3DGS backgrounds, independent collision

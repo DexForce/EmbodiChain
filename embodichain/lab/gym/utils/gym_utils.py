@@ -809,12 +809,15 @@ def config_to_cfg(
 
         pass
 
-    if "rl_task" in config:
-        if ("task_program" in config or task_program_path_override is not None) and (
-            not isinstance(config.get("task_program"), Mapping)
-            or config["task_program"].get("execution", "expert") != "policy"
-        ):
-            raise ValueError("rl_task and task_program cannot share one deployment.")
+    from embodichain.lab.gym.utils._component_composition import (
+        _resolve_gym_components,
+        _validate_scene_binding_targets,
+        _validate_task_modes,
+    )
+
+    _validate_task_modes(
+        config, program_override=task_program_path_override is not None
+    )
 
     env_cfg = EmbodiedEnvCfg()
     if isinstance(config.get("task_program"), Mapping):
@@ -824,28 +827,6 @@ def config_to_cfg(
         env_cfg.task_program_action_owners = deepcopy(
             config["task_program"].get("action_owners", {})
         )
-        if env_cfg.task_program_execution == "policy" and "rl_task" not in config:
-            raise ValueError("Policy Task Program declarations require rl_task.")
-
-    removed_task_program_fields = sorted(
-        field
-        for field in (
-            "task_program_dir",
-            "task_program_path",
-            "task_program_integration_path",
-        )
-        if field in config
-    )
-    if removed_task_program_fields:
-        raise ValueError(
-            f"Removed Task Program fields {removed_task_program_fields}; "
-            "use the task_program component mapping instead."
-        )
-
-    from embodichain.lab.gym.utils._component_composition import (
-        _resolve_gym_components,
-        _validate_scene_binding_targets,
-    )
 
     base_dir = (
         Path.cwd() if source_path is None else Path(source_path).expanduser().parent

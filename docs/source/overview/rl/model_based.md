@@ -314,7 +314,7 @@ read-only functional tensors:
 | `_differentiation_signals()` | Optional hook returning extra per-transition `info` signal names exposed on `DifferentiationSpec.signals` (defaults to `{"contact_impulse"}` for `dynamics` with `num_substeps=1`). |
 
 Minimal managed task skeleton (see
-[differentiable_hover.py](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/tasks/classic_control/differentiable_hover.py)
+[differentiable_hover.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py)
 for the complete FK and DexUni dynamics reference):
 
 ```python

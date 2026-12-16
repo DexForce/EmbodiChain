@@ -27,13 +27,33 @@ import numpy as np
 import pytest
 import yaml
 
+from embodichain.utils.config_paths import resolve_config_path
+
 
 def _source_environment(root: Path) -> dict[str, str]:
-    """Keep bundled extensions in the same checkout as the tested core."""
+    """Use the tested checkout for core and extension imports."""
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join((str(root), env.get("PYTHONPATH", "")))
+    env["PYTHONPATH"] = os.pathsep.join(
+        (str(root), str(root / "extensions/src"), env.get("PYTHONPATH", ""))
+    )
     env["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     return env
+
+
+def _check_search(result: subprocess.CompletedProcess[str], output: Path) -> None:
+    """Include failed runtime calls when the CLI reports only the search budget."""
+    if result.returncode == 0:
+        return
+    details = result.stdout[-6000:] + result.stderr[-6000:]
+    atlas = output / "atlas.json"
+    if atlas.is_file():
+        for observation in json.loads(atlas.read_text())["atlas"]["observations"]:
+            evidence = observation["evaluation"]["evidence"]
+            for segment in evidence.get("execution", {}).get("segments", []):
+                runtime = segment.get("metadata", {}).get("runtime", {})
+                for failure in runtime.get("failures", []):
+                    details += "\n" + failure["message"]
+    pytest.fail(details)
 
 
 @pytest.mark.requires_sim
@@ -48,7 +68,9 @@ def test_native_joint_search_preserves_actual_start_and_measured_receipts(
     config = yaml.safe_load(source.read_text())
     for key in ("deployment", "program"):
         config["task_program"][key] = str(
-            (source.parent / config["task_program"][key]).resolve()
+            resolve_config_path(
+                config["task_program"][key], base_dir=source.parent
+            ).resolve()
         )
     config["search"].update(
         max_candidates=1, max_regions=1, validation_samples=1, max_wall_time_s=180.0
@@ -75,7 +97,7 @@ def test_native_joint_search_preserves_actual_start_and_measured_receipts(
         text=True,
         timeout=240,
     )
-    assert result.returncode == 0, result.stdout[-6000:] + result.stderr[-6000:]
+    _check_search(result, output)
     from embodichain.lab.sim.scene.feasibility import load_feasibility_atlas
 
     atlas = load_feasibility_atlas(output / "atlas.json")
@@ -132,7 +154,9 @@ def test_native_hand_over_example_requires_transfer_place_and_independent_collis
     source = root / "examples/expansion/scene_robot_feasibility/search.dual_ur5.yaml"
     config = yaml.safe_load(source.read_text())
     config["task_program"]["deployment"] = str(
-        (source.parent / config["task_program"]["deployment"]).resolve()
+        resolve_config_path(
+            config["task_program"]["deployment"], base_dir=source.parent
+        ).resolve()
     )
     config["search"].update(
         max_candidates=8, max_regions=1, validation_samples=1, max_wall_time_s=600.0
@@ -159,7 +183,7 @@ def test_native_hand_over_example_requires_transfer_place_and_independent_collis
         text=True,
         timeout=750,
     )
-    assert result.returncode == 0, result.stdout[-6000:] + result.stderr[-6000:]
+    _check_search(result, output)
     from embodichain.lab.sim.scene.feasibility import load_feasibility_atlas
 
     atlas = load_feasibility_atlas(output / "atlas.json")

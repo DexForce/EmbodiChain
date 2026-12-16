@@ -62,7 +62,7 @@ def _exercise(mode: str) -> None:
     discover_task_packages()
     folder = (
         Path(__file__).resolve().parents[3]
-        / "embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover"
     )
     suffix = ".fk" if mode == "kinematics" else ""
     config = yaml.safe_load((folder / f"env{suffix}.yaml").read_text())

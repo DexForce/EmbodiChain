@@ -431,7 +431,7 @@ def test_goal_preflight_keeps_deployment_evaluation_for_a_new_witness(tmp_path):
 
     path = (
         Path(__file__).parents[3]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage"
         / "task.franka.yaml"
     )
     physical = resolve_gym_components(load_config(path), base_dir=path.parent)

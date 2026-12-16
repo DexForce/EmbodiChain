@@ -1,13 +1,13 @@
 Motion generation benchmarks
 ============================
 
-The bundled ``embodichain.extensions.benchmarks.motion_generation`` extension evaluates
+The optional ``embodichain.extensions.benchmarks.motion_generation`` extension evaluates
 Motion Planning, Atomic Skills and Affordance Reaching suites from another
 Python project. The
 benchmark owns case generation, simulation, lifecycle timing, evaluation and
 artifact persistence. It consumes the simulation, planning and Atomic Skill
-APIs in ``embodichain`` and ships in the main wheel with the same version and
-dependencies. Callers select a suite and provide planner configuration.
+APIs in ``embodichain`` and ships with the
+:ref:`official extensions <official-task-environments>`. Callers select a suite and provide planner configuration.
 
 Calling from another project
 ----------------------------

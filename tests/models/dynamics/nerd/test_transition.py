@@ -236,7 +236,7 @@ def test_model_layer_imports_without_native_backends():
     root = Path(__file__).resolve().parents[4]
     script = f"""
 import importlib.abc,sys
-sys.path[:0] = {[str(root), str(root / 'embodichain/extensions/models')]!r}
+sys.path[:0] = {[str(root), str(root / 'extensions/src')]!r}
 class BlockNative(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
         if fullname.split('.')[0] in {{'newton','dexsim','warp'}} or fullname.startswith('embodichain.lab'):

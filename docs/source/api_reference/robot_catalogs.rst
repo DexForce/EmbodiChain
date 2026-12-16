@@ -1,8 +1,9 @@
 Robot catalogs and configurations
 =================================
 
-The main ``embodichain`` distribution bundles ``embodichain.extensions.robots`` with the
-same release version. Concrete robot defaults and W1 hardware specifications
+Install :ref:`the official extensions <official-task-environments>` to use
+``embodichain.extensions.robots`` with the matching SDK version.
+Concrete robot defaults and W1 hardware specifications
 live in that import package; generic simulation, solver, and dual-arm APIs
 remain in the core.
 

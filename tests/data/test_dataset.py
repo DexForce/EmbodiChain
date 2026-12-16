@@ -68,7 +68,7 @@ def test_source_cache_validation_keeps_prepared_models_readable(
     declaration = load_config(
         str(
             Path(__file__).resolve().parents[2]
-            / "embodichain/extensions/tasks/configs/components/embodiments/"
+            / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/"
             "flexiv_rizon4s_robotiq2f85.nominal.yaml"
         )
     )
