@@ -34,6 +34,16 @@ full_pr_if = [
   "agent_context/MAP.yaml",
 ]
 
+# Add the slow cases in this test file alongside the usual PR coverage.
+# Only the full-budget upright and horizontal handoffs carry the slow marker.
+[slow_tests_if]
+"tests/examples/atomic_skill/test_grasp_outcomes.py" = [
+  "embodichain/lab/sim/atomic_skills/primitives/hand_over.py",
+  "embodichain/lab/sim/atomic_skills/_grasp_selection.py",
+  "embodichain/lab/sim/affordance/grasp/**",
+  "examples/sim/atomic_skill/handover.py",
+]
+
 [topics."simulation-system"]
 tests = [
   "tests/sim/test_sim_manager.py",
