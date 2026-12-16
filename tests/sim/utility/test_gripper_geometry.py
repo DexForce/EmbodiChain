@@ -124,14 +124,22 @@ def test_cooked_pad_gap_drives_nonlinear_mimic_stroke_and_measures_blocked_hand(
     assert actual.item() == pytest.approx(0.08 - 0.12 * np.sin(0.2), abs=1e-7)
 
 
-def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp():
+@pytest.mark.parametrize("gain", [1.0, 2.0])
+def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp(gain):
     # One fixed pad on the hand root and a jaw rotating about +Y 80 mm
     # behind the contact plane. The TCP itself is 30 mm off the centerline.
     hand = _TwoPadHand()
     hand.joint_names = ["pivot"]
     hand.mimic_ids = hand.mimic_parents = []
     hand.mimic_multipliers = hand.mimic_offsets = []
-    hand.get_qpos_limits = lambda env_ids: torch.tensor([[[0.0, 0.5]]])
+    limits = [[0.0, 0.5 / gain]]
+    if gain != 1.0:
+        # The master is commanded, but only its implicit follower turns the pad.
+        hand.joint_names.append("follower")
+        hand.mimic_ids, hand.mimic_parents = [1], [0]
+        hand.mimic_multipliers, hand.mimic_offsets = [gain], [0.0]
+        limits.append([0.0, 0.5])
+    hand.get_qpos_limits = lambda env_ids: torch.tensor([limits])
     tcp = torch.eye(4)
     tcp[0, 3] = 0.03
     hand.cfg = SimpleNamespace(
@@ -140,7 +148,7 @@ def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp():
         root_from_contact_frame=torch.eye(4).tolist(),
         default_root_from_tcp=tcp,
         control_parts={"eef": ["pivot"]},
-        joint_commands={"open": {"pivot": 0.5}, "grasp": {"pivot": 0.0}},
+        joint_commands={"open": {"pivot": 0.5 / gain}, "grasp": {"pivot": 0.0}},
     )
 
     def shapes(link, env_id):
@@ -150,7 +158,7 @@ def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp():
         return [shape]
 
     def fk(states, link_names, qpos_joint_names):
-        angle = states[:, 0]
+        angle = states[:, -1]
         poses = torch.eye(4).repeat(len(angle), 3, 1, 1)
         moving = poses[:, link_names.index("moving")]
         moving[:, 0, 0] = moving[:, 2, 2] = angle.cos()
@@ -171,12 +179,19 @@ def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp():
     torch.testing.assert_close(gaps, widths, atol=1e-6, rtol=0)
     offset = cal.contact_offsets(widths)
     angle = torch.atan2(offset[:, 0, 2], offset[:, 0, 0])
-    torch.testing.assert_close(angle, -contact[:, 0] / 2)
+    torch.testing.assert_close(angle, -gain * contact[:, 0] / 2)
     # The two planar faces intersect at the hinge. In bisector coordinates
     # each half-gap is the distance to that pivot times tan(half-angle).
     rotated = points @ offset[:, :3, :3].transpose(-1, -2)
     depth = rotated[:, 0, 2] + 0.08 * angle.cos()
     torch.testing.assert_close(widths, -2 * depth * angle.tan(), atol=1e-6, rtol=0)
+    # The pad ends at local Z = -10 mm. Its inner face must just clear
+    # the 12 mm cube at the cube's proximal face and the 25 mm cube at
+    # the pad's proximal edge, even while the moving jaw is open.
+    pad_end_z = offset[:, 2, 3] - 0.01 * angle.cos()
+    closest_z = torch.maximum(pad_end_z, -widths / 2)
+    inner_x = offset[:, 0, 3] + (closest_z - offset[:, 2, 3]) * angle.tan()
+    torch.testing.assert_close(inner_x, -widths / 2, atol=1e-6, rtol=0)
     torch.testing.assert_close(tcp @ cal.tcp_offsets(widths), offset @ tcp)
     torch.testing.assert_close(cal.tcp_offsets(torch.tensor([0.2]))[0], torch.eye(4))
 

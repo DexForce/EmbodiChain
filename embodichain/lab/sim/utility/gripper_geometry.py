@@ -226,12 +226,13 @@ class GripperOpeningCalibration:
             fixed = (poses - poses[:1]).abs().amax((0, 2, 3)) < 1e-6
             if fixed.sum() == 1:
                 moving = poses[:, ~fixed, :3, :3].squeeze(1)
-                delta = moving[1] @ moving[0].T
-                axis = axis_angle_from_quat(quat_from_matrix(delta)) / (
-                    samples[1] - samples[0]
-                )
+                # Accumulate short rotations to avoid angle wrap and retain the
+                # pad's angular gain per unit command, including implicit mimics.
+                delta = moving[1:] @ moving[:-1].transpose(-1, -2)
+                travel = axis_angle_from_quat(quat_from_matrix(delta)).sum(0)
+                axis = travel / (samples[-1] - samples[0])
                 if axis.norm() > 1e-4:
-                    self._axis = axis / axis.norm()
+                    self._axis = axis
                     poses = self._bisect(poses, samples)
         self._pads = FingerPadGap(
             self.pad_meshes, poses[:1], hinged=self._axis is not None

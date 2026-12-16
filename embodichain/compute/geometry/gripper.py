@@ -125,6 +125,7 @@ class FingerPadGap:
 
         if len(meshes) != 2 or opened.shape != (1, 2, 4, 4):
             raise ValueError("Two collision pads and their open poses are required.")
+        self._pad_meshes = meshes
         self._meshes: tuple[TriangleRayMesh, ...] = tuple(
             TriangleRayMesh(vertices, triangles) for vertices, triangles in meshes
         )
@@ -196,17 +197,38 @@ class FingerPadGap:
     def _fixed_pad_clearance(
         self, poses: torch.Tensor, fixed: int, points: torch.Tensor
     ) -> torch.Tensor:
-        """Estimate lateral intrusion at the proximal edge of a width-deep part."""
+        """Find the fixed pad's largest intrusion from contact to the proximal face."""
         side = self._order.index(fixed)
-        # Sweep the near edge across the width. A central ray alone misses
-        # the first contact on rounded, tapered or off-center fixed fingers.
+        sign = 1 if side else -1
         half = 0.5 * (points[:, 1, 0] - points[:, 0, 0]).clamp_min(0)
-        lateral = torch.linspace(-1, 1, 21, device=poses.device, dtype=poses.dtype)
-        edge = torch.stack((lateral, -torch.ones_like(lateral)), dim=-1)
-        yz = points[:, :1, 1:] + half[:, None, None] * edge
+
+        # An X extremum on a triangle clipped to this YZ rectangle occurs
+        # either at a rectangle corner or on a clipped triangle edge.
+        corners = points.new_tensor([[-1, -1], [-1, 0], [1, -1], [1, 0]])
+        yz = points[:, :1, 1:] + half[:, None, None] * corners
+        lower, upper = yz[:, :1], yz[:, -1:]
         hits = self._surfaces(poses, yz, self._order)[:, :, side]
-        shifts = torch.where(torch.isfinite(hits), points[:, side, :1] - hits, 0.0)
-        return shifts.amax(1).clamp_min(0) if side else shifts.amin(1).clamp_max(0)
+        nearest = (sign * hits).amin(1)
+        vertices, faces = self._pad_meshes[fixed]
+        pose = poses[:, fixed]
+        # Bound temporary storage for detailed meshes across the 129 poses.
+        for chunk in faces.split(1024):
+            triangles = vertices[chunk.long()].reshape(-1, 3)
+            start = triangles @ pose[:, :3, :3].transpose(-1, -2) + pose[:, None, :3, 3]
+            end = start.unflatten(1, (-1, 3)).roll(-1, 2).flatten(1, 2)
+            delta = end - start
+            # Parallel edges yield infinite slab bounds. A 0/0 means the
+            # edge lies on the boundary, so the entire interval is eligible.
+            a = (lower - start[..., 1:]) / delta[..., 1:]
+            b = (upper - start[..., 1:]) / delta[..., 1:]
+            enter = torch.minimum(a, b).nan_to_num(nan=0).amax(-1).clamp_min(0)
+            leave = torch.maximum(a, b).nan_to_num(nan=1).amin(-1).clamp_max(1)
+            fraction = torch.where(sign * delta[..., 0] >= 0, enter, leave)
+            x = sign * (start[..., 0] + fraction * delta[..., 0])
+            nearest = torch.minimum(
+                nearest, x.masked_fill(enter > leave, torch.inf).amin(1)
+            )
+        return sign * (sign * points[:, side, 0] - nearest).clamp_min(0)
 
     def measure(self, poses: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Measure signed distances at a common YZ location on both inner faces.

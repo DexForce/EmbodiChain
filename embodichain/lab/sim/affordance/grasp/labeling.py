@@ -484,7 +484,7 @@ def _paired_nms_sources(poses, passed, ordered, sampling):
     return torch.from_numpy(source), torch.from_numpy(swapped)
 
 
-def _paired_trials(group, calibration=None, candidate_transform=None):
+def _paired_trials(group, calibration=None, candidate_transform=None, *, retract=0.0):
     """Generate both sides at one grasp point before freezing the tested TCPs."""
     poses = group["poses"]
     hinged = calibration is not None and calibration.is_hinged
@@ -507,6 +507,10 @@ def _paired_trials(group, calibration=None, candidate_transform=None):
             @ delta.repeat_interleave(2, dim=0)
             @ contact_from_tcp
         )
+    if retract:
+        # HandOver backs off along each corrected TCP without moving the sample
+        # used to decide which end of the object the hand can grasp.
+        paired["poses"][:, :3, 3] -= retract * paired["poses"][:, :3, 2]
     return paired
 
 
@@ -781,7 +785,12 @@ def _validate_and_save(
                     np.random.seed(group_seed)
                     torch.manual_seed(group_seed)
                     group = _candidates(gen, mesh, placement, direction)
-                    group = _paired_trials(group, calibration, candidate_transform)
+                    group = _paired_trials(
+                        group,
+                        calibration,
+                        candidate_transform,
+                        retract=config.get("grasp_retract_distance", 0.0),
+                    )
                     _save(path, group)
                 groups.append((p, d, group, path))
         header = _trial_targets(v, groups, policy)

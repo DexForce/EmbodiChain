@@ -1513,7 +1513,7 @@ class ValidatedGraspCache:
 
 
 def _adjust_candidates(poses: torch.Tensor, settings: dict) -> torch.Tensor:
-    """Apply requested tool adjustments in the object frame before physical testing."""
+    """Apply PickUp adjustments before pairing the candidate orientations."""
     poses = poses.clone()
     if settings.get("mirrored"):
         poses[:, :3, :2] *= -1
@@ -1527,8 +1527,6 @@ def _adjust_candidates(poses: torch.Tensor, settings: dict) -> torch.Tensor:
         cos, sin = angle.cos()[:, None], angle.sin()[:, None]
         poses[:, :3, 1] = cos * y + sin * z
         poses[:, :3, 2] = cos * z - sin * y
-    if settings.get("retract"):
-        poses[:, :3, 3] -= settings["retract"] * poses[:, :3, 2]
     if "grasp_frame_to_eef" in settings:
         poses = poses @ poses.new_tensor(settings["grasp_frame_to_eef"])
     return poses
@@ -1539,8 +1537,12 @@ def _generate(work: Path) -> None:
     from .labeling import label_grasps
 
     job = json.loads((work / "job.json").read_text())
+    adjustment = job.get("pose_adjustment", {})
+    config = job["config"] | {"label_key": job["label_key"]}
+    if "retract" in adjustment:
+        config["grasp_retract_distance"] = adjustment.pop("retract")
     label_grasps(
-        job["config"] | {"label_key": job["label_key"]},
+        config,
         GraspSamplingCfg(**job["sampling"]),
         Path(job["mesh"]),
         Path(job["urdf"]),
@@ -1551,8 +1553,8 @@ def _generate(work: Path) -> None:
         save_evidence=job.get("save_evidence", True),
         generator_settings=job["generator"],
         candidate_transform=(
-            (lambda poses: _adjust_candidates(poses, job["pose_adjustment"]))
-            if "pose_adjustment" in job
+            (lambda poses: _adjust_candidates(poses, adjustment))
+            if adjustment
             else None
         ),
     )
