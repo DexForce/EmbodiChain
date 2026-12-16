@@ -1286,7 +1286,11 @@ def test_shared_embodiment_uses_actual_hand_geometry_without_box_overrides() -> 
     assert "task_program" not in repeated_environment
     assert "task_program" not in drawer_environment
     assert repeated_generator["point_spacing"] == pytest.approx(0.012)
-    assert drawer_generator == repeated_generator
+    assert drawer_generator == {
+        **repeated_generator,
+        "validation_support_up_axis": [0.0, -1.0, 0.0],
+        "validation_approach_directions": [[0.0, 0.0, -1.0]],
+    }
     assert "opening_margin" not in drawer_generator
 
 
@@ -2524,6 +2528,8 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
         {"max_candidates": True},
         {"center_mode": "guessed"},
         {"tcp_symmetry": "world_z"},
+        {"validation_support_up_axis": [0.0, 0.0, 0.0]},
+        {"validation_support_up_axis": [1.0, 0.0]},
         {"closing_mode": "unknown"},
         {"preload_ratio": -0.1},
         {"preload_ratio": float("nan")},
@@ -2551,6 +2557,7 @@ def test_grasp_search_declarations_reject_invalid_values_before_construction(val
     [
         ({"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}, True),
         ({"validation_approach_directions": [[0.0, 0.0, -1.0]]}, True),
+        ({"validation_support_up_axis": [0.0, -1.0, 0.0]}, True),
         ({"validation_physics_config": {"num_substeps": 8}}, True),
         ({"closing_mode": "fixed"}, True),
         ({"preload_ratio": 0.15}, True),

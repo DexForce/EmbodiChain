@@ -41,7 +41,6 @@ from .support import (
     create_tutorial_simulation,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
-    make_clear_dynamics_callback,
     prepare_tutorial_scene,
     replay_trajectory,
 )
@@ -127,7 +126,4 @@ def run(args: argparse.Namespace) -> None:
         video_prefix="move_held_object",
         hold_steps=120,
         compiled=compiled,
-        on_trajectory_step=make_clear_dynamics_callback(
-            obj, compiled.segment(0, "lift").start
-        ),
     )

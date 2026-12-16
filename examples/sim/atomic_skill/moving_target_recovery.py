@@ -369,12 +369,10 @@ def main() -> None:
     )
     observed_events: set[ExecutionEventKind] = set()
     plan_start_command = 0
-    pickup_dynamics_cleared = False
-
-    clear_after_pick_command = session.trajectory_segment("lift").start
+    lift_start = session.trajectory_segment("lift").start
 
     def on_step(step: RunnerStep) -> None:
-        nonlocal clear_after_pick_command, pickup_dynamics_cleared, plan_start_command
+        nonlocal lift_start, plan_start_command
         if (
             not args.no_target_motion
             and not target_scene.moved
@@ -429,22 +427,17 @@ def main() -> None:
                     step.tick.command.active_mask.any().item()
                 )
                 plan_start_command = step.command_count - int(dispatched_active_command)
-                clear_after_pick_command = session.trajectory_segment("lift").start
+                lift_start = session.trajectory_segment("lift").start
                 logger.log_info(
                     "PickUp discarded the stale plan and restarted from the "
                     "latest cube pose.",
                     color="green",
                 )
         if (
-            (args.no_target_motion or target_scene.moved)
-            and not pickup_dynamics_cleared
-            and step.command_count - plan_start_command >= clear_after_pick_command
+            sim.is_newton_backend
+            and (args.no_target_motion or target_scene.moved)
+            and step.command_count - plan_start_command >= lift_start
         ):
-            if sim.is_newton_backend:
-                attach_target_to_end_effector()
-            target.clear_dynamics()
-            pickup_dynamics_cleared = True
-        elif pickup_dynamics_cleared and sim.is_newton_backend:
             attach_target_to_end_effector()
 
     def verify_pickup_effect(
@@ -509,8 +502,6 @@ def main() -> None:
             raise RuntimeError("The target move was not reported as a dynamic change.")
         if ExecutionEventKind.REPLANNED not in observed_events:
             raise RuntimeError("The target move did not trigger replanning.")
-    if not pickup_dynamics_cleared:
-        raise RuntimeError("The cube was not stabilized after gripper closure.")
     logger.log_info(
         f"Execution completed and lifted the cube after {result.command_count} "
         "accepted commands.",

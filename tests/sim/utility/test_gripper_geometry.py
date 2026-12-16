@@ -480,3 +480,18 @@ def test_effective_limit_forms_resolve_to_native_geometry_joints(limits_form):
     geometry = build_gripper_collision_geometry(defaults)
     assert geometry.provenance["joint_limits"] == expected
     assert geometry.provenance["joint_positions"] == defaults["joint_commands"]["open"]
+
+
+def test_leader_only_geometry_enforces_mimic_follower_travel():
+    defaults = resolve_gripper_defaults("DHPGI14080")
+    leader, follower = defaults["control_parts"]["eef"]
+    defaults["control_parts"]["eef"] = [leader]
+    for command in defaults["joint_commands"].values():
+        del command[follower]
+    # Both fingers move 1:1. A mounted follower can stop short of the
+    # nominal 24 mm grasp even though only its leader receives commands.
+    defaults["qpos_limits"][follower] = [0.0, 0.02]
+    opened = build_gripper_collision_geometry(defaults)
+    assert opened.provenance["joint_limits"][follower] == [0.0, 0.02]
+    with pytest.raises(ValueError, match=f"Invalid fixed opening.*{follower}"):
+        build_gripper_closing_geometry(defaults, sample_count=2)

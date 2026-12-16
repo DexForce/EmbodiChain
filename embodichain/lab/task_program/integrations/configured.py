@@ -2522,6 +2522,7 @@ def _decode_grasp_generator(
                 "approach_direction_samples",
                 "approach_deviation_angle",
                 "validation_approach_directions",
+                "validation_support_up_axis",
                 "validation_physics_config",
                 "closing_mode",
                 "preload_ratio",
@@ -2636,6 +2637,14 @@ def _decode_grasp_generator(
             not any(row) for row in validation_directions
         ):
             raise ValueError(f"{direction_path} must contain nonzero directions.")
+    support_axis = None
+    if "validation_support_up_axis" in config:
+        axis_path = f"{path}.validation_support_up_axis"
+        support_axis = _finite_tuple(
+            config["validation_support_up_axis"], path=axis_path, expected_length=3
+        )
+        if not any(support_axis):
+            raise ValueError(f"{axis_path} must be nonzero.")
     physics_path = f"{path}.validation_physics_config"
     validation_physics = dict(
         _mapping(
@@ -2718,6 +2727,7 @@ def _decode_grasp_generator(
         center_mode=center_mode,
         tcp_symmetry=tcp_symmetry,
         validation_approach_directions=validation_directions,
+        validation_support_up_axis=support_axis,
         validation_physics_config=deepcopy(validation_physics) or None,
         **closing,
         **ranking_weights,
@@ -4148,6 +4158,7 @@ def _decode_configured_task_program_integration(
                         "angle_weight",
                         "center_weight",
                         "validation_approach_directions",
+                        "validation_support_up_axis",
                         "validation_physics_config",
                     }
                     and value is None

@@ -76,6 +76,19 @@ need regeneration. The example prepares matching labels automatically and
 keeps the old files separate. A held object keeps its tested command across
 motion, pouring, placement and handoff until release.
 
+Slide and OpenDoor validate the isolated handle with its own mass and
+contact properties. The handle, plastic tray and AxisAlign cube examples use the
+local up axis to sample stable placements and test downward approaches in
+the validation scene. The live scene still checks the requested TCP direction.
+If the log reports no eligible candidates before IK, check the validation
+placements and approach directions even when the cache contains many grasps.
+
+The upright AxisAlign example admits TCP approaches within 1° of vertical
+to keep the cube from twisting as the pads close. The object has a separate
+success criterion. Its local +X must align with world +Z within 0.1 rad
+(5.73°) at the end of the motion and after settling, as in the motion
+benchmark.
+
 Run from the repository root in the simulation environment. CLI distances are
 in metres and the Viser controls use millimetres.
 
@@ -147,7 +160,10 @@ speed and lateral travel during closure and settling before lift.
 
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
 variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm
-grasp model. Run it with either planner:
+grasp model. The stick rests with its local +Z face on the table. Its
+pickup accepts approaches within 25° of vertical so the oblique end grasps
+remain eligible. The receiving hand releases 12 mm above the measured
+resting height to limit rolling. Run it with either planner.
 
 ```bash
 embodichain run-example sim/atomic_skill/handover --is_horizontal --planner trapezoidal --headless --auto_play
@@ -263,6 +279,45 @@ Status `executed` means planning, expansion, and simulation playback completed.
 SO101 PickUp sets `measured_task_success` from the retained cube height.
 Other scenes leave this field null. Failures and interruptions persist their
 reason and release simulation/recording resources.
+
+### Physical regression tests
+
+Each measured scene starts with a fresh label directory.
+The regular GPU cases use a smaller sampling budget for PickUp and the
+upright can. Include the slow cases for full-budget can and stick handoffs.
+
+```bash
+python -m pytest --run-gpu -m gpu -q tests/examples/atomic_skill/test_grasp_outcomes.py
+```
+
+After the last replay, the tests advance physics for one more second without
+issuing commands. Every 100 ms they check the measured object pose or joint
+position. The drawer must stay closed and the door must stay open at 60°.
+Held and handed-off objects must stay within 10 mm and 0.1 rad of their
+end pose as well as meeting each task's target.
+
+Slide lets the fingers load the handle before moving. The Default physics
+fixture uses a stiffer arm to limit sag. The push uses a 0.25 rad/s joint
+speed limit to allow time for the longer return after release. Its test
+reads the drawer joint and checks both pads for positive handle impulses
+at every translation waypoint. Handle validation uses the default VisACD
+decomposition.
+
+CoordinatedPickment angles the tray so both grippers can straddle the rim.
+The test checks all four pads for tray contact at every waypoint from the
+end of closing through the hold. It applies the motion benchmark's 10 mm
+and 0.1 rad target tolerances from the final move waypoint through the hold
+and settling period.
+The handoff tests track the payload through each transfer and at the final target.
+
+CoordinatedPlacement uses explicit grasps and default VisACD
+decomposition for both meshes. The default approach height keeps the fingers
+above the pan rim during transfer. The bread release target adds 7 mm to
+the 6 mm floor clearance for the raised collision surface. After release, the
+CPU and CUDA tests check that the left hand opens, the pan stays raised
+and the bread stays flat relative to the pan. The final mesh check requires
+the whole bread footprint to lie inside the pan and the minimum sampled
+floor gap to be between 0 and 12 mm.
 
 ## Fixture TCP calibration
 

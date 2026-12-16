@@ -51,7 +51,6 @@ from examples.sim.atomic_skill.support import (
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
     log_affordance_branch_diagnostics,
-    make_clear_dynamics_callback,
     parse_affordance_sampling_arguments,
     prepare_tutorial_scene,
     replay_trajectory,
@@ -313,8 +312,8 @@ def run(args: argparse.Namespace) -> None:
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the PickUp demo...")
-    clear_after_step = compiled.segment(0, "lift").start
-    initial_z = obj.get_local_pose(to_matrix=True)[:, 2, 3].clone()
+    if so101:
+        initial_z = obj.get_local_pose(to_matrix=True)[:, 2, 3].clone()
     replay_trajectory(
         sim,
         robot,
@@ -326,9 +325,6 @@ def run(args: argparse.Namespace) -> None:
             ((-0.78, -0.28, 0.24), (*OBJECT_XY, 0.12), (0.0, 0.0, 1.0))
             if so101
             else None
-        ),
-        on_trajectory_step=(
-            None if so101 else make_clear_dynamics_callback(obj, clear_after_step)
         ),
         compiled=compiled,
     )

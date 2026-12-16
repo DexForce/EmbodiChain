@@ -40,8 +40,10 @@ from embodichain.lab.sim.cfg import (
     NewtonPhysicsCfg,
     NewtonRigidBodyMaterialCfg,
     RigidBodyMaterialCfg,
+    RigidBodyPhysicsCfg,
 )
 from embodichain.lab.sim.motion.solvers import BaseSolver
+from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
 from examples.sim.atomic_skill.dynamic_obstacle_recovery import (
     _animate_obstacle_to_pose,
     _blocking_obstacle_pose,
@@ -87,6 +89,7 @@ from examples.sim.atomic_skill.support import (
     create_ur10_robotiq_robot_cfg,
     create_ur5_gripper_robot_cfg,
     get_hand_open_close_qpos,
+    handle_validation_attrs,
     replay_trajectory,
     run_tutorial,
     should_open_tutorial_window,
@@ -219,8 +222,16 @@ class _TutorialArticulation:
         self.cfg = SimpleNamespace(
             init_qpos=(0.0,),
             body_scale=(1.0, 1.0, 1.0),
+            link_attrs={},
+            attrs=RigidBodyPhysicsCfg(
+                material_props=RigidBodyMaterialCfg(static_friction=0.9)
+            ),
         )
         self.joint_names = ("target_joint",)
+
+    def get_mass(self, link_name: str, *, env_ids: list[int]) -> torch.Tensor:
+        assert link_name == "large_handle_bar"
+        return torch.full((len(env_ids),), 0.12)
 
     def get_link_vert_face(self, link_name: str) -> tuple[torch.Tensor, torch.Tensor]:
         del link_name
@@ -377,7 +388,12 @@ def test_articulation_tutorial_semantics_resolve_signed_parent_joint_axis(
         torch.tensor(expected_axis),
         atol=1.0e-6,
     )
-    if module_name == "press":
+    if module_name == "slide":
+        assert semantics.affordance.mesh_scope == "link"
+        attrs = semantics.affordance.validation_attrs
+        assert attrs["mass_props"]["mass"] == pytest.approx(0.12)
+        assert attrs["material_props"]["static_friction"] == 0.9
+    elif module_name == "press":
         assert semantics.affordance.press_position == pytest.approx((2.5, -2.5, 4.0))
     elif module_name == "twist":
         assert semantics.affordance.axis_origin == pytest.approx(
@@ -497,6 +513,11 @@ def test_create_antipodal_semantics_keeps_mesh_data_on_affordance(
     triangles = torch.tensor([[0, 1, 1]])
     obj = MagicMock()
     obj.uid = "cube"
+    obj.cfg.shape = MeshCfg(
+        fpath="cube.obj",
+        collision=MeshCollisionCfg(approximation="convex_decomposition", max_hulls=16),
+    )
+    obj.cfg.attrs = RigidBodyPhysicsCfg()
     obj.get_vertices.return_value = vertices.unsqueeze(0)
     obj.get_triangles.return_value = triangles.unsqueeze(0)
 
@@ -505,6 +526,7 @@ def test_create_antipodal_semantics_keeps_mesh_data_on_affordance(
     assert semantics.entity_id == "cube"
     assert semantics.label == "cube"
     assert semantics.geometry == {}
+    assert semantics.affordance.validation_attrs["collision"]["max_hulls"] == 16
     assert torch.equal(semantics.affordance.mesh_vertices, vertices)
     assert torch.equal(semantics.affordance.mesh_triangles, triangles)
     assert not hasattr(semantics.affordance, "generator_cfg")
@@ -1299,6 +1321,14 @@ def test_articulation_contact_tutorials_author_newton_material_before_spawn(
     assert override.attrs.material_props.kd == pytest.approx(
         NEWTON_GRASP_CONTACT_DAMPING
     )
+    if group_name == "newton_handle_contacts":
+        result.cfg = cfg
+        result.link_names = [contact_link]
+        result.get_mass.return_value = torch.tensor([0.1])
+        attrs = handle_validation_attrs(result, contact_link)
+        assert attrs["material_props"]["static_friction"] == 1.0
+        assert attrs["material_props"]["ke"] == NEWTON_GRASP_CONTACT_STIFFNESS
+        assert attrs["collision_props"]["condim"] == NEWTON_NATIVE_CONTACT_DIMENSION
 
 
 @pytest.mark.parametrize(
