@@ -837,6 +837,9 @@ def test_generated_widths_keep_their_ranks_across_resume_and_padding(
     validator.validate.reset_mock()
     full = run()
     assert full["finished"], full.get("error")
+    hand = full["provenance"]["gripper_defaults"]
+    assert hand["min_opening_width"] == 0.001
+    assert hand["max_opening_width"] == (0.032 if hinged else 0.08)
     assert full["trial_id_prefix"] != fixed["trial_id_prefix"]
     assert [row["rank"] for row in full["trials"]] == [1, 2, 3, 4, 5]
     rejected = full["trials"][1]

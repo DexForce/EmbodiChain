@@ -69,6 +69,7 @@ if TYPE_CHECKING:
 _RUN_CANDIDATES = 256
 _RUN_WORKERS = 6
 _ANTIPODAL_SAMPLES = 10_000
+_MIN_OPENING_WIDTH_M = 0.001
 _DEXUNI_COUPLING = "auto"
 _DEXUNI_DRIVE_FIELDS = ("stiffness", "damping", "max_effort")
 _PHYSICS_DT_S = 0.01
@@ -582,6 +583,9 @@ def _run_case(spec, method, source, root, out, args):
     rigid = _asset_config(spec["rigid"], root, digests)
     variant = spec.get("variant")
     defaults = resolve_gripper_defaults(spec["gripper"], variant=variant)
+    if source is None:
+        # Share the sampling floor across hands and fingerprint it before resume.
+        defaults = defaults | {"min_opening_width": _MIN_OPENING_WIDTH_M}
     root_from_tcp = spec.get("root_from_tcp")
     close_wait_steps = _close_wait_steps(spec)
     visual = spec.get("visual_check") if args.command == "run" else None

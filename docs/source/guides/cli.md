@@ -744,9 +744,15 @@ embodichain benchmark motion-generation --suite smoke
 
 # Atomic Skills, grasp generation, and workspace analysis
 embodichain benchmark atomic-skill-profile --smoke
-embodichain benchmark grasp-pose-generator --device auto
+embodichain benchmark grasp-pose-generator run \
+    --suite embodichain/extensions/benchmarks/grasp_pose_generator/suite.yaml \
+    --headless --output outputs/benchmarks/grasp
 embodichain benchmark workspace-analyzer
 ```
+
+The grasp benchmark samples antipodal contacts more than 1 mm apart and
+below each gripper's maximum opening. Physical validation still checks the
+calibrated finger travel. The sampling limit applies only to generated poses.
 
 Use ``embodichain benchmark --help`` to list benchmark suites and
 ``embodichain benchmark <suite> --help`` for suite-specific arguments.

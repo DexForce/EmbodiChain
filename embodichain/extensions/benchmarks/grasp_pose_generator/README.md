@@ -396,8 +396,11 @@ contact distance, bounded by the minimum reachable gap. Use a fraction in
 [0, 1]. Zero requests contact without preload. External JSONL poses and
 single-case `validate` retain the fixed hand command.
 
-For SO101 the generator uses the catalog's qualified 20–32 mm contact
-width range. A case with no candidates contributes zero to Precision@10 and
+The built-in antipodal generator samples contact distances greater than
+1 mm and below each hand's catalog maximum (32 mm for SO101). Physical
+validation still uses the calibrated pad travel. With `--resume`, a change
+to the effective sampling bounds selects a new checkpoint.
+A case with no candidates contributes zero to Precision@10 and
 Hit@10. It supplies no physical trials. For a one-sided hinge, the benchmark
 rotates the hand opposite to half the unloaded finger angle at the sampled
 contact and compensates for the pad displacement. Checkpoints store the
