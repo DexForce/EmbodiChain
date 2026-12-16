@@ -69,6 +69,7 @@ def _write_headless_cpu_gym_config(tmp_path: Path) -> Path:
     env_config["events"] = {}
     env_config["observations"] = {}
     env_config["dataset"] = {}
+    payload.update(renderer="no-render", enable_sensor=False)
     task_program = payload["task_program"]
     assert type(task_program) is dict
     for field_name in ("program", "integration", "execution_policy"):
@@ -127,7 +128,9 @@ def test_headless_cpu_gym_config_decodes_outside_task_directory(tmp_path: Path) 
 
 
 @pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.slow
+@pytest.mark.gpu  # The CPU episode prepares missing grasp labels on CUDA.
 def test_live_open_drawer_benchmark_writes_successful_decodable_artifacts(
     tmp_path: Path,
     native_grasp_probe,

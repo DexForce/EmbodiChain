@@ -57,6 +57,10 @@ def test_live_repeated_cube_completes_three_trajectory_cycles(
     native_grasp_probe,
 ) -> None:
     """Run all three open-loop trajectory segments through the public entry point."""
+    from embodichain.lab.sim.affordance.grasp._video_output import (
+        headless_video_environment,
+    )
+
     raw_path = tmp_path / "cube_raw.json"
     report_path = tmp_path / "cube_report.md"
     completed = subprocess.run(
@@ -85,6 +89,7 @@ def test_live_repeated_cube_completes_three_trajectory_cycles(
             "--filter_dataset_saving",
         ),
         cwd=_REPOSITORY_ROOT,
+        env=headless_video_environment(),
         capture_output=True,
         text=True,
         timeout=_SUBPROCESS_TIMEOUT_SECONDS,

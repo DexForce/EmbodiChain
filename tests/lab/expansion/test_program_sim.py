@@ -311,6 +311,7 @@ def _probe(source: str = "task_program") -> None:
 
 
 @pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.slow
 @pytest.mark.parametrize(
     "source",
@@ -372,6 +373,7 @@ def _equal_parameter_engine_probe(output: str) -> None:
 
 
 @pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.slow
 def test_native_engine_keeps_distinct_recipes_with_equal_physical_parameters(
     tmp_path, native_grasp_probe

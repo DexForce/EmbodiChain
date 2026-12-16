@@ -64,6 +64,7 @@ def _run_ur5_open_drawer_episode() -> None:
 @pytest.mark.requires_sim
 @pytest.mark.subprocess_sim
 @pytest.mark.slow
+@pytest.mark.gpu  # The CPU episode prepares missing grasp labels on CUDA.
 def test_ur5_open_drawer_pulls_the_rail_open(native_grasp_probe) -> None:
     """Reject a completed episode whose drawer did not travel the pull."""
     from pathlib import Path
