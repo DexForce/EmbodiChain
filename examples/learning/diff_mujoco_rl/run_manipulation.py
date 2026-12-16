@@ -49,6 +49,15 @@ N = 512
 K = 8
 
 
+def _loaded_hold(trace: np.ndarray, grasp: np.ndarray, window: int) -> np.ndarray:
+    """Reconstruct a continuous lift from opposite forces without a center-distance gate."""
+    if window < 1 or trace.shape[:2] != grasp.shape[:2] or len(trace) < window:
+        raise ValueError("A full synchronized hold window is required")
+    at_goal = trace[-window:, :, 1:3].all(axis=2)
+    loaded = grasp[-window:, :, :2].all(axis=2)
+    return (loaded & at_goal).all(axis=0)
+
+
 def _order_contacts(env: TableLift | PandaPin) -> None:
     """Opt in only on the dense, rigid models used here."""
     from mujoco_warp._src import constraint, types
@@ -187,6 +196,9 @@ def _evaluate(
         opposed = d[:, :, 2].astype(bool)
         carrying = opposed & a[:, :, 1].astype(bool)
         strict = (carrying[-window:] & a[-window:, :, 2].astype(bool)).all(0)
+        loaded = _loaded_hold(a, d, window)
+        if (strict & ~loaded).any():
+            raise RuntimeError("A strict hold must have two loaded pads at the goal")
         assert not (strict & ~a[-1, :, 3].astype(bool)).any()
         if not np.array_equal(strict, opposed_terminal.cpu().numpy()):
             raise RuntimeError("Opposed-contact counter and terminal window disagree")
@@ -196,6 +208,8 @@ def _evaluate(
         lifted = carrying.any(0)
         res.update(
             opposed_hits=int(strict.sum()),
+            loaded_hold_hits=int(loaded.sum()),
+            excluded_by_geometry=int((loaded & ~strict).sum()),
             opposed=int(opposed.any(0).sum()),
             carried=int(lifted.sum()),
             closed_first_second=len(ids),

@@ -368,3 +368,28 @@ and the differentiable last sample. Compare `test.strict`, `test.safe_hits`,
 `test.per_part` and the `part` array in `test.npz`. There are only two or
 three held-out scenes per AutoMate ID. These are held-out initial poses
 of training parts. Generalization to unseen CAD is outside this test.
+
+### Edge grips and score sensitivity
+
+For a thin or deformable object report both `test.strict` and
+`test.loaded_hold_hits`. The original score includes a 44 mm finger pad
+to object center limit and a 55 mm aperture limit inherited from the
+cube. An edge grip can exceed that radius despite two loaded pads.
+The second score keeps the original left and right force masks, table
+clearance and target position at every step in the final half second.
+It removes the extra center and aperture checks. Neither score requires
+a level object. Report any tilt requirement separately.
+
+The same counts can be reconstructed from an existing `test.npz` without
+retraining or using the validation set to choose a policy.
+
+```python
+import numpy as np
+
+with np.load("results/sheet_ppo_11/test.npz") as data:
+    trace, grasp = data["trace"][-15:], data["grasp"][-15:]
+    at_goal = trace[:, :, 1:3].all(axis=(0, 2))
+    strict = at_goal & grasp[:, :, 2].all(axis=0)
+    loaded = at_goal & grasp[:, :, :2].all(axis=(0, 2))
+    print(strict.sum(), loaded.sum(), (loaded & ~strict).sum())
+```

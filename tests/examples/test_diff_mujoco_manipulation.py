@@ -22,7 +22,10 @@ import pytest
 import torch
 
 from examples.learning.diff_mujoco_rl.core.runner import build_actor_only
-from examples.learning.diff_mujoco_rl.run_manipulation import _posture_targets
+from examples.learning.diff_mujoco_rl.run_manipulation import (
+    _loaded_hold,
+    _posture_targets,
+)
 from examples.learning.diff_mujoco_rl.tasks.table_lift import (
     TableLift,
     _lift_status,
@@ -40,6 +43,21 @@ from examples.learning.diff_mujoco_rl.tasks.material_lift import (
 from examples.learning.diff_mujoco_rl.tasks.assembly_contact import distance_normal
 
 pytestmark = pytest.mark.no_sim
+
+
+def test_loaded_hold_counts_edge_grip_but_rejects_interrupted_support() -> None:
+    # A thin plate may be pinched far from its center. Check synchronized
+    # loads, clearance and goal occupancy over the complete terminal window.
+    trace = torch.ones(16, 4, 9).numpy()
+    grasp = torch.ones(16, 4, 8).numpy()
+    grasp[:, :, 2] = 0
+    grasp[0, 0, 0] = 0
+    grasp[1, 1, 1] = 0
+    trace[6, 2, 1] = 0
+    trace[-1, 3, 2] = 0
+    assert _loaded_hold(trace, grasp, 15).tolist() == [True, False, False, False]
+    with pytest.raises(ValueError, match="full synchronized"):
+        _loaded_hold(trace, grasp, 17)
 
 
 def test_per_world_signed_distance_has_physical_gradient_and_no_edge_wall() -> None:
