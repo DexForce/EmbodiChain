@@ -23,6 +23,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.no_sim
+
 from scripts.benchmark.robotics.cobotmagic_drives import (
     _append_physical_report,
     _held_motion_metrics,

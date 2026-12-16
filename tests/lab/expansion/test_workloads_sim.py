@@ -842,7 +842,7 @@ def _declarative_probe(output: str) -> None:
             assert episode.metadata["expansion"]
 
 
-@pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.parametrize("mode", ["executor", "facade", "declarative", "reuse"])
 def test_rolling_workloads_keep_native_receipts_and_world_boundaries(tmp_path, mode):
     result = subprocess.run(

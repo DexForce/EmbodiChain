@@ -31,6 +31,8 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 import torch
 
+pytestmark = pytest.mark.no_sim
+
 from embodichain.lab.sim.atomic_skills import (
     ArticulationAffordanceGeometry,
     TimedTrajectory,
