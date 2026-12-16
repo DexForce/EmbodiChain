@@ -145,10 +145,7 @@ def create_drawer_semantics(drawer: Articulation) -> ObjectSemantics:
             mesh_vertices=torch.as_tensor(vertices),
             mesh_triangles=torch.as_tensor(triangles),
             mesh_scope="link",
-            validation_attrs={
-                **handle_validation_attrs(drawer, HANDLE_LINK_NAME),
-                "collision": {"approximation": "convex_hull"},
-            },
+            validation_attrs=handle_validation_attrs(drawer, HANDLE_LINK_NAME),
         ),
     )
 

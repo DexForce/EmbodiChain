@@ -52,7 +52,6 @@ from examples.sim.atomic_skill.support import (
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
     log_affordance_branch_diagnostics,
-    make_clear_dynamics_callback,
     parse_affordance_sampling_arguments,
     prepare_tutorial_scene,
     replay_trajectory,
@@ -257,7 +256,6 @@ def run(args: argparse.Namespace) -> None:
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the AxisAlign demo...")
-    clear_after_step = compiled.segment(0, "manipulate").start
     replay_trajectory(
         sim,
         robot,
@@ -265,7 +263,6 @@ def run(args: argparse.Namespace) -> None:
         args,
         video_prefix=f"axis_align_{args.alignment}_cube_auto_play",
         hold_steps=POST_TRAJECTORY_STEPS,
-        on_trajectory_step=make_clear_dynamics_callback(obj, clear_after_step),
         look_at=RECORD_LOOK_AT,
         compiled=compiled,
     )

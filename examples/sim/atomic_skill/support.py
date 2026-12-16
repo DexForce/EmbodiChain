@@ -2573,22 +2573,6 @@ def _newton_native_contact_settle_steps(
     return frozenset(settle_steps)
 
 
-def make_clear_dynamics_callback(
-    obj: RigidObject,
-    clear_after_step: int,
-) -> Callable[[int, int], None]:
-    """Clear residual object motion once at the source trajectory phase boundary."""
-    dynamics_cleared = False
-
-    def clear_dynamics(step_idx: int, _: int) -> None:
-        nonlocal dynamics_cleared
-        if not dynamics_cleared and step_idx + 1 >= clear_after_step:
-            obj.clear_dynamics()
-            dynamics_cleared = True
-
-    return clear_dynamics
-
-
 _NONINTERACTIVE_DISPLAY_FLAGS = (
     "headless",
     "viser",
@@ -3271,7 +3255,6 @@ __all__ = [
     "initialize_pre_pick_robot_pose",
     "log_affordance_branch_diagnostics",
     "make_eef_pose_at",
-    "make_clear_dynamics_callback",
     "make_top_down_eef_pose",
     "prepare_tutorial_scene",
     "parse_affordance_sampling_arguments",

@@ -26,6 +26,8 @@ import sys
 import pytest
 import torch
 
+from embodichain.extensions.benchmarks.motion_generation.evaluation import TOLERANCES
+
 _ROOT = Path(__file__).resolve().parents[3]
 _RIGID = {
     "pickup": "cube",
@@ -101,7 +103,7 @@ def test_validated_grasp_outcome(
         assert result["release_error"] < 0.002
         assert result["qualified"]
         assert result["covered"]
-        assert 0 <= result["gap"] <= 0.008
+        assert 0 <= result["gap"] <= 0.012
         assert result["pan_height"] > 0.03
         assert result["bread_clearance"] > 0.02
     else:
@@ -188,51 +190,72 @@ def _assert_outcome(skill: str, runs: list[dict]) -> None:
             alignment = settled[:, :3, 1] @ run["goal"][:3, 1]
             assert alignment.abs().min() > math.cos(math.radians(15))
     elif skill == "coordinated_pickment":
+        ends = run["ends"]
+        goal = run["goal"]
+        # Opposing single pads can carry the tray without pinching either rim.
+        # Check all four pads through the hold, before sleeping bodies can
+        # stop producing contact reports during passive settling.
+        contacts = run["contacts"][ends["close"] - 1 : ends["hold"]]
+        assert len(contacts) > 0 and contacts.all(), contacts.sum(dim=0)
         assert delta[:, 2].min() > 0.08
-        assert (final - run["goal"][:3, 3]).norm(dim=1).max() < 0.025
+        # Check the move itself, before the hold can hide tracking error.
+        reached = torch.cat((states[ends["move"] :], settled))
+        error = (reached[:, :3, 3] - goal[:3, 3]).norm(dim=1)
+        assert error.max() <= TOLERANCES["task_position_m"], error
+        trace = (reached[:, :3, :3] * goal[:3, :3]).sum((1, 2))
+        assert trace.min() >= 1 + 2 * math.cos(TOLERANCES["task_rotation_rad"]), trace
         # A tray can still reach the right center after dropping or spinning.
-        carried = torch.cat((states[run["ends"]["lift"] :], settled))
-        assert (carried[:, 2, 3] - xyz[0, 2]).min() > 0.04
+        carried = states[ends["lift"] : ends["move"] + 1]
+        assert (carried[:, 2, 3] - xyz[0, 2]).min() >= TOLERANCES["pick_min_lift_m"]
         # trace(R_goal.T @ R) = 1 + 2 cos(angle).
-        trace = (carried[:, :3, :3] * run["goal"][:3, :3]).sum((1, 2))
+        trace = (carried[:, :3, :3] * goal[:3, :3]).sum((1, 2))
         assert trace.min() > 1 + 2 * math.cos(math.radians(15))
     else:
         pytest.fail(f"Missing object state check for {skill}")
 
 
-def _drawer_contacts(sim, robot):
-    """Read positive, valid handle impulses for each pad in either pair order."""
+def _pad_contacts(sim, robot, skill: str):
+    """Read the target contacts of each finger in either pair order."""
     from embodichain.lab.sim.sensors import (
         ArticulationContactFilterCfg,
         ContactSensorCfg,
     )
 
-    pads = ["gripper_finger1_link_1", "gripper_finger2_link_1"]
-    handle = ["large_handle_bar"]
+    drawer = skill == "slide"
+    prefixes = ("",) if drawer else ("left_", "right_")
+    pads = [f"{prefix}gripper_finger{i}_link_1" for prefix in prefixes for i in (1, 2)]
+    target = "drawer" if drawer else _RIGID[skill]
+    links = ["large_handle_bar"] if drawer else None
+    filters = [
+        ArticulationContactFilterCfg(articulation_uid=robot.uid, link_name_list=pads)
+    ]
+    if drawer:
+        filters.append(
+            ArticulationContactFilterCfg(articulation_uid=target, link_name_list=links)
+        )
     sensor = sim.add_sensor(
         ContactSensorCfg(
             uid="pad_contacts",
-            articulation_cfg_list=[
-                ArticulationContactFilterCfg(
-                    articulation_uid=robot.uid, link_name_list=pads
-                ),
-                ArticulationContactFilterCfg(
-                    articulation_uid="drawer", link_name_list=handle
-                ),
-            ],
+            articulation_cfg_list=filters,
+            rigid_uid_list=[] if drawer else [target],
             max_contacts_per_env=128,
         )
     )
     finger_ids = sensor.get_actor_ids(robot.uid, pads)[0]
-    handle_id = sensor.get_actor_ids("drawer", handle)[0, 0]
+    target_id = sensor.get_actor_ids(target, links)[0, 0]
 
     def read():
         sensor.update()
         assert not sensor.get_latest_contact_loss_mask().any()
         data = sensor.get_data()
-        valid = data["is_valid"] & data["impulse_valid"] & (data["impulse"] > 0)
+        if drawer:
+            valid = data["is_valid"] & data["impulse_valid"] & (data["impulse"] > 0)
+        else:
+            valid = data["is_valid"] & (
+                data["distance"] < TOLERANCES["grasp_contact_distance_m"]
+            )
         pairs = data["user_ids"][valid]
-        touching = pairs[(pairs == handle_id).any(dim=1)]
+        touching = pairs[(pairs == target_id).any(dim=1)]
         return torch.isin(finger_ids, touching)
 
     return read
@@ -288,7 +311,7 @@ def _run_placement(device: str) -> list[dict]:
             pan.get_triangles(env_ids=[0])[0],
             placed[-1:],
             support[-1:],
-            maximum_support_gap_m=0.008,
+            maximum_support_gap_m=scene.MAX_SUPPORT_GAP_M,
         )
         (row,) = evidence["rows"]
         observations.append(
@@ -417,8 +440,8 @@ def _run_scene(skill: str, output: Path) -> None:
                 return body.get_local_pose(to_matrix=True)[0].clone()
 
         contacts = []
-        if skill == "slide" and read_contacts is None:
-            read_contacts = _drawer_contacts(sim, robot)
+        if skill in ("slide", "coordinated_pickment") and read_contacts is None:
+            read_contacts = _pad_contacts(sim, robot, skill)
         states = [read()]
 
         def on_step(index, count):

@@ -274,13 +274,24 @@ Slide lets the fingers load the handle before moving. The Default physics
 fixture uses a stiffer arm to limit sag. The push uses a 0.25 rad/s joint
 speed limit to allow time for the longer return after release. Its test
 reads the drawer joint and checks both pads for positive handle impulses
-at every translation waypoint. The tray and handoff tests
-track the payload through each transfer and at the final target. The
-CoordinatedPlacement example uses explicit grasps. After release, the
+at every translation waypoint. Handle validation uses the default VisACD
+decomposition.
+
+CoordinatedPickment angles the tray so both grippers can straddle the rim.
+The test checks all four pads for tray contact at every waypoint from the
+end of closing through the hold. It applies the motion benchmark's 10 mm
+and 0.1 rad target tolerances from the final move waypoint through the hold
+and settling period.
+The handoff tests track the payload through each transfer and at the final target.
+
+CoordinatedPlacement uses explicit grasps and default VisACD
+decomposition for both meshes. The default approach height keeps the fingers
+above the pan rim during transfer. The bread release target adds 7 mm to
+the 6 mm floor clearance for the raised collision surface. After release, the
 CPU and CUDA tests check that the left hand opens, the pan stays raised
 and the bread stays flat relative to the pan. The final mesh check requires
 the whole bread footprint to lie inside the pan and the minimum sampled
-floor gap to be between 0 and 8 mm.
+floor gap to be between 0 and 12 mm.
 
 ## Fixture TCP calibration
 

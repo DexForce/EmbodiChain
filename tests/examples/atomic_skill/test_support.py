@@ -393,7 +393,6 @@ def test_articulation_tutorial_semantics_resolve_signed_parent_joint_axis(
         attrs = semantics.affordance.validation_attrs
         assert attrs["mass_props"]["mass"] == pytest.approx(0.12)
         assert attrs["material_props"]["static_friction"] == 0.9
-        assert attrs["collision"]["approximation"] == "convex_hull"
     elif module_name == "press":
         assert semantics.affordance.press_position == pytest.approx((2.5, -2.5, 4.0))
     elif module_name == "twist":
