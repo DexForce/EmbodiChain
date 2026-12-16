@@ -10,7 +10,7 @@
         "TestLightTypes::test_global_light_no_position_in_reset[sun]",
         "TestLightTypes::test_global_light_no_position_in_reset[direction]"
       ],
-      "retained": "TestLightTypes::test_create_each_light_type[spot-4,rect-4,sun-1,direction-1]",
+      "retained": "TestLightTypes::test_create_each_light_type checks spot and rect across four arenas and checks one global instance for sun and direction.",
       "contract": "Native creation with nondefault cone/rectangle configuration; global-light identity and instance count. Original tests did not check readback of cone angles or dimensions, so no readback coverage is claimed."
     },
     {
@@ -71,7 +71,7 @@
       "removed": [
         "TestLightTypes::test_mesh_light_empty_path_warns"
       ],
-      "retained": "TestLightTypes::test_create_each_light_type[mesh-4], now with explicit empty mesh_path and cfg type readback",
+      "retained": "TestLightTypes::test_create_each_light_type covers mesh with an explicit empty mesh_path and cfg type readback.",
       "relocated": {
         "TestLightTypes::test_from_dict_new_types": "test_from_dict_new_types",
         "TestLightTypes::test_set_direction_on_point_warns": "test_inapplicable_light_setters_warn_without_native_calls[point-direction]",
@@ -80,7 +80,7 @@
         "TestLightTypes::test_set_local_pose_on_direction_warns": "test_inapplicable_light_setters_warn_without_native_calls[direction-position]",
         "TestLightTypes::test_set_local_pose_on_sun_warns": "test_inapplicable_light_setters_warn_without_native_calls[sun-position]"
       },
-      "contract": "The configuration assertions are unchanged and require no World. The five unsupported type/setter combinations retain their original call arguments and now assert one warning and no native calls using CPU-only handles. Real supported setters, creation for all six types, unknown-type factory errors, global reset and four-arena legacy compatibility remain native tests."
+      "contract": "The configuration assertions are unchanged and require no World. The five unsupported type/setter combinations retain their original call arguments and now assert one warning and no native calls using CPU-only handles. Native tests cover creation for all six types in a four-arena scene, supported setters, unknown-type factory errors and global reset. TestLight exercises legacy point-light configuration and setters across ten arenas."
     },
     {
       "owner": "tests/sim/objects/test_rigid_object.py;tests/sim/objects/test_rigid_object_group.py",
@@ -93,6 +93,34 @@
         "test_set_physical_visible": "test_visibility_controls"
       },
       "contract": "All original true/false and RGBA calls remain. Render toggles run before collision overlays exist; visibility is restored before the original collision-overlay sequence. Each backend retains a fresh native scene for the combined test and its original teardown. No simulation, pose, mass, limit or other numeric assertions are removed."
+    },
+    {
+      "owner": "tests/sim/objects/test_{light,rigid_object_group,rigid_object,articulation,robot}.py;tests/sim/sensors/test_contact_newton_e2e.py;tests/sim/motion/planners/test_curobo_integration.py;tests/sim/motion/solvers/test_ik_manipulability_selection.py",
+      "changed": "Promote identical per-device native scene fixtures to class/module scope with explicit pre-test state reset (diff-checked PhysX mesh-rebuilding setters and Newton rebuild_required preparation); isolate destructive/topology-mutating tests into dedicated classes or functions; convert pure-kinematics IK manipulability selection to no_sim direct PytorchSolverCfg instantiation; mark TestRobotNewton with gpu, small viewport/capacity, and disable unused PK/solver init; share cuRobo MotionGenerator worlds across compatible constraint/static-obstacle tests; trim contact Newton settling steps (150->50, 120->60/50); tier test_observed_shared_world_native_batch[4] to slow (retaining [2] in PR).",
+      "tiered_to_slow": [
+        "tests/sim/motion/planners/test_curobo_integration.py::test_observed_shared_world_native_batch[4]"
+      ],
+      "contract": "All physical, kinematic, contact, planner, and backend/device assertions remain unchanged; native leak checks under pytest_no_finalize confirm zero worlds, managers, or queued cleanup at class/module/session exit. Nightly scheduled runs continue executing the slow tier."
+    },
+    {
+      "owner": "tests/gym/envs/test_auto_renderer_{lifecycle,integration}.py;tests/gym/envs/tasks/test_locomotion_cuda.py;tests/sim/test_dexuni_two_way.py;tests/sim/objects/test_{fluid_runtime,cable_object_cuda,deformable_attachments_cuda}.py;tests/benchmark/assembly/test_probes.py;tests/sim/motion/solvers/test_ssik_warp_dependency_isolation.py",
+      "changed": "Batch same-mode child-process simulation/GPU/isolation tests into one module- or class-scoped subprocess per configuration mode, asserting zero live SimulationManager instances and zero native worlds between sequential cases inside the child process; trim locomotion CUDA smoke rollouts (32->12 steps) and PPO resume rollout budget (32x24x3->16x16x2 + 8 eval steps) with matched step/update assertions.",
+      "contract": "All per-case functional, numerical, render, isolation, and lifecycle-cleanup assertions are preserved; child-process isolation from the parent pytest process is retained for every suite."
+    },
+    {
+      "owner": "tests/lab/expansion/test_{workloads_sim,layout_sampling_sim,extension_ports_sim}.py;tests/gym/envs/task_program/test_usd_scene_import.py;tests/benchmark/grasp_pose_generator/test_physical_metrics.py;tests/lab/scripts/test_preview_scene.py;tests/benchmark/test_cobotmagic_drives.py;tests/examples/atomic_skill/test_support.py",
+      "changed": "Reclassify CPU-only subprocess_sim and pure-mock no_sim tests onto accurate lanes (test_workloads_sim.py -> subprocess_sim; test_usd_scene_import.py[usd] -> CPU subprocess_sim with gpu restricted to gaussian_zip; 3 mock-only tests -> no_sim); reduce handover grasp-cache generation search budget (stable_poses 2->1, directions 16->8, max_drops 16->8, num_envs 256->64); tier redundant matrix entries (layout sampling 8-row variant and 2 extra Newton grippers in grasp physical metrics) to slow while keeping representative PR coverage.",
+      "tiered_to_slow": [
+        "tests/lab/expansion/test_layout_sampling_sim.py::test_conditional_layout_uses_one_world_and_real_rows[eight-rows]",
+        "tests/benchmark/grasp_pose_generator/test_physical_metrics.py::test_gpu_cli_isolates_missed_and_held_grasps[newton-CobotMagicV100Gripper]",
+        "tests/benchmark/grasp_pose_generator/test_physical_metrics.py::test_gpu_cli_isolates_missed_and_held_grasps[newton-TianjiMarvinGripper]"
+      ],
+      "contract": "CPU-only subprocess and mock suites run in parallel fast lane without GPU; handover grasp-cache test still generates both hand .pt caches and verifies cache reuse; 4-row layout still exercises both robot_first and scene_first rows; Newton and PhysX FrankaPandaHand grasp CLI checks stay in PR and nightly keeps all tiered entries."
+    },
+    {
+      "owner": "embodichain/data/dataset.py;tests/wheel_support.py;tests/test_benchmark_package.py;tests/test_task_program_package_data.py;tests/gen_sim/services/test_wheel_configuration.py",
+      "changed": "Add thread-safe archive-stat-verified in-process cache in get_data_path() with 1 MiB MD5 chunking; share a single session-scoped non-editable wheel build via FileLock across the three wheel packaging tests and mark test_task_program_package_data.py no_sim.",
+      "contract": "get_data_path() invalidates immediately on archive mtime_ns/size change, missing/empty extract_dir, data root change, or monkeypatched EmbodiChainDataset.__init__ (covered by regression test in tests/data/test_dataset.py). All three wheel tests retain their independent consumer installations and stale-module/metadata/CLI assertions."
     }
   ],
   "measurement": "Report original, cleaned and final execution policy separately. Preserve raw failures/skips and explicitly list removed/consolidated coverage; do not add stage percentages. Use the same qualified CXX compiler and JIT-cache policy for both variants and retain their environment metadata. Original solver pose-reference assertions are unchanged."

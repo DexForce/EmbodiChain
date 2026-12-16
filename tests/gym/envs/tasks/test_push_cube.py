@@ -33,6 +33,10 @@ from embodichain.lab.gym.envs import EmbodiedEnv
 from embodichain.lab.gym.envs.managers import EventManager, SceneEntityCfg
 from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
 from embodichain.lab.sim.cfg import VisualObjectCfg
+from embodichain.lab.task_program.integrations.simulation.push_cube_feedback import (
+    _PushCubeFeedbackGeometry,
+    _push_cube_physical_state,
+)
 
 
 def _configuration(filename: str):
@@ -253,9 +257,7 @@ def test_expert_segments_take_geometry_and_timing_from_configuration(monkeypatch
 
 @pytest.mark.requires_sim
 @pytest.mark.gpu
-@pytest.mark.parametrize(
-    "consumer", ["policy", "rollout", "history", "reward", "termination"]
-)
+@pytest.mark.parametrize("consumer", ["policy", "rollout", "history", "reward"])
 def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
     import gymnasium as gym
     from embodichain.lab.gym.envs import StepObservationWrapper
@@ -276,19 +278,11 @@ def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
         obs, _ = env.reset(seed=41)
         raw = env.unwrapped
         camera = raw.sensors["cam_high"]
-        if consumer == "termination":
-
-            def image_timeout(obs, info):
-                # Any finite pixel, including a black one, triggers this timeout.
-                return obs["sensor", "cam_high", "color"][:, 0, 0, 0].isfinite()
-
-            monkeypatch.setattr(raw, "check_truncated", image_timeout)
-            raw._replay_no_auto_reset = True
         qpos = obs["robot", "qpos"]
         action = torch.cat((qpos[:, :7], torch.full_like(qpos[:, :1], -1)), -1)
         sequence = camera.get_capture_metadata()["capture_sequence"]
         env.request_step_observation("proprio")
-        obs, reward, _, truncated, info = env.step(action)
+        obs, reward, *_ = env.step(action)
         assert set(obs.keys()) == {"robot"}
         expected_sequence = sequence + int(consumer != "policy")
         assert camera.get_capture_metadata()["capture_sequence"] == expected_sequence
@@ -303,13 +297,6 @@ def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
             torch.testing.assert_close(
                 reward, camera.get_data()["color"][:, 0, 0, 0].float()
             )
-        elif consumer == "termination":
-            assert truncated.all() and info["terminal_observation_mask"].all()
-            torch.testing.assert_close(
-                info["terminal_observation"]["sensor", "cam_high", "color"],
-                camera.get_data()["color"],
-            )
-            return
 
         obs, *_ = env.step(action)
         assert (
@@ -318,5 +305,122 @@ def test_visual_step_request_respects_frame_consumers(consumer, monkeypatch):
         torch.testing.assert_close(
             obs["sensor", "cam_high", "color"], camera.get_data()["color"]
         )
+
+        if consumer == "policy":
+            # The same scene must still capture a terminal frame for a proprio step.
+            def image_timeout(obs, info):
+                return obs["sensor", "cam_high", "color"][:, 0, 0, 0].isfinite()
+
+            monkeypatch.setattr(raw, "check_truncated", image_timeout)
+            raw._replay_no_auto_reset = True
+            sequence = camera.get_capture_metadata()["capture_sequence"]
+            env.request_step_observation("proprio")
+            obs, _, _, truncated, info = env.step(action)
+            assert set(obs.keys()) == {"robot"}
+            assert camera.get_capture_metadata()["capture_sequence"] == sequence + 1
+            assert truncated.all() and info["terminal_observation_mask"].all()
+            torch.testing.assert_close(
+                info["terminal_observation"]["sensor", "cam_high", "color"],
+                camera.get_data()["color"],
+            )
     finally:
         env.close()
+
+
+def test_feedback_reacquires_from_measured_lateral_and_front_displacements():
+    cube = torch.eye(4).repeat(5, 1, 1)
+    cube[:, :3, 3] = torch.tensor([-0.52, -0.08, 0.02])
+    goal = torch.eye(4).repeat(5, 1, 1)
+    goal[:, :3, 3] = torch.tensor([-0.32, -0.08, 0.001])
+    tcp = torch.eye(4).repeat(5, 1, 1)
+    tcp[:, :3, :3] = torch.diag(torch.tensor([-1.0, 1.0, -1.0]))
+    tcp[:, :3, 3] = torch.tensor(
+        [
+            [-0.60, -0.08, 0.18],
+            [-0.565, -0.08, 0.025],
+            [-0.56, -0.04, 0.025],
+            [-0.49, -0.08, 0.025],
+            [-0.60, -0.08, 0.025],
+        ]
+    )
+    tcp[4, :3, :3] = torch.eye(3)
+    cube_before, tcp_before = cube.clone(), tcp.clone()
+    target, grip, valid, info = _PushCubeFeedbackGeometry().resolve(cube, goal, tcp)
+    torch.testing.assert_close(
+        target[:, :3, 3],
+        torch.tensor(
+            [
+                [-0.60, -0.08, 0.025],
+                [-0.48, -0.08, 0.025],
+                [-0.56, -0.04, 0.18],
+                [-0.49, -0.08, 0.18],
+                [-0.60, -0.08, 0.18],
+            ]
+        ),
+    )
+    assert info["phase"].tolist() == [1, 2, 0, 0, 0]
+    assert valid.all() and not grip.any()
+    torch.testing.assert_close(cube, cube_before)
+    torch.testing.assert_close(tcp, tcp_before)
+
+
+def test_feedback_tracks_new_cube_goal_direction_and_holds_success():
+    cube = torch.eye(4).repeat(3, 1, 1)
+    cube[:, :3, 3] = torch.tensor(
+        [[-0.52, -0.08, 0.02], [-0.33, -0.08, 0.02], [-0.52, -0.08, -0.06]]
+    )
+    goal = torch.eye(4).repeat(3, 1, 1)
+    goal[:, :3, 3] = torch.tensor(
+        [[-0.52, 0.12, 0.001], [-0.32, -0.08, 0.001], [-0.32, -0.08, 0.001]]
+    )
+    tcp = torch.eye(4).repeat(3, 1, 1)
+    tcp[:, :3, :3] = torch.diag(torch.tensor([-1.0, 1.0, -1.0]))
+    tcp[:, :3, 3] = torch.tensor([-0.6, -0.08, 0.025])
+    target, _, valid, info = _PushCubeFeedbackGeometry().resolve(cube, goal, tcp)
+    # Clear the table before translating behind the displaced push direction.
+    torch.testing.assert_close(target[0, :3, 3], torch.tensor([-0.6, -0.08, 0.18]))
+    tcp[0, 2, 3] = 0.18
+    next_target, _, _, _ = _PushCubeFeedbackGeometry().resolve(cube, goal, tcp)
+    torch.testing.assert_close(
+        next_target[0, :3, 3], torch.tensor([-0.52, -0.16, 0.18])
+    )
+    torch.testing.assert_close(target[1, :3, 3], torch.tensor([-0.6, -0.08, 0.18]))
+    assert info["phase"][:2].tolist() == [0, 3]
+    assert valid.tolist() == [True, True, False]
+
+
+def test_feedback_physical_metric_keeps_reference_radius_and_height_boundaries():
+    cube = torch.eye(4).repeat(4, 1, 1)
+    cube[:, :3, 3] = torch.tensor(
+        [[0.099, 0, 0.02], [0.101, 0, 0.02], [0.01, 0, -0.1], [0.01, 0, 0.2]]
+    )
+    success, fail, _ = _push_cube_physical_state(cube, torch.eye(4).repeat(4, 1, 1))
+    assert success.tolist() == [True, False, False, False]
+    assert fail.tolist() == [False, False, True, False]
+
+
+def test_feedback_descent_retains_measured_corridor_at_native_guard_boundary():
+    # Failed native attempt2, scene seed615201, pre-control87. The tool is
+    # 14.011 mm from its approach point but remains in the valid rear corridor.
+    cube = torch.eye(4).unsqueeze(0)
+    cube[0, :3, 3] = torch.tensor([-0.46746755, -0.14189403, 0.02099996])
+    goal = torch.eye(4).unsqueeze(0)
+    goal[0, :3, 3] = torch.tensor([-0.26746827, -0.14189333, 0.001])
+    tcp = torch.tensor(
+        [
+            [-0.99997818, 0.00067514, 0.00656584, -0.53664011],
+            [0.00068158, 0.99999917, 0.00099018, -0.13300169],
+            [-0.00656507, 0.00099464, -0.99997795, 0.13353151],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    ).unsqueeze(0)
+    target, _, valid, info = _PushCubeFeedbackGeometry().resolve(cube, goal, tcp)
+    assert valid.item() and info["phase"].item() == 1
+    assert target[0, 2, 3].item() == pytest.approx(0.025)
+    # Genuine lateral escape must still lift before translating behind again.
+    tcp[0, 1, 3] = cube[0, 1, 3] + 0.02
+    tcp[0, 2, 3] = 0.06
+    escaped, _, _, escaped_info = _PushCubeFeedbackGeometry().resolve(cube, goal, tcp)
+    assert escaped_info["phase"].item() == 0
+    torch.testing.assert_close(escaped[0, :2, 3], tcp[0, :2, 3])
+    assert escaped[0, 2, 3].item() == pytest.approx(0.18)

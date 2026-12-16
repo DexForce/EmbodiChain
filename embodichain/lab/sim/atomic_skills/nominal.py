@@ -88,6 +88,8 @@ class InstantiatedSkillMotion:
     refinement_report: Mapping[str, object] = field(default_factory=dict)
     refinement_original_tcp: torch.Tensor | None = None
     refinement_target_tcp: torch.Tensor | None = None
+    grasp_qpos: torch.Tensor | None = None
+    """Label-selected closing target for a semantically reconstructed pick."""
 
     def __post_init__(self) -> None:
         report = deepcopy(dict(self.refinement_report))
@@ -284,6 +286,21 @@ class InstantiatedSkillMotion:
             raise ValueError(
                 "joint_names must describe the complete unique joint layout"
             )
+        if self.grasp_qpos is not None:
+            command = self.grasp_qpos
+            if (
+                self.gripper_mode != "semantic"
+                or self.grasp_pose is None
+                or not isinstance(command, torch.Tensor)
+                or command.ndim != 2
+                or command.shape[0] != self.trajectory.batch_size
+                or not command.is_floating_point()
+                or not torch.isfinite(command).all()
+            ):
+                raise ValueError(
+                    "grasp_qpos requires a semantic grasp pose and finite hand commands"
+                )
+            object.__setattr__(self, "grasp_qpos", command.detach().clone())
         if self.grasp_pose is not None:
             grasp = self.grasp_pose
             if (

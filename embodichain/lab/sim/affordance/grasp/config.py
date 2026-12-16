@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from numbers import Real
 
 import numpy as np
 
@@ -27,7 +28,53 @@ from embodichain.utils import configclass
 __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
-VALIDATION_REVISION = 6
+VALIDATION_REVISION = 10
+DEFAULT_PRELOAD_RATIO = 0.1
+DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
+
+
+def _closing_policy(closing_mode: str, preload_ratio: float) -> dict:
+    """Canonicalize physical trial settings before signing or executing a job."""
+    if closing_mode not in ("open_length", "fixed"):
+        raise ValueError("closing_mode must be 'open_length' or 'fixed'.")
+    if (
+        isinstance(preload_ratio, bool)
+        or not isinstance(preload_ratio, Real)
+        or not 0 <= preload_ratio <= 1
+    ):
+        raise ValueError("preload_ratio must be a finite number between 0 and 1.")
+    return {
+        "closing_mode": closing_mode,
+        "preload_ratio": float(preload_ratio) if closing_mode == "open_length" else 0.0,
+    }
+
+
+def _tcp_approach_min_cosine(tolerance_deg: float | None) -> float:
+    """Resolve a live query's maximum angle from the requested direction to TCP +Z."""
+    if tolerance_deg is None:
+        tolerance_deg = DEFAULT_TCP_APPROACH_TOLERANCE_DEG
+    return math.cos(math.radians(tolerance_deg))
+
+
+def _normalize_validation_directions(value: object) -> np.ndarray:
+    """Return the unit vectors used by label trials in float32."""
+    directions = np.asarray(value, dtype=np.float64)
+    if (
+        directions.ndim != 2
+        or directions.shape[1] != 3
+        or not len(directions)
+        or not np.isfinite(directions).all()
+    ):
+        raise ValueError("Validation approach directions require finite 3D vectors.")
+    scale = np.abs(directions).max(axis=1, keepdims=True)
+    if (scale == 0).any():
+        raise ValueError("Validation approach directions must be nonzero.")
+    directions = directions / scale
+    unit = (directions / np.linalg.norm(directions, axis=1, keepdims=True)).astype(
+        np.float32
+    )
+    unit[unit == 0.0] = 0.0
+    return unit
 
 
 @configclass

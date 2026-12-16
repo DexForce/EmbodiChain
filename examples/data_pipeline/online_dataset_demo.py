@@ -91,10 +91,15 @@ def _build_engine(args: argparse.Namespace) -> OnlineDataEngine:
     embodiment["component"] = str(
         (config_path.parent / embodiment["component"]).resolve()
     )
-    gym_config["task_program"] = {
-        key: str((config_path.parent / value).resolve())
-        for key, value in gym_config["task_program"].items()
-    }
+    task_program = gym_config["task_program"]
+    for key in ("program", "integration", "execution_policy"):
+        selector = task_program[key]
+        if isinstance(selector, str):
+            task_program[key] = str((config_path.parent / selector).resolve())
+        elif "component" in selector:
+            selector["component"] = str(
+                (config_path.parent / selector["component"]).resolve()
+            )
 
     gym_config["headless"] = True
     gym_config.setdefault("renderer", "hybrid")

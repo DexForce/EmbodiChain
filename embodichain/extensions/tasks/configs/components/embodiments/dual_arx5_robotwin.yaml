@@ -1,0 +1,251 @@
+# Two ARX5 arms at the RoboTwin bench with a head camera and two wrist cameras.
+embodiment_id: dual_arx5_robotwin
+simulation:
+  uid: DualARX5
+  urdf_cfg:
+    fname: dual_arx5_robotwin
+    components:
+    - component_type: left_arm
+      urdf_path: ARX5/X5A.urdf
+      transform: [[0.0, -1.0, 0.0, -0.3], [1.0, 0.0, 0.0, -0.35], [0.0, 0.0, 1.0, 0.784], [0.0, 0.0, 0.0, 1.0]]
+    - component_type: right_arm
+      urdf_path: ARX5/X5A.urdf
+      transform: [[0.0, -1.0, 0.0, 0.3], [1.0, 0.0, 0.0, -0.35], [0.0, 0.0, 1.0, 0.784], [0.0, 0.0, 0.0, 1.0]]
+  init_pos: [0.0, 0.0, 0.0]
+  init_rot: [0.0, 0.0, 0.0]
+  init_qpos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.044, 0.044, 0.044, 0.044]
+  init_qpos_joint_names: [left_joint1, right_joint1, left_joint2, right_joint2, left_joint3, right_joint3, left_joint4,
+    right_joint4, left_joint5, right_joint5, left_joint6, right_joint6, left_joint7, left_joint8, right_joint7,
+    right_joint8]
+  control_parts:
+    left_arm: [left_joint1, left_joint2, left_joint3, left_joint4, left_joint5, left_joint6]
+    right_arm: [right_joint1, right_joint2, right_joint3, right_joint4, right_joint5, right_joint6]
+    left_eef: [left_joint7, left_joint8]
+    right_eef: [right_joint7, right_joint8]
+    both_arms: [left_joint1, left_joint2, left_joint3, left_joint4, left_joint5, left_joint6, right_joint1, right_joint2,
+      right_joint3, right_joint4, right_joint5, right_joint6]
+    both_grippers: [left_joint7, left_joint8, right_joint7, right_joint8]
+  solver_cfg:
+    left_arm:
+      class_type: PytorchSolver
+      root_link_name: left_base_link
+      end_link_name: left_link6
+      tcp: [[0.0, 0.0, 1.0, 0.145], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+      ik_wrap_to_seed: true
+    right_arm:
+      class_type: PytorchSolver
+      root_link_name: right_base_link
+      end_link_name: right_link6
+      tcp: [[0.0, 0.0, 1.0, 0.145], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+      ik_wrap_to_seed: true
+  joint_drive_props:
+    drive_type: force
+    stiffness:
+      (left|right)_(joint1|joint2|joint3|joint4|joint5|joint6): 1000.0
+      (left|right)_(joint7|joint8): 1000.0
+    damping:
+      (left|right)_(joint1|joint2|joint3|joint4|joint5|joint6): 200.0
+      (left|right)_(joint7|joint8): 200.0
+    max_effort:
+      (left|right)_(joint1|joint2|joint3|joint4|joint5|joint6): 100000.0
+      (left|right)_(joint7|joint8): 10000.0
+  root_props:
+    fixed_base: true
+  attrs:
+    material_props:
+      static_friction: 0.5
+      dynamic_friction: 0.5
+      restitution: 0.0
+    rigid_props:
+      min_position_iters: 10
+      min_velocity_iters: 1
+      has_gravity: false
+  sensors:
+  - sensor_type: Camera
+    uid: cam_left_wrist
+    width: 640
+    height: 480
+    near: 0.005
+    far: 10.0
+    intrinsics: [717.284391, 717.284391, 320.0, 240.0]
+    extrinsics:
+      parent: left_link6
+      pos: [0.0845, -0.0, 0.05]
+      quat: [0.579237, -0.405571, -0.405568, 0.579233]
+  - sensor_type: Camera
+    uid: cam_right_wrist
+    width: 640
+    height: 480
+    near: 0.005
+    far: 10.0
+    intrinsics: [717.284391, 717.284391, 320.0, 240.0]
+    extrinsics:
+      parent: right_link6
+      pos: [0.0845, -0.0, 0.05]
+      quat: [0.579237, -0.405571, -0.405568, 0.579233]
+sensor:
+- sensor_type: Camera
+  uid: cam_head
+  width: 640
+  height: 480
+  near: 0.01
+  far: 10.0
+  intrinsics: [717.284391, 717.284391, 320.0, 240.0]
+  extrinsics:
+    eye: [-0.032, -0.87, 1.91]
+    target: [-0.032, -0.27, 1.11]
+    up: [0.0, 0.8, 0.6]
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: dual_arx5_robotwin
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      command_preset: left_arm_postures
+      capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position,
+        kinematics.forward]
+    - endpoint_id: grasp
+      control_part: left_eef
+      command_preset: left_parallel_gripper
+      capabilities: [interaction.grasp]
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      command_preset: right_arm_postures
+      capabilities: [kinematics.inverse, kinematics.batch_inverse, motion.cartesian_pose, motion.joint_position,
+        kinematics.forward]
+    - endpoint_id: grasp
+      control_part: right_eef
+      command_preset: right_parallel_gripper
+      capabilities: [interaction.grasp]
+  - resource_id: both
+    members: [left, right]
+    endpoints:
+    - endpoint_id: motion
+      control_part: both_arms
+      capabilities: [motion.joint_position]
+    - endpoint_id: grasp
+      control_part: both_grippers
+      command_preset: dual_grip
+      capabilities: [interaction.grasp]
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  - preset_id: left_parallel_gripper
+    control_part: left_eef
+    commands:
+      open: [0.044, 0.044]
+      grasp: [0.0, 0.0]
+  - preset_id: right_parallel_gripper
+    control_part: right_eef
+    commands:
+      open: [0.044, 0.044]
+      grasp: [0.0, 0.0]
+  - preset_id: dual_grip
+    control_part: both_grippers
+    commands:
+      open: [0.044, 0.044, 0.044, 0.044]
+      grasp: [0.0, 0.0, 0.0, 0.0]
+  runtime_services:
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts: [left_eef, right_eef]
+      open_qpos: [0.044, 0.044]
+      minimum_displacement: 0.004
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        gripper:
+          uid: ARX5Gripper
+          fpath: ARX5/X5A.urdf
+          extract_subtree: true
+          reference_link: link6
+          root_from_reference: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0,
+              1.0]]
+          control_parts:
+            eef: [joint7, joint8]
+          solver_cfg: {}
+          init_qpos: [0.044, 0.044]
+          joint_drive_props:
+            drive_type: force
+            stiffness: 1000.0
+            damping: 100.0
+            max_effort: 40.0
+          joint_commands:
+            open:
+              joint7: 0.044
+              joint8: 0.044
+            grasp:
+              joint7: 0.0
+              joint8: 0.0
+          default_root_from_tcp: [[0.0, 0.0, 1.0, 0.145], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0,
+              0.0, 1.0]]
+          root_from_contact_frame: [[0.0, 0.0, 1.0, 0.145], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0,
+              0.0, 1.0]]
+          qpos_limits:
+            joint7: [0.0, 0.044]
+            joint8: [0.0, 0.044]
+          mesh_paths: {}
+          catalog_id: ARX5Gripper
+          model_id: arx5_gripper
+          root_link: link6
+          collision_links: [link6, link7, link8]
+          pad_links: [link7, link8]
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators: [antipodal_parallel_jaw]
+      right_eef:
+        kind: antipodal_parallel_jaw
+        gripper:
+          uid: ARX5Gripper
+          fpath: ARX5/X5A.urdf
+          extract_subtree: true
+          reference_link: link6
+          root_from_reference: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0,
+              1.0]]
+          control_parts:
+            eef: [joint7, joint8]
+          solver_cfg: {}
+          init_qpos: [0.044, 0.044]
+          joint_drive_props:
+            drive_type: force
+            stiffness: 1000.0
+            damping: 100.0
+            max_effort: 40.0
+          joint_commands:
+            open:
+              joint7: 0.044
+              joint8: 0.044
+            grasp:
+              joint7: 0.0
+              joint8: 0.0
+          default_root_from_tcp: [[0.0, 0.0, 1.0, 0.145], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0,
+              0.0, 1.0]]
+          root_from_contact_frame: [[0.0, 0.0, 1.0, 0.145], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0,
+              0.0, 1.0]]
+          qpos_limits:
+            joint7: [0.0, 0.044]
+            joint8: [0.0, 0.044]
+          mesh_paths: {}
+          catalog_id: ARX5Gripper
+          model_id: arx5_gripper
+          root_link: link6
+          collision_links: [link6, link7, link8]
+          pad_links: [link7, link8]
+          min_opening_width: 0.001
+          max_opening_width: 0.088
+          grasp_generators: [antipodal_parallel_jaw]
+  evaluation_links:
+    left_first_grasp_finger: left_link7
+    left_second_grasp_finger: left_link8
+    right_first_grasp_finger: right_link7
+    right_second_grasp_finger: right_link8

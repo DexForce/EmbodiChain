@@ -293,8 +293,8 @@ def _runtime_entities(
                 collision.acd_method = "vhacd"
             runtime["shape"]["collision"] = collision.to_dict()
         entity = RigidObjectCfg.from_dict(runtime)
-        # from_dict infers extrinsic xyz. Portable exports and SceneFragment
-        # use intrinsic XYZ, so supply the authoritative rigid matrix explicitly.
+        # The entry's rigid matrix is authoritative; init_rot keeps its
+        # intrinsic X-Y-Z angles.
         _set_pose(entity, _entry_pose(entry))
         entity.init_rot = tuple(entry.get("init_rot", (0.0, 0.0, 0.0)))
         entities.append(entity)

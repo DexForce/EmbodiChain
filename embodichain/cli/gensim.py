@@ -41,7 +41,7 @@ _DOMAINS = {
     },
     "asset": {
         "ingest": (
-            "embodichain.gen_sim.asset_engine.cli.start:main",
+            "embodichain.gen_sim.asset_engine.cli.start:_ingest_main",
             "Convert an existing asset directory into a SimReady asset.",
         ),
     },

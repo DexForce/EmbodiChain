@@ -1,0 +1,101 @@
+program_id: robotwin_stack_blocks_three
+instruction: Use the left arm to pick up the red cube on the left side of the table and place it on the middle of
+  the table. Next, use the right arm to pick up the green cube on the right side and place it on top of the cube
+  that was placed in the first step. Finally, use the right arm to pick up the blue cube near the right edge of
+  the table and place it on top of the cube that was placed in the second step. Release each cube after placing
+  it.
+targets: {}
+program:
+- segment: pick_red_cube
+  steps:
+    pick:
+      object: red_cube
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: red_cube
+      minimum_lift: 0.03
+- segment: place_red_cube_in_middle
+  steps:
+  - place:
+      object: red_cube
+      'on': on_table_middle
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: red_cube
+  validators:
+  - object_relative_position:
+      object: red_cube
+      reference: table_middle
+      position_offset: [0.0, -0.13, 0.05]
+      position_tolerance: [0.03, 0.03, 0.02]
+- segment: pick_green_cube
+  steps:
+    pick:
+      object: green_cube
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: green_cube
+      minimum_lift: 0.03
+- segment: place_green_cube_on_red
+  steps:
+  - place:
+      object: green_cube
+      'on': on_red_cube
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: green_cube
+  validators:
+  - object_near_relative_target:
+      object: green_cube
+      reference: red_cube
+      displacement: [0.0, 0.0, 0.05]
+      position_tolerance: 0.015
+- segment: pick_blue_cube
+  steps:
+    pick:
+      object: blue_cube
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: blue_cube
+      minimum_lift: 0.03
+- segment: place_blue_cube_on_green
+  steps:
+  - place:
+      object: blue_cube
+      'on': on_green_cube
+      resources:
+        primary: right
+  - registered:
+      call_id: simulation.park
+      arguments: {}
+      resources:
+        primary: right
+  post:
+  - wait_stable:
+      entity: blue_cube
+  validators:
+  - object_near_relative_target:
+      object: blue_cube
+      reference: green_cube
+      displacement: [0.0, 0.0, 0.05]
+      position_tolerance: 0.015

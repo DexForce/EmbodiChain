@@ -42,7 +42,7 @@ To upload images to a PR -- simply drag and drop an image while in edit mode and
 ## Checklist
 
 - [ ] I have run the `black .` command to format the code base.
-- [ ] I reviewed affected documentation and agent context, updated it where needed, or explained why no update was needed.
+- [ ] I reviewed affected user-facing Sphinx docs (`docs/source/`) and `agent_context/` (`context.py affected --base origin/main --explain`), updated them where needed, or explained why no update was needed.
 - [ ] Public API changes are reflected in the API docs (`python docs/scripts/check_api_docs.py`), if applicable
 - [ ] I verified appropriate behavioral coverage, reviewed the necessity of added or extended tests, and explained when no new tests were needed.
 - [ ] Dependencies have been updated, if applicable.

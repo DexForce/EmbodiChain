@@ -7,12 +7,12 @@ and evaluation remain application responsibilities.
 
 ## Runtime structure
 
-Solid arrows show data flow; dotted arrows show application control. The three
-`BatchSource` implementations are alternatives, not an automatic mixed replay.
+Solid arrows show data flow. Dotted arrows show application control. Each
+`BatchSource` selects its configured live or stored input.
 
 ```mermaid
 flowchart TB
-    Producer["Expert producer"] --> Engine["OnlineDataEngine<br/>Shared CPU cache, locked copy and quotas"]
+    Producer["Expert producer"] --> Engine["OnlineDataEngine<br/>L1 shared CPU cache, locked copy and quotas"]
     Engine --> Source["BatchSource<br/>Owned causal batches"]
     Stored["Resident tensors / LeRobot files"] --> Source
     Source --> Learner["Learner<br/>Direct sampling or SequenceDataset"]
@@ -33,11 +33,39 @@ training does not automatically persist every sample. The evaluator loads
 checkpoints and measures student rollouts; it has no implemented feedback edge
 that requests targeted collection from the producer.
 
+## L1 and L2 caches
+
+The grouped workflows here require [grouped publication (#1268)](https://github.com/DexForce/EmbodiChain/pull/1268)
+and [standard DAgger and shared L2 (#1327)](https://github.com/DexForce/EmbodiChain/pull/1327).
+
+| Storage | Owner and data | Lifetime |
+| --- | --- | --- |
+| **L1 shared CPU cache** | `OnlineDataEngine` stores a parallel rollout as one trajectory row per environment, then publishes the rows as a group. Sampling copies eligible rows from published groups under the shared lock. | The selected release policy gates reuse of an occupied group. |
+| **L2 local CPU cache** | The consumer uses `TensorCache` for selected retiring anchors or cached reads of immutable shards. Indexed reads return owned rows. | Tensor bytes and optional entry count bound residency. The learner chooses replay indices and its live/history mix. |
+| **Durable archive** | `TensorShardStore` holds immutable tensor shards and their committed manifest. Standard DAgger samples from that cumulative history. | The archive preserves the historical training rows across L2 eviction. |
+
+**Retained-anchor replay.** Every episode in the destination
+group must reach the minimum committed draw count before its slot can be reused.
+Successful live optimizer updates commit those draws. On a ready manual grouped
+CPU engine, `configure_l2_cache()` can enable bounded FIFO retention. ODS captures
+selected valid anchors and masked action targets before authorizing
+replacement. The learner chooses its live and retained samples. L2 reads
+carry zero live draw credits.
+
+**Standard DAgger with archive replay.** The collector copies valid frames
+from L1, commits the immutable shards and cumulative manifest, then
+acknowledges the group under `consumer_ack`. The learner samples frame indices
+from the committed history. A cache miss loads the selected shard from disk.
+LRU evicts resident shards to make room in L2. Both cached and uncached shards
+remain in the archive's sampling pool.
+
 ## Module ownership
 
 | Layer | Public owner and responsibility |
 | --- | --- |
 | Production and shared state | `engine/data.py`: lifecycle, worker health, publication, sampling, generation accounting, provenance and optional live delivery ledger. |
+| Local tensor cache | `datasets/tensor_cache.py`: bounded CPU tensor entries, FIFO/LRU eviction, and owned indexed reads. |
+| Durable DAgger ingest | `learning/il/ods.py` commits labels before acknowledging an L1 group. `datasets/tensor_shards.py` owns immutable shards and cached reads. |
 | Language metadata | `engine/language.py`: append-only engine-local task/subtask dictionaries used by copied numeric language IDs. |
 | Planning | `configuration.py`: typed reuse/runtime inputs, measured-rate calculations and immutable `ODSConfiguration`. The host applies the plan. |
 | Owner-side flow control | `runtime.py`: opt-in `ODSFlowController` for manual refill, bounded waits, lifecycle draining and plan-based batch pacing. The application starts/stops the engine and owns training. |
@@ -46,7 +74,7 @@ that requests targeted collection from the producer.
 | Numeric SDK loading | `datasets/lerobot.py`: `LeRobotDataSource`, explicit field mapping, bounded reads and a resident allocation limit. |
 | Iteration | `datasets/sequence_data.py`: `SequenceDataset`. `OfflineDataset` aliases it; `OnlineDataset` retains the existing chunk API and opt-in context iteration. |
 | Shared numerical sampling | `datasets/_sampling.py`: window indices, padding and quota-draw helpers used without combining source lifecycle/lock ownership. |
-| Application | `examples/ods/simple_bc_demo/`: local task/expert, feature definitions, model/loss, trainer, checkpoint/evaluator, writer, instrumentation and comparison. |
+| Application | `examples/learning/act/`: PushCube expert collection, grouped training, checkpoint selection and physical evaluation. |
 
 Schema validation cannot infer action meaning from a vector width. Observation
 timing, action semantics, order, step duration and any feature conversion must
@@ -56,9 +84,10 @@ origin IDs also do not establish portable dataset content identity.
 
 ## Online and offline execution
 
-**Live:** the owner starts the engine and waits for initial fill. The worker
-accepts task rollouts and publishes complete episodes. `OnlineDataSource`
-delegates to the engine's locked sampler and returns canonical owned contexts.
+In whole-buffer live mode, the owner starts the engine and waits for its initial
+fill. The worker accepts task rollouts and publishes complete episodes.
+`OnlineDataSource` delegates to the engine's locked sampler and returns
+canonical owned contexts.
 The host schedules further fills and training, optionally through
 `ODSFlowController`; shutdown belongs to the engine creator.
 Refill publishes batches of rows incrementally: readable rows can temporarily
@@ -101,12 +130,9 @@ training-efficiency advantage.
   The opt-in controller retries only these transient live errors up to its
   deadline while draining events and checking health. Worker/read failures
   propagate. Dataset iteration adds no hidden retry, refill or budget reset.
-- Model/optimizer/RNG recovery belongs to the application. The demo recreates a
-  live cache with a new run ID; exact replay-cache or protected offline-ledger
-  recovery is not implemented.
+- Model/optimizer/RNG recovery belongs to the application. Starting a new
+  engine creates a fresh live cache and run ID.
 
-See [configuration](configuration.md) for rate/cache formulas and runtime checks,
-and the [Dataset/source design](https://github.com/DexForce/EmbodiChain/blob/main/docs/architecture/dataset-loading-design.md)
-for implementation detail. Image/video sequence decoding, out-of-core loading,
-DAgger, feedback-driven collection, RLinf integration and general replay
-aggregation remain outside the implemented scope.
+See [configuration](configuration.md) for whole-buffer rate/cache formulas and
+runtime checks, and the [Dataset/source design](https://github.com/DexForce/EmbodiChain/blob/main/docs/architecture/dataset-loading-design.md)
+for live and resident source contracts.

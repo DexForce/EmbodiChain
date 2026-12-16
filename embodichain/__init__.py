@@ -14,14 +14,19 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
+from __future__ import annotations
+
 import os
 import sys
 
 embodichain_dir = os.path.dirname(__file__)
 
+# Keep public planner imports available from the package root on demand.
+__path__.append(os.path.join(embodichain_dir, "planning", "_compat"))
+
 
 # Read version from VERSION file
-def _get_version():
+def _get_version() -> str:
     version_file = os.path.join(embodichain_dir, "VERSION")
     try:
         with open(version_file, "r") as f:

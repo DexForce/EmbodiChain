@@ -3,16 +3,11 @@ EmbodiChain
 
 .. image:: ../../assets/imgs/teaser.jpg
 
-EmbodiChain is an end-to-end, GPU-accelerated framework for embodied AI.
-It brings robot simulation, generative data pipelines, and learning
-workflows together so you can build environments, collect
-demonstrations, train policies, and evaluate them in simulation.
-
-.. NOTE::
-   EmbodiChain is in Alpha and under active development. See the
-   `roadmap <resources/roadmap.html>`__ for planned work, and share bug
-   reports or feature requests through `GitHub
-   Issues <https://github.com/DexForce/EmbodiChain/issues>`__.
+**EmbodiChain** is a unified, GPU-accelerated platform for **Generative
+Simulation and Model Learning in Physical AI**. It integrates
+multiphysics simulation, reusable task execution, and Real2Sim/Gen2Sim
+workflows so you can build interactive worlds, scale robot experience,
+and learn both policies and dynamics models in simulation.
 
 Key Features
 ------------
@@ -161,8 +156,9 @@ for guidelines on how to get started.
 Publications
 ------------
 
-See `Academic Publications <resources/publications/README.html>`__ for a
-complete list of academic papers related to EmbodiChain.
+See `Academic
+Publications <https://dexforce.github.io/embodichain-site/en/research/>`__
+for a complete list of academic papers related to EmbodiChain.
 
 Citation
 --------
@@ -172,12 +168,12 @@ citing our work:
 
 .. code-block:: bibtex
 
-   @misc{EmbodiChain,
-     author = {EmbodiChain Developers},
-     title = {EmbodiChain: An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence},
-     month = {November},
-     year = {2025},
-     url = {https://github.com/DexForce/EmbodiChain}
+   @article{deng2026embodichaingenerativesimulationmodel,
+     title={{EmbodiChain}: Generative Simulation and Model Learning for {Physical AI}},
+     author={Yueci Deng and Junhui Chen and Yulong Wu and Menghong Xie and Yang Ju and Tao Wang and Siyuan Chen and Chen Ma and Keqi Ye and Zihao Yang and LiZhe Chen and Jian Chen and Jietao Chen and Lihao Zheng and Yunxin Tai and Yanjun Wei and Sheng Xu and Muzi Wang and Jiadong Lin and Wenda Shi and Xudong Han and Chen Yang and Chunhui Wen and Ruiyi Zhao and Ruixiang Wang and Zhen Yang and Ruixin Wu and Fengkai Liu and Chengkun Li and Kecheng Li and Ruixin Jin and Guiliang Liu and Kui Jia},
+     journal={arXiv preprint arXiv:2612.18550},
+     year={2026},
+     url={https://arxiv.org/abs/2612.18550}
    }
 
 .. code-block:: bibtex

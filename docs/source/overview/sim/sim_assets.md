@@ -93,7 +93,7 @@ member configuration.
 | :--- | :--- | :--- |
 | `uid` | `None` | Set a unique identifier for the asset in its manager. |
 | `init_pos` | `(0.0, 0.0, 0.0)` | Initial position in metres. Replicated procedural objects use the same arena-local placement in each environment. |
-| `init_rot` | `(0.0, 0.0, 0.0)` | Initial Euler angles in degrees. |
+| `init_rot` | `(0.0, 0.0, 0.0)` | Initial intrinsic X-Y-Z Euler angles in degrees (SciPy order `"XYZ"`). |
 | `init_local_pose` | `None` | Explicit 4×4 initial transform. It takes precedence over `init_pos` and `init_rot`. |
 
 Pose vectors use `[x, y, z, qx, qy, qz, qw]`. Arena-local poses are relative

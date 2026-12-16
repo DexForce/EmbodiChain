@@ -130,6 +130,7 @@ def generate_scene_from_image(
         scene_graph=scene_graph,
         output_root=resolved_output_root,
         vision_client=vlm_client,
+        scene_z_rotation_degrees=scene_z_rotation_degrees,
     )
     scene_exporter.export(include_delivery=True)
     log_info("Completed Scene Export")
@@ -219,6 +220,7 @@ def _generate_scene_assets(
             source_image_audit=source_image_audit,
             image_generation_client=ImageFacade(services),
             image_segmentation_client=SegmentationFacade(services),
+            services=services,
         )
     finally:
         geometry_generation_client.close()  # Kill the session to avoid resource leaks.

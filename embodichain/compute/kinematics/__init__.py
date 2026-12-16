@@ -25,6 +25,9 @@ provide simulation-independent computation for Torch learning layers."""
 
 from __future__ import annotations
 
+from importlib import import_module
+from typing import Any
+
 from embodichain.compute.kinematics.manipulability import (
     condition_number,
     select_jacobian_rows,
@@ -33,6 +36,7 @@ from embodichain.compute.kinematics.manipulability import (
 
 from .gravity import URDFGravityCompensation
 from .dls import damped_least_squares_step, solve_dls_ik
+from .periodic import nearest_periodic_equivalents
 from .pose_error import pose_error
 from .serial_chain import SerialChainKinematics
 from .features import heading_rotation, heading_kinematic_features
@@ -41,6 +45,10 @@ from .tree import TreeKinematics, LinkKinematics
 from .types import DifferentiableIKCfg, DifferentiableIKResult
 
 __all__ = [
+    "KinematicModel",
+    "FrameSelection",
+    "BatchedPoseFK",
+    "FKWorkspace",
     "URDFGravityCompensation",
     "matrix_product",
     "matrix_vector_product",
@@ -51,6 +59,7 @@ __all__ = [
     "damped_least_squares_step",
     "solve_dls_ik",
     "pose_error",
+    "nearest_periodic_equivalents",
     "SerialChainKinematics",
     "DifferentiableIKCfg",
     "DifferentiableIKResult",
@@ -58,3 +67,11 @@ __all__ = [
     "select_jacobian_rows",
     "yoshikawa_manipulability",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name in {"KinematicModel", "FrameSelection", "BatchedPoseFK", "FKWorkspace"}:
+        value = getattr(import_module(".pose_fk", __name__), name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

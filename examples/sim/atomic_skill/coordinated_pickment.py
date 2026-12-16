@@ -106,6 +106,9 @@ class PickmentObjectPreset:
     target_translation: tuple[float, float, float]
     target_world_yaw_deg: float
     hand_close_qpos: float
+    validation_support_up_axis: tuple[float, float, float] | None = None
+    settle_steps: int = 0
+    physics_steps_per_waypoint: int = 1
 
 
 OBJECT_PRESETS = {
@@ -147,12 +150,17 @@ OBJECT_PRESETS = {
         label="plastic_tray",
         mesh_path=get_data_path("PlasticTray/plastic_tray.glb"),
         init_xy=(-0.02, 0.02),
-        init_rot=(0.0, 0.0, 90.0),
+        # The GLB is Y-up. Angle the rim so both jaws can straddle it on each side.
+        init_rot=(90.0, 60.0, 0.0),
         surface_clearance=0.008,
         body_scale=(1.0, 1.0, 1.0),
         target_translation=(-0.12, -0.03, 0.12),
         target_world_yaw_deg=0.0,
         hand_close_qpos=0.026,
+        validation_support_up_axis=(0.0, 1.0, 0.0),
+        settle_steps=60,
+        # Give the loaded arms time to track each waypoint, including the move end.
+        physics_steps_per_waypoint=10,
     ),
 }
 PICKMENT_SAMPLE_INTERVAL = 96
@@ -164,7 +172,6 @@ PICKMENT_HOLD_STEPS = 4
 ROBOTIQ_2F_140_CLOSE_QPOS = 0.7
 # Calibrated for the plastic tray and UR5/DH PGI one-way contact.
 DEXUNI_TRAY_CLOSE_QPOS = 0.023
-TRAJECTORY_SIM_STEPS = 4
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -382,7 +389,7 @@ def run_coordinated_pickment_demo(
     preset = OBJECT_PRESETS[args.object]
     create_support_surface(sim)
     obj = create_pickment_object(sim, preset)
-    settle_object(sim, obj, step=0)
+    settle_object(sim, obj, step=preset.settle_steps)
     object_pose_batch = clone_local_pose_from_first_env(obj)
     obj.clear_dynamics()
     object_pose = object_pose_batch[0].to(device=sim.device, dtype=torch.float32)
@@ -434,6 +441,8 @@ def run_coordinated_pickment_demo(
             arm_control_part=side + "_arm",
             n_sample=args.n_sample,
             force_refresh=args.force_reannotate,
+            tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
+            validation_support_up_axis=preset.validation_support_up_axis,
         )
         for side, commands in (
             ("left", (left_open, left_close)),
@@ -493,7 +502,9 @@ def run_coordinated_pickment_demo(
                 skill_options=pickment_options,
             ),
         ),
-        engine.initial_context(control_dt=sim.sim_config.physics_dt),
+        engine.initial_context(
+            control_dt=preset.physics_steps_per_waypoint * sim.sim_config.physics_dt
+        ),
     )
     success = compiled.plan_success
     traj = compiled.trajectory.positions
@@ -501,8 +512,7 @@ def run_coordinated_pickment_demo(
         f"Plan coordinated pickment cost time: {time.time() - start_time:.2f} seconds"
     )
     if not success.all():
-        logger.log_warning("Failed to plan coordinated pickment trajectory.")
-        return
+        raise RuntimeError(f"Coordinated pickment planning failed: {success.tolist()}")
     joint_ids = list(range(robot.dof))
     log_skill_plan(
         robot,
@@ -534,7 +544,6 @@ def run_coordinated_pickment_demo(
         args,
         video_prefix=f"coordinated_pickment_{args.object}_auto_play",
         hold_steps=0,
-        trajectory_sim_steps=TRAJECTORY_SIM_STEPS,
         on_trajectory_step=log_execution,
         look_at=PICKMENT_RECORD_LOOK_AT,
     )

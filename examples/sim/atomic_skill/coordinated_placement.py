@@ -193,17 +193,17 @@ PAN_INIT_POS, PAN_INIT_ROT = transform_baseline_pose(
 BREAD_INIT_POS = (BREAD_INIT_POS[0], BREAD_INIT_POS[1], TABLE_TOP_Z + 0.045)
 PAN_INIT_POS = (PAN_INIT_POS[0], PAN_INIT_POS[1], TABLE_TOP_Z + 0.008)
 BREAD_GRASP_Z_CLEARANCE = 0.015
-PAN_GRASP_Z_CLEARANCE = 0.0
-# Use the straight outer handle rather than the rounded basin neck.
-PAN_GRASP_HANDLE_TIP_SHIFT = 0.055
+# Center the thin handle on the finger pads, clear of the step at their base.
+PAN_GRASP_Z_CLEARANCE = 0.022
 PAN_HANDLE_CLOSE_QPOS = 0.045
 DEXUNI_PAN_HANDLE_CLOSE_QPOS = 0.033
 PAN_PICK_SAMPLE_INTERVAL = 130
 PAN_PICK_HAND_INTERP_STEPS = 32
-BREAD_TARGET_HEIGHT_OFFSET = 0.0
+# Keep the release just above the raised VisACD collision surface.
+BREAD_TARGET_HEIGHT_OFFSET = 0.007
+MAX_SUPPORT_GAP_M = 0.012
 SUPPORT_TARGET_HEIGHT_OFFSET = 0.0
 PICK_APPROACH_DISTANCE = 0.12
-PLACE_LIFT_HEIGHT = 0.05
 TRAJECTORY_SIM_STEPS = 8
 
 
@@ -335,8 +335,9 @@ def create_pan(sim: SimulationManager) -> RigidObject:
             ),
             attrs=create_tutorial_rigid_body_physics(
                 mass=0.01,
-                dynamic_friction=0.97,
-                static_friction=0.99,
+                # Resist rotation about the pinched handle under the added load.
+                dynamic_friction=1.8,
+                static_friction=2.0,
                 angular_damping=2.0,
                 linear_damping=1.0,
                 contact_offset=0.001,
@@ -503,7 +504,6 @@ def run_coordinated_placement_demo(
         release=True,
         placing_height_offset=BREAD_TARGET_HEIGHT_OFFSET,
         support_height_offset=SUPPORT_TARGET_HEIGHT_OFFSET,
-        lift_height=PLACE_LIFT_HEIGHT,
         hand_interp_steps=10,
         hold_steps=6,
         retreat_steps=18,
@@ -537,13 +537,13 @@ def run_coordinated_placement_demo(
         sim.device,
         z_clearance=BREAD_GRASP_Z_CLEARANCE,
     )
+    # Stay near the handle root to limit torque when the bread lands.
     pan_grasp_pose = build_pan_handle_grasp_pose(
         pan_pose,
         pan_vertices,
         sim.device,
         z_clearance=PAN_GRASP_Z_CLEARANCE,
     )
-    pan_grasp_pose[:3, 3] += PAN_GRASP_HANDLE_TIP_SHIFT * pan_grasp_pose[:3, 1]
     pick_invocations = (
         engine.make_invocation(
             "pick_up",
@@ -629,7 +629,6 @@ def run_coordinated_placement_demo(
             raise RuntimeError(
                 f"Bread pickup did not lift the object: bread_lift={bread_lift.tolist()}."
             )
-        bread.clear_dynamics()
         replay_trajectory(
             sim,
             robot,
@@ -642,7 +641,6 @@ def run_coordinated_placement_demo(
             on_trajectory_step=log_trajectory_execution,
             record=False,
         )
-        pan.clear_dynamics()
         # Reconcile the projected task state with measurements before compiling
         # placement. This keeps the second stage robust to pick-up execution error.
         bread_pose_batch = (
@@ -655,8 +653,6 @@ def run_coordinated_placement_demo(
             .clone()
             .to(device=sim.device, dtype=torch.float32)
         )
-        bread.clear_dynamics()
-        pan.clear_dynamics()
         bread_pose = bread_pose_batch[0]
         pan_pose = pan_pose_batch[0]
         bread_lift = bread_pose_batch[:, 2, 3] - initial_bread_z
@@ -701,12 +697,14 @@ def run_coordinated_placement_demo(
         )
 
     support_target_pose = build_support_object_target_pose(pan_pose, sim.device)
+    pan_triangles = pan.get_triangles(env_ids=[0])[0]
     placing_target_pose = build_placing_object_target_pose(
         bread_pose,
         bread_vertices,
         pan_vertices,
         support_target_pose,
         sim.device,
+        pan_triangles=pan_triangles,
     )
     log_scene_targets(
         bread_pose,
@@ -811,10 +809,10 @@ def run_coordinated_placement_demo(
         bread_vertices,
         bread.get_triangles(env_ids=[0])[0],
         pan_vertices,
-        pan.get_triangles(env_ids=[0])[0],
+        pan_triangles,
         bread_final_pose,
         pan_final_pose,
-        maximum_support_gap_m=0.008,
+        maximum_support_gap_m=MAX_SUPPORT_GAP_M,
     )
     supported = torch.tensor(
         [row["qualified"] for row in placement["rows"]],

@@ -56,6 +56,62 @@ REPEATED_PICK_PLACE_SEGMENT_COUNT = 3
 REPEATED_PICK_PLACE_SEGMENT_STEP_COUNT = 80
 
 
+def test_cli_grasp_labels_select_only_supplied_keys_for_this_run(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    from embodichain.lab.sim.affordance.grasp import cache as grasp_cache
+
+    keys = [f"{'a' * 32}-{digit * 32}" for digit in "012"]
+    local = tmp_path / "validated"
+    local.mkdir()
+    poses = torch.eye(4)[None]
+    files = [tmp_path / f"{key}.pt" for key in keys]
+    for index, (path, dtype) in enumerate(
+        zip(files, (torch.float32, torch.float16, torch.bfloat16), strict=True)
+    ):
+        torch.save({"grasp_pose": poses.repeat(index, 1, 1).to(dtype)}, path)
+        torch.save({"grasp_pose": poses}, local / path.name)
+    monkeypatch.setattr(grasp_cache, "_LABEL_CACHE_DIR", local)
+    cache = grasp_cache.ValidatedGraspCache({}, {}, MagicMock(), MagicMock())
+    label_job = MagicMock()
+    monkeypatch.setattr(cache, "_label_job", label_job)
+    vertices, faces = torch.eye(3), torch.tensor([[0, 1, 2]])
+    counts = []
+
+    def plan(args, *, replay_observer):
+        for key in keys:
+            label_job.return_value = key, None, {}, None
+            labels, _, _ = cache._lookup(vertices, faces, None, None)
+            counts.append(len(labels["grasp_pose"]))
+
+    monkeypatch.setattr(run_task, "_run_gym_task", plan)
+    args = ["--gym-config", str(tmp_path / "task.yaml")]
+    run_task.cli(
+        [*args, "--grasp-labels", *map(str, files[:2]), "--grasp-labels", str(files[2])]
+    )
+    assert counts == [0, 1, 2]
+    assert f"2 validated grasps from {files[2]}" in capsys.readouterr().out
+
+    (tmp_path / "run.log").write_text("worker log")
+    (tmp_path / "unrelated.pt").write_bytes(b"not a grasp label file")
+    counts.clear()
+    run_task.cli([*args, "--grasp-labels", str(tmp_path)])
+    assert counts == [0, 1, 2]
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    with pytest.raises(FileNotFoundError, match=keys[0]):
+        run_task.cli([*args, "--grasp-labels", str(empty_dir)])
+    with pytest.raises(FileNotFoundError, match=keys[1]):
+        run_task.cli([*args, "--grasp-labels", str(files[0])])
+    cache.qualify = MagicMock()
+    with pytest.raises(ValueError, match="open_length"):
+        run_task.cli([*args, "--grasp-labels", str(files[0])])
+    cache.qualify = None
+    counts.clear()
+    run_task.cli(args)
+    assert counts == [1, 1, 1]
+
+
 def _task_program_payload() -> dict[str, object]:
     """Return one minimal strict Task Program payload."""
     return {

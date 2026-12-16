@@ -21,12 +21,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 import hashlib
 import json
+import math
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 import torch
 
-from embodichain.lab.sim.affordance.grasp.cache import validated_label_provider
+from embodichain.lab.sim.affordance.grasp.cache import (
+    RankedGrasps,
+    validated_label_provider,
+)
 
 from embodichain.lab.sim.motion.refinement import MotionRefinementCfg
 from embodichain.toolkits.graspkit.pg_grasp.fixed_geometry import (
@@ -63,6 +67,73 @@ def _world_goal(value: object, context: PlanningContext, name: str) -> np.ndarra
     return pose[0].detach().cpu().numpy()
 
 
+def _ranked_pick_refinements(
+    request: ResolvedSkillRequest,
+    generator: GraspPoseGenerator | None,
+    world_object: torch.Tensor,
+    direction: torch.Tensor,
+    *,
+    recorded_hand: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor | None, str] | None:
+    """Keep each eligible refinement TCP paired with its tested hand command."""
+    if validated_label_provider(generator) is None:
+        return None
+    endpoint = request.binding.endpoint("primary", "grasp")
+    commands = grasp_commands(
+        endpoint, num_envs=1, device=direction.device, dtype=direction.dtype
+    )
+    labels = validated_label_provider(
+        generator,
+        commands,
+        fixed_grasp=recorded_hand or "grasp" in endpoint.overridden_commands,
+        tcp_tolerance_deg=math.degrees(
+            request.skill_options.approach_alignment_max_angle
+        ),
+    )
+    affordance = request.goal.semantics.affordance
+    ranked = labels(
+        affordance.mesh_vertices,
+        affordance.mesh_triangles,
+        affordance.validation_attrs,
+        world_object,
+        direction,
+        request.skill_options.pick_object_part,
+        pose_adjustment=pickup_adjustment(request.skill_options),
+    )
+    local, order, cache_key = ranked
+    selected = order[0, order[0] >= 0]
+    close = ranked.close_qpos[selected] if isinstance(ranked, RankedGrasps) else None
+    return world_object @ local[selected], close, cache_key
+
+
+def _validated_pick_refinement_command(
+    request: ResolvedSkillRequest,
+    generator: GraspPoseGenerator | None,
+    object_pose: torch.Tensor,
+    grasp_pose: torch.Tensor,
+    index: object,
+) -> torch.Tensor:
+    """Resolve the reported candidate against the engine's own grasp labels."""
+    request.goal.semantics.affordance.require_whole_object_mesh()
+    pool = _ranked_pick_refinements(
+        request,
+        generator,
+        object_pose,
+        request.skill_options.approach_direction.to(object_pose),
+    )
+    if pool is None:
+        raise ValueError("External grasp refinement has no validated labels")
+    poses, commands, _ = pool
+    if (
+        commands is None
+        or type(index) is not int
+        or not 0 <= index < len(poses)
+        or not torch.allclose(poses[index : index + 1], grasp_pose, atol=1e-5, rtol=0)
+    ):
+        raise ValueError("External grasp does not match a validated refinement")
+    return commands[index : index + 1]
+
+
 def _pick_refinement_anchor(
     request: ResolvedSkillRequest,
     context: PlanningContext,
@@ -71,7 +142,9 @@ def _pick_refinement_anchor(
     cfg: MotionRefinementCfg,
     generators: Mapping[str, GraspPoseGenerator],
     motion_generator: object,
-) -> tuple[np.ndarray, str, dict[str, object]]:
+    *,
+    recorded_hand: bool = False,
+) -> tuple[np.ndarray, str, dict[str, object], torch.Tensor | None]:
     """Choose a bounded mesh-aware anchor without mutating source or task state."""
     goal = request.goal
     affordance = goal.semantics.affordance
@@ -106,6 +179,7 @@ def _pick_refinement_anchor(
     )
     digest.update(calibration.astype("<f8").tobytes())
     labels = None
+    commands_by_candidate = None
     if goal.grasp_xpos is not None:
         candidates = _world_goal(goal.grasp_xpos, context, "grasp_xpos")[None]
         origin = "explicit_goal"
@@ -122,26 +196,16 @@ def _pick_refinement_anchor(
             device=context.robot.qpos.device,
         )
         device = context.robot.qpos.device
-        labels = validated_label_provider(generator)
+        world_object = torch.as_tensor(
+            object_pose, dtype=direction.dtype, device=device
+        )[None]
+        labels = _ranked_pick_refinements(
+            request, generator, world_object, direction, recorded_hand=recorded_hand
+        )
         if labels is not None:
-            commands = grasp_commands(
-                endpoint, num_envs=1, device=device, dtype=direction.dtype
-            )
-            labels = validated_label_provider(generator, commands)
-            world_object = torch.as_tensor(
-                object_pose, dtype=direction.dtype, device=device
-            )[None]
-            local, order, cache_key = labels(
-                affordance.mesh_vertices,
-                affordance.mesh_triangles,
-                affordance.validation_attrs,
-                world_object,
-                direction,
-                request.skill_options.pick_object_part,
-                pose_adjustment=pickup_adjustment(request.skill_options),
-            )
+            world, commands_by_candidate, cache_key = labels
             digest.update(cache_key.encode())
-            candidates = (world_object @ local[order[0, order[0] >= 0]]).cpu().numpy()
+            candidates = world.cpu().numpy()
         else:
             devices = [] if device.type == "cpu" else [device.index or 0]
             # The source generator predates explicit RNG arguments. Isolate its
@@ -152,9 +216,7 @@ def _pick_refinement_anchor(
                     torch.cuda.default_generators[devices[0]].manual_seed(cfg.seed)
                 pool = affordance.get_grasp_candidates(
                     generator,
-                    torch.as_tensor(object_pose, dtype=direction.dtype, device=device)[
-                        None
-                    ],
+                    world_object,
                     direction,
                     obj_longest_axis=(
                         None
@@ -186,6 +248,14 @@ def _pick_refinement_anchor(
         candidates[:, :3, :3] @ source_anchor[:3, :3].T
     ).magnitude()
     valid = (translation <= cfg.max_translation_m) & (angular <= cfg.max_rotation_rad)
+    if origin == "affordance_mesh":
+        approach = direction.detach().cpu().numpy().reshape(3)
+        approach = approach / np.linalg.norm(approach)
+        tcp_z = candidates[:, :3, 2]
+        alignment = (tcp_z @ approach) / np.linalg.norm(tcp_z, axis=1)
+        valid &= alignment >= math.cos(
+            request.skill_options.approach_alignment_max_angle
+        )
     order = (
         np.arange(len(candidates))
         if labels is not None
@@ -254,5 +324,10 @@ def _pick_refinement_anchor(
                     "source_grasp_translation_error_m": float(translation[index]),
                     "source_grasp_rotation_error_rad": float(angular[index]),
                 },
+                (
+                    None
+                    if commands_by_candidate is None
+                    else commands_by_candidate[index : index + 1]
+                ),
             )
     raise ValueError("refinement has no grasp within geometry and correction budgets")

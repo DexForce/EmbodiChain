@@ -41,7 +41,7 @@ __all__ = ["advance_observation"]
 def _raw_field_kind(field: str) -> str:
     owner, _, channel = field.partition("/")
     quantity = channel.rsplit("/", 1)[1]
-    if owner in ("fluids", "measurements"):
+    if owner in ("fluids", "measurements", "material_points"):
         return "scalar"
     if owner == "cables":
         return "position" if quantity == "end_position" else "scalar"

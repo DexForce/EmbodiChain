@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Algorithm registry and construction helpers (``BaseAlgorithm``, ``PPO``, ``GRPO``, ``compute_gae``, ``build_algo``)."""
+"""Algorithm registry and construction helpers."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ from .apg_actor_critic import (
 from .base import BaseAlgorithm, RolloutKind
 from .common import compute_gae
 from .grpo import GRPO, GRPOCfg
-from .ppo import PPO, PPOCfg
+from .ppo import PPO, PPOCfg, clipped_policy_loss
 
 _ALGO_REGISTRY: Dict[str, Tuple[Type[Any], Type[Any]]] = {
     "apg": (APGCfg, APG),
@@ -114,6 +114,7 @@ __all__ = [
     "segmented_discounted_return",
     "PPOCfg",
     "PPO",
+    "clipped_policy_loss",
     "GRPOCfg",
     "GRPO",
     "compute_gae",

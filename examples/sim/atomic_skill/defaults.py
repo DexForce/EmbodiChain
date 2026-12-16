@@ -85,9 +85,13 @@ class AtomicSkillRunCfg:
     output_dir: str = "/tmp/atomic-skill/pickup"
     save_video: bool = False
     save_trajectories: bool = True
+    tcp_symmetry: str = "z_roll_180"
     grasp_approach_samples: int = 1
     n_sample: int = 10000
     force_reannotate: bool = False
+    closing_mode: str = "open_length"
+    preload_ratio: float = 0.1
+    grasp_export_dir: str | None = None
     hold_steps: int | None = None
 
     @property
@@ -130,6 +134,23 @@ def _sample_defaults(
         robot=robot,
         planner=planner,
         output_dir=f"/tmp/atomic-skill/{skill}",
+    )
+
+
+def _add_closing_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--force_reannotate", "--force-reannotate", action="store_true")
+    parser.add_argument(
+        "--closing-mode", choices=("open_length", "fixed"), default="open_length"
+    )
+    parser.add_argument(
+        "--preload-ratio",
+        type=float,
+        default=0.1,
+        help="Subtract this fraction of the open pad separation from each sampled width.",
+    )
+    parser.add_argument(
+        "--grasp-export-dir",
+        help="Export hand.json and target.obj per cache key for Viser replay.",
     )
 
 

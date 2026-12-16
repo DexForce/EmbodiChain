@@ -34,6 +34,7 @@ from embodichain.lab.visualization import (
     JointControlState,
     MeshMarkerOverlay,
     MeshGeometry,
+    PointCloudOverlay,
     SceneFrame,
     SceneManifest,
     SceneNode,
@@ -228,6 +229,7 @@ class _Scene:
         self.dynamic_mesh_handles: list[_Handle] = []
         self.camera_handles: list[_Handle] = []
         self.frame_handles: list[_Handle] = []
+        self.point_cloud_handles: list[_Handle] = []
         self.grid_handles: list[_Handle] = []
         self.transform_controls: list[_TransformControls] = []
         self.pointer_callbacks: list[tuple[str, object]] = []
@@ -272,6 +274,11 @@ class _Scene:
     def add_grid(self, name: str, **kwargs: object) -> _Handle:
         handle = _Handle(name=name, removed=False, **kwargs)
         self.grid_handles.append(handle)
+        return handle
+
+    def add_point_cloud(self, name: str, **kwargs: object) -> _Handle:
+        handle = _Handle(name=name, visible=True, removed=False, **kwargs)
+        self.point_cloud_handles.append(handle)
         return handle
 
     def add_transform_controls(
@@ -571,6 +578,36 @@ def test_viser_backend_mesh_marker_respects_environment_and_category_visibility(
     backend.poll()
     assert not handle.visible
     backend.stop()
+
+
+def test_viser_backend_point_clouds_follow_arena_visibility() -> None:
+    server = _Server()
+    backend = ViserBackend(ViserServerCfg(port=8765), server_factory=lambda **_: server)
+    points = np.zeros((1, 3), dtype=np.float32)
+    clouds = (
+        PointCloudOverlay("arena-1", points, env_id=1),
+        PointCloudOverlay("arena-2", points, env_id=2),
+        PointCloudOverlay("global", points),
+    )
+    frame = replace(
+        _empty_frame_with_mesh(None, 1), overlays=SceneOverlays(point_clouds=clouds)
+    )
+    backend.start()
+    try:
+        backend.publish_manifest(SceneManifest("run", 1, (), ()))
+        assert backend.publish_frame(frame)
+        handles = server.scene.point_cloud_handles
+        assert [handle.visible for handle in handles] == [True, True, True]
+
+        server.gui.checkboxes["Environment 1"].callback(
+            SimpleNamespace(target=SimpleNamespace(value=False))
+        )
+        backend.poll()
+        assert [handle.visible for handle in handles] == [False, True, True]
+        assert backend.publish_frame(replace(frame, sequence=2))
+        assert [handle.visible for handle in handles] == [False, True, True]
+    finally:
+        backend.stop()
 
 
 def test_viser_backend_uploads_static_mesh_once_and_updates_only_poses() -> None:

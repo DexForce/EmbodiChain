@@ -1,0 +1,10 @@
+id: GenSimRoboTwinPlaceEmptyCup-DualARX5-v1
+environment:
+  component: envs/default.yaml
+task_program:
+  program: task_program/program.yaml
+  integration: task_program/integration.yaml
+  execution_policy: ../../../../components/execution_policies/dual_arx5_robotwin_motion_gen.yaml
+embodiment:
+  component: ../../../../components/embodiments/dual_arx5_robotwin.yaml
+seed: 0

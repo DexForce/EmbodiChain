@@ -32,6 +32,7 @@ import subprocess
 import sys
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -65,15 +66,35 @@ _DOC_PATTERNS = (
     "AGENTS.md",
     "CONTRIBUTORS.md",
     "CONTRIBUTING.md",
+    "assets/imgs/**",
+    "assets/*.svg",
+    "assets/*.png",
+    ".gitignore",
+)
+_SPHINX_DOC_PATTERNS = (
+    "docs/**",
+    "docs/scripts/**",
+    "tests/docs/**",
+    "README.md",
+    "assets/imgs/**",
+    "assets/*.svg",
+    "assets/*.png",
 )
 _HIGH_RISK_TOKENS = (
-    "SimulationManager",
     "register_env",
     "entry_points",
-    "__all__",
-    "configclass",
     "PhysicsBackend",
 )
+_HIGH_RISK_INITS = frozenset(
+    {
+        "embodichain/__init__.py",
+        "embodichain/extensions/__init__.py",
+        "embodichain/extensions/tasks/__init__.py",
+        "embodichain/lab/sim/__init__.py",
+        "embodichain/lab/gym/envs/__init__.py",
+    }
+)
+_LOCAL_TEST_ASSET_DIRS = frozenset({"fixtures", "data"})
 _LANES = ("docs", "fast", "sim", "distributed", "gpu")
 _RISK_ORDER = {"low": 0, "medium": 1, "high": 2}
 
@@ -258,6 +279,18 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
         raise RuntimeError("impact manifest 'rules' must be an array of tables")
     if not isinstance(data.get("topics", {}), dict):
         raise RuntimeError("impact manifest 'topics' must be a table")
+    slow_tests_if = data.get("slow_tests_if", {})
+    if not isinstance(slow_tests_if, dict):
+        raise RuntimeError("impact manifest 'slow_tests_if' must be a table")
+    for selector, patterns in slow_tests_if.items():
+        if not _is_test_path(_normalize_path(selector)) or not selector.endswith(".py"):
+            raise RuntimeError(f"expected a slow test file under tests/: {selector!r}")
+        if (
+            not isinstance(patterns, list)
+            or not patterns
+            or not all(isinstance(pattern, str) and pattern for pattern in patterns)
+        ):
+            raise RuntimeError(f"slow test {selector!r} requires source path patterns")
     for field_name in ("always", "full_pr_if"):
         value = data.get(field_name, [])
         if not isinstance(value, list) or any(
@@ -427,9 +460,27 @@ def _literal_imports(
     current: str,
     *,
     current_is_package: bool,
+    top_level_only: bool = False,
 ) -> set[str]:
     imports: set[str] = set()
-    for node in ast.walk(tree):
+    if top_level_only and isinstance(tree, ast.Module):
+        # For conftest.py files, ignore lazy imports tucked inside fixture or
+        # hook function bodies (e.g., SimulationManager in tests/conftest.py)
+        # so unrelated leaf modules do not trigger repo-wide full-pr runs.
+        nodes: list[ast.AST] = []
+        stack: list[ast.AST] = list(tree.body)
+        while stack:
+            node = stack.pop()
+            nodes.append(node)
+            if isinstance(node, (ast.If, ast.Try, ast.With, ast.For, ast.While)):
+                for child in ast.iter_child_nodes(node):
+                    if not isinstance(
+                        child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                    ):
+                        stack.append(child)
+    else:
+        nodes = list(ast.walk(tree))
+    for node in nodes:
         if isinstance(node, ast.Import):
             imports.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -493,6 +544,7 @@ class ImportGraph:
                 tree,
                 name,
                 current_is_package=package_modules[name],
+                top_level_only=path.name == "conftest.py",
             ):
                 for target in _resolve_import(imported, modules):
                     reverse[target].add(name)
@@ -619,35 +671,99 @@ def _is_doc_path(path: str) -> bool:
     return _patterns_match(path, _DOC_PATTERNS)
 
 
+def _is_sphinx_doc_path(path: str) -> bool:
+    return _patterns_match(path, _SPHINX_DOC_PATTERNS)
+
+
 def _is_test_path(path: str) -> bool:
     return path == TEST_ROOT or path.startswith(f"{TEST_ROOT}/")
+
+
+def _local_test_asset_scope(root: Path, path: str) -> str | None:
+    """Return an enclosing domain test directory for a local fixtures/data asset.
+
+    Top-level ``tests/fixtures/**`` or ``tests/assets/**`` can have arbitrary
+    cross-suite consumers and therefore remain global-risk.  Non-Python files
+    inside a domain-local ``fixtures/`` or ``data/`` subdirectory (e.g.,
+    ``tests/lab/expansion/fixtures/validated_grasps.yaml``) scope safely to
+    that enclosing domain test directory when it contains test modules.
+    """
+    parts = Path(_normalize_path(path)).parts
+    for index in range(2, len(parts) - 1):
+        if parts[index] in _LOCAL_TEST_ASSET_DIRS:
+            owner = Path(*parts[:index])
+            owner_dir = root / owner
+            if owner_dir.is_dir() and any(
+                _is_test_file(candidate) for candidate in owner_dir.rglob("*.py")
+            ):
+                return f"{owner.as_posix()}/**"
+    return None
 
 
 def _is_global_path(path: str, manifest: Mapping[str, Any]) -> bool:
     return _patterns_match(path, _as_strings(manifest.get("full_pr_if")))
 
 
-def _content_risk(changed: Sequence[ChangedPath], diff_text: str | None = None) -> str:
-    """Raise risk for changed code with global registration/lifecycle tokens."""
+def _is_risk_scanned_source_path(path: str) -> bool:
+    normalized = _normalize_path(path)
+    if (
+        _is_doc_path(normalized)
+        or _is_test_path(normalized)
+        or normalized.startswith(("examples/", "scripts/", "tools/"))
+    ):
+        return False
+    return normalized.endswith(".py")
+
+
+def _content_risk_details(
+    changed: Sequence[ChangedPath], diff_text: str | None = None
+) -> tuple[str, list[str]]:
+    """Raise risk for changed source code with global registration/lifecycle tokens."""
     risk = "low"
+    reasons: list[str] = []
     if diff_text:
-        added_lines = "\n".join(
-            line[1:]
-            for line in diff_text.splitlines()
-            if line.startswith("+") and not line.startswith("+++")
-        )
-        if any(token in added_lines for token in _HIGH_RISK_TOKENS):
+        current_file: str | None = None
+        matched_tokens: set[str] = set()
+        for line in diff_text.splitlines():
+            if line.startswith("+++ "):
+                target = line[4:].strip()
+                if target.startswith("b/"):
+                    target = target[2:]
+                current_file = None if target == "/dev/null" else target
+                continue
+            if not line.startswith("+") or line.startswith("+++"):
+                continue
+            if current_file is not None and not _is_risk_scanned_source_path(
+                current_file
+            ):
+                continue
+            added = line[1:].strip()
+            if not added or added.startswith("#"):
+                continue
+            for token in _HIGH_RISK_TOKENS:
+                if token in added:
+                    matched_tokens.add(token)
+        if matched_tokens:
             risk = "high"
-    # A package entry point or a deleted implementation cannot be classified by
-    # the added-line scan alone.
+            reasons.append(f"high-risk tokens ({', '.join(sorted(matched_tokens))})")
+    # Top-level/catalog package entry points affect global discovery and imports.
+    matched_inits: list[str] = []
     for change in changed:
         for path_value in change.paths:
             path = _normalize_path(path_value)
-            if path.endswith("/__init__.py") or path in {
-                "embodichain/__init__.py",
-                "embodichain/extensions/tasks/__init__.py",
-            }:
-                risk = "high"
+            if path in _HIGH_RISK_INITS:
+                matched_inits.append(path)
+    if matched_inits:
+        risk = "high"
+        reasons.append(
+            f"core package initializer ({', '.join(sorted(dict.fromkeys(matched_inits)))})"
+        )
+    return risk, reasons
+
+
+def _content_risk(changed: Sequence[ChangedPath], diff_text: str | None = None) -> str:
+    """Raise risk for changed code with global registration/lifecycle tokens."""
+    risk, _ = _content_risk_details(changed, diff_text)
     return risk
 
 
@@ -656,8 +772,243 @@ def _max_risk(*values: str) -> str:
     return max(normalized, key=lambda value: _RISK_ORDER[value])
 
 
+def _contains_gpu_token(value: str) -> bool:
+    lowered = value.lower()
+    return "cuda" in lowered or "gpu" in lowered
+
+
+def _tree_has_simulation_manager(tree: ast.AST) -> bool:
+    """Return whether a test AST imports or calls SimulationManager."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if any(alias.name == "SimulationManager" for alias in node.names):
+                return True
+        elif isinstance(node, ast.Name) and node.id == "SimulationManager":
+            return True
+        elif isinstance(node, ast.Attribute) and node.attr == "SimulationManager":
+            return True
+    return False
+
+
+def _node_param_markers_and_gpu(
+    decorator: ast.AST,
+) -> tuple[set[str], set[str], bool]:
+    """Return ``(direct_markers, param_markers, has_gpu_param)`` for a decorator."""
+    direct_markers: set[str] = set()
+    param_markers: set[str] = set()
+    has_gpu_param = False
+    is_parametrize = (
+        isinstance(decorator, ast.Call)
+        and _marker_name(decorator.func) == "parametrize"
+    )
+    if is_parametrize:
+        for node in ast.walk(decorator):
+            marker = _marker_name(node)
+            if marker is not None and marker != "parametrize":
+                param_markers.add(marker)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if _contains_gpu_token(node.value):
+                    has_gpu_param = True
+    else:
+        for expr in ast.walk(decorator):
+            marker = _marker_name(expr)
+            if marker is not None:
+                direct_markers.add(marker)
+    return direct_markers, param_markers, has_gpu_param
+
+
+def _file_resource_hints(path: Path) -> set[str]:
+    """Infer resource lanes from AST markers and nodeid conventions."""
+    try:
+        stat = path.stat()
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return {"sim", "gpu"}
+    return set(_cached_file_resource_hints(key))
+
+
+@lru_cache(maxsize=4096)
+def _cached_file_resource_hints(key: tuple[str, int, int]) -> frozenset[str]:
+    """Cached AST resource-lane inference keyed by path and stat metadata.
+
+    Mirrors ``tests/conftest.py`` so that:
+    - A single ``@pytest.mark.no_sim`` test does not silence sibling
+      ``requires_sim`` tests in the same module.
+    - Class/function names and parametrize literals containing ``cuda``/``gpu``
+      (which ``tests/conftest.py`` auto-marks as ``gpu``) always route the file
+      to the ``gpu`` lane rather than falling between ``fast`` and ``gpu``.
+    - String literals mentioning ``SimulationManager`` do not drag pure-Python
+      tests into the serial ``sim`` lane.
+    """
+    path = Path(key[0])
+    hints: set[str] = set()
+    if path.name == "test_rl_distributed.py":
+        hints.add("distributed")
+    if _contains_gpu_token(path.name):
+        hints.add("gpu")
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except (OSError, SyntaxError, UnicodeError):
+        hints.update({"sim", "gpu"})
+        return frozenset(hints)
+
+    module_markers: set[str] = set()
+    module_gpu_names: set[str] = set()
+    for statement in tree.body:
+        if isinstance(statement, (ast.Assign, ast.AnnAssign)):
+            targets = (
+                statement.targets
+                if isinstance(statement, ast.Assign)
+                else [statement.target]
+            )
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    if target.id == "pytestmark" and statement.value is not None:
+                        module_markers.update(_assignment_marker_names(statement.value))
+                    elif statement.value is not None:
+                        # Capture module-level constant tables (e.g. DEVICES = ["cpu", "cuda:0"])
+                        # that may be passed to @pytest.mark.parametrize.
+                        for sub in ast.walk(statement.value):
+                            if isinstance(sub, ast.Constant) and isinstance(
+                                sub.value, str
+                            ):
+                                if _contains_gpu_token(sub.value):
+                                    module_gpu_names.add(target.id)
+                                    break
+
+    if "gpu" in module_markers:
+        hints.add("gpu")
+
+    has_sim_manager = _tree_has_simulation_manager(tree)
+    has_non_gpu_sim_test = False
+    has_any_test = False
+
+    def inspect_node(node: ast.AST, inherited: set[str], inherited_gpu: bool) -> None:
+        nonlocal has_non_gpu_sim_test, has_any_test
+        active = set(inherited)
+        param_markers: set[str] = set()
+        gpu_param = False
+        gpu_direct = inherited_gpu
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if _contains_gpu_token(node.name):
+                gpu_direct = True
+            for decorator in node.decorator_list:
+                dec_direct, dec_param, dec_gpu = _node_param_markers_and_gpu(decorator)
+                active.update(dec_direct)
+                param_markers.update(dec_param)
+                if "gpu" in dec_direct:
+                    gpu_direct = True
+                if dec_gpu or "gpu" in dec_param:
+                    gpu_param = True
+                if (
+                    isinstance(decorator, ast.Call)
+                    and _marker_name(decorator.func) == "parametrize"
+                ):
+                    for sub in ast.walk(decorator):
+                        if isinstance(sub, ast.Name) and sub.id in module_gpu_names:
+                            gpu_param = True
+            for statement in node.body:
+                if isinstance(statement, (ast.Assign, ast.AnnAssign)):
+                    targets = (
+                        statement.targets
+                        if isinstance(statement, ast.Assign)
+                        else [statement.target]
+                    )
+                    if any(
+                        isinstance(target, ast.Name) and target.id == "pytestmark"
+                        for target in targets
+                    ):
+                        if statement.value is not None:
+                            active.update(_assignment_marker_names(statement.value))
+                            if "gpu" in active:
+                                gpu_direct = True
+
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
+            node.name.startswith("test_")
+        ):
+            has_any_test = True
+            if gpu_direct or gpu_param or "gpu" in active or "gpu" in param_markers:
+                hints.add("gpu")
+            # Mirror tests/conftest.py:_requires_real_sim precedence:
+            # subprocess_sim > requires_sim > no_sim > SimulationManager presence.
+            if "subprocess_sim" in active:
+                requires_sim = False
+            elif "requires_sim" in active or "requires_sim" in param_markers:
+                requires_sim = True
+            elif "no_sim" in active:
+                requires_sim = False
+            else:
+                requires_sim = has_sim_manager
+            # Only exclude `sim` when every parametrized row is unconditionally GPU.
+            unconditionally_gpu = (
+                "gpu" in active
+                or _contains_gpu_token(path.name)
+                or _contains_gpu_token(node.name)
+                or gpu_direct
+            )
+            if requires_sim and not unconditionally_gpu:
+                has_non_gpu_sim_test = True
+            return
+
+        if isinstance(node, ast.ClassDef):
+            if node.name.startswith("Test") or any(
+                isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and child.name.startswith("test_")
+                for child in node.body
+            ):
+                for child in node.body:
+                    inspect_node(child, active, gpu_direct)
+            return
+
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                inspect_node(child, active, gpu_direct)
+
+    # Also treat inherited Test classes (e.g., class TestRigidObjectCPU(BaseRigidObjectTest))
+    # whose test_* methods live on a base class in the same file.
+    base_classes_with_tests: dict[str, list[ast.AST]] = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.ClassDef):
+            methods = [
+                child
+                for child in statement.body
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and child.name.startswith("test_")
+            ]
+            if methods:
+                base_classes_with_tests[statement.name] = methods
+
+    for statement in tree.body:
+        if isinstance(statement, ast.ClassDef) and statement.name.startswith("Test"):
+            cls_markers = set(module_markers)
+            cls_gpu = _contains_gpu_token(statement.name) or "gpu" in cls_markers
+            for decorator in statement.decorator_list:
+                dm, dp, _ = _node_param_markers_and_gpu(decorator)
+                cls_markers.update(dm)
+                if "gpu" in dm:
+                    cls_gpu = True
+                if "gpu" in dp:
+                    hints.add("gpu")
+            for base in statement.bases:
+                if isinstance(base, ast.Name) and base.id in base_classes_with_tests:
+                    for method in base_classes_with_tests[base.id]:
+                        inspect_node(method, cls_markers, cls_gpu)
+        inspect_node(statement, module_markers, "gpu" in module_markers)
+
+    if has_non_gpu_sim_test:
+        hints.add("sim")
+    elif (
+        not has_any_test
+        and has_sim_manager
+        and "no_sim" not in module_markers
+        and "subprocess_sim" not in module_markers
+    ):
+        hints.add("sim")
+    return frozenset(hints)
+
+
 def _test_hints(root: Path, selector: str) -> set[str]:
-    """Infer resource lanes conservatively from a test file or directory."""
+    """Infer resource lanes from test file ASTs without importing project code."""
     hints: set[str] = set()
     normalized = _normalize_path(selector)
     paths: list[Path] = []
@@ -675,42 +1026,14 @@ def _test_hints(root: Path, selector: str) -> set[str]:
                 relative, normalized
             ):
                 paths.append(path)
-    base_hints: set[str] = set()
-    if (
-        normalized in {"tests/sim", "tests/gym/envs", "tests/lab/task_program"}
-        or normalized.startswith(
-            ("tests/sim/", "tests/gym/envs/", "tests/lab/task_program/")
-        )
-        or "subprocess_sim" in normalized
-    ):
-        base_hints.add("sim")
-    if "test_rl_distributed.py" in normalized:
-        base_hints.add("distributed")
-    if any(token in normalized.lower() for token in ("cuda", "gpu")):
-        base_hints.add("gpu")
+    if not paths:
+        if "test_rl_distributed.py" in normalized:
+            hints.add("distributed")
+        if _contains_gpu_token(normalized):
+            hints.add("gpu")
+        return hints
     for path in paths:
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
-            continue
-        lowered = text.lower()
-        file_hints = set(base_hints)
-        explicitly_no_sim = "no_sim" in lowered
-        if "pytest.mark.gpu" in lowered or "pytestmark = pytest.mark.gpu" in lowered:
-            file_hints.add("gpu")
-        if (
-            "requires_sim" in lowered
-            or "simulationmanager" in lowered
-            or "subprocess_sim" in lowered
-        ):
-            file_hints.add("sim")
-        if "cuda" in path.name.lower() or "gpu" in path.name.lower():
-            file_hints.add("gpu")
-        if "test_rl_distributed.py" == path.name:
-            file_hints.add("distributed")
-        if explicitly_no_sim:
-            file_hints.discard("sim")
-        hints.update(file_hints)
+        hints.update(_file_resource_hints(path))
     return hints
 
 
@@ -921,7 +1244,7 @@ def _lane_selectors(
 def _slow_lane_selectors(root: Path, selectors: Sequence[str]) -> dict[str, list[str]]:
     """Assign explicitly impacted slow selectors to isolated resource lanes.
 
-    Normal PR lanes exclude ``slow``.  A changed slow test therefore needs a
+    Normal PR lanes exclude ``slow``. An impacted slow test therefore needs a
     second, narrow command so the test is still exercised without promoting an
     otherwise local change to the repository-wide slow suite.
     """
@@ -1052,15 +1375,19 @@ def build_plan(
     map_data = map_data or _load_map(repository_root / DEFAULT_MAP)
     direct_topic_ids = _map_topics(map_data, changed)
     topic_ids = list(direct_topic_ids)
+    # Include source-triggered slow cases before any full-pr fallback. These
+    # extra cases must not count as coverage for ordinary source impact rules.
+    changed_paths = {path for change in changed for path in change.paths}
+    slow_candidates = {
+        path for path in changed_paths if _is_test_path(path) and path.endswith(".py")
+    }
+    for selector, patterns in manifest.get("slow_tests_if", {}).items():
+        if any(_patterns_match(path, patterns) for path in changed_paths):
+            slow_candidates.add(_normalize_path(selector))
     slow_selectors = sorted(
-        {
-            _normalize_path(path)
-            for change in changed
-            for path in change.paths
-            if _is_test_path(path)
-            and Path(path).suffix == ".py"
-            and _selector_has_slow_marker(repository_root, path)
-        }
+        path
+        for path in slow_candidates
+        if _selector_has_slow_marker(repository_root, path)
     )
 
     for change in changed:
@@ -1075,7 +1402,11 @@ def build_plan(
                 topics=topic_ids,
                 slow_selectors=slow_selectors,
             )
-        if change.status in {"D"} and not _is_test_path(change.path):
+        if (
+            change.status in {"D"}
+            and not _is_test_path(change.path)
+            and not _is_doc_path(change.path)
+        ):
             return _full_plan(
                 repository_root,
                 mode="full-pr",
@@ -1086,7 +1417,11 @@ def build_plan(
                 topics=topic_ids,
                 slow_selectors=slow_selectors,
             )
-        if change.status in {"D"} and _is_test_path(change.path):
+        if (
+            change.status in {"D"}
+            and _is_test_path(change.path)
+            and not _is_doc_path(change.path)
+        ):
             return _full_plan(
                 repository_root,
                 mode="full-pr",
@@ -1098,6 +1433,7 @@ def build_plan(
                 slow_selectors=slow_selectors,
             )
 
+    local_asset_selectors: list[str] = []
     for change in changed:
         for path in change.paths:
             if (
@@ -1105,6 +1441,10 @@ def build_plan(
                 and Path(path).suffix != ".py"
                 and not _is_doc_path(path)
             ):
+                scoped = _local_test_asset_scope(repository_root, path)
+                if scoped is not None:
+                    local_asset_selectors.append(scoped)
+                    continue
                 # Fixture consumers can live outside the asset's directory.
                 # Do not parse media as Python or pass assets to pytest.
                 return _full_plan(
@@ -1120,6 +1460,9 @@ def build_plan(
 
     docs_changed = any(
         _is_doc_path(path) for change in changed for path in change.paths
+    )
+    sphinx_docs_changed = any(
+        _is_sphinx_doc_path(path) for change in changed for path in change.paths
     )
     source_paths = {
         _normalize_path(path)
@@ -1154,7 +1497,7 @@ def build_plan(
     reasons: dict[str, set[str]] = {}
     selector_hints: dict[str, set[str]] = {}
     resource_hints: set[str] = set()
-    risk = _content_risk(changed, diff_text)
+    risk, risk_reasons = _content_risk_details(changed, diff_text)
     rule_covered_paths: set[str] = set()
     reverse_paths: set[str] = set()
 
@@ -1168,9 +1511,19 @@ def build_plan(
             selector_hints=selector_hints,
         )
 
+    for scoped_selector in local_asset_selectors:
+        _add_selector(
+            selectors,
+            reasons,
+            repository_root,
+            scoped_selector,
+            "changed-test-asset",
+            selector_hints=selector_hints,
+        )
+
     for change in changed:
         for path in change.paths:
-            if _is_test_path(path):
+            if _is_test_path(path) and Path(path).suffix == ".py":
                 _add_selector(
                     selectors,
                     reasons,
@@ -1190,7 +1543,10 @@ def build_plan(
         }
         rule_covered_paths.update(matching_source_paths)
         rule_id = str(rule.get("id", f"rule-{index}"))
-        risk = _max_risk(risk, str(rule.get("risk", "medium")))
+        rule_risk = str(rule.get("risk", "medium"))
+        if rule_risk == "high":
+            risk_reasons.append(f"rule:{rule_id}")
+        risk = _max_risk(risk, rule_risk)
         rule_hints = _as_strings(rule.get("resource_hints"))
         resource_hints.update(rule_hints)
         if rule.get("include_reverse", False):
@@ -1211,6 +1567,15 @@ def build_plan(
             *_as_strings(rule.get("tests")),
             *_as_strings(rule.get("contracts")),
         ):
+            # Only apply rule-level lane hints to explicit file selectors, not
+            # recursive directory globs where AST-based per-file hints prevent
+            # broadcasting pure-CPU files to serial GPU/sim lanes.
+            apply_hints = (
+                ()
+                if any(char in selector for char in _GLOB_CHARS)
+                or selector.endswith("/")
+                else rule_hints
+            )
             rule_has_tests |= _add_selector(
                 selectors,
                 reasons,
@@ -1218,7 +1583,7 @@ def build_plan(
                 selector,
                 f"rule:{rule_id}",
                 selector_hints=selector_hints,
-                resource_hints=rule_hints,
+                resource_hints=apply_hints,
             )
         if matching_source_paths and not rule_has_tests:
             return _full_plan(
@@ -1287,6 +1652,12 @@ def build_plan(
         topic_hints = _as_strings(topic_cfg.get("resource_hints"))
         resource_hints.update(topic_hints)
         for selector in topic_contracts:
+            apply_hints = (
+                ()
+                if any(char in selector for char in _GLOB_CHARS)
+                or selector.endswith("/")
+                else topic_hints
+            )
             _add_selector(
                 selectors,
                 reasons,
@@ -1294,10 +1665,16 @@ def build_plan(
                 selector,
                 f"topic:{topic_id}:contract",
                 selector_hints=selector_hints,
-                resource_hints=topic_hints,
+                resource_hints=apply_hints,
             )
         if topic_id in fallback_topic_ids:
             for selector in _as_strings(topic_cfg.get("tests")):
+                apply_hints = (
+                    ()
+                    if any(char in selector for char in _GLOB_CHARS)
+                    or selector.endswith("/")
+                    else topic_hints
+                )
                 _add_selector(
                     selectors,
                     reasons,
@@ -1305,7 +1682,7 @@ def build_plan(
                     selector,
                     f"topic:{topic_id}:fallback",
                     selector_hints=selector_hints,
-                    resource_hints=topic_hints,
+                    resource_hints=apply_hints,
                 )
 
     graph_warnings: list[str] = []
@@ -1325,10 +1702,7 @@ def build_plan(
             [ChangedPath(path) for path in sorted(reverse_paths)],
             max_depth=graph_depth,
         )
-        if any(
-            path == "conftest.py" or path.endswith("/conftest.py")
-            for path in impacted_paths
-        ):
+        if any(path in {"conftest.py", "tests/conftest.py"} for path in impacted_paths):
             return _full_plan(
                 repository_root,
                 mode="full-pr",
@@ -1341,6 +1715,17 @@ def build_plan(
                 slow_selectors=slow_selectors,
             )
         for selector in sorted(impacted_paths):
+            if selector.endswith("/conftest.py"):
+                # A subdirectory conftest only affects tests beneath its directory.
+                parent = Path(selector).parent.as_posix()
+                _add_selector(
+                    selectors,
+                    reasons,
+                    repository_root,
+                    f"{parent}/**",
+                    f"reverse-import:{selector}",
+                )
+                continue
             _add_selector(
                 selectors, reasons, repository_root, selector, "reverse-import"
             )
@@ -1363,12 +1748,19 @@ def build_plan(
         # explicit selectors in the audit output, but require the conservative
         # PR-wide non-slow run instead of treating the partial graph as proof.
         risk = _max_risk(risk, "high")
+        risk_reasons.append("import graph parse warnings")
 
     mode = "partial"
+    fallback_reason: str | None = None
     if risk == "high":
         mode = "full-pr"
+        fallback_reason = (
+            f"high-risk escalation: {'; '.join(dict.fromkeys(risk_reasons))}"
+            if risk_reasons
+            else "high-risk escalation"
+        )
     lanes = _lane_selectors(repository_root, sorted(selectors), selector_hints, mode)
-    if docs_changed:
+    if sphinx_docs_changed:
         _add_selector(
             selectors,
             reasons,
@@ -1380,6 +1772,10 @@ def build_plan(
         lanes = _lane_selectors(
             repository_root, sorted(selectors), selector_hints, mode
         )
+    elif mode == "full-pr" and not docs_changed:
+        # Avoid spinning up Playwright/Chromium docs browser tests on full-pr
+        # code runs that did not touch any documentation or frontend files.
+        lanes.pop("docs", None)
     install = _install_requirements(
         sorted(selectors),
         changed,
@@ -1403,6 +1799,7 @@ def build_plan(
         resource_hints=sorted(resource_hints),
         install=install,
         topics=topic_ids,
+        fallback_reason=fallback_reason,
         graph_warnings=graph_warnings,
     )
 

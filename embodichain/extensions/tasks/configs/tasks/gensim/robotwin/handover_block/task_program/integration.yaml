@@ -1,0 +1,69 @@
+integration_id: robotwin_handover_block_v1
+program_id: robotwin_handover_block
+requires:
+  scene_contract: robotwin_handover_block
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_handover_block
+  registry_id: robotwin_handover_block
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: blue_pad
+    simulation_uid: obj_target_box
+    dynamics: static
+    semantic_type: pad
+    affordances:
+    - entity_id: blue_pad_top
+      kind: support_surface
+      native_name: blue_pad_top
+      is_default: true
+      object_target_pose: [0.379456, 0.92521, 0.0, 0.0, -0.92521, 0.379456, 0.0, 0.0, 0.0, 0.0, 1.0, 0.108666, 0.0,
+        0.0, 0.0, 1.0]
+  - entity_id: red_block
+    simulation_uid: obj_box
+    dynamics: dynamic
+    semantic_type: block
+    affordances:
+    - entity_id: red_block_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    hand_over:
+      kind: hand_over
+      release_at_target: true
+      arm_selection: bound
+      pre_grasp_distance: 0.07
+      lift_height: 0.05
+      hand_interp_steps: 8
+      hold_steps: 4
+      retreat_steps: 10
+      retreat_distance: 0.04
+      grasp_retract_distance: 0.0
+      receive_prefer_least_joint_motion: false
+      pickup_approach_tolerance_deg: 10.0
+      receive_approach_tolerance_deg: 13.5
+    simulation.park:
+      kind: move_joints
+  effect_monitors:
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.04
+        detached_translation_threshold: 0.05
+        attached_rotation_threshold: 0.4
+        detached_rotation_threshold: 0.6
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+runtime_services:
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position: [0.16674386, 0.186599016, 0.8455]
+    final_quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
+  registered_semantic_lowerers:
+  - kind: park

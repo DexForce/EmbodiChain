@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import fields
 
 import dexsim
+import numpy as np
 import pytest
 
 import embodichain.lab.sim.cfg as sim_cfg
@@ -1908,3 +1909,31 @@ def test_dexuni_preset_priority_and_isolation(
     assert resolved.uid == expected
     resolved.control_parts["probe"] = ["joint"]
     assert "probe" not in preset.resolve(physics).control_parts
+
+
+@pytest.mark.parametrize("cfg_type", [RigidObjectCfg, ArticulationCfg])
+def test_from_dict_pose_matches_spawn_pose_for_tilted_init_rot(cfg_type) -> None:
+    from embodichain.lab.sim.spawn.descriptors import _pose_from_cfg
+
+    # A tilted root, where the intrinsic and extrinsic angle orders disagree.
+    position, angles = (0.1, 0.2, 0.3), (90.7, -46.3, -0.8)
+    loaded = cfg_type.from_dict(
+        {"uid": "obj", "init_pos": list(position), "init_rot": list(angles)}
+    )
+    direct = cfg_type(uid="obj", init_pos=position, init_rot=angles)
+    assert direct.init_local_pose is None
+    # A config loaded from a dict is placed where spawning places a directly
+    # built config, or a robot, with the same angles.
+    np.testing.assert_allclose(
+        loaded.init_local_pose, _pose_from_cfg(direct), atol=1e-6
+    )
+    # Angles recovered from a given pose spawn that same pose.
+    recovered = cfg_type.from_dict(
+        {"uid": "obj", "init_local_pose": np.asarray(loaded.init_local_pose).tolist()}
+    )
+    respawned = cfg_type(
+        uid="obj", init_pos=recovered.init_pos, init_rot=recovered.init_rot
+    )
+    np.testing.assert_allclose(
+        _pose_from_cfg(respawned), loaded.init_local_pose, atol=1e-5
+    )

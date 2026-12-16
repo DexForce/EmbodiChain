@@ -385,6 +385,11 @@ def test_official_catalogs_resolve_real_deployments() -> None:
         "ur5_objective",
     }
     deployments = {deployment.name: deployment for deployment in pick.deployments}
+    assert deployments["so101_follower"].physics == "default"
+    assert deployments["so101_follower_dexuni"].physics == "newton"
+    assert deployments["so101_follower_dexuni"].env_id == (
+        "TaskProgramRepeatedPickPlace-SO101Follower-DexUni-v1"
+    )
     assert catalog._select_task(tasks, "push_cube").deployments[0].capabilities == {
         catalog._RL
     }

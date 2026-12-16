@@ -218,7 +218,12 @@ def _publish_scene_export(
 
 
 class SceneExporter:
-    """Write one generated scene and its SimReady meshes as a scene export."""
+    """Write one generated scene and its SimReady meshes as a scene export.
+
+    ``scene_z_rotation_degrees`` is the world-z turn applied to the generated
+    scene before export, which turns the source photograph's view with it.
+    Articulation orientation review compares candidates from that view.
+    """
 
     def __init__(
         self,
@@ -227,11 +232,13 @@ class SceneExporter:
         scene_graph: SceneGraph,
         output_root: str | Path,
         vision_client: VisionClient | None = None,
+        scene_z_rotation_degrees: float = 0.0,
     ) -> None:
         self.scene = scene
         self.scene_graph = scene_graph
         self.output_root = Path(output_root).expanduser().resolve()
         self.vision_client = vision_client
+        self.scene_z_rotation_degrees = float(scene_z_rotation_degrees)
         self.export_root = self.output_root / "scene_export"
         self.scene_config_path: Path | None = None
         self.scene_graph_path: Path | None = None
@@ -862,6 +869,7 @@ class SceneExporter:
 
                 vision_client = self.vision_client
                 reference_image = Path(scene_object.visible_rgba_path)
+                view_yaw = self.scene_z_rotation_degrees
 
                 def review(
                     yaw: float, native_upright: np.ndarray
@@ -876,6 +884,7 @@ class SceneExporter:
                         description=scene_object.description,
                         vision_client=vision_client,
                         output_root=audit_path.parent,
+                        view_yaw_degrees=view_yaw,
                     )
 
             alignment = align_articulation_proxy(

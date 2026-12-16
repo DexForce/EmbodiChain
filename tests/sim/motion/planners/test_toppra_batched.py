@@ -16,14 +16,19 @@
 
 from __future__ import annotations
 
-import gc
+from collections.abc import Iterator
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 import torch
 
 from embodichain.lab.sim.motion.planners.utils import TrajectorySampleMethod
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim import SimulationManager
+    from embodichain.lab.sim.motion.planners.toppra_planner import ToppraPlanner
 
 
 class _UnboundedRobot:
@@ -149,112 +154,135 @@ def test_planner_batch_matches_offline_numpy_reference() -> None:
 # tests/compute/test_toppra.py.
 
 
-class TestToppraPlanBatched:
-    def _make_planner(self):
-        from embodichain.lab.sim.motion.planners.toppra_planner import (
-            ToppraPlanner,
-            ToppraPlannerCfg,
-        )
-        from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-        from embodichain.extensions.robots import CobotMagicCfg
+@pytest.fixture(scope="class")
+def robot_scene() -> Iterator[SimulationManager]:
+    from embodichain.extensions.robots import CobotMagicCfg
+    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 
-        sim = SimulationManager(
-            SimulationManagerCfg(headless=True, device="cpu", num_envs=2)
-        )
-        robot = sim.add_robot(
+    sim = SimulationManager(
+        SimulationManagerCfg(headless=True, device="cpu", num_envs=2)
+    )
+    try:
+        sim.add_robot(
             cfg=CobotMagicCfg.from_dict(
                 {"uid": "t", "init_pos": [0, 0, 0.7775], "init_qpos": [0.0] * 16}
             )
         )
         sim.prepare()
-        planner = ToppraPlanner(ToppraPlannerCfg(robot_uid="t"))
-        return planner, sim
+        yield sim
+    finally:
+        sim.destroy(exit_process=False)
+        SimulationManager.flush_cleanup_queue()
 
-    def test_plan_batched_quantity_uniform_N(self):
+
+class TestToppraPlanBatched:
+    @pytest.fixture
+    def planner(self, robot_scene: SimulationManager) -> ToppraPlanner:
+        from embodichain.lab.sim.motion.planners.toppra_planner import (
+            ToppraPlanner,
+            ToppraPlannerCfg,
+        )
+
+        return ToppraPlanner(
+            ToppraPlannerCfg(robot_uid="t", sim_instance_id=robot_scene.instance_id)
+        )
+
+    def test_plan_batched_quantity_uniform_N(self, planner: ToppraPlanner) -> None:
         from embodichain.lab.sim.motion.planners.utils import (
             PlanState,
             TrajectorySampleMethod,
         )
         from embodichain.lab.sim.motion.planners.toppra_planner import ToppraPlanOptions
 
-        planner, sim = self._make_planner()
-        try:
-            B, dofs = 2, 6
-            wp = torch.zeros(B, dofs)
-            wp[:, 0] = torch.linspace(0.0, 0.4, B)
-            states = [
-                PlanState.from_qpos(torch.zeros(B, dofs)),
-                PlanState.from_qpos(wp),
-            ]
-            opts = ToppraPlanOptions(
-                control_part="left_arm",
-                sample_method=TrajectorySampleMethod.QUANTITY,
-                sample_interval=15,
-                constraints={"velocity": 1.0, "acceleration": 2.0},
-            )
-            r = planner.plan(states, opts)
-            assert r.success.shape == (B,)
-            assert r.success.all().item()
-            assert r.positions.shape == (B, 15, dofs)
-        finally:
-            del planner
-            gc.collect()
-            sim.destroy()
-            import embodichain.lab.sim as om
+        assert planner.device == torch.device("cpu")
+        B, dofs = 2, 6
+        wp = torch.zeros(B, dofs)
+        wp[:, 0] = torch.linspace(0.0, 0.4, B)
+        states = [
+            PlanState.from_qpos(torch.zeros(B, dofs)),
+            PlanState.from_qpos(wp),
+        ]
+        opts = ToppraPlanOptions(
+            control_part="left_arm",
+            sample_method=TrajectorySampleMethod.QUANTITY,
+            sample_interval=15,
+            constraints={"velocity": 1.0, "acceleration": 2.0},
+        )
+        r = planner.plan(states, opts)
+        assert r.success.shape == (B,)
+        assert r.success.all().item()
+        assert r.positions.shape == (B, 15, dofs)
 
-            om.SimulationManager.flush_cleanup_queue()
-
-    def test_plan_batched_time_tailpads(self):
+    def test_plan_batched_time_tailpads(self, planner: ToppraPlanner) -> None:
         from embodichain.lab.sim.motion.planners.utils import (
             PlanState,
             TrajectorySampleMethod,
         )
         from embodichain.lab.sim.motion.planners.toppra_planner import ToppraPlanOptions
 
-        planner, sim = self._make_planner()
-        try:
-            B, dofs = 2, 6
-            wp = torch.zeros(B, dofs)
-            wp[:, 0] = torch.tensor([0.1, 0.9])  # different durations
-            states = [
-                PlanState.from_qpos(torch.zeros(B, dofs)),
-                PlanState.from_qpos(wp),
-            ]
-            opts = ToppraPlanOptions(
-                control_part="left_arm",
-                sample_method=TrajectorySampleMethod.TIME,
-                sample_interval=0.05,
-                constraints={"velocity": 1.0, "acceleration": 2.0},
-            )
-            r = planner.plan(states, opts)
-            assert r.success.shape == (B,)
-            assert r.positions.shape[0] == B
-            assert r.duration.shape == (B,)
+        B, dofs = 2, 6
+        wp = torch.zeros(B, dofs)
+        wp[:, 0] = torch.tensor([0.1, 0.9])  # different durations
+        states = [
+            PlanState.from_qpos(torch.zeros(B, dofs)),
+            PlanState.from_qpos(wp),
+        ]
+        opts = ToppraPlanOptions(
+            control_part="left_arm",
+            sample_method=TrajectorySampleMethod.TIME,
+            sample_interval=0.05,
+            constraints={"velocity": 1.0, "acceleration": 2.0},
+        )
+        r = planner.plan(states, opts)
+        assert r.success.shape == (B,)
+        assert r.positions.shape[0] == B
+        assert r.duration.shape == (B,)
 
-            # The env with the SHORTEST duration got tail-padded; its trailing
-            # padded rows must equal its last real waypoint (held pose) and the
-            # padded tail must be constant.
-            shortest_env = int(r.duration.argmin().item())
-            longest_env = int(r.duration.argmax().item())
-            tail = r.positions[shortest_env]  # (max_n, DOF)
-            max_n = tail.shape[0]
-            # Reconstruct n_real for the shortest env the same way the worker does.
-            n_real = max(2, int(math.ceil(r.duration[shortest_env].item() / 0.05)) + 1)
-            # The longest env should not be padded (its n_real == max_n).
-            assert r.positions[longest_env].shape[0] == max_n
-            # Shortest env must actually have been padded (otherwise the test
-            # isn't exercising the tail-pad branch).
-            assert n_real < max_n, "expected shortest env to be tail-padded"
-            held = tail[n_real - 1]  # last real waypoint
-            padded = tail[n_real:]  # all padded rows
-            assert torch.allclose(padded, held.expand(padded.shape))
-        finally:
-            del planner
-            gc.collect()
-            sim.destroy()
-            import embodichain.lab.sim as om
+        # The env with the SHORTEST duration got tail-padded; its trailing
+        # padded rows must equal its last real waypoint (held pose) and the
+        # padded tail must be constant.
+        shortest_env = int(r.duration.argmin().item())
+        longest_env = int(r.duration.argmax().item())
+        tail = r.positions[shortest_env]  # (max_n, DOF)
+        max_n = tail.shape[0]
+        # Reconstruct n_real for the shortest env the same way the worker does.
+        n_real = max(2, int(math.ceil(r.duration[shortest_env].item() / 0.05)) + 1)
+        # The longest env should not be padded (its n_real == max_n).
+        assert (r.dt[longest_env, 1:] > 0).all()
+        # Shortest env must actually have been padded (otherwise the test
+        # isn't exercising the tail-pad branch).
+        assert n_real < max_n, "expected shortest env to be tail-padded"
+        held = tail[n_real - 1]  # last real waypoint
+        padded = tail[n_real:]  # all padded rows
+        assert torch.allclose(padded, held.expand(padded.shape))
 
-            om.SimulationManager.flush_cleanup_queue()
+
+@pytest.mark.no_sim
+def test_single_row_stationary_path_returns_two_samples() -> None:
+    from embodichain.lab.sim.motion.planners.toppra_planner import (
+        ToppraPlanner,
+        ToppraPlannerCfg,
+        ToppraPlanOptions,
+    )
+    from embodichain.lab.sim.motion.planners.utils import PlanState
+
+    planner = object.__new__(ToppraPlanner)
+    planner.robot = _UnboundedRobot(6)
+    planner.device = torch.device("cpu")
+    planner.cfg = ToppraPlannerCfg(robot_uid="unused")
+    hold = PlanState.single(qpos=torch.zeros(6))
+    options = ToppraPlanOptions(
+        sample_method=TrajectorySampleMethod.TIME,
+        sample_interval=0.1,
+        constraints={"velocity": 1.0, "acceleration": 2.0},
+    )
+    result = planner.plan([hold, hold], options=options)
+    assert result.success.tolist() == [True]
+    assert result.positions.shape == (1, 2, 6)
+    assert result.duration.item() == 0.0
+    assert planner.is_satisfied_constraint(
+        result.velocities, result.accelerations, options.constraints
+    )
 
 
 @pytest.mark.no_sim
@@ -940,3 +968,71 @@ def test_planner_rejects_joint_bound_overshoot_and_retains_candidate(
         assert not result.velocities[1].any()
         assert not result.accelerations[1].any()
         torch.testing.assert_close(result.positions[0], candidate.positions[0])
+
+
+def test_retime_joint_paths_edge_cases_and_batched_cpu_dispatch(monkeypatch) -> None:
+    """Retain live toppra_planner.retime_joint_paths validation and dtype promotion coverage."""
+    from embodichain.lab.sim.motion.planners import toppra_planner as toppra_module
+    from embodichain.lab.sim.motion.planners.toppra_planner import retime_joint_paths
+
+    dofs = 7
+    positions = torch.zeros(1, 4, dofs)
+    limits = {"velocity": 1.0, "acceleration": 2.0}
+    with pytest.raises(ValueError, match="TIME sampling"):
+        retime_joint_paths(
+            positions,
+            constraints=limits,
+            sample_method=TrajectorySampleMethod.TIME,
+        )
+
+    # B=1 path_lengths prefix slicing matches pre-sliced path.
+    path = torch.zeros(1, 4, dofs, dtype=torch.float64)
+    path[0, :, 0] = torch.tensor([0.0, 0.05, 0.1, 0.1])
+    sliced = retime_joint_paths(
+        path, constraints=limits, path_lengths=torch.tensor([3]), sample_interval=17
+    )
+    trimmed = retime_joint_paths(path[:, :3], constraints=limits, sample_interval=17)
+    torch.testing.assert_close(sliced.positions, trimmed.positions)
+    torch.testing.assert_close(sliced.dt, trimmed.dt)
+
+    # Single-CPU bfloat16 and float16 promotion.
+    bf_path = torch.zeros(1, 3, dofs)
+    bf_path[0, :, 0] = torch.tensor([0.0, 0.125, 0.25])
+    bf_limits = {
+        "velocity": torch.ones(dofs, dtype=torch.bfloat16),
+        "acceleration": torch.full((dofs,), 2.0, dtype=torch.bfloat16),
+    }
+    bf_ref = retime_joint_paths(
+        bf_path,
+        constraints={
+            "velocity": torch.ones(dofs),
+            "acceleration": torch.full((dofs,), 2.0),
+        },
+        sample_interval=17,
+    )
+    bf_res = retime_joint_paths(
+        bf_path.to(torch.bfloat16), constraints=bf_limits, sample_interval=17
+    )
+    assert bf_res.success.tolist() == [True]
+    torch.testing.assert_close(bf_res.positions, bf_ref.positions)
+
+    f16_paths = torch.zeros(2, 6, dofs, dtype=torch.float16)
+    f16_paths[:, :, 0] = torch.linspace(0.0, 1.0, 6, dtype=torch.float16)
+    f16_res = retime_joint_paths(f16_paths, constraints=limits)
+    assert f16_res.success.tolist() == [True, True]
+    assert f16_res.positions.dtype == torch.float64
+
+    # Batched CPU dispatch invokes _retime_toppra_warp once for the whole batch.
+    batch_paths = torch.zeros(3, 6, dofs, dtype=torch.float64)
+    batch_paths[:, :, 0] = torch.linspace(0.0, 1.0, 6)
+    calls = []
+    original = toppra_module._retime_toppra_warp
+    monkeypatch.setattr(
+        toppra_module,
+        "_retime_toppra_warp",
+        lambda *args, **kwargs: calls.append(args[0].shape)
+        or original(*args, **kwargs),
+    )
+    batched = retime_joint_paths(batch_paths, constraints=limits)
+    assert calls == [batch_paths.shape]
+    assert bool(batched.success.all())

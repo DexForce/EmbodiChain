@@ -1,0 +1,56 @@
+integration_id: robotwin_place_mouse_pad_v1
+program_id: robotwin_place_mouse_pad
+requires:
+  scene_contract: robotwin_place_mouse_pad
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_place_mouse_pad
+  registry_id: robotwin_place_mouse_pad
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+  - entity_id: mat
+    simulation_uid: obj_box
+    dynamics: static
+    semantic_type: mouse_pad
+    affordances:
+    - entity_id: mat_top
+      kind: support_surface
+      native_name: mat_top
+      is_default: true
+      object_target_pose: [-0.999992, 0.003889, -2.1e-05, -0.00011, -3.2e-05, -0.002774, 0.999996, -5.4e-05, 0.003889,
+        0.999989, 0.002774, 0.00347, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: mouse
+    simulation_uid: obj_047_mouse
+    dynamics: dynamic
+    semantic_type: computer_mouse
+    affordances:
+    - entity_id: mouse_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      prefer_least_joint_motion: true
+      pre_grasp_distance: 0.06
+      lift_height: 0.05
+    place:
+      kind: place
+      preserve_current_object_orientation: false
+      release_settle_duration: 0.3
+      lift_height: 0.05
+      approach_lift_height: 0.05
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.03
+        attached_rotation_threshold: 0.4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'

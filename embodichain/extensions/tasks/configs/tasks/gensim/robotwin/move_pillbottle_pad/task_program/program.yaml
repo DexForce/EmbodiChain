@@ -1,0 +1,30 @@
+program_id: robotwin_move_pillbottle_pad
+instruction: There is a white pill bottle standing on the right side of the table and a flat blue pad on the right
+  side of the table, in front of the pill bottle and closer to the robot. Use the right arm only. Pick up the pill
+  bottle and place it upright on the blue pad. Then release it, so that the pill bottle stands on the pad at the
+  end.
+targets: {}
+program:
+- segment: pick_pill_bottle
+  steps:
+    pick:
+      object: pill_bottle
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: pill_bottle
+      minimum_lift: 0.03
+- segment: place_pill_bottle_on_pad
+  steps:
+    place:
+      object: pill_bottle
+      'on': blue_pad_surface
+      resources:
+        primary: right
+  validators:
+  - object_near_relative_target:
+      object: pill_bottle
+      reference: blue_pad
+      displacement: [0.0, 0.0, 0.001]
+      position_tolerance: 0.02

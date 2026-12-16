@@ -60,6 +60,7 @@ from embodichain.lab.sim.common import BatchEntity
 from embodichain.lab.sim.cfg.source import _asset_file_path
 from embodichain.lab.sim.objects.backends import SceneArticulationView
 from embodichain.lab.sim.objects.backends.articulation_drive import (
+    _validate_newton_drive_selection,
     apply_joint_drive,
     read_drive_properties,
 )
@@ -457,6 +458,14 @@ class ArticulationData:
         return self.articulation_view.fetch_link_pose(self._body_link_pose)
 
     @property
+    def body_link_lin_vel(self) -> torch.Tensor:
+        """Read world linear velocities with shape (num_instances, num_links, 3)."""
+        fetch = getattr(self.articulation_view, "fetch_link_linear_velocity", None)
+        if fetch is None:
+            return self.body_link_vel[..., :3]
+        return fetch(self._body_link_lin_vel)
+
+    @property
     def body_link_vel(self) -> torch.Tensor:
         """Get the velocities of all links in the articulation.
 
@@ -498,6 +507,7 @@ class ArticulationData:
 
     def read_physical_properties(
         self,
+        env_ids: Sequence[int] | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Refresh current mass, inertia diagonal, and local COM pose buffers.
 
@@ -505,17 +515,38 @@ class ArticulationData:
         tensors use the public link ordering. Legacy DexSim physical attributes
         use ``wxyz`` and are converted at this boundary. Newton
         reads use the Scene batch to avoid per-link device-to-host transfers.
+
+        Args:
+            env_ids: Environment rows to read, in the requested order. ``None``
+                reads every environment. Default reads only selected entities;
+                Newton retains its batched read before selecting rows.
+
+        Returns:
+            Mass, inertia, and COM pose tensors with shapes ``(N, L)``,
+            ``(N, L, 3)``, and ``(N, L, 7)``. A selection returns owned tensors;
+            ``None`` returns borrowed buffers refreshed by later reads. Selected
+            reads refresh the corresponding buffer rows as well.
         """
+        if env_ids is not None:
+            env_ids = list(env_ids)
         if self.is_newton_backend:
             self.articulation_view.fetch_link_physical_properties(
                 self._mass, self._inertia, self._com_pose
             )
-            return self._mass, self._inertia, self._com_pose
+            buffers = self._mass, self._inertia, self._com_pose
+            if env_ids is None:
+                return buffers
+            return tuple(value[env_ids] for value in buffers)
 
         masses: list[list[float]] = []
         inertias: list[list[np.ndarray]] = []
         com_poses: list[list[np.ndarray]] = []
-        for entity in self.entities:
+        entities = (
+            self.entities
+            if env_ids is None
+            else [self.entities[index] for index in env_ids]
+        )
+        for entity in entities:
             mass_row: list[float] = []
             inertia_row: list[np.ndarray] = []
             com_row: list[np.ndarray] = []
@@ -537,28 +568,36 @@ class ArticulationData:
             inertias.append(inertia_row)
             com_poses.append(com_row)
 
-        self._mass.copy_(
+        values = (
             torch.as_tensor(
-                np.asarray(masses, dtype=np.float32),
+                np.asarray(masses, dtype=np.float32).reshape(
+                    len(entities), self.num_links
+                ),
                 dtype=torch.float32,
                 device=self.device,
-            )
-        )
-        self._inertia.copy_(
+            ),
             torch.as_tensor(
-                np.asarray(inertias, dtype=np.float32),
+                np.asarray(inertias, dtype=np.float32).reshape(
+                    len(entities), self.num_links, 3
+                ),
                 dtype=torch.float32,
                 device=self.device,
-            )
-        )
-        self._com_pose.copy_(
+            ),
             torch.as_tensor(
-                np.asarray(com_poses, dtype=np.float32),
+                np.asarray(com_poses, dtype=np.float32).reshape(
+                    len(entities), self.num_links, 7
+                ),
                 dtype=torch.float32,
                 device=self.device,
-            )
+            ),
         )
-        return self._mass, self._inertia, self._com_pose
+        buffers = self._mass, self._inertia, self._com_pose
+        for buffer, value in zip(buffers, values):
+            if env_ids is None:
+                buffer.copy_(value)
+            else:
+                buffer[env_ids] = value
+        return buffers if env_ids is None else values
 
     @property
     def mass(self) -> torch.Tensor:
@@ -933,6 +972,31 @@ class Articulation(BatchEntity):
 
     def _initialize_spawn_bound_extension(self) -> None:
         """Initialize subclass state after the Scene batch becomes available."""
+
+    def bind_existing(
+        self,
+        result: Scene,
+        entities: Sequence[SpawnedArticulation],
+    ) -> None:
+        """Bind this facade to articulations another owner already finalized.
+
+        Use it for a World that no ``SimulationManager`` owns, such as a DexSim
+        Runtime session. Unlike :meth:`bind_spawn`, none of the configuration's
+        spawn-time settings (drives, root properties, initial joint state,
+        mimic compliance, materials) are applied: the articulations keep the
+        state their owner gave them. ``cfg`` supplies control parts and
+        solvers; when it names no asset file (configurations assembled at spawn
+        time), the URDF the owner loaded is used for kinematics.
+
+        Args:
+            result: Finalized Scene that owns ``entities``.
+            entities: Articulation handles, one per instance.
+        """
+        if _asset_file_path(self.cfg) is None:
+            self.cfg.fpath = entities[0].desc.urdf_path
+        self._initialize_spawn_declaration(len(entities))
+        self.attach_spawn_handles(entities)
+        self._initialize_spawn_bound(result)
 
     def bind_spawn(
         self,
@@ -1404,9 +1468,13 @@ class Articulation(BatchEntity):
         default_mass = self._data.default_mass[env_index]
         default_inertia = self._data.default_inertia[env_index]
         default_com_pose = self._data.default_com_pose[env_index]
-        current_mass, current_inertia, current_com_pose = (
-            value[env_index] for value in self._data.read_physical_properties()
-        )
+        if self._data.is_newton_backend:
+            current = (
+                value[env_index] for value in self._data.read_physical_properties()
+            )
+        else:
+            current = self._data.read_physical_properties(env_list)
+        current_mass, current_inertia, current_com_pose = current
 
         mass_changed = not torch.allclose(current_mass, default_mass)
         inertia_changed = not torch.allclose(current_inertia, default_inertia)
@@ -1891,6 +1959,9 @@ class Articulation(BatchEntity):
     ) -> None:
         """Set joint velocity limits for selected environments and joints.
 
+        Live velocity limits require support from the active solver. Current
+        DexSim MuJoCo solvers reject these edits.
+
         Args:
             qvel_limits: Joint velocity limits with shape (num_envs, num_joints).
                 When a single environment is selected, a (num_joints,) tensor is also accepted.
@@ -2055,6 +2126,13 @@ class Articulation(BatchEntity):
             clear_dynamics=clear_dynamics,
             **fields,
         )
+        interpolated_targets = getattr(self, "_interpolated_targets", None)
+        if interpolated_targets is not None and "target_qpos" in fields:
+            interpolated_targets.set(
+                local_env_ids,
+                [self.joint_names[index] for index in local_joint_ids],
+                fields["target_qpos"],
+            )
         for name, velocity in (("target_qpos", False), ("target_qvel", True)):
             if name in fields:
                 self._stabilize_newton_mimic_target_write(
@@ -2604,6 +2682,11 @@ class Articulation(BatchEntity):
             target_mode: Portable target mode: ``none``, ``position``,
                 ``velocity``, ``position_velocity``, ``effort``, or integer
                 value 0 through 4.
+
+        Raises:
+            NotImplementedError: The active solver rejects a live drive edit.
+                For MuJoCo actuator layout changes, set the target mode in
+                :class:`JointDrivePropertiesCfg` before building the scene.
         """
         local_env_ids = self._all_indices if env_ids is None else env_ids
         local_joint_ids = np.arange(self.dof) if joint_ids is None else joint_ids
@@ -2631,10 +2714,21 @@ class Articulation(BatchEntity):
                 "target_mode='none' or 'effort'."
             )
 
+        is_newton = self.is_spawn_bound and self.body_data.is_newton_backend
+        if is_newton and len(local_env_ids) > 1:
+            _validate_newton_drive_selection(
+                (self._entities[env_idx] for env_idx in local_env_ids),
+                local_joint_ids,
+                target_mode_value,
+                effort_limit=max_effort,
+                velocity_limit=max_velocity,
+                friction=friction,
+                armature=armature,
+            )
         for i, env_idx in enumerate(local_env_ids):
             apply_joint_drive(
                 self._entities[env_idx],
-                is_newton=self.is_spawn_bound and self.body_data.is_newton_backend,
+                is_newton=is_newton,
                 joint_ids=local_joint_ids,
                 row_index=i,
                 resolved_drive_type=resolved_drive_type,
@@ -3046,13 +3140,16 @@ class Articulation(BatchEntity):
         # Initialization uses clear_dynamics=False with no subsequent clear.
         # Keep hold targets and mimic propagation for position-capable solvers;
         # effort-only solvers use native reset bookkeeping without a command.
-        if write_hold_targets:
+        # Default clearing already writes hold targets and publishes kinematics.
+        default_clear = clear_dynamics and not self.body_data.is_newton_backend
+        if write_hold_targets and not default_clear:
             self.set_qpos(qpos, target=True, env_ids=local_env_ids)
 
         if clear_dynamics:
             self.clear_dynamics(env_ids=local_env_ids)
 
-        self._data.articulation_view.compute_kinematics(local_env_ids)
+        if not default_clear:
+            self._data.articulation_view.compute_kinematics(local_env_ids)
         if self.device.type == "cpu" and not self._data.is_newton_backend:
             self._world.update(0.0)
 

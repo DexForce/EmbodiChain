@@ -24,44 +24,31 @@ import torch
 
 from embodichain.compute.kinematics import yoshikawa_manipulability
 from embodichain.data import get_data_path
-from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import RobotCfg
-from embodichain.lab.sim.objects import Robot
+from embodichain.lab.sim.motion.solvers import PytorchSolverCfg
 from embodichain.utils.utility import reset_all_seeds
 
+pytestmark = pytest.mark.no_sim
 
-def _cfg_dict(selection: str) -> dict:
+
+def _solver_cfg_dict(selection: str) -> dict:
     urdf = get_data_path("DexforceW1V021/DexforceW1_v02_1.urdf")
     assert os.path.isfile(urdf)
     return {
-        "uid": f"w1_{selection}",
-        "fpath": urdf,
-        "control_parts": {
-            "left_arm": [f"LEFT_J{i+1}" for i in range(7)],
-        },
-        "solver_cfg": {
-            "left_arm": {
-                "class_type": "PytorchSolver",
-                "end_link_name": "left_ee",
-                "root_link_name": "left_arm_base",
-                "num_samples": 30,
-                "ik_solution_selection": selection,
-            },
-        },
+        "class_type": "PytorchSolver",
+        "urdf_path": urdf,
+        "joint_names": [f"LEFT_J{i+1}" for i in range(7)],
+        "end_link_name": "left_ee",
+        "root_link_name": "left_arm_base",
+        "num_samples": 30,
+        "ik_solution_selection": selection,
     }
 
 
 class TestManipulabilitySelection:
-    def setup_method(self):
-        config = SimulationManagerCfg(headless=True, sim_device="cpu")
-        self.sim = SimulationManager(config)
-
-    def teardown_method(self):
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
-
-    def _add_robot(self, selection: str) -> Robot:
-        return self.sim.add_robot(cfg=RobotCfg.from_dict(_cfg_dict(selection)))
+    def _solver(self, selection: str):
+        return PytorchSolverCfg.from_dict(_solver_cfg_dict(selection)).init_solver(
+            device=torch.device("cpu")
+        )
 
     def _targets(self, solver, n: int) -> tuple[torch.Tensor, torch.Tensor]:
         reset_all_seeds(0)
@@ -76,17 +63,15 @@ class TestManipulabilitySelection:
         return yoshikawa_manipulability(solver.get_jacobian(qpos))
 
     def test_invalid_mode_rejected(self):
-        self._add_robot("bogus")
         with pytest.raises(ValueError, match="ik_solution_selection"):
-            self.sim.prepare()
+            self._solver("bogus")
 
     def test_solutions_reach_target_and_outrank_nearest(self):
-        robots = {mode: self._add_robot(mode) for mode in ("nearest", "manipulability")}
-        self.sim.prepare()
+        solvers = {mode: self._solver(mode) for mode in ("nearest", "manipulability")}
         targets = None
         results = {}
         for mode in ("nearest", "manipulability"):
-            solver = robots[mode].get_solver("left_arm")
+            solver = solvers[mode]
             if targets is None:
                 targets, seed_q = self._targets(solver, n=8)
             reset_all_seeds(1)  # identical multi-seed draws for both modes
@@ -105,9 +90,7 @@ class TestManipulabilitySelection:
         assert bool((results["manipulability"] > results["nearest"] + 1e-9).any())
 
     def test_deterministic_selection(self):
-        robot = self._add_robot("manipulability")
-        self.sim.prepare()
-        solver = robot.get_solver("left_arm")
+        solver = self._solver("manipulability")
         targets, seed_q = self._targets(solver, n=4)
         reset_all_seeds(2)
         _, first = solver.get_ik(targets, qpos_seed=seed_q[0])

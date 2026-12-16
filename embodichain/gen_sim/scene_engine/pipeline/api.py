@@ -302,6 +302,7 @@ def materialize_blueprint(
             image_generation_client=image_generation_client or ImageFacade(services),
             image_segmentation_client=image_segmentation_client
             or SegmentationFacade(services),
+            services=services,
         )
     finally:
         if owns_articulated and articulated is not None:
@@ -420,6 +421,7 @@ def materialize_edit(
                 geometry_generation_client=geometry,
                 image_segmentation_client=segmentation,
                 vlm_client=effective_vlm,
+                services=services,
             )
         finally:
             for client, owned in owned_clients:

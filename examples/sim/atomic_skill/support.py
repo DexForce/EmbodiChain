@@ -32,7 +32,7 @@ import numpy as np
 import torch
 
 from embodichain.data import get_data_path
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.visualization import visualization_cfg_from_args
 from embodichain.lab.sim.atomic_skills import (
@@ -51,6 +51,7 @@ from embodichain.lab.sim.cfg import (
     LinkPhysicsOverrideCfg,
     MassPropertiesCfg,
     MarkerCfg,
+    MimicComplianceCfg,
     NewtonCollisionPropertiesCfg,
     NewtonPhysicsCfg,
     NewtonRigidBodyMaterialCfg,
@@ -63,7 +64,8 @@ from embodichain.lab.sim.cfg import (
     URDFCfg,
     physics_cfg_for_backend,
 )
-from embodichain.lab.sim.objects import RigidObject, Robot
+from embodichain.lab.sim.objects import Articulation, RigidObject, Robot
+from embodichain.lab.sim.shapes import MeshCfg
 from embodichain.lab.sim.motion.motion_generator import MotionGenCfg, MotionGenerator
 from embodichain.lab.sim.motion.planners import (
     CuroboPlannerCfg,
@@ -230,7 +232,7 @@ def create_tutorial_argument_parser(
     parser.add_argument(
         "--auto_play",
         action="store_true",
-        help="Run the demo without waiting for keyboard input.",
+        help="Skip prompts and record video. Use --headless alone for playback without recording.",
     )
     parser.add_argument(
         "--auto_play_video_path",
@@ -267,8 +269,16 @@ def create_tutorial_argument_parser(
             help="Plan and print diagnostics without playing the trajectory.",
         )
     if "grasp_sampling" in features:
+        parser.add_argument(
+            "--tcp-symmetry",
+            choices=("z_roll_180", "none"),
+            default="z_roll_180",
+            help="Select between validated jaw rolls or use only the original side.",
+        )
         parser.add_argument("--n_sample", type=int, default=10000)
-        parser.add_argument("--force_reannotate", action="store_true")
+        from examples.sim.atomic_skill.defaults import _add_closing_args
+
+        _add_closing_args(parser)
     if "affordance_sampling" in features:
         parser.add_argument(
             "--affordance_branches",
@@ -1464,6 +1474,15 @@ def create_tutorial_simulation(
     Returns:
         A simulation manager with the tutorial key light configured.
     """
+    if (
+        getattr(args, "run", None) is None
+        and getattr(args, "auto_play", False)
+        and args.renderer == "no-render"
+    ):
+        raise ValueError(
+            "--auto_play records video and requires a renderer. "
+            "Use --headless without --auto_play for playback with --renderer no-render."
+        )
     physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
     if newton_solver_options is not None:
         if not isinstance(physics_cfg, NewtonPhysicsCfg):
@@ -1480,8 +1499,7 @@ def create_tutorial_simulation(
             height=VIEWER_HEIGHT,
             headless=True,
             num_envs=args.num_envs,
-            device=args.device,
-            gpu_id=getattr(args, "gpu_id", 0),
+            **_demo_device_kwargs(args),
             physics_cfg=physics_cfg,
             render_cfg=RenderCfg(renderer=args.renderer),
             physics_dt=1.0 / 100.0,
@@ -1564,6 +1582,38 @@ def add_ur5_gripper_robot(
         tcp_z=tcp_z,
         tcp_point=tcp_point,
     )
+    configure_newton_gripper_contacts(sim, robot_cfg)
+    return sim.add_robot(cfg=robot_cfg)
+
+
+def add_ur5_handle_robot(
+    sim: SimulationManager, *, arm_stiffness: float | None = None
+) -> Robot:
+    """Add the UR5/PGI fixture for pulling an articulated handle under load.
+
+    Args:
+        sim: Simulation that owns the handle scene.
+        arm_stiffness: Optional arm drive stiffness for tracking a constrained handle.
+
+    Returns:
+        The mounted robot shared by Slide and OpenDoor.
+    """
+    robot_cfg = create_ur5_gripper_robot_cfg(
+        init_qpos=[0.0, -1.57, 1.57, -3.14, -1.57, 0.0, 0.0, 0.0],
+        tcp_point="grasp",
+    )
+    if arm_stiffness is not None:
+        robot_cfg.joint_drive_props.stiffness["arm"] = arm_stiffness
+    # Retain pad pressure under load at the width-specific closing target.
+    robot_cfg.joint_drive_props.stiffness[GRIPPER_HAND_JOINT_PATTERN] = 5e3
+    robot_cfg.joint_drive_props.damping[GRIPPER_HAND_JOINT_PATTERN] = 5e2
+    if not sim.is_newton_backend:
+        # Match the rigid finger coupling used by the default validation rig.
+        robot_cfg.mimic_compliance = {
+            GRIPPER_HAND_JOINT_PATTERN: MimicComplianceCfg(
+                natural_frequency=0.0, damping_ratio=0.0
+            )
+        }
     configure_newton_gripper_contacts(sim, robot_cfg)
     return sim.add_robot(cfg=robot_cfg)
 
@@ -1930,6 +1980,32 @@ def get_hand_open_close_qpos(
     )
 
 
+def handle_validation_attrs(articulation: Articulation, link_name: str) -> dict:
+    """Collect physical properties for validating a handle in isolation.
+
+    Args:
+        articulation: Spawned drawer or microwave.
+        link_name: Link whose mesh is used for grasp sampling.
+
+    Returns:
+        Body properties with the link contact overrides and measured mass.
+    """
+    cfg = articulation.cfg
+    attrs = cfg.attrs.to_dict()
+    if cfg.link_attrs:
+        from embodichain.lab.sim.utility.sim_utils import _resolve_link_physics_groups
+
+        groups = _resolve_link_physics_groups(articulation.link_names, cfg.link_attrs)
+        if override := groups.get(link_name):
+            for group, fields in override.attrs.to_dict().items():
+                if fields is not None:
+                    attrs[group] = (attrs.get(group) or {}) | {
+                        k: v for k, v in fields.items() if v is not None
+                    }
+    attrs["mass_props"] = {"mass": articulation.get_mass(link_name, env_ids=[0]).item()}
+    return attrs
+
+
 def create_antipodal_semantics(
     obj: RigidObject,
     *,
@@ -1945,13 +2021,17 @@ def create_antipodal_semantics(
     """
     vertices = obj.get_vertices(env_ids=[0], scale=True)[0]
     triangles = obj.get_triangles(env_ids=[0])[0]
+    attrs = obj.cfg.attrs.to_dict()
+    shape = obj.cfg.shape
+    if isinstance(shape, MeshCfg) and shape.collision is not None:
+        attrs["collision"] = shape.collision.to_dict()
     return ObjectSemantics(
         label=label,
         geometry={},
         affordance=AntipodalAffordance(
             mesh_vertices=vertices,
             mesh_triangles=triangles,
-            validation_attrs=obj.cfg.attrs.to_dict(),
+            validation_attrs=attrs,
         ),
         entity_id=obj.uid,
     )
@@ -1966,7 +2046,9 @@ def create_parallel_jaw_grasp_pose_generator(
     collision_geometry: FixedGripperCollisionGeometry | None = None,
     gripper_data: dict[str, object] | None = None,
     hand_commands: tuple[Sequence[float], Sequence[float]] | None = None,
+    tcp_symmetry: str = "z_roll_180",
     approach_direction_samples: int = 4,
+    validation_support_up_axis: tuple[float, float, float] | None = None,
 ) -> AntipodalGraspPoseGenerator:
     """Create a standalone generator for the sample's mounted gripper.
 
@@ -1978,8 +2060,11 @@ def create_parallel_jaw_grasp_pose_generator(
         collision_geometry: Explicit geometry for custom/native embodiments.
         gripper_data: Explicit contact aperture; omission uses the mounted tool.
         hand_commands: Mounted open and grasp positions in native control-part order.
+        tcp_symmetry: Planning policy for independently validated jaw rolls.
         approach_direction_samples: Candidate approach draws; the fixed-scene
             CLI uses one to isolate geometric and trajectory factors.
+        validation_support_up_axis: When set, use this target-local axis to sample
+            stable placements and validate top-down grasps in the isolated scene.
 
     Returns:
         A generator with an independently owned gripper model.
@@ -2049,7 +2134,11 @@ def create_parallel_jaw_grasp_pose_generator(
         collision_geometry,
         force_refresh=force_refresh,
         physics=_validation_backend(robot),
+        tcp_symmetry=tcp_symmetry,
     )
+    if validation_support_up_axis is not None:
+        cache.validation_support_up_axis = validation_support_up_axis
+        cache.validation_approach_directions = ((0.0, 0.0, -1.0),)
     if hand_commands is not None:
         cache = cache.with_commands(
             torch.stack([torch.as_tensor(row) for row in hand_commands]).detach().cpu()
@@ -2245,10 +2334,17 @@ def _compile_demo(
     from embodichain.lab.sim.atomic_skills import prepare_grasp_request
 
     generators = engine.grasp_pose_generators
-    if any(
-        isinstance(getattr(g, "validated_labels", None), ValidatedGraspCache)
+    caches = [
+        g.validated_labels
         for g in generators.values()
-    ):
+        if isinstance(getattr(g, "validated_labels", None), ValidatedGraspCache)
+    ]
+    if caches:
+        for cache in caches:
+            cache.closing_mode = getattr(args, "closing_mode", cache.closing_mode)
+            cache.preload_ratio = getattr(args, "preload_ratio", cache.preload_ratio)
+            if directory := getattr(args, "grasp_export_dir", None):
+                cache.export_dir = pathlib.Path(directory)
 
         def prepare(invocation: SkillInvocation) -> ResolvedSkillRequest:
             request = engine.resolve(invocation)
@@ -2483,22 +2579,6 @@ def _newton_native_contact_settle_steps(
         if settle_step < positions.shape[1]:
             settle_steps.add(settle_step)
     return frozenset(settle_steps)
-
-
-def make_clear_dynamics_callback(
-    obj: RigidObject,
-    clear_after_step: int,
-) -> Callable[[int, int], None]:
-    """Clear residual object motion once at the source trajectory phase boundary."""
-    dynamics_cleared = False
-
-    def clear_dynamics(step_idx: int, _: int) -> None:
-        nonlocal dynamics_cleared
-        if not dynamics_cleared and step_idx + 1 >= clear_after_step:
-            obj.clear_dynamics()
-            dynamics_cleared = True
-
-    return clear_dynamics
 
 
 _NONINTERACTIVE_DISPLAY_FLAGS = (
@@ -3158,12 +3238,14 @@ __all__ = [
     "TUTORIAL_ROBOTS",
     "add_tutorial_robot",
     "add_ur5_gripper_robot",
+    "add_ur5_handle_robot",
     "broadcast_pose_batch",
     "broadcast_waypoint_pose_batch",
     "clone_local_pose_from_first_env",
     "configure_newton_gripper_contacts",
     "configure_newton_link_contacts",
     "create_antipodal_semantics",
+    "handle_validation_attrs",
     "create_affordance_sampling_context",
     "create_parallel_jaw_grasp_pose_generator",
     "create_curobo_motion_generator",
@@ -3181,7 +3263,6 @@ __all__ = [
     "initialize_pre_pick_robot_pose",
     "log_affordance_branch_diagnostics",
     "make_eef_pose_at",
-    "make_clear_dynamics_callback",
     "make_top_down_eef_pose",
     "prepare_tutorial_scene",
     "parse_affordance_sampling_arguments",

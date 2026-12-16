@@ -70,7 +70,7 @@ COMMANDS = (
     Command(
         name="asset-engine",
         target="embodichain.gen_sim.asset_engine.cli.start:main",
-        help="Convert a raw asset directory into a SimReady asset.",
+        help="Ingest existing assets or generate one rigid mesh or articulated asset.",
     ),
     Command(
         name="task-engine",
@@ -181,6 +181,11 @@ COMMANDS = (
         name="annotate-trajectory",
         target="embodichain.cli._trajectory_annotation:main",
         help="Find the DexEChain trajectory annotation workbench.",
+    ),
+    Command(
+        name="label-grasps",
+        target="embodichain.lab.scripts.label_grasps:cli",
+        help="Alias for affordance label-grasps.",
     ),
     Command(
         name="decompose-urdf",

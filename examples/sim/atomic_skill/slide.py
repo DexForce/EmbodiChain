@@ -44,7 +44,7 @@ from embodichain.lab.sim.cfg import (
 from embodichain.lab.sim.objects import Articulation
 from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
-    add_ur5_gripper_robot,
+    add_ur5_handle_robot,
     configure_newton_link_contacts,
     create_affordance_sampling_context,
     create_parallel_jaw_grasp_pose_generator,
@@ -54,6 +54,7 @@ from examples.sim.atomic_skill.support import (
     create_tutorial_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
+    handle_validation_attrs,
     log_affordance_branch_diagnostics,
     parse_affordance_sampling_arguments,
     prepare_tutorial_scene,
@@ -66,8 +67,10 @@ DRAWER_ASSET = "Drawer/model_split_links_with_inertials.urdf"
 HANDLE_LINK_NAME = "large_handle_bar"
 DRAWER_POSITION = (-1.1, 0.0, 0.0)
 DRAWER_ORIENTATION = (0.0, 0.0, 90.0)  # degrees
-TRAJECTORY_SAMPLE_COUNT = 140
-HAND_INTERP_STEPS = 12
+# Let both pads load the handle before translation. Slide reserves two hand
+# segments from the total, so keep the same 116 arm waypoints.
+HAND_INTERP_STEPS = 80
+TRAJECTORY_SAMPLE_COUNT = 116 + 2 * HAND_INTERP_STEPS
 POST_TRAJECTORY_STEPS = 240
 HANDLE_SCENE_ENTITY_ID = "drawer-large-handle"
 
@@ -141,6 +144,8 @@ def create_drawer_semantics(drawer: Articulation) -> ObjectSemantics:
         affordance=SlideAffordance(
             mesh_vertices=torch.as_tensor(vertices),
             mesh_triangles=torch.as_tensor(triangles),
+            mesh_scope="link",
+            validation_attrs=handle_validation_attrs(drawer, HANDLE_LINK_NAME),
         ),
     )
 
@@ -178,6 +183,10 @@ def create_invocation(
             # Contact/path segments require exact Cartesian samples.
             strategy="ik_interp",
             sample_count=TRAJECTORY_SAMPLE_COUNT,
+            # After pushing, the empty hand returns across the full drawer
+            # stroke plus the approach distance. Budget time for that longer
+            # path while retaining the joint acceleration limit.
+            velocity_limit=0.25 if direction == "push" else None,
         ),
         skill_options=SlideOptions(
             direction=direction,
@@ -202,10 +211,10 @@ def run(args: argparse.Namespace) -> None:
         )
 
     sim = create_tutorial_simulation(args)
-    robot = add_ur5_gripper_robot(
-        sim,
-        init_qpos=[0.0, -1.57, 1.57, -3.14, -1.57, 0.0, 0.0, 0.0],
-        tcp_point="grasp",
+    # The drawer cannot move vertically to center itself between the pads.
+    # Limit arm sag under gravity so both fingers maintain contact.
+    robot = add_ur5_handle_robot(
+        sim, arm_stiffness=None if sim.is_newton_backend else 5e5
     )
     drawer = create_drawer(sim)
     sim.prepare()
@@ -238,7 +247,13 @@ def run(args: argparse.Namespace) -> None:
                 robot=robot,
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
+                tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
                 approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+                # Rest the isolated bar with the pull side facing up so the
+                # support plane leaves room for both fingers during closure.
+                validation_support_up_axis=tuple(
+                    (-affordance.translation_axis).tolist()
+                ),
             )
         },
     )

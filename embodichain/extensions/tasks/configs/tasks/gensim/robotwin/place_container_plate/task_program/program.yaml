@@ -1,0 +1,32 @@
+program_id: robotwin_place_container_plate
+instruction: There is a white cup with a blue flower pattern on the far left side of the table and a round pale
+  green plate on the table slightly left of the middle, closer to the robot. Use the left arm only. Pick up the
+  white cup and place it upright on the plate. Then release it, so that the cup stands on the plate at the end.
+targets: {}
+program:
+- segment: pick_cup
+  steps:
+    pick:
+      object: white_cup_blue_flower
+      resources:
+        primary: left
+  validators:
+  - object_lifted:
+      object: white_cup_blue_flower
+      minimum_lift: 0.03
+- segment: place_cup_on_plate
+  steps:
+    place:
+      object: white_cup_blue_flower
+      'on': pale_green_plate
+      resources:
+        primary: left
+  post:
+  - wait_stable:
+      entity: white_cup_blue_flower
+  validators:
+  - object_near_relative_target:
+      object: white_cup_blue_flower
+      reference: pale_green_plate
+      displacement: [0.0, 0.0, 0.006]
+      position_tolerance: 0.025

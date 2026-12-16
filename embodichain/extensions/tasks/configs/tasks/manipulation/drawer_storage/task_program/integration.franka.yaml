@@ -52,7 +52,7 @@ profile:
       hand_interp_steps: 6
       approach_distance: 0.05
       translation_distance: 0.26
-      release_retreat_distance: 0.08
+      release_retreat_distance: 0.05
       push_approach_offset: [0.02, 0.0, 0.20]
     pick:
       kind: pick_up
@@ -73,6 +73,12 @@ runtime_services:
   grasp_pose_generator_overrides:
     eef:
       approach_direction_samples: 1
+      # Include front-facing grasps for the horizontal handle.
+      validation_approach_directions:
+      - [-0.47, -0.72, -0.51]
+      - [-0.43, -0.66, -0.61]
+      - [-0.40, -0.60, -0.70]
+      - [-0.36, -0.55, -0.75]
       # The suspended handle has no support plane at its lower edge.
       filter_ground_collision: false
   registered_semantic_lowerers:

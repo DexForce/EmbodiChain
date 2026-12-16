@@ -64,7 +64,9 @@ Immutable recipes declare
 source/backend/phase/scope and shared-resource compatibility; the host checks them
 before mutating the World.
 
-Semantic IDs pin sampling inputs, while execution IDs describe mutable resource
+Semantic IDs pin sampling inputs, including physical grasp keys and file digests
+when a cohort uses external labels. Resume restores and verifies those labels
+before collecting more episodes. Execution IDs describe mutable resource
 budgets and export requests. Recipe IDs survive interrupted retries and B changes;
 new attempt IDs distinguish physical executions, and persistent job-instance IDs
 separate independently collected episodes. Native scene-case identity includes the

@@ -41,7 +41,6 @@ from .support import (
     create_tutorial_simulation,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
-    make_clear_dynamics_callback,
     prepare_tutorial_scene,
     replay_trajectory,
 )
@@ -74,6 +73,7 @@ def run(args: argparse.Namespace) -> None:
                 robot=robot,
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
+                tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
                 approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
             )
         },
@@ -126,7 +126,4 @@ def run(args: argparse.Namespace) -> None:
         video_prefix="move_held_object",
         hold_steps=120,
         compiled=compiled,
-        on_trajectory_step=make_clear_dynamics_callback(
-            obj, compiled.segment(0, "lift").start
-        ),
     )

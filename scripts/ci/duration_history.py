@@ -26,40 +26,70 @@ __all__ = ["merge_history", "main"]
 
 
 def merge_history(metrics: Path, history: Path) -> None:
-    """Update observed CPU cases while retaining hints for unselected cases.
+    """Update observed phase and per-file lane timings while retaining unselected cases.
 
     Args:
-        metrics: Runner metrics directory containing fast and slow-fast lanes.
+        metrics: Runner metrics directory containing per-lane subdirectories.
         history: Destination JSON file, also accepted as duration-history input.
     """
-    entries = {}
+    entries: dict[str, dict] = {}
+    file_durations: dict[str, dict[str, float]] = {}
     if history.exists():
-        entries = {
-            row["nodeid"]: row for row in json.loads(history.read_text())["phases"]
-        }
-    observed = {}
-    for lane in ("fast", "slow-fast"):
-        for path in sorted((metrics / lane).glob("*.json")):
-            report = json.loads(path.read_text())
+        existing = json.loads(history.read_text(encoding="utf-8"))
+        entries = {row["nodeid"]: row for row in existing.get("phases", [])}
+        raw_files = existing.get("file_durations", {})
+        if isinstance(raw_files, dict):
+            for lane, mapping in raw_files.items():
+                if isinstance(mapping, dict):
+                    file_durations[str(lane)] = {
+                        str(file_path): float(seconds)
+                        for file_path, seconds in mapping.items()
+                    }
+    observed: dict[str, dict] = {}
+    observed_files: dict[str, dict[str, float]] = {}
+    for lane in ("fast", "slow-fast", "gpu", "sim"):
+        lane_dir = metrics / lane
+        if not lane_dir.is_dir():
+            continue
+        lane_files: dict[str, float] = {}
+        for path in sorted(lane_dir.glob("*.json")):
+            report = json.loads(path.read_text(encoding="utf-8"))
             if report.get("exitstatus") != 0:
                 continue
-            for phase in report["phases"]:
+            for phase in report.get("phases", []):
                 group = phase["group"]
                 node = phase["nodeid"]
                 suffix = "@" + group
                 if node.endswith(suffix):
                     node = node[: -len(suffix)]
-                row = observed.setdefault(
-                    node, {"nodeid": node, "group": group, "seconds": 0.0}
-                )
-                row["seconds"] += phase["seconds"]
-    if not observed:
+                file_path = node.split("::", 1)[0]
+                seconds = float(phase["seconds"])
+                lane_files[file_path] = lane_files.get(file_path, 0.0) + seconds
+                if lane in {"fast", "slow-fast"}:
+                    row = observed.setdefault(
+                        node, {"nodeid": node, "group": group, "seconds": 0.0}
+                    )
+                    row["seconds"] += seconds
+        if lane_files:
+            observed_files[lane] = lane_files
+    if not observed and not observed_files:
         return
     entries.update(observed)
+    for lane, mapping in observed_files.items():
+        file_durations.setdefault(lane, {}).update(mapping)
     history.parent.mkdir(parents=True, exist_ok=True)
     temporary = history.with_suffix(".tmp")
     temporary.write_text(
-        json.dumps({"version": 1, "phases": list(entries.values())}, indent=2) + "\n"
+        json.dumps(
+            {
+                "version": 1,
+                "phases": list(entries.values()),
+                "file_durations": file_durations,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
     )
     temporary.replace(history)
 

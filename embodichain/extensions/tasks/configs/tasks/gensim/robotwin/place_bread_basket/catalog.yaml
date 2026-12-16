@@ -1,0 +1,11 @@
+task_key: robotwin_place_bread_basket
+title: RoboTwin Place Bread Basket
+summary: Put bread into a basket.
+tags: [manipulation, gensim, robotwin, dual_arm, task_program]
+default_deployment: dual_arx5
+deployments:
+  dual_arx5:
+    config: task.dual_arx5.yaml
+    note: Samples grasps from the labels shipped with the assets. Run `embodichain data download --name GenSimRoboTwinAssets`
+      once and add `--grasp-labels` with the `grasp_labels` folder of that dataset to the command below; ../README.md
+      has both lines.

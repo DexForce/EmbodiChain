@@ -145,6 +145,45 @@ def test_scene_engine_cli_forwards_validated_paths(
     }
 
 
+def test_scene_export_reviews_articulations_from_the_turned_source_view(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    scene, scene_graph = Mock(), Mock()
+    turns: list[float] = []
+    exporters: list[dict[str, object]] = []
+
+    class Exporter:
+        def __init__(self, **kwargs: object) -> None:
+            exporters.append(kwargs)
+
+        def export(self, *, include_delivery: bool) -> None:
+            pass
+
+    monkeypatch.setattr(
+        generation, "_generate_scene_assets", lambda **_: (scene, scene_graph)
+    )
+    monkeypatch.setattr(generation, "VisionFacade", lambda *_: Mock())
+    monkeypatch.setattr(
+        generation,
+        "rotate_scene_z_up_world",
+        lambda **kwargs: turns.append(kwargs["rotation_degrees"]),
+    )
+    monkeypatch.setattr(generation, "SceneExporter", Exporter)
+
+    generation.generate_scene_from_image.__wrapped__(
+        tmp_path / "scene.png",
+        tmp_path / "output",
+        scene_z_rotation_degrees=180.0,
+        services=None,
+    )
+
+    # The exported scene is turned before its articulations are reviewed, so
+    # the review needs the same turn to look from the photograph's side.
+    assert turns == [180.0]
+    assert exporters[0]["scene_z_rotation_degrees"] == 180.0
+
+
 def test_scene_engine_main_rejects_removed_direct_glb_options(
     tmp_path: Path,
 ) -> None:

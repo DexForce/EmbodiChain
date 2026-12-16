@@ -20,59 +20,48 @@ from __future__ import annotations
 
 import os
 from email.parser import Parser
+from importlib.util import find_spec
 from pathlib import Path
-import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 import pytest
+from filelock import FileLock
 from packaging.requirements import Requirement
+
+from wheel_support import STALE_WHEEL_MODULES, build_shared_wheel
 
 pytestmark = pytest.mark.no_sim
 
 
 @pytest.fixture(scope="module")
-def installed_benchmark(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    """Build from isolated sources and install without changing the Python env."""
+def installed_benchmark(
+    tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config
+) -> Path:
+    """Share a completed wheel installation among this pytest run's local workers."""
+    wheel = build_shared_wheel(tmp_path_factory, pytestconfig)
+    run_root = tmp_path_factory.getbasetemp()
+    if hasattr(pytestconfig, "workerinput"):
+        run_root = run_root.parent
+    installation = run_root / "benchmark-wheel-install"
+    with FileLock(run_root / "benchmark-wheel.lock"):
+        if not installation.exists():
+            workspace = Path(
+                tempfile.mkdtemp(prefix="installed-benchmark-", dir=run_root)
+            )
+            target = _install_benchmark(workspace, wheel)
+            # Publish only a completed venv. Its scripts retain their original shebangs.
+            installation.symlink_to(target, target_is_directory=True)
+        return installation.resolve()
+
+
+def _install_benchmark(workspace: Path, wheel: Path) -> Path:
     root = Path(__file__).resolve().parents[1]
-    workspace = tmp_path_factory.mktemp("installed_benchmark")
-    source = workspace / "source"
-    source.mkdir()
-    for name in (
-        "setup.py",
-        "pyproject.toml",
-        "VERSION",
-        "README.md",
-        "LICENSE",
-        "MANIFEST.in",
-    ):
-        shutil.copy2(root / name, source / name)
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info")
-    for name in ("embodichain", "examples"):
-        shutil.copytree(root / name, source / name, ignore=ignore)
-    # Reuse staging from the retired top-level layout.
-    stale = source / "build" / "lib" / "embodichain_tasks"
-    stale.mkdir(parents=True)
-    (stale / "__init__.py").touch()
-    built = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            "setup.py",
-            "bdist_wheel",
-            "--dist-dir",
-            str(workspace / "dist"),
-        ],
-        cwd=source,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert built.returncode == 0, built.stdout + built.stderr
-    wheel = next((workspace / "dist").glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
         entries = archive.namelist()
+        assert set(STALE_WHEEL_MODULES).isdisjoint(entries)
         metadata_path = next(
             name for name in entries if name.endswith(".dist-info/METADATA")
         )
@@ -83,6 +72,17 @@ def installed_benchmark(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
             for value in metadata.get_all("Requires-Dist", [])
         )
         assert "embodichain/extensions/benchmarks/__init__.py" in entries
+        for resource in (
+            "suite.yaml",
+            "visual_check.yaml",
+            "block.yaml",
+            "candidates.jsonl",
+            "cli.py",
+        ):
+            assert (
+                f"embodichain/extensions/benchmarks/grasp_pose_generator/{resource}"
+                in entries
+            )
         assert "embodichain/extensions/benchmarks/motion_generation/api.py" in entries
         assert "embodichain/cli/benchmark.py" in entries
         assert (
@@ -156,6 +156,11 @@ def installed_benchmark(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
             or any(Path(entry).glob("*.dist-info"))
         )
     ]
+    # The SDK may have been resolved by a setuptools editable finder in the
+    # caller. Keep that dependency importable in the isolated wheel probes.
+    sdk = find_spec("dexsim")
+    if sdk is not None and sdk.origin is not None:
+        dependency_paths.append(str(Path(sdk.origin).parent.parent.resolve()))
     (site_packages / "test_dependencies.pth").write_text(
         "\n".join(dependency_paths) + "\n"
     )
@@ -180,15 +185,13 @@ def installed_benchmark(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
         timeout=120,
     )
     assert installed.returncode == 0, installed.stdout + installed.stderr
-    return target, source
+    return target
 
 
 def test_installed_suites_and_cli_work_without_source_checkout(
-    installed_benchmark: tuple[Path, Path], tmp_path: Path
+    installed_benchmark: Path, tmp_path: Path
 ) -> None:
-    target, source = installed_benchmark
-    # Prove resources are loaded from the wheel even when its build tree is gone.
-    shutil.rmtree(source)
+    target = installed_benchmark
     script = r"""
 import ast
 import importlib.abc
@@ -209,6 +212,11 @@ sys.meta_path.insert(0, RejectSamples())
 from embodichain.cli.benchmark import main as benchmark_cli
 benchmark_cli(["--help"])
 assert not any(name == "embodichain.extensions.benchmarks" or name.startswith("embodichain.extensions.benchmarks.") for name in sys.modules)
+from embodichain import planner_registry
+from embodichain.planning import _registry
+assert planner_registry is _registry
+assert "neural" in planner_registry.planner_type_names()
+assert "torch" not in sys.modules
 import embodichain.extensions.benchmarks.motion_generation as benchmark
 from embodichain.extensions.benchmarks.motion_generation import load_suite, run_benchmark
 assert Path(benchmark.__file__).is_relative_to(target)
@@ -236,6 +244,9 @@ from embodichain.extensions.benchmarks.motion_generation.scenarios.atomic_grasps
 assert parallel_jaw_sampler(2)
 from embodichain.extensions.benchmarks.motion_generation.scenarios._placement_geometry import build_support_object_target_pose
 import torch
+from embodichain import neural_planning
+from embodichain.planning import _neural
+assert neural_planning is _neural
 assert build_support_object_target_pose(torch.eye(4), torch.device("cpu")).shape == (4, 4)
 from embodichain.extensions.benchmarks.motion_generation.artifacts import environment_metadata
 assert environment_metadata()["git_commit"] is None
@@ -320,10 +331,10 @@ print("installed benchmark suites and CLI passed")
 
 
 def test_installed_solver_entry_point_and_core_dependency_boundary(
-    installed_benchmark: tuple[Path, Path], tmp_path: Path
+    installed_benchmark: Path, tmp_path: Path
 ) -> None:
     """Discover optional adapters without eagerly importing models or the SDK."""
-    target, _ = installed_benchmark
+    target = installed_benchmark
     script = r"""
 import importlib.abc
 from importlib import metadata
@@ -376,10 +387,10 @@ assert dexsim.get_world_num() == 0
 
 
 def test_installed_policy_components_work_without_source_or_simulator(
-    installed_benchmark: tuple[Path, Path], tmp_path: Path
+    installed_benchmark: Path, tmp_path: Path
 ) -> None:
     """The wheel supplies the composed learning API without importing native code."""
-    target, _ = installed_benchmark
+    target = installed_benchmark
     repository = Path(__file__).resolve().parents[1]
     script = r"""
 import importlib.abc
@@ -431,10 +442,10 @@ assert not any(name.startswith(('dexsim', 'embodichain.lab')) for name in sys.mo
 
 
 def test_installed_assembly_functors_and_defaults_have_task_ownership(
-    installed_benchmark: tuple[Path, Path], tmp_path: Path
+    installed_benchmark: Path, tmp_path: Path
 ) -> None:
     """Installed task components resolve their packaged defaults without a checkout."""
-    target, _ = installed_benchmark
+    target = installed_benchmark
     script = r"""
 from pathlib import Path
 from types import SimpleNamespace
@@ -462,10 +473,10 @@ torch.testing.assert_close(assembly_milestone_reward(env,None,None,{},[1.,0.,2.,
 
 
 def test_bundled_vlp16_entry_point_accepts_yaml(
-    installed_benchmark: tuple[Path, Path],
+    installed_benchmark: Path,
 ) -> None:
     """Decode the nominal firing order from a real, non-editable installation."""
-    target, source = installed_benchmark
+    target = installed_benchmark
     python = target / "bin/python"
     run_dir = target.parent
     completed = subprocess.run(

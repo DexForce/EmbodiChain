@@ -1,0 +1,47 @@
+program_id: robotwin_place_bread_skillet
+instruction: There is a black skillet on the left side of the table, with its long handle pointing toward the robot,
+  and a square golden-brown piece of bread on the far right side of the table. The arms work one after the other.
+  First use the left arm to grasp the skillet by its handle, lift it a little and bring it toward the middle of
+  the table; keep holding it. Then use the right arm to pick up the bread, place it inside the skillet and release
+  the bread. At the end the bread lies in the skillet, the right gripper is open and the left arm is still holding
+  the skillet.
+targets: {}
+program:
+- segment: skillet_to_middle__pick_bread
+  steps:
+  - pick:
+      object: skillet
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.move_held_object
+      arguments:
+        target: table_middle
+      resources:
+        primary: left
+  - registered:
+      call_id: simulation.axis_align
+      arguments:
+        object: bread
+      resources:
+        primary: right
+  validators:
+  - object_lifted:
+      object: skillet
+      minimum_lift: 0.01
+  - object_lifted:
+      object: bread
+      minimum_lift: 0.03
+- segment: bread_into_skillet
+  steps:
+    place:
+      object: bread
+      inside: inside__skillet__bread
+      resources:
+        primary: right
+  validators:
+  - object_near_relative_target:
+      object: bread
+      reference: skillet
+      displacement: [0.0283, 0.0337, 0.0129]
+      position_tolerance: 0.04

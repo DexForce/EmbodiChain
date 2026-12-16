@@ -534,13 +534,15 @@ def test_open_drawer_config_owns_registered_lowerer_factory() -> None:
     # This deployment fingerprints the shared call catalog. Fitted HandOver,
     # PickUp and Slide add goal types to that catalog, even when this program
     # only calls its registered handle lowerer.
+    # The integration also signs the isolated handle placement and approach,
+    # independently of the registered Slide call.
     assert (
         registration.fingerprint
         == "a4f5f0baf74ef6089ced6d052e8d2e2b020013a0757d4aa40dcb2c8f9e3d5814"
     )
     assert (
         integration.integration_fingerprint
-        == "695b1919c7f72e244869a7f36926993bd1d39d9cae61c4f98b161c41e3281158"
+        == "dfde220ffdab216e6a52f10b8b4142c0f5547e24fba3be29e2723ac6ec930820"
     )
     assert tuple(registration.catalog.registered_semantic_lowerer_declarations) == (
         _OPEN_DRAWER_CALL_ID,

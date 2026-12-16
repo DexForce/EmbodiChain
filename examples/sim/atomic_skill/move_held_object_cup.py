@@ -57,7 +57,6 @@ from examples.sim.atomic_skill.support import (
     create_tutorial_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
-    make_clear_dynamics_callback,
     make_eef_pose_at,
     prepare_tutorial_scene,
     replay_trajectory,
@@ -183,6 +182,7 @@ def main() -> None:
                 robot=robot,
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
+                tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
             )
         },
     )
@@ -248,7 +248,6 @@ def main() -> None:
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the MoveHeldObject demo...")
-    clear_after_step = compiled.segment(1, "lift").start
     replay_trajectory(
         sim,
         robot,
@@ -256,7 +255,6 @@ def main() -> None:
         args,
         video_prefix="move_held_object_auto_play",
         hold_steps=POST_TRAJECTORY_STEPS,
-        on_trajectory_step=make_clear_dynamics_callback(obj, clear_after_step),
     )
     if wait_for_user:
         sim.wait_for_input("Press Enter to exit the simulation...")

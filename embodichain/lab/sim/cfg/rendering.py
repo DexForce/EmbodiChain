@@ -53,6 +53,20 @@ _TONE_MAPPING_TYPES: dict[str, ToneMappingType] = {
     "aces": ToneMappingType.ACES,
 }
 
+_RENDERER_FLAGS = {
+    "no-render": Renderer.NORENDER,
+    "hybrid": Renderer.HYBRID,
+    "fast-rt": Renderer.FASTRT,
+    "rt": Renderer.OFFLINERT,
+}
+
+
+def _renderer_name(renderer: Renderer) -> str:
+    for name, flag in _RENDERER_FLAGS.items():
+        if renderer == flag:
+            return name
+    raise RuntimeError(f"Unsupported DexSim process renderer: {renderer}.")
+
 
 @configclass
 class DenoisingCfg:
@@ -506,6 +520,16 @@ class RenderCfg:
     :attr:`NRDCfg.max_indirect_bounces`.
     """
 
+    pipeline_residency: Literal["fixed", "lazy", "prewarm"] | None = None
+    """Unified pipeline policy for ``fast-rt`` and ``rt`` on supporting SDKs.
+
+    Both window and offscreen targets start in the selected renderer. ``fixed``
+    keeps only that pipeline, ``lazy`` loads alternate pipelines on demand, and
+    ``prewarm`` prepares them at startup. ``None`` starts the legacy renderer
+    or reuses an initialized process policy. SDKs without the unified API use
+    the equivalent legacy renderer.
+    """
+
     @classmethod
     def for_gaussian(cls, **overrides: Any) -> RenderCfg:
         """Build a Gaussian-enabled native rendering configuration.
@@ -580,6 +604,10 @@ class RenderCfg:
 
     def __post_init__(self) -> None:
         """Validate rendering parameters."""
+        if self.pipeline_residency not in (None, "fixed", "lazy", "prewarm"):
+            raise ValueError(
+                "RenderCfg.pipeline_residency must be None, 'fixed', 'lazy', or 'prewarm'."
+            )
         if (
             type(self.tone_mapping_type) is not str
             or self.tone_mapping_type not in _TONE_MAPPING_TYPES
@@ -603,16 +631,8 @@ class RenderCfg:
             )
 
     def to_dexsim_flags(self) -> Renderer:
-        """Convert the renderer name to DexSim's renderer enum."""
-        if self.renderer == "no-render":
-            return Renderer.NORENDER
-        elif self.renderer == "hybrid":
-            return Renderer.HYBRID
-        elif self.renderer == "fast-rt":
-            return Renderer.FASTRT
-        elif self.renderer == "rt":
-            return Renderer.OFFLINERT
-        elif self.renderer == "auto":
+        """Convert the renderer name to DexSim's legacy or startup pass enum."""
+        if self.renderer == "auto":
             # 'auto' is normally resolved by the SimulationManager before this is
             # called. If it reaches here (e.g. used standalone), fall back safely.
             logger.log_warning(
@@ -620,10 +640,11 @@ class RenderCfg:
                 "Falling back to 'hybrid'."
             )
             return Renderer.HYBRID
-        else:
+        if not isinstance(self.renderer, str) or self.renderer not in _RENDERER_FLAGS:
             logger.log_error(
                 f"Invalid renderer type '{self.renderer}' specified. Must be one of 'auto', 'no-render', 'hybrid', 'fast-rt', or 'rt'."
             )
+        return _RENDERER_FLAGS[self.renderer]
 
     def apply_to_dexsim_config(self, world_config: dexsim.WorldConfig) -> None:
         """Apply rendering settings to a DexSim world configuration.
@@ -636,9 +657,27 @@ class RenderCfg:
                 bounce limits changed after construction.
         """
         self.__post_init__()
-        world_config.renderer = self.to_dexsim_flags()
+        renderer = self.to_dexsim_flags()
+        world_config.renderer = renderer
         if self.renderer == "no-render":
             return
+        residency = self.pipeline_residency
+        set_fixed = getattr(world_config, "set_fixed_render_pipeline", None)
+        unified = (
+            residency is not None
+            and renderer in (Renderer.FASTRT, Renderer.OFFLINERT)
+            and callable(set_fixed)
+        )
+        if unified:
+            if residency == "fixed":
+                set_fixed(renderer)
+            else:
+                world_config.renderer = Renderer.UNIFIED
+                pipeline = world_config.render_pipeline
+                pipeline.residency = getattr(
+                    dexsim.types.RenderPipelineResidency, residency.upper()
+                )
+                pipeline.window = pipeline.offscreen = renderer
         self.gaussian.apply(world_config)
         window_mode, offscreen_mode = self.denoising.to_dexsim_modes()
         set_rt_render_modes = getattr(world_config, "set_rt_render_modes", None)
@@ -652,6 +691,10 @@ class RenderCfg:
             if pipeline is not None:
                 pipeline.window.mode = window_mode
                 pipeline.offscreen.mode = offscreen_mode
+        if unified and (renderer == Renderer.OFFLINERT or residency != "fixed"):
+            # In unified worlds set_rt_render_modes only selects FastRT modes.
+            world_config.rt_pipeline_config.window.offline_mode = window_mode
+            world_config.rt_pipeline_config.offscreen.offline_mode = offscreen_mode
         world_config.dlss_config = self.dlss.to_dexsim_cfg(
             window_width=world_config.win_config.width,
             window_height=world_config.win_config.height,

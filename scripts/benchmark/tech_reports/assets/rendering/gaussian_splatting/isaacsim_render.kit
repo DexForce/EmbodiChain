@@ -1,0 +1,53 @@
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+# Licensed under the Apache License, Version 2.0.
+# Minimal Isaac Sim experience for rendering without robot/physics extensions.
+[package]
+title = "Isaac Sim 3DGS Benchmark"
+version = "6.2.0"
+
+[dependencies]
+"isaacsim.simulation_app" = {}
+"omni.kit.loop-isaac" = {}
+"omni.kit.uiapp" = {}
+"omni.usd" = {}
+"omni.hydra.rtx" = {}
+"omni.hydra.usdrt_delegate" = {}
+"omni.kit.viewport.window" = {}
+"omni.replicator.core" = {}
+"omni.syntheticdata" = {}
+
+[settings]
+exts."omni.kit.registry.nucleus".cachePrune.enabled = false
+exts."omni.kit.registry.nucleus".httpReachabilityTimeout = 30.0
+renderer.gpuEnumeration.glInterop.enabled = false
+omni.replicator.asyncRendering = false
+rtx-transient.dlssg.enabled = false
+rtx.hydra.supportMultiTickRate = false
+rtx.rendering.perSensorTickTlas = false
+foundation.verifyOsVersion.enabled = false
+
+[settings.app]
+name = "Isaac-Sim 3DGS Benchmark"
+version = "6.2.0"
+vulkan = true
+fastShutdown = true
+file.ignoreUnsavedStage = true
+settings.persistent = false
+settings.fabricDefaultStageFrameHistoryCount = 3
+useFabricSceneDelegate = true
+asyncRendering = false
+asyncRenderingLowLatency = false
+runLoops.main.rateLimitEnabled = false
+runLoops.main.manualModeEnabled = true
+player.useFixedTimeStepping = false
+gatherRenderResults = true
+events.qualifiedNames = true
+
+[settings.app.renderer]
+skipWhileMinimized = false
+sleepMsOnFocus = 0
+sleepMsOutOfFocus = 0
+
+[settings.persistent]
+omni.replicator.captureOnPlay = false
+renderer.startupMessageDisplayed = true

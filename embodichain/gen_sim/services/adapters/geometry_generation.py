@@ -16,7 +16,7 @@
 
 
 from __future__ import annotations
-from .._telemetry import record_attempt
+from .._telemetry import record_attempt, record_request_id
 
 __all__: list[str] = []
 
@@ -229,6 +229,8 @@ class GeometryGenerationClient:
                 raise RuntimeError(
                     "Geometry Generation Server response is not valid JSON."
                 ) from exc
+            if isinstance(response_data, dict):
+                record_request_id(response_data.get("request_id"))
             response_data = self._wait_for_task_if_needed(response_data)
             response_objects = _parse_objects_response(
                 response_data,

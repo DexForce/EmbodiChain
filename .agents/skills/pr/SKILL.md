@@ -107,6 +107,26 @@ update the relevant Sphinx entries and descriptions, then rerun the checker.
 Keep generation in that specialized skill; do not add placeholder API docs in
 the PR workflow merely to make the gate pass.
 
+Next, check affected `agent_context/` topics and mapped user-facing Sphinx docs:
+
+```bash
+python .agents/skills/project-dev-context/scripts/context.py affected --base origin/main --explain
+```
+
+For major or user-visible changes (new capabilities, CLI commands/flags,
+configuration schemas or defaults, workflows, training/simulation modes, or
+breaking changes), update the owning Sphinx documentation under `docs/source/`
+in the same PR instead of leaving user guidance only in standalone
+`docs/architecture/*.md` notes. When `docs/source/` pages are modified and
+Sphinx is available, validate them with:
+
+```bash
+LC_ALL=C.UTF-8 LANG=C.UTF-8 python -m sphinx -b dummy docs/source docs/build/docs-check
+```
+
+Record either the updated docs/context or a brief no-update reason in the PR
+description.
+
 ### 6. Create or Update Branch
 
 For a single PR, create a feature branch if needed:
@@ -379,7 +399,7 @@ Fixes #<issue-number>
 ## Checklist
 
 - [x] I have run the `black .` command to format the code base.
-- [ ] I reviewed affected documentation and agent context, updated it where needed, or explained why no update was needed.
+- [ ] I reviewed affected user-facing Sphinx docs (`docs/source/`) and `agent_context/` (`context.py affected --base origin/main --explain`), updated them where needed, or explained why no update was needed.
 - [ ] Public API changes are reflected in the API docs (`python docs/scripts/check_api_docs.py`), if applicable
 - [ ] I verified appropriate behavioral coverage, reviewed the necessity of added or extended tests, and explained when no new tests were needed.
 - [ ] Dependencies have been updated, if applicable.
@@ -402,6 +422,8 @@ Fixes #<issue-number>
 | `git diff HEAD` | Show changes |
 | `black .` | Format code |
 | `python docs/scripts/check_api_docs.py` | Check public API documentation coverage |
+| `python .agents/skills/project-dev-context/scripts/context.py affected --base origin/main --explain` | List affected agent context topics and mapped `user_docs` |
+| `python -m sphinx -b dummy docs/source docs/build/docs-check` | Validate changed Sphinx docs without writing HTML |
 | `git checkout -b branch-name` | Create branch |
 | `git push -u origin branch` | Push to remote |
 | `gh pr create` | Create PR |

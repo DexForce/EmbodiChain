@@ -36,6 +36,7 @@ from embodichain.robot_registry import resolve_gripper_defaults
         ("DHPGI14080", None, 0.1, 0.0, 0.024),
         ("CobotMagicV100Gripper", None, 0.1, 0.05, 0.0),
         ("PikaGripper", None, 0.094, 0.05, 0.0),
+        ("SO101Follower", None, 0.032, 0.65, 0.0),
         ("TianjiMarvinGripper", "left", 0.095, 0.0, -0.05),
         ("TianjiMarvinGripper", "right", 0.095, 0.0, -0.05),
         ("RobotiqArg2F85", None, 0.085, 0.0, 0.8),
@@ -70,7 +71,7 @@ class Fence:
             raise AssertionError("Unexpected runtime import: " + fullname)
 sys.meta_path.insert(0, Fence())
 from embodichain.robot_registry import resolve_gripper_defaults
-for name in ("FrankaPandaHand", "DHPGI14080", "CobotMagicV100Gripper", "PikaGripper", "RobotiqArg2F85", "RobotiqArg2F140"):
+for name in ("FrankaPandaHand", "DHPGI14080", "CobotMagicV100Gripper", "PikaGripper", "RobotiqArg2F85", "RobotiqArg2F140", "SO101Follower"):
     resolve_gripper_defaults(name)
 for side in ("left", "right"):
     resolve_gripper_defaults("TianjiMarvinGripper", variant=side)

@@ -46,6 +46,7 @@ EXPECTED_COMMANDS = {
     "fit-trajectory",
     "gensim",
     "affordance",
+    "label-grasps",
     "list-robot",
     "list-task",
     "show-task",

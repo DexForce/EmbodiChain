@@ -1,7 +1,7 @@
 Locomotion tasks
 ================
 
-Task definitions, tensor contracts and downloadable robot assets for the locomotion environments. See :doc:`/overview/rl/locomotion` for configuration, data preparation and controls.
+Task definitions, tensor contracts and downloadable robot assets for the locomotion environments. See :doc:`/resources/task/locomotion/velocity` for configuration, data preparation and controls.
 
 Package entry points
 --------------------

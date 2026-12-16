@@ -22,7 +22,7 @@ import math
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import MISSING, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -33,18 +33,11 @@ from embodichain.lab.sim.motion.planners import (
     CollisionWorldInfo,
     PlanOptions,
     BasePlanner,
-    ToppraPlanner,
-    ToppraPlannerCfg,
     ToppraPlanOptions,
-    TrapezoidalPlanner,
-    TrapezoidalPlannerCfg,
     TrapezoidalPlanOptions,
-    NeuralPlanner,
-    NeuralPlannerCfg,
-    CuroboPlanner,
-    CuroboPlannerCfg,
     CuroboPlanOptions,
 )
+from embodichain.lab.sim.motion.planners.base_planner import planner_robot
 from embodichain.compute.trajectory import (
     interpolate_with_distance,
     interpolate_with_nums,
@@ -57,6 +50,7 @@ from embodichain.compute.trajectory.interpolation import (
 )
 from embodichain.compute.trajectory.limits import joint_velocity_validity
 from embodichain.utils import logger, configclass
+from embodichain.planning._registry import register_planner_type, resolve_planner_type
 from embodichain.utils.math import (
     axis_angle_from_quat,
     axis_angle_to_rotation_matrix,
@@ -68,7 +62,7 @@ from .planners._joint_limits import (
     _joint_velocity_limits,
     _plan_joint_ids,
 )
-from .planners.neural_planner import NeuralPlanOptions
+from .planners.neural_planner import NeuralPlanOptions, NeuralPlanner
 from .limits import authored_joint_velocity_limits
 from .planners.utils import (
     MoveType,
@@ -80,6 +74,9 @@ from .planners.utils import (
     interpolate_xpos_batched,
     normalize_success_mask,
 )
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.objects import Robot
 
 __all__ = ["MotionGenerator", "MotionGenCfg", "MotionGenOptions"]
 
@@ -344,14 +341,11 @@ class MotionGenerator:
 
     Args:
         cfg: Configuration object for motion generation, must include 'planner_cfg' attribute
+        env_ids: Optional planning rows of the robot batch.
+        robot: Optional robot used by the planner instead of resolving
+            ``planner_cfg.robot_uid`` in a ``SimulationManager``; see
+            :func:`~embodichain.lab.sim.motion.planners.base_planner.planner_robot`.
     """
-
-    _support_planner_dict = {
-        "toppra": (ToppraPlanner, ToppraPlannerCfg),
-        "trapezoidal": (TrapezoidalPlanner, TrapezoidalPlannerCfg),
-        "neural": (NeuralPlanner, NeuralPlannerCfg),
-        "curobo": (CuroboPlanner, CuroboPlannerCfg),
-    }
 
     def __init__(
         self,
@@ -359,6 +353,7 @@ class MotionGenerator:
         *,
         env_ids: tuple[int, ...] | None = None,
         planner: BasePlanner | None = None,
+        robot: Robot | None = None,
     ) -> None:
         """Create a generator with an optional already-bound planner.
 
@@ -374,9 +369,13 @@ class MotionGenerator:
             and planner.cfg.planner_type != cfg.planner_cfg.planner_type
         ):
             raise ValueError("Explicit planner must use the configured backend type.")
-        self.planner: BasePlanner = (
-            self._create_planner(cfg.planner_cfg) if planner is None else planner
-        )
+        if planner is not None:
+            if robot is not None:
+                raise ValueError("Supply either a bound planner or a robot.")
+            self.planner = planner
+        else:
+            with planner_robot(robot):
+                self.planner = self._create_planner(cfg.planner_cfg)
 
         self.robot = self.planner.robot
         self.device = self.robot.device
@@ -389,12 +388,14 @@ class MotionGenerator:
                 or any(type(i) is not int or not 0 <= i < count for i in self._env_ids)
             ):
                 raise ValueError("env_ids must be unique physical row indices")
-            if type(self.planner).__name__ not in {
+            if not getattr(self.planner, "supports_selected_rows", False) and type(
+                self.planner
+            ).__name__ not in {
                 "ToppraPlanner",
                 "TrapezoidalPlanner",
             }:
                 raise ValueError(
-                    "selected-row motion supports TOPPRA and trapezoidal planners only"
+                    "selected-row motion requires a planner with explicit row routing"
                 )
             if self.collision_world_info is not None:
                 raise ValueError(
@@ -645,7 +646,7 @@ class MotionGenerator:
         if sample_count is not None and sample_count < 2:
             raise ValueError("sample_count must be at least 2.")
         planner_type = getattr(getattr(self.planner, "cfg", None), "planner_type", None)
-        if planner_type == "neural" and (
+        if (planner_type == "neural" or isinstance(self.planner, NeuralPlanner)) and (
             velocity_limit is not None or acceleration_limit is not None
         ):
             resolved = (
@@ -655,7 +656,7 @@ class MotionGenerator:
             )
             if isinstance(resolved, NeuralPlanOptions) and (
                 resolved.constraints is not None
-                or self.planner.cfg.constraints is not None
+                or self.planner.trajectory_constraints is not None
             ):
                 # Generic budgets tighten an opted-in TOPPRA request. A raw
                 # Atomic Skill can still supply its ordinary acceleration budget.
@@ -793,7 +794,7 @@ class MotionGenerator:
         """
         Register a new planner type.
         """
-        cls._support_planner_dict[name] = (planner_class, planner_cfg_class)
+        register_planner_type(name, planner_class, planner_cfg_class)
 
     def _create_planner(
         self,
@@ -808,13 +809,8 @@ class MotionGenerator:
             Planner instance
         """
         planner_type = planner_cfg.planner_type
-        if planner_type not in self._support_planner_dict.keys():
-            logger.log_error(
-                f"Unsupported planner type: {planner_type}. "
-                f"Supported types: {list(self._support_planner_dict.keys())}"
-            )
-        cls = self._support_planner_dict[planner_type][0](cfg=planner_cfg)
-        return cls
+        planner_class, _ = resolve_planner_type(planner_type)
+        return planner_class(cfg=planner_cfg)
 
     @_planning_call("check")
     def generate(
@@ -2039,6 +2035,7 @@ class MotionGenerator:
             policy_batching=result.policy_batching,
             waypoint_indices=waypoint_indices,
             policy_waypoint_indices=result.policy_waypoint_indices,
+            policy_completion_indices=result.policy_completion_indices,
             rejected_candidate=result.rejected_candidate,
             recovery=result.recovery,
         )

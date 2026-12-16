@@ -76,8 +76,10 @@ class ExpansionRunCfg:
     center_of_mass: dict[str, tuple[tuple[float, float], ...]] = {}
     joint_stiffness_scale: dict[str, tuple[float, float]] = {}
     joint_damping_scale: dict[str, tuple[float, float]] = {}
+    grasp_labels: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        self.grasp_labels = _grasp_label_paths(self.grasp_labels, Path.cwd())
         for name in ("deployment", "output_dir"):
             if not isinstance(getattr(self, name), str) or not getattr(self, name):
                 raise ValueError(f"{name} must be nonempty")
@@ -286,6 +288,11 @@ def _semantic_value(value, hashes):
     return value
 
 
+def _numeric_json_value(value: object) -> object:
+    """Serialize array values independently of NumPy or PyTorch display settings."""
+    return value.tolist() if hasattr(value, "tolist") else str(value)
+
+
 def load_expansion_job(path: str | Path) -> ExpansionRunCfg:
     """Read a cohort job from a flat or nested YAML/JSON declaration.
 
@@ -309,6 +316,8 @@ def _decode_cohort_job(values: object, base_dir: Path) -> ExpansionRunCfg:
     }:
         raise ValueError("expansion job contains unknown fields or is not a mapping")
     values = dict(values)
+    if "grasp_labels" in values:
+        values["grasp_labels"] = _grasp_label_paths(values["grasp_labels"], base_dir)
     for key in (
         "deployment",
         "output_dir",
@@ -326,6 +335,17 @@ def _decode_cohort_job(values: object, base_dir: Path) -> ExpansionRunCfg:
                 raise ValueError(f"{key} must be a path string")
             values[key] = str((base_dir / Path(value).expanduser()).resolve())
     return ExpansionRunCfg(**values)
+
+
+def _grasp_label_paths(values: object, base_dir: Path) -> tuple[str, ...]:
+    if not isinstance(values, (list, tuple)) or any(
+        not isinstance(path, str) or not path.strip() for path in values
+    ):
+        raise ValueError("grasp_labels must be a sequence of file or directory paths")
+    # Keep the declared basename: an explicit <cache-key>.pt may be a symlink.
+    return tuple(
+        str((base_dir / Path(path).expanduser()).absolute()) for path in values
+    )
 
 
 def preflight_expansion_job(cfg: ExpansionRunCfg) -> dict[str, object]:
@@ -470,6 +490,7 @@ def preflight_expansion_job(cfg: ExpansionRunCfg) -> dict[str, object]:
             )
     payload = cfg.to_dict()
     payload.pop("output_dir")
+    payload.pop("grasp_labels")
     resolved = environment.to_dict()
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
     from embodichain.lab.task_program.integrations.demo_skill import (
@@ -567,6 +588,17 @@ def preflight_expansion_job(cfg: ExpansionRunCfg) -> dict[str, object]:
         for name, checksum in files.items()
         if name != "visual_profile_file"
     }
+    grasp_inputs = {}
+    # Keep existing job IDs. Label-pinned jobs need the same numeric transform
+    # encoding in run-task (which sets NumPy print options) and expansion resume.
+    json_default = _numeric_json_value if cfg.grasp_labels else str
+    if cfg.grasp_labels:
+        from embodichain.lab.sim.affordance.grasp.cache import _grasp_label_manifest
+
+        grasp_inputs = _grasp_label_manifest([Path(path) for path in cfg.grasp_labels])
+        semantic["grasp_labels"] = {
+            key: entry["sha256"] for key, entry in grasp_inputs.items()
+        }
     if cfg.visual_profile:
         semantic["visual_profile_content"] = profiles[cfg.visual_profile]
     semantic_payload = {
@@ -575,7 +607,9 @@ def preflight_expansion_job(cfg: ExpansionRunCfg) -> dict[str, object]:
         "files": semantic_files,
     }
     # Top-level locator paths and resource budgets do not define physical recipes.
-    encoded = json.dumps(semantic_payload, sort_keys=True, default=str, allow_nan=False)
+    encoded = json.dumps(
+        semantic_payload, sort_keys=True, default=json_default, allow_nan=False
+    )
     recipe_revision = hashlib.sha256(encoded.encode()).hexdigest()
     from importlib.metadata import version, PackageNotFoundError
     import platform
@@ -605,8 +639,9 @@ def preflight_expansion_job(cfg: ExpansionRunCfg) -> dict[str, object]:
         "motion_source": cfg.motion_source,
         "recipe_revision": recipe_revision,
         "input_files": files,
+        **({"grasp_label_files": grasp_inputs} if cfg.grasp_labels else {}),
         "resolved_deployment": json.loads(
-            json.dumps(resolved, default=str, allow_nan=False)
+            json.dumps(resolved, default=json_default, allow_nan=False)
         ),
         "source": cfg.source,
         "physics_backend": backend,

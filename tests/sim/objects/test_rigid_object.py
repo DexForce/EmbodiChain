@@ -130,10 +130,7 @@ def test_ground_configuration_changes_live_collision(backend: str, change: str) 
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
-@pytest.mark.parametrize("operation", ["initialization", "reset", "pose"])
-def test_rigid_state_writes_do_not_advance_other_bodies(
-    device: str, operation: str
-) -> None:
+def test_rigid_state_writes_do_not_advance_other_bodies(device: str) -> None:
     """State writes take effect immediately and preserve unrelated motion."""
     sim = SimulationManager(
         SimulationManagerCfg(headless=True, device=device, num_envs=2)
@@ -171,22 +168,29 @@ def test_rigid_state_writes_do_not_advance_other_bodies(
         expected = target.body_state.clone()
         other_state = other.body_state.clone()
 
-        if operation == "initialization":
-            target._apply_initial_state()
-            expected[:, :3] = torch.tensor([0.0, 0.0, 1.0], device=sim.device)
-            expected[:, 7:] = 0.0
-        elif operation == "reset":
-            target.reset(env_ids=[0])
-            expected[0, :3] = torch.tensor([0.0, 0.0, 1.0], device=sim.device)
-            expected[0, 7:] = 0.0
-        else:
-            pose = moved_pose[:1].clone()
-            pose[:, :3] = torch.tensor([0.75, 0.125, 1.5], device=sim.device)
-            target.set_local_pose(pose, env_ids=[0])
-            expected[0, :7] = pose[0]
+        def assert_states() -> None:
+            torch.testing.assert_close(target.body_state, expected, rtol=0, atol=0)
+            torch.testing.assert_close(other.body_state, other_state, rtol=0, atol=0)
 
-        torch.testing.assert_close(target.body_state, expected, rtol=0, atol=0)
-        torch.testing.assert_close(other.body_state, other_state, rtol=0, atol=0)
+        pose = moved_pose[:1].clone()
+        pose[:, :3] = torch.tensor([0.75, 0.125, 1.5], device=sim.device)
+        target.set_local_pose(pose, env_ids=[0])
+        expected[0, :7] = pose[0]
+        assert_states()
+
+        initial_xyz = torch.tensor([0.0, 0.0, 1.0], device=sim.device)
+        target.reset(env_ids=[0])
+        expected[0, :3] = initial_xyz
+        expected[0, 7:] = 0.0
+        assert_states()
+
+        # Disturb both rows again so initialization must restore each one.
+        target.set_local_pose(moved_pose)
+        target.set_velocity(lin_vel=velocity, ang_vel=velocity)
+        target._apply_initial_state()
+        expected[:, :3] = initial_xyz
+        expected[:, 7:] = 0.0
+        assert_states()
     finally:
         sim.destroy(exit_process=False)
         del target, other
@@ -220,10 +224,15 @@ def _assert_newton_collision_groups(entity: Any, env_index: int) -> None:
     assert {int(groups[shape_id]) for shape_id in binding.shape_ids} == {env_index + 1}
 
 
+@pytest.mark.requires_sim
 class BaseRigidObjectTest:
     """Shared test logic for CPU and CUDA."""
 
-    def setup_simulation(self, device: str, physics: str = "default"):
+    DEVICE: str = "cpu"
+    PHYSICS: str = "default"
+
+    @staticmethod
+    def _create_empty_sim(device: str, physics: str = "default") -> SimulationManager:
         config = SimulationManagerCfg(
             headless=True,
             device=device,
@@ -233,15 +242,20 @@ class BaseRigidObjectTest:
             width=TEST_VIEWPORT_SIZE,
             height=TEST_VIEWPORT_SIZE,
         )
-        self.sim = SimulationManager(config)
-        self.physics = physics
-        self.sim.enable_physics(False)
+        return SimulationManager(config)
+
+    @classmethod
+    def _build_scene(
+        cls,
+        device: str,
+        physics: str = "default",
+        *,
+        include_table_and_chair: bool = True,
+    ) -> tuple[SimulationManager, RigidObject, RigidObject | None, RigidObject | None]:
+        sim = cls._create_empty_sim(device, physics)
+        sim.enable_physics(False)
         duck_path = get_data_path(DUCK_PATH)
         assert os.path.isfile(duck_path)
-        table_path = get_data_path(TABLE_PATH)
-        assert os.path.isfile(table_path)
-        chair_path = get_data_path(CHAIR_PATH)
-        assert os.path.isfile(chair_path)
 
         cfg_dict = {
             "uid": "duck",
@@ -252,34 +266,77 @@ class BaseRigidObjectTest:
             "attrs": {"mass_props": {"mass": 1.0}},
             "body_type": "dynamic",
         }
-        self.duck: RigidObject = self.sim.add_rigid_object(
+        duck: RigidObject = sim.add_rigid_object(
             cfg=RigidObjectCfg.from_dict(cfg_dict),
         )
-        self.table: RigidObject = self.sim.add_rigid_object(
-            cfg=RigidObjectCfg(
-                uid="table", shape=MeshCfg(fpath=table_path), body_type="static"
-            ),
+        table = chair = None
+        if include_table_and_chair:
+            table_path = get_data_path(TABLE_PATH)
+            assert os.path.isfile(table_path)
+            chair_path = get_data_path(CHAIR_PATH)
+            assert os.path.isfile(chair_path)
+            table = sim.add_rigid_object(
+                cfg=RigidObjectCfg(
+                    uid="table", shape=MeshCfg(fpath=table_path), body_type="static"
+                ),
+            )
+            chair = sim.add_rigid_object(
+                cfg=RigidObjectCfg(
+                    uid="chair",
+                    shape=MeshCfg(fpath=chair_path),
+                    body_type="kinematic",
+                ),
+            )
+
+        sim.prepare()
+        sim.enable_physics(True)
+        return sim, duck, table, chair
+
+    @staticmethod
+    def _destroy_sim(sim: SimulationManager, physics: str) -> None:
+        sim.destroy()
+        SimulationManager.flush_cleanup_queue()
+        if physics == "newton":
+            _teardown_newton_physics()
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _class_sim(cls):
+        sim, duck, table, chair = cls._build_scene(cls.DEVICE, cls.PHYSICS)
+        defaults = {
+            "friction": duck.get_friction().clone(),
+            "damping": duck.get_damping().clone(),
+            "scale": duck.get_body_scale().clone(),
+        }
+        try:
+            yield sim, duck, table, chair, defaults
+        finally:
+            duck = table = chair = defaults = None
+            cls._destroy_sim(sim, cls.PHYSICS)
+            sim = None
+
+    def _reset_shared_scene(self) -> None:
+        self.sim.reset_objects_state()
+        if not torch.allclose(self.duck.get_friction(), self._defaults["friction"]):
+            self.duck.set_friction(self._defaults["friction"].clone())
+        if not torch.allclose(self.duck.get_damping(), self._defaults["damping"]):
+            self.duck.set_damping(self._defaults["damping"].clone())
+        if not torch.allclose(self.duck.get_body_scale(), self._defaults["scale"]):
+            self.duck.set_body_scale(self._defaults["scale"].clone())
+        self.duck.enable_collision(
+            torch.ones(NUM_ARENAS, dtype=torch.bool, device=self.sim.device)
         )
+        self.table.set_visible(True)
+        self.table.set_physical_visible(False)
 
-        self.chair: RigidObject = self.sim.add_rigid_object(
-            cfg=RigidObjectCfg(
-                uid="chair",
-                shape=MeshCfg(fpath=chair_path),
-                body_type="kinematic",
-            ),
-        )
-
-        self.sim.prepare()
-
-        self.sim.enable_physics(True)
-
-    def test_is_static(self):
-        """Test the is_static() method of duck, table, and chair objects."""
-        assert not self.duck.is_static, "Duck should be dynamic but is marked static"
-        assert self.table.is_static, "Table should be static but is marked dynamic"
-        assert (
-            not self.chair.is_static
-        ), "Chair should be kinematic but is marked static"
+    @pytest.fixture(autouse=True)
+    def _bind_and_reset(self, _class_sim):
+        self.sim, self.duck, self.table, self.chair, self._defaults = _class_sim
+        self.physics = self.PHYSICS
+        self._reset_shared_scene()
+        yield
+        self._reset_shared_scene()
+        self.__dict__.clear()
 
     def test_replicated_collision_shapes_are_isolated_by_environment(self):
         """Every rigid shape should use its replicated environment group."""
@@ -507,77 +564,6 @@ class BaseRigidObjectTest:
             duck_acc[:, 3:], duck_ang_acc
         ), "Last 3 columns of acc should match ang_acc"
 
-    def test_set_visual_material(self):
-        """Test that set_material correctly assigns the material to the duck."""
-
-        # Create blue material
-        blue_mat = self.sim.create_visual_material(
-            cfg=VisualMaterialCfg(base_color=[0.0, 0.0, 1.0, 1.0])
-        )
-
-        # Set it to the duck
-        self.duck.set_visual_material(blue_mat)
-
-        # # # Get material instances
-        material_list = self.duck.get_visual_material_inst()
-
-        # # Check correctness
-        assert isinstance(material_list, list), "get_material() did not return a list"
-        assert (
-            len(material_list) == NUM_ARENAS
-        ), f"Expected {NUM_ARENAS} materials, got {len(material_list)}"
-        for mat_inst in material_list:
-            assert mat_inst.base_color == pytest.approx(
-                [0.0, 0.0, 1.0]
-            ), f"Material base color incorrect: {mat_inst.base_color}"
-
-    def test_add_cube(self):
-        cfg_dict = {
-            "uid": "cube",
-            "shape": {
-                "shape_type": "Cube",
-            },
-            "body_type": "dynamic",
-        }
-        cube: RigidObject = self.sim.add_rigid_object(
-            cfg=RigidObjectCfg.from_dict(cfg_dict),
-        )
-
-    def test_add_sphere(self):
-        cfg_dict = {
-            "uid": "sphere",
-            "shape": {
-                "shape_type": "Sphere",
-            },
-            "body_type": "dynamic",
-        }
-        sphere: RigidObject = self.sim.add_rigid_object(
-            cfg=RigidObjectCfg.from_dict(cfg_dict),
-        )
-
-    def test_add_sdf_mesh(self):
-        duck_path = get_data_path(DUCK_PATH)
-        sdf = self.sim.add_rigid_object(
-            cfg=RigidObjectCfg(
-                uid="duck_sdf",
-                shape=MeshCfg(
-                    fpath=duck_path,
-                    collision=MeshCollisionCfg(
-                        approximation="sdf",
-                        sdf_resolution=128,
-                    ),
-                ),
-                body_type="dynamic",
-            )
-        )
-
-    def test_remove(self):
-        self.sim.remove_asset(self.duck.uid)
-
-        assert (
-            self.duck.uid not in self.sim.asset_uids
-        ), "Duck UID still present after removal"
-
     def test_visibility_controls(self):
         """Collision debug and render visibility accept both toggle states."""
         self.table.set_visible(visible=True)
@@ -591,17 +577,17 @@ class BaseRigidObjectTest:
         self.table.set_physical_visible(visible=True)
         self.table.set_physical_visible(visible=False)
 
-    def test_body_data(self):
-        """Test the body_data property for dynamic objects."""
-        # Dynamic object should have body_data
+    def test_static_flag_and_body_data_by_body_type(self) -> None:
+        """Check the static flag and body data for dynamic, static and kinematic objects."""
+        assert not self.duck.is_static
         assert self.duck.body_data is not None, "Dynamic duck should have body_data"
         assert self.duck.body_data.mass.shape == (NUM_ARENAS,)
         assert self.duck.body_data.inertia.shape == (NUM_ARENAS, 3)
 
-        # Static object should return None with warning
+        assert self.table.is_static
         assert self.table.body_data is None, "Static table should not have body_data"
 
-        # Kinematic object should have body_data
+        assert not self.chair.is_static
         assert self.chair.body_data is not None, "Kinematic chair should have body_data"
 
     def test_default_physical_properties_remain_at_initialized_values(self):
@@ -875,76 +861,6 @@ class BaseRigidObjectTest:
 
         # Static object should not be able to set COM pose.
         self.table.set_com_pose(com_pose)
-
-    def test_misc_properties(self):
-        """Test miscellaneous properties like collision filter, vertices, and visual materials."""
-        # 1. Collision filter
-        filter_data = torch.zeros((NUM_ARENAS, 4), dtype=torch.int32)
-        for i in range(NUM_ARENAS):
-            filter_data[i, 0] = i + 10  # Set arena id
-            filter_data[i, 1] = 1
-
-        self.duck.set_collision_filter(filter_data)
-
-        # 2. Vertices
-        vertices = self.duck.get_vertices()
-
-        assert isinstance(
-            vertices, torch.Tensor
-        ), "get_vertices should return a torch.Tensor"
-        assert (
-            len(vertices.shape) == 3
-        ), f"Vertices should have shape (N, num_verts, 3), got {vertices.shape}"
-        assert (
-            vertices.shape[0] == NUM_ARENAS
-        ), f"First dimension should be {NUM_ARENAS}, got {vertices.shape[0]}"
-        assert (
-            vertices.shape[2] == 3
-        ), f"Last dimension should be 3, got {vertices.shape[2]}"
-
-        partial_vertices = self.duck.get_vertices(env_ids=[0])
-        assert partial_vertices.shape[0] == 1, "Should get vertices for 1 instance"
-
-        # 3. User IDs
-        user_ids = self.duck.get_user_ids()
-
-        assert isinstance(
-            user_ids, torch.Tensor
-        ), "get_user_ids should return a torch.Tensor"
-        assert user_ids.shape == (
-            NUM_ARENAS,
-        ), f"User IDs should have shape ({NUM_ARENAS},), got {user_ids.shape}"
-        assert (
-            user_ids.dtype == torch.int32
-        ), f"User IDs should be int32, got {user_ids.dtype}"
-
-        # 4. Share material
-        blue_mat = self.sim.create_visual_material(
-            cfg=VisualMaterialCfg(base_color=[0.0, 0.0, 1.0, 1.0])
-        )
-        self.duck.set_visual_material(blue_mat)
-
-        duck_materials = self.duck.get_visual_material_inst()
-
-        cfg_dict = {
-            "uid": "test_cube",
-            "shape": {"shape_type": "Cube"},
-            "body_type": "dynamic",
-        }
-        cube = self.sim.add_rigid_object(
-            cfg=RigidObjectCfg.from_dict(cfg_dict),
-        )
-
-        cube.share_visual_material_inst(duck_materials)
-
-        cube_materials = cube.get_visual_material_inst()
-        assert (
-            len(cube_materials) == NUM_ARENAS
-        ), f"Cube should have {NUM_ARENAS} material instances"
-        for i in range(NUM_ARENAS):
-            assert cube_materials[i].base_color == pytest.approx(
-                [0.0, 0.0, 1.0]
-            ), f"Material {i} base color incorrect"
 
     def test_geometry_data(self):
         """Test mesh-level read APIs: get_triangles and scaled get_vertices.
@@ -1251,56 +1167,204 @@ class BaseRigidObjectTest:
         assert int(triangles.min()) == 0
         assert int(triangles.max()) < expected_vertex_count
 
-    def teardown_method(self):
-        """Clean up resources after each test method."""
-        self.sim.destroy()
-        # Drop test-owned views before queued child/parent destruction runs.
-        self.__dict__.clear()
-        import embodichain.lab.sim as om
-
-        om.SimulationManager.flush_cleanup_queue()
-
 
 class TestRigidObjectCPU(BaseRigidObjectTest):
-    def setup_method(self):
-        self.setup_simulation("cpu")
+    DEVICE = "cpu"
+    PHYSICS = "default"
 
 
 class TestRigidObjectCUDA(BaseRigidObjectTest):
-    def setup_method(self):
-        self.setup_simulation("cuda")
-
-    def test_kinematic_binding_supports_pose_updates(self):
-        obj = self.sim.add_rigid_object(
-            cfg=RigidObjectCfg(
-                uid="gpu_kinematic",
-                shape=CubeCfg(size=(0.1, 0.1, 0.1)),
-                body_type="kinematic",
-            )
-        )
-        assert obj.body_data is not None
-
-        pose = torch.eye(4, device=self.sim.device).repeat(NUM_ARENAS, 1, 1)
-        pose[:, :3, 3] = torch.tensor([0.2, -0.1, 0.5], device=self.sim.device)
-        obj.set_local_pose(pose)
-        self.sim.update(0.01)
-
-        assert torch.allclose(obj.get_local_pose(to_matrix=True), pose, atol=1e-5)
+    DEVICE = "cuda"
+    PHYSICS = "default"
 
 
+@pytest.mark.gpu
 class TestRigidObjectNewton(BaseRigidObjectTest):
     """Full rigid-object coverage on the DexSim Newton physics backend."""
 
-    def setup_method(self):
-        self.setup_simulation("cuda", physics="newton")
-
-    def teardown_method(self):
-        super().teardown_method()
-        _teardown_newton_physics()
+    DEVICE = "cuda"
+    PHYSICS = "newton"
 
     def test_physical_attributes(self):
         """Newton getters and setters for mass, friction, inertia work via batch API."""
         super().test_physical_attributes()
+
+
+@pytest.mark.requires_sim
+class BaseRigidObjectTopologyTest:
+    """Isolated topology and material-mutation tests without overlapping worlds."""
+
+    DEVICE: str = "cpu"
+    PHYSICS: str = "default"
+
+    def test_add_sphere(self):
+        sim = BaseRigidObjectTest._create_empty_sim(self.DEVICE, self.PHYSICS)
+        sphere = None
+        try:
+            cfg_dict = {
+                "uid": "sphere",
+                "shape": {"shape_type": "Sphere"},
+                "body_type": "dynamic",
+            }
+            sphere = sim.add_rigid_object(cfg=RigidObjectCfg.from_dict(cfg_dict))
+            sim.prepare()
+            assert sphere.num_instances == NUM_ARENAS
+        finally:
+            sphere = None
+            BaseRigidObjectTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+    def test_add_sdf_mesh(self):
+        if self.PHYSICS == "newton":
+            pytest.skip(
+                "TODO: DexSim Newton SDF rigidbody path is not validated in EmbodiChain yet."
+            )
+        sim = BaseRigidObjectTest._create_empty_sim(self.DEVICE, self.PHYSICS)
+        sdf = None
+        try:
+            duck_path = get_data_path(DUCK_PATH)
+            sdf = sim.add_rigid_object(
+                cfg=RigidObjectCfg(
+                    uid="duck_sdf",
+                    shape=MeshCfg(
+                        fpath=duck_path,
+                        collision=MeshCollisionCfg(
+                            approximation="sdf",
+                            sdf_resolution=128,
+                        ),
+                    ),
+                    body_type="dynamic",
+                )
+            )
+            sim.prepare()
+            assert sdf.num_instances == NUM_ARENAS
+        finally:
+            sdf = None
+            BaseRigidObjectTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+    def test_remove(self):
+        sim, duck, _, _ = BaseRigidObjectTest._build_scene(
+            self.DEVICE, self.PHYSICS, include_table_and_chair=False
+        )
+        try:
+            sim.remove_asset(duck.uid)
+            assert (
+                duck.uid not in sim.asset_uids
+            ), "Duck UID still present after removal"
+        finally:
+            duck = None
+            BaseRigidObjectTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+    def test_misc_properties(self):
+        """Test miscellaneous properties like collision filter, vertices, and visual materials."""
+        sim, duck, _, _ = BaseRigidObjectTest._build_scene(
+            self.DEVICE, self.PHYSICS, include_table_and_chair=False
+        )
+        cube = None
+        try:
+            # 1. Collision filter
+            filter_data = torch.zeros((NUM_ARENAS, 4), dtype=torch.int32)
+            for i in range(NUM_ARENAS):
+                filter_data[i, 0] = i + 10
+                filter_data[i, 1] = 1
+            duck.set_collision_filter(filter_data)
+
+            # 2. Vertices
+            vertices = duck.get_vertices()
+            assert isinstance(vertices, torch.Tensor)
+            assert len(vertices.shape) == 3
+            assert vertices.shape[0] == NUM_ARENAS
+            assert vertices.shape[2] == 3
+
+            partial_vertices = duck.get_vertices(env_ids=[0])
+            assert partial_vertices.shape[0] == 1
+
+            # 3. User IDs
+            user_ids = duck.get_user_ids()
+            assert isinstance(user_ids, torch.Tensor)
+            assert user_ids.shape == (NUM_ARENAS,)
+            assert user_ids.dtype == torch.int32
+
+            # 4. Share material
+            blue_mat = sim.create_visual_material(
+                cfg=VisualMaterialCfg(base_color=[0.0, 0.0, 1.0, 1.0])
+            )
+            duck.set_visual_material(blue_mat)
+
+            duck_materials = duck.get_visual_material_inst()
+            assert isinstance(duck_materials, list)
+            assert len(duck_materials) == NUM_ARENAS
+            for material in duck_materials:
+                assert material.base_color == pytest.approx([0.0, 0.0, 1.0])
+
+            cfg_dict = {
+                "uid": "test_cube",
+                "shape": {"shape_type": "Cube"},
+                "body_type": "dynamic",
+            }
+            cube = sim.add_rigid_object(cfg=RigidObjectCfg.from_dict(cfg_dict))
+            cube.share_visual_material_inst(duck_materials)
+
+            cube_materials = cube.get_visual_material_inst()
+            assert len(cube_materials) == NUM_ARENAS
+            for i in range(NUM_ARENAS):
+                assert cube_materials[i].base_color == pytest.approx([0.0, 0.0, 1.0])
+        finally:
+            duck = cube = None
+            BaseRigidObjectTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+
+class TestRigidObjectTopologyCPU(BaseRigidObjectTopologyTest):
+    DEVICE = "cpu"
+    PHYSICS = "default"
+
+
+class TestRigidObjectTopologyCUDA(BaseRigidObjectTopologyTest):
+    DEVICE = "cuda"
+    PHYSICS = "default"
+
+    def test_kinematic_binding_supports_pose_updates(self):
+        sim = BaseRigidObjectTest._create_empty_sim(self.DEVICE, self.PHYSICS)
+        anchor = obj = None
+        try:
+            anchor = sim.add_rigid_object(
+                cfg=RigidObjectCfg(
+                    uid="gpu_dynamic_anchor",
+                    shape=CubeCfg(size=(0.1, 0.1, 0.1)),
+                    body_type="dynamic",
+                    init_pos=(0.0, 0.0, 2.0),
+                )
+            )
+            sim.prepare()
+            sim.enable_physics(True)
+            obj = sim.add_rigid_object(
+                cfg=RigidObjectCfg(
+                    uid="gpu_kinematic",
+                    shape=CubeCfg(size=(0.1, 0.1, 0.1)),
+                    body_type="kinematic",
+                )
+            )
+            assert obj.body_data is not None
+
+            pose = torch.eye(4, device=sim.device).repeat(NUM_ARENAS, 1, 1)
+            pose[:, :3, 3] = torch.tensor([0.2, -0.1, 0.5], device=sim.device)
+            obj.set_local_pose(pose)
+            sim.update(0.01)
+
+            assert torch.allclose(obj.get_local_pose(to_matrix=True), pose, atol=1e-5)
+        finally:
+            anchor = obj = None
+            BaseRigidObjectTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+
+@pytest.mark.gpu
+class TestRigidObjectTopologyNewton(BaseRigidObjectTopologyTest):
+    DEVICE = "cuda"
+    PHYSICS = "newton"
 
     def test_newton_native_attrs_desc_native_spawn(self):
         """Typed Newton attributes register through the public Spawn result.
@@ -1308,50 +1372,51 @@ class TestRigidObjectNewton(BaseRigidObjectTest):
         Newton-native contact/shape parameters are consumed by the descriptor
         adapter without an independently owned manager or legacy patch path.
         """
-        duck_path = get_data_path(DUCK_PATH)
-        cfg = RigidObjectCfg(
-            uid="duck_newton_native",
-            shape=MeshCfg(fpath=duck_path),
-            body_type="dynamic",
-            attrs=RigidBodyPhysicsCfg(
-                mass_props=MassPropertiesCfg(mass=1.0),
-                collision_props=NewtonCollisionPropertiesCfg(margin=0.01),
-                material_props=NewtonRigidBodyMaterialCfg(
-                    dynamic_friction=0.5,
-                    restitution=0.1,
-                    ke=1e3,
-                    kd=50.0,
+        sim = BaseRigidObjectTest._create_empty_sim(self.DEVICE, self.PHYSICS)
+        obj = None
+        try:
+            duck_path = get_data_path(DUCK_PATH)
+            cfg = RigidObjectCfg(
+                uid="duck_newton_native",
+                shape=MeshCfg(fpath=duck_path),
+                body_type="dynamic",
+                attrs=RigidBodyPhysicsCfg(
+                    mass_props=MassPropertiesCfg(mass=1.0),
+                    collision_props=NewtonCollisionPropertiesCfg(margin=0.01),
+                    material_props=NewtonRigidBodyMaterialCfg(
+                        dynamic_friction=0.5,
+                        restitution=0.1,
+                        ke=1e3,
+                        kd=50.0,
+                    ),
                 ),
-            ),
-        )
-        obj: RigidObject = self.sim.add_rigid_object(cfg=cfg)
-        self.sim.prepare()
+            )
+            obj = sim.add_rigid_object(cfg=cfg)
+            sim.prepare()
 
-        assert obj.num_instances == NUM_ARENAS
-        assert obj.body_type == "dynamic"
-        result = self.sim.spawn_result
-        handles = [
-            result.get_object(f"{arena_name}/{obj.uid}")
-            for arena_name in result.arenas.names[1:]
-        ]
-        assert len(result.create_rigid_body_batch(handles)) == NUM_ARENAS
-        assert all(handle.is_valid for handle in handles)
-        assert all(
-            handle.desc is not None and handle.desc.physics is not None
-            for handle in handles
-        )
-        # Common fields round-trip via the batch view (mass applied live).
-        assert torch.allclose(
-            obj.get_mass(),
-            torch.full((NUM_ARENAS,), 1.0, device=self.sim.device),
-            atol=1e-5,
-        )
-
-    @pytest.mark.skip(
-        reason="TODO: DexSim Newton SDF rigidbody path is not validated in EmbodiChain yet."
-    )
-    def test_add_sdf_mesh(self):
-        super().test_add_sdf_mesh()
+            assert obj.num_instances == NUM_ARENAS
+            assert obj.body_type == "dynamic"
+            result = sim.spawn_result
+            handles = [
+                result.get_object(f"{arena_name}/{obj.uid}")
+                for arena_name in result.arenas.names[1:]
+            ]
+            assert len(result.create_rigid_body_batch(handles)) == NUM_ARENAS
+            assert all(handle.is_valid for handle in handles)
+            assert all(
+                handle.desc is not None and handle.desc.physics is not None
+                for handle in handles
+            )
+            # Common fields round-trip via the batch view (mass applied live).
+            assert torch.allclose(
+                obj.get_mass(),
+                torch.full((NUM_ARENAS,), 1.0, device=sim.device),
+                atol=1e-5,
+            )
+        finally:
+            obj = None
+            BaseRigidObjectTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
 
 
 @pytest.mark.gpu

@@ -62,6 +62,16 @@ functors.
 Architecture
 ------------
 
+.. figure:: /_static/report_figures/task-execution.svg
+   :alt: Task Programs and learned policies share a Gym host. Evaluation guides episode acceptance, rewards, and termination.
+   :class: dark-light
+   :target: ../../_static/report_figures/task-execution.svg
+   :width: 100%
+
+   Expert commands and policy actions share the Gym host. Measured outcomes
+   inform episode acceptance, rewards, and termination (technical report,
+   Figure 9).
+
 The environment framework sits above the simulation module and below training
 or data collection code:
 

@@ -23,7 +23,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 from typing import NamedTuple
@@ -33,6 +32,9 @@ from setuptools import Distribution
 from setuptools.command.build_py import build_py
 
 from setup import get_package_data, get_packages
+from wheel_support import build_shared_wheel
+
+pytestmark = pytest.mark.no_sim
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _SETUP_PATH = _REPOSITORY_ROOT / "setup.py"
@@ -177,6 +179,14 @@ for _variant in (
     _DEPLOYMENTS[
         Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
     ] = ("repeated_cube_pick_place_workbench", "robotiq140_tabletop", _variant)
+for _variant in ("so101_follower", "so101_follower.dexuni"):
+    _DEPLOYMENTS[
+        Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
+    ] = (
+        "repeated_tabletop_cube_pick_place",
+        "repeated_pick_place_so101_workbench",
+        "so101_follower",
+    )
 _DEPLOYMENTS[Path("tasks/manipulation/carton_stocking/task.panda.rgbd.yaml")] = (
     "real2sim_carton_stocking",
     "carton_worktop",
@@ -376,6 +386,9 @@ _RESOURCE_PATHS = frozenset(
         ),
         Path("tasks/manipulation/repeated_pick_place/catalog.yaml"),
         Path("tasks/manipulation/repeated_pick_place/README.md"),
+        Path(
+            "tasks/manipulation/repeated_pick_place/task_program/execution_policy.so101.yaml"
+        ),
         Path("tasks/manipulation/repeated_pick_place/objective.yaml"),
         Path("tasks/manipulation/push_cube/catalog.yaml"),
         Path("tasks/manipulation/push_cube/README.md"),
@@ -551,7 +564,6 @@ import sys
 build_lib = Path(sys.argv[1]).resolve()
 expected_deployments = json.loads(sys.argv[2])
 import embodichain.extensions.tasks.configs as config_package
-from embodichain.lab.task_program import load_task_program
 from embodichain.lab.task_program.integrations._configured_composition import (
     _load_configured_task_program_deployment,
 )
@@ -574,12 +586,7 @@ for relative_path, expected_ids in expected_deployments.items():
         base_dir=env_path.parent,
         evaluation=physical.evaluation,
     )
-    program = load_task_program(
-        deployment.program_path,
-        integration=deployment.selection,
-        validation_context=deployment.integration.registration.catalog,
-    )
-    deployment.integration.registration.catalog.preflight(program)
+    program = deployment.load_program()
     actual_ids = [
         program.program_id,
         deployment.integration.registration.scene_binding.registry_id,
@@ -637,37 +644,13 @@ def test_drawer_storage_readme_links_survive_wheel_installation(
     assert all(path.is_file() for path in relative)
 
 
-def test_installed_wheel_registers_configured_tasks(tmp_path: Path) -> None:
+def test_installed_wheel_registers_configured_tasks(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    pytestconfig: pytest.Config,
+) -> None:
     """Register drawer/GS deployments from installed YAML and discover their IDs."""
-    source = tmp_path / "source"
-    source.mkdir()
-    for name in ("setup.py", "pyproject.toml", "README.md", "VERSION", "MANIFEST.in"):
-        shutil.copyfile(_REPOSITORY_ROOT / name, source / name)
-    for name in ("embodichain", "examples"):
-        shutil.copytree(
-            _REPOSITORY_ROOT / name,
-            source / name,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info"),
-        )
-
-    wheel_dir = tmp_path / "wheels"
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "wheel",
-            "--no-build-isolation",
-            "--no-deps",
-            "--no-index",
-            "--wheel-dir",
-            str(wheel_dir),
-            ".",
-        ],
-        cwd=source,
-        check=True,
-    )
-    (wheel,) = wheel_dir.glob("embodichain-*.whl")
+    wheel = build_shared_wheel(tmp_path_factory, pytestconfig)
     installed = tmp_path / "installed"
     subprocess.run(
         [
@@ -677,6 +660,7 @@ def test_installed_wheel_registers_configured_tasks(tmp_path: Path) -> None:
             "install",
             "--no-deps",
             "--no-index",
+            "--no-compile",
             "--target",
             str(installed),
             str(wheel),

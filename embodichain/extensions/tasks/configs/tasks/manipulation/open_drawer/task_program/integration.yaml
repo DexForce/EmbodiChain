@@ -37,6 +37,10 @@ runtime_services:
   grasp_pose_generator_overrides:
     eef:
       filter_ground_collision: false
+      # Rest the isolated handle with its pull side up. Validate a straight
+      # approach from above, which maps to the drawer's local +Y direction.
+      validation_support_up_axis: [0.0, -1.0, 0.0]
+      validation_approach_directions: [[0.0, 0.0, -1.0]]
   registered_semantic_lowerers:
     - kind: articulation_link_slide
       articulation_id: drawer

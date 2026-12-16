@@ -32,6 +32,7 @@ from examples.sim.atomic_skill.defaults import (
     ROBOTS,
     SCENES,
     AtomicSkillRunCfg,
+    _add_closing_args,
     _sample_defaults,
     _scene_args,
 )
@@ -42,7 +43,9 @@ def _create_parser() -> argparse.ArgumentParser:
         prog="embodichain run-example sim/atomic_skill", description=__doc__
     )
     add_sim_args_to_parser(parser)
+    _add_closing_args(parser)
     parser.set_defaults(
+        physics=None,
         num_envs=None,
         device=None,
         renderer=None,
@@ -70,7 +73,7 @@ def _create_parser() -> argparse.ArgumentParser:
     # The common parser owns --physics; this sample launcher selects it directly.
     for action in parser._actions:
         if action.dest == "physics":
-            action.help = "Physics backend for the sample scene (default: default)."
+            action.help = "Physics backend. MoveJoints defaults to newton, other samples to default."
         elif action.dest == "num_envs":
             action.help = (
                 "Compatibility check: must equal --variants; capacity is automatic."
@@ -106,6 +109,11 @@ def _create_parser() -> argparse.ArgumentParser:
         default=None,
         help="Record each replay as MP4.",
     )
+    parser.add_argument(
+        "--tcp-symmetry",
+        choices=("z_roll_180", "none"),
+        help="Plan with both validated jaw rolls (default) or only the original side.",
+    )
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument(
         "--real-time", action=argparse.BooleanOptionalAction, default=None
@@ -119,8 +127,12 @@ def _create_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
+    default_physics = "newton" if args.skill == "move_joint" else "default"
     cfg = _sample_defaults(
-        args.skill, physics=args.physics, robot=args.robot, planner=args.planner
+        args.skill,
+        physics=args.physics if args.physics is not None else default_physics,
+        robot=args.robot,
+        planner=args.planner,
     )
     cfg.variants = args.variants
     cfg.expansion = args.expansion
@@ -143,12 +155,19 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         "arena_space",
         "gpu_id",
         "real_time",
+        "tcp_symmetry",
         "seed",
         "save_video",
+        "force_reannotate",
+        "closing_mode",
+        "preload_ratio",
+        "grasp_export_dir",
     ):
         value = getattr(args, key, None)
         if value is not None:
             setattr(cfg, key, value)
+    if not 0 <= cfg.preload_ratio <= 1:
+        raise ValueError("--preload-ratio must be between 0 and 1")
     if cfg.gpu_id < 0:
         raise ValueError("--gpu-id must be non-negative")
     if cfg.arena_space is not None and (

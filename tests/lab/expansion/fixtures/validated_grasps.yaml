@@ -1,7 +1,7 @@
 # Object-local TCPs from GraspValidator on PhysX (DexSim 0.6.0).
-# The extension probes used 2 stable placements, 16 directions, 100 candidates per
-# direction, 16 drop attempts and 256 arenas. The workload probes used the
-# deployment defaults for the nominal and shifted contact frames.
+# The handover probes used 2 stable placements, 16 directions, 100 candidates per
+# direction, 16 drop attempts and 256 arenas. The cube labels used the deployment
+# defaults for the nominal and shifted contact frames.
 
 extension_ports:
   # 86c55e364a62503bb596091649a96627-2992d996b3d278c022c64e804d05beef.pt, row 0
@@ -26,20 +26,10 @@ extension_ports:
         - [0.0700388551, 0.909563839, -0.409619808, 0.00725127198]
         - [0, 0, 0, 1]
 
-  # ef9b34638f1e5ca8654c13bd89690561-1c5f44b261ffed5d5c74ebabc29acc0c.pt, row 3
-  - root_link: gripper_base_link_1
-    root_from_contact_frame: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0.15], [0, 0, 0, 1]]
-    mesh_bounds: [[-0.025, -0.025, -0.025], [0.025, 0.025, 0.025]]
-    open_length: [0.0500001013]
-    grasp_pose:
-      - - [-7.94778732e-09, 0.824290216, 0.566167474, -0.0011940226]
-        - [-0.999999821, -3.43847688e-08, -3.87534271e-08, -4.56348062e-08]
-        - [-3.04807002e-09, -0.566167414, 0.824290276, 0.000625908375]
-        - [0, 0, 0, 1]
-
-workloads:
+  # Top-down grasp for the upright cube in both repeated-pick-place probes.
   # ef9b34638f1e5ca8654c13bd89690561-ce92fe8ad4ee9a7a3d9201c2962e9951.pt, row 0
-  - root_link: gripper_base_link_1
+  - &upright_cube_grasp
+    root_link: gripper_base_link_1
     root_from_contact_frame: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0.15], [0, 0, 0, 1]]
     mesh_bounds: [[-0.025, -0.025, -0.025], [0.025, 0.025, 0.025]]
     open_length: [0.0509531312]
@@ -49,6 +39,8 @@ workloads:
         - [-0.0317735597, 0.274630696, -0.961024702, 0.000276334584]
         - [0, 0, 0, 1]
 
+workloads:
+  - *upright_cube_grasp
   # ef9b34638f1e5ca8654c13bd89690561-00e7f77d8e72fec510a827a87747877b.pt, row 0
   - root_link: gripper_base_link_1
     root_from_contact_frame: [[1, 0, 0, 0.001], [0, 1, 0, 0], [0, 0, 1, 0.15], [0, 0, 0, 1]]

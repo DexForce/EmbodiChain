@@ -182,6 +182,11 @@ class ArticulationAdapter(ArticulatedGenerationClient):
     """Existing asynchronous generation and validated USDC delivery."""
 
     @_classify
+    def check_health(self) -> None:
+        """Check readiness with GenSim's classified service errors."""
+        super().check_health()
+
+    @_classify
     def generate(self, request: ArticulationRequest) -> ArticulationResult:
         path = self.generate_articulated_usdc(
             prompt=request.prompt,

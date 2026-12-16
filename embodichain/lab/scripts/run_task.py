@@ -20,6 +20,7 @@ from collections.abc import Callable
 
 import argparse
 import codecs
+from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 import os
@@ -1972,6 +1973,17 @@ def _create_parser() -> argparse.ArgumentParser:
         help="Path to a declarative Task Program (.json, .yaml, or .yml).",
     )
     parser.add_argument(
+        "--grasp-labels",
+        action="extend",
+        nargs="+",
+        type=Path,
+        metavar="PATH",
+        help=(
+            "Use the label-grasps output directory or individual <cache-key>.pt files "
+            "for grasp planning. Accepts multiple paths."
+        ),
+    )
+    parser.add_argument(
         "--real2sim-profile",
         type=str,
         default=None,
@@ -2135,6 +2147,7 @@ def _run_task_expansion(
             return False
         supported = {
             "gym_config",
+            "grasp_labels",
             "seed",
             "headless",
             "expansion_output_dir",
@@ -2166,6 +2179,10 @@ def _run_task_expansion(
                 ),
             }
         job = _decode_job(deployment, binding)
+        if binding["execution"]["mode"] == "cohort" and args.grasp_labels:
+            job.grasp_labels = tuple(
+                str(path.expanduser().absolute()) for path in args.grasp_labels
+            )
         confirmations = {
             "num_envs": "num_envs",
             "physics": "physics_backend",
@@ -2237,11 +2254,19 @@ def cli(
             log_error("--replay and --preview are mutually exclusive.")
             return
 
-    if not (
-        getattr(args, "preview", False) or getattr(args, "replay", False)
-    ) and _run_task_expansion(args, parser):
-        return
-    _run_gym_task(args, replay_observer=replay_observer)
+    label_scope = nullcontext()
+    if getattr(args, "grasp_labels", None):
+        from embodichain.lab.sim.affordance.grasp.cache import (
+            _external_grasp_label_files,
+        )
+
+        label_scope = _external_grasp_label_files(args.grasp_labels)
+    with label_scope:
+        if not (
+            getattr(args, "preview", False) or getattr(args, "replay", False)
+        ) and _run_task_expansion(args, parser):
+            return
+        _run_gym_task(args, replay_observer=replay_observer)
 
 
 @_native_auto_renderer("fast-rt")

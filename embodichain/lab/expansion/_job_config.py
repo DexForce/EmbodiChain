@@ -30,7 +30,7 @@ from embodichain.utils import configclass
 from embodichain.utils.config_paths import resolve_config_path
 
 from ._task_program_config import _validate_task_program_expansion, load_mapping
-from .configured import ExpansionRunCfg, _decode_cohort_job
+from .configured import ExpansionRunCfg, _decode_cohort_job, _grasp_label_paths
 
 __all__: list[str] = []
 
@@ -51,6 +51,7 @@ _COHORT_BLOCKS = {
     "scene": {"atlas"},
     "trajectory": {
         "program",
+        "grasp_labels",
         "motion_source",
         "source_profile",
         "motion_profile",
@@ -132,6 +133,11 @@ def _merge_expansion_config(
 
 def _resolve_job_paths(binding: Mapping[str, Any], base_dir: Path) -> dict[str, Any]:
     result = deepcopy(dict(binding))
+    trajectory = result.get("trajectory")
+    if isinstance(trajectory, dict) and "grasp_labels" in trajectory:
+        trajectory["grasp_labels"] = _grasp_label_paths(
+            trajectory["grasp_labels"], base_dir
+        )
     for section, keys in _PATH_FIELDS.items():
         values = result.get(section)
         if not isinstance(values, dict):

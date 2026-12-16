@@ -63,18 +63,28 @@ def review_articulation_orientation(
     description: str,
     vision_client: VisionClient,
     output_root: Path,
+    view_yaw_degrees: float = 0.0,
 ) -> tuple[int | None, str]:
     """Return a Z-up native yaw offset from the scene proxy and its reason.
 
-    Each preview uses ``proxy_yaw_degrees + offset`` after
-    ``native_to_upright``. The original source crop retains its view and aspect
-    ratio. A null result lets the caller choose a fallback. Persist the preview,
-    exact input prompts, and every response and validation result.
+    Each candidate places the asset at world yaw ``proxy_yaw_degrees + offset``
+    after ``native_to_upright`` and is seen from the source photograph's side.
+    Scene generation leaves that side at azimuth -90 degrees; a scene turned
+    about world z before export turns it by ``view_yaw_degrees``. The original
+    source crop retains its view and aspect ratio. A null result lets the caller
+    choose a fallback. Persist the preview, exact input prompts, and every
+    response and validation result.
     """
     output_root.mkdir(parents=True, exist_ok=True)
     preview_path = output_root / "orientation_candidates.png"
+    # The preview camera stays at azimuth -90 degrees, so the asset turns back
+    # by the view's turn to be seen from the source photograph's side.
     _render_candidates(
-        reference_image, source, geometry, native_to_upright, proxy_yaw_degrees
+        reference_image,
+        source,
+        geometry,
+        native_to_upright,
+        proxy_yaw_degrees - view_yaw_degrees,
     ).save(preview_path)
     audit_path = output_root / "orientation_review.json"
     user_prompt = json.dumps(
@@ -91,7 +101,10 @@ def review_articulation_orientation(
             str(yaw): (proxy_yaw_degrees + yaw) % 360 for yaw in _YAWS
         },
         "renderer": "blender_cycles",
-        "camera": {"azimuth_degrees": -90, "elevation_degrees": _VIEW_ELEVATION},
+        "camera": {
+            "azimuth_degrees": view_yaw_degrees - 90,
+            "elevation_degrees": _VIEW_ELEVATION,
+        },
         "attempts": attempts,
     }
     client = vision_for_role(vision_client, "scene_asset_orientation")

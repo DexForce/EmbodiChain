@@ -11,6 +11,7 @@
 | Seed generation and retrieval | `embodichain/lab/sim/motion/solvers/qpos_seed_sampler.py`, `qpos_seed_sel_sampler.py` in that directory |
 | Pink posture integration | `embodichain/lab/sim/motion/solvers/null_space_posture_task.py` |
 | Floating-root full-tree FK and link-origin velocities | `embodichain/compute/kinematics/tree.py` → `TreeKinematics`, `LinkKinematics`; URDF geometry and explicit tensor joint order |
+| Fixed-root pose-only FK and rollout storage | `embodichain/compute/kinematics/pose_fk.py` → `KinematicModel`, `FrameSelection`, `BatchedPoseFK`, `FKWorkspace`; [lifetime and gradients](pose-fk.md) |
 | Batched matrix products shared with models/tasks | `embodichain/compute/kinematics/matrix.py` → `matrix_product`, `matrix_vector_product`; compiled small matrices and Torch fallback |
 | Analytical kernels | `embodichain/compute/kinematics/_warp/` |
 | Bounded B=1 waypoint branch search with solver callbacks | `embodichain/compute/kinematics/ik_path.py`; stateful adapter in `lab/sim/motion/ik.py` |
@@ -98,7 +99,13 @@ Candidate count `K` belongs to the solver; OPW implements this capability.
 Pytorch also implements it by choosing each valid multi-start candidate nearest
 to the preceding selected posture under `ik_nearest_weight`; this continuous
 path selection is independent of its ordinary per-target
-`ik_solution_selection` policy.
+`ik_solution_selection` policy. Both nearest comparisons fold candidates into
+`[-pi, pi]`; opt-in `PytorchSolverCfg.ik_wrap_to_seed` compares and returns the
+whole-turn equivalent nearest the seed or previous waypoint on revolute joints
+whose limits exceed one turn, so a joint near `+-pi` keeps its branch. The rule
+is the pure `compute.kinematics.nearest_periodic_equivalents`, applied through
+`BaseSolver.nearest_periodic_equivalents` with the chain's joint types; other
+backends can adopt it the same way.
 
 ## Computation and state ownership
 

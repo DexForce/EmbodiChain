@@ -53,6 +53,9 @@ Gym launcher arguments compose lightweight `cli.sim` options with config, seed
 and recording options. Omitted runtime overrides stay `None` and preserve file
 values; explicit runtime values override them. `--physics` only confirms the
 file-owned backend. Omitted seed preserves the config seed.
+`--grasp-labels` selects the external grasp directories or files used by planning. See
+[Motion Planning](../motion-planning/motion-planning.md) for deployment labeling
+and physical cache keys.
 Task-bound `expansion.execution.mode` declarations delegate to the
 [Expansion Engine](../expansion-engine/expansion-engine.md) before the launcher
 builds a Gym environment.
@@ -133,8 +136,10 @@ use the qualified synchronous receipt owner, not the ordinary reset recorder.
 `episode_prepare` callback runs after reset events and before physical objectives
 and final observations; it is not a functor parameter. Recording starts from
 that final observation. Optional info snapshots may be disabled for batched RL
-without disabling context lifecycle or recorder metadata. Row UUIDs/segments
-remain independently owned; see [scene expansion](../scene-expansion/scene-expansion.md).
+without disabling context lifecycle or recorder metadata. Official flat-velocity
+RL deployments set `episode_context_in_info: false` in their environment configs;
+explicit `episode_context.snapshot()` remains available. Row UUIDs/segments remain
+independently owned; see [scene expansion](../scene-expansion/scene-expansion.md).
 
 Failed constructors defer native cleanup and preserve the original error.
 Finalize initialized dataset managers first, release scene locals/tracebacks,

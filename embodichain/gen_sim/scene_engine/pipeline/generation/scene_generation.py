@@ -125,6 +125,7 @@ if TYPE_CHECKING:
     from embodichain.gen_sim.scene_engine.pipeline.utils.scene_heading import (
         _SourceImageAudit,
     )
+    from embodichain.gen_sim.services.runtime import GenSimServices
 
 _SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 _DEGRADED_TABLETOP_HEIGHT_M = (
@@ -145,6 +146,7 @@ def generate_scene_and_refine(
     image_generation_client: ImageClient | None = None,
     image_segmentation_client: SegmentationClient | None = None,
     source_image_audit: _SourceImageAudit | None = None,
+    services: GenSimServices | None = None,
 ) -> Scene:
 
     resolved_image_path = _validate_image_path(image_path)
@@ -214,6 +216,7 @@ def generate_scene_and_refine(
             pose_descriptions_by_id=pose_descriptions_by_id,
         ),
         vlm_client=vlm_client,
+        services=services,
     )
     simready_table_layout = simready_processor.process_table(
         reference_plane=recover_table

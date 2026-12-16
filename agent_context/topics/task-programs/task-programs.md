@@ -94,6 +94,14 @@ Human / MLLM / Agent
   -> env.step / recording / acceptance
 ```
 
+For interactive imitation learning, the optional
+[Task Program expert](../supervised-learning/dagger.md) selects explicit host-step
+confirmation on the Gym bridge. Iterator advancement alone does not acknowledge
+commands in that mode; reset abandonment cannot resume the old bridge.
+Registered feedback calls also require an explicit fingerprinted factory/live
+lowerer contract; the opt-in boundary is described in
+[execution](execution.md#parallel-and-registered-calls).
+
 Compilation is provider-independent: it observes no live simulator state and
 generates no controller action. Live grounding occurs only after
 `TaskProgramEnvironmentAdapter` matches the compiled scene/profile/catalog
@@ -173,7 +181,9 @@ inventory of IDs or backend-specific defaults.
 For a minimal projected workflow, start with
 [repeated pick/place](../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/README.md).
 For measured handover, inspect the selected deployment and execution policy in
-`embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/`.
+`embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/`. The
+[Task Program recovery examples](../../../examples/sim/task_program/recovery/README.md)
+record injected faults, plan and workflow recovery, and measured acceptance.
 For fixed real-motion source binding and qualified expansion, use
 `embodichain/extensions/tasks/configs/tasks/manipulation/carton_stocking/task.panda.yaml`.
 It selects three real-source prototypes through verified asset references and

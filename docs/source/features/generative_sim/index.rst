@@ -6,11 +6,70 @@ scenes with Scene Engine, or use Task Engine to interpret an instruction and
 photograph into a semantic task graph. Their guides explain the separate asset,
 scene, declaration, and execution responsibilities and the handoff to simulation.
 
+Real2Sim and Gen2Sim settings
+-----------------------------
+
+Real2Sim anchors the simulation to a particular observed scene or interaction.
+Gen2Sim starts from task requirements that can admit several layouts and
+procedures. A reference image can fix the layout to reconstruct in Real2Sim or
+specify the objects and spatial relations for a generated scene in Gen2Sim
+(technical report, Section 3.3.1).
+
+.. list-table:: Constraints and validation by setting (technical report, Table 3)
+   :header-rows: 1
+   :widths: 18 41 41
+
+   * - Aspect
+     - Real2Sim
+     - Gen2Sim
+   * - **Input constraints**
+     - Observations or demonstrations specify a particular scene or episode
+       to reconstruct.
+     - Instructions and optional visual references specify required objects,
+       spatial relations, and the intended outcome.
+   * - Assets
+     - Match observed geometry, scale, and joint information where available.
+     - Generate geometry and articulations consistent with the requested objects.
+   * - Scene
+     - Reconstruct observed object poses and support relations, and align
+       cameras to the source when calibration is available.
+     - Construct a layout that satisfies the specified object roles and
+       spatial relations.
+   * - Motion
+     - Use recorded poses, gripper signals, and event timing to guide replay
+       where available.
+     - Plan motions or compose a skill sequence that satisfies the instruction.
+   * - **Validation goal**
+     - Check agreement with the source where measurable. Calibration
+       determines which poses, distances, and events can be compared.
+     - Check the generated scene against the generation constraints and
+       measure whether execution achieves the requested task outcome.
+
+Both settings bind a Task Program to a prepared scene and a compatible robot,
+then measure the physical outcome to determine task success. A task can
+combine reconstructed assets with generated layouts or motions.
+
+In the technical report, Real2Sim reconstructs an ALOHA Static handover from
+calibrated views and synchronized robot states (Figure 14). For Gen2Sim, an
+image and an instruction specify the pieces and assembly order in RoboDojo
+Build Tower (Figure 13).
+
+.. figure:: /_static/report_figures/generative-simulation.svg
+   :alt: Real2Sim and Gen2Sim feed GenSim workflows, task execution, and validation. A second panel shows how engines use model providers.
+   :class: dark-light
+   :target: ../../_static/report_figures/generative-simulation.svg
+   :width: 100%
+
+   GenSim workflows and model-service integration. The dashed arrow from
+   TaskSpec to the Expansion Engine marks planned constraint propagation
+   (technical report, Figure 12).
+
 Choose a workflow
 -----------------
 
 * :doc:`asset_engine` prepares an existing mesh for simulation.
 * :doc:`scene_engine` generates or edits a scene from an image.
+* :doc:`scene_providers` uses an installed third-party generator in a GenSim run.
 * :doc:`task_engine` turns an instruction and image into a semantic task graph.
 
 For execution, continue with :doc:`Task Program </overview/task_program/index>`
@@ -147,5 +206,6 @@ observations, and recording belong to the simulation and Gym layers.
 
    Asset Engine <asset_engine.md>
    Scene Engine <scene_engine.md>
+   External scene providers <scene_providers.md>
    Task Engine <task_engine.md>
    Model services <model_services.md>

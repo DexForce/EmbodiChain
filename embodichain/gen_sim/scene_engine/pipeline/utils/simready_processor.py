@@ -19,13 +19,18 @@ from __future__ import annotations
 
 __all__: list[str] = []
 
-from dataclasses import dataclass, field
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
+import json
+import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 import trimesh
 
+from embodichain.gen_sim.asset_engine.parser._physics_inference import infer_physics
 from embodichain.gen_sim.scene_engine.core.scene import Scene
 from embodichain.gen_sim.scene_engine.core.scene_object import (
     ObjectPhysics,
@@ -46,6 +51,10 @@ from embodichain.gen_sim.scene_engine.pipeline.utils.scene_layout_utils import (
     y_up_to_z_up_matrix,
 )
 from embodichain.gen_sim.services.compat import VisionClient
+from embodichain.gen_sim.services.errors import ServiceError
+
+if TYPE_CHECKING:
+    from embodichain.gen_sim.services.runtime import GenSimServices
 from embodichain.gen_sim.scene_engine.pipeline.utils.simready_processor_utils import (
     DEFAULT_NEEDED_LAYOUT,
     compute_uniform_xy_scale_for_target,
@@ -103,8 +112,35 @@ class SimReadyProcessorConfig:
     use_vlm_rest_pose: bool = False  # Bake a reviewed rest pose for a new edit asset.
 
 
+def _bounding_size(glb_path: str | None) -> list[float] | None:
+    """Return a SimReady mesh's bounding-box sides in metres, largest first."""
+    if glb_path is None:
+        return None
+    try:
+        extents = load_glb_mesh(glb_path).extents
+    except (OSError, ValueError):
+        return None
+    return [round(float(side), 4) for side in sorted(extents, reverse=True)]
+
+
+def _finite_float(value: object) -> float | None:
+    """Return a finite number from a model answer, or None."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 class SimReadyProcessor:
-    """Create SimReady GLBs and layouts for scene objects."""
+    """Create SimReady GLBs and layouts for scene objects.
+
+    ``vlm_client`` answers the scale and pose questions of VLM transforms.
+    ``services`` resolves the ``asset_physics`` role that estimates each rigid
+    asset's mass and friction; without it, assets keep the default physics.
+    """
 
     def __init__(
         self,
@@ -116,6 +152,7 @@ class SimReadyProcessor:
         debug_output_root: str | Path | None = None,
         config: SimReadyProcessorConfig | None = None,
         vlm_client: VisionClient | None = None,
+        services: GenSimServices | None = None,
     ) -> None:
         self.scene = scene
         self.coarse_layout_by_id = coarse_layout_by_id
@@ -133,6 +170,7 @@ class SimReadyProcessor:
         self.simready_assets_layout: list[dict[str, object]] | None = None
         self.config = config if config is not None else SimReadyProcessorConfig()
         self.vlm_client = vlm_client
+        self.services = services
         if (
             self.config.use_vlm_scale
             or self.config.use_vlm_rotation
@@ -159,8 +197,90 @@ class SimReadyProcessor:
                 raise ValueError(f"Scene assets contain duplicate id {asset.id!r}.")
             asset_ids.add(asset.id)
             processed_assets.append(self._process_object(asset))
+        self._estimate_asset_physics()
         self.simready_assets_layout = processed_assets
         return self.simready_assets_layout
+
+    def _estimate_asset_physics(self) -> None:
+        """Give each rigid asset the mass and friction its description implies.
+
+        The Asset Engine's ``asset_physics`` annotation reads the description
+        and the measured size; its mass, and its friction when it gives one,
+        replace the light default.
+        Contact offsets, restitution and solver iterations keep the values set
+        for settling. An asset without a usable mass keeps the default, and
+        every outcome is recorded in ``asset_physics.json`` beside the other
+        SimReady debug data.
+        """
+        services = self.services
+        records: dict[str, dict[str, object]] = {}
+        for asset in self.scene.assets:
+            physics = asset.physics
+            if (
+                physics is None
+                or physics.body_type != "dynamic"
+                or asset.is_articulated
+            ):
+                continue
+            record: dict[str, object] = {
+                "description": asset.description,
+                "source": "default",
+            }
+            records[asset.id] = record
+            if services is None:
+                record["reason"] = "no model services"
+                continue
+            # The model estimates mass from size and material; the description
+            # alone has no size, so the generated geometry's extents join it.
+            description = asset.description
+            size = _bounding_size(asset.simready_glb_path)
+            if size is not None:
+                record["size_m"] = size
+                description += (
+                    "\nMeasured size (bounding box, largest side first): about "
+                    + " x ".join(f"{side:.2f}" for side in size)
+                    + " m."
+                )
+            try:
+                estimate = infer_physics(description, services=services)
+            except (ServiceError, ValueError, KeyError, TypeError) as error:
+                record["reason"] = f"{type(error).__name__}: {error}"[:300]
+                continue
+            # The asset is simulated as a rigid body whatever mode the model
+            # chose; a soft loaf or a lidded box still has a usable mass.
+            properties = estimate["properties"]
+            mass = _finite_float(properties.get("mass"))
+            frictions = {
+                name: _finite_float(properties.get(name))
+                for name in ("static_friction", "dynamic_friction")
+            }
+            if mass is None or mass <= 0.0:
+                record["reason"] = f"no usable mass in the {estimate['mode']} estimate"
+                continue
+            attrs = deepcopy(physics.attrs)
+            attrs["mass_props"] = {**attrs.get("mass_props", {}), "mass": mass}
+            record.update(
+                source="estimated",
+                mode=estimate["mode"],
+                confidence=estimate["confidence"],
+                mass=mass,
+            )
+            if all(value is not None and value >= 0.0 for value in frictions.values()):
+                attrs["material_props"] = {
+                    **attrs.get("material_props", {}),
+                    **frictions,
+                }
+                record.update(frictions)
+            asset.physics = replace(physics, attrs=attrs)
+        if not records:
+            return
+        debug_root = (
+            self.debug_output_root or self.simready_geometry_root.parent / "debug"
+        )
+        debug_root.mkdir(parents=True, exist_ok=True)
+        (debug_root / "asset_physics.json").write_text(
+            json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
 
     def _process_object(
         self,

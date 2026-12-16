@@ -13,13 +13,13 @@ embodiment, Task Program integration and verified motion policy.
 
 ## Run the default Robotiq 2F-140 handover
 
-Prepare both endpoints from the repository root, then run the transfer in the
-native simulator window.
+From the repository root, prepare the grasps and run the transfer in the native
+simulator window. The preparation command finds the pickup hand and receiving
+hand from the program's calls and resolves the can targeted by each hand.
 
 ```bash
 python -m embodichain affordance precompute-grasp-cache \
-  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_robotiq_arg2f_140.yaml \
-  --pair left_eef can can_antipodal_grasp --pair right_eef can can_antipodal_grasp
+  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_robotiq_arg2f_140.yaml
 
 python -m embodichain run-task \
   --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.dual_ur5_robotiq_arg2f_140.yaml \
@@ -27,13 +27,14 @@ python -m embodichain run-task \
 ```
 
 Both hands use the upright-can example's 210 mm TCP, 90° local-Z mounting
-rotation, zero open command and signed 0.5 rad closing command. Their hand
-drive stiffness, damping and maximum effort are 1,000, 100 and 10,000.
+rotation and zero open command. Each hand follows its own selected label's
+`close_qpos`, including when an affordance branch changes either grasp.
+The target gap is the sampled `open_length` minus 10% of the maximum gap
+between the inner collision surfaces, limited to the measured stroke.
+The signed 0.5 rad command applies in fixed mode. Hand drive stiffness,
+damping and maximum effort are 1,000, 100 and 10,000.
 The dual UR5 arms retain the original can scene, delivery target and
 measured transfer checks.
-
-In a seed-7 headless PhysX run, both endpoints read the same 28,780 validated
-labels and completed the handover and placement in 2,144 simulation steps.
 
 The UR5 transfer samples up to 200 candidate grasps per approach
 direction for physical validation. Both hands reuse the same labels when their

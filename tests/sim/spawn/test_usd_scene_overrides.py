@@ -462,6 +462,51 @@ def test_particle_import_registers_existing_facade_and_preserves_authored_physic
     np.testing.assert_array_equal(descriptor.positions, points)
 
 
+def test_import_preserves_attachment_as_relationship_and_remaps_endpoints(monkeypatch):
+    import dexsim.kit.usd
+    import dexsim.spawn as spawn
+
+    if not hasattr(spawn, "AttachmentDesc"):
+        pytest.skip("This SDK predates deformable attachments.")
+    points = np.array(
+        [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0.01], [1, 0, 0.01], [0, 1, 0.01]]
+    )
+    cloth = ClothDesc(
+        name="cloth",
+        mesh=GeometryDesc.mesh(vertices=points, triangles=[[0, 1, 2], [3, 4, 5]]),
+        positions=points,
+        usd=UsdSourceDesc(prim_path="/Cloth"),
+    )
+    relation = spawn.AttachmentDesc(
+        name="seam",
+        source="cloth",
+        target="cloth",
+        particles=[2, 1],
+        target_particles=[5, 4],
+    )
+    source = SceneDesc(particle_sets=[cloth], attachments=[relation])
+    monkeypatch.setattr(dexsim.kit.usd, "parse_usd", lambda *args, **kwargs: source)
+    manager = _manager()
+    manager.device = torch.device("cuda")
+    manager.physics = SimpleNamespace(name="newton", solver_type="dexuni")
+    manager.sim_config = SimpleNamespace(
+        physics_cfg=SimpleNamespace(requires_grad=False)
+    )
+    result = manager.add_usd(
+        UsdImportCfg(
+            name="assembly",
+            source=UsdSourceCfg(file_path="cloth.usda"),
+            asset_cfgs={"/Cloth": {"uid": "fabric"}},
+        )
+    )
+    assert list(result) == ["/Cloth"]
+    assert result.resource_types["seam"] == "deformable_attachment"
+    assert result.resource_uids["seam"] == "seam"
+    assert source.attachments == [relation]
+    assert relation.source == relation.target == "fabric"
+    np.testing.assert_array_equal(relation.particles, [2, 1])
+
+
 def test_import_recipe_selects_subtree_and_namespaces_runtime_identity(tmp_path):
     path = tmp_path / "two_cells.usda"
     stage = Usd.Stage.CreateNew(str(path))

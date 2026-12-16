@@ -242,6 +242,13 @@ class _AdaptivePoseSource(_BoundedPoseSource):
             raise ValueError(
                 "workspace_joint requires a fixed_object_to_eef pick policy; sampled grasp replacement is unsupported"
             )
+        if getattr(pick, "prefer_least_joint_motion", False):
+            # The pick may then execute the half-turn twin of the authored grasp,
+            # which the workspace screening below does not cover.
+            raise ValueError(
+                "workspace_joint screens the authored fixed_object_to_eef grasp; "
+                "prefer_least_joint_motion may execute its half-turn twin instead"
+            )
         from embodichain.lab.task_program.semantics.calls import Pick
 
         picked = {

@@ -77,6 +77,13 @@ def test_explicit_deferral_moves_every_check_without_changing_calls():
     assert [x["steps"] for x in actual["program"]["items"]] == [
         x["steps"] for x in expected["program"]["items"]
     ]
+    # A group listing the pickup last must never receive placement checks on it.
+    out_of_order = deepcopy(graph)
+    out_of_order["task_groups"][0]["node_ids"].reverse()
+    with pytest.raises(ValueError, match="node_ids.*order"):
+        build_program_declaration(
+            out_of_order, expected["program_id"], bindings=(binding,)
+        )
     with pytest.raises(ValueError, match="retain every"):
         build_program_declaration(
             graph,

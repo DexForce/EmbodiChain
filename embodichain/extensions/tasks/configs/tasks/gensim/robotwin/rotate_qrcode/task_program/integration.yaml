@@ -1,0 +1,56 @@
+integration_id: robotwin_rotate_qrcode_v1
+program_id: robotwin_rotate_qrcode
+requires:
+  scene_contract: robotwin_rotate_qrcode
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robotwin_rotate_qrcode
+  registry_id: robotwin_rotate_qrcode
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+    semantic_type: support_surface
+    affordances:
+    - entity_id: table_top
+      kind: support_surface
+      native_name: table_top
+      is_default: true
+      object_target_pose: [1.0, 0.0, 0.0, -0.1, 0.0, 0.0, -1.0, -0.06, 0.0, 1.0, 0.0, 0.029, 0.0, 0.0, 0.0, 1.0]
+  - entity_id: grey_qr_board
+    simulation_uid: obj_070_paymentsign
+    dynamics: dynamic
+    semantic_type: qr_code_board
+    affordances:
+    - entity_id: grey_qr_board_grasp
+      kind: antipodal_grasp
+  articulations: []
+profile:
+  defaults: {}
+  action_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.03
+      lift_height: 0.06
+      fixed_object_to_eef:
+        position: [0.0, 0.1332, 0.0429]
+        rotation_matrix: [[0.0, -1.0, -0.0], [-0.1060402, 0.0, -0.99436184], [0.99436184, 0.0, -0.1060402]]
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      preserve_current_object_orientation: false
+      release_settle_duration: 0.4
+      approach_lift_height: 0.02
+      lift_height: 0.06
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 1.3
+        attached_translation_threshold: 0.08
+        detached_rotation_threshold: 2.0
+        detached_translation_threshold: 0.15
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
