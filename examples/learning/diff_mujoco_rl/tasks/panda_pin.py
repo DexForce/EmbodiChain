@@ -224,6 +224,9 @@ class PandaPin(DiffMuJoCoBaseEnv):
     def _control_reward(self, x, st, a, prev, contacts):
         return self._reward(x, st, a, prev)
 
+    def _load_metrics(self, samples: torch.Tensor) -> dict[str, torch.Tensor]:
+        return {}
+
     def step(self, action: torch.Tensor) -> tuple:
         """Track wall penetration at 2 kHz, score contact at control boundaries before reset."""
         self.interactions += self.num_envs
@@ -245,6 +248,7 @@ class PandaPin(DiffMuJoCoBaseEnv):
         )
         pen = torch.where(wall, -C[:, :, :, 0], 0.0).amax((0, 2)) * 1e6
         self.peak = torch.maximum(self.peak, pen)
+        loads = self._load_metrics(C)
         con = c.detach()
         both, aligned, seated, depth, xy, self.held = _pin_status(
             st, con, self.target, self.peak, self.held
@@ -263,6 +267,7 @@ class PandaPin(DiffMuJoCoBaseEnv):
             finite=torch.isfinite(st).all(1),
             peak_um=self.peak,
             error_mm=xy * 1000,
+            **loads,
         )
         reward = self._control_reward(x, st, a, self._prev_action, c)
         self._phys_state = st

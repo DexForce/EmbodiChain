@@ -1,0 +1,365 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Panda lift with a thin plate or a small elastic network of contacting particles."""
+
+from __future__ import annotations
+
+from itertools import product
+import xml.etree.ElementTree as ET
+import numpy as np
+import torch
+from ..core.fk import quat_wxyz_to_mat
+from .gradient_study import StudyLift, _lift_objective
+from .lift_models import build
+
+__all__ = [
+    "MATERIALS",
+    "LIFT_VARIANTS",
+    "MaterialLift",
+    "lattice",
+    "internal_wrench",
+    "volume_force",
+]
+
+# Lattice shape, particle radius in m. Limit each tree to one free body,
+# and the system to 57 velocities for the dense ordered-contact solver.
+MATERIALS = {
+    "sheet": ((1, 1, 1), 0.003),
+    "soft": ((2, 2, 2), 0.011),
+    "cloth": ((4, 2, 1), 0.008),
+    "cable": ((7, 1, 1), 0.009),
+}
+_PLATE = (0.034, 0.021, 0.003)
+LIFT_VARIANTS = (
+    *MATERIALS,
+    "soft_camera",
+    "cloth_camera",
+    "cable_camera",
+    "soft_volume",
+)
+
+
+def volume_force(
+    xyz: torch.Tensor, elements: torch.Tensor, reference: torch.Tensor
+) -> torch.Tensor:
+    """Differentiate a quadratic rest-volume energy for the six tetrahedra of a cell."""
+    vertices = (elements @ xyz).view(len(xyz), 6, 4, 3)
+    a, b, c = (vertices[:, :, 1:] - vertices[:, :, :1]).unbind(2)
+    grad = (
+        torch.stack(
+            (
+                torch.linalg.cross(b, c),
+                torch.linalg.cross(c, a),
+                torch.linalg.cross(a, b),
+            ),
+            2,
+        )
+        / 6
+    )
+    volume = (grad[:, :, 0] * a).sum(-1)
+    gradient = torch.cat((-grad.sum(2, keepdim=True), grad), 2)
+    pressure = -4500 * (volume - reference) / reference.abs()
+    return elements.T @ (pressure[..., None, None] * gradient).flatten(1, 2)
+
+
+def lattice(kind: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return rest centers, signed edge incidence and axial stiffness in N/m."""
+    shape, r = MATERIALS[kind]
+    grid = np.array(list(product(*(range(n) for n in shape))), dtype=float)
+    xyz = (grid - grid.mean(0)) * 2 * r
+    n = len(grid)
+    i, j = np.triu_indices(n, 1)
+    length = np.linalg.norm(grid[i] - grid[j], axis=1)
+    # Face/volume diagonals resist shear. Collinear second neighbors resist folding.
+    use = length <= 2
+    edges = (np.eye(n)[i] - np.eye(n)[j])[use]
+    k = np.where(length < 1.1, 275.0, np.where(length < 1.9, 125.0, 42.0))[use]
+    return xyz, edges, k
+
+
+def internal_wrench(
+    pos: torch.Tensor,
+    vel: torch.Tensor,
+    omega: torch.Tensor,
+    incidence: torch.Tensor,
+    rest: torch.Tensor,
+    stiffness: torch.Tensor,
+    rotation: torch.Tensor,
+    reference: torch.Tensor,
+) -> torch.Tensor:
+    """Apply equal and opposite forces at each edge midpoint in world coordinates."""
+    delta = incidence @ pos
+    arm = -0.5 * delta
+    # Velocity difference at the shared midpoint vanishes for rigid rotation.
+    slip = incidence @ vel + torch.linalg.cross(incidence.abs() @ omega, arm)
+    length = delta.norm(dim=2, keepdim=True).clamp_min(1.0e-7)
+    direction = delta / length
+    axial = (slip * direction).sum(-1, keepdim=True)
+    # Bound the explicit rotational damping for long diagonals and stretched edges.
+    shear = 0.10 * (0.016 / length.clamp_min(0.016)).square()
+    force = (stiffness * (rest - length) - 0.42 * axial) * direction - shear * slip
+    torque = torch.linalg.cross(arm, force)
+
+    # Elastic bonds resist rolling. Each endpoint rotates its own rest
+    # vector. Its reaction moment balances the couple on the two centers.
+    def rotated(end: torch.Tensor) -> torch.Tensor:
+        return (
+            (end @ rotation.flatten(2)).view(*delta.shape, 3) @ reference[..., None]
+        ).squeeze(-1)
+
+    left, right = incidence.relu(), (-incidence).relu()
+    lref, rref = rotated(left), rotated(right)
+    bend = 0.0028 / rest.square()
+    force = force + bend * (lref + rref - 2 * delta)
+    moment = (
+        incidence.abs().T @ torque
+        + left.T @ torch.linalg.cross(lref, bend * delta)
+        + right.T @ torch.linalg.cross(rref, bend * delta)
+    )
+    return torch.cat((incidence.T @ force, moment), 2)
+
+
+class MaterialLift(StudyLift):
+    """Use solver contact for pad, table and interparticle interactions."""
+
+    dense_contacts = True
+
+    def __init__(
+        self, kind: str, num_envs: int, *, seed: int = 0, curriculum_steps: int = 0
+    ) -> None:
+        self.camera = kind.endswith("_camera")
+        self.volumetric = kind == "soft_volume"
+        kind = kind.split("_")[0]
+        self.kind = kind
+        self.radius = MATERIALS[kind][1]
+        xyz, edges, k = lattice(kind)
+        self.nodes = len(xyz)
+        self.bottom = max(0.0165, self.radius - xyz[:, 2].min())
+        self.start_z = self.radius - xyz[:, 2].min()
+        self.panda_substeps = 12 if self.nodes > 1 else 8
+        self.contacts = 64 if self.nodes > 1 else 32
+        self.obs_dim = StudyLift.obs_dim + 13 * (self.nodes - 1)
+        if self.camera:
+            self.obs_dim = 18 + 3 + 9 + 20 * 20 * 3
+        super().__init__(
+            "panda", num_envs, seed=seed, curriculum_steps=curriculum_steps
+        )
+        self.max_episode_steps = 150
+        self.init[11] = float(self.start_z)
+        self.spread = 0.009
+        self.offsets = self.init.new_tensor(xyz)
+        self.edges = self.init.new_tensor(edges)
+        self.reference = self.init.new_tensor(edges @ xyz)
+        if self.volumetric:
+            ids = np.array(
+                [
+                    [0, 1, 3, 7],
+                    [0, 3, 2, 7],
+                    [0, 2, 6, 7],
+                    [0, 6, 4, 7],
+                    [0, 4, 5, 7],
+                    [0, 5, 1, 7],
+                ]
+            )
+            tet = xyz[ids]
+            self.rest_volume = self.init.new_tensor(
+                np.linalg.det(tet[:, 1:] - tet[:, :1]) / 6
+            )
+            self.elements = self.init.new_tensor(np.eye(8)[ids.reshape(-1)])
+        if self.camera:
+            self.view = self.init.new_tensor(
+                [[1.0, 0.0, 0.0], [0.0, 0.6, 0.8], [0.0, 0.8, -0.6]]
+            )
+            uv = torch.linspace(-0.105, 0.105, 20, device=self.device)
+            self.pixels = torch.stack(
+                torch.meshgrid(uv, uv, indexing="xy"), -1
+            ).reshape(1, -1, 2)
+            self.origin = self.init.new_tensor([0.47, 0, 0.09])
+            self.radii = self.init.new_tensor([self.radius] * self.nodes + [0.009] * 6)
+            self.colors = self.init.new_tensor(
+                [[0.87, 0.35, 0.06]] * self.nodes + [[0.25, 0.48, 0.74]] * 6
+            )
+            self.samples = self.init.new_tensor(
+                [[0, 0, -0.009], [0, 0, 0], [0, 0, 0.009]]
+            )
+        self.length = self.init.new_tensor(np.linalg.norm(edges @ xyz, axis=1)[:, None])
+        self.k = self.init.new_tensor(k[:, None])
+        self.plate = self.init.new_tensor(_PLATE)
+        self.lead = self.init.new_zeros((num_envs, self.nb_mov - self.nodes, 6))
+        if self.nodes > 1:
+            assert all(
+                "cube" in self.mj_model.joint(j).name for j in range(9, 9 + self.nodes)
+            )
+
+    def _scene(self, robot: str) -> str:
+        root = ET.fromstring(build(robot))
+        world = root.find("worldbody")
+        cube = world.find("body[@name='cube']")
+        if self.kind == "sheet":
+            cube.set("pos", ".47 0 .003")
+            cube.find("geom").attrib.update(
+                size=" ".join(map(str, _PLATE)), mass=".052"
+            )
+        else:
+            world.remove(cube)
+            for i, p in enumerate(lattice(self.kind)[0]):
+                loc = p + [0.47, 0, self.start_z]
+                b = ET.SubElement(
+                    world, "body", name=f"cube{i}", pos=" ".join(map(str, loc))
+                )
+                ET.SubElement(b, "freejoint", name=f"cube_joint{i}")
+                ET.SubElement(
+                    b,
+                    "geom",
+                    type="sphere",
+                    name=f"node{i}",
+                    size=str(self.radius),
+                    mass=".012",
+                    contype="2",
+                    conaffinity="7",
+                    solref=".0056 1",
+                    solimp=".997 .999 .001",
+                    priority="1",
+                    friction="1.35 .005 .0001",
+                )
+        return ET.tostring(root, encoding="unicode")
+
+    def _sample_initial_state(self, count, generator=None):
+        x = super()._sample_initial_state(count, generator)
+        if self.nodes == 1:
+            return x
+        pos = x[:, None, 9:12] + self.offsets
+        q = x[:, None, 12:16].expand(-1, self.nodes, -1)
+        return torch.cat(
+            (x[:, :9], torch.cat((pos, q), 2).flatten(1), x.new_zeros(count, self.nv)),
+            1,
+        )
+
+    def _positions(self, x):
+        return x[:, 9 : self.nq].reshape(-1, self.nodes, 7)[..., :3]
+
+    def _clear_table(self, state):
+        return self._positions(state)[..., 2].amin(1) > self.radius + 0.030
+
+    def _step_wrench(self, phys_state):
+        if self.nodes == 1:
+            return None
+        x = phys_state
+        q = x[:, 9 : self.nq].reshape(-1, self.nodes, 7)
+        vel = x[:, self.nq + 9 :].reshape(-1, self.nodes, 6)
+        rot = quat_wxyz_to_mat(q[..., 3:].reshape(-1, 4)).view(-1, self.nodes, 3, 3)
+        omega = (rot @ vel[..., 3:, None]).squeeze(-1)
+        f = internal_wrench(
+            q[..., :3],
+            vel[..., :3],
+            omega,
+            self.edges,
+            self.length,
+            self.k,
+            rot,
+            self.reference,
+        )
+        if self.volumetric:
+            pressure = volume_force(q[..., :3], self.elements, self.rest_volume)
+            f = torch.cat((f[..., :3] + pressure, f[..., 3:]), 2)
+        return torch.cat((self.lead, f), 1)
+
+    def _observe(self, st, parts, history, tick):
+        if not self.camera:
+            return super()._observe(st, parts, history, tick)
+        # Orthographic RGB crop. Ray hits on the finger proxies occlude the
+        # object. Neither object coordinates nor a segmentation mask reach the policy.
+        a, b, _ = parts
+        centers = torch.cat(
+            (
+                self._positions(st),
+                a[:, None, :] + self.samples,
+                b[:, None, :] + self.samples,
+            ),
+            1,
+        )
+        xyz = (centers - self.origin) @ self.view.T
+        xy = xyz[:, :, :2]
+        dist = (
+            xy.square().sum(2)[:, None, :]
+            + self.pixels.square().sum(2, keepdim=True)
+            - 2 * self.pixels @ xy.transpose(1, 2)
+        )
+        height = self.radii.square() - dist
+        z = height.clamp_min(1e-9).sqrt()
+        depth = torch.where(height > 0, xyz[:, None, :, 2] - z, 1.0)
+        first, idx = depth.min(2)
+        shade = 0.35 + 0.65 * z.gather(2, idx[:, :, None]).squeeze(2) / self.radii[idx]
+        image = torch.where(
+            (first < 1)[..., None], self.colors[idx] * shade[..., None], 0.12
+        )
+        return torch.cat(
+            (
+                st[:, :9],
+                st[:, self.nq : self.nq + 9],
+                self.goal.expand(len(st), 3),
+                image.flatten(1),
+                history,
+                tick[:, None] / self.max_episode_steps,
+            ),
+            1,
+        )
+
+    def _parts(self, st, xpos, xmat):
+        a, b, _ = super()._parts(st, xpos, xmat)
+        return a, b, self._positions(st).mean(1)
+
+    def _reward(self, prev, st, parts, act, pa, loads):
+        a, b, c = parts
+        axis = torch.nn.functional.normalize(a - b, dim=1)
+        if self.nodes == 1:
+            rot = quat_wxyz_to_mat(st[:, 12:16])
+            support = ((axis[:, None, :] @ rot).squeeze(1).abs() * self.plate).sum(1)
+        else:
+            support = ((self._positions(st) - c[:, None, :]) * axis[:, None, :]).sum(
+                -1
+            ).abs().amax(1) + self.radius
+        # Score the pad patch that can actually reach the object above the table.
+        shift = st.new_tensor([0.0, 0.0, self.bottom - self.start_z])
+
+        def center_state(x):
+            if self.nodes == 1:
+                return x
+            v = x[:, self.nq + 9 :].view(-1, self.nodes, 6).mean(1)
+            return torch.cat(
+                (
+                    x[:, :9],
+                    self._positions(x).mean(1),
+                    x[:, 12:16],
+                    x[:, self.nq : self.nq + 9],
+                    v,
+                ),
+                1,
+            )
+
+        return _lift_objective(
+            center_state(prev),
+            center_state(st),
+            (a - shift, b - shift, c),
+            act,
+            pa,
+            loads if self.force_grad else loads.detach(),
+            self.goal,
+            0.004,
+            support=support,
+            start_z=self.start_z,
+        )

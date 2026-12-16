@@ -31,8 +31,141 @@ from examples.learning.diff_mujoco_rl.tasks.table_lift import (
     _side_masks,
 )
 from examples.learning.diff_mujoco_rl.tasks.panda_pin import _pin_status
+from examples.learning.diff_mujoco_rl.tasks.gradient_study import _fixture_load
+from examples.learning.diff_mujoco_rl.tasks.material_lift import (
+    internal_wrench,
+    lattice,
+    volume_force,
+)
+from examples.learning.diff_mujoco_rl.tasks.assembly_contact import distance_normal
 
 pytestmark = pytest.mark.no_sim
+
+
+def test_per_world_signed_distance_has_physical_gradient_and_no_edge_wall() -> None:
+    # Different fields and anisotropic voxel spacing expose axis or world swaps.
+    ijk = torch.stack(
+        torch.meshgrid(*(torch.arange(3.0) for _ in range(3)), indexing="ij"), -1
+    )
+    spacing = torch.tensor([[0.002, 0.003, 0.004], [0.004, 0.003, 0.002]])
+    normal = torch.tensor([[0.6, 0.0, 0.8], [0.0, -1.0, 0.0]])
+    field = torch.einsum("xyza,ba->bxyz", ijk, spacing * normal) - 0.002
+    xyz = torch.tensor(
+        [
+            [[0.001, 0.002, 0.003], [0.004, 0.001, 0.010]],
+            [[0.002, 0.002, 0.001], [0.002, -0.001, 0.003]],
+        ],
+        requires_grad=True,
+    )
+    d, g = distance_normal(
+        field,
+        torch.arange(2),
+        xyz,
+        torch.zeros_like(spacing),
+        spacing,
+        torch.tensor([0, 1, 3, 4, 9, 10, 12, 13]),
+    )
+    torch.testing.assert_close(d[:, 0], torch.tensor([0.001, -0.004]))
+    torch.testing.assert_close(g[:, 0], normal)
+    torch.testing.assert_close(torch.autograd.grad(d.sum(), xyz)[0], g)
+    assert (d[:, 1] > 0).all() and not g[:, 1].any()
+
+
+def test_compressed_material_pushes_outward_with_no_net_force() -> None:
+    x = torch.eye(3, dtype=torch.double)
+    vertices = torch.cat((torch.zeros_like(x[:1]), x), 0)[None]
+    elements = torch.eye(4, dtype=x.dtype).repeat(6, 1)
+    rest = x.new_full((6,), 1 / 6)
+    torch.testing.assert_close(
+        volume_force(vertices, elements, rest), torch.zeros_like(vertices)
+    )
+    squeezed = vertices * 0.9
+    f = volume_force(squeezed, elements, rest)
+    assert (squeezed * f).sum() > 0
+    torch.testing.assert_close(f.sum(1), torch.zeros_like(x[:1]))
+
+
+def test_fixture_load_excludes_fingers_and_preserves_force_gradient() -> None:
+    z = torch.tensor([[0.04, 0.015, 0.0, 0.035]])
+    load = torch.tensor([[8.0, 2.0, 4.0, 8.0]], requires_grad=True)
+    force = _fixture_load(z, load)
+    torch.testing.assert_close(force, torch.tensor([6.0]))
+    force.sum().backward()
+    torch.testing.assert_close(load.grad, torch.tensor([[0.0, 1.0, 1.0, 0.0]]))
+
+
+@pytest.mark.parametrize("kind", ["soft", "cloth", "cable"])
+def test_material_bonds_conserve_momentum_and_resist_stretch(kind: str) -> None:
+    xyz, d, k = (torch.as_tensor(a) for a in lattice(kind))
+    ref = d @ xyz
+    rest = ref.norm(dim=1, keepdim=True)
+    q = torch.eye(3, dtype=xyz.dtype).expand(1, len(xyz), 3, 3)
+    p = xyz[None].clone()
+    zero = torch.zeros_like(p)
+
+    def solve(x, v, w):
+        return internal_wrench(x, v, w, d, rest, k[:, None], q, ref)
+
+    spin = zero + zero.new_tensor([0.1, -0.2, 0.3])
+    rigid = solve(p, torch.linalg.cross(spin, p), spin)
+    torch.testing.assert_close(rigid, torch.zeros_like(rigid))
+    p[0, 0, 1] -= 0.001
+    p.requires_grad_()
+    wrench = solve(p, zero, zero)
+    f, t = wrench.split(3, -1)
+    torch.testing.assert_close(f.sum(1), zero[:, 0])
+    torch.testing.assert_close((t + torch.linalg.cross(p, f)).sum(1), zero[:, 0])
+    assert f[0, 0, 1] > 0
+    assert torch.autograd.grad(f[0, 0, 1], p)[0][0, 0, 1] < 0
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("task", ["cloth_camera", "forge_pin", "ur10e_85", "nist"])
+def test_extended_task_reset_and_timeout(task: str) -> None:
+    """Exercise dense particle contacts, force history and heterogeneous workpiece resets."""
+    from examples.learning.diff_mujoco_rl.tasks.lift_models import ASSETS
+    from examples.learning.diff_mujoco_rl.tasks.cad_assembly import CADAssembly
+    from examples.learning.diff_mujoco_rl.tasks.material_lift import MaterialLift
+    from examples.learning.diff_mujoco_rl.tasks.gradient_study import ForcePin
+
+    required = ["ur10e.xml", "contact/gear.npz"] if task == "ur10e_85" else []
+    if task == "nist":
+        required.extend(
+            f"contact/{shape}{d}.npz"
+            for shape in ("nut", "rectangular", "round")
+            for d in (4, 8, 12, 16)
+        )
+    if not torch.cuda.is_available() or any(
+        not (ASSETS / x).exists() for x in ["panda.xml", *required]
+    ):
+        pytest.skip("Requires CUDA and the extended manipulation assets")
+    pytest.importorskip("dexsim.engine.newton_physics._pure_mujoco_forest_gpu")
+    if task == "cloth_camera":
+        env = MaterialLift(task, 16, seed=11)
+    elif task == "forge_pin":
+        env = ForcePin(16, seed=11)
+    else:
+        env = CADAssembly(task, 16, seed=11)
+    try:
+        first, _ = env.reset(seed=11)
+        assert first.shape == (16, env.obs_dim)
+        action = torch.full(
+            (16, env.action_dim), 0.12, device=env.device, requires_grad=True
+        )
+        env._step_count.fill_(env.max_episode_steps - 1)
+        obs, r, _, timeout, info = env.step(action)
+        assert timeout.all() and torch.isfinite(obs).all()
+        assert not info["success"].any()
+        assert not env._prev_action.any()
+        assert not env.held.any()
+        if task.startswith("forge"):
+            assert (obs[:, -2] == 0).all() and (obs[:, -1] >= 0.5).all()
+        gradient = torch.autograd.grad(r.sum(), action)[0]
+        assert torch.isfinite(gradient).all()
+        again, _ = env.reset(seed=11)
+        torch.testing.assert_close(again, first)
+    finally:
+        env.close()
 
 
 def test_pregrasp_changes_only_arm_and_ends_on_table() -> None:

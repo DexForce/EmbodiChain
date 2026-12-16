@@ -283,3 +283,88 @@ optimizer and correction work but excluding scheduled evaluations and
 their checkpoint writes. Compare actual steps and seconds as well as the
 targets. Hardware load and evaluation-scene uncertainty affect these
 comparisons. A single training seed cannot quantify training variability.
+
+## Additional paired tasks
+
+Use the ordered-contact environment above. The extended study accepts only
+`--method apg` and `--method ppo`. Both use 16-step updates. Neither receives
+a posture label, grip-width label or teacher trajectory as an action target.
+Keep the training seed, scenario order, number of environments and sample
+budget fixed across each pair.
+
+| Task keys | Starting condition | Endpoint |
+| --- | --- | --- |
+| `sheet` | Open Panda over a 68 × 42 × 6 mm plate | Opposite loaded pads at the goal for 15 steps |
+| `soft`, `cloth`, `cable` | Elastic 2 × 2 × 2, 4 × 2 or 7 × 1 node networks | Same hold, with **every** particle at least 30 mm clear of the table |
+| `soft_volume` | Six tetrahedra add volume elasticity to the soft network | Same as soft |
+| `soft_camera`, `cloth_camera`, `cable_camera` | Orthographic 20 × 20 RGB crop of particles and finger proxies, joint state, goal, time and action history | Same as the corresponding physical task |
+| `forge_pin` | Free pin with a randomized 5–10 N load limit | Original pin test plus a separate no-overload count |
+| `gear`, `forge_gear` | Medium gear over its shaft, two fixed neighboring gears | Axial error below 0.8 mm and angle error below 0.05 rad |
+| `nut`, `forge_nut` | M16 at the tip of a threaded bolt | Within 0.35 mm of one pitch and 0.9–1.1 actual turns near the thread |
+| `automate`, `disassemble` | One policy per direction, 100 numbered AutoMate pairs | Seat or withdraw by the individual disassembly distance |
+| `nist` | One policy for round pegs, square pegs and threaded nuts, each in 4, 8, 12 and 16 mm sizes | Per-part insertion or thread criteria |
+| `ur10e_140`, `ur10e_85`, `rizon4s` | UR10e or Rizon 4s with a reduced parallel gripper | Same gear criteria |
+
+The extra assembly tasks start with a grasp. CAD tasks require opposed grip,
+lateral error below 0.65 mm and tilt below 0.045 rad for the last eight
+steps. Reject trials with sampled penetration of 0.8 mm or more at any
+substep. The controller commands motion of the arm, finger closure and
+rotation. The tool spindle on rotary tasks can turn continuously. The
+workpiece moves as an independent free body via finger contact.
+
+### Additional assets
+
+Use separately licensed upstream models. No USD, mesh or trajectory is
+bundled. Keep the Panda file even for other arms, as it supplies scene defaults.
+
+* From [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/c78175e250ba36b0c131b8886bdce64eb77bb22a)
+  put `universal_robots_ur10e/ur10e.xml` and `flexiv_rizon4s/flexiv_rizon4s.xml`
+  in `$LIFT_ASSETS`.
+* From the Isaac Sim 6.3 `Isaac/IsaacLab/Factory/NIST` directory, place the
+  USD files under `$LIFT_ASSETS/nist`. The builder uses `round_{peg,hole}_*mm`,
+  `rectangular_{peg,hole}_*mm`, `{nut,bolt}_m*`, and `gear_{small,medium,large,base}`.
+* From the Isaac Sim 6.0 `Isaac/IsaacLab/AutoMate` directory, preserve the
+  numbered folders under `$LIFT_ASSETS/automate`. Supply `disassembly_dist.json`
+  at the root and `plug.obj`, `socket.obj` and `disassemble_traj.json` per part.
+  The builder uses the first recorded disassembly, expressed relative to
+  the initial plug and resampled to 32 positions.
+
+Prepare the CAD packs once, on CPU. The preprocessing environment used
+`usd-core==26.11`, `open3d==0.20.0`, `trimesh==4.12.2` and SciPy.
+For one source family use `--family nist` or `--family automate`. The builder
+skips existing packs. Use a fresh output directory for changed assets.
+
+```bash
+python -m examples.learning.diff_mujoco_rl.prepare_assembly "$LIFT_ASSETS"
+for method in apg ppo; do
+    python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+        --task gear --method "$method" --seed 11 --num-envs 512 \
+        --steps 4194304 --intervals 8 --eval-envs 256 --out results
+done
+```
+
+### Fidelity and interpretation
+
+The rigid adjoint supports free bodies and external wrenches. Elastic bonds
+and tetrahedral pressure act through those wrenches. The coarse networks
+cannot resolve fabric folds or continuum stress. The RGB experiment renders
+particle and pad proxies with a local ray model. No raw object pose is
+passed to the RGB policy.
+
+Each CAD model uses a common 60 g carrier with a 16 mm grip interface.
+The 80 sampled surface points interact with a 72³ signed distance field
+through compliant contact and smoothed friction. APG differentiates this
+contact model and the solver step. Individual open meshes, thin features and
+partial surface sampling limit signed-distance accuracy. Some meshes have
+small overlaps even at their nominal pose. NIST uses interchangeable isolated
+fixtures. The rotary trial covers one turn at the bolt tip. The UR10e and
+Rizon studies approximate gripper geometry, payload, gains and stroke.
+They do not establish real-hardware, ROS or full Isaac Lab parity.
+
+The force-aware trials sense a scalar sum of contact normal loads, with
+peak monitoring at physics substeps. The reward penalizes the detached peak
+and the differentiable last sample. Compare `test.strict`, `test.safe_hits`,
+`test.overloaded` and `test.peak_load_p95_n`. For mixed-part tasks inspect
+`test.per_part` and the `part` array in `test.npz`. There are only two or
+three held-out scenes per AutoMate ID. These are held-out initial poses
+of training parts. Generalization to unseen CAD is outside this test.

@@ -166,8 +166,8 @@ def build(robot: str) -> str:
     </worldbody><actuator>{act}</actuator></mujoco>"""
 
 
-@lru_cache(maxsize=2)
-def reference(robot: str) -> dict:
+@lru_cache(maxsize=4)
+def reference(robot: str, bottom: float = 0.026) -> dict:
     """Generate reproducible IK knots for a fixed target and a gravity-balanced PD command."""
     m = mujoco.MjModel.from_xml_string(build(robot))
     d = mujoco.MjData(m)
@@ -202,7 +202,7 @@ def reference(robot: str) -> dict:
         return fit.x
 
     q = start
-    heights = np.linspace(0.155, 0.026, 17)
+    heights = np.linspace(0.155, bottom, 17)
     knots = []
     for z in heights:
         q = ik(q, z)

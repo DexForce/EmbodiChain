@@ -97,6 +97,8 @@ def _evaluate(
     try:
         traj = []
         diagnostics = []
+        load_samples = []
+        assembly_samples = []
         opposed_terminal = None
         states, commands = [], []
         for _ in range(ev.max_episode_steps):
@@ -110,6 +112,10 @@ def _evaluate(
                 states.append(ev.extract_wm_state(ev._phys_state))
                 commands.append(a.clamp(-1, 1))
             obs, r, term, tr, i = ev.step(a.clamp(-1, 1))
+            if "load_n" in i:
+                load_samples.append(torch.stack((i["load_n"], i["limit_n"]), 1))
+            if "turn_rad" in i:
+                assembly_samples.append(torch.stack((i["turn_rad"], i["axial_mm"]), 1))
             if isinstance(ev, TableLift):
                 opposed_terminal = i["opposed_success"]
                 # Preserve historical trace channel 3 for paired comparison.
@@ -158,7 +164,7 @@ def _evaluate(
     a = torch.stack(traj).cpu().numpy()
     if not (np.isfinite(a).all() and a[:, :, 5].min() == 1 and tr.all()):
         raise RuntimeError("Incomplete or non-finite evaluation")
-    window = 8 if ev.robot == "pin" else ev.hz // 2
+    window = 8 if ev.robot in ("pin", "cad") else ev.hz // 2
     hits = int(a[-1, :, 3].sum())
     pos = int(a[-window:, :, 1:3].all((0, 2)).sum())
     if not 0 <= hits <= pos <= ev.num_envs:
@@ -220,6 +226,35 @@ def _evaluate(
                     err = pred - s[starts + h].flatten(0, 1)
                     res[f"xyz_{h}_mm"] = float(err[:, 9:12].norm(dim=1).mean() * 1000)
                     res[f"load_{h}_mae"] = float(err[:, 31:33].abs().mean())
+    if assembly_samples:
+        metrics = torch.stack(assembly_samples).cpu().numpy()
+        if not np.isfinite(metrics).all():
+            raise RuntimeError("Non-finite CAD evaluation")
+        index = ev.parts.index.cpu().numpy()
+        extra.update(turn_axial=metrics, part=np.array(ev.parts.names)[index])
+        res.update(
+            peak_pen_p95_um=float(np.percentile(a[-1, :, 7], 95)),
+            lateral_mm=float(a[-1, :, 8].mean()),
+            axial_mm=float(metrics[-1, :, 1].mean()),
+            turn_deg=float(np.rad2deg(metrics[-1, :, 0]).mean()),
+            per_part={
+                name: dict(
+                    n=int((index == k).sum()), hits=int(a[-1, index == k, 3].sum())
+                )
+                for k, name in enumerate(ev.parts.names)
+            },
+        )
+    if load_samples:
+        loads = torch.stack(load_samples).cpu().numpy()
+        if not np.isfinite(loads).all():
+            raise RuntimeError("Non-finite contact loads")
+        extra["load_limit_n"] = loads
+        overloaded = (loads[..., 0] > loads[..., 1]).any(0)
+        res.update(
+            overloaded=int(overloaded.sum()),
+            safe_hits=int((~overloaded & a[-1, :, 3].astype(bool)).sum()),
+            peak_load_p95_n=float(np.percentile(loads[..., 0].max(0), 95)),
+        )
     np.savez_compressed(path, initial=init, trace=a, **extra)
     if ev.robot == "pin":
         res.update(

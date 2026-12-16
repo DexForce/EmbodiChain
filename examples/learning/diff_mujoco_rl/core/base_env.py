@@ -46,6 +46,7 @@ def build_pure_mujoco_solver(
     device: str = "cuda:0",
     solver_iterations: int = 60,
     enable_multiccd: bool | None = None,
+    dense_contacts: bool = False,
     gravity: tuple[float, float, float] = (0.0, 0.0, -9.81),
 ) -> Any:
     """Build a DexUni pure_mujoco GPU solver from an MJCF XML string."""
@@ -73,6 +74,7 @@ def build_pure_mujoco_solver(
                 "iterations": int(solver_iterations),
                 "tolerance": 1e-10,
                 "use_mujoco_contacts": True,
+                **({"jacobian": "dense"} if dense_contacts else {}),
                 **(
                     {"enable_multiccd": enable_multiccd}
                     if enable_multiccd is not None
@@ -119,6 +121,7 @@ class DiffMuJoCoBaseEnv(ABC):
 
     # Use instantaneous contacts for grasp scoring. Observations keep substep averages.
     use_end_contacts = False
+    dense_contacts = False
 
     def __init__(
         self,
@@ -161,6 +164,7 @@ class DiffMuJoCoBaseEnv(ABC):
             solver_iterations=solver_iterations,
             gravity=gravity,
             enable_multiccd=enable_multiccd,
+            dense_contacts=self.dense_contacts,
         )
         self.mj_model: mujoco.MjModel = self.solver.mujoco_solver.mj_model
         self.nq = int(self.mj_model.nq)

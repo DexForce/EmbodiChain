@@ -123,6 +123,16 @@ class TableLift(DiffMuJoCoBaseEnv):
     use_end_contacts = True
     action_dim = 8
     obs_dim = 31 + 3 + 3 + 3 + 8 + 1
+    nodes = 1
+    bottom = 0.026
+    contacts = 32
+    panda_substeps = 8
+
+    def _scene(self, robot: str) -> str:
+        return build(robot)
+
+    def _clear_table(self, state: torch.Tensor) -> torch.Tensor:
+        return state[:, 11] > 0.055
 
     def __init__(
         self,
@@ -142,22 +152,26 @@ class TableLift(DiffMuJoCoBaseEnv):
         self.wm_state_dim = self.wm_delta_dim + 1
         self.robot = robot
         self.hz = 30 if robot == "panda" else 50
-        sub = 8 if robot == "panda" else 5
+        sub = self.panda_substeps if robot == "panda" else 5
         super().__init__(
-            xml=build(robot),
+            xml=self._scene(robot),
             num_envs=num_envs,
             dt=1 / (sub * self.hz),
             control_substeps=sub,
             max_episode_steps=360 if robot == "panda" else 250,
             device=device,
             precision_mode=precision_mode,
-            nconmax=32,
+            nconmax=self.contacts,
             enable_multiccd=False,
-            njmax=160,
+            njmax=5 * self.contacts,
             seed=seed,
         )
-        ref = reference(robot)
-        assert self.nq == 16 and self.nv == 15 and self.nu == 9
+        ref = reference(robot, self.bottom)
+        assert (self.nq, self.nv, self.nu) == (
+            9 + 7 * self.nodes,
+            9 + 6 * self.nodes,
+            9,
+        )
         m = self.mj_model
         assert np.array_equal(m.actuator_trnid[:, 0], np.arange(9))
         assert (
@@ -449,6 +463,9 @@ class TableLift(DiffMuJoCoBaseEnv):
         lifted, reached, fingers, self.held = _lift_status(
             a, b, c, self.goal, next_state, con_out, self.held, candidates
         )
+        if self.nodes > 1:
+            lifted = self._clear_table(next_state)
+            self.held = torch.where(lifted, self.held, 0)
         # Keep the historical metric intact. Audit its contact predicate
         # against distinct load-bearing contacts on opposite sides.
         sides = (masks & (con_out[..., 16:17] > 0.05)).any(1)

@@ -23,7 +23,7 @@ import torch
 from .panda_pin import PandaPin
 from .table_lift import TableLift
 
-__all__ = ["StudyLift", "StudyPin"]
+__all__ = ["StudyLift", "StudyPin", "ForcePin"]
 
 
 def _lift_objective(
@@ -35,6 +35,9 @@ def _lift_objective(
     loads: torch.Tensor,
     goal: torch.Tensor,
     pad_half: float,
+    *,
+    support: torch.Tensor | None = None,
+    start_z: float = 0.025,
 ) -> torch.Tensor:
     a, b, c = parts
     # Closest opposing cube faces in the actual closing direction. The
@@ -44,7 +47,7 @@ def _lift_objective(
     v = q[:, 1:]
     t = 2 * torch.linalg.cross(v, axis)
     local = axis - q[:, :1] * t + torch.linalg.cross(v, t)
-    radius = 0.025 * local.abs().sum(1) + pad_half
+    radius = (0.025 * local.abs().sum(1) if support is None else support) + pad_half
     pad_offsets = torch.stack((a - c, b - c), 1)
     directions = torch.stack((axis, -axis), 1)
     gaps = pad_offsets - (directions * radius[:, None, None])
@@ -62,7 +65,7 @@ def _lift_objective(
     grip = loads.prod(1)
     err = (goal - c).norm(dim=1)
     advance = (goal - prev[:, 9:12]).norm(dim=1) - err
-    height = ((c[:, 2] - 0.025) / 0.13).clamp(0, 1)
+    height = ((c[:, 2] - start_z) / (0.155 - start_z)).clamp(0, 1)
     precise = torch.exp(-(err / 0.042).square())
     still = torch.exp(-st[:, 25:28].square().sum(1) / 0.01)
     centered = torch.exp(-32 * pair)
@@ -143,3 +146,58 @@ class StudyPin(PandaPin):
             + (0.35 + 1.5 * seat) * grip
             - 0.40 * support[:, 2]
         )
+
+
+def _fixture_load(z: torch.Tensor, normal: torch.Tensor) -> torch.Tensor:
+    """Sum normal loads on the bore and bottom, excluding the opposing finger pads."""
+    return torch.where(z <= 0.02505, normal, 0.0).sort(dim=-1).values.sum(-1)
+
+
+class ForcePin(StudyPin):
+    """Force-aware insertion with a randomized 5–10 N limit on fixture load."""
+
+    obs_dim = StudyPin.obs_dim + 2
+
+    def __init__(self, num_envs: int, *, seed: int = 0) -> None:
+        super().__init__(num_envs, seed=seed)
+        self.load = torch.zeros_like(self.peak)
+        self.limit = torch.zeros_like(self.peak)
+
+    def _sample_initial_state(self, count, generator=None):
+        rng = generator or self._reset_rng
+        x = super()._sample_initial_state(count, rng)
+        self.next_limit = 5 + 5 * torch.rand(count, device=self.device, generator=rng)
+        return x
+
+    def _reset_task_buffers(self, reset_mask):
+        super()._reset_task_buffers(reset_mask)
+        if reset_mask is None:
+            self.limit = self.next_limit
+            self.load = torch.zeros_like(self.peak)
+        else:
+            self.limit = torch.where(reset_mask, self.next_limit, self.limit)
+            self.load = torch.where(reset_mask, 0.0, self.load)
+
+    def _extra_checkpoint_tensors(self):
+        return (*super()._extra_checkpoint_tensors(), self.load, self.limit)
+
+    def _restore_extra_checkpoint_tensors(self, extra):
+        super()._restore_extra_checkpoint_tensors(extra[:-2])
+        self.load, self.limit = extra[-2:]
+
+    def _load_metrics(self, samples: torch.Tensor) -> dict[str, torch.Tensor]:
+        self.load = _fixture_load(samples[..., 1], samples[..., 2]).amax(0)
+        return dict(load_n=self.load, limit_n=self.limit)
+
+    def _obs(self, x, feed, t, prev):
+        base = super()._obs(x, feed, t, prev)
+        return torch.cat((base, torch.stack((self.load, self.limit), 1) / 10), 1)
+
+    def _control_reward(self, x, st, a, prev, contacts):
+        end = _fixture_load(contacts[..., 3], contacts[..., 16])
+        if not self.force_grad:
+            end = end.detach()
+        # Peak is a detached safety cost. The end-of-step overload also
+        # backpropagates through the solver without retaining 28 contact maps.
+        overload = (self.load - self.limit).relu() + (end - self.limit).relu()
+        return super()._control_reward(x, st, a, prev, contacts) - 0.1 * overload

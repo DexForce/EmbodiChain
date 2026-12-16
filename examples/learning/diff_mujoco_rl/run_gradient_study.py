@@ -30,11 +30,14 @@ import numpy as np
 from .core import runner
 from .physical_update import PhysicalUpdate
 from .run_manipulation import STEPS, VAL, _evaluate, _order_contacts, _put
-from .tasks.gradient_study import StudyLift, StudyPin
+from .tasks.gradient_study import ForcePin, StudyLift, StudyPin
+from .tasks.material_lift import LIFT_VARIANTS, MaterialLift
+from .tasks.cad_assembly import ASSEMBLY_TASKS, CADAssembly
 
 __all__ = ["main"]
 # New evaluation scenes, kept separate from all five rounds of method development.
 HELD_OUT = 810036
+INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
 
 
 def _fingerprint(module: torch.nn.Module) -> str:
@@ -58,9 +61,9 @@ def _run(args, train, ev, folder):
         seed=args.seed,
         hidden=(128, 64),
         actor_lr=0.002,
-        cosine_lr=args.task != "pin",
-        ppo_initial_std=0.6 if args.task == "pin" else 0.32,
-        ppo_ent_coef=0.005 if args.task == "pin" else 0.0,
+        cosine_lr=args.task not in (*INSERTIONS, *ASSEMBLY_TASKS),
+        ppo_initial_std=0.6 if args.task in (*INSERTIONS, *ASSEMBLY_TASKS) else 0.32,
+        ppo_ent_coef=0.005 if args.task in (*INSERTIONS, *ASSEMBLY_TASKS) else 0.0,
         out_dir=str(folder),
     )
     helper = (
@@ -119,7 +122,7 @@ def _run(args, train, ev, folder):
     def assess(policy, norm, name, seed):
         r = _evaluate(ev, policy, norm, seed, folder / f"{name}.npz")
         r["strict"] = r.get("opposed_hits", r["hits"])
-        if args.task == "pin":
+        if args.task in INSERTIONS:
             with np.load(folder / f"{name}.npz") as values:
                 trace = values["trace"]
                 r.update(
@@ -245,7 +248,11 @@ def _run(args, train, ev, folder):
 def main() -> None:
     """Compare APG, PPO and PPO with a state or state-plus-load correction."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--task", required=True, choices=["panda", "openarm", "pin"])
+    parser.add_argument(
+        "--task",
+        required=True,
+        choices=["panda", "openarm", *INSERTIONS, *LIFT_VARIANTS, *ASSEMBLY_TASKS],
+    )
     parser.add_argument(
         "--method", required=True, choices=["apg", "ppo", "state", "force"]
     )
@@ -263,6 +270,10 @@ def main() -> None:
         parser.error("Each validation interval must contain whole PPO batches")
     if args.match and args.method != "ppo":
         parser.error("Only plain PPO can be extended")
+    if args.task in (*LIFT_VARIANTS, *ASSEMBLY_TASKS, "forge_pin") and (
+        args.match or args.method not in {"apg", "ppo"}
+    ):
+        parser.error("Extended tasks support paired APG and PPO only")
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     torch.use_deterministic_algorithms(True)
     torch.set_float32_matmul_precision("highest")
@@ -270,9 +281,19 @@ def main() -> None:
     np.random.seed(args.seed)
     folder = args.out / f"{args.task}_{args.method}_{args.seed}"
     folder.mkdir(exist_ok=False, parents=True)
-    if args.task == "pin":
-        train = StudyPin(args.num_envs, seed=args.seed)
-        ev = StudyPin(args.eval_envs)
+    if args.task in ASSEMBLY_TASKS:
+        train = CADAssembly(
+            args.task, args.num_envs, seed=args.seed, curriculum_steps=args.steps
+        )
+        ev = CADAssembly(args.task, args.eval_envs)
+    elif args.task in LIFT_VARIANTS:
+        train = MaterialLift(
+            args.task, args.num_envs, seed=args.seed, curriculum_steps=args.steps
+        )
+        ev = MaterialLift(args.task, args.eval_envs)
+    elif args.task in INSERTIONS:
+        train = INSERTIONS[args.task](args.num_envs, seed=args.seed)
+        ev = INSERTIONS[args.task](args.eval_envs)
     else:
         train = StudyLift(
             args.task, args.num_envs, seed=args.seed, curriculum_steps=args.steps
