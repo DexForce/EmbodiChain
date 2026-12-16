@@ -3459,9 +3459,14 @@ class SimulationManager:
         Standard AssetRevision ZIPs are validated by the SDK and extracted
         into Spawn-owned files kept until scene teardown. Returned facade
         sources address the resolved USD; the caller's recipe is unchanged.
-        Gaussian USD references retain the single-Arena, Default-physics and
-        Hybrid-renderer requirements; use explicit GaussianSplatCfg visuals
-        for replicated Arenas. NoRender omits Gaussian render resources.
+        Declare connected assets together so mounts, particle seams, collision
+        filters and cable welds refer to the final runtime UIDs. For DexUniCHA
+        use ``cfg.attachment_rest_lengths`` to set positive USD seam lengths
+        in metres, keyed by the namespaced SDK attachment name.
+
+        Native display of USD Gaussian references requires Default physics
+        and Hybrid rendering. Multiple Arenas require SDK support for cloning
+        Gaussian companions. NoRender omits Gaussian render resources.
 
         Args:
             cfg: Complete USD import recipe. A string retains the legacy name argument.

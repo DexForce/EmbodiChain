@@ -66,10 +66,9 @@ def _get_data_path(path: str) -> str:
 
 @configclass
 class RobotCfg(ArticulationCfg):
-    from embodichain.lab.sim.motion.solvers import SolverCfg
+    """Configure a robot asset, its control groups and their motion solvers."""
 
-    """Configuration for a robot asset in the simulation.
-    """
+    from embodichain.lab.sim.motion.solvers import SolverCfg
 
     joint_drive_props: JointDrivePropertiesCfg = JointDrivePropertiesCfg(
         drive_type="force",
