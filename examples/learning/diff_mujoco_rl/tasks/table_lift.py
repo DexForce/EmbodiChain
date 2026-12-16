@@ -28,6 +28,8 @@ from .lift_models import build, reference
 
 __all__ = ["TableLift"]
 
+_PRECISION_REWARDS = ("precision", "precision_geometry")
+
 
 @torch.no_grad()
 def _pad_candidates(
@@ -132,7 +134,7 @@ class TableLift(DiffMuJoCoBaseEnv):
         curriculum_steps: int = 0,
         lift_reward: str = "precision",
     ) -> None:
-        if lift_reward not in ("precision", "contact", "legacy"):
+        if lift_reward not in (*_PRECISION_REWARDS, "contact", "legacy"):
             raise ValueError(f"Unknown lift reward: {lift_reward}")
         self.lift_reward = lift_reward
         # Legacy models predict just the physical state. Keep time last in both layouts.
@@ -322,22 +324,26 @@ class TableLift(DiffMuJoCoBaseEnv):
                 - 0.0003 * st[:, 16:23].square().sum(1)
             )
 
-        if self.lift_reward == "precision":
-            # Before contact the midpoint alone cannot tell a closed fist
-            # above the block from an open hand approaching from above.
+        if self.lift_reward in _PRECISION_REWARDS:
             offset = (a + b) * 0.5 - c
-            ready = torch.sigmoid((0.018 - dist) / 0.003)
-            # 8 N per side (normalized load 0.8) suffices. Smoothstep has
-            # zero slope at saturation and zero credit for a missing side.
+            approach = 2 * close + torch.exp(-800 * offset[:, :2].square().sum(1))
+            # 8 N per side saturates the load response.
             u = (loads / 0.8).clamp(0, 1)
             grip = (u.square() * (3 - 2 * u)).prod(1)
-            approach = 2 * close + torch.exp(-800 * offset[:, :2].square().sum(1))
-            # Regularize redundant joint targets towards the two static IK
-            # postures. No time-indexed trajectory or action override.
-            pose = torch.lerp(self.low, self.high, grip[:, None])
-            jaw = 0.89 - 1.31 * (ready + (1 - ready) * grip)
-            posture_cost = (act[:, :7] - pose).square().sum(1)
-            jaw_cost = (act[:, 7] - jaw).square()
+            score = (1 - grip) * approach
+            if self.lift_reward == "precision_geometry":
+                # Learn to acquire the cube first. The clock is the global
+                # interaction budget, never a target trajectory within a lift.
+                weight = 1.0
+                if self.curriculum_steps:
+                    fraction = self.interactions / self.curriculum_steps
+                    weight = min(1.0, max(0.0, 4 * fraction - 1))
+                if weight > 0:
+                    # Keep a pad-distance signal after load saturation. No
+                    # proximity credit for hovering or a single loaded side.
+                    radii = torch.stack(((a - c).norm(dim=1), (b - c).norm(dim=1)), 1)
+                    proximity = torch.sigmoid((0.044 - radii) / 0.006).prod(1)
+                    score = score + (2 * weight) * grip * proximity
             speed_sq = st[:, 25:28].square().sum(1)
             precise = torch.exp(-(error / 0.042).square())
             still = torch.exp(-speed_sq / 0.10**2)
@@ -351,10 +357,8 @@ class TableLift(DiffMuJoCoBaseEnv):
                 + 3 * precise * still
             )
             return (
-                (1 - grip) * approach
+                score
                 + grip * transport
-                - 0.65 * posture_cost
-                - (1.6 - 1.2 * grip) * jaw_cost
                 - 0.04 * (act - pa).square().sum(1)
                 - 0.0003 * st[:, 16:23].square().sum(1)
             )
@@ -392,7 +396,7 @@ class TableLift(DiffMuJoCoBaseEnv):
     ]:
         """Use the latest action in the terminal observation, zero history after reset."""
         self.interactions += self.num_envs
-        if self.lift_reward == "precision":
+        if self.lift_reward in _PRECISION_REWARDS:
             # Out-of-place: the collector retains the raw sample for log-probs.
             action = action.clamp(-1, 1)
         self._current = action
@@ -437,7 +441,7 @@ class TableLift(DiffMuJoCoBaseEnv):
                 con_out,
                 candidates,
                 masks=masks,
-                ordered=self.lift_reward == "precision",
+                ordered=self.lift_reward in _PRECISION_REWARDS,
             )
             # Only the world-model supervision buffer is detached.
             self._loads = loads.detach()
@@ -459,7 +463,7 @@ class TableLift(DiffMuJoCoBaseEnv):
         info = dict(
             success=(
                 opposed_success
-                if self.lift_reward == "precision"
+                if self.lift_reward in _PRECISION_REWARDS
                 else proximity_success
             ),
             proximity_success=proximity_success,
@@ -486,7 +490,7 @@ class TableLift(DiffMuJoCoBaseEnv):
     def wm_targets(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
         """Predict absolute bounded loads in precision mode to avoid integrated drift."""
         delta = y[:, :-1] - x[:, :-1]
-        if self.lift_reward == "precision":
+        if self.lift_reward in _PRECISION_REWARDS:
             return torch.cat((delta[:, :31], y[:, 31:33]), 1)
         return delta
 
@@ -501,7 +505,7 @@ class TableLift(DiffMuJoCoBaseEnv):
     def wm_integrate(self, x: torch.Tensor, d: torch.Tensor) -> torch.Tensor:
         """Normalize the free body's quaternion after integration."""
         z = x[:, :-1] + d
-        loads = d[:, 31:] if self.lift_reward == "precision" else z[:, 31:]
+        loads = d[:, 31:] if self.lift_reward in _PRECISION_REWARDS else z[:, 31:]
         q = torch.nn.functional.normalize(z[:, 12:16], dim=1)
         return torch.cat(
             (z[:, :12], q, z[:, 16:31], loads.clamp(0, 1), x[:, -1:] + 1), 1

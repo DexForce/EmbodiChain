@@ -94,13 +94,35 @@ The formulas and weights here are specific to this experiment.
   bounded load signals alongside the physical state and uses the same reward
   on imagined states. The actor observation stays at 49 elements.
 
-The precision variant routes normal loads through the same force adjoint and
-sorts the per-pad contributions before summing. Each pad's load response
-smoothly saturates at 8 N. The approach and jaw penalties taper as both pads
-load. Transport and low-speed hold bonuses use 3-D error, including horizontal
-drift and overshoot. Static IK endpoints regularize posture. The environment
-clips commands before simulation, reward and action history, leaving the raw
-Gaussian sample intact for likelihood calculation.
+Both `precision` and `precision_geometry` use version 2 of the precision
+reward. They sort the per-pad contributions before summing, then smoothly
+saturate each pad's load response at 8 N. Transport and low-speed holding
+bonuses use 3-D error, including horizontal drift and overshoot. Neither
+mode rewards matching an arm or gripper command. The action term penalizes
+only changes from the last command. The environment clips commands before
+simulation, reward and action history, leaving the raw Gaussian sample intact
+for likelihood calculation. The IK table still defines reset postures and
+the scaling and origin of the action space.
+
+Use `--lift-reward precision` for the removal-only control. To compare
+physical grasp geometry at the same settings, repeat the command with
+`--lift-reward precision_geometry` in another output directory. This adds a bonus for holding the
+cube near both pad centers. Multiply the two measured proximity scores
+`sigmoid((0.044 - distance_m) / 0.006)` by each other and by twice the
+bilateral load response. A missing load on either side yields zero bonus.
+The distance signal remains active when both loads saturate. The hard
+44 mm test remains unchanged.
+
+During training with the reset curriculum, the bonus stays off for the first
+quarter of interactions and ramps linearly to full strength by halfway.
+It uses the global training budget, independent of the phase within a lift.
+Evaluation and runs without a curriculum always use the full bonus.
+
+Both variants share the same training settings and exact reward function
+between physical rollouts and SuperMimic predictions. Omit `--posture-loss`
+in both runs. Snapshots record `lift_reward_version`. Replaying an older
+precision actor preserves the success criteria but computes returns with
+the current reward. Use the original revision for historical reward traces.
 
 In `run_manipulation`, precision training enables deterministic Torch operations,
 cosine schedules for APG and SHAC, SHAC actor LR 0.001, initial standard
@@ -160,7 +182,7 @@ For compatibility, `hits` keeps that exact test. Its proximity check can count
 a shared point or pressure on top of the cube. Report `opposed_hits` alongside
 it. Each step of the same window must also contain two distinct, laterally
 oriented contacts above 0.05 N, one on each side of the cube. These are still
-geometric estimates. Precision environments expose this stricter result as
+geometric estimates. Both precision modes expose this stricter result as
 `info["success"]`. `opposed` and `carried` count episodes with at least one
 such grasp and one such grasp above the lift threshold respectively.
 
@@ -179,8 +201,9 @@ contacts. The lateral scoring tolerance is separate from geometric clearance.
 
 The default budget is 4,194,304 interactions in 512 worlds. Each validation
 uses the same 256 scenes (seed 610034) at step zero and eight equal intervals.
-The final actor runs once on 256 held-out scenes (seed 710035). Report
-`complete.json` → `test.hits / test.n`. Validation peaks are diagnostic.
+The final actor runs once on 256 held-out scenes (seed 710035). For lifts, report
+`complete.json` → `test.opposed_hits / test.n`. The corresponding historical
+metric is `test.hits / test.n`, which also applies to insertion. Validation peaks are diagnostic.
 A single training seed gives no estimate of variation across training seeds.
 
 Each `val*.pt` and `final.pt` stores the actor and its normalization state

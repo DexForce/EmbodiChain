@@ -39,7 +39,7 @@ from .supermimic.supermimic_algo import (
     train_supermimic,
 )
 from .tasks.panda_pin import PandaPin
-from .tasks.table_lift import TableLift
+from .tasks.table_lift import TableLift, _PRECISION_REWARDS
 
 __all__ = ["main"]
 VAL = 610034
@@ -336,10 +336,12 @@ def _train(
     )
     if isinstance(env, TableLift):
         base["lift_reward"] = env.lift_reward
-    precision = isinstance(env, TableLift) and env.lift_reward == "precision"
+    precision = isinstance(env, TableLift) and env.lift_reward in _PRECISION_REWARDS
+    if precision:
+        base["lift_reward_version"] = 2
     posture = None
     if posture_loss:
-        if not precision:
+        if not precision or env.lift_reward != "precision":
             raise ValueError(
                 "The auxiliary posture loss requires precision lift training"
             )
@@ -597,6 +599,11 @@ def _replay(
     result = _evaluate(
         env, policy, norm, TEST, output / "test.npz", world_model=method == "supermimic"
     )
+    if isinstance(env, TableLift) and env.lift_reward in _PRECISION_REWARDS:
+        result["lift_reward_version"] = 2
+        result["training_reward_version"] = data.get("lift_reward_version", 1)
+        if result["training_reward_version"] != result["lift_reward_version"]:
+            print("Replaying a previous reward version. Compare success counts only.")
     _put(output / "replay.json", result)
     print("REPLAY", env.robot, method, result, flush=True)
 
@@ -615,7 +622,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--lift-reward",
-        choices=("precision", "contact", "legacy"),
+        choices=(*_PRECISION_REWARDS, "contact", "legacy"),
         help="Lift reward for training (default: precision). Replay reads the saved variant.",
     )
     parser.add_argument(
@@ -647,14 +654,14 @@ def main() -> None:
         parser.error("--posture-loss only applies to precision lift training")
     if args.task == "pin" and args.lift_reward is not None:
         parser.error("--lift-reward only applies to the two lift tasks")
-    if args.task != "pin" and (args.lift_reward in (None, "precision")):
+    if args.task != "pin" and args.lift_reward in (None, *_PRECISION_REWARDS):
         os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     if args.replay is not None:
         data = torch.load(args.replay, map_location="cpu", weights_only=True)
         reward = data.get("lift_reward", "legacy")
         if args.lift_reward is not None and args.lift_reward != reward:
             parser.error("Replay must use the saved lift reward")
-        if reward == "precision":
+        if reward in _PRECISION_REWARDS:
             torch.use_deterministic_algorithms(True)
             torch.set_float32_matmul_precision("highest")
         ev = (
@@ -674,7 +681,7 @@ def main() -> None:
         evaluation = PandaPin(args.eval_envs)
     else:
         reward = args.lift_reward or "precision"
-        if reward == "precision":
+        if reward in _PRECISION_REWARDS:
             torch.use_deterministic_algorithms(True)
             torch.set_float32_matmul_precision("highest")
         train_env = TableLift(

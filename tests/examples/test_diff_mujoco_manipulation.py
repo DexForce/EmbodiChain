@@ -151,11 +151,12 @@ def test_lift_reward_requires_load_to_credit_transport_and_stillness() -> None:
     assert (grad[3] > 0).all()
 
 
-def test_precision_rewards_open_approach_and_accurate_hold_over_squeezing() -> None:
+@pytest.mark.parametrize("mode", ["precision", "precision_geometry"])
+def test_precision_scores_physical_state_without_action_targets(mode: str) -> None:
     env = TableLift.__new__(TableLift)
-    env.lift_reward = "precision"
+    env.lift_reward = mode
+    env.curriculum_steps = 0
     env.goal = torch.tensor([0.45, 0.0, 0.155])
-    env.low, env.high = torch.full((7,), -0.4), torch.full((7,), 0.4)
     x = torch.zeros(7, 31)
     x[:, 9:12] = env.goal
     x[0:2, 11] = 0.025
@@ -167,7 +168,7 @@ def test_precision_rewards_open_approach_and_accurate_hold_over_squeezing() -> N
     off = torch.tensor([0.0, 0.029, 0.0])
     u = torch.full((7, 8), 0.4)
     u[:, 7] = -0.42
-    u[:2, :7] = env.low
+    u[0, :7] = -0.4
     u[0, 7] = 0.89
     loads = torch.tensor(
         [
@@ -182,11 +183,44 @@ def test_precision_rewards_open_approach_and_accurate_hold_over_squeezing() -> N
         requires_grad=True,
     )
     r = env._reward(x, x, (center + off, center - off, c), u, u, loads)
-    assert r[0] > r[1]
+    # Same physical state and zero action change. Absolute commands differ.
+    torch.testing.assert_close(r[0], r[1])
+    u.requires_grad_()
+    fixed = env._reward(x, x, (center + off, center - off, c), u, u.detach(), loads)
+    (direct,) = torch.autograd.grad(fixed.sum(), u)
+    assert not direct.any()
     torch.testing.assert_close(r[2], r[3])
     assert r[2] > r[4] and r[2] > r[5]
     (grad,) = torch.autograd.grad(r.sum(), loads)
     assert (grad[6] > 0).all() and not grad[3].any()
+
+
+def test_pad_geometry_only_rewards_supported_centered_grasps_after_warmup() -> None:
+    env = TableLift.__new__(TableLift)
+    env.goal = torch.tensor([0.45, 0.0, 0.155])
+    x = torch.zeros(4, 31)
+    x[:, 9:12] = env.goal
+    c = x[:, 9:12]
+    dz = torch.tensor([0.0, 0.035, 0.0, 0.0], requires_grad=True)
+    center = c + dz[:, None] * torch.tensor([0.0, 0.0, 1.0])
+    off = torch.tensor([0.0, 0.029, 0.0])
+    act = torch.zeros(4, 8)
+    loads = torch.tensor([[0.9, 0.9], [0.9, 0.9], [0.9, 0.0], [0.0, 0.0]])
+    parts = (center + off, center - off, c)
+    env.lift_reward = "precision"
+    base = env._reward(x, x, parts, act, act, loads)
+    torch.testing.assert_close(base[0], base[1])
+    env.lift_reward = "precision_geometry"
+    env.curriculum_steps = 0
+    bonus = env._reward(x, x, parts, act, act, loads) - base
+    assert bonus[0] > bonus[1] > 0 and not bonus[2:].any()
+    (gradient,) = torch.autograd.grad(bonus.sum(), dz)
+    assert gradient[1] < 0
+    env.curriculum_steps = 800
+    for step, weight in [(200, 0.0), (300, 0.5), (400, 1.0), (800, 1.0)]:
+        env.interactions = step
+        r = env._reward(x, x, parts, act, act, loads)
+        torch.testing.assert_close(r, base + weight * bonus)
 
 
 def test_posture_supervision_waits_for_alignment_and_independent_support() -> None:
@@ -265,7 +299,7 @@ def test_registered_manipulation_reset_matches_solver_dtype(
 @pytest.mark.parametrize(
     "robot,asset", [("panda", "panda.xml"), ("openarm", "v1.urdf")]
 )
-@pytest.mark.parametrize("reward_mode", ["contact", "precision"])
+@pytest.mark.parametrize("reward_mode", ["contact", "precision", "precision_geometry"])
 def test_loaded_gripper_reward_matches_finite_difference(
     robot: str, asset: str, reward_mode: str
 ) -> None:
@@ -287,7 +321,7 @@ def test_loaded_gripper_reward_matches_finite_difference(
             x = env.extract_wm_state(env._phys_state)
             previous = env._prev_action
             action = env.scripted()
-            if reward_mode == "precision":
+            if reward_mode != "contact":
                 # Relax the gripper to exercise unsaturated load gradients.
                 action[:, 7] = 0.0
         action.requires_grad_()
@@ -316,7 +350,7 @@ def test_loaded_gripper_reward_matches_finite_difference(
             torch.testing.assert_close(grad[:, 7], fd, rtol=0.03, atol=0.02)
             env.reset(seed=11)
             assert not env._loads.any()
-            if reward_mode == "precision":
+            if reward_mode != "contact":
                 raw = torch.full_like(action, 2.0)
                 o, *_ = env.step(raw)
                 assert (raw == 2).all()
