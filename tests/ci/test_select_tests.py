@@ -125,6 +125,14 @@ def test_repository_manifest_selectors_resolve() -> None:
             "scripts/tutorials/visualization/viser_scene.py",
             "tests/visualization/test_runtime.py",
         ),
+        (
+            "embodichain/lab/sim/diff/_transition.py",
+            "tests/gym/envs/test_differentiable_gym.py",
+        ),
+        (
+            "extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py",
+            "tests/gym/envs/test_differentiable_gym.py",
+        ),
     ],
 )
 def test_repository_manifest_maps_supported_scripts(

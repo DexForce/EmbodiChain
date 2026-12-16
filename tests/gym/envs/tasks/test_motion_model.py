@@ -266,7 +266,10 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     action = torch.full((2, 1), 0.08)
     zero = torch.zeros_like(action)
     owner = SimpleNamespace(task=env.task)
-    evaluate = lambda *args: UnitreeG1MotionEnv._compute_transition(owner, *args)
+
+    def evaluate(*args):
+        return UnitreeG1MotionEnv._compute_transition(owner, *args)
+
     if compiled:
         evaluate = torch.compile(evaluate, backend="aot_eager", fullgraph=True)
     result = evaluate(state, reference, future, action, zero, zero)
@@ -340,6 +343,7 @@ def test_configured_model_policy_update_shares_workflow_resources():
     )
     from embodichain.learning.rl.runtime import build_learning_policy_runtime
 
+    torch.manual_seed(22)
     source, model = make_env()
     with pytest.raises(ValueError, match="dimensions differ"):
         build_policy(
@@ -380,7 +384,10 @@ def test_configured_model_policy_update_shares_workflow_resources():
         },
     }
     starts = source._start
-    provider = lambda: starts
+
+    def provider():
+        return starts
+
     resources = {
         "model": model,
         "motion": source.motion,
@@ -410,6 +417,14 @@ def test_configured_model_policy_update_shares_workflow_resources():
     assert runtime.env.start_provider is provider
     assert runtime.env.cfg.horizon == 3
     assert trainer.algorithm.critic_optimizer.param_groups[0]["lr"] == 0.003
+    with pytest.raises(ValueError, match="fixed_horizon"):
+        DifferentiableTrainer(
+            DifferentiableTrainerCfg(), runtime.env, runtime.policy, algorithm
+        )
+    with pytest.raises(ValueError, match="Episode evaluation"):
+        DifferentiableTrainer(
+            trainer.cfg, runtime.env, runtime.policy, algorithm, eval_env=runtime.env
+        )
     original_actor = [
         parameter.detach().clone() for parameter in runtime.policy.actor.parameters()
     ]
@@ -418,6 +433,7 @@ def test_configured_model_policy_update_shares_workflow_resources():
         trainer.update_once()
     assert trainer.num_updates == 1
     assert trainer.global_step == 6
+    assert not trainer.ret_window
     assert any(
         not torch.equal(old, new)
         for old, new in zip(original_actor, runtime.policy.actor.parameters())
@@ -552,3 +568,228 @@ def test_replay_motion_starts_preserves_order_history_and_draw_budget(
         data["history_valid"].zero_()
     for name, value in expected.items():
         torch.testing.assert_close(getattr(actual, name), value, rtol=0, atol=0)
+
+
+def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
+    tmp_path,
+):
+    from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
+    from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
+
+    def update(mode):
+        torch.manual_seed(17)
+        env, wm = make_env(noise=True)
+        cfg = MotionTrackingPolicyCfg(
+            history_dim=env.task.observation_dim * env.task.cfg.history_steps,
+            goal_dim=env.task.goal_dim,
+            critic_dim=env.single_observation_space["critic"].shape[0],
+            action_dim=1,
+            latent_dim=4,
+            encoder_hidden=(8,),
+            decoder_hidden=(8,),
+            critic_hidden=(8,),
+        )
+        policy = MotionTrackingPolicy(cfg)
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cpu",
+                critic_epochs=1,
+                critic_minibatches=1,
+                update_critic_normalization=True,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode=mode,
+                segment_length=2,
+                rollout_seed=5,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        with frozen_world_model(wm):
+            metrics = trainer.update_once()
+        obs = env.detach_state().clone()
+        following, _ = env.reset()
+        assert metrics["skipped_update"] == 0 and trainer.global_step == 6
+        if mode == "complete":
+            path = trainer.save_checkpoint(tmp_path / "motion.pt")
+            payload = torch.load(path, weights_only=True)
+            del payload["metadata"]["trainer_config"]["differentiation"]
+            del payload["bptt_state"], payload["num_skipped_updates"]
+            torch.save(payload, path)
+            trainer.global_step = 0
+            with pytest.warns(UserWarning, match="legacy v2 differentiation"):
+                trainer.load_checkpoint(path)
+            assert trainer.global_step == 6
+        return metrics, obs, following, tuple(policy.parameters()), policy
+
+    full = update("complete")
+    replay = update("checkpointed_bptt")
+    for key in ("loss", "grad_norm", "critic_loss"):
+        assert full[0][key] == pytest.approx(replay[0][key], rel=1e-4, abs=1e-6)
+    for i in (1, 2):
+        for field in ("policy", "critic"):
+            torch.testing.assert_close(full[i][field], replay[i][field], rtol=0, atol=0)
+    for x, y in zip(full[3], replay[3], strict=True):
+        torch.testing.assert_close(x, y, rtol=1e-4, atol=1e-6)
+    full_norm = full[4].critic_obs_normalizer
+    replay_norm = replay[4].critic_obs_normalizer
+    assert int(replay_norm.count) > 0
+    assert int(replay_norm.count) == int(full_norm.count)
+    torch.testing.assert_close(replay_norm.mean, full_norm.mean, rtol=1e-4, atol=1e-6)
+    torch.testing.assert_close(
+        replay_norm.variance, full_norm.variance, rtol=1e-4, atol=1e-6
+    )
+
+
+@pytest.mark.gpu
+def test_checkpointed_motion_model_compile_reduce_overhead_stays_bounded():
+    """Checkpointed BPTT on compiled MotionModelEnv must not leak CUDA graphs or alias _reference_links."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required for reduce-overhead CUDA graph regression test")
+    from torch._inductor import cudagraph_trees
+    from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
+    from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
+
+    device = torch.device("cuda:0")
+    torch._dynamo.reset()
+    cudagraph_trees.reset_cudagraph_trees()
+    try:
+
+        def build_trainer(compile_mode: str | None):
+            torch.manual_seed(17)
+            qpos = np.zeros((32, 8), dtype=np.float32)
+            qpos[:, 2] = 1
+            qpos[:, 6] = 1
+            motion = MotionLibrary(
+                qpos,
+                np.zeros((32, 7), dtype=np.float32),
+                [32],
+                ["stand"],
+                ["joint"],
+                50,
+                device=device,
+            )
+            kin = TreeKinematics(URDF, ["joint"], device=device)
+            task = MotionTrackingTask(
+                kin,
+                torch.zeros(1, device=device),
+                torch.ones(1, device=device) * 0.5,
+                torch.tensor([[-1.0, 1.0]], device=device),
+                torch.ones(1, device=device),
+                ["base", "tip"],
+                MotionTrackingCfg(history_steps=2, future_offsets=(1, 2)),
+            )
+            wm = KinematicWorldModel(
+                URDF,
+                KinematicWorldModelCfg(
+                    joint_names=("joint",),
+                    resting_position=(0.0,),
+                    action_dim=1,
+                    context_dim=5,
+                    hidden_dims=(16, 16),
+                ),
+            ).to(device)
+            env = MotionModelEnv(
+                8,
+                device,
+                model=wm,
+                motion=motion,
+                task=task,
+                cfg=MotionModelCfg(
+                    horizon=8,
+                    observation_noise=True,
+                    goal_position_noise=0.05,
+                    compile_mode=compile_mode,
+                ),
+            )
+            frame = torch.zeros(8, dtype=torch.long, device=device)
+            state = motion.frame(frame)
+            prev = torch.zeros(8, 1, device=device)
+            env.set_starts(
+                MotionModelStart(
+                    pack_robot_state(state),
+                    torch.zeros(8, 5, device=device),
+                    frame,
+                    task.observation(state, prev, torch.zeros_like(prev))[
+                        :, None
+                    ].expand(-1, 2, -1),
+                    prev,
+                    torch.ones(8, dtype=torch.bool, device=device),
+                )
+            )
+            policy = MotionTrackingPolicy(
+                MotionTrackingPolicyCfg(
+                    history_dim=task.observation_dim * task.cfg.history_steps,
+                    goal_dim=task.goal_dim,
+                    critic_dim=env.single_observation_space["critic"].shape[0],
+                    action_dim=1,
+                    latent_dim=4,
+                    encoder_hidden=(16,),
+                    decoder_hidden=(16,),
+                    critic_hidden=(16,),
+                ),
+                device=device,
+            )
+            # Unused parameters must keep grad=None even when the replay needs
+            # persistent buffers for gradients from earlier blocks.
+            unused = torch.nn.Parameter(torch.ones(1, device=device))
+            policy.actor.register_parameter("unused", unused)
+            if compile_mode is not None:
+                policy.actor.compile(mode=compile_mode, fullgraph=True)
+            algo = APGActorCritic(
+                APGActorCriticCfg(
+                    device="cuda:0", critic_epochs=1, critic_minibatches=1
+                ),
+                policy,
+            )
+            trainer = DifferentiableTrainer(
+                DifferentiableTrainerCfg(
+                    rollout_mode="checkpointed_bptt",
+                    segment_length=4,
+                    rollout_seed=5,
+                    deterministic_actions=True,
+                ),
+                env,
+                policy,
+                algo,
+            )
+            return trainer, wm, policy, unused
+
+        eager_trainer, eager_wm, eager_policy, _ = build_trainer(None)
+        with frozen_world_model(eager_wm):
+            eager_metrics = eager_trainer.update_once()
+        eager_params = [p.detach().clone() for p in eager_policy.parameters()]
+
+        trainer, wm, policy, unused = build_trainer("reduce-overhead")
+        initial_weight = policy.actor.decoder[-1].weight.detach().clone()
+        graph_counts: list[int] = []
+        for idx in range(5):
+            torch.compiler.cudagraph_mark_step_begin()
+            with frozen_world_model(wm):
+                metrics = trainer.update_once()
+            assert metrics["skipped_update"] == 0.0
+            assert unused.grad is None
+            if idx == 0:
+                for key in ("loss", "grad_norm"):
+                    assert metrics[key] == pytest.approx(
+                        eager_metrics[key], rel=1e-3, abs=1e-4
+                    )
+                for p_ref, p_comp in zip(
+                    eager_params, policy.parameters(), strict=True
+                ):
+                    torch.testing.assert_close(p_comp, p_ref, rtol=1e-3, atol=1e-4)
+            mgr = cudagraph_trees.get_container(0).tree_manager
+            assert mgr is not None
+            graph_counts.append(int(str(mgr.graph_counter).split("(")[1].rstrip(")")))
+
+        # Graph count must stabilize after warmup rather than growing every iteration.
+        assert graph_counts[-1] == graph_counts[-2] == graph_counts[-3]
+        assert not torch.equal(policy.actor.decoder[-1].weight, initial_weight)
+    finally:
+        cudagraph_trees.reset_cudagraph_trees()
+        torch._dynamo.reset()

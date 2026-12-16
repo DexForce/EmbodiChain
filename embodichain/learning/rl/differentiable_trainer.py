@@ -21,25 +21,34 @@ from __future__ import annotations
 import math
 import time
 from collections import deque
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import torch
 
+from embodichain.learning.rl.adversarial_dr import (
+    AdversarialDRCfg,
+    GradAdvDRController,
+)
 from embodichain.learning.rl._trainer_reporting import (
     _evaluation_improved,
     _write_scalars,
 )
 from embodichain.learning.rl.algo import APG
+from embodichain.learning.rl.bptt import BPTTStrategy, build_bptt_strategy
 from embodichain.learning.rl.collector import (
     DifferentiableCollector,
     DifferentiableRollout,
+    DifferentiableTransition,
 )
 from embodichain.learning.rl.env import (
-    DifferentiableRolloutSpec,
     DifferentiableEnvProtocol,
     ScheduledDifferentiableEnvProtocol,
+    _differentiation_spec,
+    _check_episode_evaluation,
 )
+from embodichain.learning.rl.env_checker import _preserve_random_state
 from embodichain.learning.rl.evaluation import evaluate_episodes
 from embodichain.learning.rl.policies import Policy
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
@@ -75,6 +84,24 @@ class DifferentiableTrainerCfg:
     use_wandb: bool = False
     best_eval_metric: str = "eval/avg_reward"
     best_eval_mode: str = "max"
+    adversarial_dr: AdversarialDRCfg | None = None
+    bptt_options: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.adversarial_dr is not None:
+            if isinstance(self.adversarial_dr, Mapping):
+                self.adversarial_dr = AdversarialDRCfg(**self.adversarial_dr)
+            elif not isinstance(self.adversarial_dr, AdversarialDRCfg):
+                raise TypeError(
+                    "DifferentiableTrainerCfg.adversarial_dr must be an "
+                    "AdversarialDRCfg, mapping, or None."
+                )
+        if self.bptt_options is not None:
+            if not isinstance(self.bptt_options, Mapping):
+                raise TypeError(
+                    "DifferentiableTrainerCfg.bptt_options must be a mapping or None."
+                )
+            self.bptt_options = dict(self.bptt_options)
 
 
 class DifferentiableTrainer:
@@ -89,22 +116,63 @@ class DifferentiableTrainer:
         writer: SummaryWriter | None = None,
         eval_env: DifferentiableEnvProtocol | None = None,
         observation_normalizer: RunningObservationNormalizer | None = None,
+        bptt_strategy: BPTTStrategy | None = None,
+        adversarial_dr_controller: GradAdvDRController | None = None,
     ) -> None:
         if cfg.segment_length <= 0:
             raise ValueError("segment_length must be positive.")
         update_horizon = (
             cfg.segment_length if cfg.update_horizon is None else cfg.update_horizon
         )
-        if cfg.rollout_mode not in {"segmented", "complete"}:
-            raise ValueError("rollout_mode must be 'segmented' or 'complete'.")
-        if cfg.rollout_mode == "segmented" and update_horizon < cfg.segment_length:
-            raise ValueError("update_horizon must be at least segment_length.")
-        if cfg.rollout_mode == "segmented" and update_horizon % cfg.segment_length != 0:
-            raise ValueError("update_horizon must be divisible by segment_length.")
-        if update_horizon <= 0:
-            raise ValueError("update_horizon must be positive.")
+        if bptt_strategy is not None and cfg.bptt_options:
+            raise ValueError("Specify an explicit strategy or bptt_options, not both.")
+        strategy = (
+            build_bptt_strategy(cfg.rollout_mode, **(cfg.bptt_options or {}))
+            if bptt_strategy is None
+            else bptt_strategy
+        )
         if cfg.gradient_accumulation_steps <= 0:
             raise ValueError("gradient_accumulation_steps must be positive.")
+        strategy.validate_config(cfg, update_horizon)
+        spec = _differentiation_spec(env)
+        self._fixed_horizon = spec is not None and spec.lifecycle == "fixed_horizon"
+        if eval_env is not None:
+            _check_episode_evaluation(eval_env)
+        if spec is not None:
+            if spec.lifecycle == "deferred" or not spec.recurrent_grad:
+                raise ValueError(
+                    "BPTT requires recurrent gradients and cannot collect deferred resets."
+                )
+            if self._fixed_horizon and (
+                not strategy.supports_fixed_horizon
+                or not isinstance(env, ScheduledDifferentiableEnvProtocol)
+            ):
+                raise ValueError(
+                    "fixed_horizon requires a scheduled environment and complete or checkpointed_bptt rollouts."
+                )
+            if (
+                not self._fixed_horizon
+                and algorithm.supports_transition_weights
+                and not spec.terminal_batch
+            ):
+                raise ValueError(
+                    "Actor-critic truncation requires a full terminal observation batch."
+                )
+            if (
+                spec.signals.intersection({"valid", "next_valid", "continuation"})
+                and not algorithm.supports_transition_weights
+            ):
+                raise ValueError(
+                    "Soft continuation and validity masks require apg_actor_critic."
+                )
+            if (
+                adversarial_dr_controller is not None
+                or (cfg.adversarial_dr is not None and cfg.adversarial_dr.enabled)
+            ) and not spec.physics_params:
+                raise ValueError(
+                    "Grad-AdvDR requires declared physical parameter support."
+                )
+        strategy.validate_env(env)
         if cfg.action_adjoint_max_norm < 0.0:
             raise ValueError("action_adjoint_max_norm cannot be negative.")
         if cfg.save_frequency_updates < 0:
@@ -119,6 +187,7 @@ class DifferentiableTrainer:
             raise ValueError("Environment and APG must use the same device.")
 
         self.cfg = cfg
+        self.bptt_strategy = strategy
         self.update_horizon = update_horizon
         self.env = env
         self.policy = policy
@@ -126,7 +195,11 @@ class DifferentiableTrainer:
         self.writer = writer
         self.eval_env = eval_env
         if observation_normalizer is None and cfg.normalize_observations:
-            observation_dim = int(env.single_observation_space.shape[-1])
+            from .runtime import _observation_space_dim
+
+            observation_dim = _observation_space_dim(
+                env.single_observation_space, getattr(policy, "actor_obs_groups", None)
+            )
             normalize_mask = getattr(env, "observation_normalize_mask", None)
             observation_normalizer = RunningObservationNormalizer(
                 observation_dim,
@@ -144,6 +217,7 @@ class DifferentiableTrainer:
         )
         self.global_step = 0
         self.num_updates = 0
+        self.num_skipped_updates = 0
         self.train_history: list[dict[str, float]] = []
         self.eval_history: list[dict[str, float]] = []
         self.last_eval_metrics: dict[str, float] = {}
@@ -164,6 +238,12 @@ class DifferentiableTrainer:
             cfg.eval_frequency_steps if cfg.eval_frequency_steps > 0 else None
         )
         self._rollout_index = 0
+        if adversarial_dr_controller is not None:
+            self.adversarial_dr: GradAdvDRController | None = adversarial_dr_controller
+        elif cfg.adversarial_dr is not None and cfg.adversarial_dr.enabled:
+            self.adversarial_dr = GradAdvDRController(cfg.adversarial_dr, env)
+        else:
+            self.adversarial_dr = None
 
     def train(
         self,
@@ -171,14 +251,14 @@ class DifferentiableTrainer:
         *,
         total_updates: int | None = None,
     ) -> dict[str, Any]:
-        """Train to a vector-transition or optimizer-update budget.
+        """Train to a vector-transition or attempted-update budget.
 
         ``total_updates`` is the stable budget for scheduled variable-horizon
         training. Exactly one budget may be supplied.
 
         Args:
             total_timesteps: Optional absolute vector-transition budget.
-            total_updates: Optional absolute optimizer-update budget.
+            total_updates: Optional absolute attempt budget, including skipped updates.
 
         Returns:
             Current training counters, metrics, histories, and checkpoint paths.
@@ -195,9 +275,7 @@ class DifferentiableTrainer:
         if total_updates is not None and total_updates < 0:
             raise ValueError("total_updates cannot be negative.")
 
-        scheduled = self.cfg.rollout_mode == "complete" and isinstance(
-            self.env, ScheduledDifferentiableEnvProtocol
-        )
+        scheduled = self.bptt_strategy.is_scheduled_variable_horizon(self.env)
         if total_updates is not None:
             estimated_updates = total_updates
             remaining_updates = max(0, total_updates - self.num_updates)
@@ -215,15 +293,15 @@ class DifferentiableTrainer:
             )
         else:
             assert total_timesteps is not None
-            steps_per_update = (
-                self.update_horizon
-                * self.env.num_envs
-                * (
-                    self.cfg.gradient_accumulation_steps
-                    if self.cfg.rollout_mode == "complete"
-                    else 1
-                )
+            steps_per_update = self.bptt_strategy.steps_per_update(
+                self.cfg,
+                self.env,
+                self.update_horizon,
             )
+            if steps_per_update is None or steps_per_update <= 0:
+                raise ValueError(
+                    "Fixed-budget training requires a positive steps_per_update."
+                )
             estimated_updates = math.ceil(total_timesteps / steps_per_update)
             remaining_updates = math.ceil(
                 max(0, total_timesteps - self.global_step) / steps_per_update
@@ -283,19 +361,33 @@ class DifferentiableTrainer:
         """
         self.algorithm._check_schedule_horizon(1)
         self.policy.train()
-        if self.cfg.rollout_mode == "complete":
-            collected_steps, metrics = self._complete_rollout_update()
-        else:
-            steps = self.update_horizon if num_steps is None else num_steps
-            if steps <= 0:
-                raise ValueError("num_steps must be positive.")
-            collected_steps, metrics = self._segmented_update(steps)
+        if self.adversarial_dr is not None:
+            self.adversarial_dr.before_update(self.num_updates)
+        try:
+            collected_steps, metrics = self.bptt_strategy.run_update(
+                self, update_steps=num_steps
+            )
+        except BaseException as exc:
+            if self.adversarial_dr is not None:
+                try:
+                    self.adversarial_dr.cancel_update()
+                except Exception as cleanup_error:
+                    exc.add_note(f"Grad-AdvDR cleanup also failed: {cleanup_error!r}")
+            raise
+        if self.adversarial_dr is not None:
+            adv_metrics = self.adversarial_dr.after_update(self.num_updates, metrics)
+            metrics = {**metrics, **adv_metrics}
         self.global_step += collected_steps * self.env.num_envs
         self.num_updates += 1
+        self.num_skipped_updates += int(bool(metrics.get("skipped_update", 0.0)))
         elapsed = max(time.time() - self.start_time, 1e-6)
         entry = {
             "global_step": float(self.global_step),
             "num_updates": float(self.num_updates),
+            "num_skipped_updates": float(self.num_skipped_updates),
+            "num_successful_updates": float(
+                self.num_updates - self.num_skipped_updates
+            ),
             "charts/SPS": float((self.global_step - self._start_step) / elapsed),
             "charts/episode_reward_avg_100": (
                 float(sum(self.ret_window) / len(self.ret_window))
@@ -312,65 +404,6 @@ class DifferentiableTrainer:
         self.train_history.append(entry)
         self._log(entry)
         return metrics
-
-    def _segmented_update(self, update_steps: int) -> tuple[int, dict[str, float]]:
-        """Run one TBPTT optimizer update."""
-        collected_steps = 0
-        self.algorithm.begin_update()
-        try:
-            while collected_steps < update_steps:
-                segment_steps = min(
-                    self.cfg.segment_length,
-                    update_steps - collected_steps,
-                )
-                rollout = self._collect_rollout(segment_steps)
-                self.algorithm.accumulate_segment(rollout)
-                self._update_observation_normalizer(rollout)
-                self.collector.detach_state()
-                collected_steps += rollout.num_steps
-                # Retire snapshots before the next collection or critic update.
-                del rollout
-            return collected_steps, self.algorithm.finish_update()
-        except Exception:
-            self.algorithm.cancel_update()
-            raise
-
-    def _complete_rollout_update(self) -> tuple[int, dict[str, float]]:
-        """Accumulate independent full trajectories and apply one APG step."""
-        accumulation_steps = self.cfg.gradient_accumulation_steps
-        collected_steps = 0
-        metadata: dict[str, list[float]] = {}
-        self.algorithm.begin_update()
-        try:
-            for _ in range(accumulation_steps):
-                spec = (
-                    self.env.prepare_differentiable_rollout(self._rollout_index)
-                    if isinstance(self.env, ScheduledDifferentiableEnvProtocol)
-                    else DifferentiableRolloutSpec(num_steps=self.update_horizon)
-                )
-                seed = self.cfg.rollout_seed if self._rollout_index == 0 else None
-                self.collector.reset(seed=seed)
-                rollout = self._collect_rollout(spec.num_steps)
-                self.algorithm.accumulate_complete_rollout(
-                    rollout,
-                    objective_scale=spec.objective_scale,
-                    accumulation_scale=1.0 / accumulation_steps,
-                )
-                self._update_observation_normalizer(rollout)
-                self.collector.detach_state()
-                collected_steps += rollout.num_steps
-                # Retire snapshots before the next collection or critic update.
-                del rollout
-                for key, value in spec.metadata.items():
-                    metadata.setdefault(str(key), []).append(float(value))
-                self._rollout_index += 1
-            metrics = self.algorithm.finish_update()
-        except Exception:
-            self.algorithm.cancel_update()
-            raise
-        for key, values in metadata.items():
-            metrics[f"rollout_{key}_mean"] = sum(values) / len(values)
-        return collected_steps, metrics
 
     def _update_observation_normalizer(
         self,
@@ -396,9 +429,15 @@ class DifferentiableTrainer:
                 Path(self.cfg.checkpoint_dir)
                 / f"{self.cfg.experiment_name}_step_{self.global_step}.pt"
             )
-        extra = {"rollout_index": self._rollout_index}
+        extra = {
+            "rollout_index": self._rollout_index,
+            "num_skipped_updates": self.num_skipped_updates,
+        }
+        extra["bptt_state"] = self.bptt_strategy.state_dict()
         if self.observation_normalizer is not None:
             extra["observation_normalizer"] = self.observation_normalizer.state_dict()
+        if self.adversarial_dr is not None:
+            extra["adversarial_dr"] = self.adversarial_dr.state_dict()
         return _save(self, path, extra)
 
     def load_checkpoint(
@@ -413,6 +452,10 @@ class DifferentiableTrainer:
         """
         checkpoint = _load(self, path, resume_scheduler)
         self._rollout_index = int(checkpoint["rollout_index"])
+        self.num_skipped_updates = checkpoint.get("num_skipped_updates", 0)
+        self.bptt_strategy.load_state_dict(checkpoint.get("bptt_state", {}), self.cfg)
+        if self.adversarial_dr is not None and "adversarial_dr" in checkpoint:
+            self.adversarial_dr.load_state_dict(checkpoint["adversarial_dr"])
         frequency = self.cfg.eval_frequency_steps
         self._next_eval_step = (
             (self.global_step // frequency + 1) * frequency if frequency > 0 else None
@@ -426,6 +469,8 @@ class DifferentiableTrainer:
         return {
             "global_step": self.global_step,
             "num_updates": self.num_updates,
+            "num_skipped_updates": self.num_skipped_updates,
+            "num_successful_updates": self.num_updates - self.num_skipped_updates,
             "elapsed_time_sec": float(elapsed),
             "training_fps": float((self.global_step - self._start_step) / elapsed),
             "last_train_metrics": (
@@ -438,8 +483,21 @@ class DifferentiableTrainer:
             "best_checkpoint_path": self.best_checkpoint_path,
         }
 
-    def _collect_rollout(self, num_steps: int) -> DifferentiableRollout:
+    def _collect_rollout(
+        self,
+        num_steps: int,
+        *,
+        stop_condition: Callable[[DifferentiableTransition], bool] | None = None,
+    ) -> DifferentiableRollout:
         """Collect with bounded episode snapshots and preserve custom callbacks."""
+        if self._fixed_horizon:
+            # Model horizons have validity masks but never emit episode ends.
+            with self.algorithm.rollout_context():
+                return self.collector.collect(
+                    num_steps,
+                    deterministic=self.cfg.deterministic_actions,
+                    stop_condition=stop_condition,
+                )
         callback = self._on_step
         if (
             not self._episode_return.is_cuda
@@ -450,6 +508,7 @@ class DifferentiableTrainer:
                     num_steps,
                     deterministic=self.cfg.deterministic_actions,
                     on_step_callback=callback,
+                    stop_condition=stop_condition,
                 )
 
         # At most 100 controls are retained, even for a scheduled full trajectory.
@@ -503,6 +562,7 @@ class DifferentiableTrainer:
                     num_steps,
                     deterministic=self.cfg.deterministic_actions,
                     on_step_callback=on_step,
+                    stop_condition=stop_condition,
                 )
         except BaseException as error:
             # Completed controls were observable before a later collection error.
@@ -534,18 +594,19 @@ class DifferentiableTrainer:
     def _evaluate(self) -> dict[str, float]:
         if self.eval_env is None:
             return {}
-        metrics = evaluate_episodes(
-            policy=self.policy,
-            env=self.eval_env,
-            num_episodes=self.cfg.num_eval_episodes,
-            device=self.algorithm.device,
-            seed=self.cfg.eval_seed,
-            observation_transform=(
-                self.observation_normalizer.normalize
-                if self.observation_normalizer is not None
-                else None
-            ),
-        )
+        with _preserve_random_state():
+            metrics = evaluate_episodes(
+                policy=self.policy,
+                env=self.eval_env,
+                num_episodes=self.cfg.num_eval_episodes,
+                device=self.algorithm.device,
+                seed=self.cfg.eval_seed,
+                observation_transform=(
+                    self.observation_normalizer.normalize
+                    if self.observation_normalizer is not None
+                    else None
+                ),
+            )
         entry = {"global_step": float(self.global_step), **metrics}
         self.eval_history.append(entry)
         self.last_eval_metrics = entry
@@ -579,6 +640,8 @@ class DifferentiableTrainer:
             key: value for key, value in entry.items() if key.startswith("train/")
         }
         values["charts/SPS"] = entry["charts/SPS"]
+        values["train/num_skipped_updates"] = entry["num_skipped_updates"]
+        values["train/num_successful_updates"] = entry["num_successful_updates"]
         if self.ret_window:
             for key in (
                 "charts/episode_reward_avg_100",

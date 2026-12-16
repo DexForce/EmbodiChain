@@ -54,8 +54,17 @@ Fluid settings belong under [DexUni's nested DFSPH configuration](fluids.md);
 there is no separate DFSPH solver family. Composed robot presets select
 `newton_dexuni` before the MuJoCo aliases and portable fallbacks. CHA picks
 `newton_dexunicha` before the portable Newton and default presets. Gradient mode
-requires an explicit `semi_implicit` solver or a direct/named provider supporting
-the requested gradient mode. Functional Scene calls additionally require its
+requires an explicit `semi_implicit` solver, composed DexUni with an enabled MuJoCo
+adjoint, or a direct/named provider supporting the requested gradient mode.
+For CUDA `pure_mujoco`, pair `requires_grad=True` with a native
+`MuJoCoAdjointCfg` or its field mapping under `solver_cfg.adjoint`.
+The [RL bridge](../rl-learning/rl-learning.md#environment-paths) and
+`NewtonPhysicsCfg` align `mujoco_options.njmax` to 16 rows so the dense
+constraint arrays share a stride across worlds. Size it explicitly for large
+scenes. The analytic path keeps Warp model gradients off and owns its forward
+CUDA graph independently of Newton step capture.
+
+Functional Scene calls additionally require the provider's
 functional dynamics service. Python callers pass DexSim's
 `ProviderNewtonSolverCfg` with a provider class/zero-argument factory directly
 through `solver_cfg`; this path does not inspect installed metadata. DexSim

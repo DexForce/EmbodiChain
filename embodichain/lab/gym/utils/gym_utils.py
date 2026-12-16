@@ -24,9 +24,7 @@ from threading import Lock
 from pathlib import Path
 import numpy as np
 import torch
-import dexsim
 import argparse
-import gymnasium
 import gymnasium as gym
 
 from collections.abc import Mapping
@@ -38,7 +36,6 @@ from tensordict import TensorDict, TensorDictBase
 from embodichain.lab.sim.types import Device, Array
 from embodichain.lab.sim.objects import Robot
 from embodichain.utils.module_utils import find_function_from_modules
-from embodichain.utils.utility import get_class_instance
 from dexsim.utility import log_debug, log_error
 
 if TYPE_CHECKING:
@@ -1063,7 +1060,7 @@ def config_to_cfg(
     if "light" in config:
         env_cfg.light = EmbodiedEnvCfg.EnvLightCfg()
         env_cfg.light.direct = [
-            LightCfg.from_dict(l) for l in config["light"].get("direct", [])
+            LightCfg.from_dict(light) for light in config["light"].get("direct", [])
         ]
         env_cfg.light.indirect = config["light"].get("indirect", None)
 
@@ -1168,6 +1165,19 @@ def config_to_cfg(
         ):
             cable.visual_shape.fpath = get_data_path(cable.visual_shape.fpath)
         env_cfg.cable_object.append(cable)
+
+    if "differentiation" in config["env"]:
+        from embodichain.lab.differentiation import DifferentiationCfg
+
+        block = config["env"]["differentiation"]
+        if not isinstance(block, Mapping):
+            raise TypeError("env.differentiation must be a mapping.")
+        if "rl_task" in config or "task_program" in config:
+            raise ValueError(
+                "env.differentiation requires a registered DifferentiableEnv task."
+            )
+        env_cfg.differentiation = DifferentiationCfg(**block)
+        env_cfg.differentiation.validate()
 
     env_cfg.control_parts = config["env"].get("control_parts", None)
     env_cfg.sim_steps_per_control = config["env"].get("sim_steps_per_control", 4)
@@ -1568,6 +1578,12 @@ def config_to_cfg(
             max_episode_steps=env_cfg.max_episode_steps,
         )
 
+    if env_cfg.differentiation is not None:
+        # Empty decoder containers carry no manager operations.
+        for key in ("actions", "events", "observations", "rewards", "dataset"):
+            group = getattr(env_cfg, key)
+            if isinstance(group, ComponentCfg) and not vars(group):
+                setattr(env_cfg, key, None)
     return env_cfg
 
 
@@ -2012,7 +2028,6 @@ def build_env_cfg_from_args(
     """
     from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
-    from embodichain.lab.gym.envs import EmbodiedEnvCfg
 
     gym_config_source_path = resolve_config_path(args.gym_config)
     gym_config = load_config(gym_config_source_path)

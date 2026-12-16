@@ -26,10 +26,33 @@ collection logic, policy/model builders, and training entry points.
 
    .. autosummary::
 
+      AdaptiveTruncatedBPTTStrategy
+      AdversarialDRCfg
+      BPTTStrategy
+      BPTTStrategyFactory
+      CheckpointedBPTTStrategy
+      CheckpointedDifferentiableEnvProtocol
+      DIFF_MUJOCO_PARAM_KEYS
+      DIFF_MUJOCO_PRECISIONS
+      DiffMuJoCoCfg
+      DiffMuJoCoEnvMixin
+      DiffMuJoCoParamBinding
+      DiffPhysicsParamSpec
+      DifferentiablePhysicsParamsProtocol
+      GradAdvDRController
+      DifferentiableRolloutChunk
       DifferentiableTrainer
       DifferentiableTrainerCfg
       DifferentiableRolloutSpec
+      DifferentiationSpec
       DifferentiableEnvProtocol
+      EpisodeBoundaryMode
+      FullBPTTStrategy
+      TruncatedBPTTStrategy
+      build_bptt_strategy
+      get_registered_bptt_strategy_names
+      normalize_rollout_mode
+      register_bptt_strategy
       LearningEnvProtocol
       ScheduledDifferentiableEnvProtocol
       RunningObservationNormalizer
@@ -99,6 +122,30 @@ Routing
 -------
 
 .. automodule:: embodichain.learning.rl.routing
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Adversarial Domain Randomization
+--------------------------------
+
+.. automodule:: embodichain.learning.rl.adversarial_dr
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Differentiable MuJoCo Configuration
+-----------------------------------
+
+.. automodule:: embodichain.learning.rl.diff_mujoco
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+BPTT Strategies
+---------------
+
+.. automodule:: embodichain.learning.rl.bptt
    :members:
    :undoc-members:
    :show-inheritance:

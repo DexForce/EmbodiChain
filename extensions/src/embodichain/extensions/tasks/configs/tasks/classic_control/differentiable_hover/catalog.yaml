@@ -1,0 +1,12 @@
+task_key: differentiable_hover
+title: Differentiable Hover
+summary: Track a three-dimensional target with a free body using APG.
+tags: [classic_control, reinforcement_learning]
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo adjoint.
+  kinematics:
+    config: env.fk.yaml
+    note: Commands translation velocity and differentiates forward kinematics.

@@ -141,6 +141,7 @@ tests = [
   "tests/learning/test_differentiable_env.py",
   "tests/learning/test_differentiable_collector.py",
   "tests/gym/envs/test_differentiable_embodied_env.py",
+  "tests/gym/envs/test_differentiable_gym.py",
 ]
 contracts = ["tests/learning/test_apg.py"]
 
@@ -490,6 +491,22 @@ risk = "medium"
 id = "lab-preview-scripts"
 paths = ["embodichain/lab/scripts/preview_*.py"]
 tests = ["tests/lab/scripts/test_preview_*.py"]
+risk = "medium"
+
+[[rules]]
+id = "differentiable-gym"
+paths = [
+  "embodichain/lab/differentiation.py",
+  "embodichain/lab/_mujoco_parameters.py",
+  "embodichain/lab/sim/diff/_transition.py",
+  "extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py",
+  "extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/**",
+]
+tests = [
+  "tests/gym/envs/test_differentiable_gym.py",
+  "tests/learning/test_adversarial_dr.py",
+]
+resource_hints = ["gpu"]
 risk = "medium"
 
 [[rules]]

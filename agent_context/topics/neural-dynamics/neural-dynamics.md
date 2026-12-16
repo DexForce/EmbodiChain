@@ -48,7 +48,11 @@ Online rollout owns canonical `q`, COM `qd`, named history and valid lengths in
 state through injected FK; geometry caches only detached fixed tensors. Offline
 SL continues to accept measured contact features. Learning reset/terminal/TBPTT
 semantics use the existing [learning contract](../rl-learning/rl-learning.md).
-Full reset creates independent episode graphs; partial reset preserves peers.
+Full reset creates independent episode graphs. Partial reset preserves peers.
+Standalone NeRD exposes same-step reset. Its default reset generator, ordered
+model history and valid lengths support checkpoint replay. A custom reset
+source disables replay. The [Gym host](../differentiable-env/differentiable-env.md)
+can consume the native functional provider with model-order effort inputs.
 The optional native adapter retains indexing, physical admission and publication.
 The FK-only reference factory isolates SDK descriptor lowering without creating
 a World, Scene or solver; signatures guard that SDK compatibility surface.

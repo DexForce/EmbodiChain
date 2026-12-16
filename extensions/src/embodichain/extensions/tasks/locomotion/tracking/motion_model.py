@@ -28,7 +28,11 @@ from tensordict import TensorDict
 
 from embodichain.compute.kinematics import LinkKinematics
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
-from embodichain.learning.rl.env import DifferentiableRolloutSpec, register_learning_env
+from embodichain.learning.rl.env import (
+    DifferentiableRolloutSpec,
+    DifferentiationSpec,
+    register_learning_env,
+)
 from embodichain.utils import configclass
 from embodichain.extensions.models.dynamics.rwm import (
     KinematicWorldModel,
@@ -122,6 +126,16 @@ class MotionModelEnv:
     until all dependent backward work finishes.
     """
 
+    # Identity recoverable from a pre-strategy schema-v2 trainer checkpoint.
+    _legacy_v2_differentiation = {
+        "mode": "ndm",
+        "lifecycle": "fixed_horizon",
+        "recurrent_grad": True,
+        "terminal_batch": False,
+        "physics_params": False,
+        "signals": ["continuation", "hard_failure", "next_valid", "valid"],
+    }
+
     def __init__(
         self,
         num_envs: int,
@@ -136,6 +150,14 @@ class MotionModelEnv:
         self.num_envs = num_envs
         self.device = torch.empty(0, device=device).device
         self.model, self.motion, self.task = model, motion, task
+        self.differentiation_spec = DifferentiationSpec(
+            mode="ndm",
+            lifecycle="fixed_horizon",
+            step_dt=model.cfg.step_dt,
+            checkpoint_replay=True,
+            signals=frozenset({"continuation", "valid", "next_valid", "hard_failure"}),
+        )
+        self._rollout_generation = 0
         self.cfg = cfg or MotionModelCfg()
         if (
             num_envs < 1
@@ -237,6 +259,7 @@ class MotionModelEnv:
             raise RuntimeError(
                 "Inject measured starts before resetting the model environment."
             )
+        self._rollout_generation += 1
         s = self._start
         self.state = s.state.clone()
         self.context, self.frame = s.context.clone(), s.frame.clone()
@@ -257,7 +280,17 @@ class MotionModelEnv:
                 self.motion.ends[self.motion.clip_ids(self.frame), None] - raw - 1
             ).clamp(0, 100).float() / 100
             ref = {k: v[:, : self.cfg.horizon + 1] for k, v in self._reference.items()}
-            self._reference_links = self._reference_links_fn(ref)
+            links = self._reference_links_fn(ref)
+            if self.cfg.compile_mode is not None:
+                # Clone compiled CUDA-graph outputs so block-level graph steps
+                # (e.g. CheckpointedBPTTStrategy) cannot overwrite them in place.
+                links = LinkKinematics(
+                    position=links.position.clone(),
+                    rotation=links.rotation.clone(),
+                    linear_velocity=links.linear_velocity.clone(),
+                    angular_velocity=links.angular_velocity.clone(),
+                )
+            self._reference_links = links
         return self._refresh(), {}
 
     def _observation_noise(self, shape: torch.Size | tuple[int, ...]) -> torch.Tensor:
@@ -450,6 +483,58 @@ class MotionModelEnv:
             hard,
             continuation,
         )
+
+    def capture_checkpoint_state(
+        self,
+    ) -> tuple[tuple[torch.Tensor, ...], dict[str, Any]]:
+        """Capture differentiable block inputs and the private sampling cursor.
+
+        Returns:
+            Current tensor leaves and metadata scoped to this reference window.
+        """
+        return (
+            self.state,
+            self.history,
+            self.previous_action,
+            self._features,
+            self._observation["policy"],
+            self._observation["critic"],
+        ), {
+            "window": (id(self), self._rollout_generation),
+            "steps": self._steps,
+            "rng": self._generator.get_state(),
+        }
+
+    def restore_checkpoint_state(
+        self, state_tensors: tuple[torch.Tensor, ...], metadata: dict[str, Any]
+    ) -> TensorDict:
+        """Resume inside the same rollout without sampling Replay or new noise.
+
+        Args:
+            state_tensors: Graph-connected inputs for this block.
+            metadata: Frame offset, reference window identity and generator state.
+
+        Returns:
+            The original noisy observation connected to the block inputs.
+        """
+        if metadata["window"] != (id(self), self._rollout_generation):
+            raise ValueError("Cannot restore across motion reference windows.")
+        (
+            self.state,
+            self.history,
+            self.previous_action,
+            self._features,
+            policy,
+            critic,
+        ) = state_tensors
+        self._steps = metadata["steps"]
+        self._generator.set_state(metadata["rng"].cpu())
+        self._observation = TensorDict(
+            {"policy": policy, "critic": critic},
+            batch_size=[self.num_envs],
+            device=self.device,
+        )
+        return self._observation
 
     def detach_state(self) -> TensorDict:
         """Cut recurrent gradients while preserving state, reference progress and noise."""

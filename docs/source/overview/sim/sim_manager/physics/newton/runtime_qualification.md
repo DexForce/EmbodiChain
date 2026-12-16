@@ -21,7 +21,8 @@ feature does not imply that every asset or operation exposes it here.
 | VBD, CUDA | Limited by scene | Volume/surface | Geometry-only where available | Deformable-focused path. |
 | DexUni composed, CUDA | Supported, including interaction with deformables | Cloth, tetrahedral soft bodies, and material-point volumes | Scene-dependent | See {doc}`dexuni` for supported scene combinations and the contact requirements below. |
 | {ref}`DexUniCHA <dexunicha>`, CUDA | Supported | Panel cloth and tetrahedral soft bodies | Check capabilities at runtime | Use one Arena for mixed rigid and deformable scenes. Rigid-only scenes support selected-Arena reset. |
-| Semi-implicit, CUDA, gradients | Not stepped by `DifferentiableEnv` | Unsupported | Unsupported | Current integration is a kinematics bridge only. |
+| DexUni, CUDA, adjoint | Functional rigid dynamics (`env.differentiation.mode: dynamics`) | Unsupported | Differentiable contact forces / `contact_impulse` (`num_substeps=1`) | Requires CUDA and an adjoint-capable DexSim build (`MuJoCoAdjointCfg`); free-body tasks only until fixed-root mocap export is lifted. |
+| Semi-implicit, CUDA, gradients | Owned FK (`env.differentiation.mode: kinematics`) or legacy Warp callbacks | Unsupported | Unsupported | Kinematics-only; does not advance Newton dynamics or collisions. |
 
 The matrix is an admission guide, not a substitute for a task-level rollout.
 Joint types, source assets, contact geometry, deformable topology, and runtime
@@ -103,25 +104,47 @@ measure penetration and contact continuity at the same physics/control timing.
 
 ## Differentiable route
 
-The supported differentiable configuration is explicit:
+Newton gradient mode (`requires_grad=True`, which disables Newton step CUDA
+Graph capture) supports three explicit differentiable paths through
+{class}`~embodichain.lab.gym.envs.differentiable_env.DifferentiableEnv`:
 
-```python
-from embodichain.lab.sim.cfg import NewtonPhysicsCfg
+1. **Functional kinematics (`env.differentiation.mode: kinematics`)** or
+   **legacy Warp callbacks** (omitting `env.differentiation`, e.g.,
+   `FrankaReachApgEnv`) with `solver_type: "semi_implicit"`:
 
-physics_cfg = NewtonPhysicsCfg(
-    device="cuda:0",
-    solver_cfg={"solver_type": "semi_implicit"},
-    requires_grad=True,
-    use_cuda_graph=False,
-)
-```
+   ```python
+   from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
-This enables EmbodiChain's current differentiable **kinematics bridge**. It
-does not step the configured semi-implicit solver, run collision detection, or
-make an ordinary Gym rollout and arbitrary state mutation differentiable. The
-Franka reach APG example differentiates task-defined FK, action, and reward
-kernels recorded on a Warp tape; it is not qualification evidence for
-differentiable contact dynamics. See {doc}`/overview/rl/model_based`.
+   physics_cfg = NewtonPhysicsCfg(
+       device="cuda:0",
+       solver_cfg={"solver_type": "semi_implicit"},
+       requires_grad=True,
+       use_cuda_graph=False,
+   )
+   ```
+
+   This evaluates owned Newton FK or task-defined Warp kernels without stepping
+   Newton dynamics or collision pipelines.
+
+2. **Functional rigid dynamics (`env.differentiation.mode: dynamics`)** with
+   CUDA DexUni's `composed` kernel and an enabled native MuJoCo adjoint (`MuJoCoAdjointCfg` /
+   {class}`~embodichain.learning.rl.DiffMuJoCoCfg`). The analytic adjoint
+   manages its own forward CUDA graph, automatically aligns
+   `mujoco_options["njmax"]` to a multiple of 16 across worlds, and requires an
+   adjoint-capable DexSim build (`python -m scripts.ci.check_mujoco_adjoint`).
+   Current adjoint builds reject fixed-root articulations lowered as mocap
+   bodies, so free-body examples do not qualify fixed-base arms.
+
+3. **Functional neural dynamics (`env.differentiation.mode: ndm`)** with a
+   functional effort provider such as NeRD (`num_substeps=1`,
+   `collision_cfg=None`, `joint_f` inputs), supported on the pinned DexSim
+   `0.7.0` build.
+
+Managed functional training runs on headless `NoRender` isolated scenes
+(`arena_collision_policy="isolated"`, `Scene.functional_step(..., publish=False)`)
+without ordinary manager terms, sensors, recording, or live `sim.update()`
+calls. See {doc}`/overview/rl/model_based` for full configuration, BPTT
+strategies, and Grad-AdvDR usage.
 
 ## CUDA Graph and rendering status
 

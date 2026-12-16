@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence, Iterator
 from contextlib import contextmanager
-from math import isfinite, log
+from math import isfinite
 from functools import wraps
 from datetime import datetime
 import logging
@@ -36,7 +36,7 @@ import gymnasium as gym
 from embodichain.lab.sim.cfg.deformable import DeformableObjectCfg
 from embodichain.lab.sim.cfg.fluid import FluidObjectCfg
 
-from dataclasses import MISSING, fields
+from dataclasses import MISSING, field, fields
 from typing import (
     TYPE_CHECKING,
     Dict,
@@ -46,7 +46,6 @@ from typing import (
     Iterable,
     List,
     Literal,
-    Optional,
 )
 from tensordict import TensorDict, TensorDictBase
 
@@ -129,6 +128,7 @@ from embodichain.lab.gym.utils.trajectory_state import (
     export_observation_history,
 )
 from embodichain.data_pipeline.recording import build_recording_provenance
+from embodichain.lab.differentiation import DifferentiationCfg
 from embodichain.utils import configclass, logger
 from embodichain.utils.string import string_to_callable
 from embodichain.data import get_data_path
@@ -312,6 +312,7 @@ class EmbodiedEnvCfg(EnvCfg):
     - **robot**: `RobotCfg | RobotPresetCfg` (required) — one portable robot
         definition or replace-only complete alternatives selected by the active
         physics backend.
+    - **differentiation**: Optional functional transition for DifferentiableEnv tasks.
     - **control_parts**: Optional[List[str]] — named robot parts to control. If
         `None`, all controllable joints are used.
     - **active_joint_ids**: List[int] — explicit joint indices to use for
@@ -348,6 +349,10 @@ class EmbodiedEnvCfg(EnvCfg):
 
         # TODO: support more types of indirect light in the future.
         indirect: dict[str, Any] | None = None
+
+    differentiation: DifferentiationCfg | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
 
     robot: RobotCfg | RobotPresetCfg = MISSING
 
@@ -731,6 +736,8 @@ class EmbodiedEnv(BaseEnv):
             for sensor in self.sensors.values()
         )
 
+    _supports_differentiation = False
+
     @classmethod
     def __init_subclass__(cls, **kwargs):
         """Automatically wrap subclass demo-action builders with shape checks.
@@ -792,6 +799,8 @@ class EmbodiedEnv(BaseEnv):
                     raise TypeError("scene_preparation must return EmbodiedEnvCfg.")
                 if preparation_seed is not None:
                     cfg.seed = preparation_seed
+        if cfg.differentiation is not None and not self._supports_differentiation:
+            raise ValueError("env.differentiation requires a DifferentiableEnv task.")
         replay = getattr(cfg, "replay", None)
         if replay is not None:
             cfg = copy.deepcopy(cfg)
@@ -976,19 +985,24 @@ class EmbodiedEnv(BaseEnv):
                     "policy_request rollout recording requires an ActionManager."
                 )
             self._initialize_physical_objective()
-            self.expert_action_spec = build_expert_action_spec(
-                joint_names=[
-                    self.robot.joint_names[joint_id]
-                    for joint_id in self.active_joint_ids
-                ],
-                joint_command_mode=self.cfg.expert_trajectory.joint_command_mode,
-            )
-            self._expert_action_space = gym.spaces.Box(
-                low=-np.inf,
-                high=np.inf,
-                shape=(self.num_envs, self.expert_action_spec.width),
-                dtype=np.float32,
-            )
+            if cfg.differentiation is not None and not len(self.active_joint_ids):
+                # A free body driven by a wrench has no joint-space expert commands.
+                self.expert_action_spec = None
+                self._expert_action_space = None
+            else:
+                self.expert_action_spec = build_expert_action_spec(
+                    joint_names=[
+                        self.robot.joint_names[joint_id]
+                        for joint_id in self.active_joint_ids
+                    ],
+                    joint_command_mode=self.cfg.expert_trajectory.joint_command_mode,
+                )
+                self._expert_action_space = gym.spaces.Box(
+                    low=-np.inf,
+                    high=np.inf,
+                    shape=(self.num_envs, self.expert_action_spec.width),
+                    dtype=np.float32,
+                )
 
             dataset_terms = getattr(self.cfg.dataset, "__dict__", self.cfg.dataset)
             create_dataset = bool(dataset_terms) and not self.cfg.filter_dataset_saving
@@ -4563,7 +4577,7 @@ class EmbodiedEnv(BaseEnv):
         if self.cfg.control_parts:
             if len(self.cfg.active_joint_ids) > 0:
                 logger.log_error(
-                    f"Both control_parts and active_joint_ids are specified in the configuration. Please specify only one of them."
+                    "Both control_parts and active_joint_ids are specified in the configuration. Please specify only one of them."
                 )
 
             # Check env control parts are valid

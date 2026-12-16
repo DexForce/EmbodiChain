@@ -158,7 +158,8 @@ def test_segmented_discounted_return_restarts_discount_after_done() -> None:
 def test_complete_discounted_return_stops_after_first_done() -> None:
     observation = torch.zeros((1, 1))
     transitions = []
-    for reward, done in ((1.0, False), (2.0, True), (100.0, False)):
+    rewards = torch.tensor([1.0, 100.0, 4.0, 100.0], requires_grad=True)
+    for index, reward in enumerate(rewards):
         transitions.append(
             DifferentiableTransition(
                 observation=observation,
@@ -166,8 +167,9 @@ def test_complete_discounted_return_stops_after_first_done() -> None:
                     {"action": torch.zeros((1, 1))},
                     batch_size=[1],
                 ),
-                reward=torch.tensor([reward]),
-                terminated=torch.tensor([done]),
+                reward=reward.unsqueeze(0),
+                valid=torch.tensor([index != 1]),
+                terminated=torch.tensor([index == 2]),
                 truncated=torch.tensor([False]),
                 next_observation=observation,
                 info={},
@@ -179,7 +181,10 @@ def test_complete_discounted_return_stops_after_first_done() -> None:
         gamma=0.5,
     )
 
+    # An invalid reward consumes time but does not end the episode.
     assert torch.equal(returns, torch.tensor([2.0]))
+    returns.sum().backward()
+    torch.testing.assert_close(rewards.grad, torch.tensor([1.0, 0.0, 0.25, 0.0]))
 
 
 def test_complete_bootstrap_keeps_value_gradient_and_masks_finished_rows() -> None:
@@ -245,6 +250,11 @@ def test_action_adjoint_clip_is_per_environment_and_overflow_safe() -> None:
     assert stats.finite_rows == 3
     assert stats.clipped_rows == 2
     assert stats.nonfinite_rows == 1
+    assert stats.dropped_rows == 1
+    # A float32 norm may overflow even though both input elements are usable.
+    clipped = clip_batched_gradient_norm(torch.tensor([[3e38, 3e38]]), 1.0, stats)
+    torch.testing.assert_close(clipped, torch.full((1, 2), 2.0**-0.5))
+    assert stats.dropped_rows == 1
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
