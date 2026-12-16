@@ -123,7 +123,7 @@ def _write_handover_labels(env: Any, output_dir: Path) -> None:
     from embodichain.lab.gym.envs.task_program._grasp_preparation import (
         _program_grasp_inputs,
     )
-    from embodichain.lab.sim.affordance.grasp.cache import _cache_key
+    from embodichain.lab.sim.affordance.grasp.cache import _cache_key, _target_digest
 
     fixture = Path(__file__).parent / "data" / "handover_grasps.yaml"
     recorded = yaml.safe_load(fixture.read_text(encoding="utf-8"))
@@ -144,18 +144,17 @@ def _write_handover_labels(env: Any, output_dir: Path) -> None:
             recorded_key = _cache_key(
                 urdf, vertices, triangles, signature | {"engine": recorded["engine"]}
             )
-            labels = recorded["labels"][recorded_key]
-            torch.save(
-                {
-                    "grasp_pose": torch.tensor(
-                        labels["grasp_pose"], dtype=torch.float32
-                    ),
-                    "variant_pairs": torch.tensor(
-                        labels["variant_pairs"], dtype=torch.long
-                    ),
-                },
-                output_dir / f"{key}.pt",
+            labels = recorded["labels"][recorded_key].copy()
+            for field in ("grasp_pose", "open_length", "target_gap", "close_qpos"):
+                labels[field] = torch.tensor(labels[field], dtype=torch.float32)
+            labels["variant_pairs"] = torch.tensor(
+                labels["variant_pairs"], dtype=torch.long
             )
+            labels["saturated"] = torch.tensor(labels["saturated"], dtype=torch.bool)
+            # Verify the archived commands before rebinding to the installed engine.
+            assert labels["target_digest"] == _target_digest(recorded_key, labels)
+            labels["target_digest"] = _target_digest(key, labels)
+            torch.save(labels, output_dir / f"{key}.pt")
 
 
 def _run_real_sim_episode(

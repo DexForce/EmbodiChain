@@ -46,8 +46,11 @@ To run the DH PGI variant, use `task.dual_ur5_dh_pgi_140_80.yaml` in both comman
 
 ## Tianji Marvin
 
-Prepare the same two endpoint pairs using `task.tianji_marvin.yaml` before the
-first run of this deployment.
+Prepare both hands before the first run and after changing either hand's
+closing policy. The simulated Marvin fingers need a near-closed target to
+hold the can during transfer. This deployment sets `preload_ratio: 0.6`
+on both grippers. For the 63 mm can and a 101 mm maximum pad gap, the
+commanded gap is about 2.3 mm. Contact with the can limits actual travel.
 
 The elongated can lies across a narrow pickup stand in the arms' shared
 workspace. The stand leaves room below the finger pads, and both arms start
@@ -64,6 +67,9 @@ the lifted can in the shared pickup region instead of projecting it toward
 that origin.
 
 ```bash
+python -m embodichain affordance precompute-grasp-cache \
+  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml
+
 python -m embodichain run-task \
   --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml \
   --headless --viser --renderer hybrid --seed 0 --max_episodes 1 --filter-dataset-saving

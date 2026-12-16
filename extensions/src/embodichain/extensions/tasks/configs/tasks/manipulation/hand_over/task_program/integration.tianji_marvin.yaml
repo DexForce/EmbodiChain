@@ -42,6 +42,12 @@ profile:
     hand_over: simulation.configured_handover_pose
 
 runtime_services:
+  # The compliant fingers need a near-closed target to hold the can through transfer.
+  grasp_pose_generator_overrides:
+    left_eef:
+      preload_ratio: 0.6
+    right_eef:
+      preload_ratio: 0.6
   handover_pose_providers:
     - kind: configured_pose
       final_position: [0.45, -0.18, 0.825]
