@@ -369,6 +369,24 @@ and the differentiable last sample. Compare `test.strict`, `test.safe_hits`,
 three held-out scenes per AutoMate ID. These are held-out initial poses
 of training parts. Generalization to unseen CAD is outside this test.
 
+### Gear symmetry and score sensitivity
+
+For `gear`, `forge_gear` and the UR10e and Rizon gear tasks, report both
+`test.strict` (a specified angular index) and `test.gear_phase_hits` (any
+equivalent tooth position). The medium gear has 40 teeth. An orientation
+of −8.02° misses the specified index but is only 0.98° from its neighbor.
+Both scores retain the original 0.05 rad angular tolerance, axial and
+lateral alignment, tilt, grip, eight-step hold and episode penetration cap.
+For load feedback, `test.gear_phase_safe_hits` also requires the original
+load limit at every step. This diagnostic changes neither the training
+reward nor the contact approximation. In particular, the finite set of
+surface samples can behave differently at two equivalent tooth positions.
+
+For an existing run, reconstruct the per-scene mask with
+`_gear_phase_hold(data["trace"], data["turn_axial"])` from
+`run_manipulation.py` using its saved gear `test.npz`. Use the original
+index for keyed parts. Do not apply tooth symmetry to threaded parts.
+
 ### Edge grips and score sensitivity
 
 For a thin or deformable object report both `test.strict` and

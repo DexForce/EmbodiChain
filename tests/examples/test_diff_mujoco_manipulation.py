@@ -23,6 +23,7 @@ import torch
 
 from examples.learning.diff_mujoco_rl.core.runner import build_actor_only
 from examples.learning.diff_mujoco_rl.run_manipulation import (
+    _gear_phase_hold,
     _loaded_hold,
     _posture_targets,
 )
@@ -43,6 +44,22 @@ from examples.learning.diff_mujoco_rl.tasks.material_lift import (
 from examples.learning.diff_mujoco_rl.tasks.assembly_contact import distance_normal
 
 pytestmark = pytest.mark.no_sim
+
+
+def test_gear_phase_accepts_adjacent_tooth_but_preserves_hold_and_impact_limits() -> (
+    None
+):
+    # A UR10e trajectory ended at -8.02 degrees, within one degree of
+    # the adjacent tooth. Half a tooth is outside the angular tolerance.
+    trace = torch.zeros(9, 6, 9)
+    trace[1:, :, :2] = 1
+    metrics = torch.zeros(9, 6, 2)
+    metrics[:, :, 0] = torch.deg2rad(torch.tensor([-8.02, 9, 4.5, 0, 0, 0]))
+    trace[0, 3, 7] = 810
+    trace[1, 4, 0] = 0
+    metrics[-1, 5, 1] = 0.81
+    passed = _gear_phase_hold(trace.numpy(), metrics.numpy())
+    assert passed.tolist() == [True, True, False, False, False, False]
 
 
 def test_loaded_hold_counts_edge_grip_but_rejects_interrupted_support() -> None:

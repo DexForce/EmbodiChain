@@ -58,6 +58,23 @@ def _loaded_hold(trace: np.ndarray, grasp: np.ndarray, window: int) -> np.ndarra
     return (loaded & at_goal).all(axis=0)
 
 
+def _gear_phase_hold(trace: np.ndarray, turn_axial: np.ndarray) -> np.ndarray:
+    """Count an equivalent tooth position on the 40-tooth medium gear."""
+    if trace.shape[:2] != turn_axial.shape[:2] or len(trace) < 8:
+        raise ValueError("The gear check requires eight synchronized terminal steps")
+    pitch = 2 * np.pi / 40
+    yaw = turn_axial[-8:, :, 0]
+    phase = yaw - pitch * np.rint(yaw / pitch)
+    # The recorded seated flag already contains the absolute yaw gate.
+    # Reconstruct its other conditions from the synchronized measurements.
+    held_aligned = trace[-8:, :, :2].all(axis=2)
+    axial_mm = turn_axial[-8:, :, 1]
+    peak_um = trace[:, :, 7].max(axis=0)
+    return (peak_um < 800) & (
+        held_aligned & (axial_mm < 0.8) & (np.abs(phase) < 0.05)
+    ).all(axis=0)
+
+
 def _order_contacts(env: TableLift | PandaPin) -> None:
     """Opt in only on the dense, rigid models used here."""
     from mujoco_warp._src import constraint, types
@@ -240,12 +257,16 @@ def _evaluate(
                     err = pred - s[starts + h].flatten(0, 1)
                     res[f"xyz_{h}_mm"] = float(err[:, 9:12].norm(dim=1).mean() * 1000)
                     res[f"load_{h}_mae"] = float(err[:, 31:33].abs().mean())
+    gear_pass = None
     if assembly_samples:
         metrics = torch.stack(assembly_samples).cpu().numpy()
         if not np.isfinite(metrics).all():
             raise RuntimeError("Non-finite CAD evaluation")
         index = ev.parts.index.cpu().numpy()
         extra.update(turn_axial=metrics, part=np.array(ev.parts.names)[index])
+        if ev.parts.names == ["gear"]:
+            gear_pass = _gear_phase_hold(a, metrics)
+            res["gear_phase_hits"] = int(gear_pass.sum())
         res.update(
             peak_pen_p95_um=float(np.percentile(a[-1, :, 7], 95)),
             lateral_mm=float(a[-1, :, 8].mean()),
@@ -264,6 +285,8 @@ def _evaluate(
             raise RuntimeError("Non-finite contact loads")
         extra["load_limit_n"] = loads
         overloaded = (loads[..., 0] > loads[..., 1]).any(0)
+        if gear_pass is not None:
+            res["gear_phase_safe_hits"] = int((gear_pass & ~overloaded).sum())
         res.update(
             overloaded=int(overloaded.sum()),
             safe_hits=int((~overloaded & a[-1, :, 3].astype(bool)).sum()),
