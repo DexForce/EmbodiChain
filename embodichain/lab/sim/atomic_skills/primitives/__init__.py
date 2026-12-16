@@ -57,6 +57,7 @@ from .move_joints import (
 )
 from .open_door import OpenDoor, OpenDoorGoal, OpenDoorOptions
 from .pick_up import (
+    DownstreamFeasibility,
     ContactPickUpGoal,
     ContactGraspGoal,
     GraspGoal,
@@ -147,6 +148,7 @@ __all__ = [
     "OpenDoorGoal",
     "OpenDoorOptions",
     "PickUp",
+    "DownstreamFeasibility",
     "PickUpOptions",
     "Place",
     "PlaceGoal",

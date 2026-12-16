@@ -111,6 +111,7 @@ class _AntipodalMeshBackend:
         approach_alignment_angle: float | None = None,
         check_collision: bool = True,
         disk_cache: bool = True,
+        force_refresh: bool = False,
         prepared: _AntipodalMeshBackend | None = None,
         closing_geometry: SampledHandGeometry | None = None,
         closing_ground_height_m: float | None = None,
@@ -131,6 +132,7 @@ class _AntipodalMeshBackend:
             ranking_weights: Relative angle and center weights.
             check_collision: Construct and use the fixed-hand checker; false
                 serves explicit unqualified proposal queries only.
+            force_refresh: Skip stale pair annotations even if first opened for clearance.
             prepared: Same-generator backend whose immutable mesh/annotation
                 buffers can be shared across qualification modes.
             interactive_annotation: Whether to select a region through Viser.
@@ -166,9 +168,8 @@ class _AntipodalMeshBackend:
             device=self.device,
         )
         half_turn = torch.diag(vertices.new_tensor([-1, -1, 1, 1]))
-        self._contact_half_turn = (
-            calibration @ half_turn @ torch.linalg.inv(calibration)
-        )
+        self._tcp_from_grasp = torch.linalg.inv(calibration)
+        self._contact_half_turn = calibration @ half_turn @ self._tcp_from_grasp
         if check_collision:
             self._collision_checker = GripperCollisionChecker(
                 object_mesh_verts=vertices,
@@ -195,7 +196,7 @@ class _AntipodalMeshBackend:
         )
 
         # Load cached antipodal pairs for the whole mesh if available.
-        if prepared is None and disk_cache:
+        if prepared is None and disk_cache and not force_refresh:
             cache_path = self._get_cache_dir(self.vertices, self.triangles)
             if os.path.exists(cache_path):
                 logger.log_info(
@@ -204,6 +205,27 @@ class _AntipodalMeshBackend:
                 self._hit_point_pairs = torch.tensor(
                     np.load(cache_path), dtype=torch.float32, device=self.device
                 )
+
+    def open_gripper_clearance(self, object_to_tcp: torch.Tensor) -> torch.Tensor:
+        """Check object-local TCPs against the same open surfaces used for grasps."""
+        import warp as wp
+
+        if self._collision_checker is None:
+            raise RuntimeError("Open-gripper checks require a collision backend.")
+        # Standalone queries can precede both simulation setup and grasp sampling.
+        wp.init()
+        poses = object_to_tcp.reshape(-1, 4, 4).to(
+            device=self.device, dtype=torch.float32
+        )
+        canonical = poses @ self._tcp_from_grasp.to(poses)
+        colliding, _ = self._collision_checker.query(
+            torch.eye(4, device=self.device, dtype=poses.dtype),
+            canonical,
+            is_filter_ground_collision=False,
+            collision_threshold=self._collision_threshold,
+        )
+        clear = ~colliding & torch.isfinite(canonical).all(dim=(-1, -2))
+        return clear.reshape(object_to_tcp.shape[:-2]).to(object_to_tcp.device)
 
     @property
     def is_prepared(self) -> bool:

@@ -479,6 +479,7 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
         mesh_triangles: torch.Tensor,
         *,
         proposals_only: bool = False,
+        clearance_only: bool = False,
     ) -> _AntipodalMeshBackend:
         """Return the lazily prepared backend for one mesh."""
         _validate_mesh_geometry(mesh_vertices, mesh_triangles)
@@ -486,6 +487,8 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
         cache = self._proposal_backends if proposals_only else self._backends
         backend = cache.get(key)
         if backend is not None:
+            if not clearance_only and not backend.is_prepared:
+                backend.annotate()
             return backend
 
         for entries in (self._backends, self._proposal_backends):
@@ -493,7 +496,8 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
         other_cache = self._backends if proposals_only else self._proposal_backends
         prepared = other_cache.get(key)
         if prepared is not None and not prepared.is_prepared:
-            prepared = None
+            # A clearance-only query may have prepared the mesh but no pairs.
+            prepared.annotate()
 
         algorithm = self._algorithm_cfg
         collision = self._collision_cfg
@@ -528,6 +532,7 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
             filter_ground_collision=collision.filter_ground_collision,
             collision_threshold=collision.collision_threshold,
             check_collision=not proposals_only,
+            force_refresh=annotation.force_refresh,
             prepared=prepared,
             **({} if annotation.disk_cache else {"disk_cache": False}),
             **(
@@ -540,7 +545,11 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
                 else {}
             ),
         )
-        if prepared is None and (annotation.force_refresh or not backend.is_prepared):
+        if (
+            not clearance_only
+            and prepared is None
+            and (annotation.force_refresh or not backend.is_prepared)
+        ):
             backend.annotate()
         cache[key] = backend
         return backend
@@ -566,6 +575,37 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
             Antipodal contact pairs with shape ``(K, 2, 3)``.
         """
         return self._backend(mesh_vertices, mesh_triangles).antipodal_pairs
+
+    def open_gripper_clearance(
+        self,
+        mesh_vertices: torch.Tensor,
+        mesh_triangles: torch.Tensor,
+        object_to_tcp: torch.Tensor,
+    ) -> torch.Tensor:
+        """Test the configured open gripper against a single target mesh.
+
+        This discrete check uses the same surface samples and collision threshold
+        as grasp generation. Object-local poses imply no world ground plane.
+
+        Args:
+            mesh_vertices: Object-local vertices in metres, shape ``(V, 3)``.
+            mesh_triangles: Triangle indices, shape ``(F, 3)``.
+            object_to_tcp: Runtime TCP poses in the object frame, shape ``(..., 4, 4)``.
+
+        Returns:
+            Boolean mask on the TCP input device with the same leading shape.
+            Only finite poses free of sampled object collisions return True.
+        """
+        if (
+            not isinstance(object_to_tcp, torch.Tensor)
+            or not object_to_tcp.is_floating_point()
+            or object_to_tcp.shape[-2:] != (4, 4)
+        ):
+            raise ValueError(
+                "object_to_tcp must be a floating tensor of shape (..., 4, 4)."
+            )
+        backend = self._backend(mesh_vertices, mesh_triangles, clearance_only=True)
+        return backend.open_gripper_clearance(object_to_tcp)
 
     @staticmethod
     def _approach_directions(

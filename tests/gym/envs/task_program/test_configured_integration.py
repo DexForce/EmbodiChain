@@ -5768,6 +5768,46 @@ def test_contact_path_options_decode_and_keep_inactive_identity() -> None:
             _decode_skill_options(declaration, path="options")
 
 
+def test_downstream_feasibility_is_opt_in_and_pick_only() -> None:
+    from embodichain.lab.sim.atomic_skills import DownstreamFeasibility
+    from embodichain.lab.task_program.integrations.catalog import _canonical_value
+
+    default = _canonical_value(PickUpOptions())["fields"]
+    assert "downstream_feasibility" not in default
+    assert "downstream_place_options" not in default
+    pick = _decode_skill_options(
+        {
+            "kind": "pick_up",
+            "downstream_feasibility": {
+                "path_samples": 6,
+                "candidate_batch_size": 8,
+                "check_retreat": False,
+                "check_release_clearance": True,
+                "max_joint_step": [0.1, 0.2],
+                "segment_duration": 0.75,
+            },
+        },
+        path="options",
+    )
+    assert pick.downstream_feasibility == DownstreamFeasibility(
+        path_samples=6,
+        candidate_batch_size=8,
+        check_retreat=False,
+        check_release_clearance=True,
+        max_joint_step=(0.1, 0.2),
+        segment_duration=0.75,
+    )
+    assert "downstream_feasibility" in _canonical_value(pick)["fields"]
+    for declaration in (
+        {"kind": "axis_align", "downstream_feasibility": {}},
+        {"kind": "place", "downstream_feasibility": {}},
+        {"kind": "pick_up", "downstream_place_options": {}},
+        {"kind": "pick_up", "downstream_feasibility": {"unknown": True}},
+    ):
+        with pytest.raises(ValueError, match="unsupported fields"):
+            _decode_skill_options(declaration, path="options")
+
+
 def test_least_joint_motion_options_decode_and_keep_inactive_identity() -> None:
     from embodichain.lab.task_program.integrations.catalog import _canonical_value
     from embodichain.lab.sim.atomic_skills import HandOverOptions

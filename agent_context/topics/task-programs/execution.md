@@ -240,6 +240,9 @@ symbolic state only when it declares no effect contract. Declaring a held
 effect or phase does not certify physical attachment or weaken the selected
 assurance; verified acquisition still requires its measured monitor. A release
 or transfer target contributes to pickup look-ahead and then ends that chain.
+With sampled downstream screening enabled, the compiler also carries the
+resolved native Place options to PickUp. Preserve the distinction between
+ordinary transport waypoints and a final native Place when adding lowerers.
 
 ## MLLM boundary
 
