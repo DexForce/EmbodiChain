@@ -357,3 +357,92 @@ def test_loaded_gripper_reward_matches_finite_difference(
                 assert (o[:, -9:-1] == 1).all() and (env._prev_action == 1).all()
     finally:
         env.close()
+
+
+@pytest.mark.parametrize("task", ["pin", "panda", "openarm"])
+def test_study_force_ablation_changes_only_the_load_derivative(task: str) -> None:
+    """State gradients survive when only the explicit pressure path is disabled."""
+    from examples.learning.diff_mujoco_rl.tasks.gradient_study import (
+        StudyLift,
+        StudyPin,
+    )
+
+    st = torch.zeros(1, 31)
+    st[:, 9:12] = torch.tensor([0.0001, 0.0, 0.026])
+    st[:, 12] = 1.0
+    st.requires_grad_()
+    x = st.detach().clone()
+    target = torch.tensor([0.0, 0.0, 0.025])
+    if task == "pin":
+        env = StudyPin.__new__(StudyPin)
+        env.target = target
+        force = torch.zeros(1, 3, 17)
+        force[:, :, 2] = torch.tensor([-0.004, 0.004, 0.0])
+        force[:, :, 3] = torch.tensor([0.041, 0.041, 0.02])
+        force[:, :, 16] = 2.0
+        force.requires_grad_()
+        act = torch.zeros(1, 4)
+
+        def evaluate():
+            return env._control_reward(x, st, act, act, force)
+
+    else:
+        env = StudyLift.__new__(StudyLift)
+        env.goal = torch.tensor([0.0, 0.0, 0.155])
+        env.robot = task
+        a, b = [torch.tensor([[0.0, k, 0.025]]) for k in (-0.03, 0.03)]
+        force = torch.full((1, 2), 0.6, requires_grad=True)
+        act = torch.zeros(1, 8)
+
+        def evaluate():
+            return env._reward(x, st, (a, b, st[:, 9:12]), act, act, force)
+
+    full = evaluate()
+    dx, df = torch.autograd.grad(full.sum(), (st, force))
+    assert torch.isfinite(dx).all() and dx.abs().max() > 0
+    if task == "pin":
+        assert (df[0, :2, 16] > 0).all() and df[0, 2, 16] < 0
+    else:
+        assert (df > 0).all()
+    env.force_grad = False
+    stopped = evaluate()
+    torch.testing.assert_close(full, stopped, rtol=0, atol=0)
+    sx, sf = torch.autograd.grad(stopped.sum(), (st, force), allow_unused=True)
+    assert sf is None
+    torch.testing.assert_close(sx, dx)
+
+
+@pytest.mark.gpu
+def test_physical_probe_preserves_collector_and_pin_state(tmp_path) -> None:
+    """Executing a proposal must not advance the real episode, reset RNG or feed."""
+    from examples.learning.diff_mujoco_rl.core.runner import build_actor_critic
+    from examples.learning.diff_mujoco_rl.physical_update import PhysicalUpdate
+    from examples.learning.diff_mujoco_rl.tasks.gradient_study import StudyPin
+    from examples.learning.diff_mujoco_rl.tasks.lift_models import ASSETS
+
+    if not torch.cuda.is_available() or not (ASSETS / "panda.xml").is_file():
+        pytest.skip("Requires CUDA and Panda")
+    pytest.importorskip("dexsim.engine.newton_physics._pure_mujoco_forest_gpu")
+    env = StudyPin(16, seed=11)
+    try:
+        env.reset(seed=11)
+        policy = build_actor_critic(env.obs_dim, 4, env.device, hidden=(32, 16))
+        raw = torch.tensor([1.3, -1.2, 0.0, 0.0], device=env.device).expand(16, -1)
+        obs, *_ = env.step(raw)
+        torch.testing.assert_close(obs[:, 32:36], raw.clamp(-1, 1))
+        torch.testing.assert_close(env._prev_action, raw.clamp(-1, 1))
+        assert raw[0, 0] > 1
+        update = PhysicalUpdate(env, tmp_path, force_grad=True)
+        state, info = env.capture_checkpoint_state()
+        before = [v.clone() for v in state]
+        count = env.interactions
+        for _ in range(4):
+            update.update(policy, None)
+        after, meta = env.capture_checkpoint_state()
+        assert update.checked == 16 * 28 * 8 and update.extra >= 16 * 8
+        assert env.interactions == count and policy.training
+        for a, b in zip(before, after, strict=True):
+            assert torch.equal(a, b)
+        assert torch.equal(meta["step_count"], info["step_count"])
+    finally:
+        env.close()

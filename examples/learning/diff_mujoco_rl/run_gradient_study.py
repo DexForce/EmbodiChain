@@ -1,0 +1,291 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+
+"""Run fixed-budget physical-gradient comparisons and extended PPO controls."""
+
+from __future__ import annotations
+import argparse
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+import torch
+import numpy as np
+
+from .core import runner
+from .physical_update import PhysicalUpdate
+from .run_manipulation import STEPS, VAL, _evaluate, _order_contacts, _put
+from .tasks.gradient_study import StudyLift, StudyPin
+
+__all__ = ["main"]
+# New evaluation scenes, kept separate from all five rounds of method development.
+HELD_OUT = 810036
+
+
+def _fingerprint(module: torch.nn.Module) -> str:
+    h = hashlib.sha256()
+    for t in module.state_dict().values():
+        h.update(t.detach().contiguous().cpu().numpy().tobytes())
+    return h.hexdigest()
+
+
+def _run(args, train, ev, folder):
+    method = args.method
+    cfg = runner.BenchConfig(
+        task_name=args.task,
+        algo="apg" if method == "apg" else "ppo",
+        num_envs=args.num_envs,
+        eval_envs=args.eval_envs,
+        total_steps=args.steps,
+        eval_interval_steps=args.steps // args.intervals,
+        horizon=16,
+        ppo_horizon=16,
+        seed=args.seed,
+        hidden=(128, 64),
+        actor_lr=0.002,
+        cosine_lr=args.task != "pin",
+        ppo_initial_std=0.6 if args.task == "pin" else 0.32,
+        ppo_ent_coef=0.005 if args.task == "pin" else 0.0,
+        out_dir=str(folder),
+    )
+    helper = (
+        PhysicalUpdate(train, folder, force_grad=method == "force")
+        if method in ("state", "force")
+        else None
+    )
+    meta = dict(
+        task=args.task,
+        method=method,
+        steps=args.steps,
+        seed=args.seed,
+        worlds=args.num_envs,
+        holdout=HELD_OUT,
+        force_grad=method in ("apg", "force"),
+        ordered_contacts=True,
+        source=os.getenv("STUDY_SOURCE"),
+        engine=os.getenv("STUDY_ENGINE"),
+    )
+    started = time.perf_counter()
+    clock = 0.0
+    duration = 0.0
+    rows = []
+    comparisons = {}
+    pending = {}
+    if args.match:
+        for other in ("state", "force"):
+            ref = json.loads(
+                (
+                    args.out / f"{args.task}_{other}_{args.seed}" / "complete.json"
+                ).read_text()
+            )
+            if (
+                any(
+                    ref[key] != meta[key]
+                    for key in ("task", "steps", "worlds", "seed", "source", "engine")
+                )
+                or ref["method"] != other
+            ):
+                raise ValueError("Incompatible control budgets")
+            m = ref["validations"][-1]
+            pending[other + "_time"] = ("seconds", m["train_seconds"])
+            pending[other + "_forward"] = ("steps", args.steps + m["extra_steps"])
+
+    def pause():
+        nonlocal duration
+        torch.cuda.synchronize()
+        if clock:
+            duration += time.perf_counter() - clock
+
+    def resume():
+        nonlocal clock
+        torch.cuda.synchronize()
+        clock = time.perf_counter()
+
+    def assess(policy, norm, name, seed):
+        r = _evaluate(ev, policy, norm, seed, folder / f"{name}.npz")
+        r["strict"] = r.get("opposed_hits", r["hits"])
+        if args.task == "pin":
+            with np.load(folder / f"{name}.npz") as values:
+                trace = values["trace"]
+                r.update(
+                    xy_um=r["lateral_mm"] * 1000,
+                    xy_p95_um=float(np.percentile(trace[-1, :, 8] * 1000, 95)),
+                    pen_p95_um=float(np.percentile(trace[-1, :, 7], 95)),
+                )
+        return r
+
+    def save(policy, norm, name, step):
+        path = folder / f"{name}.pt"
+        torch.save(
+            dict(
+                **meta,
+                at_step=step,
+                actor=policy.state_dict(),
+                norm=norm.state_dict() if norm else None,
+            ),
+            path.with_suffix(".tmp"),
+        )
+        path.with_suffix(".tmp").replace(path)
+
+    def evaluate(e, policy, *, obs_normalizer=None, seed=0):
+        if e is not ev:
+            raise RuntimeError("Unexpected evaluation environment")
+        pause()
+        i = len(rows)
+        step = train.interactions
+        if step != i * cfg.eval_interval_steps:
+            raise RuntimeError(f"Schedule mismatch {step} {i}")
+        if not i:
+            meta["initial_actor"] = _fingerprint(policy.actor)
+            meta["initial_env"] = hashlib.sha256(
+                train._phys_state.cpu().numpy().tobytes()
+            ).hexdigest()
+        r = assess(policy, obs_normalizer, f"val{i}", VAL)
+        r.update(
+            steps=step,
+            train_seconds=duration,
+            peak_mib=torch.cuda.max_memory_allocated() / 2**20,
+            **(helper.metrics() if helper else {"extra_steps": 0}),
+        )
+        save(policy, obs_normalizer, f"val{i}", step)
+        rows.append(r)
+        _put(folder / f"val{i}.json", r)
+        if step == args.steps:
+            save(policy, obs_normalizer, "final", step)
+            meta["test"] = assess(policy, obs_normalizer, "test", HELD_OUT)
+            _put(folder / "test.json", meta["test"])
+        print(
+            "STUDY", step, r["strict"], round(duration, 2), r["extra_steps"], flush=True
+        )
+        resume()
+        return r
+
+    def after_update(policy, norm):
+        if helper:
+            helper.update(policy, norm)
+        if train.interactions % (8 * 16 * args.num_envs) == 0:
+            _put(
+                folder / "progress.json",
+                dict(
+                    steps=train.interactions,
+                    seconds=duration + time.perf_counter() - clock,
+                    **(helper.metrics() if helper else {}),
+                ),
+            )
+
+    def extend(steps, policy):
+        if not pending:
+            return False
+        pause()
+        if train.interactions != steps:
+            raise RuntimeError("Incorrect extension counter")
+        at_checkpoint = None
+        for key, (unit, budget) in list(pending.items()):
+            if (duration if unit == "seconds" else steps) >= budget:
+                save(policy, None, key, steps)
+                if at_checkpoint is None:
+                    r = assess(policy, None, key, HELD_OUT)
+                    at_checkpoint = (key, r.copy())
+                else:
+                    source, metrics = at_checkpoint
+                    (folder / f"{key}.npz").write_bytes(
+                        (folder / f"{source}.npz").read_bytes()
+                    )
+                    r = metrics.copy()
+                r.update(steps=steps, train_seconds=duration, unit=unit, target=budget)
+                comparisons[key] = r
+                del pending[key]
+                _put(folder / f"{key}.json", r)
+                print("MATCH", key, r["strict"], steps, round(duration, 2), flush=True)
+        resume()
+        return bool(pending)
+
+    torch.cuda.reset_peak_memory_stats()
+    runner.run_benchmark(
+        lambda n, prec, sd: train if sd == args.seed else ev,
+        cfg,
+        evaluation_callback=evaluate,
+        auxiliary_update=after_update,
+        ppo_continue=extend if args.match else None,
+    )
+    if (
+        pending
+        or len(rows) != args.intervals + 1
+        or len({r["sha"] for r in rows}) != 1
+        or meta["test"]["sha"] == rows[0]["sha"]
+    ):
+        raise RuntimeError("Evaluation failed coverage checks")
+    _put(
+        folder / "complete.json",
+        dict(
+            **meta,
+            validations=rows,
+            matched=comparisons,
+            wall_seconds=time.perf_counter() - started,
+        ),
+    )
+    print("DONE", method, meta["test"]["strict"], flush=True)
+
+
+def main() -> None:
+    """Compare APG, PPO and PPO with a state or state-plus-load correction."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--task", required=True, choices=["panda", "openarm", "pin"])
+    parser.add_argument(
+        "--method", required=True, choices=["apg", "ppo", "state", "force"]
+    )
+    parser.add_argument("--seed", type=int, default=11)
+    parser.add_argument("--num-envs", type=int, default=512)
+    parser.add_argument("--eval-envs", type=int, default=256)
+    parser.add_argument("--steps", type=int, default=STEPS)
+    parser.add_argument("--intervals", type=int, default=8)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--match", action="store_true")
+    args = parser.parse_args()
+    if min(
+        args.steps, args.num_envs, args.eval_envs, args.intervals
+    ) <= 0 or args.steps % (16 * args.num_envs * args.intervals):
+        parser.error("Each validation interval must contain whole PPO batches")
+    if args.match and args.method != "ppo":
+        parser.error("Only plain PPO can be extended")
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.use_deterministic_algorithms(True)
+    torch.set_float32_matmul_precision("highest")
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    folder = args.out / f"{args.task}_{args.method}_{args.seed}"
+    folder.mkdir(exist_ok=False, parents=True)
+    if args.task == "pin":
+        train = StudyPin(args.num_envs, seed=args.seed)
+        ev = StudyPin(args.eval_envs)
+    else:
+        train = StudyLift(
+            args.task, args.num_envs, seed=args.seed, curriculum_steps=args.steps
+        )
+        ev = StudyLift(args.task, args.eval_envs)
+    try:
+        for env in (train, ev):
+            _order_contacts(env)
+        _run(args, train, ev, folder)
+    finally:
+        train.close()
+        ev.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -36,7 +36,7 @@ RADIUS = 0.003993
 CLEARANCE = 57e-6
 
 
-def pin_scene() -> str:
+def pin_scene(*, cylinder: bool = False) -> str:
     """Replace the lift cube with an unconstrained pin between two physical pads."""
     model = ET.fromstring(build("panda"))
     wb = model.find("worldbody")
@@ -88,6 +88,12 @@ def pin_scene() -> str:
         conaffinity="5",
         friction=".3 .005 .0001",
     )
+    if cylinder:
+        # A true cylinder removes the chamfer. Use only for a separate transfer test.
+        model.remove(asset)
+        geom = pin.find("geom")
+        geom.attrib.pop("mesh")
+        geom.attrib.update(type="cylinder", size=f"{RADIUS} .025")
     return ET.tostring(model, encoding="unicode")
 
 

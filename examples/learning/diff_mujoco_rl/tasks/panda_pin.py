@@ -65,8 +65,10 @@ class PandaPin(DiffMuJoCoBaseEnv):
         precision_mode: str = "fp32_refined",
         seed: int = 0,
         device: str = "cuda:0",
+        *,
+        cylinder: bool = False,
     ) -> None:
-        xml = pin_scene()
+        xml = pin_scene(cylinder=cylinder)
         super().__init__(
             xml=xml,
             num_envs=num_envs,
@@ -219,6 +221,9 @@ class PandaPin(DiffMuJoCoBaseEnv):
     ):
         raise RuntimeError("PandaPin.step aggregates contacts before scoring")
 
+    def _control_reward(self, x, st, a, prev, contacts):
+        return self._reward(x, st, a, prev)
+
     def step(self, action: torch.Tensor) -> tuple:
         """Track wall penetration at 2 kHz, score contact at control boundaries before reset."""
         self.interactions += self.num_envs
@@ -229,6 +234,8 @@ class PandaPin(DiffMuJoCoBaseEnv):
         forces = []
         for _ in range(self.control_substeps):
             st, c = self.adjoint.step(st, ctrl)
+            if self.validity_trace is not None:
+                self.validity_trace.append(self.adjoint.last_adjoint_valid)
             forces.append(
                 torch.stack((c[:, :, 0], c[:, :, 3], c[:, :, 16]), dim=2).detach()
             )
@@ -245,7 +252,7 @@ class PandaPin(DiffMuJoCoBaseEnv):
         tick = self._step_count + 1
         done = tick >= self.max_episode_steps
         feed = self._cmd(a)
-        obs = self._obs(st, feed, tick, action)
+        obs = self._obs(st, feed, tick, a)
         info = dict(
             terminal_observation=obs,
             near=both,
@@ -257,9 +264,9 @@ class PandaPin(DiffMuJoCoBaseEnv):
             peak_um=self.peak,
             error_mm=xy * 1000,
         )
-        reward = self._reward(x, st, a, self._prev_action)
+        reward = self._control_reward(x, st, a, self._prev_action, c)
         self._phys_state = st
-        self._prev_action = action
+        self._prev_action = a
         self.feed = feed
         self._step_count = tick
         self._last_con_out = con
@@ -268,7 +275,7 @@ class PandaPin(DiffMuJoCoBaseEnv):
             self._phys_state = torch.where(
                 mask, self._sample_initial_state(self.num_envs), st
             )
-            self._prev_action = torch.where(mask, 0.0, action)
+            self._prev_action = torch.where(mask, 0.0, a)
             self._last_con_out = torch.where(mask[:, :, None], 0.0, con)
             self._step_count = torch.where(done, 0, tick)
             self._reset_task_buffers(done)
@@ -302,7 +309,7 @@ class PandaPin(DiffMuJoCoBaseEnv):
     ) -> tuple:
         """Apply physical features, reward and timeout to imagined states."""
         return (
-            self._obs(y, y[:, 31], y[:, 32], act),
+            self._obs(y, y[:, 31], y[:, 32], act.clamp(-1, 1)),
             self._reward(s, y, act.clamp(-1, 1), prev),
             y[:, 32] >= 150,
         )

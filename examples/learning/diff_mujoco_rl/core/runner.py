@@ -290,12 +290,15 @@ def run_benchmark(
     auxiliary_update: Callable[[nn.Module, Any], None] | None = None,
     training_state_callback: Callable[[dict[str, Any]], None] | None = None,
     checkpoint_callback: Callable[[nn.Module, Any], None] | None = None,
+    ppo_continue: Callable[[int, nn.Module], bool] | None = None,
 ) -> dict[str, Any]:
     """Run one algorithm and record its learning curve.
 
     An optional evaluator replaces the default policy evaluation at step zero
     and each recorded interval, excluding the unrecorded warm-up. The final
     callback gets the policy and any external observation normalizer.
+    For compute-matched controls, ppo_continue can sample additional whole
+    batches after the fixed-budget evaluation. It owns extension snapshots.
     """
     actor_sched = critic_sched = None
 
@@ -386,7 +389,9 @@ def run_benchmark(
         env_steps = 0
         next_eval = cfg.eval_interval_steps
         upd = 0
-        while env_steps < cfg.total_steps:
+        while env_steps < cfg.total_steps or (
+            ppo_continue is not None and ppo_continue(env_steps, policy)
+        ):
             rollout = buffer.start_rollout()
             rollout = collector.collect(num_steps=rollout_steps, rollout=rollout)
             buffer.add(rollout)
@@ -395,6 +400,8 @@ def run_benchmark(
                 auxiliary_update(policy, None)
             upd += 1
             env_steps += batch_total
+            if env_steps > cfg.total_steps and ppo_continue is not None:
+                continue
             if env_steps >= next_eval or env_steps >= cfg.total_steps:
                 torch.cuda.synchronize()
                 wall = time.perf_counter() - t0

@@ -226,3 +226,60 @@ optimizer, scheduler, RNG, environment and optional auxiliary replay state.
 SuperMimic also stores the world model, critic and physical replay buffer.
 These files support diagnosis. They do not implement a resume command or
 guarantee bitwise reproducibility of external simulation kernels.
+
+## Compare physical gradients at fixed data and compute budgets
+
+Use the ordered-contact overlay above for **every** method. Install matching
+DexSim Python and native adjoint builds with per-world inverse weights,
+unaligned constraints and cylinder support. Set `STUDY_ENGINE` and
+`STUDY_SOURCE` to stable build identifiers for the output metadata. Use one
+GPU per task at a time. The following commands assume the model assets and
+the overlay have already been prepared.
+
+```bash
+set -e
+study=examples.learning.diff_mujoco_rl.run_gradient_study
+for task in panda openarm pin; do
+  for method in state force; do
+    python -m "$study" --task "$task" --method "$method" --seed 11 --out outputs/study
+  done
+  python -m "$study" --task "$task" --method ppo --match --seed 11 --out outputs/study
+  python -m "$study" --task "$task" --method apg --seed 11 --out outputs/study
+done
+```
+
+Use a fresh output directory for a different build or schedule. All four
+methods use the same forward reward. For lifts the finger pads approach
+opposite faces of the block. Bilateral load gates transport and settling
+rewards. The policy receives no action targets. Pin insertion retains the
+IK controller and adds a smooth reward for support and a wall load penalty
+at the last physics substep. Penetration is still checked at every substep.
+
+* `ppo` trains with sampled returns. `apg` differentiates 16-step segments.
+* `state` and `force` run PPO with an extra actor update every fourth batch
+  when the next eight steps fit before the reset. Both propagate gradients
+  through the physical transition, including contact. Only `force` also
+  differentiates the reward with respect to measured contact loads.
+* The correction uses the deterministic actor on a saved training batch.
+  Only worlds with bilateral contact during the segment, finite return and
+  valid substeps contribute. Replay the normalized step of length 0.002
+  from the same states. Keep it if the masked discounted return improves,
+  the mean policy KL stays below 0.001 and at least 98% of eligible worlds
+  retain some bilateral contact. Restore the training states and counters
+  after each probe. `updates.jsonl` includes skipped and rejected proposals.
+
+Compare `test.strict` in each `complete.json` on the same new held-out scenes
+(seed 810036). For lifts, use the conjunction of opposed contact,
+lift and reach throughout the final half-second to reconstruct individual
+successes. The old trace channel 3 alone is insufficient. For insertion use
+the final success flag and inspect both alignment and peak penetration.
+
+Run plain PPO last among the PPO variants for `--match`. This continues
+one PPO trajectory beyond the fixed checkpoint. The four `matched` entries
+use the first whole batch at or above each target. The `*_forward` targets
+include probes and candidate replays, with one forward step per world per
+control tick. The `*_time` targets use synchronized training time including
+optimizer and correction work but excluding scheduled evaluations and
+their checkpoint writes. Compare actual steps and seconds as well as the
+targets. Hardware load and evaluation-scene uncertainty affect these
+comparisons. A single training seed cannot quantify training variability.

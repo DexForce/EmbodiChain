@@ -149,6 +149,7 @@ class DiffMuJoCoBaseEnv(ABC):
         self.precision_mode = str(precision_mode)
         self._seed = int(seed)
         self.graph_capture_mode: bool = False
+        self.validity_trace: list[torch.Tensor] | None = None
 
         self.solver = build_pure_mujoco_solver(
             xml,
@@ -310,6 +311,8 @@ class DiffMuJoCoBaseEnv(ABC):
         for _ in range(self.control_substeps):
             wrench = self._step_wrench(st)
             st, con_out = self.adjoint.step(st, ctrl, wrench, params=params)
+            if self.validity_trace is not None:
+                self.validity_trace.append(self.adjoint.last_adjoint_valid)
             con_accum = con_out if con_accum is None else (con_accum + con_out)
         assert con_accum is not None
         con_avg = con_accum / float(self.control_substeps)
