@@ -4,7 +4,7 @@ DexSim's unified renderer lets a native window and offscreen camera groups
 use FastRT, OfflineRT, or Raster independently. Set `RenderCfg.renderer` to
 `"fast-rt"` or `"rt"` for the initial pass of both targets, then choose
 `pipeline_residency` before creating `SimulationManager`. The unified API is
-available in DexSim 0.7.0rc1. SDK builds without it use the equivalent legacy
+available in DexSim 0.7.0. SDK builds without it use the equivalent legacy
 renderer.
 
 | `pipeline_residency` | Startup and runtime behavior |

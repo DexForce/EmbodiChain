@@ -118,7 +118,7 @@ for internal registry access, environment selection, source development, and
 dependency locks.
 
 The published image digests in the container guide's validation record belong
-to the earlier DexSim 0.5.1rc1 runtime. For this checkout's DexSim 0.6.0rc1
+to the earlier DexSim 0.5.1rc1 runtime. For this checkout's DexSim 0.7.0
 requirements, build a candidate from the current source or follow the guide's
 source-development instructions to update the selected environment.
 

@@ -4,6 +4,12 @@ These examples use one Newton Arena on CUDA device 0 with full-surface
 rigid–soft contact. Install the repository's pinned DexSim 0.7.0 wheel
 for DexUniCHA support.
 
+The examples select `solver_type="dexuni"` and `kernel="cha"` in
+`NewtonPhysicsCfg.solver_cfg`. The resolved solver name is `dexunicha`.
+Keep the external `collision_cfg` enabled for full-surface contacts.
+See the [kernel selection guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md)
+and [panel material fields](../../../docs/source/overview/sim/sim_surface_deformable_object.md).
+
 Run without presentation flags for the native window. Use `--headless` for
 physics only or `--video path.mp4` for offscreen 1280 × 720 recording at
 30 fps. Recording requires OfflineRT, ImageIO and imageio-ffmpeg with libx264.

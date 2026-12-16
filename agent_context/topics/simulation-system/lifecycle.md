@@ -87,8 +87,9 @@ unsupported in this path; see [cable state and reset](deformables.md#cable-objec
 DexUniCHA seeds configured joint positions before Spawn captures model defaults.
 The manager resets complete selected Arenas with `Scene.reset(reset_clock=False)`
 to restore solver history and physical state. Physical exclusions fail before
-reset. The manager restores facade materials, mass properties and interpolation
-caches for the selected rows.
+reset. Explicit state writes can change Newton's joint defaults. Restore
+configured positions and hold targets, clear velocities and efforts, and
+reset materials, mass properties and interpolation caches for selected rows.
 
 `destroy(exit_process=False)` queues native cleanup. Flush with
 `SimulationManager.flush_cleanup_queue()` after caller scene/object locals

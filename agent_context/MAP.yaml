@@ -12,7 +12,8 @@ topics:
     TetrahedralModelCfg, TriangleSurfaceModelCfg, MaterialPointModelCfg, MJMPM,
     DeformableAttachmentCfg, DeformableCollisionFilterDesc, attachment_rest_lengths, ParticleSeamReleaseCfg, ParticleCurveDriveCfg, deformable attachment, composite USD, 组合 USD, 粒子缝线, 材料曲线驱动,
     DefaultPhysicsCfg, NewtonPhysicsCfg, VisualObject, VisualObjectCfg, VisualMaterial, VisualMaterialCfg, VisualMaterialInst, preview-material, 材质预览, UsdSourceCfg, source_prim_path, add_visual_object, 纯渲染对象, DexUniSolverCfg, DexUni, runtime control, deformable, particle set,
-    DexUniCHA, DexUniCHASolverCfg, UsdSourceSnapshot, read_usd_source, LinkMesh,
+    DexUniCHA, DexUniCHASolverCfg, newton_dexunicha, newton_cha, cha_options, enable_rigid_soft_full_surface_contact,
+    UsdSourceSnapshot, read_usd_source, LinkMesh,
     PhysicalCollisionGeometry, capture_physical_collision_geometry,
     ArticulationJointKinematics, get_parent_joint_chain, asset_physics_mode, joint_drive_props, enable_gravity,
     fixed-cadence playback, FluidObjectCfg, FluidSpawnCfg, FluidObject, sph_cfg, DFSPH, revolved_volume, fill_level,
@@ -49,6 +50,7 @@ topics:
   user_docs:
   - docs/source/overview/sim/sim_manager.md
   - docs/source/overview/sim/sim_manager/
+  - docs/source/overview/sim/sim_assets.md
   - docs/source/overview/sim/sim_rigid_object.md
   - docs/source/overview/sim/sim_rigid_object_group.md
   - docs/source/overview/sim/sim_articulation.md
@@ -105,6 +107,7 @@ topics:
     tests/gym/envs/, embodichain/lab/evaluation/, tests/lab/evaluation/, tests/lab/scripts/test_evaluate_task_objective.py]
   user_docs:
   - docs/source/overview/gym/env.md
+  - docs/source/guides/configuration.md
   - docs/source/guides/cli.md
   - docs/source/guides/run_task.md
   - docs/source/guides/task_catalog.md

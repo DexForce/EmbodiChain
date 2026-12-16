@@ -423,6 +423,63 @@ When `environment.component` is selected, that component exclusively owns
 deployment. This keeps backend choice next to the physical scene whose fields
 it validates.
 
+(gym-usd-scene)=
+### Load a composite USD scene
+
+In a reusable environment file put the import recipe under
+`simulation.usd_scene`. In an inline runnable file use top-level `usd_scene`.
+The file that owns the scene also owns `physics` and `physics_config`.
+Keep the robot and its sensors in the embodiment. A USD import cannot
+provide Gym robot bindings.
+
+This environment fragment assumes `sewn.usda` contains a two-face cloth at
+`/Assembly/Fabric` with an authored point seam named `Seam`. The source
+path resolves relative to the environment file. Adjust the panel vertices,
+triangle order and rest length to match your asset.
+
+```yaml
+environment_id: sewn_cloth
+physics: newton
+physics_config:
+  solver_cfg:
+    solver_type: dexuni
+    kernel: cha
+    cha_options:
+      nonlinear_iterations: 4
+  collision_cfg:
+    enable_rigid_soft_full_surface_contact: true
+simulation:
+  usd_scene:
+    name: sewing
+    namespace: cell
+    source:
+      file_path: sewn.usda
+    attachment_rest_lengths:
+      "cell::Seam": 0.08
+    asset_cfgs:
+      /Assembly/Fabric:
+        uid: fabric
+        attrs:
+          newton_cha:
+            panel_vertices: [[0, 0], [0.06, 0], [0, 0.06], [0, 0], [0.06, 0], [0, 0.06]]
+            panel_triangles: [[0, 1, 2], [3, 4, 5]]
+            stretch: [500, 500, 200]
+            bending: [0.01, 0.01, 0.01]
+env:
+  sim_steps_per_control: 2
+```
+
+`cell::Seam` is the SDK attachment name, including `namespace`. The rest
+length is in metres. Use `fabric` for a task binding and
+`env.usd_scene_import["/Assembly/Fabric"]` to retrieve the cloth. Give
+task-bound assets explicit UIDs distinct from other objects and sensors.
+Gym checks the inventory and solver compatibility before creating a World.
+An imported scene omits the manager's ground plane unless
+`enable_ground_plane: true` is set.
+
+See {ref}`composite-usd-import` for the supported relationships and
+{ref}`cha-cloth-panels` for the USD mesh and material requirements.
+
 ### Robot Preset Configs
 
 Use `class_type` to select a registered `RobotCfg` subclass through
@@ -442,6 +499,14 @@ and then specifies the UR5 variant:
     }
 }
 ```
+
+For a `RobotPresetCfg` with complete backend alternatives, preflight and
+runtime use the same preference order. The first defined alternative wins.
+
+| Newton kernel | Robot preset fields, in order |
+| :--- | :--- |
+| DexUni composed | `newton_dexuni`, `newton_mujoco_warp`, `newton_mjwarp`, `newton`, `default` |
+| DexUniCHA | `newton_dexunicha`, `newton`, `default` |
 
 For backward compatibility, existing configs may continue to use
 `"robot_type": "CobotMagic"` as the preset-class selector when the selected

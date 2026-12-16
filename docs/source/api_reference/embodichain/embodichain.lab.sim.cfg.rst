@@ -265,6 +265,11 @@ precedes native declaration; returned facades bind in place at ``prepare()``.
    sim.prepare()
    robot = imported["/World/Cell/Robot"]
 
+For :ref:`composite-usd-import`, declare both endpoints together. Keys of
+``asset_cfgs`` are source prim paths. Keys of ``attachment_rest_lengths``
+are SDK attachment names such as ``cell::Seam``, including the namespace.
+DexUniCHA requires a positive rest length in metres for USD point seams.
+
 .. autoclass:: embodichain.lab.sim.cfg.usd.UsdImportCfg
    :members:
 
@@ -283,6 +288,10 @@ configs share the seven Newton surface-element parameters through
 ``attrs.surface_props``; volume coefficients default to zero, while cloth
 coefficients default to ``None`` (Newton defaults). Density remains topology
 specific: kg/m³ for volumes and kg/m² for surfaces.
+
+For :ref:`cha-cloth-panels`, ``SurfaceDeformablePhysicsCfg.newton_cha``
+supplies panel geometry and stretch and bending coefficients. In a USD
+recipe the cloth override accepts only ``newton_cha`` under ``attrs``.
 
 .. autoclass:: VolumeDeformablePhysicsCfg
    :members:
@@ -313,7 +322,7 @@ frames in EmbodiChain's ``xyzw`` convention. ``CablePhysicsCfg`` preserves
 unspecified four-mode coefficients as ``None`` and reuses existing collision
 and contact-material schemas. ``CableAttachmentCfg`` describes permanent
 creation-time endpoint welds. Declare cables before ``prepare()`` with explicit
-DexUni on CUDA. Segment writes and complete environment reset require a DexSim
+composed DexUni on CUDA. Segment writes and complete environment reset require a DexSim
 build exposing ``CableBatch.apply_state`` and ``Scene.reset_arenas``.
 
 .. currentmodule:: embodichain.lab.sim.cfg.cable
@@ -359,7 +368,12 @@ For manager-owned Newton steps, ``sync_to_renderer=None`` or ``False`` publishes
 only for visual consumers; ``True`` additionally requests publication on steps
 without consumers.
 
-DexUni accepts ``coupling="two_way"`` with ``joint_mode="dynamic"`` to feed
+Use ``solver_cfg={"solver_type": "dexuni", "kernel": "cha"}`` for
+:ref:`dexunicha`. Place solver settings in ``solver_cfg.cha_options`` and
+enable face and edge contacts with
+``collision_cfg.enable_rigid_soft_full_surface_contact=True``.
+
+Composed DexUni accepts ``coupling="two_way"`` with ``joint_mode="dynamic"`` to feed
 contact reactions back to articulations. Keep ``collision_cfg=None`` when
 DexUni owns collision detection. ``coupling_options`` configures the native
 feedback policy. Full-surface rigid-soft feedback is supported; native validation

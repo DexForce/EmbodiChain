@@ -49,7 +49,9 @@ distributed over the attachment's rows.
 
 For authored relationships, use `add_usd()` to declare the endpoints together.
 The compiler rebinds attachments, filters and cable weld targets after UID
-overrides. Relationship inventory keys use SDK names, including the namespace.
+overrides. Resolve articulation links with `get_link_desc()` so qualified
+paths survive repeated leaf names. Relationships without prim provenance
+use SDK names, including the namespace, as inventory keys.
 Deformable collision filters require composed MJVBD point contacts.
 CHA supports paired-particle attachments with zero damping and positive rest
 length. USD point attachments parse with zero rest length. Supply explicit SI
@@ -71,7 +73,7 @@ Set `attrs.newton_cha` on a triangle-surface model, or on a USD cloth prim's
 `asset_cfgs` entry. Provide developed 2D panel vertices in metres, one panel
 triangle per simulation face in matching order, and the stretch and bending
 triples in weft, warp and shear order. The explicit panels own stretch and
-bend material. Author `restBendAnglesDefault=restShape` on the USD simulation
+bend material. Author `omniphysics:restBendAnglesDefault=restShape` on the USD simulation
 mesh and retain its density, topology and initial state. Mixed CHA rigid and
 deformable scenes are qualified in a single Arena on the current SDK.
 

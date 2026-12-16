@@ -34,7 +34,7 @@ environment component owns this setting; deployments cannot repeat it.
 Newton `solver_cfg=None` preserves DexSim's scene-aware `DexUniSolverCfg`.
 The default `composed` kernel resolves ownership and contacts from the complete
 Spawn scene. Explicit configuration uses `solver_type: dexuni` and
-`kernel: cha` to select DexUniCHA on compatible builds. Put CHA settings under
+`kernel: cha` to select DexUniCHA in DexSim 0.7.0. Put CHA settings under
 `cha_options`, or pass a native `DexUniCHASolverCfg` in Python. CHA requires
 CUDA without gradients. Preflight and `NewtonPhysicsBackend.solver_type`
 resolve it to `dexunicha`. See [deformables](deformables.md#dexunicha-cloth)
@@ -83,7 +83,7 @@ the query require an upgrade instead of guessing support from solver names.
 `collision_cfg` owns the external Newton contact pipeline. Its
 `update_interval=None` updates at the first local solver substep; positive `k`
 updates at `0, k, 2k, ...`, reusing contacts between updates. `collision_cfg=None`
-omits that pipeline. Solvers using internal contacts (including DexUni and
+omits that pipeline. Solvers using internal contacts (including composed DexUni and
 MuJoCo-Warp with `use_mujoco_contacts=True`) need their own configuration;
 external-pipeline tuning does not configure internal contact generation.
 The manual differentiable trajectory requires the external pipeline; see

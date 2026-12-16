@@ -19,7 +19,8 @@ feature does not imply that every asset or operation exposes it here.
 | MuJoCo-Warp, CPU | Supported | No | Unsupported | CPU contact buffers are not exposed to the sensor. |
 | XPBD, CUDA | Supported | Scene-dependent | Geometry-only where available | Validate the exact joints, assets, and task. |
 | VBD, CUDA | Limited by scene | Volume/surface | Geometry-only where available | Deformable-focused path. |
-| DexUni, CUDA | Supported, including interaction with deformables | Cloth, tetrahedral soft bodies, and material-point volumes | Scene-dependent | See {doc}`dexuni` for supported scene combinations and the contact requirements below. |
+| DexUni composed, CUDA | Supported, including interaction with deformables | Cloth, tetrahedral soft bodies, and material-point volumes | Scene-dependent | See {doc}`dexuni` for supported scene combinations and the contact requirements below. |
+| {ref}`DexUniCHA <dexunicha>`, CUDA | Supported | Panel cloth and tetrahedral soft bodies | Check capabilities at runtime | Use one Arena for mixed rigid and deformable scenes. Rigid-only scenes support selected-Arena reset. |
 | Semi-implicit, CUDA, gradients | Not stepped by `DifferentiableEnv` | Unsupported | Unsupported | Current integration is a kinematics bridge only. |
 
 The matrix is an admission guide, not a substitute for a task-level rollout.
@@ -28,7 +29,7 @@ controls can narrow support further.
 
 ## Resolve before qualifying
 
-DexUni resolves body ownership and contact settings from the complete scene.
+Composed DexUni resolves body ownership and contact settings from the complete scene.
 Check the solver configuration and device after {meth}`SimulationManager.prepare`.
 
 ```python
@@ -43,7 +44,7 @@ CUDA Graph state, and renderer. Record these values with test or benchmark
 results. A configuration that merely decodes successfully has not yet passed
 runtime qualification.
 
-DexUni reports geometry and impulses for rigid-only scenes with dynamic joints
+Composed DexUni reports geometry and impulses for rigid-only scenes with dynamic joints
 and default ownership. Cloth and tetrahedral soft-body scenes can include both
 geometry-only and impulse-bearing rows. In material-point scenes, use particle
 state for task evidence. `ContactSensor` reports are unavailable in those scenes.
@@ -67,7 +68,7 @@ Tetrahedral soft bodies and surface cloth use `VolumeDeformableObjectCfg` and
 `SurfaceDeformableObjectCfg`. The current integration requires:
 
 - CUDA execution;
-- `dexuni`, `xpbd`, `semi_implicit`, or `vbd` as the configured solver;
+- `dexuni` (composed or CHA), `xpbd`, `semi_implicit`, or `vbd` as the configured solver;
 - `requires_grad=False`;
 - every deformable declaration before the first `prepare()`/scene finalization.
 
@@ -76,7 +77,7 @@ contact behavior across the admitted solvers. Qualify the complete scene. For a
 robot plus deformable, start with {doc}`dexuni` and account for its rigid-contact
 boundary.
 
-A volume with `model.kind: material_point` requires DexUni with a supporting
+A volume with `model.kind: material_point` requires composed DexUni with a supporting
 DexSim build. After `prepare()`, step the scene and verify that a manager reset
 restores the selected arenas and their material history. See
 {doc}`material_points` for the configuration and reset example.
@@ -89,9 +90,12 @@ The selected solver determines which collision path is active:
   controlled by its solver configuration.
 - XPBD and VBD consume solver-specific subsets of Newton collision/contact
   data; verify geometry and impulse capabilities at runtime.
-- DexUni owns particle-shape collision generation. An external
-  `collision_cfg` does not add rigid contacts and should be `None` when DexUni
-  is selected explicitly.
+- Composed DexUni owns particle-shape collision generation. An external
+  `collision_cfg` does not add rigid contacts. USD deformable collision
+  filters require the MJVBD point-contact path.
+- DexUniCHA uses the external pipeline. Keep `collision_cfg` enabled and
+  set `collision_cfg.enable_rigid_soft_full_surface_contact` to `True` to
+  include face and edge contacts.
 
 Do not tune external pipeline capacities or margins until the active solver is
 known to consume that pipeline. When reducing collision refresh frequency,
