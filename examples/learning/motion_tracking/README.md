@@ -82,6 +82,54 @@ machine and retains their source notices. The robot description retains its
 upstream BSD 3-Clause notice. `--source` accepts an existing source directory;
 `--cache-dir` selects a Hugging Face download cache.
 
+## Retarget the G1 library to DexForce H1
+
+After preparing G1, install the matching official extensions and run the
+converter in the same environment. It builds the floating H1 with DexUni once
+on a CUDA-capable machine. The numerical work runs on CPU, one clip at a time
+per process. No trained policy, binary model cache or custom compiler is
+required. The converter uses the 31-joint H1 geometry with spherical soles
+and self-collision. Use the same foot model when consuming the result.
+
+```bash
+# Quick check in a separate directory
+embodichain run-example learning/motion_tracking/retarget_h1.py \
+    --clips dance1_subject1 --workers 1 --output ./h1-check
+
+# Convert all prepared clips, keeping the original names and order
+embodichain run-example learning/motion_tracking/retarget_h1.py \
+    --source "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" \
+    --output "$EMBODICHAIN_DATA_ROOT/LAFAN1H1" --workers 4
+```
+
+Use a new or empty output directory. The source must contain the 50 Hz XYZW
+`motion.npz` and the matching `robot/g1_29dof_rev_1_0.urdf` from
+`prepare_lafan1.py`. By default the H1 comes from the robot catalog. Use
+`--h1-urdf` for a local copy of the same prepared H1 asset with its adjacent
+`glb/` directory. Keep the source notices with the data and check the upstream
+terms before sharing any derived motion.
+
+The converter maps the G1 pelvis to the H1 torso across the reversed waist
+chain. It fits limb endpoints, bend positions and orientations with joint
+limits, then corrects self-contact and sole height. It ranks whole-clip
+candidates using ankle and wrist errors and stance slip. Every candidate
+must clear the floor, stay within the 20 rad/s joint rate limit and have
+at most 0.1 mm of self-penetration. Geometry checks include three interpolated
+poses between each pair of control frames. If a clip has no feasible candidate,
+the command reports the clip and stops before publishing the library.
+
+| Output | Contents |
+|---|---|
+| `motion.npz` | H1 MotionLibrary with 38 position columns (XYZ, XYZW, joints) and 37 velocity columns (world linear, world angular, joints) |
+| `sim_states.npy` | 75-column MuJoCo state cache with WXYZ quaternion, world linear velocity and local angular velocity |
+| `library.json` | Clip boundaries, joint order, frame rate, content digest and file hashes |
+| `quality.json` | Per-clip candidate profile, collision depth, ground clearance, peak speed and tracking errors |
+| `turns.json` | Non-overlapping upright turn windows with clip-local start/end frames and signed degrees |
+
+The full prepared dataset has 40 clips and 441,140 frames. Velocities are
+recomputed within each clip. Geometric acceptance does not guarantee dynamic
+balance. The training commands below continue to use the original G1 library.
+
 <a name="train-and-resume"></a>
 
 ## Train from scratch
