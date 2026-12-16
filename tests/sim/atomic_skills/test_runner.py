@@ -799,6 +799,47 @@ def test_runner_phase_gate_verifier_exception_performs_safe_stop() -> None:
     assert "gate evidence unavailable" in failed.message
 
 
+def test_nominal_refinement_reaches_sink_only_when_due(monkeypatch) -> None:
+    runner, _, _, sink, _ = _make_runner()
+    monitor = Mock()
+    monkeypatch.setattr(
+        type(runner.session), "nominal_motion_monitor", property(lambda self: monitor)
+    )
+
+    def refine(context, waypoint, frame):
+        (command,) = frame.commands
+        payload = replace(command.payload, positions=command.payload.positions + 0.125)
+        return replace(frame, commands=(replace(command, payload=payload),))
+
+    monitor.refine_command.side_effect = refine
+    first = runner.step()
+    assert first.command_count == 1
+    assert runner.step().is_waiting
+    monitor.refine_command.assert_called_once()
+    _, waypoint, original = monitor.refine_command.call_args.args
+    assert waypoint == 0
+    torch.testing.assert_close(
+        sink.sent[0].commands[0].payload.positions,
+        original.commands[0].payload.positions + 0.125,
+    )
+
+
+def test_nominal_refinement_cannot_extend_command_duration(monkeypatch) -> None:
+    runner, _, _, sink, _ = _make_runner()
+    monitor = Mock()
+    monkeypatch.setattr(
+        type(runner.session), "nominal_motion_monitor", property(lambda self: monitor)
+    )
+    monitor.refine_command.side_effect = lambda context, waypoint, frame: replace(
+        frame, hold_duration=frame.hold_duration + 1.0
+    )
+
+    failed = runner.step()
+    assert failed.status is RunnerStatus.FAILED
+    assert "ownership or timing" in failed.message
+    assert not sink.sent
+
+
 def test_runner_dispatches_transport_neutral_endpoint_frames() -> None:
     runner, _, _, sink, _ = _make_runner()
 

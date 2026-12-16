@@ -386,6 +386,8 @@ class ExecutionRunner:
             by evidence-aware verifiers.
     """
 
+    supports_nominal_command_refinement = True
+
     def __init__(
         self,
         session: ExecutionSession,
@@ -944,6 +946,38 @@ class ExecutionRunner:
 
         dispatches: list[CommandDispatch] = []
         if tick.command is not None:
+            # A nominal source may refine a due frame from this cycle's measured
+            # state. The sink and dataset see the same validated controller frame.
+            source = self._session.nominal_motion_monitor
+            refine = getattr(source, "refine_command", None)
+            reference = self._session.last_commanded_plan_sample
+            if (
+                refine is not None
+                and reference is not None
+                and tick.command.active_mask.any()
+            ):
+                try:
+                    original = tick.command
+                    command = refine(context, reference[1], original)
+                    if (
+                        type(command) is not RuntimeCommandFrame
+                        or command.targets != original.targets
+                        or not torch.equal(command.env_ids, original.env_ids)
+                        or not torch.equal(command.active_mask, original.active_mask)
+                        or not torch.equal(
+                            command.hold_duration, original.hold_duration
+                        )
+                    ):
+                        raise ValueError(
+                            "Nominal refinement changed frame ownership or timing"
+                        )
+                    tick = replace(tick, command=command)
+                except Exception as exc:
+                    return self._fail(
+                        f"Nominal command refinement failed: {type(exc).__name__}: {exc}",
+                        context=context,
+                        tick=tick,
+                    )
             operation = (
                 CommandOperation.SEND
                 if bool(tick.command.active_mask.any().item())
