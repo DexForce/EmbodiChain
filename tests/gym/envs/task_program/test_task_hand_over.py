@@ -525,6 +525,8 @@ def _initialize_child_sim_engine() -> None:
 def _recorded_can_grasps(cache, vertices, triangles, attrs, pose_adjustment):
     """Supply the validated DH/can labels used by this episode's two arms."""
     fixture = load_config(Path(__file__).parent / "fixtures/dh_can_grasps.yaml")
+    # Preserve the closing policy used to record the can fixture.
+    cache.closing_mode = "fixed"
     key, _, _, algorithm = cache._label_job(vertices, triangles, attrs, pose_adjustment)
     assert key.split("-")[0] == fixture["source_cache"].split("-")[0]
     torch.testing.assert_close(
@@ -537,6 +539,13 @@ def _recorded_can_grasps(cache, vertices, triangles, attrs, pose_adjustment):
         name: torch.tensor(fixture[name], dtype=torch.float32)
         for name in ("grasp_pose", "open_length")
     }
+    fixed = cache.hand["joint_commands"]["grasp"]
+    labels.update(
+        joint_names=list(fixed),
+        close_qpos=torch.tensor(list(fixed.values())).repeat(
+            len(labels["grasp_pose"]), 1
+        ),
+    )
     return labels, key, algorithm
 
 

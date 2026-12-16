@@ -114,6 +114,7 @@ _UR_TUTORIAL_QPOS_LIMITS: tuple[tuple[float, float], ...] = tuple(
 TUTORIAL_PARALLEL_JAW_MODEL = {
     "model_id": "dh_pgi_140_80",
     "catalog_id": "DHPGI14080",
+    "binding": {"control_joint_names": [GRIPPER_HAND_JOINT_PATTERN]},
     "min_opening_width": 0.003,
     "max_opening_width": 0.100,
 }
@@ -294,6 +295,8 @@ def create_parallel_jaw_grasp_pose_generator(
             geometry,
             qualify=qualify,
             force_refresh=force_refresh,
+            # Cases freeze only TCPs. Replay closes to the suite's grasp command.
+            closing_mode="fixed",
         ),
         **(
             {

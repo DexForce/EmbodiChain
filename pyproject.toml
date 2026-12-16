@@ -14,7 +14,7 @@ dynamic = ["version"]
 
 # Shared runtime dependencies. Training and official providers are optional.
 dependencies = [
-  "dexsim_engine==0.7.0rc1",
+  "dexsim_engine==0.7.0",
   # Keep these aligned with the headless OpenCV bindings in the learning extra.
   "opencv-python==4.12.0.88; python_version < '3.12'",
   "opencv-python==4.13.0.92; python_version >= '3.12'",

@@ -18,23 +18,25 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import subprocess
+import sys
+
 import pytest
 
+_TASK = (
+    Path(__file__).resolve().parents[4]
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer"
+)
 
-def _run_ur5_open_drawer_episode() -> None:
+
+def _run_open_drawer_episode(source: Path) -> None:
     """Open the Default drawer once and measure how far its rail moved."""
-    from pathlib import Path
-
     from embodichain.lab.gym.envs.demo import execute_demo_episode
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import make
     from embodichain.utils.utility import load_config
 
-    task = (
-        Path(__file__).resolve().parents[4]
-        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer"
-    )
-    source = task / "task.ur5.yaml"
     payload = load_config(source)
     payload.update(
         headless=True, device="cpu", renderer="no-render", enable_sensor=False, seed=0
@@ -42,7 +44,7 @@ def _run_ur5_open_drawer_episode() -> None:
     cfg = config_to_cfg(payload, source_path=source)
     cfg.dataset = None
     cfg.filter_dataset_saving = True
-    integration = load_config(task / "task_program/integration.yaml")
+    integration = load_config(_TASK / "task_program/integration.yaml")
     slide = integration["profile"]["skill_options"][
         "simulation.articulation_link_slide"
     ]
@@ -50,29 +52,41 @@ def _run_ur5_open_drawer_episode() -> None:
     env = make(payload["id"], cfg=cfg)
     try:
         env.reset(seed=0, options={"save_data": False})
+        drawer = env.sim.get_articulation("drawer")
+        rail = drawer.joint_names.index("cabinet_to_drawer")
+        start = float(drawer.get_qpos(target=False)[0, rail])
+        assert start == pytest.approx(0.0, abs=0.005)
         result = execute_demo_episode(env)
         assert result.completed and result.all_success, result.to_metadata()
         # The program has no opening validator, so a stalled rail still
         # completes the skill. Require the configured pull within the skill's
         # 20 mm goal tolerance.
-        opened = float(env.sim.get_articulation("drawer").get_qpos()[0, 0])
-        assert opened >= slide["translation_distance"] - 0.02, opened
+        opened = float(drawer.get_qpos(target=False)[0, rail])
+        assert opened - start == pytest.approx(slide["translation_distance"], abs=0.02)
     finally:
         env.close(exit_process=False)
 
 
 @pytest.mark.requires_sim
 @pytest.mark.subprocess_sim
-@pytest.mark.slow
-def test_ur5_open_drawer_pulls_the_rail_open() -> None:
+@pytest.mark.gpu
+@pytest.mark.parametrize("robot", ["ur5", "franka"])
+def test_open_drawer_pulls_the_rail_open(robot: str) -> None:
     """Reject a completed episode whose drawer did not travel the pull."""
-    from pathlib import Path
-    import subprocess
-    import sys
+    from task_program_support import prepare_grasp_cache
 
+    deployment = _TASK / f"task.{robot}.yaml"
+    prepare_grasp_cache(deployment)
     path = Path(__file__).resolve()
     completed = subprocess.run(
-        [sys.executable, str(path)],
+        [
+            sys.executable,
+            "-c",
+            "import runpy, sys; from pathlib import Path; "
+            "runpy.run_path(sys.argv[1])['_run_open_drawer_episode'](Path(sys.argv[2]))",
+            str(path),
+            str(deployment),
+        ],
         cwd=path.parents[4],
         text=True,
         capture_output=True,
@@ -80,13 +94,3 @@ def test_ur5_open_drawer_pulls_the_rail_open() -> None:
         check=False,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
-
-
-if __name__ == "__main__":
-    import runpy
-
-    use_task_grasps = runpy.run_path("tests/lab/expansion/_grasp_fixtures.py")[
-        "use_task_grasps"
-    ]
-    with use_task_grasps("open_drawer_ur5"):
-        _run_ur5_open_drawer_episode()

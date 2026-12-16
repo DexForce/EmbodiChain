@@ -107,20 +107,38 @@ def _validation_backend(robot: Robot | None) -> str:
 
 
 def _mounted_hand_physics(robot: Robot, binding: dict) -> dict:
-    """Project the installed hand's drive rules and contact overlays onto its URDF."""
+    """Project installed travel, drive rules and contact overlays onto the native hand."""
     from embodichain.lab.sim.utility.sim_utils import _resolve_link_physics_groups
 
     cfg = robot.cfg
+    physics = {"joint_drive_props": {}}
+    limits = dict(binding.get("qpos_limits", {}))
+    runtime = getattr(getattr(robot, "body_data", None), "qpos_limits", None)
+    if runtime is not None:
+        # The state buffer can reorder joints, and control parts may omit followers.
+        names = binding["joint_names"]
+        ids = [robot.joint_names.index(actual) for actual in names.values()]
+        bounds = runtime[:, ids].detach().cpu().numpy()
+        if not (bounds == bounds[0]).all():
+            raise ValueError(
+                "Shared grasp labels require identical hand limits across environments."
+            )
+        for native, pair in zip(names, bounds[0]):
+            # Keep authored precision for unchanged float32 endpoints and cache keys.
+            limits[native] = [
+                float(original) if np.float32(original) == actual else float(actual)
+                for original, actual in zip(limits.get(native, pair), pair)
+            ]
+    if limits:
+        physics["qpos_limits"] = {re.escape(k): v for k, v in limits.items()}
     if cfg.resolve_asset_physics_mode() == "preserve":
-        return {"joint_drive_props": {}}
-    physics = {
-        "joint_drive_props": _native_joint_drives(
-            cfg.joint_drive_props,
-            robot.all_joint_names,
-            cfg.control_parts,
-            binding["joint_names"],
-        )
-    }
+        return physics
+    physics["joint_drive_props"] = _native_joint_drives(
+        cfg.joint_drive_props,
+        robot.all_joint_names,
+        cfg.control_parts,
+        binding["joint_names"],
+    )
 
     def contact_attrs(attrs: RigidBodyPhysicsCfg) -> dict:
         return {
@@ -199,6 +217,7 @@ def prepare_robot_grippers(cfg: RobotCfg) -> None:
             raise ValueError(
                 f"Hand {instance!r} root {root!r} absent from the actual robot."
             )
+        native_limits = {}
         for native, actual in binding["joint_names"].items():
             joint = joints.get(actual)
             if joint is None:
@@ -209,6 +228,7 @@ def prepare_robot_grippers(cfg: RobotCfg) -> None:
             effective = resolved_limits.get(
                 actual, [float(limit.get("lower")), float(limit.get("upper"))]
             )
+            native_limits[native] = [float(value) for value in effective]
             for command in defaults["joint_commands"].values():
                 if not effective[0] - 1e-9 <= command[native] <= effective[1] + 1e-9:
                     raise ValueError(
@@ -234,6 +254,7 @@ def prepare_robot_grippers(cfg: RobotCfg) -> None:
                         raise ValueError(
                             f"Command contradicts actual mimic {actual!r}."
                         )
+        binding["qpos_limits"] = native_limits
         from embodichain.data import get_data_path
         import hashlib
 

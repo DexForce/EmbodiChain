@@ -35,7 +35,9 @@ from typing import ClassVar
 
 import torch
 
+from embodichain.lab.sim.affordance.sampling import AffordanceSample
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
+    grasp_close_qpos,
     grasp_commands,
     offset_pose,
     plan_grasp_trajectory,
@@ -309,6 +311,7 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             (request.invocation_id or self.skill_id) + ":grasp",
             feasible,
             (hand_open_qpos, hand_grasp_qpos),
+            fixed_grasp=GRASP_COMMAND in grasp.overridden_commands,
             reference_pose=lambda: self.robot.compute_fk(
                 qpos=start_arm_qpos,
                 name=control_part,
@@ -335,18 +338,18 @@ class OpenDoor(AtomicSkill[OpenDoorGoal, OpenDoorOptions]):
             )
 
         def motion(
-            poses: torch.Tensor,
+            selected: AffordanceSample,
         ) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
             return self._plan_grasp_trajectory(
                 request,
                 context,
-                poses,
+                selected.poses,
                 link_pose,
                 hinge_rotation,
                 actionable_grasp,
                 affordance,
                 start_arm_qpos,
-                (hand_open_qpos, hand_grasp_qpos),
+                (hand_open_qpos, grasp_close_qpos(selected, hand_grasp_qpos)),
             )
 
         retry_active = (

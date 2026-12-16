@@ -238,11 +238,14 @@ def _run_episode() -> dict[str, Any]:
 @pytest.mark.slow
 def test_long_horizon_drawer_storage_completes_with_supported_release_and_contact_closure(
     tmp_path: Path,
+    native_grasp_probe,
 ) -> None:
     """Catch contact, reachability, ordering, and loaded-drawer regressions."""
     destination = tmp_path / "drawer_storage_long_horizon.json"
     completed = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), str(destination)],
+        native_grasp_probe(
+            "long_drawer", str(Path(__file__).resolve()), str(destination)
+        ),
         cwd=_REPOSITORY_ROOT,
         capture_output=True,
         text=True,
@@ -276,13 +279,7 @@ if __name__ == "__main__":
     os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     status = 1
     try:
-        import runpy
-
-        use_task_grasps = runpy.run_path("tests/lab/expansion/_grasp_fixtures.py")[
-            "use_task_grasps"
-        ]
-        with use_task_grasps("drawer_storage_long"):
-            report = _run_episode()
+        report = _run_episode()
         Path(sys.argv[1]).write_text(json.dumps(report, indent=2), encoding="utf-8")
         status = 0
     except BaseException:

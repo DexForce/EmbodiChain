@@ -324,7 +324,7 @@ def _probe(source: str = "task_program") -> None:
         "real2sim",
     ],
 )
-def test_native_task_program_two_rows_one_world(source):
+def test_native_task_program_two_rows_one_world(source, native_grasp_probe):
     if source == "real2sim" and not all(
         os.environ.get(key)
         for key in ("EXPANSION_REAL2SIM_DEPLOYMENT", "EXPANSION_REAL2SIM_PROFILE")
@@ -333,8 +333,12 @@ def test_native_task_program_two_rows_one_world(source):
             "prepare a pinned Real2Sim fixture and set EXPANSION_REAL2SIM_DEPLOYMENT/PROFILE"
         )
     root = Path(__file__).resolve().parents[3]
+    command = "import os,runpy,sys;runpy.run_path(sys.argv[1])['_probe'](sys.argv[2]);sys.stdout.flush();sys.stderr.flush();os._exit(0)"
+    interpreter = (
+        [sys.executable] if source == "real2sim" else native_grasp_probe("workloads")
+    )
     result = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), source],
+        [*interpreter, "-c", command, str(Path(__file__).resolve()), source],
         cwd=root,
         env={
             **os.environ,
@@ -371,14 +375,18 @@ def _equal_parameter_engine_probe(output: str) -> None:
 @pytest.mark.requires_sim
 @pytest.mark.subprocess_sim
 @pytest.mark.slow
-def test_native_engine_keeps_distinct_recipes_with_equal_physical_parameters(tmp_path):
+def test_native_engine_keeps_distinct_recipes_with_equal_physical_parameters(
+    tmp_path, native_grasp_probe
+):
+    command = "import os,runpy,sys;runpy.run_path(sys.argv[1])['_equal_parameter_engine_probe'](sys.argv[2]);sys.stdout.flush();sys.stderr.flush();os._exit(0)"
     result = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "workloads",
+            "-c",
+            command,
             str(Path(__file__).resolve()),
-            "engine",
             str(tmp_path / "job"),
-        ],
+        ),
         env={
             **os.environ,
             "EMBODICHAIN_SIM_EXIT_PROCESS": "0",
@@ -390,20 +398,3 @@ def test_native_engine_keeps_distinct_recipes_with_equal_physical_parameters(tmp
         timeout=180,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-if __name__ == "__main__":
-    source = sys.argv[1]
-    if source == "real2sim":
-        _probe(source)
-    else:
-        from _grasp_fixtures import use_recorded_grasps
-
-        with use_recorded_grasps("cube"):
-            if source == "engine":
-                _equal_parameter_engine_probe(sys.argv[2])
-            else:
-                _probe(source)
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os._exit(0)

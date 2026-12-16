@@ -27,6 +27,7 @@ from embodichain.compute.geometry.gripper import (
     closing_ground_clearance,
     full_object_opening_mask,
     interpolate_hand_samples,
+    solve_gripper_opening,
 )
 from embodichain.compute.geometry.hand_clearance import (
     released_hand_height,
@@ -39,6 +40,16 @@ _REFERENCE = json.loads(
     (Path(__file__).parent / "data/grasp_clearance_b0.json").read_text()
 )
 _FIT = json.loads((Path(__file__).parent / "data/grasp_fit_scale_b0.json").read_text())
+
+
+def test_low_precision_widths_preserve_interpolation_and_park_invalid_rows():
+    gaps = torch.linspace(0.0625, 0.05, 129)
+    qpos = torch.linspace(0, 0.00625, 129)[:, None]
+    widths = torch.tensor([0.0625, 0.05859375, 0.125], dtype=torch.bfloat16)
+    commands, targets, valid = solve_gripper_opening(gaps, qpos, widths, 0.0)
+    assert valid.tolist() == [True, True, False]
+    torch.testing.assert_close(targets, widths[[0, 1, 0]])
+    torch.testing.assert_close(commands[:, 0], widths.new_tensor([0, 0.001953125, 0]))
 
 
 def test_closing_floor_checks_contact_endpoint_but_excludes_post_contact_stroke():

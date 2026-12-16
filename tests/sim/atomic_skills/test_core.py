@@ -623,6 +623,30 @@ def test_motion_policy_maps_to_motion_generator_strategy() -> None:
     assert options.plan_opts.constraints == {"velocity": 0.2, "acceleration": 0.5}
 
 
+def test_partial_regrasp_preserves_only_the_live_label_command() -> None:
+    from embodichain.lab.sim.atomic_skills.state import held_grasp_qpos
+
+    q = torch.tensor([[0.01, 0.02], [0.03, 0.04]])
+    grasp = replace(_held(), grasp_joint_ids=(4, 3), grasp_qpos=q)
+    task = TaskState(batch_size=2, device="cpu", held_objects={"arm": grasp})
+    q.zero_()
+    changed = StateDelta(held_object_updates={"arm": _held()}).apply(
+        task, torch.tensor([True, False])
+    )
+    remaining = changed.get_held_object("arm")
+    fallback = torch.ones(2, 2)
+    torch.testing.assert_close(
+        held_grasp_qpos(remaining, (3, 4), fallback),
+        torch.tensor([[1.0, 1.0], [0.04, 0.03]]),
+    )
+    released = StateDelta(held_object_updates={"arm": None}).apply(
+        changed, torch.tensor([False, True])
+    )
+    torch.testing.assert_close(
+        held_grasp_qpos(released.get_held_object("arm"), (3, 4), fallback), fallback
+    )
+
+
 def test_task_state_normalizes_held_relations_and_masks_updates() -> None:
     held = _held()
     state = TaskState(

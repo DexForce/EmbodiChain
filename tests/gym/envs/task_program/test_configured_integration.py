@@ -418,6 +418,36 @@ def test_all_examples_decode_through_one_composable_integration_schema(
     assert integration.adapter_factory.registration is registration
 
 
+def _handover_trial_commands(job, poses):
+    """Model the worker's tested rows without starting a second simulator."""
+    from embodichain.lab.sim.affordance.grasp.cache import _target_digest
+
+    count = len(poses)
+    config = job["config"]
+    hand = config["gripper"]
+    names = list(hand["open_qpos"])
+    targets = dict(
+        grasp_pose=poses,
+        closing_mode=config["closing_mode"],
+        preload_ratio=config["preload_ratio"],
+        authored_mask=torch.ones(count, dtype=torch.bool),
+        joint_names=names,
+        open_length=torch.full((count,), 0.05),
+        close_qpos=torch.tensor([hand["close_qpos"][name] for name in names]).repeat(
+            count, 1
+        ),
+    )
+    if config["closing_mode"] == "open_length":
+        targets.update(
+            target_gap=torch.full((count,), 0.05 - config["preload_ratio"] * 0.08),
+            gap_range=[0.0, 0.08],
+            saturated=torch.zeros(count, dtype=torch.bool),
+            calibration_fingerprint="recorded",
+        )
+        targets["target_digest"] = _target_digest(job["label_key"], targets)
+    return targets
+
+
 @pytest.fixture
 def handover_label_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import json
@@ -456,8 +486,8 @@ def handover_label_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         jobs.append(job)
         torch.save(
             {
-                "grasp_pose": torch.empty(0, 4, 4),
                 "variant_pairs": torch.empty(0, 2, dtype=torch.long),
+                **_handover_trial_commands(job, torch.empty(0, 4, 4)),
             },
             work / "labels.pt",
         )
@@ -552,6 +582,49 @@ def test_handover_physical_labels_use_mounted_drives_and_pad_contacts(
     assert key("left_eef") != baseline
 
 
+def test_handover_labels_follow_mounted_leader_and_follower_limits(
+    handover_label_jobs,
+) -> None:
+    from embodichain.lab.sim.utility.gripper_binding import prepare_robot_grippers
+
+    robot, key, jobs = (
+        handover_label_jobs.robot,
+        handover_label_jobs.key,
+        handover_label_jobs.jobs,
+    )
+    leader, follower = "gripper_finger1_joint_1", "gripper_finger2_joint_1"
+    robot.cfg.qpos_limits = {"left_gripper_finger[12]_joint_1": [0.0, 0.045]}
+    prepare_robot_grippers(robot.cfg)
+    baseline = key("right_eef")
+    limited = key("left_eef")
+    assert limited != baseline
+    assert jobs[-1]["config"]["gripper"]["description"]["qpos_limits"] == {
+        leader: [0.0, 0.045],
+        follower: [0.0, 0.045],
+    }
+
+    # The runtime state can reorder joints and override just the follower.
+    robot.joint_names = [
+        "right_" + leader,
+        "left_" + follower,
+        "left_" + leader,
+        "right_" + follower,
+    ]
+    bounds = torch.tensor([[[0.0, 0.04], [0.0, 0.045], [0.0, 0.045], [0.0, 0.04]]])
+    robot.body_data = SimpleNamespace(is_newton_backend=False, qpos_limits=bounds)
+    assert key("left_eef") == limited
+    bounds[0, 1, 1] = 0.041
+    assert key("left_eef") != limited
+    limits = jobs[-1]["config"]["gripper"]["description"]["qpos_limits"]
+    assert limits[leader] == [0.0, 0.045]
+    assert limits[follower] == pytest.approx([0.0, 0.041])
+    assert key("right_eef") == baseline
+    robot.body_data.qpos_limits = bounds.repeat(2, 1, 1)
+    robot.body_data.qpos_limits[1, 1, 1] = 0.04
+    with pytest.raises(ValueError, match="identical hand limits"):
+        key("left_eef")
+
+
 def test_exported_grasp_labels_use_planning_key_in_external_directory(
     tmp_path: Path, handover_label_jobs
 ) -> None:
@@ -569,6 +642,19 @@ def test_exported_grasp_labels_use_planning_key_in_external_directory(
     assert len(jobs) == 1 and jobs[0]["save_evidence"] is False
     assert jobs[0]["tcp_symmetry"] == "z_roll_180"
     assert cache.precompute(vertices, faces, output_dir=output_dir) == external
+    import json
+
+    preview = tmp_path / "preview"
+    replace(cache, export_dir=preview).precompute(
+        vertices, faces, output_dir=output_dir
+    )
+    hand_config = json.loads((preview / external.stem / "hand.json").read_text())
+    assert Path(hand_config["labels"]) == external
+    assert (
+        Path(hand_config["mesh"]).is_file()
+        and Path(hand_config["gripper_urdf"]).is_file()
+    )
+    assert hand_config["closing_mode"] == "open_length"
     assert len(jobs) == 1
     other_hand = handover_label_jobs.cache_for("right_eef")
     heavy_target = {"mass_props": {"mass": 0.5}}
@@ -673,7 +759,7 @@ def handover_video_jobs(
         originals = torch.arange(len(poses))
         torch.save(
             {
-                "grasp_pose": poses,
+                **_handover_trial_commands(job, poses),
                 "variant_pairs": torch.stack(
                     (originals, torch.full_like(originals, -1)), dim=1
                 ),
@@ -718,7 +804,7 @@ def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
         assert renderer == "no-render"
         discovery.append("open")
         try:
-            yield None, None
+            yield None, None, frozenset()
         finally:
             discovery.append("close")
 
@@ -732,8 +818,20 @@ def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
     recorded = []
 
     def record(
-        config, mesh_path, urdf, poses, video, *, placements=None, approach_filter
+        config,
+        mesh_path,
+        urdf,
+        poses,
+        video,
+        *,
+        placements=None,
+        approach_filter,
+        close_qpos,
+        calibration_fingerprint,
     ):
+        assert close_qpos.shape[0] == len(poses)
+        if config["closing_mode"] == "open_length":
+            assert calibration_fingerprint == "recorded"
         mass = config["rigid"]["attrs"]["mass_props"]["mass"]
         assert ":" not in str(mesh_path)
         assert (
@@ -1118,7 +1216,7 @@ def test_planner_policy_decoder_validates_backend_and_options() -> None:
 def test_single_task_program_composes_with_ur5_and_franka(
     task_name: str,
 ) -> None:
-    """Changing only the embodiment selects a second valid deployment."""
+    """Share the program and integration while keeping approach limits local."""
     task_dir = _CONFIG_DIRECTORY / task_name
     ur5_config = load_config(task_dir / "task.ur5.yaml")
     franka_config = load_config(task_dir / "task.franka.yaml")
@@ -1144,8 +1242,16 @@ def test_single_task_program_composes_with_ur5_and_franka(
             "newton": "envs/newton.yaml",
         }
     )
-    for field in ("program", "integration"):
-        assert ur5_config["task_program"][field] == franka_config["task_program"][field]
+    franka_integration = franka_config["task_program"]["integration"]
+    if task_name == "repeated_pick_place":
+        franka_integration = franka_integration["component"]
+        for deployment, degrees in ((franka, 5), (ur5, 20)):
+            binding = deployment.integration.registration.robot_profile_binding
+            pick = binding.presets[0].skill_option_templates["pick"]
+            assert pick.approach_alignment_max_angle == pytest.approx(
+                math.radians(degrees)
+            )
+    assert ur5_config["task_program"]["integration"] == franka_integration
     assert ur5.program_path == franka.program_path
     assert ur5.program_id == franka.program_id == ur5_program.program_id
     assert franka_program.program_id == ur5_program.program_id
@@ -1181,7 +1287,11 @@ def test_shared_embodiment_uses_actual_hand_geometry_without_box_overrides() -> 
     assert "task_program" not in repeated_environment
     assert "task_program" not in drawer_environment
     assert repeated_generator["point_spacing"] == pytest.approx(0.012)
-    assert drawer_generator == repeated_generator
+    assert drawer_generator == {
+        **repeated_generator,
+        "validation_support_up_axis": [0.0, -1.0, 0.0],
+        "validation_approach_directions": [[0.0, 0.0, -1.0]],
+    }
     assert "opening_margin" not in drawer_generator
 
 
@@ -2419,6 +2529,11 @@ def test_declared_grasp_search_options_reach_the_existing_generator(monkeypatch)
         {"max_candidates": True},
         {"center_mode": "guessed"},
         {"tcp_symmetry": "world_z"},
+        {"validation_support_up_axis": [0.0, 0.0, 0.0]},
+        {"validation_support_up_axis": [1.0, 0.0]},
+        {"closing_mode": "unknown"},
+        {"preload_ratio": -0.1},
+        {"preload_ratio": float("nan")},
         {"angle_weight": -0.1},
         {"center_weight": float("inf")},
         {"opening_weight": 1.0},
@@ -2443,7 +2558,10 @@ def test_grasp_search_declarations_reject_invalid_values_before_construction(val
     [
         ({"angle_weight": 0.25, "center_weight": 0.5, "max_candidates": 200}, True),
         ({"validation_approach_directions": [[0.0, 0.0, -1.0]]}, True),
+        ({"validation_support_up_axis": [0.0, -1.0, 0.0]}, True),
         ({"validation_physics_config": {"num_substeps": 8}}, True),
+        ({"closing_mode": "fixed"}, True),
+        ({"preload_ratio": 0.15}, True),
         ({"tcp_symmetry": "z_roll_180"}, False),
         ({"tcp_symmetry": "none"}, True),
     ],
@@ -5339,7 +5457,9 @@ def test_unrelated_task_program_identities_keep_pre_cable_program_values():
     options["grasp_retract_distance"] = 0.0
     options.pop("pickup_approach_tolerance_deg", None)
     options.pop("receive_approach_tolerance_deg", None)
-    declaration["runtime_services"].pop("grasp_pose_generator_overrides", None)
+    declaration["runtime_services"]["grasp_pose_generator_overrides"] = {
+        part: {"closing_mode": "fixed"} for part in ("left_eef", "right_eef")
+    }
     config["task_program"]["integration"] = {"inline": declaration}
     deployment = _load_configured_task_program_deployment(
         task_program=config["task_program"],

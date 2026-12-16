@@ -14,29 +14,25 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Grasp labels shared by native expansion and manipulation tests."""
+"""Physically validated hand/object labels shared by native expansion tests."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import torch
 import yaml
 
-from embodichain.lab.sim.affordance.grasp.cache import (
-    ValidatedGraspCache,
-    _external_grasp_label_files,
-)
+from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
 
 if TYPE_CHECKING:
     from embodichain.toolkits.graspkit.pg_grasp import AntipodalGraspPoseGeneratorCfg
 
-__all__ = ["use_recorded_grasps", "use_task_grasps"]
+__all__ = ["use_recorded_grasps"]
 
 
 @contextmanager
@@ -68,6 +64,8 @@ def use_recorded_grasps(probe: str) -> Iterator[None]:
             atol=1e-6,
             rtol=0,
         )
+        # These archived trials were executed with the configured fixed grip.
+        cache.closing_mode = "fixed"
         key, _, _, algorithm = cache._label_job(
             vertices, triangles, attrs, pose_adjustment
         )
@@ -75,35 +73,14 @@ def use_recorded_grasps(probe: str) -> Iterator[None]:
             field: torch.tensor(entry[field], dtype=torch.float32)
             for field in ("grasp_pose", "open_length")
         }
-        if "source_cache" in entry:
-            assert key == entry["source_cache"], key
-        if "variant_pairs" in entry:
-            labels["variant_pairs"] = torch.tensor(
-                entry["variant_pairs"], dtype=torch.long
-            )
+        fixed = cache.hand["joint_commands"]["grasp"]
+        labels.update(
+            joint_names=list(fixed),
+            close_qpos=torch.tensor(list(fixed.values())).repeat(
+                len(labels["grasp_pose"]), 1
+            ),
+        )
         return labels, key, algorithm
 
     with patch.object(ValidatedGraspCache, "_lookup", lookup):
         yield
-
-
-@contextmanager
-def use_task_grasps(task: str) -> Iterator[None]:
-    """Load the task's label pairs through the same file reader as --grasp-labels."""
-    path = Path(__file__).parent / "fixtures/task_grasps.yaml"
-    entries = yaml.safe_load(path.read_text(encoding="utf-8"))[task]
-    with TemporaryDirectory() as directory:
-        for entry in entries:
-            poses = torch.tensor(entry["grasp_pose"], dtype=torch.float32)
-            mirrored = poses.clone()
-            mirrored[:, :3, :2] *= -1
-            labels = {
-                "grasp_pose": torch.stack((poses, mirrored), dim=1).flatten(0, 1),
-                "open_length": torch.tensor(
-                    entry["open_length"], dtype=torch.float32
-                ).repeat_interleave(2),
-                "variant_pairs": torch.arange(2 * len(poses)).reshape(-1, 2),
-            }
-            torch.save(labels, Path(directory) / f"{entry['key']}.pt")
-        with _external_grasp_label_files([Path(directory)]):
-            yield

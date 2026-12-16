@@ -4840,8 +4840,8 @@ embodichain.lab.sim.utility.dynamic_pybind
 ----------------------------------------
 
 Install the projective UV helper on DexSim render bodies. The helper projects
-vertices across mesh segments and adapts UV storage to the pinned DexSim
-0.5.1rc1 binding before writing each segment.
+vertices across mesh segments and adapts UV storage to the installed DexSim
+binding before writing each segment.
 
 .. currentmodule:: embodichain.lab.sim.utility.dynamic_pybind
 
@@ -5562,9 +5562,16 @@ Resolve source geometry and project numerical generator inputs at the Sim bounda
 .. autosummary::
    :nosignatures:
 
+   GripperOpeningCalibration
+   calibrate_gripper_opening
    build_gripper_collision_geometry
    build_gripper_closing_geometry
    grasp_generator_parameters
+
+.. autoclass:: GripperOpeningCalibration
+   :members:
+
+.. autofunction:: calibrate_gripper_opening
 
 .. autofunction:: build_gripper_collision_geometry
 

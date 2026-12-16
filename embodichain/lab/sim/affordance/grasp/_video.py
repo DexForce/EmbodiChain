@@ -148,6 +148,8 @@ def record_grasp_video(
     video: Path,
     *,
     approach_filter: _VideoFilter,
+    close_qpos: torch.Tensor,
+    calibration_fingerprint: str | None,
     placements: torch.Tensor | None = None,
 ) -> int:
     """Replay up to 64 cached object-from-TCP poses to a fresh staged MP4.
@@ -159,6 +161,8 @@ def record_grasp_video(
         poses: Cached object-relative TCP transforms in display order.
         video: Fresh MP4 path inside the caller's temporary working directory.
         approach_filter: Resolved task directions and calibrated angular limits.
+        close_qpos: Native hand commands aligned with the cached TCPs.
+        calibration_fingerprint: Collision calibration identity for width-based labels.
         placements: Optional matching arena-from-object poses from full evidence.
             Pose-only caches replay on the validator's settled target.
 
@@ -202,6 +206,13 @@ def record_grasp_video(
             **options,
         )
     ) as validator:
+        if (
+            calibration_fingerprint is not None
+            and calibration_fingerprint != validator.calibration.fingerprint
+        ):
+            raise ValueError(
+                "Grasp video hand collision calibration differs from the tested hand."
+            )
         indices = approach_filter.select(
             poses, validator.initial if placements is None else placements, ARENAS
         )
@@ -230,8 +241,10 @@ def record_grasp_video(
                     stream.write(frame.cpu().numpy())
                     frames += 1
 
-                validator.validate(
-                    poses[rows].detach().cpu().float().numpy(), after_substep=capture
+                validator._validate_targets(
+                    poses[rows].detach().cpu().float().numpy(),
+                    close_qpos[rows],
+                    after_substep=capture,
                 )
             if encoder.wait():
                 raise RuntimeError(f"FFmpeg failed to encode {video}")

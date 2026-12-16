@@ -280,6 +280,18 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
         raise RuntimeError("impact manifest 'rules' must be an array of tables")
     if not isinstance(data.get("topics", {}), dict):
         raise RuntimeError("impact manifest 'topics' must be a table")
+    slow_tests_if = data.get("slow_tests_if", {})
+    if not isinstance(slow_tests_if, dict):
+        raise RuntimeError("impact manifest 'slow_tests_if' must be a table")
+    for selector, patterns in slow_tests_if.items():
+        if not _is_test_path(_normalize_path(selector)) or not selector.endswith(".py"):
+            raise RuntimeError(f"expected a slow test file under tests/: {selector!r}")
+        if (
+            not isinstance(patterns, list)
+            or not patterns
+            or not all(isinstance(pattern, str) and pattern for pattern in patterns)
+        ):
+            raise RuntimeError(f"slow test {selector!r} requires source path patterns")
     for field_name in ("always", "full_pr_if"):
         value = data.get(field_name, [])
         if not isinstance(value, list) or any(
@@ -1235,7 +1247,7 @@ def _lane_selectors(
 def _slow_lane_selectors(root: Path, selectors: Sequence[str]) -> dict[str, list[str]]:
     """Assign explicitly impacted slow selectors to isolated resource lanes.
 
-    Normal PR lanes exclude ``slow``.  A changed slow test therefore needs a
+    Normal PR lanes exclude ``slow``. An impacted slow test therefore needs a
     second, narrow command so the test is still exercised without promoting an
     otherwise local change to the repository-wide slow suite.
     """
@@ -1366,15 +1378,19 @@ def build_plan(
     map_data = map_data or _load_map(repository_root / DEFAULT_MAP)
     direct_topic_ids = _map_topics(map_data, changed)
     topic_ids = list(direct_topic_ids)
+    # Include source-triggered slow cases before any full-pr fallback. These
+    # extra cases must not count as coverage for ordinary source impact rules.
+    changed_paths = {path for change in changed for path in change.paths}
+    slow_candidates = {
+        path for path in changed_paths if _is_test_path(path) and path.endswith(".py")
+    }
+    for selector, patterns in manifest.get("slow_tests_if", {}).items():
+        if any(_patterns_match(path, patterns) for path in changed_paths):
+            slow_candidates.add(_normalize_path(selector))
     slow_selectors = sorted(
-        {
-            _normalize_path(path)
-            for change in changed
-            for path in change.paths
-            if _is_test_path(path)
-            and Path(path).suffix == ".py"
-            and _selector_has_slow_marker(repository_root, path)
-        }
+        path
+        for path in slow_candidates
+        if _selector_has_slow_marker(repository_root, path)
     )
 
     for change in changed:

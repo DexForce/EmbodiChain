@@ -66,6 +66,7 @@ def test_repository_manifest_selectors_resolve() -> None:
     root = Path(__file__).resolve().parents[2]
     manifest = load_manifest(root / ".ci/test-impact.toml")
     configured = list(manifest.get("always", []))
+    configured.extend(manifest.get("slow_tests_if", {}))
     for entry in (*manifest.get("rules", []), *manifest.get("topics", {}).values()):
         configured.extend(entry.get("tests", []))
         configured.extend(entry.get("contracts", []))
@@ -183,6 +184,51 @@ def test_example_changes_keep_launch_package_and_physical_smoke_coverage(
         map_data={"topics": []},
     )
     assert smoke in updated_smoke.slow_lanes["slow-gpu"]
+
+
+@pytest.mark.parametrize("with_map", [True, False], ids=["default", "without-map"])
+def test_skill_only_change_selects_measured_grasp_regressions(with_map: bool) -> None:
+    """A primitive change must exercise the physical examples in the PR GPU lane."""
+    root = Path(__file__).resolve().parents[2]
+    plan = build_plan(
+        root,
+        [ChangedPath("embodichain/lab/sim/atomic_skills/primitives/slide.py")],
+        load_manifest(root / ".ci/test-impact.toml"),
+        map_data=None if with_map else {"topics": []},
+    )
+    assert {
+        "tests/examples/atomic_skill/test_grasp_outcomes.py",
+        "tests/gym/envs/tasks/test_open_drawer.py",
+        "tests/benchmark/task_program/test_demo_success_cube_sim.py",
+    } <= set(plan.lanes["gpu"])
+    assert not plan.slow_lanes
+
+
+@pytest.mark.parametrize(
+    "source_path",
+    [
+        "embodichain/lab/sim/atomic_skills/primitives/hand_over.py",
+        "embodichain/lab/sim/atomic_skills/_grasp_selection.py",
+        "embodichain/lab/sim/affordance/grasp/grasp_validation.py",
+        "embodichain/lab/sim/affordance/grasp/labeling.py",
+        "examples/sim/atomic_skill/handover.py",
+    ],
+)
+def test_handover_dependencies_select_full_budget_handoffs(source_path: str) -> None:
+    """Keep both slow handoffs in partial and fallback PR plans without PyYAML."""
+    root = Path(__file__).resolve().parents[2]
+    plan = build_plan(
+        root,
+        [ChangedPath(source_path)],
+        load_manifest(root / ".ci/test-impact.toml"),
+        map_data={"topics": []},
+    )
+    outcomes = "tests/examples/atomic_skill/test_grasp_outcomes.py"
+    assert plan.slow_lanes == {"slow-gpu": [outcomes]}
+    commands = dict(build_commands(plan.to_dict(), lanes=["gpu"]))
+    assert "not slow and gpu" in commands["gpu"]
+    assert "slow and gpu" in commands["slow-gpu"]
+    assert outcomes in commands["slow-gpu"]
 
 
 def test_repository_manifest_maps_ik_tutorial_to_its_behavior_contracts() -> None:

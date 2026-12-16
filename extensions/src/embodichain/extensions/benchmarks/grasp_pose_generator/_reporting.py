@@ -198,6 +198,7 @@ def _category_flow_lines(report: dict) -> list[str]:
                 ("Cases with a collision-free pose", "collision_case_yield"),
                 ("Collision-free / checked poses", "collision_pass_rate"),
                 ("Selected poses", "selected_poses"),
+                ("Rejected openings", "opening_rejected"),
                 ("Recorded trials", "attempted_trials"),
             ],
         ),
@@ -244,7 +245,7 @@ def _category_flow_lines(report: dict) -> list[str]:
             "Close samples both pads on the same frame before lift. "
             "Shake and hold rates use trials observed after entry into that stage. "
             "A shake protocol pass also requires clearance and terminal bilateral contact. "
-            "Final pass after collision check covers selected, executed generator poses with a known outcome.",
+            "Final pass after collision check includes rejected openings as failed ranks.",
         ]
     )
     return lines
@@ -262,6 +263,13 @@ def _write_report(out, report):
         f"{protocol['arena_limit']} independent arenas per batch. "
         f"The concurrent case limit was {report.get('workers', 1)}.",
         "",
+        (
+            "Generated grasps used each contact width with a preload of "
+            f"{protocol['preload_ratio']:.3g} times the measured open gap. "
+            "External poses used fixed closing commands."
+            if protocol.get("closing_mode") == "open_length"
+            else "Grasps used fixed closing commands."
+        ),
         f"The closing command stayed at its final target for {wait_steps} extra steps "
         f"({wait_steps * protocol['physics_dt_s']:.2f} s) before lift.",
         _post_lift_motion(protocol),

@@ -43,7 +43,7 @@ from embodichain.lab.sim.cfg import (
 from embodichain.lab.sim.objects import Articulation
 from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
-    add_ur5_gripper_robot,
+    add_ur5_handle_robot,
     configure_newton_link_contacts,
     create_affordance_sampling_context,
     create_parallel_jaw_grasp_pose_generator,
@@ -52,6 +52,7 @@ from examples.sim.atomic_skill.support import (
     create_tutorial_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
+    handle_validation_attrs,
     log_affordance_branch_diagnostics,
     parse_affordance_sampling_arguments,
     prepare_tutorial_scene,
@@ -124,6 +125,8 @@ def create_door_handle_semantics(microwave: Articulation) -> ObjectSemantics:
         microwave,
         HANDLE_LINK_NAME,
     )
+    affordance.mesh_scope = "link"
+    affordance.validation_attrs = handle_validation_attrs(microwave, HANDLE_LINK_NAME)
     logger.log_info(
         f"OpenDoor resolved parent revolute joint {affordance.joint_name!r} "
         f"from handle link {HANDLE_LINK_NAME!r}."
@@ -143,11 +146,7 @@ def run(args: argparse.Namespace) -> None:
         args: Resolved standalone or configured host arguments.
     """
     sim = create_tutorial_simulation(args)
-    robot = add_ur5_gripper_robot(
-        sim,
-        init_qpos=[0.0, -1.57, 1.57, -3.14, -1.57, 0.0, 0.0, 0.0],
-        tcp_point="grasp",
-    )
+    robot = add_ur5_handle_robot(sim)
     microwave = create_microwave(sim)
     hand_open, hand_close = get_hand_open_close_qpos(robot, close_qpos=0.04)
     semantics = create_door_handle_semantics(microwave)
@@ -187,6 +186,8 @@ def run(args: argparse.Namespace) -> None:
                 force_refresh=args.force_reannotate,
                 tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
                 approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+                # The standoffs extend along local +Y toward the door.
+                validation_support_up_axis=(0.0, -1.0, 0.0),
             )
         },
     )

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import lru_cache
 
 import hashlib
@@ -24,9 +25,24 @@ import json
 import os
 import re
 from pathlib import Path
+import sys
 import pytest
 
 os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
+
+
+@pytest.fixture
+def native_grasp_probe(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Callable[..., list[str]]:
+    """Keep each case's grasp labels separate even when hands share a cache key."""
+    runner = Path(__file__).with_name("native_grasp_probe.py")
+    cache = tmp_path_factory.mktemp("native-grasp-labels")
+
+    def command(probe: str, *args: str) -> list[str]:
+        return [sys.executable, str(runner), str(cache), probe, *args]
+
+    return command
 
 
 @pytest.fixture

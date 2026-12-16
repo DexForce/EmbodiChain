@@ -27,13 +27,14 @@ python -m embodichain run-task \
 ```
 
 Both hands use the upright-can example's 210 mm TCP, 90° local-Z mounting
-rotation, zero open command and signed 0.5 rad closing command. Their hand
-drive stiffness, damping and maximum effort are 1,000, 100 and 10,000.
+rotation and zero open command. Each hand follows its own selected label's
+`close_qpos`, including when an affordance branch changes either grasp.
+The target gap is the sampled `open_length` minus 10% of the maximum gap
+between the inner collision surfaces, limited to the measured stroke.
+The signed 0.5 rad command applies in fixed mode. Hand drive stiffness,
+damping and maximum effort are 1,000, 100 and 10,000.
 The dual UR5 arms retain the original can scene, delivery target and
 measured transfer checks.
-
-In a seed-7 headless PhysX run, both endpoints read the same 28,780 validated
-labels and completed the handover and placement in 2,144 simulation steps.
 
 The UR5 transfer samples up to 200 candidate grasps per approach
 direction for physical validation. Both hands reuse the same labels when their

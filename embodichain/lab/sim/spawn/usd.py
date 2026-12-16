@@ -46,6 +46,7 @@ from embodichain.lab.sim.cfg.source import _asset_file_path, _source_prim_path
 from embodichain.lab.sim.spawn.descriptors import (
     _apply_newton_gap_default,
     _compile_default_collision,
+    _configure_cha_cloth,
     _compile_newton_collision,
     _compile_rigid_physics,
     _compile_visual_material,
@@ -156,18 +157,22 @@ def _set_resolved_usd_pose(cfg: ObjectBaseCfg, pose: np.ndarray) -> None:
         source.pose_mode = "auto"
 
 
-def _deformable_desc_from_usd(cfg: DeformableObjectCfg):
+def _deformable_desc_from_usd(
+    cfg: DeformableObjectCfg, *, newton_solver_type: str | None = None
+):
     if cfg.source is None:
         raise ValueError("USD deformables require a source configuration.")
     cfg.source.validate_source()
     scene, descriptor = _parse_singleton(
         cfg.source.file_path, "particle_sets", "deformable", source=cfg.source
     )
-    _configure_deformable_usd(cfg, descriptor)
+    _configure_deformable_usd(cfg, descriptor, newton_solver_type=newton_solver_type)
     return descriptor, scene.materials
 
 
-def _configure_deformable_usd(cfg: DeformableObjectCfg, descriptor) -> None:
+def _configure_deformable_usd(
+    cfg: DeformableObjectCfg, descriptor, *, newton_solver_type: str | None = None
+) -> None:
     from dexsim.spawn import SoftBodyDesc, ClothDesc
 
     if getattr(cfg, "model", None) is not None:
@@ -175,7 +180,12 @@ def _configure_deformable_usd(cfg: DeformableObjectCfg, descriptor) -> None:
     expected = SoftBodyDesc if cfg.deformable_type == "volume" else ClothDesc
     if not isinstance(descriptor, expected):
         raise ValueError(f"USD source is not a {cfg.deformable_type} deformable.")
-    if cfg.attrs.to_dict() != type(cfg.attrs)().to_dict():
+    attrs = cfg.attrs
+    cha_material = attrs.newton_cha if isinstance(descriptor, ClothDesc) else None
+    source_overrides = (
+        replace(attrs, newton_cha=None) if cha_material is not None else attrs
+    )
+    if source_overrides.to_dict() != type(attrs)().to_dict():
         raise ValueError(
             "USD deformable physics is source-owned; physical config overrides are not supported."
         )
@@ -204,6 +214,10 @@ def _configure_deformable_usd(cfg: DeformableObjectCfg, descriptor) -> None:
         descriptor.particle_radius = cfg.particle_radius
     if cfg.particle_flags is not None:
         descriptor.particle_flags = _particle_flags_from_cfg(cfg.particle_flags)
+    if isinstance(descriptor, ClothDesc):
+        _configure_cha_cloth(
+            descriptor, cha_material, newton_solver_type, from_usd=True
+        )
 
 
 def _overlay_optional_properties(
@@ -614,6 +628,25 @@ def _parse_singleton(path: object, collection: str, label: str, *, source=None):
             f"{len(candidates)}: {found}."
         )
     selected = candidates[0]
+    if (
+        any(
+            selected.name in (attachment.source, attachment.target)
+            for attachment in getattr(scene, "attachments", ())
+        )
+        or any(
+            selected.name in (collision_filter.deformable, collision_filter.target)
+            for collision_filter in getattr(scene, "deformable_collision_filters", ())
+        )
+        or any(
+            anchor is not None and anchor.target == selected.name
+            for cable in getattr(scene, "cables", ())
+            for anchor in (cable.start_attachment, cable.end_attachment)
+        )
+    ):
+        raise ValueError(
+            f"USD asset {selected.name!r} has composite physics relationships "
+            "and requires SimulationManager.add_usd()."
+        )
     if collection != "articulations" and label != "visual object":
         for constraint in scene.constraints:
             if any(

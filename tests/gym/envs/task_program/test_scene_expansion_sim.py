@@ -22,11 +22,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
+_RUN_CHILD = (
+    "import os, runpy, sys; from pathlib import Path; "
+    "module = runpy.run_path(sys.argv[1]); "
+    "module['_run_scene_expansion_smoke'](Path(sys.argv[2])); "
+    "sys.stdout.flush(); sys.stderr.flush(); os._exit(0)"
+)
 
 
 def _run_scene_expansion_smoke(output: Path) -> None:
@@ -285,17 +290,19 @@ def _run_batch_scene_expansion_smoke(
     ],
 )
 def test_native_batch_scene_expansion_prepares_restores_and_isolates_rows(
-    backend: str, env_ids: tuple[int, ...], capacity: int
+    backend: str, env_ids: tuple[int, ...], capacity: int, native_grasp_probe
 ) -> None:
+    command = "import os,runpy,sys; runpy.run_path(sys.argv[1])['_run_batch_scene_expansion_smoke'](sys.argv[2], tuple(map(int, sys.argv[3].split(','))), int(sys.argv[4])); sys.stdout.flush(); sys.stderr.flush(); os._exit(0)"
     result = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "workloads",
+            "-c",
+            command,
             __file__,
-            "batch",
             backend,
             ",".join(map(str, env_ids)),
             str(capacity),
-        ],
+        ),
         cwd=_REPOSITORY_ROOT,
         env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         capture_output=True,
@@ -311,6 +318,7 @@ def test_native_batch_scene_expansion_prepares_restores_and_isolates_rows(
 @pytest.mark.slow
 def test_native_scene_expansion_records_and_restores_measured_task(
     tmp_path: Path,
+    native_grasp_probe,
 ) -> None:
     """Qualify the production host and Robot FK/IK on a real rigid scene."""
     report_path = tmp_path / "scene-expansion.json"
@@ -320,7 +328,7 @@ def test_native_scene_expansion_records_and_restores_measured_task(
     )
     child_env["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     completed = subprocess.run(
-        [sys.executable, __file__, "record", str(report_path)],
+        native_grasp_probe("workloads", "-c", _RUN_CHILD, __file__, str(report_path)),
         cwd=_REPOSITORY_ROOT,
         env=child_env,
         capture_output=True,
@@ -337,22 +345,3 @@ def test_native_scene_expansion_records_and_restores_measured_task(
     assert report["restoration_accepted"] is True
     assert report["first_frame_matches_initial_state"] is True
     assert report["recorded_steps_after_restore"] == 0
-
-
-if __name__ == "__main__":
-    import runpy
-
-    use_recorded_grasps = runpy.run_path(
-        str(_REPOSITORY_ROOT / "tests/lab/expansion/_grasp_fixtures.py")
-    )["use_recorded_grasps"]
-
-    with use_recorded_grasps("cube"):
-        if sys.argv[1] == "record":
-            _run_scene_expansion_smoke(Path(sys.argv[2]))
-        else:
-            _run_batch_scene_expansion_smoke(
-                sys.argv[2], tuple(map(int, sys.argv[3].split(","))), int(sys.argv[4])
-            )
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os._exit(0)

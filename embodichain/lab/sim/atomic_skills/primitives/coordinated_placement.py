@@ -53,7 +53,11 @@ from embodichain.lab.sim.atomic_skills.requirements import (
     DisjointResourceSlots,
     SkillBindingContract,
 )
-from embodichain.lab.sim.atomic_skills.state import HeldObjectState, PlanningContext
+from embodichain.lab.sim.atomic_skills.state import (
+    HeldObjectState,
+    PlanningContext,
+    held_grasp_qpos,
+)
 from embodichain.lab.sim.atomic_skills.trajectory_ops import (
     interpolate_hand_qpos,
     translate_pose_world,
@@ -403,8 +407,16 @@ class CoordinatedPlacement(
         # A contact-blocked measured position does not retain closing effort.
         # Both bindings already require a grasp command; use it until release,
         # just as MoveHeldObject does for a single held object.
-        placing_hand_qpos = resources.placing_hand_close_qpos
-        support_hand_qpos = resources.support_hand_close_qpos
+        placing_hand_qpos = held_grasp_qpos(
+            placing_held_object,
+            resources.placing_hand.joint_ids,
+            resources.placing_hand_close_qpos,
+        )
+        support_hand_qpos = held_grasp_qpos(
+            support_held_object,
+            resources.support_hand.joint_ids,
+            resources.support_hand_close_qpos,
+        )
         approach_trajectory = self._assemble_segment(
             state.last_qpos,
             placing_approach_traj,
@@ -564,8 +576,8 @@ class CoordinatedPlacement(
         name: str,
         object_to_eef: torch.Tensor,
     ) -> HeldObjectState:
-        return HeldObjectState(
-            semantics=held_state.semantics,
+        return replace(
+            held_state,
             object_to_eef=object_to_eef,
             grasp_xpos=self._resolve_held_matrix(
                 held_state.grasp_xpos,

@@ -75,7 +75,7 @@ before any facade state changes.
 Other resource exclusions and environment selections remain honored.
 
 Default root-pose writes reuse their Scene batch to publish descendant poses.
-With DexSim 0.6.0rc2, a standalone selected CUDA kinematics update waits on the
+A standalone selected CUDA kinematics update waits on the
 Torch stream that produced its indices before calling the native API.
 
 The backend may handle physical reset atomically before the per-object path.
@@ -83,6 +83,13 @@ Newton scenes containing cables use a complete `Scene.reset_arenas()` boundary;
 the manager retains visual-object, light and sensor reset ownership, including
 their environment selections and exclusions. Physical exclusions and runtime property restoration are
 unsupported in this path; see [cable state and reset](deformables.md#cable-objects).
+
+DexUniCHA seeds configured joint positions before Spawn captures model defaults.
+The manager resets complete selected Arenas with `Scene.reset(reset_clock=False)`
+to restore solver history and physical state. Physical exclusions fail before
+reset. Explicit state writes can change Newton's joint defaults. Restore
+configured positions and hold targets, clear velocities and efforts, and
+reset materials, mass properties and interpolation caches for selected rows.
 
 `destroy(exit_process=False)` queues native cleanup. Flush with
 `SimulationManager.flush_cleanup_queue()` after caller scene/object locals

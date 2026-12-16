@@ -3,8 +3,8 @@
 Use `VolumeDeformableObjectCfg` with `model.kind: material_point` to simulate
 granular, deformable, or liquid materials with DexUni. Material points carry
 position, velocity, and material state and can interact with rigid bodies
-and articulated robots. Use CUDA, `requires_grad=False`, and a DexSim build
-that supports material-point volumes, such as the pinned `dexsim_engine==0.7.0rc1`.
+and articulated robots. Use the composed DexUni kernel with MJMPM support
+on CUDA and set `requires_grad=False`.
 
 Declare all material-point volumes, rigid objects, and articulations before
 `sim.prepare()`. Keep cloth, tetrahedral soft bodies, cables, and

@@ -33,7 +33,9 @@ from embodichain.data import get_data_path
 from embodichain.robot_registry import resolve_robot_cfg
 from embodichain.lab.sim.affordance.grasp.config import (
     DEFAULT_NUM_ENVS,
+    DEFAULT_PRELOAD_RATIO,
     GraspSamplingCfg,
+    _closing_policy,
 )
 from embodichain.lab.sim.affordance.grasp.labeling import label_grasps
 
@@ -58,7 +60,8 @@ def cli(argv: Sequence[str] | None = None) -> None:
         argv: Command-line arguments, or None to read the process arguments.
             Use ``--config`` for the mesh, gripper and sampling settings and
             ``--output`` for the destination PyTorch file. Add ``--save-evidence``
-            to include opening widths, object placements and trial measurements.
+            to include object placements and trial measurements. Both output
+            formats contain the width and tested hand command for each label.
             Use ``--gym-config`` and ``--output-dir`` to discover the deployment's
             sampled grasps and save their labels under the planning cache keys.
             Add ``--record-video`` to replay those labels in a fresh FastRT process.
@@ -97,7 +100,17 @@ def cli(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--save-evidence",
         action="store_true",
-        help="Also save opening widths, object placements and validation evidence.",
+        help="Also save object placements and validation evidence.",
+    )
+    parser.add_argument(
+        "--closing-mode",
+        choices=("open_length", "fixed"),
+        help="Use each sampled width (default) or the configured fixed grasp command.",
+    )
+    parser.add_argument(
+        "--preload-ratio",
+        type=float,
+        help="Fraction of the measured open gap to subtract per grasp (default 0.1).",
     )
     parser.add_argument(
         "--num-envs",
@@ -123,7 +136,14 @@ def cli(argv: Sequence[str] | None = None) -> None:
     if args.gym_config is not None:
         if args.output_dir is None:
             parser.error("--gym-config requires --output-dir")
-        overrides = ("mesh", "gripper_urdf", "num_envs", *budgets)
+        overrides = (
+            "mesh",
+            "gripper_urdf",
+            "num_envs",
+            "closing_mode",
+            "preload_ratio",
+            *budgets,
+        )
         if (
             any(getattr(args, key) is not None for key in overrides)
             or args.resume
@@ -176,9 +196,23 @@ def cli(argv: Sequence[str] | None = None) -> None:
         "collision_threshold",
         "validation_approach_directions",
         "validation_physics_config",
+        "closing_mode",
+        "preload_ratio",
     }
     if unknown:
         parser.error(f"Unknown configuration fields: {sorted(unknown)}")
+    for key in ("closing_mode", "preload_ratio"):
+        if getattr(args, key) is not None:
+            config[key] = getattr(args, key)
+    try:
+        config.update(
+            _closing_policy(
+                config.get("closing_mode", "open_length"),
+                config.get("preload_ratio", DEFAULT_PRELOAD_RATIO),
+            )
+        )
+    except ValueError as error:
+        parser.error(str(error))
     params = dict(config.get("sampling", {}))
     for key in budgets:
         if getattr(args, key) is not None:

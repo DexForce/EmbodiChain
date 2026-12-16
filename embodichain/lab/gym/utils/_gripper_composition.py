@@ -282,6 +282,7 @@ def _expand_grippers(
                 "approach_direction_samples",
                 "approach_deviation_angle",
                 "validation_approach_directions",
+                "validation_support_up_axis",
                 "validation_physics_config",
                 "max_candidates",
                 "center_mode",
