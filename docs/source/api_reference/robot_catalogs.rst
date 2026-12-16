@@ -753,6 +753,12 @@ embodichain.extensions.robots.the_robot_studio.so101.assets
 Model-owned download definitions preserve their asset IDs, archive checksums
 and cache prefixes while using the shared core download and locking services.
 
+.. py:class:: embodichain.extensions.robots.the_robot_studio.so101.assets.SO101FollowerAssets
+   :no-index:
+
+   Download the official follower URDF and its dependencies at a fixed revision.
+
+
 .. py:class:: embodichain.extensions.robots.the_robot_studio.so101.assets.SO101FollowerVis
    :no-index:
 

@@ -85,6 +85,32 @@ def external_robot(catalogs, monkeypatch, tmp_path):
     return ExternalRobotCfg, spec
 
 
+def test_standalone_gripper_catalog_without_description(catalogs, tmp_path):
+    from embodichain.lab.sim.utility._gripper_setup import _gripper_cfg
+
+    hand = tmp_path / "hand.urdf"
+    hand.write_text('<robot name="local"><link name="gripper_base"/></robot>')
+    spec = {
+        "class_path": "embodichain.extensions.robots.agilex.cobotmagic.gripper.cfg:CobotMagicV100GripperCfg",
+        "defaults": {"uid": "custom_hand", "fpath": str(hand)},
+    }
+    catalogs.append(
+        _entry(
+            "external",
+            {
+                "vendor.hand": spec,
+                "vendor.invalid": {**spec, "description_path": "bad-provider"},
+            },
+        )
+    )
+    cfg = _gripper_cfg("vendor.hand")
+    assert cfg.uid == "custom_hand"
+    assert cfg.fpath == str(hand)
+    assert cfg.control_parts["eef"] == ["joint7", "joint8"]
+    with pytest.raises(ValueError, match="description_path"):
+        _gripper_cfg("vendor.invalid")
+
+
 def test_catalog_listing_defers_robot_imports(catalogs):
     catalogs.append(
         _entry(

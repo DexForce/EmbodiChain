@@ -50,6 +50,15 @@ configuration share that same data.
 references through the robot asset catalog. The arm and gripper share
 ``SO101FollowerVis/so101_new_calib.urdf``.
 
+``SO101FollowerAssets`` resolves the official follower URDF, STLs and motor
+reference directly from a pinned The Robot Studio revision. File SHA256 checks
+and the shared dataset lock protect the complete dependency cache. The original
+license and source reference files are retained alongside the meshes.
+
+.. automodule:: embodichain.data.assets.so101_assets
+   :members:
+   :show-inheritance:
+
 Constants
 ---------
 

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""The SO101 resource ID resolves the versioned eight-hull archive."""
+"""Validate the separate SO101 upstream and VisACD asset caches."""
 
 from __future__ import annotations
 
@@ -24,10 +24,79 @@ from zipfile import ZipFile
 
 import pytest
 
-from embodichain.data import get_data_class
+from embodichain.data import get_data_class, get_data_path
+
 from embodichain.extensions.robots.the_robot_studio.so101 import assets
 
 pytestmark = pytest.mark.no_sim
+
+
+@pytest.fixture
+def upstream(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "upstream"
+    files = {
+        "so101_new_calib.urdf": b'<robot name="so101"/>',
+        "assets/body.stl": b"verified mesh data",
+        "LICENSE": b"Apache-2.0 fixture license",
+    }
+    for relative, content in files.items():
+        path = root / (
+            relative if relative == "LICENSE" else f"Simulation/SO101/{relative}"
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    monkeypatch.setattr(assets, "_SOURCE_ROOT", root.as_uri())
+    monkeypatch.setattr(
+        assets,
+        "_URDF_MD5",
+        hashlib.md5(files["so101_new_calib.urdf"]).hexdigest(),
+    )
+    monkeypatch.setattr(
+        assets,
+        "_FILES",
+        {name: hashlib.sha256(content).hexdigest() for name, content in files.items()},
+    )
+    return root
+
+
+def test_so101_cache_reuses_verified_files_and_repairs_mesh(
+    upstream: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = str(tmp_path / "embodichain_data")
+    asset = assets.SO101FollowerAssets(root)
+    extracted = Path(asset.extract_dir)
+    assert (extracted / "LICENSE").read_bytes() == (upstream / "LICENSE").read_bytes()
+    assert (extracted / "so101_new_calib.urdf").read_bytes() == (
+        upstream / "Simulation/SO101/so101_new_calib.urdf"
+    ).read_bytes()
+    with monkeypatch.context() as context:
+        context.setattr(
+            assets,
+            "urlopen",
+            lambda *args, **kwargs: pytest.fail(
+                "Verified cache must not be downloaded again"
+            ),
+        )
+        context.setattr(assets, "EMBODICHAIN_DEFAULT_DATA_ROOT", root)
+        assert Path(get_data_path("SO101FollowerAssets/so101_new_calib.urdf")) == (
+            extracted / "so101_new_calib.urdf"
+        )
+    mesh = extracted / "assets/body.stl"
+    mesh.write_bytes(b"truncated download")
+    assets.SO101FollowerAssets(root)
+    assert mesh.read_bytes() == b"verified mesh data"
+
+
+def test_so101_rejects_changed_source_without_publishing_unverified_mesh(
+    upstream: Path, tmp_path: Path
+) -> None:
+    (upstream / "Simulation/SO101/assets/body.stl").write_bytes(b"changed source")
+    root = tmp_path / "embodichain_data"
+    with pytest.raises(ValueError, match="checksum mismatch for body.stl"):
+        assets.SO101FollowerAssets(str(root))
+    asset_dir = root / "extract" / assets.SO101FollowerAssets.cache_prefix
+    assert not (asset_dir / "assets/body.stl").exists()
+    assert list((asset_dir / "assets").iterdir()) == []
 
 
 def test_so101_downloads_the_versioned_archive_under_the_stable_id(

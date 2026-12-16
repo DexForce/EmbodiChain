@@ -147,11 +147,13 @@ class ParallelJawGripperCfg(RobotCfg):
         self.joint_drive_props = JointDrivePropertiesCfg(
             **defaults["joint_drive_props"]
         )
-        self.fpath = init_dict.get("fpath") or get_data_path(defaults["fpath"])
-        if defaults.get("extract_subtree"):
-            self.fpath = str(
+        # Explicit paths already describe standalone hands. Only the catalog
+        # archive needs subtree extraction and archive-specific mesh remapping.
+        source = init_dict.get("fpath") or get_data_path(defaults["fpath"])
+        if not init_dict.get("fpath") and defaults.get("extract_subtree"):
+            source = str(
                 materialize_urdf_subtree(
-                    self.fpath,
+                    source,
                     self.root_link,
                     mesh_paths={
                         k: get_data_path(v)
@@ -164,7 +166,6 @@ class ParallelJawGripperCfg(RobotCfg):
         # geometryless zero-inertia adapter frames without inventing hand mass.
         from .urdf import URDFCfg
 
-        source = self.fpath
         self.urdf_cfg = URDFCfg(
             components=[{"component_type": "hand", "urdf_path": source}],
             component_prefix=[("hand", None)],
@@ -172,4 +173,4 @@ class ParallelJawGripperCfg(RobotCfg):
             base_link_name=f"{self.uid}_mount",
             fname=f"{self.uid}_{self.variant or 'default'}_standalone",
         )
-        self.fpath = source if init_dict.get("fpath") else None
+        self.fpath = init_dict.get("fpath")
