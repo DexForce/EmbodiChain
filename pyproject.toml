@@ -42,8 +42,8 @@ dependencies = [
   "tensordict>=0.13,<0.15; python_version < '3.12'",
   "tensordict>=0.15.3,<0.16; python_version >= '3.12'",
   "viser==1.0.21",
-  "torch>=2.7,<2.8; python_version < '3.12'",
-  "torchvision>=0.22,<0.23; python_version < '3.12'",
+  "torch>=2.10,<2.11; python_version < '3.12'",
+  "torchvision>=0.25,<0.26; python_version < '3.12'",
   "torch>=2.11,<2.12; python_version >= '3.12'",
   "torchvision>=0.26,<0.27; python_version >= '3.12'",
 ]
@@ -60,7 +60,7 @@ learning = [
   "lerobot==0.4.4; python_version < '3.12'",
   "lerobot[training]==0.6.1; python_version >= '3.12'",
   # Match TorchCodec to the Torch ABI, and headless OpenCV to DexSim's cv2.
-  "torchcodec>=0.5,<0.6; python_version < '3.12'",
+  "torchcodec>=0.10,<0.11; python_version < '3.12'",
   "torchcodec>=0.11.1,<0.12; python_version >= '3.12'",
   "opencv-python-headless==4.12.0.88; python_version < '3.12'",
   "opencv-python-headless==4.13.0.92; python_version >= '3.12'",
