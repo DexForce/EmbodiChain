@@ -22,7 +22,6 @@ import os
 from email.parser import Parser
 from importlib.util import find_spec
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +31,8 @@ import pytest
 from filelock import FileLock
 from packaging.requirements import Requirement
 
+from wheel_support import STALE_WHEEL_MODULES, build_shared_wheel
+
 pytestmark = pytest.mark.no_sim
 
 
@@ -40,6 +41,7 @@ def installed_benchmark(
     tmp_path_factory: pytest.TempPathFactory, pytestconfig: pytest.Config
 ) -> Path:
     """Share a completed wheel installation among this pytest run's local workers."""
+    wheel = build_shared_wheel(tmp_path_factory, pytestconfig)
     run_root = tmp_path_factory.getbasetemp()
     if hasattr(pytestconfig, "workerinput"):
         run_root = run_root.parent
@@ -49,61 +51,17 @@ def installed_benchmark(
             workspace = Path(
                 tempfile.mkdtemp(prefix="installed-benchmark-", dir=run_root)
             )
-            target = _install_benchmark(workspace)
+            target = _install_benchmark(workspace, wheel)
             # Publish only a completed venv. Its scripts retain their original shebangs.
             installation.symlink_to(target, target_is_directory=True)
         return installation.resolve()
 
 
-def _install_benchmark(workspace: Path) -> Path:
+def _install_benchmark(workspace: Path, wheel: Path) -> Path:
     root = Path(__file__).resolve().parents[1]
-    source = workspace / "source"
-    source.mkdir()
-    for name in (
-        "setup.py",
-        "pyproject.toml",
-        "VERSION",
-        "README.md",
-        "LICENSE",
-        "MANIFEST.in",
-    ):
-        shutil.copy2(root / name, source / name)
-    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info")
-    for name in ("embodichain", "examples"):
-        shutil.copytree(root / name, source / name, ignore=ignore)
-    # Reuse staging from the retired top-level layout.
-    stale = source / "build" / "lib" / "embodichain_tasks"
-    stale.mkdir(parents=True)
-    (stale / "__init__.py").touch()
-    stale_modules = (
-        "embodichain/_json_contract.py",
-        "embodichain/_material_catalog.py",
-        "embodichain/neural_planning.py",
-        "embodichain/planner_registry.py",
-    )
-    for name in stale_modules:
-        path = stale.parent / name
-        path.parent.mkdir(exist_ok=True)
-        path.touch()
-    built = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            "setup.py",
-            "bdist_wheel",
-            "--dist-dir",
-            str(workspace / "dist"),
-        ],
-        cwd=source,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert built.returncode == 0, built.stdout + built.stderr
-    wheel = next((workspace / "dist").glob("*.whl"))
     with zipfile.ZipFile(wheel) as archive:
         entries = archive.namelist()
-        assert set(stale_modules).isdisjoint(entries)
+        assert set(STALE_WHEEL_MODULES).isdisjoint(entries)
         metadata_path = next(
             name for name in entries if name.endswith(".dist-info/METADATA")
         )
@@ -227,8 +185,6 @@ def _install_benchmark(workspace: Path) -> Path:
         timeout=120,
     )
     assert installed.returncode == 0, installed.stdout + installed.stderr
-    # All probes must work after the isolated build tree has been removed.
-    shutil.rmtree(source)
     return target
 
 

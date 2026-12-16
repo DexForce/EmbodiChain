@@ -20,18 +20,16 @@ always = [
 full_pr_if = [
   "conftest.py",
   "tests/conftest.py",
-  "tests/**/conftest.py",
-  "tests/**/helpers.py",
   "tests/helpers.py",
   "pyproject.toml",
   "setup.py",
   "MANIFEST.in",
   "VERSION",
   "embodichain/VERSION",
-  ".github/**",
-  ".ci/**",
+  ".github/workflows/main.yml",
+  ".github/actions/**",
+  ".ci/test-impact.toml",
   "scripts/ci/**",
-  "agent_context/MAP.yaml",
 ]
 
 [topics."simulation-system"]
@@ -183,6 +181,99 @@ contracts = ["tests/data_pipeline/test_online_data.py"]
 tests = ["tests/sim/motion/workspace/**"]
 contracts = ["tests/sim/motion/workspace/test_analyzer.py"]
 
+[topics."expansion-engine"]
+tests = [
+  "tests/lab/expansion/**",
+  "tests/data_pipeline/test_media_spool.py",
+]
+contracts = ["tests/lab/expansion/test_engine.py"]
+
+[topics."scene-services"]
+tests = [
+  "tests/sim/scene/**",
+  "tests/compute/geometry/**",
+]
+contracts = ["tests/sim/scene/test_state.py"]
+
+[topics."scene-expansion"]
+tests = [
+  "tests/sim/scene/feasibility/**",
+  "tests/sim/scene/expansion/**",
+  "tests/gym/envs/task_program/test_feasibility.py",
+  "tests/gym/envs/task_program/test_scene_expansion.py",
+  "tests/gym/envs/task_program/test_simulation_scene_expansion.py",
+]
+contracts = ["tests/sim/scene/test_layout.py"]
+
+[topics."neural-dynamics"]
+tests = [
+  "tests/models/dynamics/**",
+  "tests/solvers/physics/nerd/**",
+]
+contracts = ["tests/models/dynamics/nerd/test_transition.py"]
+
+[topics."learning-layers"]
+tests = [
+  "tests/learning/layers/**",
+  "tests/learning/models/**",
+  "tests/compute/kinematics/**",
+]
+contracts = ["tests/learning/layers/test_fk.py"]
+
+[topics."learning-inference"]
+tests = ["tests/learning/inference/**"]
+contracts = ["tests/learning/inference/test_executor.py"]
+
+[topics."task-engine"]
+tests = ["tests/gen_sim/task_engine/**"]
+contracts = ["tests/gen_sim/task_engine/test_agent.py"]
+
+[topics."task-spec"]
+tests = ["tests/gen_sim/task_spec/**"]
+contracts = ["tests/gen_sim/task_spec/test_task_spec.py"]
+
+[topics."assembly-assets"]
+tests = [
+  "tests/toolkits/assembly/**",
+  "tests/sim/assembly/**",
+  "tests/benchmark/assembly/**",
+]
+contracts = ["tests/sim/assembly/test_conversion.py"]
+
+[topics."asset-generalization"]
+tests = [
+  "tests/data/asset_catalog/**",
+  "tests/lab/task_program/semantics/test_asset_requirements.py",
+  "tests/lab/task_program/semantics/test_asset_matching.py",
+  "tests/gym/envs/task_program/test_asset_materialization.py",
+  "tests/gym/envs/test_asset_generalization.py",
+]
+contracts = ["tests/gym/envs/task_program/test_asset_materialization.py"]
+
+[topics."supervised-learning"]
+tests = [
+  "tests/learning/il/**",
+  "tests/learning/sl/**",
+  "tests/models/policy/**",
+]
+contracts = ["tests/learning/sl/test_trainer.py"]
+
+[topics."robot-world-model"]
+tests = [
+  "tests/models/dynamics/rwm/**",
+  "tests/learning/test_online_schedule.py",
+  "tests/gym/envs/tasks/test_motion_model.py",
+]
+contracts = ["tests/models/dynamics/rwm/test_rwm.py"]
+
+[topics."visual-world-model"]
+tests = [
+  "tests/learning/sl/**",
+  "tests/models/dynamics/**",
+  "tests/test_example_package.py",
+]
+contracts = ["tests/learning/sl/test_trainer.py"]
+
 # Exact leaf mappings avoid expanding an entire topic for high-frequency,
 # pure-Python changes.  Resource hints cover tests whose GPU use is not visible
 # in their file name or marker.
@@ -211,6 +302,7 @@ mode = "full-pr"
 id = "sim-lifecycle"
 paths = [
   "embodichain/lab/sim/sim_manager.py",
+  "embodichain/lab/sim/cfg/simulation.py",
   "embodichain/lab/sim/physics/**",
 ]
 mode = "full-pr"
@@ -218,9 +310,68 @@ mode = "full-pr"
 [[rules]]
 id = "sim-config"
 paths = ["embodichain/lab/sim/cfg/**"]
-tests = ["tests/sim/test_cfg.py", "tests/sim/test_sim_manager_cfg.py"]
-resource_hints = ["sim", "gpu"]
-risk = "high"
+tests = [
+  "tests/sim/test_cfg.py",
+  "tests/sim/test_sim_manager_cfg.py",
+  "tests/sim/objects/test_robot_cfg.py",
+]
+risk = "medium"
+
+[[rules]]
+id = "sim-core-helpers"
+paths = [
+  "embodichain/lab/sim/common.py",
+  "embodichain/lab/sim/material.py",
+  "embodichain/lab/sim/_*.py",
+  "embodichain/lab/sim/atom_actions.py",
+  "embodichain/lab/sim/profiler.py",
+  "embodichain/lab/sim/shapes.py",
+  "embodichain/lab/sim/types.py",
+  "embodichain/lab/sim/evidence.py",
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/lab/sim/diff/**",
+  "embodichain/lab/sim/utility/**",
+]
+tests = [
+  "tests/sim/test_sim_manager_cfg.py",
+  "tests/sim/test_material_integration.py",
+  "tests/sim/test_startup_summary.py",
+  "tests/sim/spawn/**",
+  "tests/sim/diff/**",
+  "tests/sim/utility/**",
+]
+risk = "medium"
+
+[[rules]]
+id = "sim-scene"
+paths = [
+  "embodichain/lab/sim/scene/**",
+  "embodichain/utils/_scene_config/**",
+  "embodichain/lab/_scene_config/**",
+]
+tests = ["tests/sim/scene/**"]
+risk = "medium"
+
+[[rules]]
+id = "sim-affordance"
+paths = ["embodichain/lab/sim/affordance/**"]
+tests = [
+  "tests/sim/atomic_skills/test_affordance*.py",
+  "tests/sim/test_grasp_validation.py",
+  "tests/cli/test_affordance.py",
+  "tests/benchmark/grasp_pose_generator/**",
+]
+risk = "medium"
+
+[[rules]]
+id = "dexsim-session"
+paths = [
+  "embodichain/lab/sim/dexsim_session/**",
+  "embodichain/lab/observations/**",
+  "embodichain/lab/evidence.py",
+]
+tests = ["tests/lab/test_dexsim_session_*.py"]
+risk = "medium"
 
 [[rules]]
 id = "sim-objects"
@@ -259,6 +410,7 @@ paths = [
   "embodichain/lab/sim/motion/planners/**",
   "embodichain/lab/sim/motion/motion_generator.py",
   "embodichain/lab/sim/motion/execution.py",
+  "embodichain/lab/sim/motion/_*.py",
   "embodichain/lab/sim/motion/expansion/**",
   "embodichain/compute/trajectory/**",
 ]
@@ -284,6 +436,8 @@ tests = [
   "tests/sim/objects/test_robot*.py",
   "tests/sim/motion/solvers/**",
   "tests/sim/motion/workspace/**",
+  "tests/test_robot_registry.py",
+  "tests/test_robot_package.py",
 ]
 resource_hints = ["sim", "gpu"]
 risk = "medium"
@@ -297,14 +451,12 @@ risk = "medium"
 [[rules]]
 id = "environment-framework"
 paths = [
-  "embodichain/lab/gym/envs/base_env.py",
-  "embodichain/lab/gym/envs/embodied_env.py",
-  "embodichain/lab/gym/envs/differentiable_env.py",
-  "embodichain/lab/gym/envs/expert_trajectory.py",
-  "embodichain/lab/gym/envs/demo.py",
-  "embodichain/lab/gym/envs/settling.py",
+  "embodichain/lab/gym/envs/*.py",
+  "embodichain/lab/gym/envs/wrapper/**",
+  "embodichain/lab/gym/envs/objectives/**",
   "embodichain/lab/gym/utils/**",
   "embodichain/lab/scripts/run_task.py",
+  "embodichain/lab/scripts/annotate_grasp.py",
   "embodichain/cli/**",
 ]
 tests = [
@@ -375,16 +527,189 @@ tests = [
 risk = "medium"
 
 [[rules]]
-id = "learning"
+id = "learning-rl"
 paths = ["embodichain/learning/rl/**"]
 tests = ["tests/learning/**"]
 resource_hints = ["gpu", "sim"]
 risk = "medium"
 
 [[rules]]
-id = "gen-sim"
-paths = ["embodichain/gen_sim/**"]
-tests = ["tests/gen_sim/**"]
+id = "learning-sl-il"
+paths = [
+  "embodichain/learning/sl/**",
+  "embodichain/learning/il/**",
+  "embodichain/learning/dynamics/**",
+  "embodichain/learning/layers/**",
+  "embodichain/learning/inference/**",
+  "embodichain/learning/models/**",
+]
+tests = [
+  "tests/learning/sl/**",
+  "tests/learning/il/**",
+  "tests/learning/layers/**",
+  "tests/learning/inference/**",
+  "tests/learning/models/**",
+  "tests/learning/test_online_schedule.py",
+]
+risk = "medium"
+
+[[rules]]
+id = "extensions-models-solvers"
+paths = [
+  "embodichain/extensions/models/**",
+  "embodichain/extensions/solvers/**",
+]
+tests = [
+  "tests/models/**",
+  "tests/solvers/**",
+  "tests/learning/sl/**",
+]
+risk = "medium"
+
+[[rules]]
+id = "extensions-benchmarks"
+paths = ["embodichain/extensions/benchmarks/**"]
+tests = [
+  "tests/benchmark/**",
+  "tests/test_benchmark_package.py",
+]
+risk = "medium"
+
+[[rules]]
+id = "extensions-sensors"
+paths = ["embodichain/extensions/sensors/**"]
+tests = ["tests/sim/sensors/**"]
+risk = "medium"
+
+[[rules]]
+id = "expansion-engine"
+paths = ["embodichain/lab/expansion/**"]
+tests = [
+  "tests/lab/expansion/**",
+  "tests/data_pipeline/test_media_spool.py",
+]
+risk = "medium"
+
+[[rules]]
+id = "lab-evaluation"
+paths = [
+  "embodichain/lab/evaluation/**",
+  "embodichain/lab/scripts/evaluate_task_objective.py",
+]
+tests = [
+  "tests/lab/evaluation/**",
+  "tests/lab/scripts/test_evaluate_task_objective.py",
+]
+risk = "medium"
+
+[[rules]]
+id = "compute-modules"
+paths = [
+  "embodichain/compute/**",
+  "embodichain/utils/warp/**",
+]
+tests = ["tests/compute/**"]
+risk = "medium"
+
+[[rules]]
+id = "planning-contracts"
+paths = ["embodichain/planning/**"]
+tests = [
+  "tests/sim/motion/test_motion_imports.py",
+  "tests/sim/motion/planners/test_neural_provider.py",
+]
+risk = "medium"
+
+[[rules]]
+id = "toolkits"
+paths = ["embodichain/toolkits/**"]
+tests = [
+  "tests/toolkits/**",
+  "tests/sim/assembly/**",
+]
+risk = "medium"
+
+[[rules]]
+id = "mcp-and-agents"
+paths = [
+  "embodichain/mcp/**",
+  "embodichain/agents/**",
+]
+tests = [
+  "tests/mcp/**",
+  "tests/agents/**",
+]
+risk = "low"
+
+[[rules]]
+id = "utils-and-registries"
+paths = [
+  "embodichain/utils/**",
+  "embodichain/robot_registry.py",
+  "embodichain/lab/devices/**",
+  "embodichain/__main__.py",
+]
+tests = [
+  "tests/utils/**",
+  "tests/test_robot_registry.py",
+  "tests/test_main.py",
+]
+risk = "medium"
+
+[[rules]]
+id = "gen-sim-task-engine"
+paths = ["embodichain/gen_sim/task_engine/**"]
+tests = ["tests/gen_sim/task_engine/**"]
+risk = "medium"
+
+[[rules]]
+id = "gen-sim-task-spec"
+paths = ["embodichain/gen_sim/task_spec/**"]
+tests = ["tests/gen_sim/task_spec/**"]
+risk = "medium"
+
+[[rules]]
+id = "gen-sim-services"
+paths = ["embodichain/gen_sim/services/**"]
+tests = ["tests/gen_sim/services/**"]
+risk = "medium"
+
+[[rules]]
+id = "gen-sim-scene-engine"
+paths = ["embodichain/gen_sim/scene_engine/**"]
+tests = ["tests/gen_sim/scene_engine/**"]
+resource_hints = ["gensim"]
+risk = "medium"
+
+[[rules]]
+id = "gen-sim-asset-engine"
+paths = [
+  "embodichain/gen_sim/asset_engine/**",
+  "embodichain/gen_sim/simready_pipeline/**",
+]
+tests = ["tests/gen_sim/asset_engine/**"]
+resource_hints = ["gensim"]
+risk = "medium"
+
+[[rules]]
+id = "gen-sim-gradio"
+paths = ["embodichain/gen_sim/gradio_ui/**"]
+tests = ["tests/gen_sim/gradio_ui/**"]
+resource_hints = ["gensim"]
+risk = "medium"
+
+[[rules]]
+id = "gen-sim-core"
+paths = [
+  "embodichain/gen_sim/*.py",
+  "embodichain/gen_sim/action_agent_pipeline/**",
+  "embodichain/gen_sim/prompt2scene/**",
+  "embodichain/gen_sim/real2sim/**",
+]
+tests = [
+  "tests/gen_sim/test_*.py",
+  "tests/gen_sim/scene_engine/test_pipeline_api.py",
+]
 resource_hints = ["gensim"]
 risk = "medium"
 
@@ -435,13 +760,61 @@ resource_hints = ["sim"]
 risk = "medium"
 
 [[rules]]
+id = "tutorials-general"
+paths = [
+  "scripts/tutorials/gym/*.py",
+  "scripts/tutorials/sim/*.py",
+  "scripts/tutorials/scene/*.py",
+  "scripts/tutorials/learning/*.py",
+  "scripts/tutorials/rl/*.py",
+  "scripts/tutorials/data/*.py",
+]
+tests = ["tests/visualization/test_example_tutorial_coverage.py"]
+risk = "low"
+
+[[rules]]
+id = "scripts-tools-validation"
+paths = [
+  "scripts/tools/**",
+  "scripts/validation/**",
+  "tools/**",
+]
+tests = [
+  "tests/scripts/**",
+]
+risk = "low"
+
+[[rules]]
 id = "benchmark-scripts"
 paths = ["scripts/benchmark/**"]
 tests = ["tests/benchmark/**"]
 risk = "low"
 
 [[rules]]
+id = "ci-workflows-other"
+paths = [
+  ".github/workflows/*.yml",
+  ".ci/test-efficiency-coverage.json",
+]
+tests = ["tests/ci/test_workflows.py", "tests/ci/test_cancel_merged_pr_ci.py"]
+risk = "low"
+
+[[rules]]
 id = "context-map"
 paths = ["agent_context/**"]
-tests = ["tests/test_agent_context_map.py", "tests/test_agent_context_tools.py"]
+tests = [
+  "tests/test_agent_context_map.py",
+  "tests/test_agent_context_tools.py",
+  "tests/ci/test_select_tests.py",
+]
+risk = "low"
+
+[[rules]]
+id = "wheel-test-support"
+paths = ["tests/wheel_support.py"]
+tests = [
+  "tests/test_benchmark_package.py",
+  "tests/test_task_program_package_data.py",
+  "tests/gen_sim/services/test_wheel_configuration.py",
+]
 risk = "low"

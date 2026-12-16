@@ -35,6 +35,8 @@ from scripts.ci.select_tests import (
     path_matches,
 )
 
+pytestmark = pytest.mark.no_sim
+
 
 def _write(root: Path, relative: str, content: str = "") -> None:
     path = root / relative
@@ -1540,3 +1542,297 @@ def test_ordinary_contract(): assert True
     assert result.returncode == remaining_worlds, result.stdout + result.stderr
     if remaining_worlds:
         assert "native World/manager/cleanup queue remain" in result.stderr
+
+
+def test_every_map_topic_has_a_runnable_manifest_mapping() -> None:
+    root = Path(__file__).resolve().parents[2]
+    manifest = load_manifest(root / ".ci/test-impact.toml")
+    map_data = select_tests._load_map(root / "agent_context/MAP.yaml")
+    map_ids = {
+        topic["id"]
+        for topic in map_data.get("topics", [])
+        if isinstance(topic, dict) and isinstance(topic.get("id"), str)
+    }
+    missing = sorted(map_ids - set(manifest.get("topics", {})))
+    assert not missing, f"MAP.yaml topics missing from .ci/test-impact.toml: {missing}"
+
+
+def test_deleted_doc_file_stays_docs_only(tmp_path: Path) -> None:
+    _write(tmp_path, "tests/docs/test_docs.py", "def test_docs(): pass\n")
+    plan = build_plan(
+        tmp_path,
+        [ChangedPath("docs/source/resources/publications/README.md", status="D")],
+        _manifest(),
+    )
+    assert plan.mode == "docs-only"
+    assert plan.lanes == {"docs": ["tests/docs"]}
+
+
+def test_mixed_no_sim_and_real_sim_file_keeps_resource_lanes(tmp_path: Path) -> None:
+    selector = "tests/sim/objects/test_mixed.py"
+    _write(
+        tmp_path,
+        selector,
+        "import pytest\n"
+        "from embodichain.lab.sim import SimulationManager\n"
+        "@pytest.mark.no_sim\n"
+        "def test_cfg(): pass\n"
+        "class TestMixedCPU:\n"
+        "    def test_step(self): SimulationManager()\n"
+        "class TestMixedCUDA:\n"
+        "    def test_step(self): SimulationManager()\n",
+    )
+    plan = build_plan(tmp_path, [ChangedPath(selector)], _manifest())
+    assert plan.mode == "partial"
+    assert selector in plan.lanes["fast"]
+    assert selector in plan.lanes["sim"]
+    assert selector in plan.lanes["gpu"]
+
+
+def test_parametrized_device_routes_to_accelerator_and_string_sim_stays_fast(
+    tmp_path: Path,
+) -> None:
+    cuda_test = "tests/utils/test_device_modes.py"
+    _write(
+        tmp_path,
+        cuda_test,
+        "import pytest\n"
+        "@pytest.mark.parametrize('device', ['cpu', 'cuda:0'])\n"
+        "def test_mode(device): pass\n",
+    )
+    string_test = "tests/test_strings.py"
+    _write(
+        tmp_path,
+        string_test,
+        "KEYWORDS = ['SimulationManager', 'requires_sim']\n"
+        "def test_keywords(): assert KEYWORDS\n",
+    )
+    plan = build_plan(
+        tmp_path,
+        [ChangedPath(cuda_test), ChangedPath(string_test)],
+        _manifest(),
+    )
+    assert plan.mode == "partial"
+    assert cuda_test in plan.lanes["gpu"]
+    assert string_test not in plan.lanes.get("sim", [])
+
+
+def test_directory_glob_rule_does_not_broadcast_hints_to_cpu_tests(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, "embodichain/pkg/mod.py", "X = 1\n")
+    _write(tmp_path, "tests/pkg/test_cpu.py", "def test_cpu(): pass\n")
+    _write(
+        tmp_path,
+        "tests/pkg/test_gpu.py",
+        "import pytest\n@pytest.mark.gpu\ndef test_gpu(): pass\n",
+    )
+    manifest = _manifest(
+        rules=[
+            {
+                "id": "pkg",
+                "paths": ["embodichain/pkg/**"],
+                "tests": ["tests/pkg/**"],
+                "resource_hints": ["sim", "gpu"],
+            }
+        ]
+    )
+    plan = build_plan(tmp_path, [ChangedPath("embodichain/pkg/mod.py")], manifest)
+    assert plan.mode == "partial"
+    assert plan.lanes["fast"] == ["tests/pkg/test_cpu.py", "tests/pkg/test_gpu.py"]
+    assert plan.lanes["gpu"] == ["tests/pkg/test_gpu.py"]
+    assert "sim" not in plan.lanes
+
+
+def test_content_risk_ignores_common_boilerplate_and_explains_escalations(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, "embodichain/pkg/mod.py", "__all__ = ['Cfg']\n")
+    _write(tmp_path, "tests/pkg/test_mod.py", "def test_mod(): pass\n")
+    manifest = _manifest(
+        rules=[
+            {
+                "id": "pkg",
+                "paths": ["embodichain/pkg/**"],
+                "tests": ["tests/pkg/test_mod.py"],
+                "risk": "low",
+            }
+        ]
+    )
+    normal = build_plan(
+        tmp_path,
+        [ChangedPath("embodichain/pkg/mod.py")],
+        manifest,
+        diff_text=(
+            "+++ b/embodichain/pkg/mod.py\n"
+            "+__all__ = ['Cfg']\n"
+            "+@configclass\n"
+            "+# SimulationManager\n"
+            "+++ b/tests/pkg/test_mod.py\n"
+            "+register_env('test-only')\n"
+        ),
+    )
+    assert normal.mode == "partial"
+
+    high = build_plan(
+        tmp_path,
+        [ChangedPath("embodichain/pkg/mod.py")],
+        manifest,
+        diff_text="+++ b/embodichain/pkg/mod.py\n+register_env('prod')\n",
+    )
+    assert high.mode == "full-pr"
+    assert high.fallback_reason and "register_env" in high.fallback_reason
+
+
+def test_subdirectory_conftest_and_local_fixtures_stay_scoped(tmp_path: Path) -> None:
+    _write(tmp_path, "embodichain/domain/helper.py", "VALUE = 1\n")
+    _write(
+        tmp_path,
+        "tests/domain/conftest.py",
+        "from embodichain.domain.helper import VALUE\n",
+    )
+    _write(tmp_path, "tests/domain/test_one.py", "def test_one(): pass\n")
+    _write(tmp_path, "tests/domain/fixtures/case.yaml", "key: 1\n")
+    _write(tmp_path, "tests/other/test_other.py", "def test_other(): pass\n")
+    manifest = _manifest(
+        rules=[
+            {
+                "id": "domain",
+                "paths": ["embodichain/domain/**"],
+                "tests": ["tests/domain/test_one.py"],
+                "include_reverse": True,
+            }
+        ]
+    )
+    plan = build_plan(
+        tmp_path,
+        [
+            ChangedPath("embodichain/domain/helper.py"),
+            ChangedPath("tests/domain/fixtures/case.yaml"),
+        ],
+        manifest,
+    )
+    assert plan.mode == "partial"
+    assert "tests/domain/test_one.py" in plan.selectors
+    assert "tests/other/test_other.py" not in plan.selectors
+
+
+def test_fast_lane_uses_loadfile_and_resource_sharding_balances_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = {
+        "version": 1,
+        "mode": "partial",
+        "lanes": {"fast": ["tests"], "gpu": ["tests"]},
+        "slow_lanes": {"slow-fast": ["tests"]},
+    }
+    commands = dict(build_commands(plan, cpu_workers=4))
+    assert commands["fast"][commands["fast"].index("--dist") + 1] == "loadfile"
+    assert commands["slow-fast"][commands["slow-fast"].index("--dist") + 1] == "load"
+
+    # Duration-balanced sharding keeps every module intact and balances loads.
+    nodes = [
+        "tests/a.py::test_1",
+        "tests/a.py::test_2",
+        "tests/b.py::test_1",
+        "tests/c.py::test_1",
+    ]
+    durations = {"tests/a.py": 100.0, "tests/b.py": 60.0, "tests/c.py": 50.0}
+    shard1 = run_test_plan._select_shard_nodes(nodes, 1, 2, durations)
+    shard2 = run_test_plan._select_shard_nodes(nodes, 2, 2, durations)
+    assert shard1 == ["tests/a.py::test_1", "tests/a.py::test_2"]
+    assert shard2 == ["tests/b.py::test_1", "tests/c.py::test_1"]
+
+    # Empty shard in a small selection exits cleanly without executing pytest.
+    history_dir = tmp_path / "history"
+    history_dir.mkdir()
+    (history_dir / "history.json").write_text(
+        json.dumps({"version": 1, "phases": [], "file_durations": {"gpu": durations}}),
+        encoding="utf-8",
+    )
+    executed: list[list[str]] = []
+
+    def run(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        collected = next(
+            (arg for arg in command if arg.startswith("--ci-collect-manifest=")), None
+        )
+        if collected is not None:
+            Path(collected.split("=", 1)[1]).write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "files": ["tests/a.py"],
+                        "nodeids": ["tests/a.py::test_1"],
+                        "markers": {"tests/a.py::test_1": ["gpu"]},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return SimpleNamespace(returncode=0)
+        executed.append(command)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(run_test_plan.subprocess, "run", run)
+    assert (
+        run_test_plan.run_plan(
+            {"version": 1, "mode": "full", "lanes": {"gpu": ["tests"]}},
+            root=tmp_path,
+            lanes=["gpu"],
+            cpu_duration_history=history_dir,
+            shard_index=2,
+            shard_total=2,
+        )
+        == 0
+    )
+    assert executed == []
+
+
+def test_duration_history_records_resource_file_durations_without_polluting_cpu_phases(
+    tmp_path: Path,
+) -> None:
+    from scripts.ci.duration_history import merge_history
+
+    metrics = tmp_path / "metrics"
+    (metrics / "gpu").mkdir(parents=True)
+    (metrics / "sim").mkdir(parents=True)
+    (metrics / "gpu/main-1.json").write_text(
+        json.dumps(
+            {
+                "exitstatus": 0,
+                "phases": [
+                    {
+                        "nodeid": "tests/g.py::test_a",
+                        "group": "tests/g.py",
+                        "seconds": 12.5,
+                    },
+                    {
+                        "nodeid": "tests/g.py::test_b",
+                        "group": "tests/g.py",
+                        "seconds": 7.5,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (metrics / "sim/main-2.json").write_text(
+        json.dumps(
+            {
+                "exitstatus": 0,
+                "phases": [
+                    {
+                        "nodeid": "tests/s.py::test_a",
+                        "group": "tests/s.py",
+                        "seconds": 4.0,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    history = tmp_path / "history.json"
+    merge_history(metrics, history)
+    saved = json.loads(history.read_text(encoding="utf-8"))
+    assert saved["phases"] == []
+    assert saved["file_durations"]["gpu"] == {"tests/g.py": 20.0}
+    assert saved["file_durations"]["sim"] == {"tests/s.py": 4.0}
