@@ -48,7 +48,12 @@ def test_motion_bundle_selection(tmp_path: Path, monkeypatch, h1: bool) -> None:
     if h1:
         args.extend(["--robot", "h1"])
     monkeypatch.setattr(sys, "argv", args)
-    folder = "neural_dynamics/motion_tracking/" + ("h1" if h1 else "g1") + "/v1"
+    folder = (
+        "policies/dexforce-h1-motion-rwm-newton"
+        if h1
+        else "neural_dynamics/motion_tracking/g1/v1"
+    )
+    checkpoint = "checkpoint.pt" if h1 else "weights.pt"
     bundle = tmp_path / revision / folder
 
     def download(*, allow_patterns, **kwargs):
@@ -65,7 +70,7 @@ def test_motion_bundle_selection(tmp_path: Path, monkeypatch, h1: bool) -> None:
             json.dumps(
                 dict(
                     format="embodichain-motion-inference-v1",
-                    checkpoint="weights.pt",
+                    checkpoint=checkpoint,
                     task="DexForceH1MotionRL-v1" if h1 else "UnitreeG1MotionRL-v1",
                     sha256=checksums,
                 )
@@ -75,8 +80,9 @@ def test_motion_bundle_selection(tmp_path: Path, monkeypatch, h1: bool) -> None:
     monkeypatch.setattr(download_pretrained, "snapshot_download", download)
     download_pretrained.main()
     record = json.loads((tmp_path / "download.json").read_text())
-    assert Path(record["checkpoint"]) == bundle / "weights.pt"
+    assert Path(record["checkpoint"]) == bundle / checkpoint
     if h1:
+        assert (bundle / "run-manifest.json").is_file()
         assert Path(record["onnx"]) == bundle / "policy.onnx"
         Path(record["onnx"]).write_bytes(b"corrupt")
         monkeypatch.setattr(

@@ -160,8 +160,9 @@ The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting
 source and preserves original-data, retargeting-project and download-mirror
 notices. `download_pretrained.py` resolves a model revision once and downloads
 the G1 (default) or H1 inference bundle from `DexForceAI/embodichain_model`.
-The record stores the immutable revision. Evaluation loads the PyTorch
-checkpoint with `weights_only=True`. H1 also ships an ONNX actor that takes
+The record stores the immutable revision. G1 includes the learned dynamics
+model. The H1 policy lives under `policies/dexforce-h1-motion-rwm-newton`
+and supports `eval-policy --pretrained`. H1 also ships an ONNX actor that takes
 a local ten-frame window. See `h1_onnx.py` for joint order and memory handling.
 `replay.py` consumes the self-contained evaluation NPZ and uses public
 `RobotMarkers` and `SimulationManager.sync_render_state()` for FastRT playback

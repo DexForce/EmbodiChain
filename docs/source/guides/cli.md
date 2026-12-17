@@ -716,9 +716,17 @@ can select another repository snapshot; named revisions resolve to one commit
 before the index and model are downloaded. That snapshot must use a supported
 model format and an installed task package.
 
+For the [DexForce H1 motion policy](../resources/robot/dexforce/h1.md),
+prepare the local H1 motion library first. The headless workflow accepts
+a control-step limit per clip. Omit the limit to score all frames.
+
+```bash
+embodichain eval-policy --pretrained dexforce-h1-motion-rwm-newton --control-steps 250
+```
+
 The first run downloads only the selected model bundle, then resolves robot
 assets through the existing asset downloader. Later runs reuse downloaded
-files. The published locomotion configs default to `fast-rt`; `--duration 20`
+files. The published velocity tracking configs default to `fast-rt`; `--duration 20`
 bounds a Viewer run. Omit `--viewer` and use `--episodes 1 --num-envs 1` for
 Headless evaluation.
 

@@ -163,7 +163,8 @@ def test_run_manifest_resume_and_policy_evaluation(tmp_path, monkeypatch):
     assert restored["best"] == (1, 1.0, 1.0)
     assert torch.load(best, weights_only=True)["num_updates"] == 1
 
-    def score(recipe, checkpoint, output, args):
+    def score(recipe, checkpoint, output, args, *, pretrained):
+        assert pretrained is None
         assert recipe == config and checkpoint == best and args.control_steps == 20
         return output / "evaluation.json"
 
@@ -247,3 +248,54 @@ def test_g1_resume_sync_interval_respects_explicit_environment(tmp_path, preset)
     assert _load_gym(path, None) == load_config(custom)
     with pytest.raises(ValueError, match="update_data_interval.*saved=0.*current=1"):
         _load_gym(str(custom), saved)
+
+
+def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
+    """Dispatch a downloaded H1 run with a step cap and retain its Hub identity."""
+    from embodichain.data.assets import policy_assets
+    from embodichain.extensions.tasks.locomotion.tracking._training import (
+        h1_runtime,
+        evaluate_h1,
+    )
+    from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
+
+    model_id = "dexforce-h1-motion-rwm-newton"
+    source = dict(
+        model_id=model_id, revision="a" * 40, repo_id="DexForceAI/embodichain_model"
+    )
+    run = tmp_path / "bundle"
+    run.mkdir()
+    checkpoint = run / "checkpoint.pt"
+    checkpoint.touch()
+    recipe = load_config(f"{_ROOT}/h1_motion/agents/model_based_full.yaml")
+    train = run / "train.json"
+    train.write_text(json.dumps(recipe))
+    write_run_manifest(run, train_config=train, latest_checkpoint=checkpoint)
+
+    def download(name, *, cache_dir, revision):
+        assert name == model_id and cache_dir == str(tmp_path)
+        return run, source
+
+    monkeypatch.setattr(policy_assets, "download_pretrained_policy", download)
+    monkeypatch.setattr(
+        h1_runtime, "make_env", lambda *a, **kw: SimpleNamespace(close=lambda: None)
+    )
+    monkeypatch.setattr(h1_runtime, "load_policy", lambda env, path: path)
+    monkeypatch.setattr(
+        evaluate_h1, "evaluate", lambda env, policy, *, cap: dict(cap=cap)
+    )
+    args = policy_cli.parse_args(
+        [
+            "--pretrained",
+            model_id,
+            "--cache-dir",
+            str(tmp_path),
+            "--control-steps",
+            "250",
+            "--output",
+            str(tmp_path / "report"),
+        ]
+    )
+    result = json.loads(policy_cli.run(args).read_text())
+    assert result["pretrained"] == source
+    assert result["cap"] == 251 and not result["full_horizon"]

@@ -31,7 +31,7 @@ __all__ = ["download_pretrained_policy"]
 _REPO_ID = "DexForceAI/embodichain_model"
 # Redirecting mirrors may omit the commit and ETag metadata required by the Hub.
 _HF_ENDPOINT = "https://huggingface.co"
-_DEFAULT_REVISION = "8ffe514999cc7d86a894f921af71d74b2117ae7b"
+_DEFAULT_REVISION = "fa045f13d14835bc702b1866b139d0ba6f69d81e"
 _BUNDLE_FILES = (
     "run-manifest.json",
     "checkpoint.pt",

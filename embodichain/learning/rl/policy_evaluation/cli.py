@@ -164,6 +164,7 @@ def run(args: argparse.Namespace) -> Path:
                     resolved.checkpoint,
                     _output_parent(args.output, resolved),
                     args,
+                    pretrained=resolved.pretrained,
                 )
             finally:
                 _flush_simulator(True)
@@ -258,7 +259,8 @@ def _resolve_pretrained(args: argparse.Namespace) -> EvaluationInput:
             "--pretrained cannot be combined with RUN, --profile, --checkpoint, "
             "--config or --gym-config"
         )
-    _validate_native_options(args)
+    # A downloaded training recipe may select a headless motion workflow.
+    _validate_shared_options(args)
     run_path, source = download_pretrained_policy(
         args.pretrained, revision=args.revision, cache_dir=args.cache_dir
     )
@@ -466,7 +468,7 @@ def _build_native_runtime(
     )
 
 
-def _validate_native_options(args: argparse.Namespace) -> None:
+def _validate_shared_options(args: argparse.Namespace) -> None:
     if getattr(args, "web", False):
         budgets = (args.episodes, args.control_steps, args.duration)
         if all(value is None for value in budgets) or any(
@@ -497,6 +499,10 @@ def _validate_native_options(args: argparse.Namespace) -> None:
     ]
     if selected:
         raise ValueError(f"{', '.join(selected)} requires --profile")
+
+
+def _validate_native_options(args: argparse.Namespace) -> None:
+    _validate_shared_options(args)
     if not args.viewer and (
         args.control_steps is not None
         or args.duration is not None

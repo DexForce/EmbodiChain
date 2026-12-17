@@ -29,8 +29,10 @@ from huggingface_hub import HfApi, snapshot_download
 __all__: list[str] = []
 
 _REPOSITORY = "DexForceAI/embodichain_model"
+# The first H1 release predates the native policies layout.
+_LEGACY_H1_REVISION = "283aab0997edfd0c6ccddaa137c4b623e7203160"
+_H1_POLICY = "policies/dexforce-h1-motion-rwm-newton"
 _FILES = (
-    "weights.pt",
     "manifest.json",
     "evaluation.json",
     "README.md",
@@ -65,8 +67,18 @@ def main() -> None:
         )
     if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise ValueError("The requested model revision did not resolve to a commit.")
-    folder = f"neural_dynamics/motion_tracking/{args.robot}/v1"
-    files = (*_FILES, "policy.onnx" if args.robot == "h1" else "robot-LICENSE.txt")
+    if args.robot == "h1" and revision != _LEGACY_H1_REVISION:
+        folder = _H1_POLICY
+        checkpoint = "checkpoint.pt"
+        files = (*_FILES, checkpoint, "policy.onnx", "run-manifest.json")
+    else:
+        folder = f"neural_dynamics/motion_tracking/{args.robot}/v1"
+        checkpoint = "weights.pt"
+        files = (
+            *_FILES,
+            checkpoint,
+            "policy.onnx" if args.robot == "h1" else "robot-LICENSE.txt",
+        )
     destination = args.output.expanduser().resolve() / revision
     snapshot_download(
         repo_id=_REPOSITORY,
@@ -84,7 +96,7 @@ def main() -> None:
     if manifest.get("format") != "embodichain-motion-inference-v1":
         raise ValueError("Unsupported motion-tracking inference bundle format.")
     task = "DexForceH1MotionRL-v1" if args.robot == "h1" else "UnitreeG1MotionRL-v1"
-    if manifest.get("task") != task or manifest.get("checkpoint") != "weights.pt":
+    if manifest.get("task") != task or manifest.get("checkpoint") != checkpoint:
         raise ValueError(f"Expected the {task} inference checkpoint.")
     if args.robot == "h1":
         for name in files:
@@ -98,7 +110,7 @@ def main() -> None:
         "repo_id": _REPOSITORY,
         "revision": revision,
         "bundle": folder,
-        "checkpoint": str(bundle / "weights.pt"),
+        "checkpoint": str(bundle / checkpoint),
     }
     if args.robot == "h1":
         source["onnx"] = str(bundle / "policy.onnx")

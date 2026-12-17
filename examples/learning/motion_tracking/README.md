@@ -180,16 +180,25 @@ robot-specific options.
 
 ## Try the pretrained DexForce H1 policy
 
-The [H1 v1 bundle](https://huggingface.co/DexForceAI/embodichain_model/tree/283aab0997edfd0c6ccddaa137c4b623e7203160/neural_dynamics/motion_tracking/h1/v1)
+The [H1 v1 bundle](https://huggingface.co/DexForceAI/embodichain_model/tree/fa045f13d14835bc702b1866b139d0ba6f69d81e/policies/dexforce-h1-motion-rwm-newton)
 contains the seed-0 actor, critic and normalization statistics at 10,000
 policy updates, plus an ONNX actor. It is for inference only. The reference
 motions and robot assets are acquired separately. First [prepare the local
 H1 library](#retarget-the-g1-library-to-dexforce-h1). Keep the same
 `EMBODICHAIN_DATA_ROOT` across commands.
 
+For a short headless check, the native policy ID selects the matching
+checkpoint and training configuration. Omit `--control-steps` for full clips.
+
+```bash
+embodichain eval-policy --pretrained dexforce-h1-motion-rwm-newton --control-steps 250
+```
+
+To also download the ONNX actor and record a replay, run the example downloader:
+
 ```bash
 embodichain run-example learning/motion_tracking/download_pretrained.py \
-    --robot h1 --revision 283aab0997edfd0c6ccddaa137c4b623e7203160 --output models/h1
+    --robot h1 --revision fa045f13d14835bc702b1866b139d0ba6f69d81e --output models/h1
 MODEL=$(python -c 'import json; print(json.load(open("models/h1/download.json"))["checkpoint"])')
 
 # Simulate five seconds, then render the recorded motion alongside the reference.

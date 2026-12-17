@@ -7,7 +7,7 @@ library once with `learning/motion_tracking/prepare_lafan1.py` followed by
 `learning/motion_tracking/retarget_h1.py`. Both run through
 `embodichain run-example`. Keep the same `EMBODICHAIN_DATA_ROOT` across commands.
 
-To run the [pretrained policy](https://huggingface.co/DexForceAI/embodichain_model/tree/283aab0997edfd0c6ccddaa137c4b623e7203160/neural_dynamics/motion_tracking/h1/v1)
+To run the [pretrained policy](https://huggingface.co/DexForceAI/embodichain_model/tree/fa045f13d14835bc702b1866b139d0ba6f69d81e/policies/dexforce-h1-motion-rwm-newton)
 without training, follow the [H1 inference and replay example](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md#try-the-pretrained-dexforce-h1-policy).
 Use `download_pretrained.py --robot h1` to select the H1 bundle.
 

@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -196,6 +197,8 @@ def evaluate_checkpoint(
     checkpoint: Path,
     output: Path,
     args: argparse.Namespace,
+    *,
+    pretrained: Mapping[str, str] | None = None,
 ) -> Path:
     """Score reference clips from frame zero and return a standard evaluation report."""
     from tempfile import TemporaryDirectory
@@ -215,10 +218,10 @@ def evaluate_checkpoint(
                 "scene_config",
                 "physics_backend",
                 "resource_root",
-                "cache_dir",
                 "seed",
             )
         )
+        or (args.cache_dir is not None and pretrained is None)
         or args.viewer
         or args.gpu_id
         or args.offline
@@ -243,6 +246,8 @@ def evaluate_checkpoint(
             report = evaluate_g1.evaluate(
                 checkpoint, Path(tmp) / "evaluation.json", max_steps=steps
             )
+            if pretrained is not None:
+                report["pretrained"] = dict(pretrained)
             path = write_evaluation_report(output, report)
             (Path(tmp) / report["environment_metadata"]).rename(
                 path.parent / report["environment_metadata"]
@@ -264,6 +269,8 @@ def evaluate_checkpoint(
             e, load_policy(e, checkpoint), cap=steps + 1 if steps is not None else None
         )
         report.update(checkpoint=str(checkpoint), full_horizon=steps is None)
+        if pretrained is not None:
+            report["pretrained"] = dict(pretrained)
         return write_evaluation_report(output, report)
     finally:
         e.close()
