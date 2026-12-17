@@ -1,0 +1,13 @@
+task_key: diff_bimanual_flip
+title: Differentiable Bimanual Parcel Flip and Transport
+summary: Flip a flat parcel from label-down to label-up and transport it toward the +y outfeed zone using dual 6-DOF Piper arms with parallel grippers on differentiable DexUni MuJoCo.
+tags:
+  - manipulation
+  - bimanual
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).

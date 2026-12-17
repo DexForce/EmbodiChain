@@ -56,8 +56,11 @@ Keep unselected state and gradients intact. New tasks must explicitly
 qualify deterministic checkpoint replay, including RNG and task memory.
 
 See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py`,
-`extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py`, and
-`extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py`
+`extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py`,
+`extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py`,
+`extensions/src/embodichain/extensions/tasks/manipulation/diff_peg_insert.py`,
+`extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py`,
+and `extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py`
 and their task-local agents. The CUDA DexUni `pure_mujoco` adjoint currently
 requires dense models (`nv <= 60`), native MuJoCo contacts
 (`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
@@ -65,12 +68,13 @@ requires dense models (`nv <= 60`), native MuJoCo contacts
 (`mesh_contact_mode="manifold"`; enable `mujoco_options.enable_multiccd=True`
 for non-plane mesh pairs) and `FunctionalSolverState.history` exposes
 substep-aggregated `adjoint_valid` and `adjoint_invalid_reason` (zero-seed
-safe). Floating-base scenes qualify the adjoint (`ForceSlide-v1` exercises
-multi-entity differentiable contact forces and Grad-AdvDR;
-`DiffQuadrupedTrack-v1` exercises 18-DOF articulated joint drives), whereas
-fixed-root mocap URDFs, equalities (including mimic constraints), tendons,
-`dof_frictionloss`, passive springs, `gravcomp`, elliptic cones, and
-`condim=4/6` scenes are rejected. See the
+safe). Floating-base scenes (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`) qualify
+the adjoint on DexSim `0.7.0`, while fixed-root mocap tasks
+(`DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`) rely on
+per-world static mocap root and static body/geom pose support in updated DexSim
+adjoint builds (`dexsim 0.7.0` rejects `nmocap > 0`). Equalities (including
+mimic constraints), tendons, `dof_frictionloss`, passive springs, `gravcomp`,
+elliptic cones, and `condim=4/6` scenes remain rejected. See the
 [DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
 for the complete parameter and coverage boundary.
 
