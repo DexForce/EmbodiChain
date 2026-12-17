@@ -3,6 +3,15 @@
 
 EmbodiChain provides a comprehensive set of pre-built data assets hosted on HuggingFace, covering robots, end-effectors, objects, scenes, materials, and more. Assets are automatically downloaded on first use, but you can also pre-download them using the built-in CLI tool.
 
+For hands and grippers, see [end-effector assets and migration](end_effectors.md)
+for archive names, model imports and provenance.
+
+```{toctree}
+:hidden:
+
+end_effectors
+```
+
 ## Data Root Directory
 
 By default, assets are stored in `~/.cache/embodichain_data`. You can override this by setting the `EMBODICHAIN_DATA_ROOT` environment variable:

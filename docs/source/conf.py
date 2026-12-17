@@ -56,6 +56,7 @@ with open(os.path.join(os.path.dirname(__file__), "..", "..", "VERSION")) as f:
 extensions = [
     "architecture_sphinx",
     "task_catalog_sphinx",
+    "robot_catalog_sphinx",
     "autodocsumm",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
@@ -89,7 +90,7 @@ myst_fence_as_directive = ["mermaid"]
 
 
 templates_path = ["_templates"]
-exclude_patterns = []
+exclude_patterns = ["resources/robot/*/*.md"]
 
 
 # -- Version selector sidebar ---------------------------------------------------
@@ -139,6 +140,7 @@ doc_redirects = {
     "resources/robot/unitree_g1": "resources/robot/unitree/g1",
     "resources/robot/unitree_go1": "resources/robot/unitree/go1",
     "resources/robot/unitree_go2": "resources/robot/unitree/go2",
+    "resources/robot/unitree/h1": "resources/robot/unitree/h1_2",
     "resources/robot/unitree_h1_2": "resources/robot/unitree/h1_2",
     "resources/robot/cobotmagic": "resources/robot/agilex/cobotmagic",
     "resources/robot/arx5": "resources/robot/arx/arx5",
@@ -184,6 +186,20 @@ doc_redirect_anchors = {
     "overview/rl/locomotion": {
         "locomotion-rl-tasks": "resources/task/locomotion/velocity",
     },
+}
+# Resolve older short URLs in one hop, including model pages now inside a category.
+from robot_catalog_sphinx import robot_redirects
+
+_robot_targets = robot_redirects()
+doc_redirects = {
+    name: _robot_targets.get(target, target) for name, target in doc_redirects.items()
+}
+doc_redirects.update(_robot_targets)
+doc_redirect_anchors["resources/robot/agilex/piper_x"] = {
+    "agx-two-finger-gripper": "resources/robot/end-effectors#robot-agilex-agx-gripper",
+}
+doc_redirect_anchors["resources/robot/agilex/cobotmagic_gripper"] = {
+    "v70": "resources/robot/end-effectors#robot-cobotmagic-v70",
 }
 html_additional_pages = {
     old_docname: "doc_redirect.html" for old_docname in doc_redirects

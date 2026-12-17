@@ -212,6 +212,10 @@ topics:
   user_docs:
   - docs/source/overview/sim/sim_robot.md
   - docs/source/resources/robot/
+  - docs/source/resources/end_effectors.md
+  - docs/source/guides/dual_arm.md
+  - docs/source/guides/locomotion.md
+  - docs/source/guides/parallel_jaw_grippers.md
   - docs/source/guides/add_robot.rst
   - docs/source/guides/robot_catalog.md
   - docs/source/guides/preview_robot.md

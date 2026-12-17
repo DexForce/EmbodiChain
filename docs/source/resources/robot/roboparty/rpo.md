@@ -1,18 +1,13 @@
-# RoboParty Roboto Origin (RPO)
-
 `RoboPartyRPOCfg` configures the floating-base, 23-joint Roboto Origin
 humanoid. The `locomotion` control group follows the source URDF joint order.
 
-<figure style="text-align: center; margin: 20px auto; max-width: 720px;">
-  <img src="../../../_static/robots/roboparty/roboto_origin.png" alt="Roboto Origin three-quarter view in the default joint pose" width="1000" height="800" style="display: block; width: 100%; height: auto;"/>
-  <figcaption><b>Roboto Origin in the default joint pose</b></figcaption>
-</figure>
+<a href="../../_static/robots/roboparty/roboto_origin.png">Reference render · Roboto Origin in the default joint pose</a>
 
-The preview follows the shared [locomotion render settings](../locomotion.md#render-settings),
+The preview follows the shared [locomotion render settings](../../guides/locomotion.md#render-settings),
 with the three-quarter camera bearing from the W1 and AgiBot G2 previews.
-The camera is framed for RPO's dimensions. [Render manifest](../../../_static/robots/roboparty/render_manifest.json)
+The camera is framed for RPO's dimensions. [Render manifest](../../_static/robots/roboparty/render_manifest.json)
 
-## Usage
+**Usage**
 
 ```bash
 embodichain data download --name RoboPartyRPO
@@ -28,7 +23,7 @@ cfg = RoboPartyRPOCfg.from_dict({"uid": "robot"})
 robot = sim.add_robot(cfg=cfg)
 ```
 
-## Configuration and assets
+**Configuration and assets**
 
 | Item | Default |
 | --- | --- |

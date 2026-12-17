@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from argparse import Namespace
 from importlib import import_module, util
+from pathlib import Path
 from types import ModuleType, SimpleNamespace
 import subprocess
 import sys
@@ -434,8 +435,8 @@ def test_eef_download_descriptors_and_cache_prefix_are_preserved(
     [
         ("UnitreeG1Rough", "robot"),
         ("G1RoughTerrains", "scene"),
-        ("ShadowHandPen", "robot"),
-        ("LeapHandCubeFaceTurn", "robot"),
+        ("ShadowHandPen", "task"),
+        ("LeapHandCubeFaceTurn", "task"),
         ("LeapHandCube", "robot"),
     ],
 )
@@ -450,3 +451,35 @@ def test_rl_assets_share_cli_and_dataset_resolution(name: str, category: str) ->
         sum(asset_name == name for rows in registry.values() for asset_name, _ in rows)
         == 1
     )
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("name", ["ShadowHandPen", "LeapHandCubeFaceTurn"])
+def test_dexterous_task_archive_prefers_new_location(
+    name: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from embodichain.data.assets import rl_assets
+
+    prefix = "https://assets.example/resolve/test/"
+    captured = []
+
+    class Captured(Exception):
+        pass
+
+    def capture(self, name, descriptor, root):
+        captured.append((name, list(descriptor.urls), descriptor.md5, root))
+        raise Captured
+
+    monkeypatch.setattr(rl_assets, "EMBODICHAIN_DOWNLOAD_PREFIX", prefix)
+    monkeypatch.setattr(rl_assets.EmbodiChainDataset, "__init__", capture)
+    asset = getattr(rl_assets, name)
+    with pytest.raises(Captured):
+        asset(data_root=str(tmp_path))
+    assert captured == [
+        (
+            name,
+            [f"{prefix}task_assets/{name}.zip", f"{prefix}robot_assets/{name}.zip"],
+            asset.archive_md5,
+            str(tmp_path),
+        )
+    ]

@@ -101,6 +101,10 @@ class-prefixed paths. The RJ45 bundle pins a Hub revision and uses the
 `Rj45FixtureV1` cache for the `Rj45Fixture` asset ID.
 `GenSimRoboTwinAssets` holds the generated meshes of the
 `gensim/robotwin` tasks (`room/`, `lighting/`, `<task>/<object uid>/`).
+`LeapHandCubeFaceTurn` and `ShadowHandPen` contain task USD scenes and reset
+states. Their existing asset IDs and caches are shared by the task runtimes
+and standalone hand presets. They prefer `task_assets/` and fall back to
+`robot_assets/` for existing Hub revisions and mirrors.
 
 The CLI honors an asset class's optional `cache_prefix` when checking readiness
 and ensuring extraction; otherwise the class name is the cache entry.

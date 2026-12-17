@@ -1,15 +1,10 @@
-# Tianji Marvin
-
 Tianji Marvin is a dual-arm platform from TianJi Robotics. The EmbodiChain
 preset keeps the source ACD joint and link names and provides two seven-joint
 arm control parts with optional parallel-jaw grippers.
 
-<div style="text-align: center;">
-  <img src="../../../_static/robots/tianji_marvin.png" alt="Tianji Marvin dual-arm robot" style="height: 400px; width: auto;"/>
-  <p><b>Tianji Marvin</b></p>
-</div>
+<a href="../../_static/robots/tianji_marvin.png">Reference render · Tianji Marvin</a>
 
-## Key Features
+**Key Features**
 
 - **Dual seven-DOF arms** with separate `left_arm` and `right_arm` control parts.
 - **Optional parallel-jaw grippers** with mimic joints, selected through
@@ -21,7 +16,7 @@ arm control parts with optional parallel-jaw grippers.
 - **Simulation-ready configuration** for `SimulationManager`, including fixed
   base properties and configurable joint drives.
 
-## Robot Parameters
+**Robot Parameters**
 
 | Parameter | Description |
 | --- | --- |
@@ -44,7 +39,7 @@ The default catalog summary reports 16 independent control DOFs. Each gripper
 appears as `1+1m`, so its follower is excluded from the independent count.
 The arm-only configuration has 14 control DOFs.
 
-## Quick Initialization Example
+**Quick Initialization Example**
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -68,9 +63,9 @@ cfg = TianjiMarvinCfg.from_dict({"with_gripper": False})
 robot = sim.add_robot(cfg=cfg)
 ```
 
-## Configuration Parameters
+**Configuration Parameters**
 
-### Main Configuration Items
+**Main Configuration Items**
 
 - **`with_gripper`**: Selects the complete gripper model or the arm-only ACD
   model. The field must be a boolean.
@@ -81,11 +76,11 @@ robot = sim.add_robot(cfg=cfg)
 - **`solver_cfg`**: Per-arm `SSIKSolverCfg(backend="warp", srs_search="seed_local")`
   entries for both variants. The default roots are `left_arm_base` and
   `right_arm_base`. Explicit replacements remain authoritative; see the
-  [original numerical solver settings](../../../overview/sim/motion/solvers/ssik_solver.md#selecting-the-numerical-solver).
+  [original numerical solver settings](../../overview/sim/motion/solvers/ssik_solver.md#selecting-the-numerical-solver).
 - **`joint_drive_props`**: Simulation drive gains. The preset uses simulation
   defaults and does not claim to reproduce factory motor specifications.
 
-### TCP and FK/IK
+**TCP and FK/IK**
 
 The source end links depend on the selected variant:
 
@@ -134,7 +129,7 @@ cfg = TianjiMarvinCfg.from_dict(
 )
 ```
 
-## Preview
+**Preview**
 
 Run the preview and FK/IK smoke check in the project environment:
 
@@ -145,7 +140,7 @@ conda run -n embodichain python -m embodichain.extensions.robots.tianji.marvin.c
 
 Omit `--headless` to open the simulation window and an interactive session.
 
-## References
+**References**
 
 - [TianJi Marvin Series official product page](https://en.tianjizn.com/products/marvin-series/)
 - [TianJi official download center](https://en.tianjizn.com/download/)

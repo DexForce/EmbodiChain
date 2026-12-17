@@ -87,8 +87,8 @@ not manufacturer-verified hardware parameters or Isaac Lab actuator networks.
 | --- | --- | --- |
 | ![Unitree G1](../../../../../docs/source/_static/robots/unitree_g1.png) | ![Unitree H1_2](../../../../../docs/source/_static/robots/unitree_h1_2.png) | ![MicroDuck](../../../../../docs/source/_static/robots/microduck.png) |
 
-Each model has its own [robot documentation page](../../../../../docs/source/resources/robot/locomotion.md)
-with an individual image, usage example and configuration summary.
+The models share a [locomotion guide](../../../../../docs/source/guides/locomotion.md)
+covering the standing poses, drive defaults and task overrides.
 
 DexSim OfflineRT (`rt`), 1 sample per pixel with DLSS denoising, shared preview
 lighting, tone mapping disabled and exposure 1. Models use their default joint
