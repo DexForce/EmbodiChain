@@ -280,6 +280,7 @@ class BenchConfig:
     shac_deterministic_fraction: float = 0.0
     ppo_initial_std: float = 0.6
     out_dir: str = "outputs/diff_mujoco_rl_bench"
+    segment_length: int | None = None
 
 
 def run_benchmark(
@@ -291,6 +292,8 @@ def run_benchmark(
     training_state_callback: Callable[[dict[str, Any]], None] | None = None,
     checkpoint_callback: Callable[[nn.Module, Any], None] | None = None,
     ppo_continue: Callable[[int, nn.Module], bool] | None = None,
+    gradient_callback: Callable[[dict[str, float]], None] | None = None,
+    stop_at_steps: int | None = None,
 ) -> dict[str, Any]:
     """Run one algorithm and record its learning curve.
 
@@ -299,8 +302,16 @@ def run_benchmark(
     callback gets the policy and any external observation normalizer.
     For compute-matched controls, ppo_continue can sample additional whole
     batches after the fixed-budget evaluation. It owns extension snapshots.
+    Early stopping at a validation boundary preserves the full LR schedule.
     """
     actor_sched = critic_sched = None
+    limit = cfg.total_steps if stop_at_steps is None else stop_at_steps
+    if stop_at_steps is not None and (
+        ppo_continue is not None
+        or not 0 < limit <= cfg.total_steps
+        or limit % cfg.eval_interval_steps
+    ):
+        raise ValueError("Early stopping needs a fixed validation boundary")
 
     def evaluate(*args, **kwargs):
         if training_state_callback is not None:
@@ -389,7 +400,7 @@ def run_benchmark(
         env_steps = 0
         next_eval = cfg.eval_interval_steps
         upd = 0
-        while env_steps < cfg.total_steps or (
+        while env_steps < limit or (
             ppo_continue is not None and ppo_continue(env_steps, policy)
         ):
             rollout = buffer.start_rollout()
@@ -492,7 +503,9 @@ def run_benchmark(
             cfg.horizon * 2 if cfg.algo == "checkpointed_shac" else cfg.horizon
         )
         trainer_cfg = DifferentiableTrainerCfg(
-            segment_length=cfg.horizon,
+            segment_length=(
+                cfg.segment_length if cfg.segment_length is not None else cfg.horizon
+            ),
             update_horizon=upd_horizon,
             rollout_mode=rollout_mode,
             deterministic_actions=(cfg.algo == "apg"),
@@ -559,12 +572,14 @@ def run_benchmark(
             if (cfg.cosine_lr and hasattr(algo, "critic_optimizer"))
             else None
         )
-        while env_steps < cfg.total_steps:
+        while env_steps < limit:
             if cfg.algo == "shac" and cfg.shac_deterministic_fraction:
                 trainer.cfg.deterministic_actions = upd >= est_total_upds * (
                     1 - cfg.shac_deterministic_fraction
                 )
             collected, train_m = trainer.bptt_strategy.run_update(trainer)
+            if gradient_callback is not None:
+                gradient_callback(train_m)
             if auxiliary_update is not None:
                 auxiliary_update(policy, trainer.observation_normalizer)
             if actor_sched is not None:
@@ -588,7 +603,9 @@ def run_benchmark(
                     "update": upd,
                     "skipped": float(train_m.get("skipped_update", 0.0)),
                     "chunk_len": float(
-                        train_m.get("bptt_current_segment_length", cfg.horizon)
+                        train_m.get(
+                            "bptt_current_segment_length", trainer_cfg.segment_length
+                        )
                     ),
                     **ev,
                 }

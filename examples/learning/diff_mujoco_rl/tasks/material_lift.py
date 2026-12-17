@@ -133,15 +133,59 @@ def internal_wrench(
     return torch.cat((incidence.T @ force, moment), 2)
 
 
+def _rgb_features(image, pixels, width):
+    """Fixed-size RGB block means and red/blue contrast moments from visible pixels."""
+    side = width // 4
+    blocks = image.view(len(image), 4, side, 4, side, 3).mean((2, 4))
+    contrast = image[..., 0] - image[..., 2]
+    weights = torch.stack((contrast.relu(), (-contrast).relu()), 1)
+    total = weights.sum(2, keepdim=True)
+    coords = pixels * 10
+    moments = (weights @ torch.cat((coords, coords.square()), 2)) / (total + 1e-4)
+    return torch.cat(
+        (blocks.flatten(1), moments.flatten(1), total.squeeze(2) / width**2), 1
+    )
+
+
+def _transport(heights, radius, relative_speed, loads, error, advance):
+    """Score sustained lift of the lowest particle, gated by opposing loads."""
+    # Soft minimum with a 2 mm temperature. The exact minimum still governs success.
+    gap = -0.002 * torch.logsumexp((radius - heights) / 0.002, dim=1)
+    rise = torch.tanh(gap / 0.05)
+    clear = torch.sigmoid((gap - 0.03) / 0.007)
+    stable = torch.exp(-relative_speed.square().sum(1) / 0.12**2)
+    placed = torch.exp(-(error / 0.043).square())
+    grip = (2 * loads / (loads + 1)).prod(1)
+    return grip * (
+        0.5
+        + 6 * rise
+        + 4 * clear
+        + 2 * torch.tanh(advance * 55)
+        + clear * (2 * torch.exp(-10 * error) + placed * (5 + 4 * stable))
+        - 0.45 * (1 - stable)
+    )
+
+
 class MaterialLift(StudyLift):
     """Use solver contact for pad, table and interparticle interactions."""
 
     dense_contacts = True
+    wrench_grad = True
+    feature_count = 58
 
     def __init__(
-        self, kind: str, num_envs: int, *, seed: int = 0, curriculum_steps: int = 0
+        self,
+        kind: str,
+        num_envs: int,
+        *,
+        seed: int = 0,
+        curriculum_steps: int = 0,
+        variant: str = "original",
     ) -> None:
         self.camera = kind.endswith("_camera")
+        self.revised = variant != "original"
+        self.temporal = self.camera and variant in ("history", "revised")
+        self.width = 32 if variant == "revised" else 20
         self.volumetric = kind == "soft_volume"
         kind = kind.split("_")[0]
         self.kind = kind
@@ -155,6 +199,8 @@ class MaterialLift(StudyLift):
         self.obs_dim = StudyLift.obs_dim + 13 * (self.nodes - 1)
         if self.camera:
             self.obs_dim = 18 + 3 + 9 + 20 * 20 * 3
+            if self.revised:
+                self.obs_dim = 30 + self.feature_count * (1 + int(self.temporal))
         super().__init__(
             "panda", num_envs, seed=seed, curriculum_steps=curriculum_steps
         )
@@ -184,7 +230,11 @@ class MaterialLift(StudyLift):
             self.view = self.init.new_tensor(
                 [[1.0, 0.0, 0.0], [0.0, 0.6, 0.8], [0.0, 0.8, -0.6]]
             )
-            uv = torch.linspace(-0.105, 0.105, 20, device=self.device)
+            uv = torch.linspace(-0.105, 0.105, self.width, device=self.device)
+            if self.temporal:
+                self._frame = self._lag = self.init.new_zeros(
+                    (num_envs, self.feature_count)
+                )
             self.pixels = torch.stack(
                 torch.meshgrid(uv, uv, indexing="xy"), -1
             ).reshape(1, -1, 2)
@@ -252,6 +302,46 @@ class MaterialLift(StudyLift):
     def _positions(self, x):
         return x[:, 9 : self.nq].reshape(-1, self.nodes, 7)[..., :3]
 
+    def _reset_task_buffers(self, reset_mask):
+        super()._reset_task_buffers(reset_mask)
+        if self.temporal:
+            self._lag = (
+                torch.zeros_like(self._lag)
+                if reset_mask is None
+                else torch.where(reset_mask[:, None], 0.0, self._lag)
+            )
+
+    def reset(self, **kwargs: object) -> tuple[torch.Tensor, dict]:
+        """Clear image history before the first observation of a new episode."""
+        obs, info = super().reset(**kwargs)
+        if self.temporal:
+            self._frame = obs[:, 21 : 21 + self.feature_count]
+        return obs, info
+
+    def step(self, action: torch.Tensor) -> tuple:
+        """Advance image history once, independently of observation recomputation."""
+        if self.temporal:
+            self._lag = self._frame
+        result = super().step(action)
+        if self.temporal:
+            self._frame = result[0][:, 21 : 21 + self.feature_count]
+        return result
+
+    def detach_state(self) -> torch.Tensor:
+        """Cut the temporal observation graph at the same boundary as dynamics."""
+        if self.temporal:
+            self._frame, self._lag = self._frame.detach(), self._lag.detach()
+        return super().detach_state()
+
+    def _extra_checkpoint_tensors(self):
+        extra = super()._extra_checkpoint_tensors()
+        return (*extra, self._frame, self._lag) if self.temporal else extra
+
+    def _restore_extra_checkpoint_tensors(self, extra):
+        if self.temporal:
+            extra, self._frame, self._lag = extra[:-2], extra[-2], extra[-1]
+        super()._restore_extra_checkpoint_tensors(extra)
+
     def _clear_table(self, state):
         return self._positions(state)[..., 2].amin(1) > self.radius + 0.030
 
@@ -276,7 +366,7 @@ class MaterialLift(StudyLift):
         if self.volumetric:
             pressure = volume_force(q[..., :3], self.elements, self.rest_volume)
             f = torch.cat((f[..., :3] + pressure, f[..., 3:]), 2)
-        return torch.cat((self.lead, f), 1)
+        return torch.cat((self.lead, f if self.wrench_grad else f.detach()), 1)
 
     def _observe(self, st, parts, history, tick):
         if not self.camera:
@@ -307,6 +397,10 @@ class MaterialLift(StudyLift):
         image = torch.where(
             (first < 1)[..., None], self.colors[idx] * shade[..., None], 0.12
         )
+        if self.revised:
+            image = _rgb_features(image, self.pixels, self.width)
+            if self.temporal:
+                image = torch.cat((image, self._lag), 1)
         return torch.cat(
             (
                 st[:, :9],
@@ -349,6 +443,33 @@ class MaterialLift(StudyLift):
                     v,
                 ),
                 1,
+            )
+
+        if self.revised:
+            # Approach credit decays as both pads start carrying the load.
+            # Relative slip uses physical motion of the two pads, not actions.
+            xprev, mprev = self.fk.forward(prev[:, : self.nq])
+            old_a, old_b, old_c = self._parts(prev, xprev, mprev)
+            offset = (a + b) * 0.5 - c
+            slip = (offset - ((old_a + old_b) * 0.5 - old_c)) * self.hz
+            err = (self.goal - c).norm(dim=1)
+            advance = (self.goal - old_c).norm(dim=1) - err
+            width = (a - b).norm(dim=1) * 0.5
+            gap = width - support - 0.004
+            dist = ((offset - shift).square().sum(1) + gap.square() + 1e-8).sqrt()
+            approach = 2 * torch.exp(-18 * dist) + 1.5 * torch.exp(-65 * dist)
+            approach = approach - 1.5 * torch.sigmoid(
+                (offset[:, 2] - shift[2] - 0.018) / 0.006
+            ) * torch.tanh((-gap).relu() / 0.012)
+            force = loads if self.force_grad else loads.detach()
+            carried = _transport(
+                self._positions(st)[..., 2], self.radius, slip, force, err, advance
+            )
+            return (
+                (1 - 0.25 * force.prod(1)) * approach
+                + carried
+                - 0.04 * (act - pa).square().sum(1)
+                - 0.0003 * st[:, self.nq : self.nq + 7].square().sum(1)
             )
 
         return _lift_objective(

@@ -411,3 +411,57 @@ with np.load("results/sheet_ppo_11/test.npz") as data:
     loaded = at_goal & grasp[:, :, :2].all(axis=(0, 2))
     print(strict.sum(), loaded.sum(), (loaded & ~strict).sum())
 ```
+
+### Contact-gradient study on the eight difficult tasks
+
+Use the same prepared assets, ordered contact build and deterministic settings
+as the extended tasks. Keep each variant in its own output directory.
+
+```bash
+for task in automate disassemble nut forge_nut cable cable_camera soft_camera cloth_camera
+do
+    for method in apg ppo no_wrench no_force short
+    do
+        python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+            --task "$task" --method "$method" --variant revised --seed 11 \
+            --num-envs 512 --eval-envs 256 --steps 4194304 --intervals 8 \
+            --out runs/revised
+    done
+done
+```
+
+| Method | Update |
+| --- | --- |
+| apg | Deterministic APG with 16-step reverse mode |
+| ppo | Stochastic PPO with a critic and 16-step rollouts |
+| no_wrench | APG with the applied CAD wrench or particle internal forces detached at each substep |
+| no_force | APG with the load inputs to the reward detached, including the fixture peak on forge_nut |
+| short | APG with four 4-step BPTT segments per optimizer step. The collector also refreshes observation statistics at segment boundaries. |
+
+The two derivative ablations keep the forward dynamics and reward values.
+Both still differentiate the native solver and the motion of the robot and
+workpiece. Their paired differences estimate the contribution of the selected
+paths within APG. The APG versus PPO comparison also includes differences in
+exploration, value estimation and optimization. Check the initial actor, initial
+state, evaluation hashes, 512 optimizer batches and source metadata before
+computing paired success differences. Use `gradients.jsonl` to audit action
+adjoint clipping, nonfinite rows and skipped APG updates.
+
+AutoMate uses bounded axial travel, lower speed near the end of the stroke
+and filtered yaw control. The revised objective scores physical displacement,
+penetration across substeps and stability. M16 tasks retain independent axial
+and angular control and score progress against the thread pitch. Material
+tasks score clearance of the lowest particle and slip relative to the pads.
+The camera policy uses 32 × 32 RGB block averages and color moments over two
+frames, proprioception, the goal, previous action and clock. It receives no
+object pose. All tasks keep the original strict terminal tests.
+
+Use `--screen` for a validation-only run to the first quarter of the budget
+with the same learning-rate and curriculum clocks. Compare `--variant baseline`,
+`control`, `reward` and `revised` on AutoMate with a common optimizer schedule.
+For RGB tasks, compare `single` (20 × 20, one frame), `history` (20 × 20,
+two frames) and `revised` (32 × 32, two frames) using the same feature extractor.
+The default `original` keeps the earlier training setup. Compare final
+`test.strict` counts out of 256 and report the last three validation counts
+separately. The shared evaluation cases measure regression on known conditions
+and do not establish generalization to new seeds or parts.

@@ -15,7 +15,7 @@
 # ----------------------------------------------------------------------------
 
 
-"""Run fixed-budget physical-gradient comparisons and extended PPO controls."""
+"""Compare APG gradient paths, PPO and fixed-budget manipulation controls."""
 
 from __future__ import annotations
 import argparse
@@ -38,6 +38,9 @@ __all__ = ["main"]
 # New evaluation scenes, kept separate from all five rounds of method development.
 HELD_OUT = 810036
 INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
+ABLATIONS = ("no_wrench", "no_force", "short")
+CAD = ("automate", "disassemble", "nut", "forge_nut")
+RGB = ("soft_camera", "cloth_camera", "cable_camera")
 
 
 def _fingerprint(module: torch.nn.Module) -> str:
@@ -49,19 +52,21 @@ def _fingerprint(module: torch.nn.Module) -> str:
 
 def _run(args, train, ev, folder):
     method = args.method
+    revised = args.variant != "original"
     cfg = runner.BenchConfig(
         task_name=args.task,
-        algo="apg" if method == "apg" else "ppo",
+        algo="apg" if method in ("apg", *ABLATIONS) else "ppo",
         num_envs=args.num_envs,
         eval_envs=args.eval_envs,
         total_steps=args.steps,
         eval_interval_steps=args.steps // args.intervals,
         horizon=16,
+        segment_length=4 if method == "short" else 16,
         ppo_horizon=16,
         seed=args.seed,
         hidden=(128, 64),
-        actor_lr=0.002,
-        cosine_lr=args.task not in (*INSERTIONS, *ASSEMBLY_TASKS),
+        actor_lr=0.0006 if revised and args.task in CAD else 0.002,
+        cosine_lr=revised or args.task not in (*INSERTIONS, *ASSEMBLY_TASKS),
         ppo_initial_std=0.6 if args.task in (*INSERTIONS, *ASSEMBLY_TASKS) else 0.32,
         ppo_ent_coef=0.005 if args.task in (*INSERTIONS, *ASSEMBLY_TASKS) else 0.0,
         out_dir=str(folder),
@@ -78,7 +83,12 @@ def _run(args, train, ev, folder):
         seed=args.seed,
         worlds=args.num_envs,
         holdout=HELD_OUT,
-        force_grad=method in ("apg", "force"),
+        variant=args.variant,
+        force_grad=method in ("apg", "force", "short", "no_wrench"),
+        wrench_grad=method in ("apg", "short", "no_force"),
+        bptt=cfg.segment_length if cfg.algo == "apg" else None,
+        update_horizon=16,
+        lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
         ordered_contacts=True,
         source=os.getenv("STUDY_SOURCE"),
         engine=os.getenv("STUDY_ENGINE"),
@@ -218,14 +228,38 @@ def _run(args, train, ev, folder):
         resume()
         return bool(pending)
 
+    def record_gradients(metrics):
+        keys = ("grad_norm", "skipped_update", "objective", "learning_rate")
+        record = {
+            k: float(v) if np.isfinite(v) else None
+            for k, v in metrics.items()
+            if k in keys or k.startswith("action_adjoint_")
+        }
+        with (folder / "gradients.jsonl").open("a") as f:
+            print(json.dumps(dict(steps=train.interactions, **record)), file=f)
+
     torch.cuda.reset_peak_memory_stats()
     runner.run_benchmark(
         lambda n, prec, sd: train if sd == args.seed else ev,
         cfg,
         evaluation_callback=evaluate,
         auxiliary_update=after_update,
+        gradient_callback=record_gradients if revised else None,
+        stop_at_steps=args.steps // 4 if args.screen else None,
         ppo_continue=extend if args.match else None,
     )
+    if args.screen:
+        if (
+            len(rows) != args.intervals // 4 + 1
+            or rows[-1]["steps"] != args.steps // 4
+            or len({r["sha"] for r in rows}) != 1
+        ):
+            raise RuntimeError("Incomplete quarter-budget validation")
+        _put(
+            folder / "screen.json",
+            dict(**meta, at_step=train.interactions, validations=rows),
+        )
+        return
     if (
         pending
         or len(rows) != args.intervals + 1
@@ -246,7 +280,7 @@ def _run(args, train, ev, folder):
 
 
 def main() -> None:
-    """Compare APG, PPO and PPO with a state or state-plus-load correction."""
+    """Run a paired manipulation trial with optional gradient or task ablations."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--task",
@@ -254,7 +288,20 @@ def main() -> None:
         choices=["panda", "openarm", *INSERTIONS, *LIFT_VARIANTS, *ASSEMBLY_TASKS],
     )
     parser.add_argument(
-        "--method", required=True, choices=["apg", "ppo", "state", "force"]
+        "--method", required=True, choices=["apg", "ppo", "state", "force", *ABLATIONS]
+    )
+    parser.add_argument(
+        "--variant",
+        default="original",
+        choices=[
+            "original",
+            "revised",
+            "baseline",
+            "control",
+            "reward",
+            "single",
+            "history",
+        ],
     )
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--num-envs", type=int, default=512)
@@ -263,6 +310,11 @@ def main() -> None:
     parser.add_argument("--intervals", type=int, default=8)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--match", action="store_true")
+    parser.add_argument(
+        "--screen",
+        action="store_true",
+        help="Stop at the quarter-budget validation without testing the actor",
+    )
     args = parser.parse_args()
     if min(
         args.steps, args.num_envs, args.eval_envs, args.intervals
@@ -270,7 +322,24 @@ def main() -> None:
         parser.error("Each validation interval must contain whole PPO batches")
     if args.match and args.method != "ppo":
         parser.error("Only plain PPO can be extended")
-    if args.task in (*LIFT_VARIANTS, *ASSEMBLY_TASKS, "forge_pin") and (
+    if args.screen and (args.variant == "original" or args.intervals % 4 or args.match):
+        parser.error(
+            "Screening requires a revised study and a quarter-budget validation"
+        )
+    if args.method in ABLATIONS and args.variant != "revised":
+        parser.error("Gradient ablations require the complete revised task")
+    if args.variant != "original":
+        if (
+            args.task not in (*CAD, *RGB, "cable")
+            or args.method in ("state", "force")
+            or args.match
+        ):
+            parser.error("Revised studies require a supported APG or PPO task")
+        if args.variant in ("single", "history") and args.task not in RGB:
+            parser.error("Image comparisons require RGB tasks")
+        if args.variant in ("baseline", "control", "reward") and args.task not in CAD:
+            parser.error("Control comparisons require assembly tasks")
+    elif args.task in (*LIFT_VARIANTS, *ASSEMBLY_TASKS, "forge_pin") and (
         args.match or args.method not in {"apg", "ppo"}
     ):
         parser.error("Extended tasks support paired APG and PPO only")
@@ -281,16 +350,18 @@ def main() -> None:
     np.random.seed(args.seed)
     folder = args.out / f"{args.task}_{args.method}_{args.seed}"
     folder.mkdir(exist_ok=False, parents=True)
-    if args.task in ASSEMBLY_TASKS:
-        train = CADAssembly(
-            args.task, args.num_envs, seed=args.seed, curriculum_steps=args.steps
+    if args.task in (*ASSEMBLY_TASKS, *LIFT_VARIANTS):
+        model = CADAssembly if args.task in ASSEMBLY_TASKS else MaterialLift
+        train = model(
+            args.task,
+            args.num_envs,
+            seed=args.seed,
+            curriculum_steps=args.steps,
+            variant=args.variant,
         )
-        ev = CADAssembly(args.task, args.eval_envs)
-    elif args.task in LIFT_VARIANTS:
-        train = MaterialLift(
-            args.task, args.num_envs, seed=args.seed, curriculum_steps=args.steps
-        )
-        ev = MaterialLift(args.task, args.eval_envs)
+        train.wrench_grad = args.method != "no_wrench"
+        train.force_grad = args.method != "no_force"
+        ev = model(args.task, args.eval_envs, variant=args.variant)
     elif args.task in INSERTIONS:
         train = INSERTIONS[args.task](args.num_envs, seed=args.seed)
         ev = INSERTIONS[args.task](args.eval_envs)

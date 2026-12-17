@@ -51,6 +51,39 @@ def _wrap(yaw: torch.Tensor) -> torch.Tensor:
     return torch.atan2(yaw.sin(), yaw.cos())
 
 
+def _bounded_command(command, action, travel, rotary, removal):
+    """Rate-limit motion near the ends of the working stroke, allowing reversal."""
+    z, yaw = command.unbind(1)
+    if rotary:
+        # One pitch per revolution is a reward criterion, not a gear constraint.
+        rate = 0.000016 + 0.000044 * torch.sigmoid((z - travel - 0.00018) / 0.00007)
+        z = (z - action[:, 2] * rate).clamp(-0.001, 0.077)
+        return z, (yaw + 0.045 * action[:, 3]).clamp(-0.25, 7.8)
+    end = travel + 0.002 if removal else torch.zeros_like(z)
+    # Integrate the clipped value, never an unobservable excess. No attraction
+    # to the end point: zero axial input leaves the command unchanged.
+    rate = 0.00006 + 0.00040 * torch.tanh((z - end).abs() * 650)
+    z = torch.minimum((z - rate * action[:, 2]).clamp_min(-0.00012), travel + 0.0023)
+    return z, torch.lerp(yaw, 0.095 * action[:, 3], 0.1)
+
+
+def _thread_score(z, turn, travel, pitch):
+    """Measure the free body's rotation inside the thread and pitch lag."""
+    turns = turn / (2 * pi)
+    depth = (travel - z) / pitch
+    mismatch = depth - turns
+
+    def smooth_abs(x):
+        return (x.square() + 0.0025).sqrt()
+
+    return (
+        6 * (1 - smooth_abs(1 - turns))
+        - 3 * smooth_abs(mismatch)
+        - 4 * torch.relu(depth - 1).square()
+        + 2 * torch.exp(-30 * (turns - 1).square() - 24 * mismatch.square())
+    )
+
+
 class CADAssembly(DiffMuJoCoBaseEnv):
     """Train on assembly or removal from a pregrasp, with no imposed workpiece motion."""
 
@@ -58,6 +91,8 @@ class CADAssembly(DiffMuJoCoBaseEnv):
     obs_dim = 1
     robot = "cad"
     use_end_contacts = True
+    wrench_grad = True
+    force_grad = True
 
     def __init__(
         self,
@@ -67,7 +102,10 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         seed: int = 0,
         curriculum_steps: int = 0,
         device: str = "cuda:0",
+        variant: str = "original",
     ) -> None:
+        self.revised_ctrl = variant in ("control", "revised")
+        self.revised_reward = variant in ("reward", "revised")
         self.task = task
         self.sensed = task.startswith("forge_")
         self.rotary = task.endswith("nut") or task == "nist"
@@ -193,10 +231,19 @@ class CADAssembly(DiffMuJoCoBaseEnv):
 
     def _action_to_ctrl(self, action):
         p = self.parts
-        limit = torch.where(p.thread, 0.00012, 0.001)
-        z = (self.command[:, 0] - limit * action[:, 2]).clamp(-0.001, 0.077)
-        angle = self.command[:, 1] + action[:, 3] * torch.where(p.thread, 0.045, 0.009)
-        angle = torch.where(p.thread, angle.clamp(-0.25, 7.8), angle.clamp(-0.14, 0.14))
+        if self.revised_ctrl:
+            z, angle = _bounded_command(
+                self.command, action, p.travel, self.rotary, self.removal
+            )
+        else:
+            limit = torch.where(p.thread, 0.00012, 0.001)
+            z = (self.command[:, 0] - limit * action[:, 2]).clamp(-0.001, 0.077)
+            angle = self.command[:, 1] + action[:, 3] * torch.where(
+                p.thread, 0.045, 0.009
+            )
+            angle = torch.where(
+                p.thread, angle.clamp(-0.25, 7.8), angle.clamp(-0.14, 0.14)
+            )
         lateral = 0.0012 * action[:, :2]
         yaw = torch.zeros_like(angle) if self.rotary else -angle
         xyz = torch.cat((lateral, yaw[:, None]), 1)
@@ -215,10 +262,16 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         force, load, depth, d = self.parts.contact(
             phys_state[:, self.j : self.nq], phys_state[:, -6:], self.goal
         )
-        self.loads.append(load.detach())
-        self.pen.append(depth.detach())
+        self.loads.append(
+            load
+            if self.revised_reward and self.sensed and self.force_grad
+            else load.detach()
+        )
+        self.pen.append(depth if self.revised_reward else depth.detach())
         self.last_load = load
         self.last_distance = d
+        if not self.wrench_grad:
+            force = force.detach()
         return torch.cat((self.blank, force[:, None, :]), 1)
 
     def _compute_obs(self, phys_state, xpos, xmat, con_out):
@@ -264,8 +317,10 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         # Do not count a free spin entirely above the threaded tip.
         in_thread = (z <= p.travel + 0.0001) & (z >= -0.0004) & (lateral < 0.001)
         self.turn = self.turn + torch.where(p.thread & ~in_thread, 0.0, turn)
-        self.load = torch.stack(self.loads).amax(0)
-        self.peak = torch.maximum(self.peak, torch.stack(self.pen).amax(0))
+        peak_load = torch.stack(self.loads).amax(0)
+        self.load = peak_load.detach()
+        depths = torch.stack(self.pen)
+        self.peak = torch.maximum(self.peak, depths.detach().amax(0))
         with torch.no_grad():
             rot = quat_wxyz_to_mat(pose[:, 3:])
             local = (con_out[..., 1:4] - pose[:, None, :3]) @ rot
@@ -274,6 +329,8 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             masks = torch.stack((mask & (side > 0.006), mask & (side < -0.006)), 2)
         f = torch.where(masks, con_out[..., 16:17], 0.0).sort(1).values.sum(1)
         grip = (f > 0.05).all(1)
+        if not self.force_grad:
+            f = f.detach()
         support = (f / (f + 1)).prod(1)
         angle = torch.where(
             p.thread, ((self.turn - 2 * pi) / (2 * pi)).abs(), _wrap(self.turn).abs()
@@ -292,36 +349,84 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         valid = seated & grip & (self.peak < 0.0008)
         self.held = torch.where(valid, self.held + 1, 0)
         done = step_count >= self.max_episode_steps
-        progress = (old[:, 2] - pose[:, 2]) * 1000
-        if self.removal:
-            progress = -progress
-        # Three resolution levels measured on physical pose, never commanded targets.
-        err = (
-            axial + lateral + 0.012 * tilt + torch.where(p.thread, 0.004, 0.01) * angle
-        )
-        objective = (
-            2 * torch.exp(-60 * err)
-            + 3 * torch.exp(-350 * err)
-            + 5 * torch.exp(-1500 * err)
-        )
-        reward = 1.5 * torch.exp(-1150 * lateral - 24 * tilt) + support * (
-            1.0 + objective + progress.clamp(-1, 1) + 2 * seated.float()
-        )
-        if self.task in ("automate", "disassemble"):
-            path_distance = (p.path - offset[:, None, :]).norm(dim=-1).amin(1)
-            proximity = self.last_distance.abs().amin(1)
-            distance_bonus = (
-                torch.tanh(proximity * 500)
-                if self.removal
-                else torch.exp(-proximity * 800)
+        if self.revised_reward:
+            # Smooth margins on *measured* motion. Retain the original hard
+            # terminal test, including the all-time peak penetration veto.
+            distance = axial / (0.00035 if self.rotary else 0.0008)
+            orientation = angle / (0.10 if self.rotary else 0.05)
+            centered = torch.exp(
+                -0.5 * ((lateral / 0.00065).square() + (tilt / 0.045).square())
             )
-            reward = reward + support * (
-                torch.exp(-200 * path_distance) + 0.4 * distance_bonus
+            at_goal = centered * torch.exp(
+                -0.5 * (distance.square() + orientation.square())
             )
-        if self.sensed:
-            reward = reward - 0.1 * (
-                (self.last_load - self.limit).relu() + (self.load - self.limit).relu()
+            speed = (pose[:, :3] - old[:, :3]).norm(dim=1) / 0.00016
+            still = torch.exp(-speed.square() - (turn / 0.009).square())
+            advance = (
+                old[:, 2] - self.goal[2] - (p.travel + 0.002 if self.removal else 0.0)
+            ).abs() - axial
+            # Penalize near-limit contact over all physics substeps, even if
+            # the final configuration has already separated.
+            margin = torch.nn.functional.softplus((depths - 0.00054) / 0.00009)
+            violation = 6 * torch.tanh(margin / 3).square().mean(0)
+            if self.rotary:
+                progress_score = _thread_score(z, self.turn, p.travel, p.pitch)
+            else:
+                progress_score = (
+                    4 * torch.exp(-75 * axial)
+                    + 2 * torch.exp(-700 * axial)
+                    - 1.5 * torch.tanh(orientation).square()
+                )
+            reward = (
+                1.5 * centered
+                + support
+                * (
+                    1
+                    + progress_score
+                    + 2 * torch.tanh(advance * 2000)
+                    + at_goal * (4 + 3 * still)
+                    + 0.25 * self.held.clamp(max=8)
+                )
+                - violation
+                - 2 * (self.peak >= 0.0008).float()
             )
+            if self.sensed:
+                reward = reward - 0.25 * (peak_load - self.limit).relu()
+        else:
+            progress = (old[:, 2] - pose[:, 2]) * 1000
+            if self.removal:
+                progress = -progress
+            # Three resolution levels measured on physical pose, never commanded targets.
+            err = (
+                axial
+                + lateral
+                + 0.012 * tilt
+                + torch.where(p.thread, 0.004, 0.01) * angle
+            )
+            objective = (
+                2 * torch.exp(-60 * err)
+                + 3 * torch.exp(-350 * err)
+                + 5 * torch.exp(-1500 * err)
+            )
+            reward = 1.5 * torch.exp(-1150 * lateral - 24 * tilt) + support * (
+                1.0 + objective + progress.clamp(-1, 1) + 2 * seated.float()
+            )
+            if self.task in ("automate", "disassemble"):
+                path_distance = (p.path - offset[:, None, :]).norm(dim=-1).amin(1)
+                proximity = self.last_distance.abs().amin(1)
+                distance_bonus = (
+                    torch.tanh(proximity * 500)
+                    if self.removal
+                    else torch.exp(-proximity * 800)
+                )
+                reward = reward + support * (
+                    torch.exp(-200 * path_distance) + 0.4 * distance_bonus
+                )
+            if self.sensed:
+                reward = reward - 0.1 * (
+                    (self.last_load - self.limit).relu()
+                    + (self.load - self.limit).relu()
+                )
         reward = (
             reward
             - 0.035 * (action - prev_action).square().sum(1)

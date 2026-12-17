@@ -37,11 +37,16 @@ from examples.learning.diff_mujoco_rl.tasks.table_lift import (
 from examples.learning.diff_mujoco_rl.tasks.panda_pin import _pin_status
 from examples.learning.diff_mujoco_rl.tasks.gradient_study import _fixture_load
 from examples.learning.diff_mujoco_rl.tasks.material_lift import (
+    _transport,
     internal_wrench,
     lattice,
     volume_force,
 )
 from examples.learning.diff_mujoco_rl.tasks.assembly_contact import distance_normal
+from examples.learning.diff_mujoco_rl.tasks.cad_assembly import (
+    _bounded_command,
+    _thread_score,
+)
 
 pytestmark = pytest.mark.no_sim
 
@@ -154,9 +159,60 @@ def test_material_bonds_conserve_momentum_and_resist_stretch(kind: str) -> None:
     assert torch.autograd.grad(f[0, 0, 1], p)[0][0, 0, 1] < 0
 
 
+def test_auto_stroke_has_no_autopilot_or_integrator_windup() -> None:
+    travel = torch.tensor([0.018])
+    neutral = torch.zeros(1, 5)
+    cmd = torch.tensor([[0.012, 0.0]])
+    z, _ = _bounded_command(cmd, neutral, travel, False, False)
+    torch.testing.assert_close(z, cmd[:, 0])
+    for _ in range(150):
+        z, yaw = _bounded_command(cmd, torch.ones_like(neutral), travel, False, False)
+        cmd = torch.stack((z, yaw), 1)
+    assert -0.0008 < z < 0 and 0.05 < yaw < 0.14
+    back, corrected = _bounded_command(
+        cmd, -torch.ones_like(neutral), travel, False, False
+    )
+    assert back > z and corrected < yaw
+
+
+def test_thread_progress_prefers_synchronous_engagement_and_resists_overtravel() -> (
+    None
+):
+    pitch = torch.tensor([0.002])
+    depth = torch.tensor([0.001, 0.002, 0.0, -0.0006], requires_grad=True)
+    angle = torch.tensor([torch.pi, torch.pi, 2 * torch.pi, 2 * torch.pi])
+    rewards = _thread_score(depth, angle, pitch, pitch)
+    assert rewards[0] > rewards[1] and rewards[2] > rewards[3]
+    assert torch.autograd.grad(rewards.sum(), depth)[0][-1] > 0
+
+
+def test_lowest_particle_and_slip_control_transport_credit() -> None:
+    heights = torch.tensor(
+        [[0.01, 0.14], [0.12, 0.14], [0.12, 0.14], [0.12, 0.14]], requires_grad=True
+    )
+    loads = torch.ones(4, 2)
+    loads[-1, 0] = 0
+    slip = torch.zeros(4, 3)
+    slip[2, 0] = 0.25
+    r = _transport(heights, 0.01, slip, loads, torch.zeros(4), torch.zeros(4))
+    assert r[1] > r[2] > r[0] and r[3] == 0
+    grad = torch.autograd.grad(r.sum(), heights)[0]
+    assert grad[0, 0] > grad[0, 1] and grad[3].abs().sum() == 0
+
+
 @pytest.mark.gpu
-@pytest.mark.parametrize("task", ["cloth_camera", "forge_pin", "ur10e_85", "nist"])
-def test_extended_task_reset_and_timeout(task: str) -> None:
+@pytest.mark.parametrize(
+    "task,variant",
+    [
+        ("cloth_camera", "original"),
+        ("cloth_camera", "revised"),
+        ("forge_pin", "original"),
+        ("ur10e_85", "original"),
+        ("nist", "original"),
+        ("forge_nut", "revised"),
+    ],
+)
+def test_extended_task_reset_and_timeout(task: str, variant: str) -> None:
     """Exercise dense particle contacts, force history and heterogeneous workpiece resets."""
     from examples.learning.diff_mujoco_rl.tasks.lift_models import ASSETS
     from examples.learning.diff_mujoco_rl.tasks.cad_assembly import CADAssembly
@@ -164,6 +220,8 @@ def test_extended_task_reset_and_timeout(task: str) -> None:
     from examples.learning.diff_mujoco_rl.tasks.gradient_study import ForcePin
 
     required = ["ur10e.xml", "contact/gear.npz"] if task == "ur10e_85" else []
+    if task == "forge_nut":
+        required.append("contact/nut16.npz")
     if task == "nist":
         required.extend(
             f"contact/{shape}{d}.npz"
@@ -176,23 +234,31 @@ def test_extended_task_reset_and_timeout(task: str) -> None:
         pytest.skip("Requires CUDA and the extended manipulation assets")
     pytest.importorskip("dexsim.engine.newton_physics._pure_mujoco_forest_gpu")
     if task == "cloth_camera":
-        env = MaterialLift(task, 16, seed=11)
+        env = MaterialLift(task, 16, seed=11, variant=variant)
     elif task == "forge_pin":
         env = ForcePin(16, seed=11)
     else:
-        env = CADAssembly(task, 16, seed=11)
+        env = CADAssembly(task, 16, seed=11, variant=variant)
     try:
         first, _ = env.reset(seed=11)
         assert first.shape == (16, env.obs_dim)
         action = torch.full(
             (16, env.action_dim), 0.12, device=env.device, requires_grad=True
         )
+        if task == "cloth_camera" and variant == "revised":
+            f = env.feature_count
+            assert not first[:, 21 + f : -9].any()
+            second = env.step(action)[0]
+            torch.testing.assert_close(second[:, 21 + f : -9], first[:, 21 : 21 + f])
+            torch.testing.assert_close(second, env.detach_state())
         env._step_count.fill_(env.max_episode_steps - 1)
         obs, r, _, timeout, info = env.step(action)
         assert timeout.all() and torch.isfinite(obs).all()
         assert not info["success"].any()
         assert not env._prev_action.any()
         assert not env.held.any()
+        if task == "cloth_camera" and variant == "revised":
+            assert not obs[:, 21 + env.feature_count : -9].any()
         if task.startswith("forge"):
             assert (obs[:, -2] == 0).all() and (obs[:, -1] >= 0.5).all()
         gradient = torch.autograd.grad(r.sum(), action)[0]
