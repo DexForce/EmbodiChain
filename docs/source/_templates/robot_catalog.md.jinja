@@ -1,0 +1,80 @@
+{% if current == "index" %}
+<div class="robot-gallery">
+{% for slug, category in categories.items() -%}
+<a class="robot-card" href="{{ slug }}.html">
+  <img src="../../_static/robots/{{ category.image }}" alt="" width="176" height="176">
+  <span class="robot-card-title">{{ category.title }}</span>
+  <span class="robot-card-count">{{ category.count }} presets <span aria-hidden="true">→</span></span>
+</a>
+{% endfor -%}
+</div>
+
+```{toctree}
+:hidden:
+:maxdepth: 1
+
+{% for slug in categories -%}
+{{ slug }}
+{% endfor -%}
+```
+{% else %}
+<nav class="robot-tabs" aria-label="Robot categories">
+<a href="index.html">Overview</a>
+{% for slug, category in categories.items() -%}
+<a href="{{ slug }}.html"{% if current == slug %} aria-current="page"{% endif %}>{{ category.nav }}</a>
+{% endfor -%}
+</nav>
+
+{% for group, models in groups.items() %}
+## {{ group }}
+
+{% for model in models %}
+{% for alias in model.get("label_aliases", []) -%}
+({{ alias }})=
+{% endfor -%}
+(robot-{{ model.anchor }})=
+### {{ model.name }}
+
+<div class="robot-profile">
+  <img src="../../_static/robots/{{ model.image }}" alt="{{ model.name | e }}" width="192" height="192" loading="lazy">
+  <dl>
+{% if model.group is defined %}<dt>Manufacturer</dt><dd>{{ model.brand | e }}</dd>{% endif -%}
+<dt>Catalog ID</dt><dd>{% for spec in model.specs %}<code>{{ spec.name }}</code>{% if model.compatibility is defined and not loop.first %} (legacy){% endif %}{{ ", " if not loop.last }}{% endfor %}</dd>
+<dt>Configuration</dt><dd>{% for spec in model.specs %}<code>{{ spec.config }}</code>{{ ", " if not loop.last }}{% endfor %}</dd>
+<dt>Control DOF</dt><dd>{{ model.specs | map(attribute="dof") | unique | join(", ") }}</dd>
+<dt>Format</dt><dd>{{ model.format }}</dd>
+{% for spec in model.specs if spec.variants -%}
+<dt>Variants</dt><dd>{% if spec.variants | length > 6 %}{{ spec.variants | length }} options{% else %}{{ spec.variants | join(", ") }}{% endif %}{% if spec.default %} (default {{ spec.default }}){% elif spec.required %} (choose one){% endif %}</dd>
+{% endfor -%}
+  </dl>
+</div>
+
+<details class="robot-panel"><summary>Preview</summary>
+
+```bash
+{% for spec in model.specs -%}
+embodichain preview-robot --robot {{ spec.name }}{% if spec.required %} --variant {{ spec.required }}{% endif %} --viser
+{% endfor -%}
+```
+
+</details>
+<details class="robot-panel"><summary>Python configuration</summary>
+
+```python
+from embodichain.robot_registry import resolve_robot_cfg
+
+{% for spec in model.specs -%}
+cfg{{ loop.index if model.specs | length > 1 }} = resolve_robot_cfg("{{ spec.name }}"{% if spec.required %}, variant="{{ spec.required }}"{% endif %})
+{% endfor -%}
+```
+
+</details>
+<details class="robot-panel"><summary>Model details</summary>
+
+{{ model.details | join("\n\n") }}
+
+</details>
+
+{% endfor %}
+{% endfor %}
+{% endif %}

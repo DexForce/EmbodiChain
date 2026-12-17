@@ -14,11 +14,11 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Explicit hand geometry capture and lazy paired grasp ownership | `embodichain/lab/sim/utility/grasp_geometry.py` |
 | Config decoding, construction hooks, backend alternatives | `embodichain/lab/sim/cfg/robot.py` → `RobotCfg`, `RobotPresetCfg` |
 | Available robot configs and variants | `extensions/src/embodichain/extensions/robots/_catalog.py`; `extensions/src/embodichain/extensions/robots/__init__.py` owns lazy exports |
-| CobotMagic PiPER J6 variants and shared simulation/IK position limits | `extensions/src/embodichain/extensions/robots/agilex/cobotmagic/cfg.py` → [arm variant configuration](../../../docs/source/resources/robot/agilex/cobotmagic.md#arm-variants) |
+| CobotMagic PiPER J6 variants and shared simulation/IK position limits | `extensions/src/embodichain/extensions/robots/agilex/cobotmagic/cfg.py` → [arm variant configuration](../../../docs/source/resources/robot/agilex/cobotmagic.md) |
 | YAM dual-arm defaults and source-aligned FK/IK | `extensions/src/embodichain/extensions/robots/i2rt/yam/cfg.py` → [model and asset usage](../../../docs/source/resources/robot/i2rt/yam.md) |
 | JSON-backed locomotion assets, standing poses, drives and reference frames | `extensions/src/embodichain/extensions/robots/locomotion_profiles.py` reads each vendor/model's `profile.json`; model packages own `cfg.py` and `assets.py` |
 | RoboParty RPO, RP1 variants and standalone RP Hand | `extensions/src/embodichain/extensions/robots/roboparty/` owns source archives and URDF-backed joint defaults |
-| X-Humanoid Tianyi 2.0 Pro and Tiangong 3.0 V3 | `extensions/src/embodichain/extensions/robots/x_humanoid/` owns model defaults and [published PBR robot archives](../../../docs/source/resources/robot/x_humanoid/index.rst) |
+| X-Humanoid Tianyi 2.0 Pro and Tiangong 3.0 V3 | `extensions/src/embodichain/extensions/robots/x_humanoid/` owns model defaults and [published PBR robot archives](../../../docs/source/resources/robot/x_humanoid/tiangong3.md) |
 | Shared Gym/CLI/dual-arm selection | `embodichain/robot_registry.py` → `list_robot_cfgs`, `resolve_robot_cfg` |
 | Robot listing CLI | `embodichain/cli/list_robot.py` → `embodichain list-robot` |
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
@@ -152,6 +152,11 @@ commands and sample bounds. Commands cover moving subtree joints, including
 followers, in resolved order. Hand root and solver end must connect through
 fixed joints; TCP stays fixed during hand actuation. An opposite-arm TCP is not
 a hand reference. Calibration comes from model descriptions and explicit binding.
+
+Catalog parallel-jaw presets can provide native joint commands before grasp
+calibration. Those descriptions leave both opening bounds and the contact frame
+unset and declare no grasp generators. A grasp-generator declaration still
+requires the complete contact geometry.
 
 In `utility/gripper_geometry.py`, `GripperOpeningCalibration.from_gripper` loads
 the inverse gap table for a catalog hand or configuration. A miss prepares
