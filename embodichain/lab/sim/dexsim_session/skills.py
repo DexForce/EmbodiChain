@@ -315,7 +315,10 @@ class AtomicSkillAdapter:
         )
         names = list(self.robot.joint_names)
         self.order = [names.index(name) for name in self.joint_names]
-        self.fingers = [self.joint_names.index(n) for n in self.gripper["joints"]] if self.gripper else []
+        fingers = self.gripper and (
+            self.gripper.get("joints") or self.robot.control_parts[_EEF]
+        )
+        self.fingers = [self.joint_names.index(n) for n in fingers or []]
 
     def reset(self, frame: EvaluationFrame) -> None:
         # -1 makes a command sent before this episode start at the first infer.
