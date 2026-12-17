@@ -7,9 +7,37 @@ Run ``embodichain --help`` to list commands or
 
 ---
 
+## Installation diagnostics
+
+Run `embodichain doctor` to see the active SDK and extension paths and versions.
+See the {ref}`installation guide <official-task-environments>` for paired
+installations and upgrades.
+
+---
+
 ## MCP
 
 Use `embodichain mcp --session ID` to read configured robot joints from an existing DexSim World. See the [stdio connection guide](mcp.rst).
+
+## Inspect a Task Program
+
+Use `embodichain task-program inspect` to check a deployment without starting a
+simulator. Pass one or more runnable deployment files. The following example
+uses the official repeated pick-and-place task.
+
+```bash
+embodichain task-program inspect \
+  embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
+  --explain --json
+```
+
+`--explain` adds compiled calls, scene bindings, effective parameter values and
+their sources. `--strict-contracts` requires complete segment contracts.
+`--json` returns one report containing `deployments` and `errors`. The command
+processes every input and exits with status 1 if any deployment fails.
+Static checks do not measure physical success.
+
+---
 
 ## Asset Download
 
@@ -221,10 +249,10 @@ between dataset/video/trajectory recording, and all three replay modes, see
 
 Task environments are **auto-discovered**: any installed package that declares
 an ``embodichain.tasks`` entry point is imported at startup, registering its
-environments via ``@register_env``. The main ``embodichain`` distribution
-already includes and registers the official ``embodichain.extensions.tasks`` import
-package, so no separate task installation is needed. Repository-style task
-config paths resolve from the source checkout or installed wheel. The task to
+environments via ``@register_env``. The optional ``embodichain-extensions`` distribution
+registers ``embodichain.extensions.tasks``. Install it using the
+{ref}`official task instructions <official-task-environments>`. Logical task
+config paths resolve from the extension checkout or installed wheel. The task to
 launch is selected by the ``"id"`` field of the gym config. Pass a runnable
 config (for example ``task.ur5.yaml``), not a pure reusable environment
 component that has only ``environment_id``. A componentized task may select one
@@ -558,8 +586,12 @@ embodichain train-rl --config train.yaml --resume latest --run outputs/source --
 
 Training resumes into a new output run. Budgets remain cumulative: a checkpoint
 with 100 completed updates and a target of 300 continues for 200 updates. A
-target already reached performs zero updates. APG complete-rollout mode uses
-``iterations`` as its update target unless ``total_timesteps`` is supplied.
+target already reached performs zero updates. Differentiable RL routes (both
+``trainer.gym_config`` and ``trainer.learning_env``, across ``segmented``,
+``complete``, ``checkpointed_bptt``, and ``ahac``) use ``iterations`` as the
+attempted-update target unless ``total_timesteps`` is explicitly supplied, while
+``global_step`` counts collected samples and summaries separate successful from
+skipped updates.
 
 Resume restores policy and normalization statistics, optimizer, scheduler,
 counters, best evaluation state, and Python/NumPy/Torch RNG. The environment
@@ -572,8 +604,14 @@ its saved reference policy.
 CLI and programmatic trainers can exchange checkpoints. When either trainer
 lacks CLI configuration context, loading reports that limitation and checks
 the runtime policy, algorithm, spaces, and available trainer metadata.
-APG additionally checks its effective rollout, gradient-accumulation, and
-action settings. Older schema-v2 files without APG settings load with a warning.
+APG additionally checks its effective BPTT strategy configuration and state
+(``bptt_state``, including AHAC's active segment cap), gradient-accumulation
+and action settings, environment ``DifferentiationSpec``, and—when enabled—the
+complete Grad-AdvDR controller state (parameter tensors, resolved physical
+bounds, step counter, and RNG) before mutating live learner state. Pre-strategy
+schema-v2 files for ``NeRDModelEnv`` and ``MotionModelEnv`` match their
+historical transition contracts and warn about unverifiable ``step_dt`` and
+``checkpoint_replay``.
 
 ``restore`` preserves the original scheduler horizon. Extending a zero-ending
 linear curve past that horizon requires ``restart``; an unspecified new horizon
@@ -691,7 +729,7 @@ embodichain eval-policy \
 | ``--duration`` | *(optional)* | Duration converted to integer control steps |
 | ``--command`` | Task default | Native velocity command ``vx vy yaw_rate`` or external Profile command |
 | ``--keymap`` | ``wasd`` | Viewer command keys: ``wasd`` or ``arrows`` |
-| ``--renderer`` | Training configuration or ``hybrid`` | Viewer renderer |
+| ``--renderer`` | Saved Gym/trainer config (headless) or ``hybrid`` (``--viewer``) | Renderer override; headless differentiable Gym runs inherit ``no-render`` |
 | ``--device`` | Training configuration | PyTorch inference device |
 | ``--sim-device`` | Inference device | Simulation device |
 | ``--output`` | RUN/checkpoint evaluations; ``outputs/policy_eval/<model-id>`` for pretrained | Evaluation output parent directory |
@@ -745,7 +783,7 @@ embodichain benchmark motion-generation --suite smoke
 # Atomic Skills, grasp generation, and workspace analysis
 embodichain benchmark atomic-skill-profile --smoke
 embodichain benchmark grasp-pose-generator run \
-    --suite embodichain/extensions/benchmarks/grasp_pose_generator/suite.yaml \
+    --suite extensions/src/embodichain/extensions/benchmarks/grasp_pose_generator/suite.yaml \
     --headless --output outputs/benchmarks/grasp
 embodichain benchmark workspace-analyzer
 ```

@@ -115,5 +115,5 @@ model definition.
 The [BrainCo product documentation](https://www.brainco-hz.com/docs/revolimb-hand/revo1/parameters.html)
 confirms product affiliation. The exact packaged CAD release, original author,
 upstream revision and asset license remain unverified. See the
-[archive-specific source record](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/robots/brainco/revo1/README.md)
+[archive-specific source record](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/robots/brainco/revo1/README.md)
 for the download digest, inspection evidence and pending questions.

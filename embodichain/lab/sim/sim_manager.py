@@ -3459,9 +3459,14 @@ class SimulationManager:
         Standard AssetRevision ZIPs are validated by the SDK and extracted
         into Spawn-owned files kept until scene teardown. Returned facade
         sources address the resolved USD; the caller's recipe is unchanged.
-        Gaussian USD references retain the single-Arena, Default-physics and
-        Hybrid-renderer requirements; use explicit GaussianSplatCfg visuals
-        for replicated Arenas. NoRender omits Gaussian render resources.
+        Declare connected assets together so mounts, particle seams, collision
+        filters and cable welds refer to the final runtime UIDs. For DexUniCHA
+        use ``cfg.attachment_rest_lengths`` to set positive USD seam lengths
+        in metres, keyed by the namespaced SDK attachment name.
+
+        Native display of USD Gaussian references requires Default physics
+        and Hybrid rendering. Multiple Arenas require SDK support for cloning
+        Gaussian companions. NoRender omits Gaussian render resources.
 
         Args:
             cfg: Complete USD import recipe. A string retains the legacy name argument.
@@ -4092,10 +4097,14 @@ class SimulationManager:
         """Return cable UIDs in declaration order."""
         return list(getattr(self, "_cable_objects", {}))
 
-    def _require_deformable_connection_scene(self) -> None:
+    def _require_deformable_connection_scene(self, *, allow_cha: bool = False) -> None:
+        solver_type = self._active_newton_solver_type
         if (
             not self.is_newton_backend
-            or self._active_newton_solver_type != "dexuni"
+            or (
+                solver_type != "dexuni"
+                and not (allow_cha and solver_type == "dexunicha")
+            )
             or self.device.type != "cuda"
             or self.sim_config.physics_cfg.requires_grad
         ):
@@ -4113,12 +4122,15 @@ class SimulationManager:
         Args:
             cfg: Connection between already declared arena-local endpoints.
         """
-        self._require_deformable_connection_scene()
+        from .cfg.attachments import _require_attachment_solver
+
+        self._require_deformable_connection_scene(allow_cha=True)
         cfg.validate()
         self._spawn_scene._require_available_uid(cfg.uid)
         if cfg.uid in self.asset_uids:
             raise ValueError(f"Attachment UID {cfg.uid!r} is already in use.")
         descriptor = cfg._descriptor()
+        _require_attachment_solver(self._active_newton_solver_type, descriptor)
         self._spawn_scene.builder.add_attachment(descriptor)
 
     def add_deformable_control(
@@ -4199,7 +4211,7 @@ class SimulationManager:
         solver_type = self._active_newton_solver_type
         if solver_type == "dexuni" and getattr(self, "_fluid_objects", {}):
             raise NotImplementedError("DexUni fluids cannot coexist with deformables.")
-        supported_solvers = {"dexuni", "xpbd", "semi_implicit", "vbd"}
+        supported_solvers = {"dexuni", "dexunicha", "xpbd", "semi_implicit", "vbd"}
         if solver_type in {"mujoco_warp", "featherstone"}:
             raise NotImplementedError(
                 f"Newton solver {solver_type!r} does not support deformable particle sets."
@@ -4291,7 +4303,13 @@ class SimulationManager:
         if cfg.source is not None:
             from .spawn.usd import _deformable_desc_from_usd
 
-            descriptor, materials = _deformable_desc_from_usd(cfg)
+            descriptor, materials = _deformable_desc_from_usd(
+                cfg, newton_solver_type=solver_type
+            )
+        elif isinstance(cfg, SurfaceDeformableObjectCfg):
+            descriptor, materials = descriptor_factory(
+                cfg, per_env=True, newton_solver_type=solver_type
+            )
         else:
             descriptor, materials = descriptor_factory(cfg, per_env=True)
         if isinstance(cfg.model, MaterialPointModelCfg):
@@ -6258,11 +6276,8 @@ class SimulationManager:
     def _capture_window_fallback_frame(self) -> np.ndarray | None:
         """Capture the current window pose through an offscreen camera fallback.
 
-        DexSim 0.5.0 does not expose a CPU readback for every native renderer
-        (notably Hybrid and Fast-RT window surfaces).  The fallback keeps the
-        current camera pose and asks the renderer's regular camera readback
-        path for one frame, so callers still receive the simulation viewport
-        rather than an empty placeholder.
+        When a native window surface lacks CPU readback, the fallback uses
+        the current viewer pose and reads one frame from an offscreen camera.
         """
         if self._window is None:
             return None
@@ -6305,8 +6320,8 @@ class SimulationManager:
         frame. If the method is missing or returns an empty frame, an offscreen
         camera is rendered at the current viewer pose. A native readback error
         returns ``None`` without querying the possibly retired window camera. The
-        fallback is needed by the DexSim 0.5.0 Hybrid and Fast-RT window
-        implementations, whose swapchain does not expose a CPU buffer.
+        fallback supports Hybrid and Fast-RT window implementations whose
+        swapchain does not expose a CPU buffer.
 
         Args:
             save_path: Optional PNG path.  A ``.png`` suffix is added when it

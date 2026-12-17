@@ -20,7 +20,7 @@ and current source code when this matrix and the repository diverge.
 ## Common checks
 
 - Preserve the distribution name `embodichain`, the core import package
-  `embodichain`, and the bundled task import package `embodichain.extensions.tasks`.
+  `embodichain`, and the optional task import package `embodichain.extensions.tasks`.
 - Check the complete call or configuration-resolution path, not only the
   changed definition. Inspect its closest tests and at least one caller or
   consumer.
@@ -212,7 +212,7 @@ tests. Run GPU/distributed tests serially and only when justified.
 
 ## Official tasks and configuration packages
 
-**Paths:** `embodichain/extensions/tasks/**` and reusable task components.
+**Paths:** `extensions/src/embodichain/extensions/tasks/**` and reusable task components.
 
 Check:
 

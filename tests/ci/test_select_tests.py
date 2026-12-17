@@ -82,11 +82,31 @@ def test_repository_manifest_selectors_resolve() -> None:
     ("source_path", "expected_selector"),
     [
         (
-            "embodichain/extensions/robots/franka/panda.py",
+            "extensions/src/embodichain/extensions/robots/franka/panda.py",
             "tests/sim/robots/test_entrypoints.py",
         ),
         (
-            "embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.json",
+            "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.json",
+            "tests/test_task_program_package_data.py",
+        ),
+        (
+            "extensions/src/embodichain/extensions/benchmarks/__init__.py",
+            "tests/test_benchmark_package.py",
+        ),
+        (
+            "extensions/src/embodichain/extensions/sensors/vlp16.py",
+            "tests/sim/sensors/test_sensor_registry.py",
+        ),
+        (
+            "extensions/src/embodichain/extensions/models/dynamics/rigidformer/__init__.py",
+            "tests/models/dynamics/test_rigidformer_official.py",
+        ),
+        (
+            "extensions/src/embodichain/extensions/solvers/physics/nerd/provider.py",
+            "tests/solvers/physics/nerd/test_provider.py",
+        ),
+        (
+            "embodichain/cli/doctor.py",
             "tests/test_task_program_package_data.py",
         ),
         (
@@ -104,6 +124,14 @@ def test_repository_manifest_selectors_resolve() -> None:
         (
             "scripts/tutorials/visualization/viser_scene.py",
             "tests/visualization/test_runtime.py",
+        ),
+        (
+            "embodichain/lab/sim/diff/_transition.py",
+            "tests/gym/envs/test_differentiable_gym.py",
+        ),
+        (
+            "extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py",
+            "tests/gym/envs/test_differentiable_gym.py",
         ),
     ],
 )

@@ -141,8 +141,7 @@ headless DexSim OfflineRT and OptiX on an NVIDIA GPU. Follow the
 [EmbodiChain installation guide](../../quick_start/install.md#optional-generative-simulation-gensim)
 to install the `gensim` extra and include the `geometry` extra for `trimesh`.
 RoboHome needs `python3.10` with pip and `blender` on `PATH`. The recorded
-example used Python 3.12 for EmbodiChain, a DexSim 0.7.0 development build
-(`4eea65ac`), and Blender 5.2.2 LTS.
+example used Python 3.12 for EmbodiChain, DexSim OfflineRT and Blender 5.2.2 LTS.
 
 Prepare RoboHome at the validated revision in a writable checkout.
 

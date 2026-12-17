@@ -12,6 +12,63 @@ folding a garment, squeezing a soft object, loading a flexible bag, or moving
 granular material with a tool. DexUni is the default solver configuration for
 DexSim's Newton backend in EmbodiChain.
 
+## Choose a kernel
+
+| Scene | `solver_cfg` | Contact configuration |
+| :--- | :--- | :--- |
+| Rigid bodies, ordinary cloth, soft bodies, cables or material points | Omit the field for `kernel="composed"` | The solver selects its own contact path. Use `solver_cfg.collision_options` for composed contact settings. |
+| Sewn cloth with anisotropic panel materials, optionally with a robot or a soft body | `{"solver_type": "dexuni", "kernel": "cha"}` | Keep the external Newton `collision_cfg` enabled. |
+
+(dexunicha)=
+### DexUniCHA
+
+DexUniCHA runs on Newton with CUDA and `requires_grad=False`.
+Use a single Arena when combining deformables with
+rigid bodies or articulations. The settings below enable face and edge
+contacts between rigid and deformable objects.
+
+```python
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
+
+physics_cfg = NewtonPhysicsCfg(
+    device="cuda:0",
+    solver_cfg={
+        "solver_type": "dexuni",
+        "kernel": "cha",
+        "cha_options": {"nonlinear_iterations": 4},
+    },
+    collision_cfg={"enable_rigid_soft_full_surface_contact": True},
+)
+```
+
+Pass `physics_cfg` to `SimulationManagerCfg`. Python callers can also supply
+DexSim's `DexUniCHASolverCfg` directly as `solver_cfg`. The mapping uses
+`cha_options` for CHA settings. Leave composed options such as
+`vbd_options` and `mujoco_options` unset. After `sim.prepare()`,
+`sim.physics.solver_type` reports `"dexunicha"` and
+`sim.spawn_result.get_solver_diagnostics()["kernel"]` reports `"cha"`.
+
+Provide {ref}`panel materials <cha-cloth-panels>` for every CHA cloth.
+Use {ref}`whole-scene USD import <composite-usd-import>` for authored seams.
+Rigid mounts, deformable collision filters and cables require the composed
+kernel. For a runnable example with generated cloth and a tetrahedral cube,
+run the following from the repository root.
+
+```bash
+embodichain run-example sim/dexunicha/cloth_and_gel --headless
+```
+
+For a browser view, replace `--headless` with `--viser` for
+{doc}`Viser <../../../visualization/viser>` or `--web` for WebRTC.
+Use `--steps 900` to keep the cloth scene running for 15 simulated seconds.
+
+The [W1 gift bag example](https://github.com/DexForce/EmbodiChain/tree/main/examples/sim/dexunicha#w1-gift-bag)
+also requires the V030 robot and its meshes. Use
+`sim.reset_objects_state(env_ids=[0])` to restore the complete selected
+Arena, including solver history, joint positions and drive commands.
+Physical asset exclusions are unsupported. The physics clock and unselected
+Arenas retain their state.
+
 ## Core advantages
 
 - **Robot interaction with deformable objects.** Build manipulation scenes with
@@ -30,9 +87,9 @@ DexSim's Newton backend in EmbodiChain.
   creation, robot control, batched state access, and reset. Connect these scenes
   to the platform's rendering, sensors, task execution, and recording tools.
 
-## Capability matrix
+## Composed kernel capabilities
 
-The matrix describes the current DexUni integration in EmbodiChain. Supported
+The matrix describes the default composed kernel in EmbodiChain. Supported
 scene combinations are summarized at the end of this page.
 
 | Capability | Support | What it enables |
@@ -49,6 +106,7 @@ scene combinations are summarized at the end of this page.
 | Object material settings | Supported | Object-specific elasticity, friction, and damping |
 | GPU execution and CUDA Graphs | Supported | CUDA simulation and repeated execution for compatible scenes |
 | Batched environments | Supported | Independent environments, batched state access, and selected-environment reset |
+| Differentiable rigid dynamics (MuJoCo adjoint) | Supported on CUDA | Analytic backward gradients through rigid controls, contacts, and named physics parameters via `solver_cfg.adjoint` and `requires_grad=True`; see {doc}`runtime_qualification` and {doc}`/overview/rl/model_based` |
 
 ## Typical applications
 
@@ -65,9 +123,10 @@ These scenes can be used for manipulation development, repeated policy
 evaluation, demonstration replay, and simulation data generation through
 EmbodiChain's task and recording tools.
 
-## Getting started
+## Configure the composed kernel
 
-`NewtonPhysicsCfg()` selects DexUni by default. To select it explicitly:
+`NewtonPhysicsCfg()` selects the composed kernel by default. The following
+configuration also disables the unused external pipeline.
 
 ```python
 from embodichain.lab.sim.cfg import NewtonPhysicsCfg
@@ -82,8 +141,8 @@ physics_cfg = NewtonPhysicsCfg(
 Pass this configuration to `SimulationManagerCfg.physics_cfg`. Declare scene
 objects and register any prescribed trajectories before `sim.prepare()`, then
 advance the simulation and read object states through `SimulationManager`.
-Keep `collision_cfg=None` when selecting DexUni explicitly to use its contact
-handling.
+The composed kernel uses its own contact handling even when an external
+pipeline is configured.
 
 For asset setup and state access, see [volume soft bodies](../../../sim_volume_deformable_object.md)
 and [surface cloth](../../../sim_surface_deformable_object.md). Use
@@ -92,7 +151,7 @@ material-point volume. See {doc}`material_points` for setup and reset. For
 Newton's native solver options, consult the
 [Newton Solver Guide](https://newton-physics.github.io/newton/stable/solvers/index.html).
 
-## Common parameters
+## Composed kernel parameters
 
 Set timing and execution parameters on `NewtonPhysicsCfg`. DexUni's interaction
 parameters belong inside `solver_cfg`.
@@ -133,7 +192,7 @@ scenes that need contact feedback, select `coupling="two_way"`.
 Elasticity, friction, and damping belong to the object or articulation material
 configuration. See the asset guides linked above for material settings.
 
-## Current limitations
+## Composed kernel limitations
 
 - Cloth, soft bodies, cables, DFSPH liquids, and material-point volumes
   require CUDA and `requires_grad=False`.

@@ -329,9 +329,10 @@ def local_robot_assets(monkeypatch, tmp_path):
         )
         return str(target)
 
-    # Import the presets before patching the shared lookup. Otherwise a fresh
-    # import binds local_asset as its original function, leaking past teardown.
-    for module_name in (
+    # Load real aliases before patching the shared resolver. Otherwise a module
+    # imported during this fixture can retain the first test's temporary path.
+    modules = (
+        "embodichain.data",
         "embodichain.lab.sim.cfg",
         "embodichain.extensions.robots.agibot.g1.cfg",
         "embodichain.extensions.robots.arx.arx5.cfg",
@@ -344,9 +345,8 @@ def local_robot_assets(monkeypatch, tmp_path):
         "embodichain.extensions.robots.the_robot_studio.so101.cfg",
         "embodichain.extensions.robots.universal_robots.ur_robot",
         "embodichain.extensions.robots.dexforce.w1.utils",
-        "embodichain.data",
-    ):
-        module = import_module(module_name)
+    )
+    for module in [import_module(name) for name in modules]:
         if hasattr(module, "get_data_path"):
             monkeypatch.setattr(module, "get_data_path", local_asset)
 

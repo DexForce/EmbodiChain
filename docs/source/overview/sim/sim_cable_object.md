@@ -7,7 +7,7 @@ Use {class}`~objects.CableObject` for a rope, wire, or hose represented by
 oriented capsule segments. Segment orientation carries material twist, and
 each segment has both linear and angular velocity.
 
-Cables require Newton with DexUni on CUDA and gradients disabled. Declare
+Cables require Newton with composed DexUni on CUDA and gradients disabled. Declare
 the physical scene before `sim.prepare()`. The current cable reset path
 requires a separate scene from fluid, cloth, or soft-body particles. See
 {doc}`sim_manager/physics/newton/runtime_qualification` for solver support.
@@ -120,15 +120,17 @@ outside its reset contract.
 
 ## Attachments and imported cables
 
-`CableAttachmentCfg` names a target `uid`, a body-local `position`, and
-an optional `link_name` for an articulation. The cable endpoint must
+Set `CableAttachmentCfg.target` to a body UID and `position` to a body-local
+anchor. For an articulation also set `link_name`. The cable endpoint must
 coincide with the target anchor at preparation. These attachments are
 permanent welds authored before preparation. The current engine rejects
 attachments to articulations with nonzero initial joint poses.
 
-`sim.add_usd(UsdImportCfg(...))` also returns cable objects under their
-source resource keys. Imported and procedural cables expose the same
-state and reset methods. Keep simulation resources alive until manager
+For {ref}`USD endpoint welds <composite-usd-import>`, import the cable
+and its target together. If you rename the target, the cable's
+`start_attachment.target` or `end_attachment.target` follows the new UID.
+The local anchor and the selected link stay unchanged. Imported and procedural
+cables expose the same state and reset methods. Keep simulation resources alive until manager
 teardown, which releases the owning scene.
 
 ## Related topics

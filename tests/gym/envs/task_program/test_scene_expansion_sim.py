@@ -22,7 +22,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
@@ -59,7 +58,7 @@ def _run_scene_expansion_smoke(output: Path) -> None:
 
     path = (
         _REPOSITORY_ROOT
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     cfg = config_to_cfg(load_config(path), source_path=path)
     cfg.seed = 0
@@ -291,19 +290,19 @@ def _run_batch_scene_expansion_smoke(
     ],
 )
 def test_native_batch_scene_expansion_prepares_restores_and_isolates_rows(
-    backend: str, env_ids: tuple[int, ...], capacity: int
+    backend: str, env_ids: tuple[int, ...], capacity: int, native_grasp_probe
 ) -> None:
     command = "import os,runpy,sys; runpy.run_path(sys.argv[1])['_run_batch_scene_expansion_smoke'](sys.argv[2], tuple(map(int, sys.argv[3].split(','))), int(sys.argv[4])); sys.stdout.flush(); sys.stderr.flush(); os._exit(0)"
     result = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "workloads",
             "-c",
             command,
             __file__,
             backend,
             ",".join(map(str, env_ids)),
             str(capacity),
-        ],
+        ),
         cwd=_REPOSITORY_ROOT,
         env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         capture_output=True,
@@ -319,6 +318,7 @@ def test_native_batch_scene_expansion_prepares_restores_and_isolates_rows(
 @pytest.mark.slow
 def test_native_scene_expansion_records_and_restores_measured_task(
     tmp_path: Path,
+    native_grasp_probe,
 ) -> None:
     """Qualify the production host and Robot FK/IK on a real rigid scene."""
     report_path = tmp_path / "scene-expansion.json"
@@ -328,7 +328,7 @@ def test_native_scene_expansion_records_and_restores_measured_task(
     )
     child_env["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     completed = subprocess.run(
-        [sys.executable, "-c", _RUN_CHILD, __file__, str(report_path)],
+        native_grasp_probe("workloads", "-c", _RUN_CHILD, __file__, str(report_path)),
         cwd=_REPOSITORY_ROOT,
         env=child_env,
         capture_output=True,

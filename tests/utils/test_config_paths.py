@@ -18,11 +18,13 @@
 
 from __future__ import annotations
 
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 
 import pytest
 
 from embodichain.utils import resolve_config_path as exported_resolve_config_path
+from embodichain.utils import config_paths
 from embodichain.utils.config_paths import resolve_config_path
 
 _TASK_CONFIG_PREFIX = "embodichain/extensions/tasks/configs"
@@ -64,6 +66,28 @@ def test_resolve_config_path_redirects_packaged_task_config(
     assert resolved.parent.name == "pour_water"
 
 
+def test_resolve_config_path_finds_separately_installed_extensions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extensions = tmp_path / "extensions/src"
+    reference = Path(_TASK_CONFIG_PREFIX) / "tasks/task.yaml"
+    expected = extensions / reference
+    expected.parent.mkdir(parents=True)
+    expected.touch()
+    module_name = "embodichain.extensions"
+    spec = ModuleSpec(
+        module_name,
+        loader=None,
+        origin=str(extensions / "embodichain/extensions/__init__.py"),
+        is_package=True,
+    )
+    monkeypatch.setattr(
+        config_paths, "find_spec", lambda name: spec if name == module_name else None
+    )
+
+    assert resolve_config_path(reference, base_dir=tmp_path) == expected
+
+
 def test_resolve_config_path_rejects_packaged_path_escape(
     tmp_path: Path,
     monkeypatch,
@@ -102,7 +126,7 @@ def test_owned_official_config_ignores_same_named_cwd_shadow(
     monkeypatch.chdir(tmp_path)
     expected = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/components/embodiments/franka_panda.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/franka_panda.yaml"
     )
 
     assert resolve_config_path(reference, base_dir=tmp_path / "deployment") == expected

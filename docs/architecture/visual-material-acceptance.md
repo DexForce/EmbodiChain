@@ -1,8 +1,8 @@
 # Visual material acceptance
 
-Target `dexsim_engine==0.5.1rc1` with its matching Python wheel, Warp `1.17.0`
-and Newton `1.6.0`. Install the repository with its bundled extensions before
-running the checks. See [material contracts](../../agent_context/topics/simulation-system/materials.md)
+Install EmbodiChain with its bundled extensions and the DexSim wheel
+specified in [pyproject.toml](../../pyproject.toml). Use the Warp and Newton
+dependencies required by that wheel. See [material contracts](../../agent_context/topics/simulation-system/materials.md)
 for implementation ownership and lifecycle rules.
 
 ## Acceptance criteria
@@ -28,7 +28,21 @@ Verify the actual runtime, then run CPU and native checks separately. Keep
 native resource tests serial.
 
 ```bash
-python -c 'from importlib.metadata import version; import dexsim; assert version("dexsim-engine") == "0.5.1rc1"; print(version("warp-lang"), version("newton"))'
+python - <<'PY'
+from importlib.metadata import version
+from pathlib import Path
+import tomllib
+
+import dexsim
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+engine = next(req for req in map(Requirement, project["dependencies"])
+              if canonicalize_name(req.name) == "dexsim-engine")
+assert version(engine.name) in engine.specifier, engine
+print(version(engine.name), version("warp-lang"), version("newton"))
+PY
 
 python -m pytest -q -m 'not requires_sim and not gpu' \
   tests/sim/test_material.py tests/sim/test_material_texture_obj.py \

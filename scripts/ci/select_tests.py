@@ -53,7 +53,8 @@ DEFAULT_MANIFEST = ".ci/test-impact.toml"
 DEFAULT_MAP = "agent_context/MAP.yaml"
 TEST_ROOT = "tests"
 _GLOB_CHARS = "*?["
-_SOURCE_ROOTS = ("embodichain", "scripts", "examples", "tests")
+_EXTENSION_SOURCE_ROOT = Path("extensions/src")
+_SOURCE_ROOTS = ("embodichain", _EXTENSION_SOURCE_ROOT, "scripts", "examples", "tests")
 _DOC_PATTERNS = (
     "docs/**",
     "docs/scripts/**",
@@ -88,8 +89,8 @@ _HIGH_RISK_TOKENS = (
 _HIGH_RISK_INITS = frozenset(
     {
         "embodichain/__init__.py",
-        "embodichain/extensions/__init__.py",
-        "embodichain/extensions/tasks/__init__.py",
+        "extensions/src/embodichain/extensions/__init__.py",
+        "extensions/src/embodichain/extensions/tasks/__init__.py",
         "embodichain/lab/sim/__init__.py",
         "embodichain/lab/gym/envs/__init__.py",
     }
@@ -396,6 +397,8 @@ def _module_name(path: Path, root: Path) -> tuple[str, bool] | None:
         return None
     if relative.suffix != ".py":
         return None
+    if relative.is_relative_to(_EXTENSION_SOURCE_ROOT):
+        relative = relative.relative_to(_EXTENSION_SOURCE_ROOT)
     parts = list(relative.with_suffix("").parts)
     is_package = parts[-1] == "__init__"
     if is_package:

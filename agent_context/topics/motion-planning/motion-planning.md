@@ -19,7 +19,7 @@ collection belong to their hosts.
 | Neural provider scene routing and retiming | `embodichain/lab/sim/motion/planners/neural_planner.py` |
 | Provider contracts and registration | `embodichain/planning/_neural.py`, `embodichain/planning/_registry.py` |
 | Generic ONNX/PT2 graph execution | `embodichain/learning/inference/`; [inference contract](../learning-inference/learning-inference.md) |
-| Installable evaluation suites and external planner adapters | `embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
+| Installable evaluation suites and external planner adapters | `extensions/src/embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
 | Pure interpolation, resampling and retiming | `embodichain/compute/trajectory/` |
 | Contact-qualified paired grasp sampling and explicit URDF surfaces | `embodichain/toolkits/graspkit/pg_grasp/coordinated.py`, `urdf_surfaces.py` in that directory |
 | Bounded interaction pose refinement before expansion | `embodichain/lab/sim/motion/refinement.py`, with numeric fitting in `compute/trajectory/refinement.py`; [Real2Sim boundary](../data-pipeline/real2sim.md) |
@@ -134,8 +134,8 @@ Configuration preflight and runtime capability declarations remain separate. Fro
 not guarantee identical stochastic outcomes across schedules. Parallel quality
 work uses spawned processes; performance replay stays serial and excludes
 contended timing. Population, masked-constraint, contact-scoring and uncertainty
-rules live in the [benchmark README](../../../embodichain/extensions/benchmarks/motion_generation/README.md)
-and [design contract](../../../embodichain/extensions/benchmarks/motion_generation/BENCHMARK_DESIGN.md).
+rules live in the [benchmark README](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md)
+and [design contract](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/BENCHMARK_DESIGN.md).
 
 ## Focused validation
 
@@ -199,7 +199,7 @@ final TCP +Z against the live approach direction (default half-angle 20°), then
 checks the calibrated closing axis. It ranks eligible physical labels by
 contact-frame geometric cost before waypoint IK.
 
-The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
+The [grasp-pose-generator benchmark](../../../extensions/src/embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
 freezes ranked object-local TCPs. Built-in candidates default to `open_length`.
 The validator resolves each `opening_m` into a native joint command before
 arena packing. Out-of-range candidates keep their rank and fail at `opening`

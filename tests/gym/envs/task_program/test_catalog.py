@@ -110,7 +110,7 @@ _CUBE_RUNTIME_PRESET_ID = "trajectory"
 _REPOSITORY_ROOT = Path(__file__).parents[4]
 _CUBE_ENV_PATH = (
     _REPOSITORY_ROOT
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     / "task.ur5.yaml"
 )
 
@@ -729,7 +729,7 @@ def bottle_preflight():
     """Compile fragments against real resource, route and handover declarations."""
     path = (
         _REPOSITORY_ROOT
-        / "embodichain/extensions/tasks/configs/tasks/gensim/robotwin"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/gensim/robotwin"
         / "put_bottles_dustbin/task.dual_arx5.yaml"
     )
     physical = _resolve_gym_components(load_config(path), base_dir=path.parent)

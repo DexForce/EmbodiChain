@@ -494,7 +494,7 @@ def test_embodied_env_writes_next_fields_into_external_rollout():
     from embodichain.utils.utility import load_json
 
     gym_config = load_json(
-        "embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/env.json"
+        "extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/env.json"
     )
     env_cfg = config_to_cfg(gym_config, manager_modules=get_manager_modules())
     env_cfg = deepcopy(env_cfg)

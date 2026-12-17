@@ -44,6 +44,7 @@ def _eligible_jobs(
     event_name: str,
     *,
     draft: bool = False,
+    packaging: bool = True,
     ref: str = "refs/heads/main",
 ) -> set[str]:
     """Evaluate the workflows' boolean job conditions with successful dependencies."""
@@ -73,6 +74,7 @@ def _eligible_jobs(
                 "result": "success",
                 "outputs": {
                     "required": "true",
+                    "packaging": "true" if packaging else "false",
                     "needs_tests": "true",
                     "needs_gpu": "true",
                     "needs_docs": "true",
@@ -113,9 +115,56 @@ def test_ready_pr_triggers_and_runs_ci(workflow_name: str) -> None:
     assert {"opened", "synchronize", "reopened", "ready_for_review"} <= set(
         workflow["on"]["pull_request"]["types"]
     )
-    assert _eligible_jobs(workflow_name, "pull_request") == set(workflow["jobs"]) - {
-        "release-build"
-    }
+    assert _eligible_jobs(workflow_name, "pull_request") == set(workflow["jobs"])
+
+
+def test_package_build_is_selective_and_only_tags_upload() -> None:
+    assert "release-build" not in _eligible_jobs(
+        "main.yml", "pull_request", packaging=False
+    )
+    steps = _load_workflow("main.yml")["jobs"]["release-build"]["steps"]
+    upload = next(
+        step for step in steps if step.get("name") == "Upload validated distributions"
+    )
+    assert (
+        upload["if"]
+        == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+    )
+
+
+def test_publisher_requires_complete_matching_pair(tmp_path: Path) -> None:
+    """Stop a partial, mixed-version or unexpected download before the first upload."""
+    steps = _load_workflow("release-publish.yml")["jobs"]["publish"]["steps"]
+    guard = next(
+        step for step in steps if step.get("name") == "Verify paired release files"
+    )
+    publish = next(
+        step for step in steps if "gh-action-pypi-publish" in step.get("uses", "")
+    )
+    assert steps.index(guard) < steps.index(publish)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for project in ("embodichain", "embodichain_extensions"):
+        for suffix in ("-py3-none-any.whl", ".tar.gz"):
+            (dist / f"{project}-1.2.3{suffix}").write_bytes(b"artifact")
+
+    def check() -> int:
+        return subprocess.run(
+            ["bash", "-c", guard["run"]],
+            cwd=tmp_path,
+            env={**os.environ, "RELEASE_TAG": "v1.2.3"},
+            timeout=10,
+        ).returncode
+
+    assert check() == 0
+    source = dist / "embodichain_extensions-1.2.3.tar.gz"
+    source.rename(dist / "embodichain_extensions-1.2.2.tar.gz")
+    assert check() != 0
+    source.write_bytes(b"artifact")
+    assert check() != 0
+    (dist / "embodichain_extensions-1.2.2.tar.gz").unlink()
+    source.unlink()
+    assert check() != 0
 
 
 @pytest.mark.parametrize("event_name", ["schedule", "workflow_dispatch"])
@@ -221,7 +270,19 @@ def test_package_install_uses_explicit_public_index_and_private_sources(
 ) -> None:
     steps = _load_workflow(workflow_name)["jobs"][job_name]["steps"]
     install = next(step for step in steps if step.get("name") == step_name)
-    commands = install["run"].split("pip install")[1:]
+    script = install["run"].replace("\\\n", " ")
+    commands = [
+        line.lstrip()
+        for line in script.splitlines()
+        if line.lstrip().startswith(
+            (
+                "pip install ",
+                "python -m pip --isolated install ",
+                "python scripts/install_dev.py ",
+                '"${install[@]}" ',
+            )
+        )
+    ]
 
     # Each invocation must override any mirror inherited from the runner image.
     assert commands
@@ -229,6 +290,7 @@ def test_package_install_uses_explicit_public_index_and_private_sources(
     package_install = next(
         command for command in commands if "--extra-index-url" in command
     )
+    assert "python scripts/install_dev.py" in script
     assert "--extra-index-url http://pyp.open3dv.site:2345/simple/" in package_install
     assert "--trusted-host pyp.open3dv.site" in package_install
     assert "--extra-index-url https://download.blender.org/pypi/" in package_install
@@ -387,17 +449,32 @@ def test_accelerator_lane_runs_in_parallel_sharded_job() -> None:
 
 
 @pytest.mark.parametrize(
-    ("test_result", "gpu_needed", "gpu_result", "expected_rc"),
+    (
+        "test_result",
+        "gpu_needed",
+        "gpu_result",
+        "packaging_needed",
+        "packaging_result",
+        "expected",
+    ),
     [
-        ("success", "true", "success", 0),
-        ("failure", "true", "success", 1),
-        ("success", "true", "failure", 1),
-        ("success", "false", "skipped", 0),
-        ("success", "false", "failure", 1),
+        ("success", "true", "success", "true", "success", 0),
+        ("failure", "true", "success", "false", "skipped", 1),
+        ("success", "true", "failure", "false", "skipped", 1),
+        ("success", "true", "skipped", "false", "skipped", 1),
+        ("success", "false", "skipped", "false", "skipped", 0),
+        ("success", "false", "failure", "false", "skipped", 1),
+        ("success", "false", "skipped", "true", "failure", 1),
+        ("success", "false", "skipped", "true", "skipped", 1),
     ],
 )
-def test_metrics_upload_is_optional_but_test_failures_still_block(
-    test_result: str, gpu_needed: str, gpu_result: str, expected_rc: int
+def test_metrics_upload_is_optional_but_required_checks_block(
+    test_result: str,
+    gpu_needed: str,
+    gpu_result: str,
+    packaging_needed: str,
+    packaging_result: str,
+    expected: int,
 ) -> None:
     jobs = _load_workflow("main.yml")["jobs"]
     for job_name, upload_name, run_name in (
@@ -411,6 +488,9 @@ def test_metrics_upload_is_optional_but_test_failures_still_block(
         selected = next(step for step in steps if step.get("name") == run_name)
         assert selected.get("continue-on-error", "false") == "false"
         assert jobs[job_name].get("continue-on-error", "false") == "false"
+    assert {"test", "test_gpu", "docs-changes", "release-build"} <= set(
+        jobs["test_gate"]["needs"]
+    )
     gate = jobs["test_gate"]["steps"][0]
     assert gate["env"]["TEST_RESULT"] == "${{ needs.test.result }}"
     assert gate["env"]["TEST_GPU_RESULT"] == "${{ needs.test_gpu.result }}"
@@ -419,6 +499,8 @@ def test_metrics_upload_is_optional_but_test_failures_still_block(
         env={
             **os.environ,
             "LINT_RESULT": "success",
+            "PACKAGING_NEEDED": packaging_needed,
+            "PACKAGING_RESULT": packaging_result,
             "PLAN_RESULT": "success",
             "DOCS_RESULT": "success",
             "DOCS_NEEDED": "true",
@@ -431,7 +513,7 @@ def test_metrics_upload_is_optional_but_test_failures_still_block(
         text=True,
         timeout=10,
     )
-    assert result.returncode == expected_rc
+    assert result.returncode == expected
 
 
 @pytest.mark.parametrize(
@@ -443,14 +525,17 @@ def test_metrics_upload_is_optional_but_test_failures_still_block(
         "missing_sensors",
         "missing_solvers",
         "missing_entry_point",
+        "missing_task_mesh",
         "wrong_entry_point_group",
         "missing_asset_entry_point",
         "retired_robot_module",
         "foreign_package",
         "bytecode",
+        "extensions_in_core",
+        "required_extensions",
     ],
 )
-def test_release_guard_validates_bundled_runtime_packages(
+def test_release_guard_validates_core_and_extension_wheels(
     tmp_path: Path, invalid_contents: str | None
 ) -> None:
     """Execute the release guard against wheels, including invalid artifacts."""
@@ -462,9 +547,13 @@ def test_release_guard_validates_bundled_runtime_packages(
     version = "0.1.0"
     (tmp_path / "VERSION").write_text(version)
     task_config = "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/env.yaml"
-    source = tmp_path / task_config
+    source = tmp_path / "extensions/src" / task_config
     source.parent.mkdir(parents=True)
     source.write_text("physics: default\n")
+    mesh_source = source.parent / "boundaries/cup.obj"
+    mesh_source.parent.mkdir()
+    mesh_source.write_text("v 0 0 0\n")
+    task_mesh = mesh_source.relative_to(tmp_path / "extensions/src").as_posix()
     entry_points = (
         "[embodichain.tasks]\nofficial_tasks = embodichain.extensions.tasks\n\n"
         "[embodichain.robots]\nofficial = embodichain.extensions.robots._catalog:ROBOT_CONFIGS\n"
@@ -480,25 +569,44 @@ def test_release_guard_validates_bundled_runtime_packages(
         entry_points = entry_points.replace("[embodichain.robots]", "[other.robots]")
     elif invalid_contents == "missing_asset_entry_point":
         entry_points = entry_points.split("[embodichain.assets]", 1)[0]
-    members = {
+    core_info = f"embodichain-{version}.dist-info"
+    extension_info = f"embodichain_extensions-{version}.dist-info"
+    core_metadata = [f"Version: {version}"]
+    for extra in ("extensions", "policy-deploy", "rigidformer"):
+        core_metadata.append(f"Provides-Extra: {extra}")
+        requirement = "embodichain-extensions"
+        if invalid_contents != "required_extensions" or extra != "extensions":
+            requirement += f'; extra == "{extra}"'
+        core_metadata.append(f"Requires-Dist: {requirement}")
+    core_members = {
         "embodichain/VERSION": version,
         "embodichain/gen_sim/asset_engine/configs/gen_config.json": "{}",
+        "embodichain/data/_asset_registry.py": "",
+        f"embodichain-{version}.data/data/share/embodichain/examples/__init__.py": "",
+        f"{core_info}/METADATA": "\n".join(core_metadata) + "\n",
+        f"{core_info}/entry_points.txt": (
+            "[console_scripts]\nembodichain = embodichain.__main__:main\n"
+        ),
+    }
+    members = {
         "embodichain/extensions/__init__.py": "",
         "embodichain/extensions/solvers/__init__.py": "",
         "embodichain/extensions/sensors/__init__.py": "",
         "embodichain/extensions/tasks/__init__.py": "",
         task_config: source.read_text(),
+        task_mesh: mesh_source.read_text(),
         "embodichain/extensions/robots/__init__.py": "",
         "embodichain/extensions/robots/_catalog.py": "ROBOT_CONFIGS = {}\n",
         "embodichain/extensions/robots/_asset_catalog.py": "ROBOT_ASSETS = {}\n",
-        "embodichain/data/_asset_registry.py": "",
         "embodichain/extensions/robots/franka/assets.py": "",
         "embodichain/extensions/robots/dexforce/w1/assets.py": "",
         "embodichain/extensions/benchmarks/__init__.py": "",
         "embodichain/extensions/models/__init__.py": "",
-        f"embodichain-{version}.data/data/share/embodichain/examples/__init__.py": "",
-        f"embodichain-{version}.dist-info/METADATA": f"Version: {version}\n",
-        f"embodichain-{version}.dist-info/entry_points.txt": entry_points,
+        f"{extension_info}/METADATA": (
+            f"Version: {version}\nRequires-Dist: embodichain[learning]=={version}\n"
+            "Requires-Dist: roma==1.5.4\n"
+        ),
+        f"{extension_info}/entry_points.txt": entry_points,
     }
     if invalid_contents == "missing_robots":
         members = {
@@ -527,11 +635,20 @@ def test_release_guard_validates_bundled_runtime_packages(
         members[
             "embodichain/extensions/robots/__pycache__/_catalog.cpython-311.pyc"
         ] = ""
+    elif invalid_contents == "extensions_in_core":
+        core_members["embodichain/extensions/__init__.py"] = ""
+    elif invalid_contents == "missing_task_mesh":
+        del members[task_mesh]
     dist = tmp_path / "dist"
     dist.mkdir()
-    with ZipFile(dist / f"embodichain-{version}-py3-none-any.whl", "w") as wheel:
-        for path, data in members.items():
-            wheel.writestr(path, data)
+    for name, files in (
+        ("embodichain", core_members),
+        ("embodichain_extensions", members),
+    ):
+        (dist / f"{name}-{version}.tar.gz").write_bytes(b"source")
+        with ZipFile(dist / f"{name}-{version}-py3-none-any.whl", "w") as wheel:
+            for path, data in files.items():
+                wheel.writestr(path, data)
 
     result = subprocess.run(
         [sys.executable, "-c", script],

@@ -50,7 +50,6 @@ import torch
 
 from dexsim.kit.motion_policy import JointCommand, PolicyOutput
 
-from embodichain.extensions.models.policy.act.runtime import load_act_policy
 from embodichain.utils.math import look_at_to_pose
 
 if TYPE_CHECKING:
@@ -82,6 +81,8 @@ class ACTAdapter:
         self.last: dict[str, float] = {}
 
     def setup(self, context: PolicyContext) -> None:
+        from embodichain.extensions.models.policy.act.runtime import load_act_policy
+
         self.context = context
         self.observe_cameras = {"camera": _camera_spec(self.camera_cfg)}
         self.model = load_act_policy(self.checkpoint, self.device)

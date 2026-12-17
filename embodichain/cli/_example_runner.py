@@ -83,4 +83,11 @@ def _run(root: Path, script: Path, arguments: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    _run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:])
+    try:
+        _run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:])
+    except ModuleNotFoundError as error:
+        if error.name != "embodichain.extensions":
+            raise
+        raise SystemExit(
+            "This example needs the official extensions. Run pip install 'embodichain[extensions]'."
+        ) from None

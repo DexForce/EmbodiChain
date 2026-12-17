@@ -27,7 +27,11 @@ from typing import Any, Literal, Sequence, TYPE_CHECKING
 import numpy as np
 import torch
 
+from embodichain.lab._mujoco_parameters import _align_mujoco_adjoint_capacity
 from embodichain.utils import configclass, logger
+
+if TYPE_CHECKING:
+    from dexsim.engine.newton_physics import DexUniSolverCfg, NewtonCfg, NewtonSolverCfg
 
 __all__ = [
     "GPUMemoryCfg",
@@ -290,8 +294,16 @@ class NewtonCollisionPipelineCfg:
     at the first solver substep of each physics step.
     """
 
+    enable_rigid_soft_full_surface_contact: bool = field(default=False, kw_only=True)
+    """Generate face and edge contacts through DexSim's external pipeline."""
+
     def __post_init__(self) -> None:
-        """Validate external collision-pipeline scheduling."""
+        """Validate external collision-pipeline options."""
+        if type(self.enable_rigid_soft_full_surface_contact) is not bool:
+            raise TypeError(
+                "NewtonCollisionPipelineCfg.enable_rigid_soft_full_surface_contact "
+                "must be a boolean."
+            )
         if self.update_interval is not None and (
             type(self.update_interval) is not int or self.update_interval < 1
         ):
@@ -331,10 +343,10 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     requires_grad: bool = False
     """Whether to finalize the Newton model with differentiable state enabled.
 
-    Requires Semi-implicit or a direct/named provider supporting the requested
-    gradient mode. The provider validates native support during model creation;
-    Scene functional calls additionally require its functional dynamics service.
-    CUDA graph capture is disabled when gradients are enabled.
+    Requires Semi-implicit, DexUni with an enabled MuJoCo adjoint, or a
+    direct/named provider supporting gradients. The native solver validates
+    scene support during model creation. Newton step capture is disabled in
+    gradient mode. The analytic adjoint controls its own forward CUDA graph.
     """
 
     enable_joint_wrenches: bool = False
@@ -404,12 +416,19 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     ``solver_type`` or ``class_type`` to select the solver, then add any
     parameters accepted by that DexSim solver config. If omitted, EmbodiChain
     preserves DexSim's ``DexUniSolverCfg`` default and its scene-based dispatch.
+    Set ``kernel='cha'`` for the CUDA DexUniCHA kernel and pass its settings
+    under ``cha_options``. Omitting the kernel selects the composed solver.
     Native solver config objects use the same supported solver families.
-    Unset ownership selectors retain automatic scene partitioning;
+    With the composed kernel, unset ownership selectors retain automatic scene
+    partitioning.
     ``contact_mode='auto'`` independently selects the native contact path.
-    For ``solver_type='dexuni'``, the current DexSim contract keeps expert
-    options under ``vbd_options``, ``mujoco_options`` and
+    The composed kernel keeps expert options under ``vbd_options``, ``mujoco_options`` and
     ``collision_options``. ``joint_mode`` controls joint integration.
+    For differentiable ``pure_mujoco`` scenes on CUDA, set ``requires_grad=True``
+    and pass ``adjoint`` as a DexSim ``MuJoCoAdjointCfg`` or its field mapping.
+    The adjoint rounds ``mujoco_options["njmax"]`` up to a multiple of 16.
+    Size this explicitly for scenes exceeding the default budget of 64
+    contacts and 128 additional constraint rows per world.
     ``coupling='two_way'`` enables contact reactions
     on dynamically integrated articulations. Optional ``coupling_options``
     accepts ``mass_scale``, ``proxy_relaxation`` and ``iterations``. Two-way
@@ -442,8 +461,9 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     )
     """Optional external collision-pipeline configuration.
 
-    The default preserves external contact generation for ordinary rigid-body
-    scenes. Set to ``None`` to avoid constructing or executing the external
+    Keep the pipeline enabled for DexUniCHA. Set
+    ``enable_rigid_soft_full_surface_contact=True`` for face and edge contacts.
+    Set to ``None`` to avoid constructing or executing the external
     pipeline, for example when particle solvers use rigid shapes solely as
     one-way SDF boundaries.
     """
@@ -472,6 +492,33 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
                 "NewtonPhysicsCfg.capture_acquire_timeout must be None or a "
                 "finite non-negative number of seconds."
             )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize CHA and registered DexUni options as portable solver mappings."""
+        from embodichain.utils.configclass import class_to_dict
+
+        data = class_to_dict(self)
+        solver = self.solver_cfg
+        if solver is None or isinstance(solver, Mapping):
+            return data
+
+        from dexsim.engine import newton_physics
+
+        if isinstance(solver, getattr(newton_physics, "DexUniCHASolverCfg", ())):
+            # The native solver_type is a non-init field absent from __dict__.
+            data["solver_cfg"] = {
+                "solver_type": "dexuni",
+                "kernel": "cha",
+                "cha_options": data["solver_cfg"],
+            }
+        elif (
+            isinstance(solver, newton_physics.RegisteredNewtonSolverCfg)
+            and _builtin_newton_solver_type(solver.solver_type) == "dexuni"
+        ):
+            data["solver_cfg"] = _builtin_solver_mapping(
+                "dexuni", data["solver_cfg"]["options"]
+            )
+        return data
 
     def to_dexsim_cfg(
         self,
@@ -543,7 +590,9 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
             solver_cfg_map=solver_cfg_map,
         )
 
-        solver_name = "dexuni" if solver_cfg is None else str(solver_cfg.solver_type)
+        solver_name = _effective_newton_solver_type(solver_cfg)
+        if solver_name == "dexunicha":
+            _require_cha_runtime(torch_device.type, self.requires_grad)
         joint_count = self.dexuni_mujoco_joints_per_arena
         if joint_count is not None:
             if solver_name != "dexuni":
@@ -564,14 +613,24 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
             solver_cfg = replace(
                 solver_cfg, mujoco_joints=tuple(range(joint_count * num_envs))
             )
-        if (
+        adjoint = (
+            getattr(solver_cfg, "adjoint", None) if solver_name == "dexuni" else None
+        )
+        if adjoint is not None and adjoint.enabled:
+            if not self.requires_grad:
+                raise ValueError("DexUni MuJoCo adjoint requires requires_grad=True.")
+            if torch_device.type != "cuda":
+                raise ValueError("DexUni MuJoCo adjoint requires a CUDA device.")
+            solver_cfg = _align_mujoco_adjoint_capacity(solver_cfg)
+        elif (
             self.requires_grad
             and solver_name in builtin_types
             and solver_name != "semi_implicit"
         ):
             logger.log_error(
                 "Newton gradient mode requires an explicit "
-                "solver_type='semi_implicit' or a provider supporting gradients; "
+                "solver_type='semi_implicit', DexUni with an enabled MuJoCo "
+                "adjoint, or a provider supporting gradients; "
                 "the default does not select a differentiable solver."
             )
 
@@ -585,6 +644,21 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
             collision_values["soft_contact_gap"] = collision_values.pop(
                 "soft_contact_margin"
             )
+            full_surface = collision_values.pop(
+                "enable_rigid_soft_full_surface_contact"
+            )
+            if full_surface:
+                if (
+                    "enable_rigid_soft_full_surface_contact"
+                    not in DexsimNewtonCollisionPipelineCfg.__dataclass_fields__
+                ):
+                    raise NotImplementedError(
+                        "Full-surface contacts on the external Newton pipeline "
+                        "require a DexSim build with this option."
+                    )
+                collision_values["enable_rigid_soft_full_surface_contact"] = (
+                    full_surface
+                )
             collision_pipeline_cfg = DexsimNewtonCollisionPipelineCfg(
                 **collision_values
             )
@@ -616,13 +690,8 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
         return cfg
 
 
-def _normalize_newton_solver_type(solver_type: str) -> str:
-    """Normalize public EmbodiChain and DexSim Newton solver aliases."""
-    key = solver_type.replace("-", "_").lower()
-    if key in {"sph", "sphsolvercfg", "sph_solver_cfg"}:
-        logger.log_error(
-            "Unsupported Newton solver type 'sph'; configure DexUni with sph_cfg."
-        )
+def _builtin_newton_solver_type(solver_type: str) -> str | None:
+    """Recognize built-in aliases without discovering optional providers."""
     aliases = {
         "mjwarp": "mujoco_warp",
         "mjwarpsolver": "mujoco_warp",
@@ -652,18 +721,70 @@ def _normalize_newton_solver_type(solver_type: str) -> str:
         "vbdsolver": "vbd",
         "vbdsolvercfg": "vbd",
     }
-    if key not in aliases:
-        try:
-            from dexsim.engine.newton_physics import normalize_newton_solver_name
-        except ImportError as exc:
-            raise ValueError(
-                f"Solver {solver_type!r} requires a DexSim build with named solver extensions"
-            ) from exc
-        try:
-            return normalize_newton_solver_name(solver_type)
-        except ValueError as exc:
-            logger.log_error(f"Unsupported Newton solver type {solver_type!r}. {exc}")
-    return aliases[key]
+    return aliases.get(solver_type.replace("-", "_").lower())
+
+
+def _normalize_newton_solver_type(solver_type: str) -> str:
+    """Normalize public EmbodiChain and DexSim Newton solver aliases."""
+    builtin = _builtin_newton_solver_type(solver_type)
+    if builtin is not None:
+        return builtin
+    if solver_type.replace("-", "_").lower() in {
+        "sph",
+        "sphsolvercfg",
+        "sph_solver_cfg",
+    }:
+        logger.log_error(
+            "Unsupported Newton solver type 'sph'; configure DexUni with sph_cfg."
+        )
+    try:
+        from dexsim.engine.newton_physics import normalize_newton_solver_name
+    except ImportError as exc:
+        raise ValueError(
+            f"Solver {solver_type!r} requires a DexSim build with named solver extensions"
+        ) from exc
+    try:
+        return normalize_newton_solver_name(solver_type)
+    except ValueError as exc:
+        logger.log_error(f"Unsupported Newton solver type {solver_type!r}. {exc}")
+
+
+def _effective_newton_solver_type(solver_cfg: Mapping[str, Any] | object | None) -> str:
+    """Resolve the name used by a configured Newton solver before World creation."""
+    if isinstance(solver_cfg, Mapping):
+        name = solver_cfg.get("solver_type") or solver_cfg.get("class_type") or "dexuni"
+        kernel = solver_cfg.get("kernel")
+    else:
+        name = getattr(solver_cfg, "solver_type", "dexuni")
+        kernel = getattr(solver_cfg, "kernel", None)
+    if name == "provider":
+        return "provider"
+    normalized = _normalize_newton_solver_type(str(name))
+    if normalized == "dexuni":
+        if kernel is None:
+            kernel = getattr(solver_cfg, "options", {}).get("kernel")
+        if kernel == "cha":
+            return "dexunicha"
+    return normalized
+
+
+def _require_cha_runtime(device_type: str, requires_grad: bool) -> None:
+    """Validate the DexUniCHA SDK and its simulation device requirements."""
+    from dexsim.engine import newton_physics
+
+    if getattr(newton_physics, "DexUniCHASolverCfg", None) is None:
+        raise NotImplementedError("CHA requires a DexSim build with DexUniCHA support.")
+    if device_type != "cuda":
+        raise ValueError("DexUniCHA requires a CUDA device.")
+    if requires_grad:
+        raise ValueError("DexUniCHA requires requires_grad=False.")
+
+
+def _builtin_solver_mapping(name: str, options: Mapping[str, Any]) -> dict[str, Any]:
+    """Use the same flat fields for registered built-ins at save and load time."""
+    if {"solver_type", "class_type"}.intersection(options):
+        raise ValueError("Builtin solver options cannot override the registered name")
+    return {"solver_type": name, **options}
 
 
 def _newton_solver_cfg_to_dexsim(
@@ -676,16 +797,13 @@ def _newton_solver_cfg_to_dexsim(
 
     from dexsim.engine.newton_physics import RegisteredNewtonSolverCfg
 
-    if not isinstance(solver_cfg, Mapping):
-        if isinstance(solver_cfg, RegisteredNewtonSolverCfg):
-            name = _normalize_newton_solver_type(str(solver_cfg.solver_type))
-            if name in solver_cfg_map:
-                if {"solver_type", "class_type"}.intersection(solver_cfg.options):
-                    raise ValueError(
-                        "Builtin solver options cannot override the registered name"
-                    )
-                return solver_cfg_map[name](**dict(solver_cfg.options))
+    if isinstance(solver_cfg, RegisteredNewtonSolverCfg):
+        name = _normalize_newton_solver_type(str(solver_cfg.solver_type))
+        if name not in solver_cfg_map:
             return RegisteredNewtonSolverCfg(name, options=dict(solver_cfg.options))
+        solver_cfg = _builtin_solver_mapping(name, solver_cfg.options)
+
+    if not isinstance(solver_cfg, Mapping):
         if not hasattr(solver_cfg, "solver_type"):
             logger.log_error(
                 "Newton solver_cfg must be a mapping or a DexSim Newton solver "
@@ -721,7 +839,35 @@ def _newton_solver_cfg_to_dexsim(
             normalized_solver_type, options=solver_cfg_data.get("options", {})
         )
     solver_cfg_type = solver_cfg_map[normalized_solver_type]
-    return solver_cfg_type(**solver_cfg_data)
+    if normalized_solver_type == "dexuni" and isinstance(
+        solver_cfg_data.get("adjoint"), Mapping
+    ):
+        try:
+            from dexsim.engine.newton_physics import MuJoCoAdjointCfg
+        except ImportError as exc:
+            raise RuntimeError(
+                "Differentiable DexUni dynamics requires a DexSim build with MuJoCoAdjointCfg."
+            ) from exc
+
+        adjoint = dict(solver_cfg_data["adjoint"])
+        if isinstance(adjoint.get("trainable_params"), list):
+            adjoint["trainable_params"] = tuple(adjoint["trainable_params"])
+        solver_cfg_data["adjoint"] = MuJoCoAdjointCfg(**adjoint)
+    return _make_builtin_solver_cfg(solver_cfg_type, solver_cfg_data)
+
+
+def _make_builtin_solver_cfg(
+    solver_cfg_type: type, options: Mapping[str, Any]
+) -> object:
+    """Forward native options and diagnose an SDK that predates CHA selection."""
+    if (
+        options.get("kernel") == "cha"
+        and "kernel" not in solver_cfg_type.__dataclass_fields__
+    ):
+        raise NotImplementedError(
+            "kernel='cha' requires a DexSim build with DexUniCHA kernel selection."
+        )
+    return solver_cfg_type(**options)
 
 
 def physics_cfg_for_backend(

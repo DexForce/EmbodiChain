@@ -445,9 +445,7 @@ def run_comparison(
             pythonpaths.append(plan["source"]["root"])
         source_root = Path(__file__).resolve().parents[4]
         if (source_root / "pyproject.toml").is_file():
-            pythonpaths.extend(
-                (str(source_root / "embodichain/extensions/models"), str(source_root))
-            )
+            pythonpaths.extend((str(source_root / "extensions/src"), str(source_root)))
         if environment.get("PYTHONPATH"):
             pythonpaths.append(environment["PYTHONPATH"])
         environment["PYTHONPATH"] = os.pathsep.join(pythonpaths)

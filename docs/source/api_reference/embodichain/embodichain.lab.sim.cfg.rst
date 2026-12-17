@@ -122,16 +122,16 @@ its existing physical-object meaning.
 
 This feature requires a qualified DexSim integration build exposing Gaussian
 Spawn/Scene batching, ``Scene.clear_visual_meshes`` and shared template
-replication. The pinned legacy wheel is not assumed to provide these APIs;
-ordinary Mesh scenes do not require them. The default physics backend is the
-initial supported backend. PLY and compressed GSQ are supported; GSQ cannot
+replication. Use Default physics for Gaussian replacements on physical
+objects. A render-only ``VisualObjectCfg`` can also use explicit Gaussian
+elements with Newton. PLY and compressed GSQ are supported. GSQ cannot
 use a dynamic LoD sidecar. ``.dgslod`` is optional for PLY. Dynamic hierarchy
 requires both the global render mode and the instance setting. Geometric
 scale and ``lod_detail_scale`` are independent. Gaussian owners must have
 positive uniform ``body_scale``.
 
 Gaussian instance randomization
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ``GaussianSplatCfg.color_gain`` and ``opacity_gain`` initialize independent
 instance multipliers. Equal RGB gains change brightness; unequal gains tint
@@ -190,21 +190,18 @@ Capture errors propagate before returning observations. Captured SH is not
 relit by ordinary light randomization. The existing native postprocess is the
 sole final exposure/tone-mapping owner.
 
-Current unsupported combinations are Newton, native viewer recording (use a
+Current unsupported combinations are native viewer recording (use a
 managed Camera recorder instead), StereoCamera Gaussian metadata,
 complete Gaussian mask/normal/position/motion outputs, Hybrid standalone NRD,
 and browser visual-composition rendering. RigidObjectGroup composition and
 whole-scene ``add_usd(robot_cfgs=...)`` appearance overrides are not supported;
-use individual objects or selected ``UsdSourceCfg`` robot declarations. NoRender retains declarations without creating
-Gaussian resources. Existing physical USD sources may receive external PLY
-appearance replacements; this does not provide Gaussian USD import.
+use individual objects or selected ``UsdSourceCfg`` robot declarations.
 
-Gaussian USD import remains deferred until the qualified DexSim 0.6.0 release.
-The planned import-result/selected-binding path will preserve source identity
-and avoid duplicate creation, using the native importer rather than an
-EmbodiChain USD-to-PLY conversion. Import-only static assets, Newton, true HDR
-and optional ISP, browser splats and deformable Gaussian mappings require
-separate implementation and acceptance. No placeholder APIs advertise them.
+For USD-authored Gaussian references, use ``sim.add_usd()`` or select
+one object with ``UsdSourceCfg``. Native display requires Default physics
+and Hybrid rendering with Gaussian composition enabled before World creation.
+NoRender keeps the authored physics and omits the Gaussian render resources.
+See :doc:`/overview/sim/sim_visual_object` for appearance restrictions.
 
 Run ``examples/sim/gaussian_visuals.py --background /assets/room.ply`` for a
 scanned-background, rigid and link composition example. The benchmark entry
@@ -265,6 +262,11 @@ precedes native declaration; returned facades bind in place at ``prepare()``.
    sim.prepare()
    robot = imported["/World/Cell/Robot"]
 
+For :ref:`composite-usd-import`, declare both endpoints together. Keys of
+``asset_cfgs`` are source prim paths. Keys of ``attachment_rest_lengths``
+are SDK attachment names such as ``cell::Seam``, including the namespace.
+DexUniCHA requires a positive rest length in metres for USD point seams.
+
 .. autoclass:: embodichain.lab.sim.cfg.usd.UsdImportCfg
    :members:
 
@@ -275,7 +277,7 @@ compatibility adapter. New scene recipes keep namespace and placement on
 ``UsdImportCfg``.
 
 Deformable physics and meshing
------------------------------
+------------------------------
 
 Like ``RigidObjectCfg.attrs``, deformable objects group physical intent under
 ``attrs``. Volume objects keep mesh generation under ``meshing``. Both physics
@@ -283,6 +285,10 @@ configs share the seven Newton surface-element parameters through
 ``attrs.surface_props``; volume coefficients default to zero, while cloth
 coefficients default to ``None`` (Newton defaults). Density remains topology
 specific: kg/m³ for volumes and kg/m² for surfaces.
+
+For :ref:`cha-cloth-panels`, ``SurfaceDeformablePhysicsCfg.newton_cha``
+supplies panel geometry and stretch and bending coefficients. In a USD
+recipe the cloth override accepts only ``newton_cha`` under ``attrs``.
 
 .. autoclass:: VolumeDeformablePhysicsCfg
    :members:
@@ -313,7 +319,7 @@ frames in EmbodiChain's ``xyzw`` convention. ``CablePhysicsCfg`` preserves
 unspecified four-mode coefficients as ``None`` and reuses existing collision
 and contact-material schemas. ``CableAttachmentCfg`` describes permanent
 creation-time endpoint welds. Declare cables before ``prepare()`` with explicit
-DexUni on CUDA. Segment writes and complete environment reset require a DexSim
+composed DexUni on CUDA. Segment writes and complete environment reset require a DexSim
 build exposing ``CableBatch.apply_state`` and ``Scene.reset_arenas``.
 
 .. currentmodule:: embodichain.lab.sim.cfg.cable
@@ -359,7 +365,12 @@ For manager-owned Newton steps, ``sync_to_renderer=None`` or ``False`` publishes
 only for visual consumers; ``True`` additionally requests publication on steps
 without consumers.
 
-DexUni accepts ``coupling="two_way"`` with ``joint_mode="dynamic"`` to feed
+Use ``solver_cfg={"solver_type": "dexuni", "kernel": "cha"}`` for
+:ref:`dexunicha`. Place solver settings in ``solver_cfg.cha_options`` and
+enable face and edge contacts with
+``collision_cfg.enable_rigid_soft_full_surface_contact=True``.
+
+Composed DexUni accepts ``coupling="two_way"`` with ``joint_mode="dynamic"`` to feed
 contact reactions back to articulations. Keep ``collision_cfg=None`` when
 DexUni owns collision detection. ``coupling_options`` configures the native
 feedback policy. Full-surface rigid-soft feedback is supported; native validation

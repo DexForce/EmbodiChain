@@ -38,7 +38,7 @@ python -m embodichain benchmark grasp-pose-generator run \
 
 worker 使用整个物体的可见网格做 VisACD 分解。若返回超过 16 个分块，会按空间邻近关系分组并重建凸包，最终每件物体最多使用 16 个碰撞凸包。示例使用 4 个 worker，每个物体与夹具配对最多验证 256 个候选姿态，候选不足时按实际数量验证。每个 arena 验证一个姿态。
 
-续跑之前的 PhysX 结果时，指定 `--physics default`，沿用原输出目录和缓冲配置，例如 `--physx-found-lost-pairs-capacity 262144`。更多并行参数与续跑规则见 [grasp benchmark 说明](../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)。
+续跑之前的 PhysX 结果时，指定 `--physics default`，沿用原输出目录和缓冲配置，例如 `--physx-found-lost-pairs-capacity 262144`。更多并行参数与续跑规则见 [grasp benchmark 说明](../../extensions/src/embodichain/extensions/benchmarks/grasp_pose_generator/README.md)。
 
 结果目录中的 `dextrove_inventory.json` 列出每个物体的类别、是否纳入评测以及排除原因。追加 `--preflight-only` 可以只生成清单并查看预计的组合数。更新数据集后可用新的结果目录保留两次报告。
 

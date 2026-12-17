@@ -33,6 +33,7 @@ import embodichain.cli.main as cli
 from embodichain import __main__ as entrypoint
 
 EXPECTED_COMMANDS = {
+    "doctor",
     "mcp",
     "analyze-workspace",
     "annotate-grasp",
@@ -61,6 +62,7 @@ EXPECTED_COMMANDS = {
     "search-scene-feasibility",
     "asset-engine",
     "task-engine",
+    "task-program",
     "train-rl",
     "train-sl",
     "preview-scene",

@@ -136,7 +136,8 @@ from embodichain.toolkits.graspkit.pg_grasp import (
 
 _REPOSITORY_ROOT = Path(__file__).parents[4]
 _CONFIG_DIRECTORY = (
-    _REPOSITORY_ROOT / "embodichain/extensions/tasks/configs/tasks/manipulation"
+    _REPOSITORY_ROOT
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
 )
 _TABLEWARE_CONFIG_DIRECTORY = _CONFIG_DIRECTORY / "tableware"
 _TASKS = {
@@ -6087,6 +6088,18 @@ def test_compact_pose_rejects_ambiguous_or_invalid_orientation(
 
     with pytest.raises((TypeError, ValueError)):
         _pose_matrix(pose, path="pose")
+
+
+def test_inspector_rejects_mixed_expert_and_rl(evaluation_deployment) -> None:
+    import yaml
+    from embodichain.cli.task_program import _inspect_deployment
+
+    path, *_ = evaluation_deployment
+    config = load_config(path)
+    config["rl_task"] = {}
+    path.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="rl_task and task_program"):
+        _inspect_deployment(path)
 
 
 def test_inspector_explains_backend_parameter_owners_and_monitor_defaults(

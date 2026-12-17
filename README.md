@@ -48,7 +48,8 @@ Explore EmbodiChain's module relationships with the [interactive architecture vi
 2. **Create your first scene or preview an official task** with the [First Run guide](https://dexforce.github.io/EmbodiChain/main/quick_start/first_run.html).
 3. **Explore runnable workflows** in the [examples](examples/README.md), or consult the [API Reference](https://dexforce.github.io/EmbodiChain/main/api_reference/index.html) to build your own.
 
-After installation, discover the available tasks, robots, and examples:
+After installing the [official extensions](#official-extensions), discover the
+available tasks, robots, and examples.
 
 ```bash
 embodichain list-task
@@ -79,24 +80,44 @@ for dependency profiles, ownership and compatibility boundaries.
 
 ## Official Extensions
 
-EmbodiChain bundles six official extensions under `embodichain.extensions`
-in the main `embodichain` distribution.
+The default installation contains the SDK. To keep the official tasks,
+robots, models, solvers, sensors, and benchmarks when upgrading from a
+bundled release, install both matching distributions together.
+
+```bash
+pip install --upgrade 'embodichain[extensions]'
+```
+
+The extra installs the matching `embodichain-extensions` distribution, which
+provides the `embodichain.extensions` Python packages. Run `embodichain doctor`
+to check the active versions and paths. Use `pip uninstall embodichain-extensions`
+to return to the SDK alone after upgrading.
+
+For training and LeRobot without official tasks, install `embodichain[learning]`.
+The official package already selects this profile for its learning workflows.
+Add `[gensim]` for scene generation, `[dev]` for Black and pytest, or `[all]` for
+all runtime profiles. The SDK includes the simulation engine and Torch.
+
+From a checkout, install the two editable projects using
+`python -m pip install -e . -e ./extensions` or
+`uv sync --locked --all-packages --python 3.12` on Linux x86-64.
+See the [workspace guide](extensions/README.md) for build and installation details.
 
 | Module | What it provides | Explore |
 | --- | --- | --- |
-| `embodichain.extensions.tasks` | Official task environments, runnable deployments, and reusable scene and embodiment components for manipulation, locomotion, and classic control. | [Task configurations and authoring](embodichain/extensions/tasks/README.md) |
-| `embodichain.extensions.robots` | Concrete robot presets, model assets, and calibrated defaults, organized by vendor and model. | [Robot catalog and configuration](embodichain/extensions/robots/README.md) |
-| `embodichain.extensions.models` | Policy models for action prediction, and world models / neural dynamics models for predicting future states and environment dynamics. | [Model families and workflows](embodichain/extensions/models/README.md) |
-| `embodichain.extensions.solvers` | Native physics deployment adapters. | [Solver adapters](embodichain/extensions/solvers/README.md) |
+| `embodichain.extensions.tasks` | Official task environments, runnable deployments, and reusable scene and embodiment components for manipulation, locomotion, and classic control. | [Task configurations and authoring](extensions/src/embodichain/extensions/tasks/README.md) |
+| `embodichain.extensions.robots` | Concrete robot presets, model assets, and calibrated defaults, organized by vendor and model. | [Robot catalog and configuration](extensions/src/embodichain/extensions/robots/README.md) |
+| `embodichain.extensions.models` | Policy models for action prediction, and world models / neural dynamics models for predicting future states and environment dynamics. | [Model families and workflows](extensions/src/embodichain/extensions/models/README.md) |
+| `embodichain.extensions.solvers` | Native physics deployment adapters. | [Solver adapters](extensions/src/embodichain/extensions/solvers/README.md) |
 | `embodichain.extensions.sensors` | Official sensor presets, including the nominal VLP-16 lidar. | [Sensor backend support](docs/source/overview/sim/sensors/backend_support.md) |
-| `embodichain.extensions.benchmarks` | Motion planning and Atomic Skill evaluation suites with scenarios, planner adapters, scoring, and reports. | [Benchmark suites and usage](embodichain/extensions/benchmarks/motion_generation/README.md) |
+| `embodichain.extensions.benchmarks` | Motion planning and Atomic Skill evaluation suites with scenarios, planner adapters, scoring, and reports. | [Benchmark suites and usage](extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md) |
 
 The core provides shared simulation, data, and learning infrastructure.
 Extensions build on those APIs for specific workflows. See each workflow's
 guide for model weights, datasets, and optional runtime dependencies.
 
-See the [extension development guide](embodichain/extensions/README.md) for package layout
-and how to add a bundled extension.
+See the [extension development guide](extensions/README.md) for
+installation from a checkout and package layout.
 
 ## Contribution Guide
 

@@ -1,8 +1,9 @@
 # First Run
 
 Follow {doc}`install` and {ref}`verify the installation <verify-install>`.
-Choose a scene tutorial if you have a source checkout, or preview an official
-task directly from the installed package.
+From a source checkout, {ref}`create a scene <first-run-scene>` with the SDK.
+With the official extensions installed, you can also
+{ref}`preview a task <first-run-task>` directly from the installed package.
 
 (first-run-scene)=
 ## Create your first scene
@@ -47,7 +48,10 @@ See {doc}`/overview/sim/visualization/viser` for browser setup details.
 (first-run-task)=
 ## Preview an official task
 
-Run the Franka pick-and-place deployment from the installed package.
+This example requires the {ref}`official extensions <official-task-environments>`.
+Run `embodichain doctor` to check that both packages have the same version.
+Check that `embodichain show-task repeated_pick_place` lists the Franka
+deployment, then preview it on a machine with a display.
 
 ```bash
 embodichain run-task \
