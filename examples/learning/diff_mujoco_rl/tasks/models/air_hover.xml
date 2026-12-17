@@ -1,0 +1,15 @@
+<mujoco model="air_hover">
+  <compiler angle="radian" />
+
+  <option ls_tolerance="0.009999999776482582" ccd_tolerance="9.999999974752427e-07" sleep_tolerance="0.0010000000474974513" gravity="0.0 0.0 -9.8100004196167" integrator="implicitfast" jacobian="dense" timestep="0.005" tolerance="9.99999993922529e-09">
+    <flag multiccd="disable" />
+  </option>
+
+  <worldbody>
+    <body name="arena_0_body" pos="0.0 0.0 0.800000011920929" simple="false" quat="1.0 0.0 0.0 0.0">
+      <inertial pos="0.0 0.0 0.0" mass="1.0" diaginertia="0.003999999724328518 0.003999999724328518 0.003999999724328518" quat="1.0 0.0 0.0 0.0" />
+      <joint name="arena_0_body_root_joint" type="free" />
+      <geom name="arena_0/body_physical_0_sphere_0" size="0.10000000149011612 0.10000000149011612 0.10000000149011612" contype="0" conaffinity="0" friction="1.0 0.004999999888241291 9.999999747378752e-05" solref="0.019999999552965164 1.0" solimp="0.8999999761581421 0.949999988079071 0.0010000000474974513 0.5 2.0" gap="0.0010000000474974513" margin="0.0" pos="0.0 0.0 0.0" quat="1.0 0.0 0.0 0.0" />
+    </body>
+  </worldbody>
+</mujoco>

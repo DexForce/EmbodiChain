@@ -33,6 +33,67 @@ __all__ = [
 ]
 
 DIFF_MUJOCO_ENV_SPECS: dict[str, tuple[str, str]] = {
+    "DiffMuJoCoBallPush-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.push_cube",
+        "push_cube",
+    ),
+    "DiffMuJoCoFreeHover-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.air_hover",
+        "air_hover",
+    ),
+    "DiffMuJoCoCartPole-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.cart_pole",
+        "cart_pole",
+    ),
+    "DiffMuJoCoUR10Push-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.ur10_push",
+        "ur10_push",
+    ),
+    "DiffMuJoCoAnt-v1": ("examples.learning.diff_mujoco_rl.tasks.ant", "ant"),
+    "DiffMuJoCoQuadHover-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.quad_hover",
+        "quad_hover",
+    ),
+    "DiffMuJoCoLabOpenArm-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_openarm",
+        "lab_openarm",
+    ),
+    "DiffMuJoCoLabFranka-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_franka",
+        "lab_franka",
+    ),
+    "DiffMuJoCoLabARL-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_arl",
+        "lab_arl",
+    ),
+    "DiffMuJoCoLabHumanoid-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_humanoid",
+        "lab_humanoid",
+    ),
+    "DiffMuJoCoLabAnt-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_ant",
+        "lab_ant",
+    ),
+    "DiffMuJoCoLabCartpoleShowcase-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_cartpole_showcase",
+        "lab_cartpole_showcase",
+    ),
+    "DiffMuJoCoLabCartpoleCamera-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_cartpole_camera",
+        "lab_cartpole_camera",
+    ),
+    "DiffMuJoCoLabARLNav-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_arl_nav",
+        "lab_arl_nav",
+    ),
+    "DiffMuJoCoLabPendulum-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_pendulum",
+        "lab_pendulum",
+    ),
+    "DiffMuJoCoLabCartpole-v1": (
+        "examples.learning.diff_mujoco_rl.tasks.lab_cartpole",
+        "lab_cartpole",
+    ),
     "DiffMuJoCoBimanualFlip-v1": (
         "examples.learning.diff_mujoco_rl.tasks.s1_bimanual_flip",
         "s1_bimanual_flip",

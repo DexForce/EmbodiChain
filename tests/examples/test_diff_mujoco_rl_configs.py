@@ -26,6 +26,7 @@ import pytest
 import torch
 import yaml
 
+from embodichain.learning.models import build_mlp_from_cfg
 from embodichain.learning.rl.algo import build_algo
 from embodichain.learning.rl.bptt import build_bptt_strategy
 from embodichain.learning.rl.env import get_registered_learning_env_names
@@ -41,6 +42,20 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _CONFIG_ROOT = _REPO_ROOT / "examples" / "learning" / "diff_mujoco_rl" / "configs"
 
 _EXPECTED_TASK_DIRS = (
+    "push_cube",
+    "air_hover",
+    "cart_pole",
+    "ur10_push",
+    "ant",
+    "quad_hover",
+    "lab_openarm",
+    "lab_franka",
+    "lab_arl",
+    "lab_humanoid",
+    "lab_ant",
+    "lab_cartpole_showcase",
+    "lab_pendulum",
+    "lab_cartpole",
     "s1_bimanual_flip",
     "s2_dex_inhand_cube",
     "s3_arm_peg_insert",
@@ -100,12 +115,17 @@ def test_diff_mujoco_rl_yaml_config_builds_policy_algo_and_trainer_cfg(
     act_space = gym.spaces.Box(-1.0, 1.0, shape=(8,), dtype=np.float32)
     device = torch.device("cpu")
 
-    policy = build_policy(cfg_data["policy"], obs_space, act_space, device)
+    actor = None
+    if cfg_data["policy"]["name"] == "actor_only":
+        actor = build_mlp_from_cfg(
+            cfg_data["policy"]["actor"], obs_space.shape[0], act_space.shape[0]
+        )
+    policy = build_policy(cfg_data["policy"], obs_space, act_space, device, actor=actor)
     algo_name = cfg_data["algorithm"]["name"]
     algo = build_algo(algo_name, dict(cfg_data["algorithm"]["cfg"]), policy, device)
     assert algo is not None
 
-    if algo_name == "apg_actor_critic":
+    if algo_name in {"apg_actor_critic", "apg"}:
         diff_cfg = _differentiable_config(
             trainer_cfg,
             seed=int(trainer_cfg.get("seed", 0)),
@@ -124,5 +144,8 @@ def test_diff_mujoco_rl_yaml_config_builds_policy_algo_and_trainer_cfg(
     else:
         assert algo_name == "ppo"
         assert int(trainer_cfg["buffer_size"]) > 0
-        assert cfg_data["policy"]["actor_obs_normalization"] is True
-        assert cfg_data["policy"]["critic_obs_normalization"] is True
+        # The Isaac Lab ports keep the upstream PPO hyperparameters, which may
+        # leave observations unnormalized.
+        if not str(trainer_cfg["exp_name"]).startswith("lab_"):
+            assert cfg_data["policy"]["actor_obs_normalization"] is True
+            assert cfg_data["policy"]["critic_obs_normalization"] is True

@@ -1,0 +1,63 @@
+<robot name="ur10_tool">
+  <link name="arm_base_link" />
+  <link name="Link1" />
+  <joint name="Joint1" type="revolute">
+    <parent link="arm_base_link" />
+    <child link="Link1" />
+    <origin rpy="0.0 0.0 3.141592653589793" xyz="0.0 0.0 0.1273" />
+    <axis xyz="0 0 1" />
+    <limit effort="330.0" lower="-6.28318530718" upper="6.28318530718" velocity="2.16" />
+    <dynamics damping="0.0" friction="0.0" />
+  </joint>
+  <link name="Link2" />
+  <joint name="Joint2" type="revolute">
+    <parent link="Link1" />
+    <child link="Link2" />
+    <origin rpy="0.0 1.57079632679 0.0" xyz="0.0 0.220941 0.0" />
+    <axis xyz="0 1 0" />
+    <limit effort="330.0" lower="-6.28318530718" upper="6.28318530718" velocity="2.16" />
+    <dynamics damping="0.0" friction="0.0" />
+  </joint>
+  <link name="Link3" />
+  <joint name="Joint3" type="revolute">
+    <parent link="Link2" />
+    <child link="Link3" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 -0.1719 0.612" />
+    <axis xyz="0 1 0" />
+    <limit effort="150.0" lower="-3.14159265359" upper="3.14159265359" velocity="3.15" />
+    <dynamics damping="0.0" friction="0.0" />
+  </joint>
+  <link name="Link4" />
+  <joint name="Joint4" type="revolute">
+    <parent link="Link3" />
+    <child link="Link4" />
+    <origin rpy="0.0 1.57079632679 0.0" xyz="0.0 0.0 0.5723" />
+    <axis xyz="0 1 0" />
+    <limit effort="54.0" lower="-6.28318530718" upper="6.28318530718" velocity="3.2" />
+    <dynamics damping="0.0" friction="0.0" />
+  </joint>
+  <link name="Link5" />
+  <joint name="Joint5" type="revolute">
+    <parent link="Link4" />
+    <child link="Link5" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.1149 0.0" />
+    <axis xyz="0 0 1" />
+    <limit effort="54.0" lower="-6.28318530718" upper="6.28318530718" velocity="3.2" />
+    <dynamics damping="0.0" friction="0.0" />
+  </joint>
+  <link name="Link6" />
+  <joint name="Joint6" type="revolute">
+    <parent link="Link5" />
+    <child link="Link6" />
+    <origin rpy="0.0 0.0 0.0" xyz="0.0 0.0 0.1157" />
+    <axis xyz="0 1 0" />
+    <limit effort="54.0" lower="-6.28318530718" upper="6.28318530718" velocity="3.2" />
+    <dynamics damping="0.0" friction="0.0" />
+  </joint>
+  <link name="ee_link" />
+  <joint name="jointEE" type="fixed">
+    <parent link="Link6" />
+    <child link="ee_link" />
+    <origin rpy="-1.57079632679 0.0 0.0" xyz="0.0 0.0922 0.0" />
+  </joint>
+</robot>

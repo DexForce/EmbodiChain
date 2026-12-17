@@ -711,6 +711,18 @@ def _eval_critic_value(policy: nn.Module, obs: torch.Tensor) -> torch.Tensor:
     return policy.get_value(fields)["value"]
 
 
+def _eval_bootstrap_value(
+    algo: Any, policy: nn.Module, obs: torch.Tensor
+) -> torch.Tensor:
+    """Evaluate successor values with the algorithm's target critic when enabled."""
+    target = getattr(algo, "_target_critic", None)
+    if target is None:
+        return _eval_critic_value(policy, obs)
+    critic_norm = getattr(policy, "critic_obs_normalizer", None)
+    critic_in = critic_norm(obs) if critic_norm is not None else obs
+    return target(critic_in).squeeze(-1)
+
+
 def _actor_action_and_entropy(
     policy: nn.Module,
     obs_in: torch.Tensor,
@@ -1221,8 +1233,8 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
         # Evaluate frozen critic values in ONE batched forward pass (zero dynamic indexing).
         if is_ac:
             succ_stacked = torch.stack(succ_norm_list, dim=0)
-            all_vals = _eval_critic_value(
-                policy, succ_stacked.reshape(horizon * B, -1)
+            all_vals = _eval_bootstrap_value(
+                algo, policy, succ_stacked.reshape(horizon * B, -1)
             ).reshape(horizon, B)
         else:
             all_vals = None
@@ -1376,7 +1388,9 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
         ) -> None:
             with torch.no_grad():
                 # Frozen-critic target computation (matches APGActorCritic.finish_update).
-                next_vals = _eval_critic_value(policy, succ_flat).reshape(horizon, B)
+                next_vals = _eval_bootstrap_value(algo, policy, succ_flat).reshape(
+                    horizon, B
+                )
                 targets_flat = differentiable_lambda_returns(
                     rew_hb,
                     next_vals,
@@ -1623,11 +1637,17 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
         """Run critic regression via captured CUDA Graph (or exact eager fallback)."""
         algo = trainer.algorithm
         assert isinstance(algo, APGActorCritic)
-
+        if self._critic_graph is None or self._g_critic_metrics_pack is None:
+            algo.sync_critic_learning_rate()
+            metrics = self._run_critic_update_eager(trainer, horizon)
+            algo.update_target_critic()
+            return metrics
         if self._critic_graph is not None and self._g_critic_metrics_pack is not None:
             critic_started = time.perf_counter()
             self._ensure_critic_graph_bindings(algo)
+            algo.sync_critic_learning_rate()
             self._critic_graph.replay()
+            algo.update_target_critic()
             loss_sum, norm_sum, upd_cnt, skip_cnt, target_mean = (
                 self._g_critic_metrics_pack.tolist()
             )
@@ -1687,8 +1707,8 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
                 policy.update_critic_normalization(samples)
 
         with torch.no_grad(), algo._frozen_critic():
-            next_values = _eval_critic_value(
-                policy, succ_hb.reshape(N, obs_dim)
+            next_values = _eval_bootstrap_value(
+                algo, policy, succ_hb.reshape(N, obs_dim)
             ).reshape(horizon, B)
             targets_flat = differentiable_lambda_returns(
                 rew_hb,
@@ -1803,6 +1823,8 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
         env: Any = trainer.env
         algo = trainer.algorithm
         device = algo.device
+        if isinstance(algo, APGActorCritic):
+            algo.sync_target_critic()
         key = self._capture_key(trainer, segment_length)
 
         prev_graph_mode = getattr(env, "graph_capture_mode", False)

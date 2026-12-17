@@ -1,0 +1,127 @@
+<!-- Adapted from MuJoCo Menagerie Panda and IsaacGymEnvs Sektion. See Panda_LICENSE and IsaacGymEnvs_LICENSE. -->
+<mujoco model="lab_franka">
+  <compiler angle="radian" autolimits="true" />
+  <!-- Upstream runs rigid PhysX contacts. The default 20 ms contact time constant lets the hand sink into the drawer front under the arm force, so every contact uses 5 ms. -->
+  <default>
+    <geom solref="0.005 1" />
+  </default>
+  <option timestep="0.0016666666666666668" integrator="implicitfast" cone="pyramidal" iterations="100" ls_iterations="50" />
+  <worldbody>
+    <geom name="floor" type="plane" size="2 2 0.1" contype="2" conaffinity="1" />
+    <body name="panda_link0">
+      <inertial mass="0.629769" pos="-0.041018 -0.00014 0.049974" fullinertia="0.00315 0.00388 0.004285 8.2904e-7 0.00015 8.2299e-6" />
+      <body name="panda_link1" pos="0 0 0.333">
+        <inertial mass="4.970684" pos="0.003875 0.002081 -0.04762" fullinertia="0.70337 0.70661 0.0091170 -0.00013900 0.0067720 0.019169" />
+        <joint name="panda_joint1" type="hinge" axis="0 0 1" range="-2.897300088 2.897300088" armature=".1" />
+        <body name="panda_link2" quat="1 -1 0 0">
+          <inertial mass="0.646926" pos="-0.003141 -0.02872 0.003495" fullinertia="0.0079620 2.8110e-2 2.5995e-2 -3.925e-3 1.0254e-2 7.04e-4" />
+          <joint name="panda_joint2" type="hinge" axis="0 0 1" range="-1.762799988 1.762799988" armature=".1" />
+          <body name="panda_link3" pos="0 -0.316 0" quat="1 1 0 0">
+            <joint name="panda_joint3" type="hinge" axis="0 0 1" range="-2.897300088 2.897300088" armature=".1" />
+            <inertial mass="3.228604" pos="2.7518e-2 3.9252e-2 -6.6502e-2" fullinertia="3.7242e-2 3.6155e-2 1.083e-2 -4.761e-3 -1.1396e-2 -1.2805e-2" />
+            <body name="panda_link4" pos="0.0825 0 0" quat="1 1 0 0">
+              <inertial mass="3.587895" pos="-5.317e-2 1.04419e-1 2.7454e-2" fullinertia="2.5853e-2 1.9552e-2 2.8323e-2 7.796e-3 -1.332e-3 8.641e-3" />
+              <joint name="panda_joint4" type="hinge" axis="0 0 1" range="-3.07179999 -0.06979999992" armature=".1" />
+              <body name="panda_link5" pos="-0.0825 0.384 0" quat="1 -1 0 0">
+                <inertial mass="1.225946" pos="-1.1953e-2 4.1065e-2 -3.8437e-2" fullinertia="3.5549e-2 2.9474e-2 8.627e-3 -2.117e-3 -4.037e-3 2.29e-4" />
+                <joint name="panda_joint5" type="hinge" axis="0 0 1" range="-2.897300088 2.897300088" armature=".1" />
+                <body name="panda_link6" quat="1 1 0 0">
+                  <inertial mass="1.666555" pos="6.0149e-2 -1.4117e-2 -1.0517e-2" fullinertia="1.964e-3 4.354e-3 5.433e-3 1.09e-4 -1.158e-3 3.41e-4" />
+                  <joint name="panda_joint6" type="hinge" axis="0 0 1" range="-0.01749999979 3.75249997" armature=".1" />
+                  <body name="panda_link7" pos="0.088 0 0" quat="1 1 0 0">
+                    <inertial mass="7.35522e-01" pos="1.0517e-2 -4.252e-3 6.1597e-2" fullinertia="1.2516e-2 1.0027e-2 4.815e-3 -4.28e-4 -1.196e-3 -7.41e-4" />
+                    <joint name="panda_joint7" type="hinge" axis="0 0 1" range="-2.897300088 2.897300088" armature=".1" />
+                    <body name="panda_hand" pos="0 0 0.107" quat="0.9238795 0 0 -0.3826834">
+                      <inertial mass="0.73" pos="-0.01 0 0.03" diaginertia="0.001 0.0025 0.0017" />
+                      <body name="panda_leftfinger" pos="0 0 0.0584">
+                        <inertial mass="0.015" pos="0 0 0" diaginertia="2.375e-6 2.375e-6 7.5e-7" />
+                        <joint name="panda_finger_joint1" type="slide" axis="0 1 0" range="0 0.03999999911" armature=".1" />
+                        <geom name="left_finger_pad" type="box" pos="0 0.00758 0.04525" quat="1 0 0 0" size="0.008750000037 0.007600000128 0.008249999955" contype="1" conaffinity="2" />
+                      </body>
+                      <body name="panda_rightfinger" pos="0 0 0.0584" quat="0 0 0 1">
+                        <inertial mass="0.015" pos="0 0 0" diaginertia="2.375e-6 2.375e-6 7.5e-7" />
+                        <joint name="panda_finger_joint2" type="slide" axis="0 1 0" range="0 0.03999999911" armature=".1" />
+                        <geom name="right_finger_pad" type="box" pos="0 0.00758 0.04525" quat="1 0 0 0" size="0.008750000037 0.007600000128 0.008249999955" contype="1" conaffinity="2" />
+                      </body>
+                      <geom name="hand_capsule" type="capsule" pos="0 0 0.03" quat="0.7071067691 0.7071067691 0 0" size="0.04 0.06" contype="1" conaffinity="2" />
+                    </body>
+                    <geom name="link7_capsule_0" type="capsule" pos="0 0 0.01" quat="1 0 0 0" size="0.04 0.07" contype="1" conaffinity="2" />
+                    <geom name="link7_capsule_1" type="capsule" pos="0.042426407 0.042426407 0.082" quat="0.6532814624 -0.2705980457 0.6532814624 0.2705980457" size="0.03 0.005" contype="1" conaffinity="2" />
+                  </body>
+                  <geom name="link6_capsule" type="capsule" pos="0 0 -0.03" quat="1 0 0 0" size="0.05 0.04" contype="1" conaffinity="2" />
+                </body>
+                <geom name="link5_capsule_0" type="capsule" pos="0 0 -0.26" quat="1 0 0 0" size="0.06 0.05" contype="1" conaffinity="2" />
+                <geom name="link5_capsule_1" type="capsule" pos="0 0.08 -0.13" quat="1 0 0 0" size="0.025 0.07" contype="1" conaffinity="2" />
+              </body>
+              <geom name="link4_capsule" type="capsule" pos="0 0 0" quat="1 0 0 0" size="0.06 0.06" contype="1" conaffinity="2" />
+            </body>
+            <geom name="link3_capsule" type="capsule" pos="0 0 -0.145" quat="1 0 0 0" size="0.06 0.075" contype="1" conaffinity="2" />
+          </body>
+          <geom name="link2_capsule" type="capsule" pos="0 0 0" quat="1 0 0 0" size="0.06 0.06" contype="1" conaffinity="2" />
+        </body>
+        <geom name="link1_box" type="box" pos="-1.3522e-05 -0.034684752 -0.075519015" quat="0.9888904095 0.1486437172 -0.0006042749737 0.0006505459896" size="0.05504729971 0.07104684412 0.1377557367" contype="1" conaffinity="2" />
+      </body>
+      <geom name="link0_capsule" type="capsule" pos="-0.075 0 0.06" quat="0.7071067812 0 0.7071067812 0" size="0.06 0.015" contype="1" conaffinity="2" />
+    </body>
+    <body name="sektion" pos=".8 0 .4" quat="0 0 0 1">
+      <geom name="panel0" type="box" pos="0.01309350133 0.0007124990225 0.3890190125" size="0.3180935085 0.3849755079 0.01624000072" mass="15.5633443" contype="2" conaffinity="1" />
+      <geom name="panel1" type="box" pos="-0.001587495208 -0.2003080044 -0.3678379953" size="0.3066755086 0.1839550044 0.01642099023" mass="7.05452286" contype="2" conaffinity="1" />
+      <geom name="panel2" type="box" pos="-0.001598000526 0.1820415035 -0.3678359985" size="0.30666399 0.2036465034 0.01642298698" mass="7.78903644" contype="2" conaffinity="1" />
+      <geom name="panel3" type="box" pos="-0.2917484939 -0.1989490045 0.009000003338" size="0.01651149988 0.1853140043 0.3709999919" mass="8.01127942" contype="2" conaffinity="1" />
+      <geom name="panel4" type="box" pos="0.01433549821 -0.3710259944 0.01000000536" size="0.2982584983 0.01323400438 0.3719999939" mass="11.3332193" contype="2" conaffinity="1" />
+      <geom name="panel5" type="box" pos="-0.2918374985 0.1805590037 0.009000003338" size="0.01642249525 0.2051290032 0.3709999919" mass="8.8172524" contype="2" conaffinity="1" />
+      <geom name="panel6" type="box" pos="0.01433549821 0.3724509925 0.01000000536" size="0.2982584983 0.01323400438 0.3719999939" mass="11.3332193" contype="2" conaffinity="1" />
+      <body name="drawer_top" pos="0.0515 0 0.3172">
+        <joint type="slide" name="drawer_top_joint" axis="1 0 0" range="0 .4" />
+        <geom name="top_board_0" type="box" pos="0.2595994994 0 0.0001294985414" size="0.01360050589 0.3817960024 0.06441549957" mass="2.34409322" contype="2" conaffinity="1" />
+        <geom name="top_board_1" type="box" pos="-0.2525999919 -0.1759035013 0.0001299995929" size="0.007282994688 0.1772235014 0.04533799924" mass="0.422471763" contype="2" conaffinity="1" />
+        <geom name="top_board_2" type="box" pos="-0.2525999919 0.1710469951 0.0001299995929" size="0.007282994688 0.1821149956 0.04533799924" mass="0.434132157" contype="2" conaffinity="1" />
+        <geom name="top_board_3" type="box" pos="0.000477001071 -0.3460040092 0.0001300014555" size="0.2537230104 0.007396996021 0.04685200006" mass="0.564806995" contype="2" conaffinity="1" />
+        <geom name="top_board_4" type="box" pos="0.000477001071 -0.1718079996 -0.04278199933" size="0.2537230104 0.1726129997 0.002426000312" mass="0.419696898" contype="2" conaffinity="1" />
+        <geom name="top_board_5" type="box" pos="0.000477001071 0.1670360039 -0.04278199933" size="0.2537230104 0.1775450041 0.002426000312" mass="0.431688012" contype="2" conaffinity="1" />
+        <geom name="top_board_6" type="box" pos="0.000477001071 0.3460040092 0.0001300014555" size="0.2537230104 0.007396996021 0.04685200006" mass="0.564806995" contype="2" conaffinity="1" />
+        <geom name="top_handle_0" type="box" pos="0.303 0 0.01" size="0.007 0.075 0.01" mass="0.0793131134" contype="2" conaffinity="1" />
+        <geom name="top_handle_1" type="box" pos="0.285 -0.07 0.01" size="0.02 0.01 0.0025" mass="0.00755362985" contype="2" conaffinity="1" />
+        <geom name="top_handle_2" type="box" pos="0.285 0.07 0.01" size="0.02 0.01 0.0025" mass="0.00755362985" contype="2" conaffinity="1" />
+      </body>
+      <body name="drawer_bottom" pos="0.0515 0 0.18795">
+        <joint type="slide" name="drawer_bottom_joint" axis="1 0 0" range="0 .4" />
+        <geom name="bottom_board_0" type="box" pos="0.2595994994 0 0.0001294985414" size="0.01360050589 0.3817960024 0.06441549957" mass="2.34409322" contype="2" conaffinity="1" />
+        <geom name="bottom_board_1" type="box" pos="-0.2525999919 -0.1759035013 0.0001299995929" size="0.007282994688 0.1772235014 0.04533799924" mass="0.422471763" contype="2" conaffinity="1" />
+        <geom name="bottom_board_2" type="box" pos="-0.2525999919 0.1710469951 0.0001299995929" size="0.007282994688 0.1821149956 0.04533799924" mass="0.434132157" contype="2" conaffinity="1" />
+        <geom name="bottom_board_3" type="box" pos="0.000477001071 -0.3460040092 0.0001300014555" size="0.2537230104 0.007396996021 0.04685200006" mass="0.564806995" contype="2" conaffinity="1" />
+        <geom name="bottom_board_4" type="box" pos="0.000477001071 -0.1718079996 -0.04278199933" size="0.2537230104 0.1726129997 0.002426000312" mass="0.419696898" contype="2" conaffinity="1" />
+        <geom name="bottom_board_5" type="box" pos="0.000477001071 0.1670360039 -0.04278199933" size="0.2537230104 0.1775450041 0.002426000312" mass="0.431688012" contype="2" conaffinity="1" />
+        <geom name="bottom_board_6" type="box" pos="0.000477001071 0.3460040092 0.0001300014555" size="0.2537230104 0.007396996021 0.04685200006" mass="0.564806995" contype="2" conaffinity="1" />
+        <geom name="bottom_handle_0" type="box" pos="0.303 0 0.01" size="0.007 0.075 0.01" mass="0.0793131134" contype="2" conaffinity="1" />
+        <geom name="bottom_handle_1" type="box" pos="0.285 -0.07 0.01" size="0.02 0.01 0.0025" mass="0.00755362985" contype="2" conaffinity="1" />
+        <geom name="bottom_handle_2" type="box" pos="0.285 0.07 0.01" size="0.02 0.01 0.0025" mass="0.00755362985" contype="2" conaffinity="1" />
+      </body>
+      <body name="door_left" pos="0.3162 -0.3757 -0.12973">
+        <joint name="door_left_joint" axis="0 0 1" range="-1.570000108 0" />
+        <geom name="door_left0" type="box" pos="-0.0002594999969 0.1843159994 -0.0004115104675" size="0.0100224996 0.190500997 0.2539615035" mass="3.78391727" contype="2" conaffinity="1" />
+        <geom name="door_left_knob0" type="box" pos="0.02359450096 0.3510085022 0.1845514998" size="0.01324850088 0.01487749815 0.01465149969" mass="0.0148115408" contype="2" conaffinity="1" />
+      </body>
+      <body name="door_right" pos="0.3162 0.3757 -0.12973">
+        <joint name="door_right_joint" axis="0 0 1" range="0 1.570000108" />
+        <geom name="door_right0" type="box" pos="-0.0002594999969 -0.1843159994 0.0004115104675" size="0.0100224996 0.190500997 0.2539615035" mass="3.78391727" contype="2" conaffinity="1" />
+        <geom name="door_right_knob0" type="box" pos="0.02360549942 -0.3517834966 0.1850664988" size="0.01324849948 0.01487749815 0.01465149969" mass="0.014812907" contype="2" conaffinity="1" />
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <general name="panda_joint1" joint="panda_joint1" biastype="affine" gainprm="80" biasprm="0 -80 -4" forcerange="-87 87" />
+    <general name="panda_joint2" joint="panda_joint2" biastype="affine" gainprm="80" biasprm="0 -80 -4" forcerange="-87 87" />
+    <general name="panda_joint3" joint="panda_joint3" biastype="affine" gainprm="80" biasprm="0 -80 -4" forcerange="-87 87" />
+    <general name="panda_joint4" joint="panda_joint4" biastype="affine" gainprm="80" biasprm="0 -80 -4" forcerange="-87 87" />
+    <general name="panda_joint5" joint="panda_joint5" biastype="affine" gainprm="80" biasprm="0 -80 -4" forcerange="-12 12" />
+    <general name="panda_joint6" joint="panda_joint6" biastype="affine" gainprm="80" biasprm="0 -80 -4" forcerange="-12 12" />
+    <general name="panda_joint7" joint="panda_joint7" biastype="affine" gainprm="80" biasprm="0 -80 -4" forcerange="-12 12" />
+    <general name="panda_finger_joint1" joint="panda_finger_joint1" biastype="affine" gainprm="2000" biasprm="0 -2000 -100" forcerange="-200 200" />
+    <general name="panda_finger_joint2" joint="panda_finger_joint2" biastype="affine" gainprm="2000" biasprm="0 -2000 -100" forcerange="-200 200" />
+    <general name="drawer_top_joint" joint="drawer_top_joint" biastype="affine" gainprm="10" biasprm="0 -10 -1" forcerange="-87 87" />
+    <general name="drawer_bottom_joint" joint="drawer_bottom_joint" biastype="affine" gainprm="10" biasprm="0 -10 -1" forcerange="-87 87" />
+    <general name="door_left_joint" joint="door_left_joint" biastype="affine" gainprm="10" biasprm="0 -10 -2.5" forcerange="-87 87" />
+    <general name="door_right_joint" joint="door_right_joint" biastype="affine" gainprm="10" biasprm="0 -10 -2.5" forcerange="-87 87" />
+  </actuator>
+</mujoco>

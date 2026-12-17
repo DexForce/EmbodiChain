@@ -1,0 +1,5 @@
+<mujoco model="quad"><compiler inertiafromgeom="false"/><worldbody>
+      <body name="cf2" pos="0 0 .5">
+      <freejoint name="free"/><inertial mass=".0282" pos="0 0 0" diaginertia="2.1236263829787235e-05 2.1320263829787236e-05 3.6084399999999996e-05"/>
+      <geom type="box" size=".02 .02 .01" name="chassis"/>
+      </body></worldbody></mujoco>

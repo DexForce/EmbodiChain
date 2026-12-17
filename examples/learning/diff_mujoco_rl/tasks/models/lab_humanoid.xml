@@ -1,0 +1,140 @@
+<!-- Adapted from IsaacGymEnvs assets/mjcf/nv_humanoid.xml. See IsaacGymEnvs_LICENSE. -->
+<mujoco model="lab_humanoid">
+  <compiler angle="degree" autolimits="true" />
+  <option timestep="0.004166666666666667" iterations="100" ls_iterations="50" integrator="implicitfast" cone="pyramidal" gravity="0 0 -9.81" />
+  <worldbody>
+    <geom name="floor" type="plane" size="100 100 .1" friction="1 .005 .0001" contype="1" conaffinity="1" />
+    <body name="torso" pos="0 0 1.34">
+      <freejoint name="root" />
+      <geom name="torso" fromto="0 -.07 0 0 .07 0" size=".07" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+      <geom name="upper_waist" fromto="-.01 -.06 -.12 -.01 .06 -.12" size=".06" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+      <body name="head" pos="0 0 .19">
+        <geom name="head" type="sphere" size=".09" density="1000" friction="1 .005 .0001" condim="3" />
+      </body>
+      <body name="axis_abdomen_z" pos="-.01 0 -.260" quat="1.000 0 -.002 0">
+        <joint name="abdomen_z" pos="0 0 .065" axis="0 0 1" range="-45 45" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+        <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+        <body name="lower_waist">
+          <geom name="lower_waist" fromto="0 -.06 0 0 .06 0" size=".06" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+          <joint name="abdomen_y" pos="0 0 .065" axis="0 1 0" range="-75 30" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+          <body name="pelvis" pos="0 0 -.165" quat="1.000 0 -.002 0">
+            <joint name="abdomen_x" pos="0 0 .1" axis="1 0 0" range="-35 35" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+            <geom name="butt" fromto="-.02 -.07 0 -.02 .07 0" size=".09" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+            <body name="axis_right_hip_x" pos="0 -.1 -.04">
+              <joint name="right_hip_x" axis="1 0 0" range="-45 15" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+              <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+              <body name="axis_right_hip_z">
+                <joint name="right_hip_z" axis="0 0 1" range="-60 35" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+                <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+                <body name="right_thigh">
+                  <joint name="right_hip_y" axis="0 1 0" range="-120 45" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+                  <geom name="right_thigh" fromto="0 0 0 0 .01 -.34" size=".06" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+                  <body name="right_shin" pos="0 .01 -.403">
+                    <joint name="right_knee" pos="0 0 .02" axis="0 -1 0" range="-160 2" type="hinge" limited="true" armature=".01" damping="0.1" actuatorfrcrange="-150 150" />
+                    <geom name="right_shin" fromto="0 0 0 0 0 -.3" size=".049" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+                    <body name="axis_right_ankle_y" pos="0 0 -.39">
+                      <joint name="right_ankle_y" pos="0 0 .08" axis="0 1 0" range="-50 50" type="hinge" limited="true" armature=".01" damping="1" actuatorfrcrange="-150 150" />
+                      <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+                      <body name="right_foot">
+                        <joint name="right_ankle_x" pos="0 0 .08" axis="1 0 .5" range="-50 50" type="hinge" limited="true" armature=".01" damping="1" actuatorfrcrange="-150 150" />
+                        <geom name="right_right_foot" fromto="-.07 -.02 0 .14 -.04 0" size=".027" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+                        <geom name="left_right_foot" fromto="-.07 0 0 .14  .02 0" size=".027" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+            <body name="axis_left_hip_x" pos="0 .1 -.04">
+              <joint name="left_hip_x" axis="-1 0 0" range="-45 15" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+              <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+              <body name="axis_left_hip_z">
+                <joint name="left_hip_z" axis="0 0 -1" range="-60 35" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+                <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+                <body name="left_thigh">
+                  <joint name="left_hip_y" axis="0 1 0" range="-120 45" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+                  <geom name="left_thigh" fromto="0 0 0 0 -.01 -.34" size=".06" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+                  <body name="left_shin" pos="0 -.01 -.403">
+                    <joint name="left_knee" pos="0 0 .02" axis="0 -1 0" range="-160 2" type="hinge" limited="true" armature=".01" damping="0.1" actuatorfrcrange="-150 150" />
+                    <geom name="left_shin" fromto="0 0 0 0 0 -.3" size=".049" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+                    <body name="axis_left_ankle_y" pos="0 0 -.39">
+                      <joint name="left_ankle_y" pos="0 0 .08" axis="0 1 0" range="-50 50" type="hinge" limited="true" armature=".01" damping="1" actuatorfrcrange="-150 150" />
+                      <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+                      <body name="left_foot">
+                        <joint name="left_ankle_x" pos="0 0 .08" axis="1 0 .5" range="-50 50" type="hinge" limited="true" armature=".01" damping="1" actuatorfrcrange="-150 150" />
+                        <geom name="left_left_foot" fromto="-.07 .02 0 .14 .04 0" size=".027" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+                        <geom name="right_left_foot" fromto="-.07 0 0 .14  -.02 0" size=".027" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="axis_right_shoulder1" pos="0 -.17 .06">
+        <joint name="right_shoulder1" axis="2 1 1" range="-90 70" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+        <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+        <body name="right_upper_arm">
+          <joint name="right_shoulder2" axis="0 -1 1" range="-90 70" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+          <geom name="right_upper_arm" fromto="0 0 0 .16 -.16 -.16" size=".04 .16" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+          <body name="right_lower_arm" pos=".18 -.18 -.18">
+            <joint name="right_elbow" axis="0 -1 1" range="-90 50" type="hinge" limited="true" armature=".01" damping="1" actuatorfrcrange="-150 150" />
+            <geom name="right_lower_arm" fromto=".01 .01 .01 .17 .17 .17" size=".031" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+            <body name="right_hand" pos=".18 .18 .18">
+              <geom name="right_hand" type="sphere" size=".04" density="1000" friction="1 .005 .0001" condim="3" />
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="axis_left_shoulder1" pos="0 .17 .06">
+        <joint name="left_shoulder1" axis="-2 1 -1" range="-90 70" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+        <inertial pos="0 0 0" mass="1e-8" diaginertia="1e-10 1e-10 1e-10" />
+        <body name="left_upper_arm">
+          <joint name="left_shoulder2" axis="0 -1 -1" range="-90 70" type="hinge" limited="true" armature=".01" damping="5" actuatorfrcrange="-150 150" />
+          <geom name="left_upper_arm" fromto="0 0 0 .16 .16 -.16" size=".04 .16" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+          <body name="left_lower_arm" pos=".18 .18 -.18">
+            <joint name="left_elbow" axis="0 -1 -1" range="-90 50" type="hinge" limited="true" armature=".01" damping="1" actuatorfrcrange="-150 150" />
+            <geom name="left_lower_arm" fromto=".01 -.01 .01 .17 -.17 .17" size=".031" type="capsule" density="1000" friction="1 .005 .0001" condim="3" />
+            <body name="left_hand" pos=".18 -.18 .18">
+              <geom name="left_hand" type="sphere" size=".04" density="1000" friction="1 .005 .0001" condim="3" />
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <general name="abdomen_z" joint="abdomen_z" ctrlrange="-1 1" gainprm="67.5" biastype="affine" biasprm="0 -20 0" />
+    <general name="abdomen_y" joint="abdomen_y" ctrlrange="-1 1" gainprm="67.5" biastype="affine" biasprm="0 -20 0" />
+    <general name="abdomen_x" joint="abdomen_x" ctrlrange="-1 1" gainprm="67.5" biastype="affine" biasprm="0 -10 0" />
+    <general name="right_hip_x" joint="right_hip_x" ctrlrange="-1 1" gainprm="45" biastype="affine" biasprm="0 -10 0" />
+    <general name="right_hip_z" joint="right_hip_z" ctrlrange="-1 1" gainprm="45" biastype="affine" biasprm="0 -10 0" />
+    <general name="right_hip_y" joint="right_hip_y" ctrlrange="-1 1" gainprm="135" biastype="affine" biasprm="0 -20 0" />
+    <general name="right_knee" joint="right_knee" ctrlrange="-1 1" gainprm="90" biastype="affine" biasprm="0 -5 0" />
+    <general name="right_ankle_y" joint="right_ankle_y" ctrlrange="-1 1" gainprm="22.5" biastype="affine" biasprm="0 -2 0" />
+    <general name="right_ankle_x" joint="right_ankle_x" ctrlrange="-1 1" gainprm="22.5" biastype="affine" biasprm="0 -2 0" />
+    <general name="left_hip_x" joint="left_hip_x" ctrlrange="-1 1" gainprm="45" biastype="affine" biasprm="0 -10 0" />
+    <general name="left_hip_z" joint="left_hip_z" ctrlrange="-1 1" gainprm="45" biastype="affine" biasprm="0 -10 0" />
+    <general name="left_hip_y" joint="left_hip_y" ctrlrange="-1 1" gainprm="135" biastype="affine" biasprm="0 -20 0" />
+    <general name="left_knee" joint="left_knee" ctrlrange="-1 1" gainprm="90" biastype="affine" biasprm="0 -5 0" />
+    <general name="left_ankle_y" joint="left_ankle_y" ctrlrange="-1 1" gainprm="22.5" biastype="affine" biasprm="0 -2 0" />
+    <general name="left_ankle_x" joint="left_ankle_x" ctrlrange="-1 1" gainprm="22.5" biastype="affine" biasprm="0 -2 0" />
+    <general name="right_shoulder1" joint="right_shoulder1" ctrlrange="-1 1" gainprm="67.5" biastype="affine" biasprm="0 -10 0" />
+    <general name="right_shoulder2" joint="right_shoulder2" ctrlrange="-1 1" gainprm="67.5" biastype="affine" biasprm="0 -10 0" />
+    <general name="right_elbow" joint="right_elbow" ctrlrange="-1 1" gainprm="45" biastype="affine" biasprm="0 -2 0" />
+    <general name="left_shoulder1" joint="left_shoulder1" ctrlrange="-1 1" gainprm="67.5" biastype="affine" biasprm="0 -10 0" />
+    <general name="left_shoulder2" joint="left_shoulder2" ctrlrange="-1 1" gainprm="67.5" biastype="affine" biasprm="0 -10 0" />
+    <general name="left_elbow" joint="left_elbow" ctrlrange="-1 1" gainprm="45" biastype="affine" biasprm="0 -2 0" />
+  </actuator>
+  <contact>
+    <exclude body1="torso" body2="lower_waist" />
+    <exclude body1="pelvis" body2="right_thigh" />
+    <exclude body1="right_shin" body2="right_foot" />
+    <exclude body1="pelvis" body2="left_thigh" />
+    <exclude body1="left_shin" body2="left_foot" />
+    <exclude body1="torso" body2="right_upper_arm" />
+    <exclude body1="torso" body2="left_upper_arm" />
+  </contact>
+</mujoco>
