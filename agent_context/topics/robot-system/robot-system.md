@@ -67,7 +67,12 @@ entry points): `capabilities.py` loads a project's capability YAML (adapter
 `module:Class` or Policy Spec file, roles, timing, models/resources, config,
 named commands) and expands it into `ControlHub.attach` / `command`, binding
 `$role` strings to Scene paths, resolving a `place` `support` into the held
-object's target pose and packing `fields` commands. Examples live in
+object's target pose, merging per-call `overrides` into a skill command and
+packing `fields` commands; `dry_run` plans through `ControlHub.adapter(robot).plan`
+without moving. `embodichain/mcp/capabilities.py` serves the YAMLs as MCP tools;
+its `execute_capability` commands, steps until the controller is idle and
+returns the adapter's measured `outcome` plus the bodies the motion disturbed.
+Examples live in
 `examples/sim/dexsim_session/`. Motion Profiles reach YAMLs as exported Spec
 files (`examples/learning/policy_evaluation/export_spec.py`); the ANYmal-C
 adapter lives in `extensions/models/policy/anymal_c.py`. Guide:

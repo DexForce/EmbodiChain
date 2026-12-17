@@ -148,9 +148,20 @@ planned on the control grid, skill by skill from the state the previous skill
 projects, and played back sample by sample; the adapter then holds the pose and
 accepts the next command. `busy` is true while a trajectory plays;
 `adapter_report` gives `idle`, `running`, `done` (the last target was sent) or
-`failed` with the planning error, plus progress. Neither checks the physical
-outcome: read object poses or contacts for that. A failure never detaches the
-controller.
+`failed` with the planning error, plus progress. When a command finishes,
+`adapter_report.outcome` measures it: `joint_error` (rad, arm vs the plan's
+end), and for each object the command named its world `pose`, `rotation_deg`,
+`risen` (m) and, for an `object_pose` goal, `position_error` and
+`angle_error_deg`. After a final `pick_up` it adds `grasped` (the object rose
+at least 1 cm and the fingers stopped short of closed) and
+`gripper_short_of_closed`. These are measurements without thresholds; judge
+them against the task. A failure never detaches the controller.
+
+`AtomicSkillAdapter.plan(skills)` plans the same skills from the current Scene
+without playing them and returns `{planned, error}`; the error names the
+failing step and, for `pick_up`, `place` and `push_object`, the phase pose that
+has no IK solution. DexSim's `ControlHub.adapter(robot)` returns the attached
+adapter, so a session module can call it.
 
 A robot loaded from its own URDF needs no registry entry: leave out `robot_cfg`
 and name its parts instead.
@@ -165,6 +176,9 @@ config={
 ```
 
 The arm then uses a generic numerical IK solver on the scene's URDF.
+`arm_limits` (`[[low, high], ...]` per arm joint) narrows the joints IK may use.
+With a `robot_cfg` or a factory, `gripper.joints` may be left out: the robot's
+`eef` control part names the finger joints.
 
 | Skill | Goal |
 |---|---|
@@ -172,6 +186,8 @@ The arm then uses a generic numerical IK solver on the scene's URDF.
 | `move_joints` | `target` (joint values of the motion part), `targets` (waypoints) or a named target |
 | `pick_up` | `object` (session rigid-body path) and optionally `grasp_pose` (4x4 world), `grasp_offset` (4x4 object-to-end-effector) or `offset` (world shift of the default grasp) |
 | `place` | end-effector release `pose`, `poses` or `offset`, like `move_end_effector`; or `object` with `object_pose` (4x4 world pose of the held object), carried with the grasp `pick_up` recorded for it |
+| `move_held_object` | `object` with `object_pose`: carry the held object there, keeping the grasp |
+| `push_object` | `object` and `offset` (world shift on the table plane): the closed fingers push it along a straight line |
 
 `{"skills": [...]}` plans several skills as one sequence. Each skill may carry
 `options` (e.g. `lift_height`, `pre_grasp_distance`, `hand_interp_steps`) and
@@ -203,7 +219,7 @@ default grasp is the object's centre with the gripper's current orientation, so
 bring the gripper above the object pointing down first (for example with
 `move_end_effector`). Grasp sampling from object meshes is not connected. Which
 object is held is planned state carried from `pick_up` to the next command and
-cleared on reset; check the object's pose to confirm a physical grasp.
+cleared on reset; `outcome.grasped` reports whether the grasp held.
 
 ## Visual ACT
 
