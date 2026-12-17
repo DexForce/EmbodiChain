@@ -127,6 +127,58 @@ environments. It schedules 240,000 world-model updates and 24,000 policy updates
 with a 32-step model rollout for each policy update. The first calls include
 compilation and CUDA graph preparation.
 
+
+## Train with BlinkMimic on Newton
+
+Pass `--learner blinkmimic` to replace the model, actor, critic and optimizer
+loop for this run. Omitting the option keeps the existing APG workflow.
+The new route starts from random weights and requires one CUDA GPU.
+Tested with Python 3.12, Torch 2.11, Newton 1.8 and MuJoCo Warp 3.17.
+
+Use [BlinkMimic](https://github.com/fuyichen0725/blinkmimic) at
+`d264658d6c9ce61fb52f9f0f8985a369f3ccc409` with mjlab 1.6.0 and its G1 assets.
+Set `BLINKMIMIC_ROOT` to that checkout. Put its `src` directory on the Python
+path. Keep the Newton environment's Torch, MuJoCo and Warp versions first
+in the import path. The additional mjlab dependencies can be kept in a
+second environment and appended to `sys.path` after the EC dependencies.
+
+Prepare the full data as above. Point `G1_CSV` at the original G1 CSV files
+for the same archive. The collector checks the clip order, lengths, joint
+order, joint trajectories, control scale and the first commanded joint targets.
+Set `workflow.collection_env` in a copy of the full recipe to a Newton G1
+environment with `physics_config.solver_cfg.update_data_interval` set to
+`1` for state synchronization. Set `FULL_RECIPE` to that copy.
+
+```bash
+export PYTHONPATH="$PWD:$PWD/extensions/src:$BLINKMIMIC_ROOT/src:$PYTHONPATH"
+CUDA_VISIBLE_DEVICES=0 python examples/learning/motion_tracking/train.py \
+  --config "$FULL_RECIPE" --learner blinkmimic --motion-dir "$G1_CSV" \
+  --seed 0 --iterations 60000 --output outputs/g1-blinkmimic
+```
+
+The workflow supplies the seed, parallelism, collection budget, physical
+environment and task options. The learner uses its own optimization preset
+saved in `args.json`. The default APG, evaluation and save settings in the
+input YAML are inactive for this route. Newton owns collection, randomization,
+termination and adaptive starts, replacing the upstream simulator and reset
+probes. The policy already predicts the full normalized setpoint. The
+collector disables the second reference offset, retains the encoder bias
+correction and records terminal successors before reset. Its replay history
+starts afresh at episode boundaries.
+
+The main learner uses MuonAdam for the actor and structured world model,
+50% mirrored dynamics windows, CUDA graphs for optimization and EMA 0.995.
+Policy updates alternate after 2 and 3 collection steps. Use a multiple of
+5 collection steps. A full run gives 24,000 policy and 120,000 model updates.
+The branch saves `ckpt_024000.pt` and earlier EMA policies every 100 updates.
+Load `pi` with BlinkMimic's `Policy` and `policy_kwargs` using the stored
+`args` and the G1 robot spec.
+
+Both the 64-step replay prefill and online steps count toward `sim_steps`
+in `train_log.csv`. The exported checkpoints contain the actor and running
+statistics for separate evaluation. This mode does not support resuming or
+loading a fitted world model. The APG commands below use their own format.
+
 ## Evaluate a trained run
 
 The full recipe evaluates the final policy automatically. In

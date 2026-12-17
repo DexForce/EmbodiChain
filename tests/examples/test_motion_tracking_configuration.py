@@ -108,3 +108,60 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
         workflow.env.start_sampler,
     ):
         assert owner.mock_calls == []
+
+
+def test_full_setpoint_context_preserves_control_and_observation_offsets() -> None:
+    """The learner observes q plus bias and commands target minus bias."""
+    import torch
+    from examples.learning.motion_tracking._newton_stream import policy_context
+
+    source = torch.arange(66, dtype=torch.float32).reshape(2, 33) / 100
+    original = source.clone()
+    offset = policy_context(source)
+    torch.testing.assert_close(offset[:, 0], original[:, 0])
+    torch.testing.assert_close(offset[:, 30:], original[:, 30:])
+    q = torch.full_like(original[:, 1:30], 0.35)
+    torch.testing.assert_close(q - offset[:, 1:30], q + original[:, 1:30])
+    torch.testing.assert_close(q + offset[:, 1:30], q - original[:, 1:30])
+    torch.testing.assert_close(source, original)
+    with pytest.raises(ValueError):
+        policy_context(source[:, :32])
+
+
+def test_newton_stream_uses_terminal_successor_before_reset() -> None:
+    from types import SimpleNamespace
+    import torch
+    from examples.learning.motion_tracking._newton_stream import NewtonStream
+
+    stream = NewtonStream.__new__(NewtonStream)
+    stream._first = True
+    stream.invalid = torch.zeros((), dtype=torch.long)
+    action = torch.ones(2, 29)
+    stream._offset = torch.full_like(action, -0.01)
+    terminal = {
+        k: torch.tensor([i, i + 1])
+        for i, k in enumerate(("pos", "rot", "v", "w", "q", "qd"))
+    }
+    info = {
+        "transition": {
+            "state": terminal,
+            "usable": torch.tensor([True, False]),
+            "target_qpos": 0.2 + 0.5 * action + stream._offset,
+        }
+    }
+    stream.env = SimpleNamespace(
+        task=SimpleNamespace(resting_position=0.2, action_scale=0.5),
+        step=lambda a: (
+            torch.zeros(2),
+            torch.ones(2),
+            torch.tensor([True, False]),
+            torch.tensor([False, True]),
+            info,
+        ),
+    )
+    state, cut, *rest = stream.step(action)
+    assert cut.tolist() == [True, True]
+    assert int(stream.invalid) == 1
+    for actual, expected in zip(state, terminal.values(), strict=True):
+        torch.testing.assert_close(actual, expected)
+    assert rest[1] is None
