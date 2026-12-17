@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 import math
 from typing import Any
 
@@ -53,99 +52,7 @@ from embodichain.learning.rl.differentiable_trainer import (
 from embodichain.learning.rl.env import DifferentiableRolloutSpec, DifferentiationSpec
 from embodichain.learning.sl import SupervisedLearner
 
-if __package__:
-    from ._h1_runtime import anchors
-else:
-    from _h1_runtime import anchors
-
 __all__: list[str] = []
-
-
-class Recovery:
-    """Mix balanced hard starts and recent rollout failures into the base sampler."""
-
-    def __init__(self, e: DexForceH1MotionEnv, phases: list[dict]) -> None:
-        self.env = e
-        self.phases = phases
-        self.step = 0
-        self.anchors = anchors(e)
-        self.hits = [0] * len(self.anchors)
-        self.recent = [[] for _ in e.motion.names]
-        self.refresh()
-
-    def refresh(self) -> None:
-        """Downweight solved anchors while keeping each motion represented."""
-        self.pools = []
-        for falls in (True, False):
-            self.pools.append(
-                self._pool(
-                    [
-                        (i, f, 0.1 if hits >= 8 else 1.0)
-                        for (i, f), hits in zip(self.anchors, self.hits, strict=True)
-                        if self.env.motion.names[i].startswith("fall") == falls
-                    ]
-                )
-            )
-        self.latest = self._pool(
-            [(i, f, 1.0) for i, frames in enumerate(self.recent) for f in frames]
-        )
-
-    def _pool(self, entries: list) -> Tensor | None:
-        if not entries:
-            return None
-        count = Counter(i for i, _, _ in entries)
-        weights = self.env.rest.new_tensor(
-            [weight / count[i] for i, _, weight in entries]
-        )
-        starts = self.env.motion.starts.tolist()
-        points = torch.tensor(
-            [starts[i] + f for i, f, _ in entries], device=self.env.device
-        )
-        rng = torch.Generator(device=self.env.device).manual_seed(33913)
-        return points[torch.multinomial(weights, 8192, replacement=True, generator=rng)]
-
-    def feedback(self, report: dict) -> None:
-        """Use only failed uncapped physical rollouts and successful anchor checks."""
-        if report["cap"] is not None:
-            return
-        self.hits = report["anchor_passes"]
-        for i, row in enumerate(report["clips"]):
-            if row["first_failure_frame"] is not None:
-                self.recent[i] = (self.recent[i] + [row["first_failure_frame"]])[-8:]
-        self.refresh()
-
-    def __call__(self, base: Tensor) -> Tensor:
-        phase = next(
-            (p for p in self.phases if self.step <= p["through"]), self.phases[-1]
-        )
-        known, recent, first = [phase[k] for k in ("known", "recent", "first")]
-        if known + recent + first == 0:
-            return base
-        e = self.env
-        r = torch.rand((6, len(base)), device=e.device, generator=e.rng)
-
-        def lookback(pool: Tensor | None, draw: Tensor, lead: Tensor) -> Tensor:
-            if pool is None:
-                return base
-            f = pool[(draw * len(pool)).long()]
-            return (f - 25 - (lead * 76).long()).maximum(e.lo[f])
-
-        hard = torch.where(
-            r[1] < 0.5,
-            lookback(self.pools[0], r[2], r[3]),
-            lookback(self.pools[1], r[2], r[3]),
-        )
-        failed = lookback(self.latest, r[4], r[3]) if self.latest is not None else hard
-        beginning = e.motion.starts[(r[5] * e.motion.num_clips).long()]
-        return torch.where(
-            r[0] < first,
-            beginning,
-            torch.where(
-                r[0] < first + recent,
-                failed,
-                torch.where(r[0] < first + recent + known, hard, base),
-            ),
-        )
 
 
 class _Imagined:
@@ -261,8 +168,6 @@ class WorldTraining:
         self, e: DexForceH1MotionEnv, net: Any, algorithm: Any, cfg: dict, seed: int
     ) -> None:
         self.env, self.net, self.algo, self.cfg = e, net, algorithm, cfg
-        self.recovery = Recovery(e, cfg["recovery"]) if cfg.get("recovery") else None
-        e.sampling_override = self.recovery
         action_dim = e.single_action_space.shape[0]
         self.model = KinematicWorldModel(
             e.urdf,
@@ -373,8 +278,6 @@ class WorldTraining:
 
     def update(self, index: int) -> dict:
         """Accrue fractional policy credit from vector collection steps."""
-        if self.recovery:
-            self.recovery.step = index
         frac = self.cfg["lr_final_fraction"]
         scale = frac + (1 - frac) * 0.5 * (
             1
@@ -405,14 +308,9 @@ class WorldTraining:
             learner=self.learner.state_dict(),
             replay=self.replay.state_dict(),
             schedule=self.schedule.state_dict(),
-            recent=self.recovery.recent if self.recovery else None,
-            hits=self.recovery.hits if self.recovery else None,
         )
 
     def load_state_dict(self, state: dict) -> None:
         self.learner.load_state_dict(state["learner"])
         self.replay.load_state_dict(state["replay"])
         self.schedule.load_state_dict(state["schedule"])
-        if self.recovery:
-            self.recovery.recent, self.recovery.hits = state["recent"], state["hits"]
-            self.recovery.refresh()

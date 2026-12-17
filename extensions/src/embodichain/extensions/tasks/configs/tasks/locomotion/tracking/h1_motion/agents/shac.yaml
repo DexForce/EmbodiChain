@@ -2,7 +2,7 @@ trainer:
   gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/h1_motion/env.dexuni.yaml
   num_envs: 4096
   seed: 0
-  iterations: 24000
+  iterations: 10000
   save_frequency_updates: 1000
   workflow:
     method: shac

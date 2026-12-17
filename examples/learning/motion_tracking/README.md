@@ -159,13 +159,13 @@ The functional state advances independently of the render scene.
 | Recipe | Update | Physical collection |
 |---|---|---|
 | `model_based_full` | Ten eight-step RWM fits, then a 32-step policy rollout through the frozen model | 64 vector steps of prefill, then 0.4 policy updates per collection step |
-| `model_based_recovery` | Same as the full RWM recipe | Adds known hard starts, recent failures and clip starts after 4,000 updates |
-| `ppo` | Gaussian residuals, four epochs and four minibatches | 16 physical steps per environment |
 | `shac` | Direct analytic gradients, two 16-step segments per policy update | 32 physical steps per environment |
 
-Each recipe defaults to one GPU, 4,096 parallel environments, seed 0 and
-24,000 policy updates. For RWM this amounts to 60,000 collection steps plus
-prefill. Use separate output directories. The common entry point logs actual
+The default recipe is `model_based_full`. Each H1 recipe uses one GPU, 4,096
+parallel environments, seed 0 and a budget of 10,000 policy updates. The RWM
+baseline collects 25,000 vector steps plus 64 prefill steps and performs 100,000
+world-model updates. Direct SHAC collects 320,000 vector steps. Use separate
+output directories. The common entry point logs actual
 physical and imagined transitions, model updates, losses and timing to
 `metrics.jsonl`. Update timing excludes setup, prefill, evaluation and saves.
 The allocator high-water mark excludes non-PyTorch GPU allocations.
@@ -184,6 +184,9 @@ embodichain run-example learning/motion_tracking/train_h1.py \
 
 `--motion` overrides the input archive and `--clips` selects a space-separated
 subset. Use the same recipe, reference, batch and evaluation cap on resume.
+For an older baseline RWM or SHAC run with a different budget, use
+`--config <run>/config.json --output <run> --resume` to restore the saved recipe.
+`--updates` sets an absolute target within that recipe's budget.
 `latest.pt` holds optimizer and sampling state, episode cursors, RNGs and,
 for RWM, the model and transition replay. Reserve space for a multi-GB
 checkpoint and a second copy during atomic saves. `best.pt` and `last.pt`
@@ -191,12 +194,10 @@ contain policy and critic snapshots. For a separate SHAC run from an RWM
 snapshot, pass `--recipe shac --initial-policy ./h1-rwm/best.pt` with a new
 output directory. This initializes new optimizers and physical episodes.
 
-The recovery recipe begins with 50% uniform, 40% current low-return and
-10% historical low-return bins. From update 4,001 to 18,000 it uses 65%
-base sampling, 20% known hard starts, 10% recent failures and 5% clip starts.
-The final stage uses 60%, 10%, 10% and 20%. Only uncapped physical evaluations
-supply feedback. The 51 bundled anchor offsets apply to the original clip
-names and lengths. Each has nine local tests, with eight required to pass.
+Both recipes retain adaptive start sampling with 50% uniform, 40% current
+low-return and 10% historical low-return bins. The 51 bundled anchor offsets
+are used only for evaluation and apply to matching clip names and lengths.
+Each anchor has nine local tests, with eight required to pass.
 
 ```bash
 embodichain run-example learning/motion_tracking/evaluate_h1.py \

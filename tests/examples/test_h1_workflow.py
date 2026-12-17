@@ -27,8 +27,7 @@ from scipy.spatial.transform import Rotation
 
 from embodichain.utils.utility import load_config
 from examples.learning.motion_tracking import train_h1, evaluate_h1, replay
-from examples.learning.motion_tracking._h1_rwm import Recovery
-from examples.learning.motion_tracking._h1_runtime import CONFIG
+from examples.learning.motion_tracking._h1_runtime import CONFIG, anchors
 
 
 @pytest.mark.parametrize("recipe", train_h1._RECIPES)
@@ -39,41 +38,28 @@ def test_packaged_recipes(recipe: str) -> None:
     assert load_config(cfg["trainer"]["gym_config"])["id"] == "DexForceH1MotionRL-v1"
     assert cfg["policy"]["cfg"]["action_dim"] == 31
     assert cfg["trainer"]["num_envs"] == 4096
+    assert cfg["trainer"]["iterations"] == 10_000
 
 
-def test_recovery_schedule_and_clip_boundaries() -> None:
+@pytest.mark.parametrize(
+    "override", [{"method": "ppo"}, {"recovery": [{"through": 4000}]}]
+)
+def test_retired_h1_configs_do_not_fall_back_to_baseline(override: dict) -> None:
+    cfg = load_config(f"{CONFIG}/agents/model_based_full.yaml")
+    cfg["trainer"]["workflow"].update(override)
+    with pytest.raises(ValueError, match="H1"):
+        train_h1._validate(cfg)
+
+
+def test_evaluation_anchors_require_matching_clip_lengths() -> None:
     motion = SimpleNamespace(
         names=("dance1_subject1", "fallAndGetUp1_subject1"),
         lengths=torch.tensor([6574, 8411]),
-        starts=torch.tensor([0, 6574]),
-        num_clips=2,
     )
-    e = SimpleNamespace(
-        device=torch.device("cpu"),
-        motion=motion,
-        rest=torch.zeros(31),
-        lo=motion.starts.repeat_interleave(motion.lengths),
-        rng=torch.Generator().manual_seed(0),
-    )
-    cfg = load_config(f"{CONFIG}/agents/model_based_recovery.yaml")
-    sampler = Recovery(e, cfg["trainer"]["workflow"]["recovery"])
-    assert len(sampler.anchors) == 14
-    base = torch.full((20000,), 303)
-    sampler.step = 4000
-    assert torch.equal(sampler(base), base)
-    sampler.feedback(
-        dict(
-            cap=None,
-            anchor_passes=[9] * 14,
-            clips=[dict(first_failure_frame=None), dict(first_failure_frame=5)],
-        )
-    )
-    for step, expected in ((4001, 0.65), (18001, 0.60)):
-        sampler.step = step
-        f = sampler(base)
-        assert float((f == 303).float().mean()) == pytest.approx(expected, abs=0.02)
-        assert torch.all((f >= 0) & (f < 14984)) and not ((f > 6500) & (f < 6574)).any()
-        assert (f == 6574).any()
+    e = SimpleNamespace(motion=motion)
+    assert len(anchors(e)) == 14
+    motion.lengths[1] -= 1
+    assert anchors(e) == [(0, 5360), (0, 5806)]
 
 
 def test_signed_turn_and_strict_gate() -> None:
@@ -161,12 +147,13 @@ def _train_and_resume(directory: str) -> None:
     from examples.learning.motion_tracking._h1_runtime import make_env
 
     root = Path(directory)
-    for name in ("model_based_full", "ppo", "shac"):
+    for name in train_h1._RECIPES:
         cfg = load_config(f"{CONFIG}/agents/{name}.yaml")
         cfg["trainer"]["num_envs"] = 8
         flow = cfg["trainer"]["workflow"]
         flow["horizon"] = 4
-        if name == "model_based_full":
+        is_rwm = flow["method"] == "rwm"
+        if is_rwm:
             flow.update(
                 wm_horizon=2,
                 wm_batch=8,
@@ -175,7 +162,7 @@ def _train_and_resume(directory: str) -> None:
                 prefill_steps=16,
                 buffer_steps=32,
             )
-        elif name == "shac":
+        else:
             flow["segment_length"] = 2
         cfg["policy"]["cfg"].update(
             encoder_hidden=[32],
@@ -190,12 +177,8 @@ def _train_and_resume(directory: str) -> None:
             before = run.net.actor.decoder[-1].weight.detach().clone()
             first = run.update()
             assert not torch.equal(before, run.net.actor.decoder[-1].weight)
-            assert first["physical_steps"] == (
-                19 * 8 if name == "model_based_full" else 4 * 8
-            )
-            assert first["imagined_steps"] == (
-                4 * 8 if name == "model_based_full" else 0
-            )
+            assert first["physical_steps"] == (19 * 8 if is_rwm else 4 * 8)
+            assert first["imagined_steps"] == (4 * 8 if is_rwm else 0)
             cursor = e.frame.clone()
             run.checkpoint(root / "latest.pt")
             e.reset()

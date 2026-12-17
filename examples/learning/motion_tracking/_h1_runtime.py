@@ -126,7 +126,7 @@ def load_policy(e: DexForceH1MotionEnv, path: Path) -> MotionTrackingPolicy:
     """Accept a policy snapshot or a complete H1 training checkpoint."""
     ck = torch.load(path, map_location="cpu", weights_only=True)
     state = dict(ck["policy"])
-    # PPO evaluates the mean actuator command, without sampling its log deviation.
+    # Older stochastic snapshots still replay through the mean actor.
     state.pop("log_std", None)
     net = MotionTrackingPolicy.from_config(
         {"cfg": state["_extra_state"]},

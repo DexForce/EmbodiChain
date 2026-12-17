@@ -213,7 +213,6 @@ class DexForceH1MotionEnv(BaseEnv):
         self.reset_scale = self.rest.new_tensor(
             [0.05, 0.05, 0.01, 0.1, 0.1, 0.2, 0.5, 0.5, 0.2, 0.52, 0.52, 0.78]
         )
-        self.sampling_override = None
         self.action_noise = 0.0
         self.discount = 0.99
         self._closed = False
@@ -402,8 +401,6 @@ class DexForceH1MotionEnv(BaseEnv):
                 )
         if len(ids):
             frames = self._sample(len(ids))
-            if self.sampling_override is not None:
-                frames = self.sampling_override(frames)
             self._replace(ids, frames)
             self.obs = self.observe(_state(self.x), self.frame, self.history)
         else:

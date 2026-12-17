@@ -146,11 +146,11 @@ The DexForce H1 example `retarget_h1.py` delegates to
 The converter and tracking environment share the 50 Hz state layout, joint order
 and contact checks in the H1 robot package. `evaluate_h1.py` uses the same
 `signed_turn_windows` function as the conversion report.
-`train_h1.py` selects the four H1 recipes
+`train_h1.py` selects the `model_based_full` baseline or direct `shac` recipe
 under `locomotion/tracking/h1_motion/agents/`. The task owns the functional
 DexUni state and same-step resets. The H1 RWM workflow restores its full replay
 on resume and uses no randomized model context. `evaluate_h1.py` scores the
-deterministic actor from all three algorithms in independent physical runs.
+deterministic RWM or SHAC actor in independent physical runs.
 See the [H1 workflow](../../../examples/learning/motion_tracking/README.md#train-and-evaluate-dexforce-h1).
 
 The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting
