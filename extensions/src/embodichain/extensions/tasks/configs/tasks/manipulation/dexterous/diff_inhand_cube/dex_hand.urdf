@@ -1,0 +1,370 @@
+<?xml version="1.0"?>
+<robot name="diff_dex_hand">
+  <link name="palm">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1.0"/>
+      <inertia ixx="0.005" ixy="0" ixz="0" iyy="0.005" iyz="0" izz="0.005"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.096 0.096 0.024"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.096 0.096 0.024"/></geometry>
+    </collision>
+  </link>
+  <!-- east finger -->
+  <link name="f_east_abd">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.015"/>
+      <inertia ixx="2e-6" ixy="0" ixz="0" iyy="2e-6" iyz="0" izz="2e-6"/>
+    </inertial>
+  </link>
+  <joint name="f_east_abd_jnt" type="revolute">
+    <parent link="palm"/>
+    <child link="f_east_abd"/>
+    <origin xyz="0.0520 0.0000 0.0120" rpy="0 1.36135682 0.00000000"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.45" upper="0.45" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_east_prox">
+    <inertial>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <mass value="0.025"/>
+      <inertia ixx="4e-6" ixy="0" ixz="0" iyy="4e-6" iyz="0" izz="1.5e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.036"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.036"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_east_mcp_jnt" type="revolute">
+    <parent link="f_east_abd"/>
+    <child link="f_east_prox"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.2" upper="1.3" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_east_mid">
+    <inertial>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <mass value="0.020"/>
+      <inertia ixx="2.5e-6" ixy="0" ixz="0" iyy="2.5e-6" iyz="0" izz="1.2e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.028"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.028"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_east_pip_jnt" type="revolute">
+    <parent link="f_east_prox"/>
+    <child link="f_east_mid"/>
+    <origin xyz="0 0 0.036" rpy="0 -0.52359878 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="1.4" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_east_dist">
+    <inertial>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <mass value="0.018"/>
+      <inertia ixx="1.5e-6" ixy="0" ixz="0" iyy="1.5e-6" iyz="0" izz="1.5e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <geometry><sphere radius="0.013"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <geometry><sphere radius="0.013"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_east_dip_jnt" type="revolute">
+    <parent link="f_east_mid"/>
+    <child link="f_east_dist"/>
+    <origin xyz="0 0 0.028" rpy="0 -0.43633231 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="1.2" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+  <!-- north finger -->
+  <link name="f_north_abd">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.015"/>
+      <inertia ixx="2e-6" ixy="0" ixz="0" iyy="2e-6" iyz="0" izz="2e-6"/>
+    </inertial>
+  </link>
+  <joint name="f_north_abd_jnt" type="revolute">
+    <parent link="palm"/>
+    <child link="f_north_abd"/>
+    <origin xyz="0.0000 0.0520 0.0120" rpy="0 1.36135682 1.57079633"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.45" upper="0.45" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_north_prox">
+    <inertial>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <mass value="0.025"/>
+      <inertia ixx="4e-6" ixy="0" ixz="0" iyy="4e-6" iyz="0" izz="1.5e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.036"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.036"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_north_mcp_jnt" type="revolute">
+    <parent link="f_north_abd"/>
+    <child link="f_north_prox"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.2" upper="1.3" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_north_mid">
+    <inertial>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <mass value="0.020"/>
+      <inertia ixx="2.5e-6" ixy="0" ixz="0" iyy="2.5e-6" iyz="0" izz="1.2e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.028"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.028"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_north_pip_jnt" type="revolute">
+    <parent link="f_north_prox"/>
+    <child link="f_north_mid"/>
+    <origin xyz="0 0 0.036" rpy="0 -0.52359878 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="1.4" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_north_dist">
+    <inertial>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <mass value="0.018"/>
+      <inertia ixx="1.5e-6" ixy="0" ixz="0" iyy="1.5e-6" iyz="0" izz="1.5e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <geometry><sphere radius="0.013"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <geometry><sphere radius="0.013"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_north_dip_jnt" type="revolute">
+    <parent link="f_north_mid"/>
+    <child link="f_north_dist"/>
+    <origin xyz="0 0 0.028" rpy="0 -0.43633231 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="1.2" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+  <!-- west finger -->
+  <link name="f_west_abd">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.015"/>
+      <inertia ixx="2e-6" ixy="0" ixz="0" iyy="2e-6" iyz="0" izz="2e-6"/>
+    </inertial>
+  </link>
+  <joint name="f_west_abd_jnt" type="revolute">
+    <parent link="palm"/>
+    <child link="f_west_abd"/>
+    <origin xyz="-0.0520 0.0000 0.0120" rpy="0 1.36135682 3.14159265"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.45" upper="0.45" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_west_prox">
+    <inertial>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <mass value="0.025"/>
+      <inertia ixx="4e-6" ixy="0" ixz="0" iyy="4e-6" iyz="0" izz="1.5e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.036"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.036"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_west_mcp_jnt" type="revolute">
+    <parent link="f_west_abd"/>
+    <child link="f_west_prox"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.2" upper="1.3" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_west_mid">
+    <inertial>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <mass value="0.020"/>
+      <inertia ixx="2.5e-6" ixy="0" ixz="0" iyy="2.5e-6" iyz="0" izz="1.2e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.028"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.028"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_west_pip_jnt" type="revolute">
+    <parent link="f_west_prox"/>
+    <child link="f_west_mid"/>
+    <origin xyz="0 0 0.036" rpy="0 -0.52359878 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="1.4" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_west_dist">
+    <inertial>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <mass value="0.018"/>
+      <inertia ixx="1.5e-6" ixy="0" ixz="0" iyy="1.5e-6" iyz="0" izz="1.5e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <geometry><sphere radius="0.013"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <geometry><sphere radius="0.013"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_west_dip_jnt" type="revolute">
+    <parent link="f_west_mid"/>
+    <child link="f_west_dist"/>
+    <origin xyz="0 0 0.028" rpy="0 -0.43633231 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="1.2" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+  <!-- south finger -->
+  <link name="f_south_abd">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.015"/>
+      <inertia ixx="2e-6" ixy="0" ixz="0" iyy="2e-6" iyz="0" izz="2e-6"/>
+    </inertial>
+  </link>
+  <joint name="f_south_abd_jnt" type="revolute">
+    <parent link="palm"/>
+    <child link="f_south_abd"/>
+    <origin xyz="0.0000 -0.0520 0.0120" rpy="0 1.36135682 -1.57079633"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.45" upper="0.45" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_south_prox">
+    <inertial>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <mass value="0.025"/>
+      <inertia ixx="4e-6" ixy="0" ixz="0" iyy="4e-6" iyz="0" izz="1.5e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.036"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.018" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.036"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_south_mcp_jnt" type="revolute">
+    <parent link="f_south_abd"/>
+    <child link="f_south_prox"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.2" upper="1.3" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_south_mid">
+    <inertial>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <mass value="0.020"/>
+      <inertia ixx="2.5e-6" ixy="0" ixz="0" iyy="2.5e-6" iyz="0" izz="1.2e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.028"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.014" rpy="0 0 0"/>
+      <geometry><box size="0.018 0.018 0.028"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_south_pip_jnt" type="revolute">
+    <parent link="f_south_prox"/>
+    <child link="f_south_mid"/>
+    <origin xyz="0 0 0.036" rpy="0 -0.52359878 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="1.4" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+
+  <link name="f_south_dist">
+    <inertial>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <mass value="0.018"/>
+      <inertia ixx="1.5e-6" ixy="0" ixz="0" iyy="1.5e-6" iyz="0" izz="1.5e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <geometry><sphere radius="0.013"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <geometry><sphere radius="0.013"/></geometry>
+    </collision>
+  </link>
+  <joint name="f_south_dip_jnt" type="revolute">
+    <parent link="f_south_mid"/>
+    <child link="f_south_dist"/>
+    <origin xyz="0 0 0.028" rpy="0 -0.43633231 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="0.0" upper="1.2" effort="1.8" velocity="10.0"/>
+    <dynamics damping="0.02"/>
+  </joint>
+</robot>
