@@ -70,7 +70,8 @@ def test_h1_gyro_conversion() -> None:
 @pytest.mark.subprocess_sim
 @pytest.mark.gpu
 @pytest.mark.slow
-def test_h1_forward_only_same_step_reset(tmp_path: Path) -> None:
+@pytest.mark.parametrize("deployment", ["dexuni", "dexuni_shac"])
+def test_h1_same_step_reset(tmp_path: Path, deployment: str) -> None:
     """Use the installed H1 asset and a small synthetic archive, without LAFAN1."""
     poses = np.zeros((16, 38), np.float32)
     poses[:, 2] = 1.065
@@ -90,18 +91,24 @@ def test_h1_forward_only_same_step_reset(tmp_path: Path) -> None:
         [
             sys.executable,
             "-c",
-            "import runpy,sys;runpy.run_path(sys.argv[1])['_exercise'](sys.argv[2])",
+            "import runpy,sys;runpy.run_path(sys.argv[1])['_exercise'](sys.argv[2],sys.argv[3])",
             str(Path(__file__).resolve()),
             str(motion),
+            deployment,
         ],
         check=True,
     )
 
 
-def _exercise(motion: str) -> None:
-    from examples.learning.motion_tracking._h1_runtime import make_env
+def _exercise(motion: str, deployment: str) -> None:
+    from examples.learning.motion_tracking._h1_runtime import CONFIG, make_env
 
-    e = make_env(2, motion=Path(motion), evaluation=True)
+    e = make_env(
+        2,
+        motion=Path(motion),
+        evaluation=True,
+        gym_config=f"{CONFIG}/env.{deployment}.yaml",
+    )
     try:
         assert e.step_dt == pytest.approx(0.02) and e.single_action_space.shape == (31,)
         obs, _ = e.reset(options={"reset_ids": [1, 0], "motion_frames": [8, 6]})
@@ -128,8 +135,16 @@ def _exercise(motion: str) -> None:
         assert timeout.tolist() == [False, True] and torch.equal(
             timeout, info["terminal_observation_mask"]
         )
-        assert not any(v.requires_grad for v in (r, r2, e.x, e.obs["policy"]))
-        assert not e.sim_cfg.physics_cfg.requires_grad
+        if deployment == "dexuni_shac":
+            (grad,) = torch.autograd.grad(r2[1] + r[1], a)
+            assert grad.isfinite().all() and grad[1].norm() > 0 and not grad[0].any()
+            f = e.frame.clone()
+            assert not e.detach_state()["policy"].requires_grad and torch.equal(
+                f, e.frame
+            )
+        else:
+            assert not any(v.requires_grad for v in (r, r2, e.x, e.obs["policy"]))
+            assert not e.sim_cfg.physics_cfg.requires_grad
         with pytest.raises(ValueError, match="successor"):
             e.reset(options={"motion_frames": [7, 9]})
     finally:

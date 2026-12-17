@@ -151,8 +151,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     workflow.add_argument(
         "--eval-cap", type=int, help="Bound a diagnostic tracking evaluation in frames."
     )
-    workflow.add_argument(
+    init = workflow.add_mutually_exclusive_group()
+    init.add_argument(
         "--wm-checkpoint", type=Path, help="Initialize G1 world-model weights."
+    )
+    init.add_argument(
+        "--initial-policy",
+        type=Path,
+        help="Initialize direct SHAC from an H1 snapshot.",
     )
     args = parser.parse_args(argv)
     if args.resume in {"latest", "best"} and args.run is None:
@@ -437,6 +443,7 @@ def train_from_config(
     num_envs: int | None = None,
     eval_cap: int | None = None,
     wm_checkpoint: str | Path | None = None,
+    initial_policy: str | Path | None = None,
 ) -> dict[str, object] | None:
     """Run training from a config file path.
 
@@ -455,6 +462,7 @@ def train_from_config(
         num_envs: Optional workflow batch override.
         eval_cap: Diagnostic evaluation limit in frames.
         wm_checkpoint: Initial world model for a compatible workflow.
+        initial_policy: Initial actor and value weights for a compatible workflow.
 
     Returns:
         The trainer summary for lightweight or differentiable simulator
@@ -498,8 +506,12 @@ def train_from_config(
             num_envs=num_envs,
             eval_cap=eval_cap,
             wm_checkpoint=wm_checkpoint,
+            initial_policy=initial_policy,
         )
-    if any(v is not None for v in (output, updates, num_envs, eval_cap, wm_checkpoint)):
+    if any(
+        v is not None
+        for v in (output, updates, num_envs, eval_cap, wm_checkpoint, initial_policy)
+    ):
         raise ValueError("Workflow overrides require a registered workflow recipe")
     if "learning_env" in trainer_cfg:
         if "gym_config" in trainer_cfg:
@@ -1087,6 +1099,7 @@ def cli(argv: Sequence[str] | None = None) -> None:
             num_envs=args.num_envs,
             eval_cap=args.eval_cap,
             wm_checkpoint=args.wm_checkpoint,
+            initial_policy=args.initial_policy,
         )
     finally:
         from embodichain.lab.sim.sim_manager import SimulationManager

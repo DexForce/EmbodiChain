@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""DexForce H1 tracking with forward-only physical collection and clip-local resets."""
+"""DexForce H1 tracking with forward-only or differentiable dynamics."""
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ from embodichain.extensions.robots.dexforce.h1 import _tracking as profile
 from embodichain.extensions.robots.dexforce.h1.motion import h1_motion_robot_cfg
 from embodichain.lab.gym.envs import BaseEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.utils.registration import register_env
+from embodichain.learning.rl.env import DifferentiationSpec
 from embodichain.utils import configclass
 from embodichain.utils.math import matrix_from_quat, quat_from_euler_xyz, quat_mul
 from ._task import MotionTrackingCfg, MotionTrackingTask
@@ -166,7 +167,20 @@ class DexForceH1MotionEnv(BaseEnv):
             or not np.isclose(self.step_dt, profile.DT)
         ):
             raise ValueError("H1 requires four 5 ms steps per 50 Hz control.")
-        self._physics = ForwardDynamics(solver, self.device)
+        if self.sim_cfg.physics_cfg.requires_grad:
+            from ._training.h1_physics import AdjointDynamics
+
+            self._physics = AdjointDynamics(self.sim.spawn_result.functional_dynamics)
+            self.differentiation_spec = DifferentiationSpec(
+                "dynamics",
+                "same_step",
+                self.step_dt,
+                terminal_batch=True,
+                signals=frozenset({"continuation"}),
+            )
+        else:
+            self._physics = ForwardDynamics(solver, self.device)
+        self.action_noise = 0.0
         self.path = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / self.options.motion_path
         if not self.path.is_file():
             raise FileNotFoundError(
@@ -337,13 +351,18 @@ class DexForceH1MotionEnv(BaseEnv):
         control = self.targets(f) + self.scale * action.clamp(-16, 16)
         return self._physics(x, control)
 
-    @torch.no_grad()
     def step(self, action: Tensor) -> tuple[TensorDict, Tensor, Tensor, Tensor, dict]:
         """Retain pre-reset terminal states for replay and timeout bootstrap."""
         if self._closed:
             raise RuntimeError("H1 scene is closed")
         if action.shape != (self.num_envs, profile.DOF):
             raise ValueError("Expected 31 H1 residuals per row.")
+        if not self.sim_cfg.physics_cfg.requires_grad:
+            action = action.detach()
+        if self.action_noise:
+            noise = torch.randn_like(action) * self.action_noise
+            noise[: self.num_envs // 4] = 0
+            action = action + noise
         x, ok = self.advance(self.x, self.frame, action)
         f = self.frame + 1
         s = _state(x)
@@ -391,6 +410,16 @@ class DexForceH1MotionEnv(BaseEnv):
         else:
             self.obs = before
         return self.obs, reward, term, timeout, info
+
+    def detach_state(self) -> TensorDict:
+        """Cut the recurrent graph without resetting any physical row."""
+        self.x, self.prev, self.history = (
+            self.x.detach(),
+            self.prev.detach(),
+            self.history.detach(),
+        )
+        self.obs = self.obs.detach()
+        return self.obs
 
     def close(self, *, exit_process: bool | None = False) -> None:
         """Release all native resources for a later independent rebuild."""

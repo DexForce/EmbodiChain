@@ -40,7 +40,7 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
 
 @pytest.mark.parametrize(
     ("robot", "recipe", "expected"),
-    [("g1", "model_based", 5), ("h1", "model_based_full", 2)],
+    [("g1", "model_based", 5), ("h1", "model_based_full", 2), ("h1", "shac", 2)],
 )
 def test_cli_preserves_policy_update_target_and_workflow(
     tmp_path, monkeypatch, robot, recipe, expected
@@ -79,7 +79,7 @@ def test_cli_preserves_policy_update_target_and_workflow(
         monkeypatch.setattr(h1, "train", launch)
     assert train_from_config(
         cfg, output=dest, updates=2, num_envs=8, eval_cap=32
-    ) == dict(cap=32, target=expected, method="rwm")
+    ) == dict(cap=32, target=expected, method="shac" if recipe == "shac" else "rwm")
 
 
 def test_invalid_motion_budget_fails_before_allocation(tmp_path):
