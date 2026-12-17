@@ -20,6 +20,9 @@ shadow_pen_fixed: {purpose: training}
 shadow_pen_continuous: {purpose: training}
 force_slide: {purpose: training}
 diff_quadruped: {purpose: training}
+diff_peg_insert: {purpose: training}
+diff_inhand_cube: {purpose: training}
+diff_bimanual_flip: {purpose: training}
 drawer_storage: {purpose: showcase, featured: [ur5]}
 gaussian_pick_place: {purpose: showcase, featured: [office]}
 route_the_cable: {purpose: showcase, featured: [yam]}
