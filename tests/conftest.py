@@ -46,6 +46,45 @@ def native_grasp_probe(
 
 
 @pytest.fixture
+def h1_motion_asset(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Run motion tests with a prepared H1 or its offline physics reference."""
+    from embodichain.data import constants
+
+    root = Path(constants.EMBODICHAIN_DEFAULT_DATA_ROOT)
+    asset = Path("DexforceH1/h1.urdf")
+    if (root / asset).is_file() or (root / "extract" / asset).is_file():
+        return
+
+    from tempfile import TemporaryDirectory
+    import xml.etree.ElementTree as ET
+
+    import trimesh
+
+    # The default asset host does not publish the H1 GLBs yet. Exercise the
+    # mesh importer on the same links so visual-only collision leaks still fail.
+    reference = Path(__file__).parent / "fixtures/kinematics/dexforce_h1.urdf"
+    model = ET.parse(reference)
+    # DexSim uses fixed-size names derived from the full mesh path. Keep the
+    # temporary root short even for parametrized tests and hashed pad caches.
+    scratch = TemporaryDirectory(prefix="h1-")
+    request.addfinalizer(scratch.cleanup)
+    urdf = Path(scratch.name) / asset
+    meshes = urdf.parent / "glb"
+    meshes.mkdir(parents=True)
+    trimesh.creation.box(extents=[0.03] * 3).export(meshes / "visual.glb")
+    for link in model.findall("link[inertial]"):
+        visual = ET.SubElement(link, "visual")
+        ET.SubElement(
+            ET.SubElement(visual, "geometry"), "mesh", filename="glb/visual.glb"
+        )
+    model.write(urdf, encoding="utf-8", xml_declaration=True)
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", scratch.name)
+    monkeypatch.setenv("EMBODICHAIN_DATA_ROOT", scratch.name)
+
+
+@pytest.fixture
 def requires_dexuni_contact_query() -> None:
     """Require per-row contact quantities while retaining released MJWarp tests."""
     from dexsim.scene import ContactBuffer

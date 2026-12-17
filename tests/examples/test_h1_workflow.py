@@ -119,8 +119,9 @@ def test_portable_replay_frame_origin(tmp_path, h1: bool) -> None:
 @pytest.mark.gpu
 @pytest.mark.slow
 @pytest.mark.subprocess_sim
+@pytest.mark.usefixtures("h1_motion_asset")
 def test_h1_training_boundaries(tmp_path) -> None:
-    """Exercise all three learning paths against one synthetic two-second clip."""
+    """Train and resume on one synthetic two-second clip."""
     from pathlib import Path
     import subprocess
     import sys

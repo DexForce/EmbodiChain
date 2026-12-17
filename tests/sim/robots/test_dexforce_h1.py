@@ -44,6 +44,11 @@ def test_dexforce_h1_preset_matches_asset() -> None:
     assert cfg.appearance == "yellow"
     cfg.validate()
     urdf = Path(cfg.fpath)
+    # A prepared asset must agree with the physics used by offline motion tests.
+    reference = Path(__file__).parents[2] / "fixtures/kinematics/dexforce_h1.urdf"
+    assert ET.canonicalize(
+        from_file=urdf, strip_text=True, exclude_tags={"visual"}
+    ) == ET.canonicalize(from_file=reference, strip_text=True)
     model = ET.parse(urdf)
     joints = {
         joint.attrib["name"]: joint.find("limit").attrib
@@ -148,7 +153,7 @@ def test_dexforce_h1_white_appearance_round_trips(
 
 
 @pytest.mark.no_sim
-@pytest.mark.slow
+@pytest.mark.usefixtures("h1_motion_asset")
 def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Only the motion preset suppresses imported visual collision proxies."""
     default = resolve_robot_cfg("DexforceH1")
@@ -200,6 +205,7 @@ def test_h1_motion_rejects_unknown_foot_collision() -> None:
 @pytest.mark.gpu
 @pytest.mark.slow
 @pytest.mark.subprocess_sim
+@pytest.mark.usefixtures("h1_motion_asset")
 @pytest.mark.parametrize("foot_collision", ["box", "spheres"])
 def test_h1_motion_dexuni_geometry(foot_collision: str) -> None:
     """Check the compiled solver model, where visual meshes used to reappear."""

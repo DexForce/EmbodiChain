@@ -67,6 +67,7 @@ def test_h1_gyro_conversion() -> None:
     torch.testing.assert_close(_pack(s), x)
 
 
+@pytest.mark.usefixtures("h1_motion_asset")
 @pytest.mark.subprocess_sim
 @pytest.mark.gpu
 @pytest.mark.slow
