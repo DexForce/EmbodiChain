@@ -436,16 +436,23 @@ done
 | ppo | Stochastic PPO with a critic and 16-step rollouts |
 | no_wrench | APG with the applied CAD wrench or particle internal forces detached at each substep |
 | no_force | APG with the load inputs to the reward detached, including the fixture peak on forge_nut |
+| no_both | Combine both detachments on the same forward trajectory to complete a two-factor comparison |
 | short | APG with four 4-step BPTT segments per optimizer step. The collector also refreshes observation statistics at segment boundaries. |
 
-The two derivative ablations keep the forward dynamics and reward values.
-Both still differentiate the native solver and the motion of the robot and
+The derivative ablations keep the forward dynamics and reward values.
+All still differentiate the native solver and the motion of the robot and
 workpiece. Their paired differences estimate the contribution of the selected
 paths within APG. The APG versus PPO comparison also includes differences in
 exploration, value estimation and optimization. Check the initial actor, initial
 state, evaluation hashes, 512 optimizer batches and source metadata before
 computing paired success differences. Use `gradients.jsonl` to audit action
 adjoint clipping, nonfinite rows and skipped APG updates.
+
+For the two M16 tasks, add `no_both` to the method loop. Compare `apg` with
+`no_wrench` and `no_force` with `no_both` to measure the effect of CAD force
+derivatives at each setting of the reward derivative. Repeat `apg` and
+`no_force` with the same seed in a separate output directory to check
+numerical repeatability. Keep repeat results separate from the initial runs.
 
 AutoMate uses bounded axial travel, lower speed near the end of the stroke
 and filtered yaw control. The revised objective scores physical displacement,

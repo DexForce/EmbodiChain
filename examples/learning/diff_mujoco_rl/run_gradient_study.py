@@ -38,7 +38,7 @@ __all__ = ["main"]
 # New evaluation scenes, kept separate from all five rounds of method development.
 HELD_OUT = 810036
 INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
-ABLATIONS = ("no_wrench", "no_force", "short")
+ABLATIONS = ("no_wrench", "no_force", "no_both", "short")
 CAD = ("automate", "disassemble", "nut", "forge_nut")
 RGB = ("soft_camera", "cloth_camera", "cable_camera")
 
@@ -359,8 +359,8 @@ def main() -> None:
             curriculum_steps=args.steps,
             variant=args.variant,
         )
-        train.wrench_grad = args.method != "no_wrench"
-        train.force_grad = args.method != "no_force"
+        train.wrench_grad = args.method not in ("no_wrench", "no_both")
+        train.force_grad = args.method not in ("no_force", "no_both")
         ev = model(args.task, args.eval_envs, variant=args.variant)
     elif args.task in INSERTIONS:
         train = INSERTIONS[args.task](args.num_envs, seed=args.seed)
