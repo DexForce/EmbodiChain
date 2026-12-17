@@ -180,7 +180,7 @@ class SlideOptions(SkillOptions):
     """Number of waypoints used for each close/open hand segment."""
 
     approach_distance: float = 0.1
-    """Distance from pre-grasp to grasp along the selected TCP's +Z axis."""
+    """Distance from pre-grasp to grasp along the approach axis."""
 
     translation_distance: float = 0.15
     """Distance traveled along the pull or push direction."""
@@ -189,7 +189,11 @@ class SlideOptions(SkillOptions):
     """Fraction from the bound open to grasp command during approach and reach."""
 
     approach_along_grasp_axis: bool = False
-    """Select TCP-axis clearance for the push return. The grasp approach always uses TCP +Z."""
+    """Use TCP +Z for the push return and explicit motion-goal approach.
+
+    Sampled grasps always approach along TCP +Z. Explicit slide motions
+    default to the rail axis, independent of the recorded TCP orientation.
+    """
 
     release_retreat_distance: float = 0.0
     """Distance opposite grasp Z while opening; zero holds the arm still."""
@@ -265,7 +269,7 @@ class Slide(AtomicSkill[SlideGoal | SlideMotionGoal, SlideOptions]):
     def _plan(
         self,
         request: ResolvedSkillRequest[
-            SlideGoal,
+            SlideGoal | SlideMotionGoal,
             SlideOptions,
         ],
         context: PlanningContext,
@@ -525,7 +529,7 @@ class Slide(AtomicSkill[SlideGoal | SlideMotionGoal, SlideOptions]):
 
     def _plan_grasp_trajectory(
         self,
-        request: ResolvedSkillRequest[SlideGoal, SlideOptions],
+        request: ResolvedSkillRequest[SlideGoal | SlideMotionGoal, SlideOptions],
         context: PlanningContext,
         grasp_xpos: torch.Tensor,
         translation_axis_world: torch.Tensor,
@@ -548,7 +552,15 @@ class Slide(AtomicSkill[SlideGoal | SlideMotionGoal, SlideOptions]):
         hand_open_qpos, hand_grasp_qpos = hand_commands
         interpolation_dt = context.require_control_dt()
         grasp_xpos = grasp_xpos.to(device=self.device, dtype=torch.float32)
-        approach_xpos = pre_grasp_pose(grasp_xpos, options.approach_distance)
+        approach_axis = (
+            translation_axis_world
+            if isinstance(request.goal, SlideMotionGoal)
+            and not options.approach_along_grasp_axis
+            else grasp_xpos[:, :3, 2]
+        )
+        approach_xpos = offset_pose(
+            grasp_xpos, -options.approach_distance * approach_axis
+        )
         translation_sign = -1.0 if direction == "pull" else 1.0
         translated_xpos = translate_pose_world(
             grasp_xpos,
@@ -582,7 +594,7 @@ class Slide(AtomicSkill[SlideGoal | SlideMotionGoal, SlideOptions]):
         reach_keyframes = axis_translation_keyframes(
             approach_xpos,
             grasp_xpos,
-            grasp_xpos[:, :3, 2],
+            approach_axis,
             n_waypoints=motion_lengths[1] - 1,
         )
         reach_success, reach_arm = self._plan_pose_segment(
@@ -834,7 +846,7 @@ class Slide(AtomicSkill[SlideGoal | SlideMotionGoal, SlideOptions]):
         start_qpos: torch.Tensor,
         control_part: str,
         request: ResolvedSkillRequest[
-            SlideGoal,
+            SlideGoal | SlideMotionGoal,
             SlideOptions,
         ],
         sample_count: int,

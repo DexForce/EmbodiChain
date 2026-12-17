@@ -2,7 +2,7 @@
 
 Choose a dynamics model by the quantity you observe and the quantity you want
 to predict. Each family ships as `embodichain.extensions.models.dynamics.<family>`
-in the main `embodichain` wheel. You can import a model independently of a
+in the optional `embodichain-extensions` wheel. You can import a model independently of a
 simulator. Its example handles the required data, assets and weights.
 
 ## Choose a model
@@ -97,5 +97,5 @@ reference workflow for published-weight or retraining comparisons.
 - [LeWM API](../../../api_reference/lewm.rst) covers the model, SL recipe and CEM planner.
 - [RigidFormer API](../../../api_reference/model_rigidformer.rst): geometry inputs,
   checkpoint loading, MOVi source, objective and trainer factory.
-- [Model catalog](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/models/README.md):
+- [Model catalog](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/models/README.md):
   model families and public import conventions.

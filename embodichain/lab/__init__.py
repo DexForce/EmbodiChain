@@ -27,6 +27,7 @@ from types import ModuleType
 
 __all__ = [
     "devices",
+    "differentiation",
     "task_program",
     "gym",
     "sim",

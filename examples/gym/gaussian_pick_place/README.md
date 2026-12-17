@@ -26,9 +26,9 @@ through `embodichain data download --name <asset-name>`.
 
 | Scene | Runnable config | Registered background |
 | --- | --- | --- |
-| RoboSplatter office | [task.office.yaml](../../../embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.office.yaml) | `RoboSplatterOfficeGS/asset.usda` |
-| DISCOVERSE lab3 | [task.discoverse.yaml](../../../embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.discoverse.yaml) | `DiscoverseLab3GS/asset.usda` |
-| RoboSimGS tabletop | [task.robosimgs.yaml](../../../embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.robosimgs.yaml) | `RoboSimGSTabletopGS/asset.usda` |
+| RoboSplatter office | [task.office.yaml](../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.office.yaml) | `RoboSplatterOfficeGS/asset.usda` |
+| DISCOVERSE lab3 | [task.discoverse.yaml](../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.discoverse.yaml) | `DiscoverseLab3GS/asset.usda` |
+| RoboSimGS tabletop | [task.robosimgs.yaml](../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/task.robosimgs.yaml) | `RoboSimGSTabletopGS/asset.usda` |
 
 Task discovery and ordinary trajectory collection work without this recorder:
 

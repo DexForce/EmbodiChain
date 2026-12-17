@@ -649,6 +649,30 @@ def test_joint_only_binding_needs_no_solver_and_accepts_source_order_limit_array
         prepare_robot_grippers(cfg)
 
 
+def test_standalone_cobotmagic_urdf_uses_only_local_meshes(tmp_path, monkeypatch):
+    from embodichain import data
+    from embodichain.lab.sim.utility._gripper_setup import _gripper_cfg
+
+    mesh = tmp_path / "Visual/gripper_base_v100.dae"
+    mesh.parent.mkdir()
+    mesh.touch()
+    hand = tmp_path / "urdf/hand.urdf"
+    hand.parent.mkdir()
+    hand.write_text(
+        '<robot name="local"><link name="gripper_base"><visual><geometry>'
+        '<mesh filename="../Visual/gripper_base_v100.dae"/>'
+        "</geometry></visual></link></robot>"
+    )
+    monkeypatch.setattr(
+        data,
+        "get_data_path",
+        lambda path: pytest.fail(f"Unexpected catalog lookup: {path}"),
+    )
+    cfg = _gripper_cfg("CobotMagicV100Gripper", gripper_urdf=hand)
+    assert Path(cfg.fpath) == hand
+    assert Path(cfg.urdf_cfg.components["hand"]["urdf_path"]) == hand
+
+
 def test_native_drive_mapping_and_optional_resource_corrections(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from embodichain.lab.task_program.integrations.configured import (
@@ -822,7 +846,7 @@ def test_w1_pika_partial_prefixes_match_assembled_hand_names():
 
     source = (
         Path(__file__).resolve().parents[1]
-        / "embodichain/extensions/tasks/configs/components/embodiments/dexforce_w1_030_pika.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/dexforce_w1_030_pika.yaml"
     )
     declaration = yaml.safe_load(source.read_text())
     declaration["simulation"]["urdf_cfg"]["component_prefix"] = [

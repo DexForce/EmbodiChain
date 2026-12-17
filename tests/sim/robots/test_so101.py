@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
 import pytest
 import torch
@@ -40,15 +42,37 @@ _ARM_JOINTS = [
 
 
 @pytest.fixture
-def official_source(monkeypatch: pytest.MonkeyPatch) -> Path:
-    # Unmodified official source at a758567c3978dfeefe282ede0500085a48fe8f78.
+def visacd_source(monkeypatch: pytest.MonkeyPatch) -> Path:
+    # Offline copy of the URDF in the published eight-hull archive.
     path = Path(__file__).parent / "fixtures/so101/so101_new_calib.urdf"
-    monkeypatch.setattr(so101, "get_data_path", lambda _: str(path))
+
+    def lookup(resource: str) -> str:
+        assert resource == "SO101FollowerVis/so101_new_calib.urdf"
+        return str(path)
+
+    monkeypatch.setattr(so101, "get_data_path", lookup)
     return path
 
 
+def test_so101_gripper_and_arm_share_the_eight_hull_source(visacd_source: Path) -> None:
+    cfg = SO101FollowerCfg.from_dict({})
+    hand = resolve_gripper_defaults("SO101Follower")
+    assert so101.get_data_path(hand["fpath"]) == cfg._pk_urdf_path
+    assert (
+        hashlib.sha256(visacd_source.read_bytes()).hexdigest() == hand["source_sha256"]
+    )
+    root = ET.parse(visacd_source)
+    meshes = root.findall("link[@name='gripper_link']/collision/geometry/mesh")
+    assert len(meshes) == 9  # The servo has its own collider.
+    assert (
+        len({m.get("filename") for m in meshes if "_visacd_" in m.get("filename", "")})
+        == 8
+    )
+    assert len(root.findall("link[@name='moving_jaw_so101_v1_link']/collision")) == 1
+
+
 def test_so101_official_dynamics_and_asset_owned_inertials(
-    official_source: Path,
+    visacd_source: Path,
 ) -> None:
     cfg = SO101FollowerCfg.from_dict({})
     cfg.validate()
@@ -76,7 +100,7 @@ def test_so101_official_dynamics_and_asset_owned_inertials(
 
 
 def test_so101_roundtrip_overrides_and_instance_isolation(
-    official_source: Path,
+    visacd_source: Path,
 ) -> None:
     cfg = SO101FollowerCfg.from_dict(
         {"uid": "custom", "joint_drive_props": {"stiffness": 24.0}}
@@ -91,7 +115,7 @@ def test_so101_roundtrip_overrides_and_instance_isolation(
 
 
 def test_so101_chains_match_control_dofs_and_preserve_official_tcp(
-    official_source: Path,
+    visacd_source: Path,
 ) -> None:
     cfg = SO101FollowerCfg.from_dict({})
     chains = cfg.build_pk_serial_chain()
@@ -112,7 +136,7 @@ def test_so101_chains_match_control_dofs_and_preserve_official_tcp(
     )
     hand = resolve_gripper_defaults("SO101Follower")
     root_chain = create_pk_serial_chain(
-        urdf_path=str(official_source),
+        urdf_path=str(visacd_source),
         root_link_name="base_link",
         end_link_name=hand["root_link"],
     )
@@ -122,7 +146,7 @@ def test_so101_chains_match_control_dofs_and_preserve_official_tcp(
 
 
 def test_so101_position_ik_accepts_unconstrained_orientation(
-    official_source: Path,
+    visacd_source: Path,
 ) -> None:
     cfg = SO101FollowerCfg.from_dict({})
     solver_cfg = cfg.solver_cfg["arm"]

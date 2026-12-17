@@ -105,7 +105,7 @@ right_urdf = get_data_path("WujiHand/right.urdf")
 The [published V2 archive](https://huggingface.co/datasets/DexForceAI/embodichain_data/blob/0540f7a2eb383cf3f24e85069f5af2b369890541/eef_assets/WujiHandV2.zip)
 contains both sides and uses the `WujiHandV2` cache. Source:
 [wuji-technology/wuji-description at `5c4dfa169173`](https://github.com/wuji-technology/wuji-description/tree/5c4dfa16917355d073e2e1d7e3d03897b6cf9508).
-The model-owned [provenance record](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/robots/wuji/hand/README.md)
+The model-owned [provenance record](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/robots/wuji/hand/README.md)
 records licensing, preparation, archive hashes and native MJCF resources.
 Host assemblies own mount transforms, naming prefixes and task-specific interfaces.
 

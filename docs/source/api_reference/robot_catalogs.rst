@@ -1,8 +1,9 @@
 Robot catalogs and configurations
 =================================
 
-The main ``embodichain`` distribution bundles ``embodichain.extensions.robots`` with the
-same release version. Concrete robot defaults and W1 hardware specifications
+Install :ref:`the official extensions <official-task-environments>` to use
+``embodichain.extensions.robots`` with the matching SDK version.
+Concrete robot defaults and W1 hardware specifications
 live in that import package; generic simulation, solver, and dual-arm APIs
 remain in the core.
 
@@ -757,6 +758,14 @@ and cache prefixes while using the shared core download and locking services.
    :no-index:
 
    Download the official follower URDF and its dependencies at a fixed revision.
+
+
+.. py:class:: embodichain.extensions.robots.the_robot_studio.so101.assets.SO101FollowerVis
+   :no-index:
+
+   Download the SO101 follower with eight VisACD collision hulls for the fixed
+   jaw and housing. The servo retains its own collider. Resolve the URDF with
+   ``get_data_path("SO101FollowerVis/so101_new_calib.urdf")``.
 
 
 embodichain.extensions.robots.tianji.marvin

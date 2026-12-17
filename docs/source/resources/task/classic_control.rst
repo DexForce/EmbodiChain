@@ -17,6 +17,11 @@ algorithms and backend behavior. Their configurations live under
      - ``CartPoleRL``
      - ``cart_pole/env.json`` and ``cart_pole/env.yaml``
      - RL
+   * - Differentiable Hover
+     - ``DifferentiableHover-v0``, ``DifferentiableHoverFK-v0``
+     - ``differentiable_hover/env.yaml``, ``env.fk.yaml``,
+       ``agents/apg.yaml``, ``agents/apg.fk.yaml``
+     - Differentiable RL (APG)
    * - Humanoid Run
      - ``HumanoidRun-v1``
      - ``humanoid/env.yaml`` (default) and ``humanoid/env.newton.yaml``
@@ -49,3 +54,23 @@ The asset includes tiny positive inertias on auxiliary links.
 Use ``humanoid/agents/ppo.yaml`` for the default implementation and
 ``humanoid/agents/ppo.newton.yaml`` for Newton. See :doc:`/tutorial/rl`
 for launching and restoring an agent recipe.
+
+Differentiable Hover
+--------------------
+
+``DifferentiableHover-v0`` and ``DifferentiableHoverFK-v0`` track a randomized
+3D target with a unit-mass free body using identical 6D observations (position
+error and linear velocity) and reward on headless ``NoRender`` Newton scenes:
+
+* ``differentiable_hover/env.fk.yaml`` + ``agents/apg.fk.yaml``
+  (``DifferentiableHoverFK-v0``) uses ``env.differentiation.mode: kinematics``
+  with ``semi_implicit`` and owned Newton FK velocity commands.
+* ``differentiable_hover/env.yaml`` + ``agents/apg.yaml``
+  (``DifferentiableHover-v0``) uses ``env.differentiation.mode: dynamics`` on
+  CUDA with DexUni's native MuJoCo analytic adjoint, residual force controls,
+  and Grad-AdvDR over bounded ``body_mass``.
+
+Both recipes support ``checkpointed_bptt`` (``_supports_replay = True``) and
+headless ``embodichain eval-policy <run>`` inheriting ``no-render``. See
+:doc:`/overview/rl/model_based` and :doc:`/tutorial/rl` for launch and
+differentiable rollout options.

@@ -558,6 +558,8 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
         algorithms={"external": "poses.jsonl", "other": None},
     )
     for hand in suite["grippers"]:
+        if hand == "SO101Follower":
+            continue  # The desktop archive contains only standalone hands.
         hand_dir = bundle / "grippers" / hand
         hand_dir.mkdir(parents=True)
         (hand_dir / f"{hand}.urdf").write_text('<robot name="hand"/>')
@@ -590,7 +592,7 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
         for hand in suite["grippers"]
         for category, model in visual["objects"].items()
     }
-    assert len(expected) == 28
+    assert len(expected) == 32
     attempts = []
 
     def run_case(spec, method, source, root, out, args):
@@ -643,10 +645,14 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
         for spec, method, source, num_envs, actual_headless in attempts:
             assert num_envs == 1 and actual_headless is headless
             hand = spec["gripper"]
-            assert (
-                Path(spec["gripper_urdf"])
-                == bundle / "grippers" / hand / f"{hand}.urdf"
-            )
+            if hand == "SO101Follower":
+                assert "gripper_urdf" not in spec
+                assert "root_from_tcp" not in spec
+            else:
+                assert (
+                    Path(spec["gripper_urdf"])
+                    == bundle / "grippers" / hand / f"{hand}.urdf"
+                )
             assert (spec["seed"], spec["placement"], method) == (
                 17,
                 "nominal",
@@ -657,9 +663,8 @@ def test_visual_preset_dispatches_one_case_per_gripper_category(
             assert spec["enable_disturbance"] is False
             assert "collision_threshold" not in spec
             assert spec["visual_check"] == {"sample_count": visual["sample_count"]}
-            assert (
-                spec["root_from_tcp"]
-                == suite["grippers"][spec["gripper"]]["root_from_tcp"]
+            assert spec.get("root_from_tcp") == suite["grippers"][hand].get(
+                "root_from_tcp"
             )
             assert Path(spec["rigid"]["source"]["file_path"]).is_file()
     assert {call.args[0] for call in resolve_asset.call_args_list} == set(directories)
@@ -761,13 +766,14 @@ def test_worker_runs_each_selected_rank_once_and_resumes_matching_protocol(
     assert before["trial_id_prefix"] != after["trial_id_prefix"]
 
 
+@pytest.mark.parametrize("hinged", [False, True])
 def test_generated_widths_keep_their_ranks_across_resume_and_padding(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hinged: bool
 ) -> None:
     from embodichain.compute.geometry.gripper import solve_gripper_opening
 
-    # Symmetric 80 mm jaw. The default preload subtracts 8 mm before
-    # splitting the remaining gap between the fingers. Rank 2 cannot fit.
+    # The linear fixture maps the remaining gap to half its value per joint.
+    # Rank 2 cannot fit. For a pivot, encode each pose correction on Y.
     widths = [0.030, 0.090, 0.050, 0.040, 0.020]
     candidates = []
     for rank, width in enumerate(widths, 1):
@@ -777,14 +783,25 @@ def test_generated_widths_keep_their_ranks_across_resume_and_padding(
     diagnostics = dict(sampled_poses=5, collision_tested=5, collision_passed=5)
     monkeypatch.setattr(cli, "_generate", Mock(return_value=(candidates, diagnostics)))
     spec, validator = _mock_worker_case(monkeypatch)
-    validator.cfg.control_parts = {"eef": ["left", "right"]}
+    names = ["gripper"] if hinged else ["left", "right"]
+    if hinged:
+        spec["gripper"] = "SO101Follower"
+    validator.cfg.control_parts = {"eef": names}
     gaps = torch.tensor([0.080, 0.0])
+
+    def offsets(openings):
+        correction = torch.eye(4).repeat(len(openings), 1, 1)
+        correction[:, 1, 3] = openings
+        return correction
+
     validator.calibration = SimpleNamespace(
+        is_hinged=hinged,
+        tcp_offsets=offsets,
         fingerprint="linear",
-        joint_names=("left", "right"),
+        joint_names=tuple(names),
         gaps=gaps,
         solve=lambda widths, preload_ratio: solve_gripper_opening(
-            gaps, gaps[:, None].expand(-1, 2) / 2, widths, preload_ratio
+            gaps, gaps[:, None].expand(-1, len(names)) / 2, widths, preload_ratio
         ),
     )
     hit = _result(_trace(), True, False, close_contacts=(True, True))
@@ -794,7 +811,10 @@ def test_generated_widths_keep_their_ranks_across_resume_and_padding(
     def validate(poses, close_qpos):
         ranks = np.rint(poses[:, 0, 3] * 1000).astype(int).tolist()
         batches.append(ranks)
-        targets = torch.tensor([[expected[rank]] * 2 for rank in ranks])
+        np.testing.assert_allclose(
+            poses[:, 1, 3], [widths[r - 1] if hinged else 0.0 for r in ranks]
+        )
+        targets = torch.tensor([[expected[rank]] * len(names) for rank in ranks])
         torch.testing.assert_close(close_qpos, targets.to(close_qpos))
         return [hit] * len(ranks)
 
@@ -817,6 +837,9 @@ def test_generated_widths_keep_their_ranks_across_resume_and_padding(
     validator.validate.reset_mock()
     full = run()
     assert full["finished"], full.get("error")
+    hand = full["provenance"]["gripper_defaults"]
+    assert hand["min_opening_width"] == 0.001
+    assert hand["max_opening_width"] == (0.032 if hinged else 0.08)
     assert full["trial_id_prefix"] != fixed["trial_id_prefix"]
     assert [row["rank"] for row in full["trials"]] == [1, 2, 3, 4, 5]
     rejected = full["trials"][1]
@@ -1021,7 +1044,7 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
     assert not (output / "report.json").exists()
     inventory = json.loads((output / "dextrove_inventory.json").read_text())
     assert inventory["physics"] == "newton"
-    counts = dict(discovered=5, eligible=3, excluded=2, grippers=7, planned_cases=21)
+    counts = dict(discovered=5, eligible=3, excluded=2, grippers=8, planned_cases=24)
     assert {k: inventory[k] for k in counts} == counts
     entries = {o["id"]: (o["category"], o["status"]) for o in inventory["objects"]}
     assert entries == {
@@ -1085,10 +1108,9 @@ def test_downloaded_dextrove_cli_preflights_and_dispatches_visual_targets(
             stiffness = dexuni.get("stiffness", spec["stiffness"])
             assert dexuni["damping"] == pytest.approx(0.1 * stiffness)
             assert spec.get("rotation_shift_deg", [0, 0, 0]) == [0, 0, 0]
-            assert (
-                spec["root_from_tcp"]
-                == defaults["grippers"][spec["gripper"]]["root_from_tcp"]
-            )
+            assert spec.get("root_from_tcp") == defaults["grippers"][
+                spec["gripper"]
+            ].get("root_from_tcp")
             results.append(
                 dict(
                     spec,
@@ -1254,6 +1276,8 @@ def test_dataset_categories_expand_extracted_usd_packages(tmp_path: Path) -> Non
 def test_suite_gripper_ids_and_invalid_calibration(tmp_path: Path) -> None:
     hand = "FrankaPandaHand"
     assert cli._suite_grippers([hand]) == {hand: {}}
+    with pytest.raises(ValueError, match="use_catalog_urdf"):
+        cli._suite_grippers({hand: {"use_catalog_urdf": "false"}})
     reflection = np.diag([-1, 1, 1, 1]).tolist()
     with pytest.raises(ValueError, match="root_from_tcp"):
         cli._suite_grippers({hand: {"root_from_tcp": reflection}})
@@ -1476,6 +1500,7 @@ def test_case_uses_tcp_for_geometry_and_drive_settings_for_simulation(
         ("CobotMagicV100Gripper", "default", "joint7", None),
         ("PikaGripper", "default", "FINGER1_JOINT", None),
         ("TianjiMarvinGripper", "default", "LEFT_HAND_FINGER_1", None),
+        ("SO101Follower", "newton", None, None),
         ("RobotiqArg2F85", "newton", None, {"max_effort": 12.5}),
         (
             "FrankaPandaHand",

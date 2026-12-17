@@ -2175,6 +2175,8 @@ def test_articulation_config_applies_to_exact_source_resolved_names() -> None:
         ("dexuni", 3.0, 3.0),
         ("dexuni", 20.0, 20.0),
         ("dexuni", 1e10, 1e10),
+        ("dexunicha", {"arm_joint": 2.0}, 2.0),
+        ("dexunicha", None, 8.0),
         ("xpbd", {"arm_joint": 20.0}, 8.0),
     ],
 )

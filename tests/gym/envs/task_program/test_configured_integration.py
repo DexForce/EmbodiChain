@@ -136,7 +136,8 @@ from embodichain.toolkits.graspkit.pg_grasp import (
 
 _REPOSITORY_ROOT = Path(__file__).parents[4]
 _CONFIG_DIRECTORY = (
-    _REPOSITORY_ROOT / "embodichain/extensions/tasks/configs/tasks/manipulation"
+    _REPOSITORY_ROOT
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
 )
 _TABLEWARE_CONFIG_DIRECTORY = _CONFIG_DIRECTORY / "tableware"
 _TASKS = {
@@ -417,7 +418,7 @@ def test_all_examples_decode_through_one_composable_integration_schema(
     assert integration.adapter_factory.registration is registration
 
 
-def _handover_trial_commands(job, poses):
+def _handover_trial_commands(job, poses, contact_pose=None):
     """Model the worker's tested rows without starting a second simulator."""
     from embodichain.lab.sim.affordance.grasp.cache import _target_digest
 
@@ -437,6 +438,8 @@ def _handover_trial_commands(job, poses):
         ),
     )
     if config["closing_mode"] == "open_length":
+        if contact_pose is not None:
+            targets["contact_pose"] = contact_pose
         targets.update(
             target_gap=torch.full((count,), 0.05 - config["preload_ratio"] * 0.08),
             gap_range=[0.0, 0.08],
@@ -727,7 +730,7 @@ def handover_video_jobs(
         contact = torch.eye(4).repeat(count, 1, 1)
         retained = slice(None)
         if target == "light_cube":
-            # First 70 miss both cones. The two invocations accept opposite
+            # The first 70 contacts fail the filter. The two calls accept opposite
             # approaches from the remaining 64 grasps.
             contact[:70, :3, :3] = torch.tensor([[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
             contact[71::2, 1, 1] = contact[71::2, 2, 2] = -1
@@ -738,7 +741,11 @@ def handover_video_jobs(
         calibration = torch.tensor(cache.geometry.provenance["grasp_from_tcp"])
         poses = contact @ calibration.to(contact)
         poses[:, 0, 3] = mass + torch.arange(count) / 1000
-        label_rows[mass] = poses
+        if target == "light_cube":
+            # A corrected TCP can pass the cone while the sampled closing axis
+            # still rules the grasp out. The recorder must read the saved contact.
+            poses[0, :3, :3] = poses[70, :3, :3]
+        label_rows[mass] = poses, contact if target == "light_cube" else None
         expected[mass] = poses[retained]
 
     validation_assets = {}
@@ -754,11 +761,11 @@ def handover_video_jobs(
             Path(job["urdf"]).read_bytes(),
             Path(job["mesh"]).read_bytes(),
         )
-        poses = label_rows[mass]
+        poses, contact = label_rows[mass]
         originals = torch.arange(len(poses))
         torch.save(
             {
-                **_handover_trial_commands(job, poses),
+                **_handover_trial_commands(job, poses, contact),
                 "variant_pairs": torch.stack(
                     (originals, torch.full_like(originals, -1)), dim=1
                 ),
@@ -824,6 +831,7 @@ def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
         video,
         *,
         placements=None,
+        contact_pose=None,
         approach_filter,
         close_qpos,
         calibration_fingerprint,
@@ -838,7 +846,7 @@ def test_grasp_videos_replay_one_cached_batch_for_each_deployment_pair(
             urdf.read_bytes(),
             mesh_path.read_bytes(),
         ) == validation_assets[mass]
-        ids = approach_filter.select(poses, torch.eye(4), 64)
+        ids = approach_filter.select(poses, torch.eye(4), 64, contact_pose=contact_pose)
         torch.testing.assert_close(poses[ids], expected[mass])
         if not len(ids):
             return 0
@@ -6080,6 +6088,18 @@ def test_compact_pose_rejects_ambiguous_or_invalid_orientation(
 
     with pytest.raises((TypeError, ValueError)):
         _pose_matrix(pose, path="pose")
+
+
+def test_inspector_rejects_mixed_expert_and_rl(evaluation_deployment) -> None:
+    import yaml
+    from embodichain.cli.task_program import _inspect_deployment
+
+    path, *_ = evaluation_deployment
+    config = load_config(path)
+    config["rl_task"] = {}
+    path.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="rl_task and task_program"):
+        _inspect_deployment(path)
 
 
 def test_inspector_explains_backend_parameter_owners_and_monitor_defaults(

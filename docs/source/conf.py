@@ -26,9 +26,15 @@ from __future__ import annotations
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
+import gc
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sphinx.application import Sphinx
+    from sphinx.builders import Builder
 
 os.environ.setdefault(
     "AZURE_OPENAI_ENDPOINT", "https://mock-endpoint.openai.azure.com/"
@@ -205,3 +211,24 @@ html_theme_options = {
     "max_navbar_depth": 4,
     "collapse_navbar": False,
 }
+
+
+def _freeze_build_inputs(app: Sphinx, builder: Builder) -> None:
+    # Autodoc imports and the parsed environment live until the build ends.
+    # Keep them out of repeated full collections while rendering hundreds of
+    # source pages. Newly allocated per-page cycles still get collected.
+    if builder.format != "html":
+        return
+    gc.collect()
+    gc.freeze()
+    app.connect("build-finished", lambda app, error: gc.unfreeze())
+
+
+def setup(app: Sphinx) -> None:
+    """Limit garbage collection overhead during CI HTML builds.
+
+    Args:
+        app: Sphinx application for this build.
+    """
+    if "ci" in app.tags:
+        app.connect("write-started", _freeze_build_inputs)

@@ -68,6 +68,11 @@ progress. Clip suffixes use validity masks; a complete horizon retains gradients
 until the trainer finishes backward, then `detach_state()` preserves values and
 reference progress without drawing new noise.
 
+`MotionModelEnv` declares `ndm` and `fixed_horizon`. Checkpoint replay
+restores the same reference window, history, noisy actor and critic inputs
+and private RNG. It never resamples Replay inside a reverse block.
+See [differentiable environments](../differentiable-env/differentiable-env.md).
+
 The G1/SuperMimic composition keeps `trainer / policy / algorithm` blocks and a task-owned
 `workflow` block. `trainer.learning_env` resolves `MotionTrackingModelRL` through
 `build_learning_policy_runtime(resources=...)`; `resources` shares the live WM,

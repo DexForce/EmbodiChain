@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import mujoco
 import numpy as np
@@ -31,16 +31,9 @@ from dexsim.kit.motion_policy.types import (
     PolicyContext,
     PolicyOutput,
 )
-from embodichain.extensions.models.policy.partymimic import (
-    PartyMimicPolicy,
-    PartyMimicState,
-    sparse5_window,
-)
-from embodichain.extensions.models.policy._partymimic_mirror import (
-    CONTROL_DT,
-    PHYSICS_DT,
-    SagittalMirror,
-)
+
+if TYPE_CHECKING:
+    from embodichain.extensions.models.policy.partymimic import PartyMimicState
 
 __all__ = ["RP1ClipAdapter"]
 
@@ -58,6 +51,12 @@ class RP1ClipAdapter:
     """
 
     def __init__(self, request: AdapterRequest) -> None:
+        from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
+        from embodichain.extensions.models.policy._partymimic_mirror import (
+            CONTROL_DT,
+            SagittalMirror,
+        )
+
         self.actor = PartyMimicPolicy.from_onnx(request.models["actor"])
         with np.load(request.resources["reference_clip"]) as data:
             self.clip = {name: data[name] for name in data.files}
@@ -80,6 +79,8 @@ class RP1ClipAdapter:
 
     def setup(self, context: PolicyContext) -> None:
         """Resolve measured joint order and require the trained control period."""
+        from embodichain.extensions.models.policy._partymimic_mirror import PHYSICS_DT
+
         if (
             context.robot is None
             or not np.isclose(context.physics_dt, PHYSICS_DT)
@@ -91,6 +92,8 @@ class RP1ClipAdapter:
         self.order = self.actor.joint_indices(context.robot.joint_names)
 
     def _state(self, frame: EvaluationFrame) -> PartyMimicState:
+        from embodichain.extensions.models.policy.partymimic import PartyMimicState
+
         robot = frame.robot_state
         if robot is None:
             raise ValueError("RP1 requires measured articulation state")
@@ -154,12 +157,16 @@ class RP1ClipAdapter:
         ):
             raise ValueError("RP1 must start in its carrying stance")
         self.index = 0
+        from embodichain.extensions.models.policy.partymimic import sparse5_window
+
         self.actor.reset(self._state(frame), sparse5_window(self.poses, 0))
 
     def infer(self, frame: EvaluationFrame) -> PolicyOutput:
         """Produce the next named position target on the shared World clock."""
         if self.index >= len(self.poses) - 1:
             return PolicyOutput(None, termination_reason="reference complete")
+        from embodichain.extensions.models.policy.partymimic import sparse5_window
+
         target = self.actor.step(
             self._state(frame), sparse5_window(self.poses, self.index)
         )

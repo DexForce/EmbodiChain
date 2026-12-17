@@ -836,6 +836,37 @@ def _validate_scene_binding_targets(
                 )
 
 
+def _validate_task_modes(
+    config: Mapping[str, object], *, program_override: bool = False
+) -> None:
+    """Validate deployment mode declarations before loading assets."""
+    program = config.get("task_program")
+    policy = isinstance(program, Mapping) and program.get("execution") == "policy"
+    if policy and "rl_task" not in config:
+        raise ValueError("Policy Task Program declarations require rl_task.")
+    if (
+        "rl_task" in config
+        and ("task_program" in config or program_override)
+        and not policy
+    ):
+        raise ValueError("rl_task and task_program cannot share one deployment.")
+
+    removed_task_program_fields = sorted(
+        field
+        for field in (
+            "task_program_dir",
+            "task_program_path",
+            "task_program_integration_path",
+        )
+        if field in config
+    )
+    if removed_task_program_fields:
+        raise ValueError(
+            f"Removed Task Program fields {removed_task_program_fields}; "
+            "use the task_program component mapping instead."
+        )
+
+
 def _resolve_gym_components(
     config: Mapping[str, object],
     *,
@@ -920,8 +951,14 @@ def _resolve_gym_components(
 
     usd_scene_inventory = None
     if scene_config is not None and "usd_scene" in scene_config:
-        from embodichain.lab.sim.cfg import UsdImportCfg
+        from embodichain.lab.sim.cfg import RobotPresetCfg, UsdImportCfg
         from embodichain.lab.sim.spawn._usd_scene import _inspect_usd_scene
+        from .gym_utils import _physics_cfg_from_dict, _robot_cfg_from_dict
+
+        physics_backend = resolved.get("physics", "default")
+        physics_cfg = _physics_cfg_from_dict(
+            physics_backend, resolved.get("physics_config", {})
+        )
 
         reserved = set()
         if resolved.get("enable_ground_plane", False):
@@ -945,16 +982,9 @@ def _resolve_gym_components(
                         reserved.add(member["uid"])
         robot = resolved.get("robot", {})
         if robot:
-            from .gym_utils import _robot_cfg_from_dict
-            from embodichain.lab.sim.cfg import RobotPresetCfg
-            from embodichain.lab.sim.cfg.physics import physics_cfg_for_backend
-
             selected_robot = _robot_cfg_from_dict(robot)
             if isinstance(selected_robot, RobotPresetCfg):
-                physics = type(
-                    physics_cfg_for_backend(resolved.get("physics", "default"))
-                )(**resolved.get("physics_config", {}))
-                selected_robot = selected_robot.resolve(physics)
+                selected_robot = selected_robot.resolve(physics_cfg)
             reserved.add(selected_robot.uid or "robot")
             robot = selected_robot.to_dict()
         sensors = (
@@ -968,9 +998,10 @@ def _resolve_gym_components(
         usd_scene_inventory = _inspect_usd_scene(
             UsdImportCfg.from_dict(scene_config["usd_scene"]),
             reserved_uids=tuple(reserved),
-            physics_backend=resolved.get("physics", "default"),
-            device=resolved.get("device"),
-            gravity=resolved.get("physics_config", {}).get("gravity", (0, 0, -9.81)),
+            physics_backend=physics_backend,
+            physics_cfg=physics_cfg,
+            device=resolved.get("device") or str(physics_cfg.device),
+            gravity=physics_cfg.gravity,
         )
 
     evaluation = None

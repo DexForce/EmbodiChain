@@ -59,7 +59,9 @@ def inventory(root: Path) -> list[dict[str, Any]]:
         load_configured_task_program_deployment,
     )
 
-    config_root = root / "embodichain/extensions/tasks/configs/tasks/manipulation"
+    config_root = (
+        root / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
+    )
     rows = []
     for path in sorted(config_root.rglob("*")):
         if path.suffix not in (".yaml", ".yml", ".json"):

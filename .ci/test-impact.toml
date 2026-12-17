@@ -21,15 +21,22 @@ full_pr_if = [
   "conftest.py",
   "tests/conftest.py",
   "tests/helpers.py",
+  # This standalone package is wheel input, not a collection of pytest modules.
+  "tests/fixtures/external_task/**",
   "pyproject.toml",
   "setup.py",
   "MANIFEST.in",
+  "extensions/pyproject.toml",
+  "extensions/requirements.txt",
+  "extensions/setup.py",
+  "extensions/MANIFEST.in",
   "VERSION",
   "embodichain/VERSION",
   ".github/workflows/main.yml",
   ".github/actions/**",
   ".ci/test-impact.toml",
   "scripts/ci/**",
+  "scripts/install_dev.py",
 ]
 
 # Add the slow cases in this test file alongside the usual PR coverage.
@@ -134,6 +141,7 @@ tests = [
   "tests/learning/test_differentiable_env.py",
   "tests/learning/test_differentiable_collector.py",
   "tests/gym/envs/test_differentiable_embodied_env.py",
+  "tests/gym/envs/test_differentiable_gym.py",
 ]
 contracts = ["tests/learning/test_apg.py"]
 
@@ -438,7 +446,7 @@ risk = "medium"
 [[rules]]
 id = "robot-system"
 paths = [
-  "embodichain/extensions/robots/**",
+  "extensions/src/embodichain/extensions/robots/**",
   "embodichain/lab/sim/robots/**",
   "embodichain/lab/sim/objects/robot.py",
 ]
@@ -486,11 +494,28 @@ tests = ["tests/lab/scripts/test_preview_*.py"]
 risk = "medium"
 
 [[rules]]
+id = "differentiable-gym"
+paths = [
+  "embodichain/lab/differentiation.py",
+  "embodichain/lab/_mujoco_parameters.py",
+  "embodichain/lab/sim/diff/_transition.py",
+  "extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py",
+  "extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/**",
+]
+tests = [
+  "tests/gym/envs/test_differentiable_gym.py",
+  "tests/learning/test_adversarial_dr.py",
+]
+resource_hints = ["gpu"]
+risk = "medium"
+
+[[rules]]
 id = "task-program"
 paths = [
+  "embodichain/cli/task_program.py",
   "embodichain/lab/task_program/**",
   "embodichain/lab/gym/envs/task_program/**",
-  "embodichain/extensions/tasks/**",
+  "extensions/src/embodichain/extensions/tasks/**",
 ]
 tests = [
   "tests/lab/task_program/**",
@@ -498,6 +523,18 @@ tests = [
   "tests/test_task_program_package_data.py",
 ]
 resource_hints = ["sim", "gpu"]
+risk = "medium"
+
+[[rules]]
+id = "task-package-installation"
+paths = [
+  "embodichain/lab/gym/utils/registration.py",
+  "embodichain/cli/_task_catalog.py",
+  "embodichain/cli/list_task.py",
+  "embodichain/cli/show_task.py",
+  "embodichain/cli/doctor.py",
+]
+tests = ["tests/test_task_program_package_data.py"]
 risk = "medium"
 
 [[rules]]
@@ -509,10 +546,10 @@ paths = [
   "embodichain/lab/task_program/integrations/*configured*.py",
   "embodichain/lab/gym/envs/task_program/_grasp_preparation.py",
   "embodichain/lab/gym/utils/_gripper_composition.py",
-  "embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/**",
-  "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/**",
-  "embodichain/extensions/tasks/configs/components/embodiments/ur5_dh_pgi_140_80.yaml",
-  "embodichain/extensions/tasks/configs/components/embodiments/franka_panda_cartesian.yaml",
+  "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/open_drawer/**",
+  "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/**",
+  "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/ur5_dh_pgi_140_80.yaml",
+  "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/franka_panda_cartesian.yaml",
 ]
 tests = [
   "tests/gym/envs/tasks/test_open_drawer.py",
@@ -592,8 +629,8 @@ risk = "medium"
 [[rules]]
 id = "extensions-models-solvers"
 paths = [
-  "embodichain/extensions/models/**",
-  "embodichain/extensions/solvers/**",
+  "extensions/src/embodichain/extensions/models/**",
+  "extensions/src/embodichain/extensions/solvers/**",
 ]
 tests = [
   "tests/models/**",
@@ -604,7 +641,7 @@ risk = "medium"
 
 [[rules]]
 id = "extensions-benchmarks"
-paths = ["embodichain/extensions/benchmarks/**"]
+paths = ["extensions/src/embodichain/extensions/benchmarks/**"]
 tests = [
   "tests/benchmark/**",
   "tests/test_benchmark_package.py",
@@ -613,7 +650,7 @@ risk = "medium"
 
 [[rules]]
 id = "extensions-sensors"
-paths = ["embodichain/extensions/sensors/**"]
+paths = ["extensions/src/embodichain/extensions/sensors/**"]
 tests = ["tests/sim/sensors/**"]
 risk = "medium"
 

@@ -189,6 +189,9 @@ def evaluate_episodes(
         Balanced allocation also reports the minimum and maximum scored
         episode counts per environment.
     """
+    from .env import _check_episode_evaluation
+
+    _check_episode_evaluation(env)
     if num_episodes <= 0:
         raise ValueError("num_episodes must be positive.")
     if episode_allocation not in {"first_completed", "balanced"}:

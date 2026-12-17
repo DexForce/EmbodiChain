@@ -11,11 +11,10 @@ profiles introduced by [PR #911](https://github.com/DexForce/EmbodiChain/pull/91
 RigidFormer extra dependencies and model weights are not preinstalled. Models,
 task assets and remote service credentials remain runtime inputs.
 
-This checkout's profiles select DexSim 0.7.0rc1 and Newton 1.8.0. The published
-tags and image digests recorded in [VALIDATION.md](VALIDATION.md) describe the
-earlier DexSim 0.5.1rc1 runtime. Build and qualify a source-commit candidate for
-the current profiles before promoting a replacement; the historical image
-qualification does not validate the new dependency set.
+The [profiles](profiles/) and [locks](locks/) specify the DexSim and Newton
+dependencies for this checkout. The published tags and image digests in
+[VALIDATION.md](VALIDATION.md) describe an earlier runtime. Build and qualify
+both current profiles before publishing replacement images.
 
 ## Install and run
 
@@ -64,14 +63,14 @@ docker run --rm --gpus all -it --shm-size 8g -e EMBODICHAIN_ENV=py311 \
 Use `EMBODICHAIN_ENV=py312` for the other environment; `py312` is the image
 default. CI explicitly activates `py311`.
 
-The images contain the EmbodiChain wheel built from the source revision in
+The images contain the core and official extension wheels built from the source revision in
 [VALIDATION.md](VALIDATION.md). For source development, mount your checkout as
 above and install it into the selected environment. Select the checkout's
 dependency locks, which may be newer than the image's bundled locks:
 
 ```bash
 export EMBODICHAIN_CONSTRAINTS_DIR="$PWD/docker/locks"
-python -m pip install -e '.[gensim]' \
+python scripts/install_dev.py --extra gensim -- \
   -c "$EMBODICHAIN_CONSTRAINTS_DIR/$CONDA_DEFAULT_ENV.txt" \
   --index-url https://pypi.org/simple \
   --extra-index-url https://download.pytorch.org/whl/cu128 \
@@ -193,9 +192,8 @@ DLSS assets are retained alongside EGL/Vulkan/OptiX driver support.
 complete Python dependency sets and explicit conda package URLs/checksums.
 The CUDA base, Node base, Miniforge installer and cuRobo commit are pinned.
 Both DexSim wheel URLs carry SHA256 pins, which the installer verifies even
-though the wheel server uses HTTP. These match the published index checksums
-for DexSim 0.7.0rc1. Build and qualify both updated profiles before promoting
-new image digests.
+though the wheel server uses HTTP. When updating DexSim, check both hashes
+against the package index.
 DexSim and LeRobot currently require different OpenCV distributions sharing
 `cv2`. Python-selected dependencies pin both to the same release; qualification
 checks the imported binding as well as distribution metadata.

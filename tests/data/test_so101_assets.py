@@ -14,15 +14,17 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""The SO101 asset cache verifies dependencies and repairs partial downloads."""
+"""Validate the separate SO101 upstream and VisACD asset caches."""
 
 from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
+from embodichain.data import constants, get_data_class, get_data_path
 from embodichain.extensions.robots.the_robot_studio.so101 import assets as so101_assets
 
 pytestmark = pytest.mark.no_sim
@@ -74,7 +76,11 @@ def test_so101_cache_reuses_verified_files_and_repairs_mesh(
                 "Verified cache must not be downloaded again"
             ),
         )
-        so101_assets.SO101FollowerAssets(root)
+        context.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", root)
+        context.setattr(so101_assets, "EMBODICHAIN_DEFAULT_DATA_ROOT", root)
+        assert Path(get_data_path("SO101FollowerAssets/so101_new_calib.urdf")) == (
+            extracted / "so101_new_calib.urdf"
+        )
     mesh = extracted / "assets/body.stl"
     mesh.write_bytes(b"truncated download")
     so101_assets.SO101FollowerAssets(root)
@@ -91,3 +97,28 @@ def test_so101_rejects_changed_source_without_publishing_unverified_mesh(
     asset_dir = root / "extract" / so101_assets.SO101FollowerAssets.cache_prefix
     assert not (asset_dir / "assets/body.stl").exists()
     assert list((asset_dir / "assets").iterdir()) == []
+
+
+def test_so101_downloads_the_versioned_archive_under_the_stable_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = tmp_path / "robot_assets/SO101FollowerVisACD8.zip"
+    archive.parent.mkdir()
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("so101_new_calib.urdf", b'<robot name="so101"/>')
+        bundle.writestr("assets/", b"")
+        bundle.writestr("assets/jaw.stl", b"mesh")
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(
+        so101_assets, "EMBODICHAIN_DOWNLOAD_PREFIX", tmp_path.as_uri() + "/"
+    )
+    monkeypatch.setattr(
+        so101_assets.SO101FollowerVis,
+        "archive_md5",
+        hashlib.md5(archive.read_bytes()).hexdigest(),
+    )
+    dataset = get_data_class("SO101FollowerVis")(data_root=str(cache))
+    urdf = Path(dataset.extract_dir) / "so101_new_calib.urdf"
+    assert urdf.parent == cache / "extract/SO101FollowerVis"
+    assert urdf.read_bytes() == b'<robot name="so101"/>'
+    assert (urdf.parent / "assets/jaw.stl").read_bytes() == b"mesh"

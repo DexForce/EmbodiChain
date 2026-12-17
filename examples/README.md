@@ -1,5 +1,8 @@
 # Running examples
 
+The SDK includes the example scripts. Examples that use official tasks, robots,
+models, or benchmarks also require `pip install 'embodichain[extensions]'`.
+
 The [Gaussian scene Pick/Place example](gym/gaussian_pick_place/README.md)
 records the official `gaussian_pick_place` task deployments from the task
 extension, using standardized public 3DGS backgrounds, independent collision
@@ -18,6 +21,17 @@ embodichain run-example learning/rwm --help
 embodichain run-example learning/rigidformer demo --help
 embodichain run-example sim/atomic_skill --skill place --variants 8
 embodichain run-example sim/atomic_skill/coordinated_pickment --help
+```
+
+The [DexUniCHA examples](sim/dexunicha/README.md) drape a sewn cloth over a
+beam, drop a deformable cube and pack a jar into a flexible bag with a W1.
+Both support a native viewer, headless physics and offscreen MP4 recording.
+Both require CUDA. The cloth example generates its meshes.
+The W1 example requires the V030 parallel-gripper URDF and its mesh files.
+
+```bash
+embodichain run-example sim/dexunicha/cloth_and_gel --headless
+embodichain run-example sim/dexunicha/w1_gift_bag --help
 ```
 
 The DexUni pouring example plans a fresh Franka grasp, pour and place sequence

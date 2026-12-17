@@ -4920,8 +4920,8 @@ embodichain.lab.sim.utility.dynamic_pybind
 ----------------------------------------
 
 Install the projective UV helper on DexSim render bodies. The helper projects
-vertices across mesh segments and adapts UV storage to the pinned DexSim
-0.5.1rc1 binding before writing each segment.
+vertices across mesh segments and adapts UV storage to the installed DexSim
+binding before writing each segment.
 
 .. currentmodule:: embodichain.lab.sim.utility.dynamic_pybind
 
@@ -7925,3 +7925,49 @@ Physical grasp validation
 .. currentmodule:: embodichain.extensions.benchmarks.grasp_pose_generator.cli
 
 .. autofunction:: main
+
+Differentiable environment configuration
+----------------------------------------
+
+.. currentmodule:: embodichain.lab.differentiation
+
+Scene tasks select the transition and optional named MuJoCo physics parameters
+through the Gym configuration.
+:class:`~embodichain.learning.rl.env.DifferentiationSpec` is re-exported here
+from :mod:`embodichain.learning.rl.env` so simulator and model-only
+environments share one rollout capability contract.
+
+.. autosummary::
+
+   DIFF_MUJOCO_PARAM_KEYS
+   DiffPhysicsParamSpec
+   DifferentiationCfg
+   DifferentiationSpec
+
+.. autodata:: DIFF_MUJOCO_PARAM_KEYS
+
+.. autoclass:: DiffPhysicsParamSpec
+   :members:
+   :no-index:
+
+.. autoclass:: DifferentiationCfg
+   :members:
+
+.. autoclass:: DifferentiationSpec
+   :members:
+   :no-index:
+
+Functional hover task
+---------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.differentiable_hover
+
+The hover deployments use identical observation and reward definitions with
+different velocity and force control laws.
+
+.. autosummary::
+
+   DifferentiableHoverEnv
+
+.. autoclass:: DifferentiableHoverEnv
+   :members:

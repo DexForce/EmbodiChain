@@ -293,6 +293,14 @@ def resolve_robot_cfg(
                 f"Available variants: {tuple(variants)}."
             )
         variant_defaults = variants[variant].get("defaults", {})
+    params = deepcopy(
+        {**spec.get("defaults", {}), **variant_defaults, **(overrides or {})}
+    )
+    if key == "DualArmRobot" and "base_robot" not in params and "ur10" not in specs:
+        raise ValueError(
+            "DualArmRobot needs an explicit registered base_robot or variant. "
+            "Install the default UR10 with pip install 'embodichain[extensions]'."
+        )
     module_name, separator, class_name = spec["class_path"].partition(":")
     if not separator or not module_name or not class_name:
         raise ValueError(
@@ -303,9 +311,6 @@ def resolve_robot_cfg(
 
     if not isinstance(cfg_cls, type) or not issubclass(cfg_cls, RobotCfg):
         raise TypeError(f"Robot {key!r} must resolve to a RobotCfg subclass.")
-    params = deepcopy(
-        {**spec.get("defaults", {}), **variant_defaults, **(overrides or {})}
-    )
     cfg = cfg_cls.from_dict(params)
     return cfg
 

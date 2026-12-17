@@ -2,8 +2,9 @@
 # Robot Catalog
 
 Use the robot catalog to discover installed configurations before choosing a
-robot for a Gym task, workspace analysis, or dual-arm composition. The main
-`embodichain` distribution includes the official `embodichain.extensions.robots` package.
+robot for a Gym task, workspace analysis, or dual-arm composition. Install the
+{ref}`official extensions <official-task-environments>` for `embodichain.extensions.robots`.
+The core can also discover independently installed robot providers.
 
 ```bash
 embodichain list-robot

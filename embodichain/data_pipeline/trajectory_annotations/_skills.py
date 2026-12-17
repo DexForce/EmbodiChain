@@ -31,6 +31,7 @@ SKILL_CHOICES: tuple[tuple[str, str], ...] = (
     ("place", "Place"),
     ("pour", "Pour"),
     ("move_end_effector", "MoveEndEffector"),
+    ("observed_cartesian_control", "ObservedCartesianControl"),
     ("move_joints", "MoveJoints"),
     ("move_held_object", "MoveHeldObject"),
     ("axis_align", "AxisAlign"),

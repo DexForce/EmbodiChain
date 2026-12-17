@@ -248,6 +248,7 @@ def test_robot_asset_listing_includes_locomotion_and_existing_robots(capsys) -> 
         "FlexivRizon4S",
         "FlexivRizon4SMenagerie",
         "SO101FollowerAssets",
+        "SO101FollowerVis",
         "AgibotG2",
         "RoboPartyRP1",
         "RoboPartyRPO",

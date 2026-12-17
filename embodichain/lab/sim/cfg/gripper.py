@@ -94,14 +94,17 @@ class ParallelJawGripperCfg(RobotCfg):
         return result
 
     def _build_defaults(self, init_dict: dict[str, Any] | None = None) -> None:
+        self.variant = (init_dict or {}).get("variant", self.variant)
+        self._load_hand(self.get_gripper_defaults(self.variant), init_dict or {})
+
+    def _load_hand(self, values: dict, init_dict: dict) -> None:
+        """Materialize the same standalone hand for integrated and dedicated presets."""
         from embodichain.data import get_data_path
         from embodichain.data.urdf import materialize_urdf_subtree
         from .articulation import JointDrivePropertiesCfg, ArticulationRootPropertiesCfg
 
-        self.variant = (init_dict or {}).get("variant", self.variant)
         from embodichain.robot_registry import _validate_gripper_description
 
-        values = self.get_gripper_defaults(self.variant)
         for key in (
             "model_id",
             "catalog_id",
@@ -115,7 +118,7 @@ class ParallelJawGripperCfg(RobotCfg):
             "joint_commands",
             "default_root_from_tcp",
         ):
-            if key in (init_dict or {}):
+            if key in init_dict:
                 values[key] = deepcopy(init_dict[key])
         defaults = _validate_gripper_description(values)
         for key in (
@@ -132,7 +135,7 @@ class ParallelJawGripperCfg(RobotCfg):
             setattr(self, key, deepcopy(defaults.get(key, getattr(self, key))))
         self.joint_commands = deepcopy(defaults["joint_commands"])
         self.default_root_from_tcp = deepcopy(defaults["default_root_from_tcp"])
-        self.uid = defaults["uid"]
+        self.uid = defaults.get("uid", defaults["model_id"])
         self.control_parts = deepcopy(defaults["control_parts"])
         self.solver_cfg = {}
         self.qpos_limits = deepcopy(defaults["qpos_limits"])
@@ -144,11 +147,13 @@ class ParallelJawGripperCfg(RobotCfg):
         self.joint_drive_props = JointDrivePropertiesCfg(
             **defaults["joint_drive_props"]
         )
-        self.fpath = (init_dict or {}).get("fpath") or get_data_path(defaults["fpath"])
-        if not (init_dict or {}).get("fpath") and defaults.get("extract_subtree"):
-            self.fpath = str(
+        # Explicit paths already describe standalone hands. Only the catalog
+        # archive needs subtree extraction and archive-specific mesh remapping.
+        source = init_dict.get("fpath") or get_data_path(defaults["fpath"])
+        if not init_dict.get("fpath") and defaults.get("extract_subtree"):
+            source = str(
                 materialize_urdf_subtree(
-                    self.fpath,
+                    source,
                     self.root_link,
                     mesh_paths={
                         k: get_data_path(v)
@@ -161,7 +166,6 @@ class ParallelJawGripperCfg(RobotCfg):
         # geometryless zero-inertia adapter frames without inventing hand mass.
         from .urdf import URDFCfg
 
-        source = self.fpath
         self.urdf_cfg = URDFCfg(
             components=[{"component_type": "hand", "urdf_path": source}],
             component_prefix=[("hand", None)],
@@ -169,4 +173,4 @@ class ParallelJawGripperCfg(RobotCfg):
             base_link_name=f"{self.uid}_mount",
             fname=f"{self.uid}_{self.variant or 'default'}_standalone",
         )
-        self.fpath = (init_dict or {}).get("fpath")
+        self.fpath = init_dict.get("fpath")

@@ -185,7 +185,7 @@ def test_cohort_resume_restores_verified_external_grasp_labels(
     # differs between run-task and expansion resume in a fresh process.
     cfg.deployment = str(
         Path(__file__).resolve().parents[3]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml"
     )
     directory = tmp_path / "labels"
     directory.mkdir()

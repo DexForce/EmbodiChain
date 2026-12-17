@@ -578,17 +578,22 @@ class GraspValidator:
         *,
         open_length: ArrayLike | torch.Tensor | None = None,
         preload_ratio: float = DEFAULT_PRELOAD_RATIO,
+        poses_are_corrected: bool = False,
         after_substep: Callable[[float], None] | None = None,
     ) -> list[dict]:
         """Execute one continuous grasp trajectory per arena.
 
         Args:
-            poses: One object-from-TCP transform per arena, shape (N, 4, 4).
+            poses: One nominal object-from-TCP transform per arena, shape (N, 4, 4).
+                With widths, a single turning finger is centered about the
+                contact point at first contact, before applying preload.
             open_length: Antipodal contact distances in metres, shape (N,).
                 Omit for the configured fixed closing command. Out-of-travel
                 widths are rejected before moving the hand.
             preload_ratio: Fraction of the physical open gap subtracted once
                 from each contact distance, clipped to the calibrated travel.
+            poses_are_corrected: Set when replaying stored, physically tested
+                TCPs or proposals already multiplied by the opening offset.
             after_substep: Optional observer receiving the physics interval in seconds
                 after each step of the trial. See :meth:`SimulationManager.update`.
 
@@ -609,6 +614,13 @@ class GraspValidator:
             targets, _, valid = self.calibration.solve(widths, preload_ratio)
             if not valid.all():
                 raise ValueError("open_length outside the calibrated gripping range.")
+            if not poses_are_corrected and self.calibration.is_hinged:
+                if np.shape(poses) != (len(widths), 4, 4):
+                    raise ValueError("One object_from_tcp pose per arena required")
+                poses = (
+                    np.asarray(poses)
+                    @ self.calibration.tcp_offsets(widths).cpu().numpy()
+                )
         return self._validate_targets(poses, targets, after_substep=after_substep)
 
     def _validate_targets(

@@ -26,6 +26,10 @@ from typing import Any, Iterator
 import torch
 from tensordict import TensorDict
 
+from embodichain.learning.rl.bptt import (
+    DifferentiableRolloutChunk,
+    EpisodeBoundaryMode,
+)
 from embodichain.learning.rl.collector import DifferentiableRollout
 from embodichain.learning.rl.utils import (
     OptimizerCfg,
@@ -105,6 +109,8 @@ class _CriticBatch:
     continuation: torch.Tensor
     done: torch.Tensor
     weights: torch.Tensor
+    sequence_id: int | None = None
+    chunk_index: int = 0
 
 
 class APGActorCritic(APG):
@@ -115,6 +121,9 @@ class APGActorCritic(APG):
     complete rollouts ignore rows after their first episode boundary. Critic
     fitting uses detached inputs, lambda targets and soft-survival weights.
     """
+
+    supports_transition_weights = True
+    bootstraps_chunks = True
 
     def __init__(self, cfg: APGActorCriticCfg, policy: torch.nn.Module) -> None:
         if not hasattr(policy, "optimization_parameter_groups"):
@@ -184,12 +193,6 @@ class APGActorCritic(APG):
         self.critic_optimizer.zero_grad(set_to_none=True)
         self._critic_batches = []
 
-    def accumulate_segment(self, rollout: DifferentiableRollout) -> None:
-        """Accumulate a bootstrapped segment, restarting weights after reset."""
-        self._accumulate(
-            rollout, complete=False, objective_scale=1.0, accumulation_scale=1.0
-        )
-
     def accumulate_complete_rollout(
         self,
         rollout: DifferentiableRollout,
@@ -198,23 +201,42 @@ class APGActorCritic(APG):
         accumulation_scale: float = 1.0,
     ) -> None:
         """Accumulate one independent rollout through its first episode boundary."""
-        self._accumulate(
-            rollout,
-            complete=True,
-            objective_scale=objective_scale,
-            accumulation_scale=accumulation_scale,
+        self.accumulate(
+            DifferentiableRolloutChunk(
+                rollout=rollout,
+                episode_boundary=EpisodeBoundaryMode.STOP,
+                carry_discount=False,
+                objective_scale=objective_scale,
+                accumulation_scale=accumulation_scale,
+            )
         )
 
-    def _accumulate(
-        self,
-        rollout: DifferentiableRollout,
-        *,
-        complete: bool,
-        objective_scale: float | torch.Tensor,
-        accumulation_scale: float,
-    ) -> None:
+    def accumulate(self, chunk: DifferentiableRolloutChunk) -> None:
+        """Accumulate one rollout chunk with frozen-critic terminal bootstrapping.
+
+        Each chunk begins a self-contained value-bootstrapped window regardless
+        of ``chunk.carry_discount``; ``chunk.episode_boundary`` selects whether
+        in-chunk ``done`` events stop accumulation (Full BPTT) or restart
+        weights and discounting (Truncated BPTT / SHAC).
+        """
         if not self._update_active:
             raise RuntimeError("Call begin_update() before accumulating a rollout.")
+        if chunk.terminal_value is not None:
+            raise ValueError(
+                "APGActorCritic computes terminal values from its own critic; "
+                "do not supply chunk.terminal_value."
+            )
+        if chunk.episode_boundary not in (
+            EpisodeBoundaryMode.STOP,
+            EpisodeBoundaryMode.RESTART,
+        ):
+            raise ValueError(
+                f"Unsupported episode boundary mode: {chunk.episode_boundary!r}."
+            )
+        rollout = chunk.rollout
+        objective_scale = chunk.objective_scale
+        accumulation_scale = chunk.accumulation_scale
+        stop_on_done = chunk.episode_boundary is EpisodeBoundaryMode.STOP
         if not rollout.num_steps or accumulation_scale <= 0:
             raise ValueError(
                 "A non-empty rollout and positive accumulation scale are required."
@@ -286,20 +308,40 @@ class APGActorCritic(APG):
                 "objective_scale must be finite and scalar or one value per environment."
             )
         with self._frozen_critic():
-            # Only episode boundaries and the final step bootstrap the actor.
-            # Other successor values enter detached critic targets below.
-            if not bool(done[:-1].any()):
-                values = torch.cat(
-                    (torch.zeros_like(rewards[:-1]), self._value(successors[-1])[None])
-                )
+            # Only episode boundaries and (when enabled) the final step
+            # bootstrap the actor. Other successor values enter detached critic
+            # targets in finish_update().
+            if chunk.bootstrap_terminal:
+                if not bool(done[:-1].any()):
+                    values = torch.cat(
+                        (
+                            torch.zeros_like(rewards[:-1]),
+                            self._value(successors[-1])[None],
+                        )
+                    )
+                else:
+                    bootstrap = done.clone()
+                    bootstrap[-1] = True
+                    values = torch.zeros_like(rewards).masked_scatter(
+                        bootstrap, self._value(torch.stack(successors)[bootstrap])
+                    )
+            elif not bool(done.any()):
+                values = torch.zeros_like(rewards)
             else:
-                bootstrap = done.clone()
-                bootstrap[-1] = True
                 values = torch.zeros_like(rewards).masked_scatter(
-                    bootstrap, self._value(torch.stack(successors)[bootstrap])
+                    done, self._value(torch.stack(successors)[done])
                 )
             returns, entropy = torch.zeros_like(ones), torch.zeros_like(ones)
-            weight, discount = ones, ones
+            weight = (
+                ones
+                if chunk.initial_weight is None
+                else chunk.initial_weight.to(dtype=ones.dtype, device=ones.device)
+            )
+            discount = (
+                ones
+                if chunk.initial_discount is None
+                else chunk.initial_discount.to(dtype=ones.dtype, device=ones.device)
+            )
             critic_weights = []
             for index, step in enumerate(transitions):
                 weight = weight * valid[index]
@@ -311,7 +353,7 @@ class APGActorCritic(APG):
                     )
                 boundary = (
                     step.done
-                    if index + 1 < rollout.num_steps
+                    if index + 1 < rollout.num_steps or not chunk.bootstrap_terminal
                     else torch.ones_like(step.done)
                 )
                 returns = (
@@ -325,15 +367,41 @@ class APGActorCritic(APG):
                 )
                 weight = weight * continuation[index]
                 discount = discount * self.cfg.gamma
-                if complete:
+                if stop_on_done:
                     weight = weight * (~step.done)
                 else:
                     weight = torch.where(step.done, ones, weight)
                     discount = torch.where(step.done, ones, discount)
-            divisor = rollout.num_steps if self.cfg.normalize_return else 1
+            horizon = (
+                rollout.num_steps
+                if chunk.return_horizon is None
+                else int(chunk.return_horizon)
+            )
+            if horizon <= 0:
+                raise ValueError("return_horizon must be positive.")
+            divisor = horizon if self.cfg.normalize_return else 1
             objective = (returns * scale).mean() / divisor
             entropy = (entropy * scale).mean() / divisor
             loss = (-objective - self.cfg.ent_coef * entropy) * accumulation_scale
+            backward_loss = (
+                loss if chunk.boundary_loss is None else loss + chunk.boundary_loss
+            )
+            logged_objective = (
+                objective * accumulation_scale * chunk.objective_log_scale
+            )
+            logged_entropy = entropy * accumulation_scale
+            logged_loss = -logged_objective - self.cfg.ent_coef * logged_entropy
+            boundary_adjoints = chunk.boundary_adjoints
+            if chunk.terminal_weight_grad is not None and weight.requires_grad:
+                boundary_adjoints = (
+                    *boundary_adjoints,
+                    (
+                        weight,
+                        chunk.terminal_weight_grad.to(
+                            dtype=weight.dtype, device=weight.device
+                        ).detach(),
+                    ),
+                )
             self._critic_batches.append(
                 _CriticBatch(
                     inputs.detach(),
@@ -342,13 +410,17 @@ class APGActorCritic(APG):
                     continuation.detach(),
                     done,
                     torch.stack(critic_weights),
+                    sequence_id=chunk.critic_sequence_id,
+                    chunk_index=chunk.critic_chunk_index,
                 )
             )
             self._accumulate_loss(
                 rollout,
-                loss=loss,
-                objective=objective * accumulation_scale,
-                entropy=entropy * accumulation_scale,
+                loss=backward_loss,
+                objective=logged_objective,
+                entropy=logged_entropy,
+                logged_loss=logged_loss,
+                boundary_adjoints=boundary_adjoints,
             )
 
     def finish_update(self) -> dict[str, float]:
@@ -359,50 +431,97 @@ class APGActorCritic(APG):
             metrics["critic_seconds"] = 0.0
             return metrics
         critic_started = time.perf_counter()
-        # The active-row gather below owns the fitting inputs. A single batch
-        # needs no intermediate concatenation before that copy.
-        inputs = (
-            self._critic_batches[0].inputs.flatten(0, 1)
-            if len(self._critic_batches) == 1
-            else torch.cat(
-                [batch.inputs.flatten(0, 1) for batch in self._critic_batches]
-            )
-        )
+        sequences = self._ordered_critic_sequences()
+        # Release the collector list immediately; each chunk tensor is dropped
+        # as soon as its critic forward or active-row gather consumes it.
+        self._critic_batches = []
         if self.cfg.update_critic_normalization:
             # Count valid current states once. Add bootstrapped successors only
             # when they are absent from the next valid current-state row.
             samples = []
-            for batch in self._critic_batches:
-                active = batch.weights > 0
-                samples.append(batch.inputs[active])
-                missing = torch.ones_like(batch.done)
-                missing[:-1] = batch.done[:-1] | ~active[1:]
-                bootstrap = active & (batch.continuation > 0) & missing
-                samples.append(batch.successors[bootstrap])
+            for parts in sequences:
+                for idx, part in enumerate(parts):
+                    active_part = part.weights > 0
+                    samples.append(part.inputs[active_part])
+                    missing = torch.ones_like(part.done)
+                    if part.done.shape[0] > 1:
+                        missing[:-1] = part.done[:-1] | ~active_part[1:]
+                    if idx + 1 < len(parts):
+                        next_active_0 = parts[idx + 1].weights[0] > 0
+                        missing[-1] = part.done[-1] | ~next_active_0
+                    bootstrap = active_part & (part.continuation > 0) & missing
+                    samples.append(part.successors[bootstrap])
             samples = torch.cat(samples)
             if samples.shape[0]:
                 self.policy.update_critic_normalization(samples)
             del samples
         with torch.no_grad(), self._frozen_critic():
-            targets = torch.cat(
-                [
+            target_parts = []
+            for parts in sequences:
+                if len(parts) == 1:
+                    part = parts[0]
+                    next_values = self._value(part.successors)
+                    part.successors = None  # type: ignore[assignment]
+                    seq_rewards = part.rewards
+                    seq_continuation = part.continuation
+                    seq_done = part.done
+                else:
+                    value_chunks = []
+                    for part in parts:
+                        value_chunks.append(self._value(part.successors))
+                        part.successors = None  # type: ignore[assignment]
+                    next_values = torch.cat(value_chunks, dim=0)
+                    del value_chunks
+                    seq_rewards = torch.cat([p.rewards for p in parts], dim=0)
+                    seq_continuation = torch.cat([p.continuation for p in parts], dim=0)
+                    seq_done = torch.cat([p.done for p in parts], dim=0)
+                target_parts.append(
                     differentiable_lambda_returns(
-                        batch.rewards,
-                        self._value(batch.successors),
-                        batch.continuation,
-                        batch.done,
+                        seq_rewards,
+                        next_values,
+                        seq_continuation,
+                        seq_done,
                         gamma=self.cfg.gamma,
                         gae_lambda=self.cfg.gae_lambda,
                     ).flatten()
-                    for batch in self._critic_batches
-                ]
+                )
+                for part in parts:
+                    part.rewards = None  # type: ignore[assignment]
+                    part.continuation = None  # type: ignore[assignment]
+                    part.done = None  # type: ignore[assignment]
+            targets = (
+                target_parts[0]
+                if len(target_parts) == 1
+                else torch.cat(target_parts, dim=0)
             )
-        weights = torch.cat([batch.weights.flatten() for batch in self._critic_batches])
+            del target_parts
+        weight_parts = []
+        active_input_parts = []
+        for parts in sequences:
+            for part in parts:
+                flat_w = part.weights.flatten()
+                weight_parts.append(flat_w)
+                active_input_parts.append(part.inputs.flatten(0, 1)[flat_w > 0])
+                part.inputs = None  # type: ignore[assignment]
+                part.weights = None  # type: ignore[assignment]
+        del sequences
+        weights = (
+            weight_parts[0]
+            if len(weight_parts) == 1
+            else torch.cat(weight_parts, dim=0)
+        )
+        del weight_parts
         # Empty-weight rows must not create Adam steps: momentum can update
         # parameters even when the current minibatch gradient is zero.
         target_mean, weight_mean = float(targets.mean()), float(weights.mean())
         active = weights > 0
-        inputs, targets, weights = inputs[active], targets[active], weights[active]
+        inputs = (
+            active_input_parts[0]
+            if len(active_input_parts) == 1
+            else torch.cat(active_input_parts, dim=0)
+        )
+        del active_input_parts
+        targets, weights = targets[active], weights[active]
         totals = inputs.new_zeros(3)
         updates = 0
         for _ in range(self.cfg.critic_epochs if inputs.shape[0] else 0):
@@ -439,9 +558,32 @@ class APGActorCritic(APG):
             critic_target_mean=target_mean,
             critic_weight_mean=weight_mean,
         )
-        self._critic_batches = []
         metrics["critic_seconds"] = time.perf_counter() - critic_started
         return metrics
+
+    def _ordered_critic_sequences(self) -> list[list[_CriticBatch]]:
+        """Group reverse-replayed chunks by sequence id in chronological order."""
+        if all(batch.sequence_id is None for batch in self._critic_batches):
+            return [[batch] for batch in self._critic_batches]
+        sequences: list[list[_CriticBatch]] = []
+        grouped: dict[int, list[_CriticBatch]] = {}
+        order: list[tuple[str, int]] = []
+        for index, batch in enumerate(self._critic_batches):
+            if batch.sequence_id is None:
+                order.append(("single", index))
+            else:
+                if batch.sequence_id not in grouped:
+                    grouped[batch.sequence_id] = []
+                    order.append(("group", batch.sequence_id))
+                grouped[batch.sequence_id].append(batch)
+        for kind, key in order:
+            if kind == "single":
+                sequences.append([self._critic_batches[key]])
+            else:
+                sequences.append(
+                    sorted(grouped[key], key=lambda item: item.chunk_index)
+                )
+        return sequences
 
     def _after_gradient_clip(self) -> None:
         if self.cfg.actor_grad_value_clip > 0:

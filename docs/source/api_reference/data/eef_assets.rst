@@ -2,7 +2,7 @@ End-effector assets
 ===================
 
 Concrete download classes are owned by manufacturer/model modules in the
-bundled ``embodichain.extensions.robots`` package. The former core EEF module and
+optional ``embodichain.extensions.robots`` package. The former core EEF module and
 aggregate class exports have been removed. Asset IDs, URL/checksum identities
 and cache prefixes remain stable. See :doc:`/resources/robot/end_effectors`
 for the import migration table, provenance boundaries and rendered models.

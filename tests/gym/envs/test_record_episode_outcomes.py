@@ -44,9 +44,17 @@ def test_default_record_episode_outcomes_preserves_legacy_config_hash(
     previous = {
         item.name: getattr(cfg, item.name)
         for item in fields(cfg)
-        if item.name != "record_episode_outcomes"
+        if item.name not in ("record_episode_outcomes", "differentiation")
     }
     assert stable_config_hash(cfg) == stable_config_hash(previous)
+    if isinstance(cfg, EmbodiedEnvCfg):
+        from embodichain.lab.differentiation import DifferentiationCfg
+
+        cfg.differentiation = DifferentiationCfg(mode="kinematics")
+        assert stable_config_hash(cfg) == stable_config_hash(
+            {**previous, "differentiation": cfg.differentiation}
+        )
+        cfg.differentiation = None
     for value in (True, False):
         cfg.record_episode_outcomes = value
         assert stable_config_hash(cfg) == stable_config_hash(

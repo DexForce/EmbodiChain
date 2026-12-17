@@ -168,14 +168,13 @@ def main() -> None:
         "embodichain.learning.sl.trainer",
         "embodichain.learning.sl.sources",
     ):
-        prefix = (
-            "embodichain/extensions/models/"
-            if name.startswith("embodichain.extensions.models.")
-            else ""
+        source = Path(import_module(name).__file__).resolve()
+        label = (
+            source.relative_to(repository).as_posix()
+            if source.is_relative_to(repository)
+            else f"{name.replace('.', '/')}.py"
         )
-        sources[f"{prefix}{name.replace('.', '/')}.py"] = Path(
-            import_module(name).__file__
-        )
+        sources[label] = source
     device = torch.device(args.device)
     cuda_memory = None
     if device.type == "cuda":

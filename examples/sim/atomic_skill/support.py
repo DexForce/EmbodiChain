@@ -46,6 +46,7 @@ from embodichain.lab.sim.atomic_skills import (
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     CollisionPropertiesCfg,
+    DefaultPhysicsCfg,
     DefaultRigidBodyPropertiesCfg,
     LightCfg,
     LinkPhysicsOverrideCfg,
@@ -1458,6 +1459,7 @@ def create_tutorial_simulation(
     *,
     arena_space: float = 2.5,
     sun_direction: Sequence[float] = DEFAULT_TUTORIAL_SUN_DIRECTION,
+    default_num_substeps: int | None = None,
     newton_solver_options: Mapping[str, object] | None = None,
 ) -> SimulationManager:
     """Create the shared simulation setup used by atomic-skill tutorials.
@@ -1468,6 +1470,8 @@ def create_tutorial_simulation(
         arena_space: Spacing between parallel simulation arenas in meters.
         sun_direction: Direction of the single global sun light. The vector
             points from the light toward the scene.
+        default_num_substeps: Native contact steps per manager step on the
+            Default backend. Omit to retain the backend's configuration.
         newton_solver_options: Scene-specific Newton solver options, applied
             before model construction.
 
@@ -1484,6 +1488,13 @@ def create_tutorial_simulation(
             "Use --headless without --auto_play for playback with --renderer no-render."
         )
     physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
+    if isinstance(physics_cfg, DefaultPhysicsCfg) and default_num_substeps is not None:
+        physics_cfg.num_substeps = default_num_substeps
+    elif getattr(args, "gripper", None) == "so101":
+        # Keep replay and grasp validation on the same integration interval.
+        physics_cfg.num_substeps = (
+            16 if isinstance(physics_cfg, NewtonPhysicsCfg) else 4
+        )
     if newton_solver_options is not None:
         if not isinstance(physics_cfg, NewtonPhysicsCfg):
             raise ValueError("Newton solver options require the Newton backend.")
@@ -2049,6 +2060,9 @@ def create_parallel_jaw_grasp_pose_generator(
     tcp_symmetry: str = "z_roll_180",
     approach_direction_samples: int = 4,
     validation_support_up_axis: tuple[float, float, float] | None = None,
+    validation_approach_directions: (
+        tuple[tuple[float, float, float], ...] | None
+    ) = None,
 ) -> AntipodalGraspPoseGenerator:
     """Create a standalone generator for the sample's mounted gripper.
 
@@ -2065,6 +2079,8 @@ def create_parallel_jaw_grasp_pose_generator(
             CLI uses one to isolate geometric and trajectory factors.
         validation_support_up_axis: When set, use this target-local axis to sample
             stable placements and validate top-down grasps in the isolated scene.
+        validation_approach_directions: Directions to qualify on the settled
+            target in the labeling scene when the example uses a fixed approach.
 
     Returns:
         A generator with an independently owned gripper model.
@@ -2143,6 +2159,8 @@ def create_parallel_jaw_grasp_pose_generator(
         cache = cache.with_commands(
             torch.stack([torch.as_tensor(row) for row in hand_commands]).detach().cpu()
         )
+    if validation_approach_directions is not None:
+        cache.validation_approach_directions = validation_approach_directions
     return AntipodalGraspPoseGenerator(
         **grasp_generator_parameters(hand),
         collision_geometry=cache.geometry,

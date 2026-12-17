@@ -1,8 +1,9 @@
 Official model library
 ======================
 
-The main ``embodichain`` distribution bundles ``embodichain.extensions.models`` with the
-same release version and dependencies. This package owns concrete model
+Install :ref:`the official extensions <official-task-environments>` to use
+``embodichain.extensions.models`` with the matching SDK version.
+This package owns concrete model
 families, their physical representations, model-specific data adapters and
 supervised recipes. General MLPs and feature normalization remain in
 :mod:`embodichain.learning.models`; shared optimizer updates, recovery and

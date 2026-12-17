@@ -149,6 +149,18 @@ def _diff_env_cfg(
     )
 
 
+def test_functional_environment_rejects_shared_collisions_before_world_creation() -> (
+    None
+):
+    from embodichain.lab.differentiation import DifferentiationCfg
+
+    cfg = _diff_env_cfg()
+    cfg.differentiation = DifferentiationCfg(mode="kinematics")
+    cfg.sim_cfg.arena_collision_policy = "shared"
+    with pytest.raises(ValueError, match="isolated arena"):
+        DifferentiableEnv(cfg)
+
+
 def test_public_class_is_renamed_without_legacy_alias() -> None:
     """The public module exports only the concise environment name."""
     assert differentiable_env_module.__all__ == ["DifferentiableEnv"]

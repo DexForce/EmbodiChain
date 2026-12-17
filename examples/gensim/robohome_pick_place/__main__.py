@@ -242,10 +242,7 @@ def main() -> None:
         instruction=instruction,
         output="run",
         runtime=str(example / "runtime.yaml"),
-        execution_policy=str(
-            repo
-            / "embodichain/extensions/tasks/configs/components/execution_policies/motion_gen_verified.yaml"
-        ),
+        execution_policy="embodichain/extensions/tasks/configs/components/execution_policies/motion_gen_verified.yaml",
         headless=True,
         prepare_grasps=True,
         task_id="cup_on_tray",

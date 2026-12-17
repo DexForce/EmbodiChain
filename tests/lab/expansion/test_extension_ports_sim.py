@@ -197,7 +197,7 @@ def _probe(output):
     root = Path(__file__).resolve().parents[3]
     path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     discover_task_packages()
     execute_init_hooks()
@@ -580,7 +580,7 @@ def _probe_handover_rows(*, check_coordinated_grasp_targets: bool) -> None:
     root = Path(__file__).resolve().parents[3]
     path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
     )
     discover_task_packages()
     execute_init_hooks()
@@ -667,7 +667,7 @@ if __name__ == "__main__":
                         "--gym-config",
                         str(
                             root
-                            / "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
+                            / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
                         ),
                     ]
                 )

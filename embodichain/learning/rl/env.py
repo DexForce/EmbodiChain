@@ -18,9 +18,10 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Protocol, TypeAlias, runtime_checkable
+from typing import Any, Literal, Mapping, Protocol, TypeAlias, runtime_checkable
 
 import torch
 from gymnasium.spaces import Space
@@ -29,7 +30,10 @@ from tensordict import TensorDict
 __all__ = [
     "DifferentiableObservation",
     "DifferentiableRolloutSpec",
+    "DifferentiationSpec",
+    "CheckpointedDifferentiableEnvProtocol",
     "DifferentiableEnvProtocol",
+    "DifferentiablePhysicsParamsProtocol",
     "DifferentiableVecEnv",
     "LearningEnvProtocol",
     "LearningVecEnv",
@@ -40,6 +44,63 @@ __all__ = [
     "ScheduledDifferentiableVecEnv",
     "stratified_rollout_value",
 ]
+
+_DifferentiationMode: TypeAlias = Literal["kinematics", "dynamics", "ndm"]
+_DIFFERENTIATION_MODES: tuple[str, ...] = ("kinematics", "dynamics", "ndm")
+
+
+@dataclass(frozen=True)
+class DifferentiationSpec:
+    """Describe a bound transition and its rollout semantics.
+
+    Args:
+        mode: Source of the state transition, independent of the host.
+        lifecycle: Same-step row replacement, independent finite horizons,
+            or a legacy tape that must finish backward before reset.
+        step_dt: Duration of one policy action in seconds.
+        recurrent_grad: Whether state gradients propagate across steps.
+        terminal_batch: Whether truncation exposes a full pre-reset observation.
+        checkpoint_replay: Whether backward replay can restore the complete state.
+        physics_params: Whether physical parameters can be bound by name.
+        signals: Additional per-transition info fields consumed by the algorithm.
+    """
+
+    mode: _DifferentiationMode
+    lifecycle: Literal["same_step", "fixed_horizon", "deferred"]
+    step_dt: float
+    recurrent_grad: bool = True
+    terminal_batch: bool = False
+    checkpoint_replay: bool = False
+    physics_params: bool = False
+    signals: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if self.mode not in _DIFFERENTIATION_MODES or self.lifecycle not in (
+            "same_step",
+            "fixed_horizon",
+            "deferred",
+        ):
+            raise ValueError("Unknown differentiation mode or lifecycle.")
+        if (
+            isinstance(self.step_dt, bool)
+            or not math.isfinite(self.step_dt)
+            or self.step_dt <= 0
+        ):
+            raise ValueError("step_dt must be positive and finite.")
+        for flag in (
+            self.recurrent_grad,
+            self.terminal_batch,
+            self.checkpoint_replay,
+            self.physics_params,
+        ):
+            if type(flag) is not bool:
+                raise TypeError("Differentiation capabilities must be booleans.")
+        if isinstance(self.signals, str) or any(
+            not isinstance(key, str) or not key for key in self.signals
+        ):
+            raise TypeError("signals must contain nonempty field names.")
+        object.__setattr__(self, "signals", frozenset(self.signals))
+
 
 DifferentiableObservation: TypeAlias = torch.Tensor | TensorDict
 LearningEnvFactory: TypeAlias = Callable[..., "LearningEnvProtocol"]
@@ -134,8 +195,11 @@ class DifferentiableEnvProtocol(LearningEnvProtocol, Protocol):
 
     ``detach_state`` is the truncated-backpropagation boundary: detach
     differentiable internal state and return the current observation without
-    resetting or resampling the episode. Finished rows must auto-reset inside
-    ``step``, returning the terminal reward/done with the next initial observation.
+    resetting or resampling the episode. Continuous collection requires same-step
+    row reset, returning terminal reward/done with the next initial observation.
+    A fixed-horizon model can instead return validity masks throughout one
+    scheduled trajectory and require a full reset before the next trajectory.
+    Environments can declare these semantics with ``differentiation_spec``.
 
     Value-bootstrapped algorithms also consume ``info["terminal_observation"]``:
     a full observation batch captured before auto-reset, with its autograd graph
@@ -148,6 +212,97 @@ class DifferentiableEnvProtocol(LearningEnvProtocol, Protocol):
 
     def detach_state(self) -> DifferentiableObservation:
         """Detach internal state and return its current detached observation."""
+        ...
+
+
+def _differentiation_spec(env: Any) -> DifferentiationSpec | None:
+    """Resolve optional declarations without extending the structural protocol."""
+    spec = getattr(env, "differentiation_spec", None)
+    if spec is None:
+        return None
+    if isinstance(spec, Mapping):
+        return DifferentiationSpec(**spec)
+    if not isinstance(spec, DifferentiationSpec):
+        raise TypeError(
+            "differentiation_spec must be a DifferentiationSpec or mapping."
+        )
+    return spec
+
+
+def _check_episode_evaluation(env: Any) -> None:
+    spec = _differentiation_spec(env)
+    if spec is not None and spec.lifecycle != "same_step":
+        raise ValueError(
+            f"Episode evaluation requires same_step reset, got {spec.lifecycle}. "
+            "Use a separate physical evaluation environment or a horizon evaluator."
+        )
+
+
+@runtime_checkable
+class DifferentiablePhysicsParamsProtocol(DifferentiableEnvProtocol, Protocol):
+    """Differentiable env exposing bounded, gradient-bearing physics parameters.
+
+    Enables gradient-based adversarial domain randomization (Grad-AdvDR) and
+    online system identification without coupling trainers or controllers to
+    simulator internals.
+    """
+
+    def physics_param_bounds(
+        self,
+    ) -> Mapping[str, tuple[torch.Tensor | float, torch.Tensor | float]]:
+        """Return ``{param_name: (lower, upper)}`` physical bounds."""
+        ...
+
+    def default_physics_params(
+        self,
+        *,
+        batched: bool = True,
+    ) -> dict[str, torch.Tensor]:
+        """Return detached nominal parameter tensors on ``self.device``."""
+        ...
+
+    def set_physics_params(
+        self,
+        params: Mapping[str, torch.Tensor] | None,
+    ) -> None:
+        """Bind active parameter tensors for subsequent ``step`` calls.
+
+        Passing leaf tensors with ``requires_grad=True`` allows backward passes
+        to populate ``tensor.grad`` with ``d(loss)/d(phi)``. Passing ``None``
+        restores nominal defaults.
+        """
+        ...
+
+
+@runtime_checkable
+class CheckpointedDifferentiableEnvProtocol(DifferentiableEnvProtocol, Protocol):
+    """Differentiable env supporting state capture/restore for checkpointed BPTT.
+
+    ``CheckpointedBPTTStrategy`` performs a no-grad forward sweep that retains
+    only sparse block-boundary snapshots and replays each block in reverse
+    order with autograd enabled, reducing peak graph/tape memory from
+    ``O(horizon)`` to ``O(segment_length)``.
+    """
+
+    def capture_checkpoint_state(self) -> tuple[tuple[torch.Tensor, ...], Any]:
+        """Return ``(state_tensors, metadata)`` for the current simulation step.
+
+        During a gradient-enabled replay, ``state_tensors`` must remain attached
+        to the active autograd graph so reverse-order block boundaries receive
+        exact adjoint gradients.
+        """
+        ...
+
+    def restore_checkpoint_state(
+        self,
+        state_tensors: tuple[torch.Tensor, ...],
+        metadata: Any,
+    ) -> DifferentiableObservation:
+        """Restore ``state_tensors`` and ``metadata`` and return current observation.
+
+        When ``state_tensors`` require grad, the returned observation and
+        subsequent ``step`` outputs must stay connected to ``state_tensors``.
+        """
         ...
 
 

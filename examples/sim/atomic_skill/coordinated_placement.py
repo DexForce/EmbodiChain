@@ -843,6 +843,9 @@ def main() -> None:
     sim = create_tutorial_simulation(
         args,
         arena_space=3.0,
+        # Resolve the finger release and the thin pan floor at 5 ms while
+        # preserving the 10 ms manager clock and the planned command timing.
+        default_num_substeps=2,
         newton_solver_options=(
             {
                 "coupling": "two_way",

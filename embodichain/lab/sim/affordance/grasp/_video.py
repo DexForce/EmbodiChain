@@ -61,7 +61,12 @@ class _VideoFilter:
             self.approaches.append(query)
 
     def select(
-        self, poses: torch.Tensor, placements: torch.Tensor, limit: int
+        self,
+        poses: torch.Tensor,
+        placements: torch.Tensor,
+        limit: int,
+        *,
+        contact_pose: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Return matching cache indices in file order for the actual replay placements."""
         rotation = poses[:, :3, :3]
@@ -69,7 +74,11 @@ class _VideoFilter:
             rotation = rotation.float()
         placement_rotation = placements[..., :3, :3].to(rotation)
         world_tcp = placement_rotation @ rotation
-        world_contact = world_tcp @ self.grasp_from_tcp[:3, :3].to(rotation).T
+        world_contact = (
+            world_tcp @ self.grasp_from_tcp[:3, :3].to(rotation).T
+            if contact_pose is None
+            else placement_rotation @ contact_pose[:, :3, :3].to(rotation)
+        )
         closing = torch.nn.functional.normalize(world_contact[:, :, 0], dim=-1)
         contact_z = torch.nn.functional.normalize(world_contact[:, :, 2], dim=-1)
         tcp_z = torch.nn.functional.normalize(world_tcp[:, :, 2], dim=-1)
@@ -151,6 +160,7 @@ def record_grasp_video(
     close_qpos: torch.Tensor,
     calibration_fingerprint: str | None,
     placements: torch.Tensor | None = None,
+    contact_pose: torch.Tensor | None = None,
 ) -> int:
     """Replay up to 64 cached object-from-TCP poses to a fresh staged MP4.
 
@@ -165,6 +175,7 @@ def record_grasp_video(
         calibration_fingerprint: Collision calibration identity for width-based labels.
         placements: Optional matching arena-from-object poses from full evidence.
             Pose-only caches replay on the validator's settled target.
+        contact_pose: Sampled object-relative frames for contact-axis filtering.
 
     Returns:
         Number of recorded poses. Zero means no pose matched the task's approaches.
@@ -214,7 +225,10 @@ def record_grasp_video(
                 "Grasp video hand collision calibration differs from the tested hand."
             )
         indices = approach_filter.select(
-            poses, validator.initial if placements is None else placements, ARENAS
+            poses,
+            validator.initial if placements is None else placements,
+            ARENAS,
+            contact_pose=contact_pose,
         )
         count = len(indices)
         if not count:

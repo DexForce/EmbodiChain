@@ -119,7 +119,7 @@ transitions and trains a policy to follow motion references.
 ### Run the controlled fitting example
 
 Use an installed EmbodiChain package with PyTorch, or install a source checkout
-with `python -m pip install -e .`. From the same working directory throughout:
+with `python -m pip install -e . -e ./extensions`. From the same working directory throughout:
 
 ```bash
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 embodichain run-example learning/rwm \
@@ -272,6 +272,6 @@ supervised transition model is the independent
 
 - [RWM API](../../../api_reference/rwm.rst): state transforms, model, predictor,
   replay, objective and trainer factory.
-- [Model implementation](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/models/dynamics/rwm/model.py):
+- [Model implementation](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/models/dynamics/rwm/model.py):
   frame-local transition model and its upstream reference.
 - [All neural dynamics models](index.md).
