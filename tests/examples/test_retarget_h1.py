@@ -26,9 +26,21 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from embodichain.data_pipeline.datasets import MotionLibrary
-from examples.learning.motion_tracking._h1_contacts import _limit_rate
-from examples.learning.motion_tracking._h1_kinematics import _solve_limb
-from examples.learning.motion_tracking.retarget_h1 import _load_clips, _save, _states
+from embodichain.extensions.robots.dexforce.h1.retargeting import (
+    retarget_g1_library,
+    signed_turn_windows,
+)
+from embodichain.extensions.robots.dexforce.h1.retargeting._archive import (
+    differentiate,
+    load_clips,
+    save_library,
+)
+from embodichain.extensions.robots.dexforce.h1.retargeting._kinematics import (
+    ARM,
+    LEG,
+    solve_limb,
+)
+from embodichain.extensions.robots.dexforce.h1.retargeting._trajectory import limit_rate
 
 
 def test_leg_ik_respects_active_bounds() -> None:
@@ -40,7 +52,7 @@ def test_leg_ik_respects_active_bounds() -> None:
     ankle = knees + orientation.apply(knees)
     limits = np.tile([-0.01, 0.01], (6, 1))
     limits[3] = [0, 0.6]
-    angles = _solve_limb(seed, ankle, knees, orientation.as_matrix(), limits)
+    angles = solve_limb(LEG, seed, ankle, knees, orientation.as_matrix(), limits)
     # Hip and ankle can share the correction. Check the foot in Cartesian space.
     upper = Rotation.from_euler("YXZ", angles[0, :3])
     lower = upper * Rotation.from_euler("y", angles[0, 3])
@@ -50,9 +62,23 @@ def test_leg_ik_respects_active_bounds() -> None:
     assert (angles >= limits[:, 0]).all() and (angles <= limits[:, 1]).all()
 
 
+def test_arm_ik_reaches_wrist_with_a_bent_elbow() -> None:
+    """At a 90 degree elbow bend both H1 arm links point down."""
+    wrist = np.array([[0.0, 0.0, -0.512]])
+    elbow = np.array([[0.0, 0.0, -0.256]])
+    goal = Rotation.from_euler("y", [np.pi / 2]).as_matrix()
+    seed = np.zeros((1, 7))
+    seed[:, 3] = 1.2
+    angles = solve_limb(ARM, seed, wrist, elbow, goal, np.tile([-np.pi, np.pi], (7, 1)))
+    shoulder = Rotation.from_euler("YXZ", angles[0, :3])
+    forearm = shoulder * Rotation.from_euler("y", angles[0, 3])
+    hand = shoulder.apply(elbow[0]) + forearm.apply([0.256, 0, 0])
+    np.testing.assert_allclose(hand, wrist[0], atol=0.003)
+
+
 def test_rate_envelope_preserves_static_joints() -> None:
     q = np.array([[0.0, 0.5], [0.1, 0.5], [1.2, 0.5], [0.0, 0.5]])
-    filtered = _limit_rate(q, 0.38)
+    filtered = limit_rate(q, 0.38)
     assert abs(np.diff(filtered, axis=0)).max() <= 0.38 + 1e-12
     np.testing.assert_allclose(filtered[:, 1], 0.5)
 
@@ -74,16 +100,27 @@ def test_g1_input_preserves_source_order_and_rejects_misalignment(
         lengths=[2, 3, 4],
     )
     np.savez(path, **fields, starts=[0, 2, 5])
-    clips = _load_clips(path, names, ["c", "a"])
+    clips = load_clips(path, names, ["c", "a"])
     assert list(clips) == ["a", "c"]
     np.testing.assert_array_equal(clips["c"][:, 0], [5, 6, 7, 8])
     with pytest.raises(ValueError, match="joint order"):
-        _load_clips(path, names[::-1], None)
+        load_clips(path, names[::-1], None)
     with pytest.raises(ValueError, match="Requested clips"):
-        _load_clips(path, names, ["missing"])
+        load_clips(path, names, ["missing"])
     np.savez(path, **fields, starts=[0, 1, 5])
     with pytest.raises(ValueError, match="boundaries"):
-        _load_clips(path, names, None)
+        load_clips(path, names, None)
+
+
+def test_retarget_protects_existing_library_and_source_notices(tmp_path: Path) -> None:
+    archive = tmp_path / "motion.npz"
+    archive.write_bytes(b"already prepared")
+    with pytest.raises(ValueError, match="Output must be empty"):
+        retarget_g1_library(tmp_path, tmp_path)
+    with pytest.raises(ValueError, match="source notices"):
+        retarget_g1_library(tmp_path, tmp_path / "sources" / "new")
+    assert archive.read_bytes() == b"already prepared"
+    assert not (tmp_path / "sources").exists()
 
 
 def test_h1_archive_converts_angular_frame_and_preserves_signed_turn(
@@ -101,8 +138,8 @@ def test_h1_archive_converts_angular_frame_and_preserves_signed_turn(
     rot = Rotation.from_euler("z", yaw[:, None]) * Rotation.from_euler("x", 0.35)
     pose[:, 3:7] = rot.as_quat()[:, [3, 0, 1, 2]]
     still = np.repeat(pose[:1], 2, axis=0)
-    states = {"turn": _states(pose), "still": _states(still)}
-    _save(tmp_path, src, states, {}, joints)
+    states = {"turn": differentiate(pose), "still": differentiate(still)}
+    save_library(tmp_path, src, states, {}, joints)
     loaded = MotionLibrary.from_npz(
         tmp_path / "motion.npz", joints, quaternion_order="xyzw"
     )
@@ -121,4 +158,6 @@ def test_h1_archive_converts_angular_frame_and_preserves_signed_turn(
     turns = json.loads((tmp_path / "turns.json").read_text())
     assert turns["turn"][0] == pytest.approx([0, 110, -360])
     assert not turns["still"]
+    # Evaluation accepts full state rows and must preserve the winding direction.
+    assert signed_turn_windows(cache[:111][::-1])[0] == pytest.approx([0, 110, 360])
     assert (tmp_path / "SOURCES.md").read_bytes() == (src / "SOURCES.md").read_bytes()

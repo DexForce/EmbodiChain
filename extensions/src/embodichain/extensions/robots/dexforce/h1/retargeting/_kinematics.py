@@ -24,12 +24,50 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from ._model import ARM_LINK, LEG_LINK, NQ, ROOT_Q, SCALE, SIDES, WAIST, Side, unit
+
 __all__: list[str] = []
 
-# H1 joint columns in the torso-rooted DexUni model, excluding the floating base.
-_ARMS = (slice(2, 9), slice(9, 16))
-_LEGS = (slice(19, 25), slice(25, 31))
-_SCALE = 0.640 / 0.654162  # Ratio of neutral hip-to-ankle lengths.
+
+class Limb(NamedTuple):
+    """G1 seed joints, H1 axes and segment offsets, and IK objective weights."""
+
+    seed_joints: tuple[str, ...]
+    axes: np.ndarray
+    upper: np.ndarray
+    lower: np.ndarray
+    mid_weight: float
+    rot_weight: float
+    prior_weight: float
+
+
+ARM = Limb(
+    (
+        "shoulder_pitch",
+        "shoulder_roll",
+        "shoulder_yaw",
+        "elbow",
+        "wrist_roll",
+        "wrist_pitch",
+        "wrist_yaw",
+    ),
+    np.eye(3)[[1, 0, 2, 1, 0, 1, 2]],
+    np.array([0, 0, -ARM_LINK]),
+    np.array([ARM_LINK, 0, 0]),
+    mid_weight=0.52,
+    rot_weight=0.0049,
+    prior_weight=0.0009,
+)
+LEG = Limb(
+    ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll"),
+    np.eye(3)[[1, 0, 2, 1, 1, 0]],
+    np.array([0, 0, -LEG_LINK]),
+    np.array([0, 0, -LEG_LINK]),
+    mid_weight=0.038,
+    rot_weight=0.0324,
+    prior_weight=0.00028,
+)
+
 _G1_PADS = np.array(
     [
         [-0.05, 0.025, -0.03],
@@ -47,10 +85,6 @@ class Targets(NamedTuple):
     ankles: np.ndarray
     clearance: np.ndarray
     wrists_from_shoulders: np.ndarray
-
-
-def _unit(v: np.ndarray) -> np.ndarray:
-    return v / np.linalg.norm(v, axis=-1, keepdims=True).clip(1e-8)
 
 
 def _forward_g1(
@@ -72,12 +106,13 @@ def _forward_g1(
             pos + rot @ offset,
             rot
             @ Rotation.from_euler("xyz", rpy).as_matrix()
-            @ Rotation.from_rotvec(q[:, 7 + i, None] * axis).as_matrix(),
+            @ Rotation.from_rotvec(q[:, ROOT_Q + i, None] * axis).as_matrix(),
         )
     return poses
 
 
-def _solve_limb(
+def solve_limb(
+    limb: Limb,
     seed: np.ndarray,
     goal: np.ndarray,
     bend: np.ndarray,
@@ -90,12 +125,11 @@ def _solve_limb(
     the endpoint about the knee or elbow. Distal axes only change orientation.
     """
     frames, dof = seed.shape
-    arm = dof == 7
-    axes = np.eye(3)[[1, 0, 2, 1, 0, 1, 2] if arm else [1, 0, 2, 1, 1, 0]]
-    upper = np.array([0, 0, -0.256 if arm else -0.32])
-    lower = np.array([0.256, 0, 0] if arm else [0, 0, -0.32])
+    axes, upper, lower = limb.axes, limb.upper, limb.lower
     mid_weight, rot_weight, prior_weight = (
-        (0.52, 0.0049, 0.0009) if arm else (0.038, 0.0324, 0.00028)
+        limb.mid_weight,
+        limb.rot_weight,
+        limb.prior_weight,
     )
     prior = seed.clip(*bounds.T)
     q = prior.copy()
@@ -169,48 +203,61 @@ def transfer(
     q[:, :2] -= q[0, :2].copy()
     p = _forward_g1(g1, q, names)
     pelvis, rp = p["pelvis"]
-    x = np.zeros((len(q), 38))
-    joints = x[:, 7:]
-    # Waist chains run in opposite directions. The two head joints start neutral.
-    joints[:, 16:19] = np.clip(-q[:, [21, 20, 19]], *bounds[16:19].T)
-    rt = rp @ Rotation.from_euler("ZXY", -joints[:, [18, 17, 16]]).as_matrix()
+    columns = dict(zip(names, q[:, ROOT_Q:].T, strict=True))
+
+    def seed(side: Side, limb: Limb) -> np.ndarray:
+        return np.column_stack(
+            [columns[f"{side.name}_{name}_joint"] for name in limb.seed_joints]
+        )
+
+    x = np.zeros((len(q), NQ))
+    joints = x[:, ROOT_Q:]
+    # G1 starts at the pelvis. Traverse its waist in reverse to root H1 at the torso.
+    # The two H1 head joints have no G1 counterpart and stay neutral in this seed.
+    waist = np.column_stack(
+        [columns[f"waist_{axis}_joint"] for axis in ("pitch", "roll", "yaw")]
+    )
+    joints[:, WAIST] = np.clip(-waist, *bounds[WAIST].T)
+    rt = rp @ Rotation.from_euler("ZXY", -joints[:, WAIST][:, ::-1]).as_matrix()
     x[:, 3:7] = Rotation.from_matrix(rt).as_quat()[:, [3, 0, 1, 2]]
-    hip = (pelvis + rp @ np.array([0.0, 0.0, -0.1027])) * _SCALE
-    sole_offset = 0.041 - 0.035 * _SCALE
+    hip = (pelvis + rp @ np.array([0.0, 0.0, -0.1027])) * SCALE
+    sole_offset = 0.041 - 0.035 * SCALE
     hip[:, 2] += sole_offset
     x[:, :3] = (
         hip + rp @ np.array([0.0, 0.0, 0.156]) + rt @ np.array([0.0, 0.0, 0.2265])
     )
     feet, gaps, hands = [], [], []
-    for i, side in enumerate(("left", "right")):
-        ankle, ra = p[f"{side}_ankle_roll_link"]
+    for side in SIDES:
+        ankle, ra = p[f"{side.name}_ankle_roll_link"]
         # Preserve the lowest sole point through heel strike and toe-off.
         gap = ankle[:, 2] + (ra[:, 2] @ _G1_PADS.T).min(1) - 0.005
-        target = _SCALE * ankle
-        target[:, 2] = _SCALE * gap.clip(0) - ((ra[:, 2] @ pads.T).min(1) - 0.005)
+        target = SCALE * ankle
+        target[:, 2] = SCALE * gap.clip(0) - ((ra[:, 2] @ pads.T).min(1) - 0.005)
         feet.append(target)
         gaps.append(gap)
-        knee = p[f"{side}_knee_link"][0] * _SCALE + [0, 0, sole_offset]
-        base = hip + rp @ np.array([0, (1 - 2 * i) * 0.136, 0])
-        joints[:, _LEGS[i]] = _solve_limb(
-            q[:, 7 + 6 * i : 13 + 6 * i],
+        knee = p[f"{side.name}_knee_link"][0] * SCALE + [0, 0, sole_offset]
+        base = hip + rp @ np.array([0, side.sign * 0.136, 0])
+        joints[:, side.leg] = solve_limb(
+            LEG,
+            seed(side, LEG),
             _local(rp, target - base),
             _local(rp, knee - base),
             rp.transpose(0, 2, 1) @ ra,
-            bounds[_LEGS[i]],
+            bounds[side.leg],
         )
-        shoulder = p[f"{side}_shoulder_roll_link"][0]
-        elbow = p[f"{side}_elbow_link"][0]
-        wrist, rw = p[f"{side}_wrist_yaw_link"]
-        mid = 0.256 * _unit(elbow - shoulder)
-        end = mid + 0.256 * _unit(wrist - elbow)
+        shoulder = p[f"{side.name}_shoulder_roll_link"][0]
+        elbow = p[f"{side.name}_elbow_link"][0]
+        wrist, rw = p[f"{side.name}_wrist_yaw_link"]
+        mid = ARM_LINK * unit(elbow - shoulder)
+        end = mid + ARM_LINK * unit(wrist - elbow)
         hands.append(end)
-        joints[:, _ARMS[i]] = _solve_limb(
-            q[:, 22 + 7 * i : 29 + 7 * i],
+        joints[:, side.arm] = solve_limb(
+            ARM,
+            seed(side, ARM),
             _local(rt, end),
             _local(rt, mid),
             rt.transpose(0, 2, 1) @ rw,
-            bounds[_ARMS[i]],
+            bounds[side.arm],
         )
     return Targets(
         x, np.stack(feet, axis=1), np.stack(gaps, axis=1), np.stack(hands, axis=1)

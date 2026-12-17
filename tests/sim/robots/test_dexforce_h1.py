@@ -247,6 +247,18 @@ def _check_geometry(foot_collision: Literal["box", "spheres"]) -> None:
         else:
             expected[mjtGeom.mjGEOM_SPHERE] = 20
         assert Counter(mjtGeom(int(kind)) for kind in model.geom_type) == expected
+        if foot_collision == "spheres":
+            from embodichain.extensions.robots.dexforce.h1.retargeting._projection import (
+                Projector,
+            )
+
+            # Retargeting uses one common pad layout for both ankle targets.
+            Projector(model)
+            right = model.body("arena_0_r_ankle_x_link").id
+            pad = next(i for i, body in enumerate(model.geom_bodyid) if body == right)
+            model.geom_pos[pad, 2] += 0.01
+            with pytest.raises(ValueError, match="matching H1 foot pad layouts"):
+                Projector(model)
     finally:
         sim.destroy(exit_process=False)
         SimulationManager.flush_cleanup_queue()
