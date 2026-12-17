@@ -7,7 +7,8 @@ differentiable model rollouts.
 
 Start with runtime installation and motion preparation below. Then
 [train from scratch](#train-from-scratch) or
-[evaluate the published checkpoint](#download-and-evaluate-the-pretrained-model).
+evaluate a pretrained [G1](#download-and-evaluate-the-pretrained-model) or
+[DexForce H1](#try-the-pretrained-dexforce-h1-policy) policy.
 Use the same shell and asset cache for each step. The installed
 `embodichain run-example` entry supports data and outputs outside the source
 checkout.
@@ -176,6 +177,49 @@ packaged G1 presets inherit the checkpoint's synchronization interval.
 Custom environment files must match that interval. The example commands
 below forward to the same training implementation and retain their
 robot-specific options.
+
+## Try the pretrained DexForce H1 policy
+
+The [H1 v1 bundle](https://huggingface.co/DexForceAI/embodichain_model/tree/283aab0997edfd0c6ccddaa137c4b623e7203160/neural_dynamics/motion_tracking/h1/v1)
+contains the seed-0 actor, critic and normalization statistics at 10,000
+policy updates, plus an ONNX actor. It is for inference only. The reference
+motions and robot assets are acquired separately. First [prepare the local
+H1 library](#retarget-the-g1-library-to-dexforce-h1). Keep the same
+`EMBODICHAIN_DATA_ROOT` across commands.
+
+```bash
+embodichain run-example learning/motion_tracking/download_pretrained.py \
+    --robot h1 --revision 283aab0997edfd0c6ccddaa137c4b623e7203160 --output models/h1
+MODEL=$(python -c 'import json; print(json.load(open("models/h1/download.json"))["checkpoint"])')
+
+# Simulate five seconds, then render the recorded motion alongside the reference.
+embodichain run-example learning/motion_tracking/evaluate_h1.py \
+    "$MODEL" --runs 1 --clips dance1_subject1 --cap 251 --trajectories --output h1-demo
+embodichain run-example learning/motion_tracking/replay.py \
+    h1-demo/trajectory.npz --clips dance1_subject1 --seconds 5 --output h1-demo.mp4
+```
+
+To score the entire library, omit `--cap` and `--clips` and use a new output
+directory. The published evaluation finished 40/40 training clips and 95/95
+turns. It recorded 27 frames of head penetration and failed strict qualification.
+
+For a CPU-only inference check, use the prepared `library.json` and
+`sim_states.npy` with ONNX Runtime. From the repository root:
+
+```bash
+python -m pip install onnxruntime
+ONNX=$(python -c 'import json; print(json.load(open("models/h1/download.json"))["onnx"])')
+python examples/learning/motion_tracking/h1_onnx.py "$ONNX" \
+    --library "$EMBODICHAIN_DATA_ROOT/LAFAN1H1" --clip dance1_subject1 --steps 24
+```
+
+The example feeds reference states as observations and carries the policy's
+memory between steps. It checks the interface only. In closed loop, supply
+measured observations and the next ten reference frames, clamped to the
+current clip. The ONNX graph takes a `reference` tensor of shape
+`[batch, 10, 75]` instead of an embedded motion table. Its PD targets include
+feedforward and residual scaling and may exceed mechanical limits. Use them
+only in simulation.
 
 ## Train and evaluate DexForce H1
 
@@ -386,7 +430,7 @@ and refills replay before continuing.
 
 ## Download and evaluate the pretrained model
 
-Download the published seed-0 inference bundle:
+The downloader defaults to G1. Download its published seed-0 inference bundle:
 
 ```bash
 embodichain run-example learning/motion_tracking/download_pretrained.py \

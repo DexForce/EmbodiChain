@@ -18,6 +18,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -26,8 +30,123 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from embodichain.utils.utility import load_config
-from examples.learning.motion_tracking import train_h1, evaluate_h1, replay
+from examples.learning.motion_tracking import (
+    download_pretrained,
+    evaluate_h1,
+    h1_onnx,
+    replay,
+    train_h1,
+)
 from examples.learning.motion_tracking._h1_runtime import CONFIG, anchors
+
+
+@pytest.mark.parametrize("h1", [False, True])
+def test_motion_bundle_selection(tmp_path: Path, monkeypatch, h1: bool) -> None:
+    """Keep G1 as the default and reject corrupted H1 files before recording them."""
+    revision = "a" * 40
+    args = ["download_pretrained", "--output", str(tmp_path), "--revision", revision]
+    if h1:
+        args.extend(["--robot", "h1"])
+    monkeypatch.setattr(sys, "argv", args)
+    folder = "neural_dynamics/motion_tracking/" + ("h1" if h1 else "g1") + "/v1"
+    bundle = tmp_path / revision / folder
+
+    def download(*, allow_patterns, **kwargs):
+        checksums = {}
+        for item in allow_patterns:
+            path = kwargs["local_dir"] / item
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.name != "manifest.json":
+                checksums[path.relative_to(bundle).as_posix()] = hashlib.sha256(
+                    b"data"
+                ).hexdigest()
+                path.write_bytes(b"data")
+        (bundle / "manifest.json").write_text(
+            json.dumps(
+                dict(
+                    format="embodichain-motion-inference-v1",
+                    checkpoint="weights.pt",
+                    task="DexForceH1MotionRL-v1" if h1 else "UnitreeG1MotionRL-v1",
+                    sha256=checksums,
+                )
+            )
+        )
+
+    monkeypatch.setattr(download_pretrained, "snapshot_download", download)
+    download_pretrained.main()
+    record = json.loads((tmp_path / "download.json").read_text())
+    assert Path(record["checkpoint"]) == bundle / "weights.pt"
+    if h1:
+        assert Path(record["onnx"]) == bundle / "policy.onnx"
+        Path(record["onnx"]).write_bytes(b"corrupt")
+        monkeypatch.setattr(
+            download_pretrained, "snapshot_download", lambda **kwargs: None
+        )
+        with pytest.raises(ValueError, match="SHA-256 for policy.onnx"):
+            download_pretrained.main()
+    else:
+        assert (bundle / "robot-LICENSE.txt").is_file()
+        assert "onnx" not in record
+
+
+def test_h1_onnx_clip_memory_and_preview(tmp_path: Path, monkeypatch) -> None:
+    """Joint I/O is reordered while preview and memory remain in training order."""
+    names = [f"joint_{i}" for i in range(31)]
+    library = dict(
+        model="DexforceH1",
+        fps=50,
+        joints=names,
+        sim_order="root_xyz wxyz joint_q world_v local_w joint_qd",
+        frames=6,
+        clips=["a", "dance", "b"],
+        starts=[0, 1, 4],
+        lengths=[1, 3, 2],
+    )
+    (tmp_path / "library.json").write_text(json.dumps(library))
+    x = np.arange(6 * 75, dtype=np.float32).reshape(6, 75)
+    np.save(tmp_path / "sim_states.npy", x)
+    seen = []
+
+    def infer(outputs, inputs):
+        seen.append(inputs)
+        return np.zeros((1, 31)), np.ones((1, 922), dtype=np.float32)
+
+    meta = dict(
+        schema="dexforce-h1-external-preview-v1",
+        joint_names=",".join(reversed(names)),
+        reference_joint_names=",".join(names),
+    )
+    session = SimpleNamespace(
+        get_modelmeta=lambda: SimpleNamespace(custom_metadata_map=meta), run=infer
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "onnxruntime",
+        SimpleNamespace(
+            SessionOptions=SimpleNamespace,
+            InferenceSession=lambda *args, **kwargs: session,
+        ),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "h1_onnx",
+            "model",
+            "--library",
+            str(tmp_path),
+            "--clip",
+            "dance",
+            "--steps",
+            "2",
+        ],
+    )
+    h1_onnx.main()
+    first, second = seen
+    np.testing.assert_array_equal(first["joint_pos"][0], x[1, 7:38][::-1])
+    np.testing.assert_array_equal(first["reference"][0], x[[2] + [3] * 9])
+    np.testing.assert_array_equal(second["reference"][0], x[[3] * 10])
+    assert not first["memory"].any() and second["memory"].all()
 
 
 @pytest.mark.parametrize("recipe", train_h1._RECIPES)
@@ -122,9 +241,7 @@ def test_portable_replay_frame_origin(tmp_path, h1: bool) -> None:
 @pytest.mark.usefixtures("h1_motion_asset")
 def test_h1_training_boundaries(tmp_path) -> None:
     """Train and resume on one synthetic two-second clip."""
-    from pathlib import Path
     import subprocess
-    import sys
 
     from embodichain.data_pipeline.datasets import MotionLibrary
     from embodichain.extensions.robots.dexforce.h1._tracking import JOINTS
@@ -148,7 +265,6 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
-    from pathlib import Path
     from examples.learning.motion_tracking._h1_runtime import make_env
 
     root = Path(directory)
