@@ -127,6 +127,60 @@ environments. It schedules 240,000 world-model updates and 24,000 policy updates
 with a 32-step model rollout for each policy update. The first calls include
 compilation and CUDA graph preparation.
 
+
+## Train with XMimic v2 on Newton
+
+Pass `--learner xmimic-v2` to replace the model, actor, critic and optimizer
+loop for this run. Omitting the option keeps the existing APG workflow.
+The new route starts from random weights and requires one CUDA GPU.
+Tested with Python 3.12, Torch 2.11, Newton 1.8 and MuJoCo Warp 3.17.
+
+Use XMimic at `7f99ee2f5bc3be6ccacb0b573639f4e1a5f98df5` with JAX and
+jaxlib 0.7.2, the 0.7.2 CUDA 12 plugin and mujoco-mjx 3.17.0.
+Build the CUDA kernels with its `native/build_xmk.sh` for your GPU.
+Set `XMIMIC_ROOT` to that checkout. Put this directory on the Python path.
+Keep JAX and PyTorch on the same GPU. The example reserves a fraction of
+0.48 for XLA by default. A compatible JAX installation can be kept in a
+second environment and appended to `sys.path` after the EC dependencies.
+
+Prepare the full data as above. Point `G1_CSV` at the original G1 CSV files
+for the same archive. The collector checks the clip order, lengths, joint
+order, joint trajectories, control scale and the first commanded joint targets.
+Set `workflow.collection_env` in a copy of the full recipe to a Newton G1
+environment with `physics_config.solver_cfg.update_data_interval` set to
+`1` for state synchronization. Set `FULL_RECIPE` to that copy.
+
+```bash
+export PYTHONPATH="$PWD:$PWD/extensions/src:$XMIMIC_ROOT:$PYTHONPATH"
+CUDA_VISIBLE_DEVICES=0 python examples/learning/motion_tracking/train.py \
+  --config "$FULL_RECIPE" --learner xmimic-v2 --motion-dir "$G1_CSV" \
+  --seed 0 --iterations 60000 --output outputs/g1-xmimic-v2
+```
+
+The workflow supplies the seed, parallelism, collection budget, physical
+environment and task options. The learner uses its own optimization preset
+saved in `args.json`. The default APG, evaluation and save settings in the
+input YAML are inactive for this route. Newton owns collection, randomization,
+termination and adaptive starts, replacing the upstream simulator and reset
+probes. The policy already predicts the full normalized setpoint. The
+collector disables the second reference offset, retains the encoder bias
+correction and records terminal successors before reset. Its replay history
+starts afresh at episode boundaries.
+
+The best1 learner uses JAX with DLPack transfers, a mirror-tied actor, a
+structured RMS-normalized model, a quarter of the model windows biased
+toward tilted poses or recent failures, and EMA 0.99. Three optimizer
+iterations collect 3, 3 and 4 steps. Use a multiple of 10 collection steps.
+A full run gives 18,000 policy and 90,000 model updates. The branch saves
+`ckpt_018000.npz` and earlier EMA policies every 150 updates. Convert the
+directory with XMimic's `tools/xmimic_to_blink.py` for BlinkMimic evaluation.
+It checks stored JAX action vectors against the converted policy.
+
+Both the 64-step replay prefill and online steps count toward `sim_steps`
+in `train_log.csv`. The exported checkpoints contain the actor and running
+statistics for separate evaluation. This mode does not support resuming or
+loading a fitted world model. The APG commands below use their own format.
+
 ## Evaluate a trained run
 
 The full recipe evaluates the final policy automatically. In
