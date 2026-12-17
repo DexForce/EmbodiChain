@@ -194,8 +194,8 @@ choose `dynamics` and enable the solver adjoint. Under
 An entity can be a name or a zero-based row in that group. Give it a unique
 name, finite bounds and the default `batched: true`. The controller targets
 all bounded keys. Omit the bounds for parameters you want to leave alone.
-For standalone MuJoCo environments see the
-{ref}`DiffMuJoCoCfg example <rl-grad-advdr>`.
+See {ref}`differentiable MuJoCo and Grad-AdvDR <rl-grad-advdr>` for the
+supported parameter groups and runtime contracts.
 
 For a custom tensor environment, implement
 {class}`~embodichain.learning.rl.env.DifferentiablePhysicsParamsProtocol`
