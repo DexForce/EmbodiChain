@@ -136,7 +136,98 @@ the command reports the clip and stops before publishing the library.
 
 The full prepared dataset has 40 clips and 441,140 frames. Velocities are
 recomputed within each clip. Geometric acceptance does not guarantee dynamic
-balance. The training commands below continue to use the original G1 library.
+balance. The H1 workflow uses the converted archive. G1 commands keep the
+original G1 library.
+
+## Train and evaluate DexForce H1
+
+The H1 workflow uses `DexForceH1MotionRL-v1` and the local
+`LAFAN1H1/motion.npz` produced above. The official extensions include all
+31 drive gains, rotor inertias, rest angles, action scales and joint mappings.
+No external calibration files or ONNX policies are needed. Use the dedicated
+`train_h1.py` entry point with a packaged recipe or a local YAML copy passed
+to `--config`. Check the task with `embodichain show-task h1_motion`.
+
+The simulator advances at 200 Hz. Each 50 Hz control is held for four physics
+steps. For every joint the target is the next reference angle plus its scale
+times the residual clipped to ±16. The actor receives ten 99-value observation
+frames followed by ten 77-value goal frames. The critic receives 1,031
+privileged features. Goal indices stop at each clip end. Dynamics, history
+and the previous action remain continuous across SHAC gradient boundaries.
+The functional state advances independently of the render scene.
+
+| Recipe | Update | Physical collection |
+|---|---|---|
+| `model_based_full` | Ten eight-step RWM fits, then a 32-step policy rollout through the frozen model | 64 vector steps of prefill, then 0.4 policy updates per collection step |
+| `model_based_recovery` | Same as the full RWM recipe | Adds known hard starts, recent failures and clip starts after 4,000 updates |
+| `ppo` | Gaussian residuals, four epochs and four minibatches | 16 physical steps per environment |
+| `shac` | Direct analytic gradients, two 16-step segments per policy update | 32 physical steps per environment |
+
+Each recipe defaults to one GPU, 4,096 parallel environments, seed 0 and
+24,000 policy updates. For RWM this amounts to 60,000 collection steps plus
+prefill. Use separate output directories. The common entry point logs actual
+physical and imagined transitions, model updates, losses and timing to
+`metrics.jsonl`. Update timing excludes setup, prefill, evaluation and saves.
+The allocator high-water mark excludes non-PyTorch GPU allocations.
+
+```bash
+# A short end-to-end check, including a resume to a total of three updates
+embodichain run-example learning/motion_tracking/train_h1.py \
+    --recipe shac --output ./h1-checkpoint-test --num-envs 64 --updates 2 --eval-cap 96
+embodichain run-example learning/motion_tracking/train_h1.py \
+    --recipe shac --output ./h1-checkpoint-test --num-envs 64 --updates 3 --eval-cap 96 --resume
+
+# Full baseline with the packaged budget
+embodichain run-example learning/motion_tracking/train_h1.py \
+    --recipe model_based_full --output ./h1-rwm
+```
+
+`--motion` overrides the input archive and `--clips` selects a space-separated
+subset. Use the same recipe, reference, batch and evaluation cap on resume.
+`latest.pt` holds optimizer and sampling state, episode cursors, RNGs and,
+for RWM, the model and transition replay. Reserve space for a multi-GB
+checkpoint and a second copy during atomic saves. `best.pt` and `last.pt`
+contain policy and critic snapshots. For a separate SHAC run from an RWM
+snapshot, pass `--recipe shac --initial-policy ./h1-rwm/best.pt` with a new
+output directory. This initializes new optimizers and physical episodes.
+
+The recovery recipe begins with 50% uniform, 40% current low-return and
+10% historical low-return bins. From update 4,001 to 18,000 it uses 65%
+base sampling, 20% known hard starts, 10% recent failures and 5% clip starts.
+The final stage uses 60%, 10%, 10% and 20%. Only uncapped physical evaluations
+supply feedback. The 51 bundled anchor offsets apply to the original clip
+names and lengths. Each has nine local tests, with eight required to pass.
+
+```bash
+embodichain run-example learning/motion_tracking/evaluate_h1.py \
+    ./h1-rwm/best.pt --output ./h1-eval --runs 3 --trajectories
+embodichain run-example learning/motion_tracking/replay.py \
+    ./h1-eval/run-1/trajectory.npz --output ./h1-motion.mp4 \
+    --clips dance1_subject1,walk1_subject1 --seconds 5
+```
+
+Evaluation rebuilds the simulator in a fresh process for each repeat, verifies
+the same checkpoint and input identity, and reports per-run results and
+means in `summary.json`. Each run writes `evaluation.json`, `clips.csv` and,
+when applicable, `turns.csv` and `anchors.csv`. With `--runs 1` these files
+are directly in the output directory. `--trajectories` records the first
+run only. The player uses recorded states at 50 Hz, including H1 frame zero.
+
+Each rollout starts at frame zero and stops on its first failure. Errors use
+the valid prefix. Both the H1 and G1-style returns are normalized against the
+entire clip, so the omitted suffix contributes zero. The H1 score additionally
+accounts for angular velocity, joint tracking, head clearance and action
+magnitude. The G1-style score uses the task's six tracking terms and two
+regularizers. Scores refer to H1 dynamics even when using G1-style weights.
+
+Full qualification requires all 40 clips and 95 turn windows (signed yaw
+error below 90 degrees), finite transitions, zero head penetration frames,
+H1 return at least 0.75, mean joint RMSE at most 0.15 rad, root position
+RMSE at most 0.20 m on average and 0.50 m per clip, mean root rotation RMSE
+at most 10 degrees and mean near-ground foot slip at most 0.12 m/s.
+Non-finite state, action or contact data abort the evaluation. Reports from
+`--eval-cap` during training or `--cap` during evaluation cannot qualify.
+Independent replays of one training seed do not measure generalization.
 
 <a name="train-and-resume"></a>
 

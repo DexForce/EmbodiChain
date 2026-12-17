@@ -23,10 +23,7 @@ from pathlib import Path
 from functools import partial
 
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
-from embodichain.extensions.robots.dexforce.h1.retargeting import (
-    retarget_g1_library,
-    signed_turn_windows as _turns,  # Compatibility for the H1 evaluation example.
-)
+from embodichain.extensions.robots.dexforce.h1.retargeting import retarget_g1_library
 
 __all__: list[str] = []
 

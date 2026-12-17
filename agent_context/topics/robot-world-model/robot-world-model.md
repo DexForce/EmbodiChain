@@ -141,6 +141,18 @@ errors measure each prediction endpoint; the supervised training loss aggregates
 weighted errors over its fitted window. Training results also expose actual Adam
 step ranges and per-invocation first-call durations, including lazy initialization.
 
+The DexForce H1 example `retarget_h1.py` delegates to
+`embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library`.
+The converter and tracking environment share the 50 Hz state layout, joint order
+and contact checks in the H1 robot package. `evaluate_h1.py` uses the same
+`signed_turn_windows` function as the conversion report.
+`train_h1.py` selects the four H1 recipes
+under `locomotion/tracking/h1_motion/agents/`. The task owns the functional
+DexUni state and same-step resets. The H1 RWM workflow restores its full replay
+on resume and uses no randomized model context. `evaluate_h1.py` scores the
+deterministic actor from all three algorithms in independent physical runs.
+See the [H1 workflow](../../../examples/learning/motion_tracking/README.md#train-and-evaluate-dexforce-h1).
+
 The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting
 source and preserves original-data, retargeting-project and download-mirror
 notices. `download_pretrained.py` resolves a model revision once and downloads

@@ -27,7 +27,7 @@ import shutil
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from ._model import DT, FPS, NQ, ROOT_Q
+from .._tracking import DT, FPS, NQ, ROOT_Q
 
 __all__: list[str] = []
 
