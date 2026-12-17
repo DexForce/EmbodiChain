@@ -35,7 +35,11 @@ def test_packaged_recipes(recipe: str) -> None:
     cfg = load_config(f"{CONFIG}/agents/{recipe}.yaml")
     assert set(cfg) == {"trainer", "policy", "algorithm"}
     train_h1._validate(cfg)
-    assert load_config(cfg["trainer"]["gym_config"])["id"] == "DexForceH1MotionRL-v1"
+    scene = load_config(cfg["trainer"]["gym_config"])
+    assert scene["id"] == "DexForceH1MotionRL-v1"
+    physics = scene["physics_config"]
+    assert not physics["requires_grad"]
+    assert "adjoint" not in physics["solver_cfg"]
     assert cfg["policy"]["cfg"]["action_dim"] == 31
     assert cfg["trainer"]["num_envs"] == 4096
     assert cfg["trainer"]["iterations"] == 10_000
@@ -152,18 +156,14 @@ def _train_and_resume(directory: str) -> None:
         cfg["trainer"]["num_envs"] = 8
         flow = cfg["trainer"]["workflow"]
         flow["horizon"] = 4
-        is_rwm = flow["method"] == "rwm"
-        if is_rwm:
-            flow.update(
-                wm_horizon=2,
-                wm_batch=8,
-                wm_hidden=[32],
-                wm_batches=1,
-                prefill_steps=16,
-                buffer_steps=32,
-            )
-        else:
-            flow["segment_length"] = 2
+        flow.update(
+            wm_horizon=2,
+            wm_batch=8,
+            wm_hidden=[32],
+            wm_batches=1,
+            prefill_steps=16,
+            buffer_steps=32,
+        )
         cfg["policy"]["cfg"].update(
             encoder_hidden=[32],
             decoder_hidden=[32],
@@ -177,8 +177,8 @@ def _train_and_resume(directory: str) -> None:
             before = run.net.actor.decoder[-1].weight.detach().clone()
             first = run.update()
             assert not torch.equal(before, run.net.actor.decoder[-1].weight)
-            assert first["physical_steps"] == (19 * 8 if is_rwm else 4 * 8)
-            assert first["imagined_steps"] == (4 * 8 if is_rwm else 0)
+            assert first["physical_steps"] == 19 * 8
+            assert first["imagined_steps"] == 4 * 8
             cursor = e.frame.clone()
             run.checkpoint(root / "latest.pt")
             e.reset()
@@ -188,9 +188,8 @@ def _train_and_resume(directory: str) -> None:
             torch.testing.assert_close(
                 run.net.actor.decoder[-1].weight, resumed.net.actor.decoder[-1].weight
             )
-            if run.world:
-                assert resumed.world.schedule.policy_updates == 1
-                assert resumed.world.replay.size == run.world.replay.size
+            assert resumed.world.schedule.policy_updates == 1
+            assert resumed.world.replay.size == run.world.replay.size
             second = resumed.update()
             assert (
                 resumed.index == 2

@@ -59,14 +59,13 @@ tracking workflow before constructing a generic Gym or learning environment.
 G1 and H1 use the same `OnlineModelBasedSchedule`, measured transition replay,
 supervised world-model fitting and `DifferentiableTrainer.update_once()`.
 The world model stays frozen while policy gradients pass through imagined states.
-H1 SHAC uses the same run lifecycle and differentiates the physical rollout
-directly, with no world-model updates.
+H1 physical collection uses the CUDA MuJoCo Warp model built by DexUni.
+It advances a separate data buffer without recording simulator gradients.
 
 | Recipe | Native iteration | Default budget | Policy transition |
 |---|---|---|---|
 | G1 `model_based_full` | One vector collection | 60,000 collections, 24,000 policy updates | 32 imagined steps |
 | H1 `model_based_full` | One policy update | 10,000 policy updates | 32 imagined steps |
-| H1 `shac` | One policy update | 10,000 policy updates | 32 physics controls in two 16-step segments |
 
 Read the `online` records in `metrics.jsonl` for `iteration`, `update`,
 `physical_steps`, `imagined_steps`, `wm_updates` and `training_s`.

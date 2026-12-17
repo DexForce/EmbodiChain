@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Measured H1 transitions, online world model fitting and imagined SHAC updates."""
+"""Measured H1 transitions, online world model fitting and imagined policy updates."""
 
 from __future__ import annotations
 

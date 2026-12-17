@@ -91,8 +91,7 @@ and `eval-policy`. See
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
 `DifferentiableTrainer.update_once()`. The robot adapters own measured
 transitions and imagination. `loop.py` and `checkpoint.py` share logging,
-policy snapshots, trainer state and run manifests across G1 RWM, H1 RWM and
-H1 direct SHAC. Resume with `latest.pt`. G1 refills measured replay, H1
+policy snapshots, trainer state and run manifests across G1 and H1 RWM. Resume with `latest.pt`. G1 refills measured replay, H1
 restores it. G1 defaults to every-step synchronization. See [solver-world resets](../simulation-system/lifecycle.md) for sparse MuJoCo inputs.
 The task's `agents/model_based*.yaml` configs distinguish functional tests,
 four-clip development, complete 40-clip convergence and frozen-WM policy tests.
@@ -148,10 +147,10 @@ The DexForce H1 example `retarget_h1.py` delegates to
 The converter and tracking environment share the 50 Hz state layout, joint order
 and contact checks in the H1 robot package. `evaluate_h1.py` uses the same
 `signed_turn_windows` function as the conversion report.
-H1 uses the `model_based_full` baseline or direct `shac` recipe
-under `locomotion/tracking/h1_motion/agents/`. The task owns the functional
-DexUni state and same-step resets. H1 uses no randomized model context. `evaluate_h1.py` scores the
-deterministic RWM or SHAC actor in independent physical runs.
+H1 uses the `model_based_full` RWM recipe
+under `locomotion/tracking/h1_motion/agents/`. The task owns the packed
+state and same-step resets. Physical collection uses forward-only MuJoCo Warp. H1 uses no randomized model context. `evaluate_h1.py` scores the
+deterministic RWM actor in independent physical runs.
 See the [H1 workflow](../../../examples/learning/motion_tracking/README.md#train-and-evaluate-dexforce-h1).
 
 The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting

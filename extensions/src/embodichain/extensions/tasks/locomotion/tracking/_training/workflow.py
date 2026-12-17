@@ -44,20 +44,17 @@ def _prepare(
     eval_cap: int | None,
     resume: Path | None,
     wm_checkpoint: str | Path | None,
-    initial_policy: str | Path | None,
 ) -> int | None:
     """Resolve native budgets before allocating a replay buffer or creating a scene."""
     if updates is not None and updates < 1 or num_envs is not None and num_envs < 1:
         raise ValueError("Expected a positive update target and environment count")
     if eval_cap is not None and eval_cap < 2:
         raise ValueError("Expected --eval-cap of at least two frames")
-    if sum(v is not None for v in (resume, wm_checkpoint, initial_policy)) > 1:
-        raise ValueError(
-            "Choose one initialization source or resume a training checkpoint"
-        )
-    for path in (wm_checkpoint, initial_policy):
-        if path is not None and not Path(path).expanduser().is_file():
-            raise FileNotFoundError(f"Missing initialization weights: {path}")
+    if wm_checkpoint is not None:
+        if resume is not None:
+            raise ValueError("Choose either --wm-checkpoint or --resume")
+        if not Path(wm_checkpoint).expanduser().is_file():
+            raise FileNotFoundError(f"Missing initialization weights: {wm_checkpoint}")
     if resume is not None:
         if not resume.is_file():
             raise FileNotFoundError(f"Missing training checkpoint: {resume}")
@@ -77,10 +74,6 @@ def _prepare(
     if "workflow" in recipe:
         validate_recipe(recipe)
         w = recipe["workflow"]
-        if initial_policy is not None:
-            raise ValueError(
-                "G1 RWM expects a learning_env and does not support --initial-policy"
-            )
         if num_envs is not None:
             w["num_envs"] = num_envs
         for key in ("collection_env", "evaluation_env"):
@@ -114,8 +107,6 @@ def _prepare(
     _validate(recipe)
     if wm_checkpoint is not None:
         raise ValueError("H1 expects a gym_config and does not support --wm-checkpoint")
-    if initial_policy is not None and trainer["workflow"]["method"] != "shac":
-        raise ValueError("--initial-policy requires the SHAC recipe")
     if updates is not None and updates > trainer["iterations"]:
         raise ValueError("--updates exceeds the configured budget")
     if eval_cap is not None:
@@ -140,7 +131,6 @@ def train(
     num_envs: int | None = None,
     eval_cap: int | None = None,
     wm_checkpoint: str | Path | None = None,
-    initial_policy: str | Path | None = None,
 ) -> dict[str, Any]:
     """Route a motion recipe and retain one writer for the lifetime of the run."""
     import fcntl
@@ -154,7 +144,6 @@ def train(
         eval_cap=eval_cap,
         resume=resume,
         wm_checkpoint=wm_checkpoint,
-        initial_policy=initial_policy,
     )
     if output is None:
         output = (
@@ -201,9 +190,6 @@ def train(
             directory,
             resume=resume,
             updates=target,
-            initial_policy=(
-                Path(initial_policy).expanduser() if initial_policy else None
-            ),
         )
 
 

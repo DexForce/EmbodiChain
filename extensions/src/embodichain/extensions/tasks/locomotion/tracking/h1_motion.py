@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""DexForce H1 tracking with a functional DexUni state and clip-local resets."""
+"""DexForce H1 tracking with forward-only physical collection and clip-local resets."""
 
 from __future__ import annotations
 
@@ -38,7 +38,6 @@ from embodichain.extensions.robots.dexforce.h1 import _tracking as profile
 from embodichain.extensions.robots.dexforce.h1.motion import h1_motion_robot_cfg
 from embodichain.lab.gym.envs import BaseEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.utils.registration import register_env
-from embodichain.learning.rl.env import DifferentiationSpec
 from embodichain.utils import configclass
 from embodichain.utils.math import matrix_from_quat, quat_from_euler_xyz, quat_mul
 from ._task import MotionTrackingCfg, MotionTrackingTask
@@ -84,7 +83,7 @@ def _pack(s: dict[str, Tensor]) -> Tensor:
 class DexForceH1MotionEnv(BaseEnv):
     """Track 50 Hz torso-rooted H1 clips with 31 reference-relative PD actions.
 
-    The DexUni functional state is the source of truth. Four physical substeps
+    The packed MuJoCo state is the source of truth. Four physical substeps
     advance each action without writing to the render scene. Completed rows
     expose their terminal observations before same-step reset.
     """
@@ -140,10 +139,10 @@ class DexForceH1MotionEnv(BaseEnv):
     def _init_sim_state(self, **kwargs: Any) -> None:
         from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
-        self.service = self.sim.spawn_result.functional_dynamics
-        if self.service is None:
-            raise ValueError("H1 tracking requires an enabled DexUni MuJoCo adjoint")
-        self.model = get_newton_backend(self.sim.get_world()).mujoco_solver.mj_model
+        from ._training.h1_physics import ForwardDynamics
+
+        solver = get_newton_backend(self.sim.get_world()).mujoco_solver
+        self.model = solver.mj_model
         m = self.model
         self.names = profile.JOINTS
         profile.validate_model(m)
@@ -163,17 +162,11 @@ class DexForceH1MotionEnv(BaseEnv):
                 raise ValueError(f"H1 {key} calibration did not reach the solver")
         if (
             self.cfg.sim_steps_per_control != profile.STEPS_PER_CONTROL
-            or not np.isclose(self.service.dt, profile.PHYSICS_DT)
+            or not np.isclose(self.physics_dt, profile.PHYSICS_DT)
             or not np.isclose(self.step_dt, profile.DT)
         ):
             raise ValueError("H1 requires four 5 ms steps per 50 Hz control.")
-        self.differentiation_spec = DifferentiationSpec(
-            "dynamics",
-            "same_step",
-            self.step_dt,
-            terminal_batch=True,
-            signals=frozenset({"continuation"}),
-        )
+        self._physics = ForwardDynamics(solver, self.device)
         self.path = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / self.options.motion_path
         if not self.path.is_file():
             raise FileNotFoundError(
@@ -213,7 +206,6 @@ class DexForceH1MotionEnv(BaseEnv):
         self.reset_scale = self.rest.new_tensor(
             [0.05, 0.05, 0.01, 0.1, 0.1, 0.2, 0.5, 0.5, 0.2, 0.52, 0.52, 0.78]
         )
-        self.action_noise = 0.0
         self.discount = 0.99
         self._closed = False
         self.reset(seed=self.cfg.seed)
@@ -343,22 +335,15 @@ class DexForceH1MotionEnv(BaseEnv):
     def advance(self, x: Tensor, f: Tensor, action: Tensor) -> tuple[Tensor, Tensor]:
         """Apply the policy residual to next-frame joint targets for four substeps."""
         control = self.targets(f) + self.scale * action.clamp(-16, 16)
-        finite = []
-        for _ in range(self.cfg.sim_steps_per_control):
-            x, contacts = self.service.step_mujoco(x, control)
-            finite.append(contacts.raw.detach().isfinite().all((1, 2)))
-        return x, torch.stack(finite).all(0)
+        return self._physics(x, control)
 
+    @torch.no_grad()
     def step(self, action: Tensor) -> tuple[TensorDict, Tensor, Tensor, Tensor, dict]:
         """Retain pre-reset terminal states for replay and timeout bootstrap."""
         if self._closed:
             raise RuntimeError("H1 scene is closed")
         if action.shape != (self.num_envs, profile.DOF):
             raise ValueError("Expected 31 H1 residuals per row.")
-        if self.action_noise:
-            noise = torch.randn_like(action) * self.action_noise
-            noise[: self.num_envs // 4] = 0
-            action = action + noise
         x, ok = self.advance(self.x, self.frame, action)
         f = self.frame + 1
         s = _state(x)
@@ -407,19 +392,10 @@ class DexForceH1MotionEnv(BaseEnv):
             self.obs = before
         return self.obs, reward, term, timeout, info
 
-    def detach_state(self) -> TensorDict:
-        """Cut the recurrent graph without resetting any physical row."""
-        self.x, self.prev, self.history = (
-            self.x.detach(),
-            self.prev.detach(),
-            self.history.detach(),
-        )
-        self.obs = self.obs.detach()
-        return self.obs
-
     def close(self, *, exit_process: bool | None = False) -> None:
         """Release all native resources for a later independent rebuild."""
         if not self._closed:
             self._closed = True
+            self._physics = None
             self.sim.destroy(exit_process=exit_process)
             self.sim.flush_cleanup_queue()

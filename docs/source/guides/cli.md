@@ -583,7 +583,6 @@ covers conversion to `LAFAN1H1`. Run each recipe in a separate directory.
 TRACK=embodichain/extensions/tasks/configs/tasks/locomotion/tracking
 embodichain train-rl --config "$TRACK/g1_motion/agents/model_based_full.yaml" --output outputs/g1
 embodichain train-rl --config "$TRACK/h1_motion/agents/model_based_full.yaml" --output outputs/h1
-embodichain train-rl --config "$TRACK/h1_motion/agents/shac.yaml" --output outputs/shac
 ```
 
 The motion workflow uses a single GPU. Select one with `CUDA_VISIBLE_DEVICES`.
@@ -597,7 +596,6 @@ The optional flags below require a workflow recipe.
 | `--num-envs` | Override parallel environments. For G1 this sets both physical collection and imagination batch sizes. |
 | `--eval-cap` | Maximum frames per clip during training evaluation, including frame zero. A capped check cannot establish convergence. |
 | `--wm-checkpoint` | Initialize G1 RWM weights from a fitted or online checkpoint. The fixed-model recipe needs this or a resume checkpoint. |
-| `--initial-policy` | Initialize a new H1 SHAC run from an H1 actor and critic snapshot. |
 
 For example, after the one-update H1 check above, continue to update two and
 evaluate its selected policy. Use the saved config to retain batch overrides.

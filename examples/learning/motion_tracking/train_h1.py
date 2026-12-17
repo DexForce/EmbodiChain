@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Train H1 motion tracking with a learned world model or direct SHAC."""
+"""Train H1 motion tracking through a learned world model."""
 
 from __future__ import annotations
 

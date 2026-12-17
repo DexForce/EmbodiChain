@@ -1,15 +1,14 @@
 # DexForce H1 motion tracking
 
 `DexForceH1MotionRL-v1` uses the floating, self-colliding H1 with the spherical
-foot model. It requires the matching official extensions, a CUDA device and a
-DexSim build with the native DexUni MuJoCo adjoint. Prepare the local reference
+foot model. It requires the matching official extensions, a CUDA device and
+MuJoCo Warp for forward-only physical sampling. Prepare the local reference
 library once with `learning/motion_tracking/prepare_lafan1.py` followed by
 `learning/motion_tracking/retarget_h1.py`. Both run through
 `embodichain run-example`. Keep the same `EMBODICHAIN_DATA_ROOT` across commands.
 
-The H1 runner defaults to the `model_based_full` RWM baseline. Choose
-`--config "$AGENTS/shac.yaml"` to differentiate the native simulation directly. Both
-recipes default to 4,096 environments and 10,000 policy updates.
+The `model_based_full` recipe uses 4,096 environments and 10,000 policy
+updates. The actor learns through a frozen world model during policy updates.
 
 ```bash
 AGENTS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/h1_motion/agents
@@ -23,7 +22,7 @@ embodichain run-example learning/motion_tracking/replay.py \
   ./h1-eval/run-1/trajectory.npz --output ./h1.mp4 --clips dance1_subject1
 ```
 
-The number of physical steps per update differs. Start with
+Start with
 `--num-envs 64 --updates 2 --eval-cap 96` for a bounded check.
 
 The 51 local frame anchors in `anchors.json` are diagnostics for the 50 Hz

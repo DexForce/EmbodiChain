@@ -70,7 +70,7 @@ def test_h1_gyro_conversion() -> None:
 @pytest.mark.subprocess_sim
 @pytest.mark.gpu
 @pytest.mark.slow
-def test_h1_same_step_and_bptt(tmp_path: Path) -> None:
+def test_h1_forward_only_same_step_reset(tmp_path: Path) -> None:
     """Use the installed H1 asset and a small synthetic archive, without LAFAN1."""
     poses = np.zeros((16, 38), np.float32)
     poses[:, 2] = 1.065
@@ -117,18 +117,19 @@ def _exercise(motion: str) -> None:
         assert not torch.equal(
             obs["policy"][0], info["terminal_observation"]["policy"][0]
         )
-        old = e.x[1].clone()
+        # Independent physical evaluation must not overwrite collection state.
+        old = e.x.clone()
+        e.advance(e.reference[e.frame], e.frame, torch.ones_like(a))
+        torch.testing.assert_close(e.x, old, rtol=0, atol=0)
         e.reset(options={"reset_ids": [0], "motion_frames": [0]})
-        torch.testing.assert_close(e.x[1], old)
+        torch.testing.assert_close(e.x[1], old[1])
         e.max_episode_steps = 2
         _, r2, _, timeout, info = e.step(a)
         assert timeout.tolist() == [False, True] and torch.equal(
             timeout, info["terminal_observation_mask"]
         )
-        (grad,) = torch.autograd.grad(r2[1] + r[1], a)
-        assert grad.isfinite().all() and grad[1].norm() > 0 and not grad[0].any()
-        f = e.frame.clone()
-        assert not e.detach_state()["policy"].requires_grad and torch.equal(f, e.frame)
+        assert not any(v.requires_grad for v in (r, r2, e.x, e.obs["policy"]))
+        assert not e.sim_cfg.physics_cfg.requires_grad
         with pytest.raises(ValueError, match="successor"):
             e.reset(options={"motion_frames": [7, 9]})
     finally:

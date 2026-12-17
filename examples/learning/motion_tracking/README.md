@@ -141,15 +141,14 @@ original G1 library.
 
 ## Shared training and evaluation CLI
 
-Use the same entry point for the G1 and H1 world models and for direct H1
-SHAC. The paths below resolve from the installed extensions. For G1, prepare
+Use the same entry point for the G1 and H1 world models. The paths below
+resolve from the installed extensions. For G1, prepare
 the G1 data only. For H1, run the conversion above first.
 
 ```bash
 TRACK=embodichain/extensions/tasks/configs/tasks/locomotion/tracking
 embodichain train-rl --config "$TRACK/g1_motion/agents/model_based_full.yaml" --output outputs/g1
 embodichain train-rl --config "$TRACK/h1_motion/agents/model_based_full.yaml" --output outputs/h1
-embodichain train-rl --config "$TRACK/h1_motion/agents/shac.yaml" --output outputs/shac
 ```
 
 To check a recipe, add `--num-envs 16 --updates 1 --eval-cap 32` to the chosen
@@ -189,19 +188,18 @@ The simulator advances at 200 Hz. Each 50 Hz control is held for four physics
 steps. For every joint the target is the next reference angle plus its scale
 times the residual clipped to ±16. The actor receives ten 99-value observation
 frames followed by ten 77-value goal frames. The critic receives 1,031
-privileged features. Goal indices stop at each clip end. Dynamics, history
-and the previous action remain continuous across SHAC gradient boundaries.
-The functional state advances independently of the render scene.
+privileged features. Goal indices stop at each clip end. Physical samples use
+the calibrated DexUni model and an independent MuJoCo Warp data buffer.
+The simulator runs forward only. Gradients pass through the learned model.
 
 | Recipe | Update | Physical collection |
 |---|---|---|
 | `model_based_full` | Ten eight-step RWM fits, then a 32-step policy rollout through the frozen model | 64 vector steps of prefill, then 0.4 policy updates per collection step |
-| `shac` | Direct analytic gradients, two 16-step segments per policy update | 32 physical steps per environment |
 
-The default recipe is `model_based_full`. Each H1 recipe uses one GPU, 4,096
+The `model_based_full` recipe uses one GPU, 4,096
 parallel environments, seed 0 and a budget of 10,000 policy updates. The RWM
 baseline collects 25,000 vector steps plus 64 prefill steps and performs 100,000
-world-model updates. Direct SHAC collects 320,000 vector steps. Use separate
+world-model updates. Use separate
 output directories. The common entry point logs actual
 physical and imagined transitions, model updates, losses and timing to
 `metrics.jsonl`. Update timing excludes setup, prefill, evaluation and saves.
@@ -210,9 +208,9 @@ The allocator high-water mark excludes non-PyTorch GPU allocations.
 ```bash
 # A short end-to-end check, including a resume to a total of three updates
 embodichain run-example learning/motion_tracking/train_h1.py \
-    --recipe shac --output ./h1-checkpoint-test --num-envs 64 --updates 2 --eval-cap 96
+    --recipe model_based_full --output ./h1-checkpoint-test --num-envs 64 --updates 2 --eval-cap 96
 embodichain run-example learning/motion_tracking/train_h1.py \
-    --recipe shac --output ./h1-checkpoint-test --num-envs 64 --updates 3 --eval-cap 96 --resume
+    --recipe model_based_full --output ./h1-checkpoint-test --num-envs 64 --updates 3 --eval-cap 96 --resume
 
 # Full baseline with the packaged budget
 embodichain run-example learning/motion_tracking/train_h1.py \
@@ -221,17 +219,15 @@ embodichain run-example learning/motion_tracking/train_h1.py \
 
 `--motion` overrides the input archive and `--clips` selects a space-separated
 subset. Use the same recipe, reference, batch and evaluation cap on resume.
-For an older baseline RWM or SHAC run with a different budget, use
+For an older RWM run with a different budget, use
 `--config <run>/config.json --output <run> --resume` to restore the saved recipe.
 `--updates` sets an absolute target within that recipe's budget.
 `latest.pt` holds optimizer and sampling state, episode cursors, RNGs and,
 for RWM, the model and transition replay. Reserve space for a multi-GB
 checkpoint and a second copy during atomic saves. `best.pt` and `last.pt`
-contain policy and critic snapshots. For a separate SHAC run from an RWM
-snapshot, pass `--recipe shac --initial-policy ./h1-rwm/best.pt` with a new
-output directory. This initializes new optimizers and physical episodes.
+contain policy and critic snapshots.
 
-Both recipes retain adaptive start sampling with 50% uniform, 40% current
+Adaptive start sampling uses 50% uniform, 40% current
 low-return and 10% historical low-return bins. The 51 bundled anchor offsets
 are used only for evaluation and apply to matching clip names and lengths.
 Each anchor has nine local tests, with eight required to pass.
