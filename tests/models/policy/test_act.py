@@ -30,8 +30,8 @@ import torch
 from embodichain.extensions.models.policy.act import load_act_policy, policy_fingerprint
 
 pytestmark = pytest.mark.skipif(
-    version("lerobot") != "0.6.1",
-    reason="Official ACT integration requires LeRobot 0.6.1",
+    version("lerobot") != "0.7.1",
+    reason="Official ACT integration requires LeRobot 0.7.1",
 )
 
 

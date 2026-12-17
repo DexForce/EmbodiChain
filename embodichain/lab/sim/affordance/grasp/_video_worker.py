@@ -66,6 +66,7 @@ def _record_manifest(manifest: Path) -> None:
             close_qpos=data["close_qpos"],
             calibration_fingerprint=data.get("calibration_fingerprint"),
             placements=placements,
+            contact_pose=data.get("contact_pose"),
             approach_filter=approach_filter,
         )
         if recorded:

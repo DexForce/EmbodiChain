@@ -1,19 +1,15 @@
-# Flexiv Rizon 4S
-
 `FlexivRizon4SCfg` integrates Flexiv's seven-axis Rizon 4S arm with its bare
 flange, original meshes and materials. The catalog ID is `FlexivRizon4S`.
 The preset has one `arm` control part, containing `joint1` through `joint7`;
 it does not attach a gripper or declare an `eef` control part.
 
-<div style="text-align: center;">
-  <img src="../../../_static/robots/flexiv_rizon4s.png" alt="Flexiv Rizon 4S in its official ready pose" style="height: 400px; width: auto;"/>
-</div>
+<a href="../../_static/robots/flexiv_rizon4s.png">Reference render · Rizon 4S in its ready pose</a>
 
 The image uses the catalog defaults and native OfflineRT with the same default
 lighting/render settings as the other robot resource pages. Camera and renderer
-settings are recorded in the [render manifest](../../../_static/robots/flexiv_rizon4s_render.json).
+settings are recorded in the [render manifest](../../_static/robots/flexiv_rizon4s_render.json).
 
-## Usage
+**Usage**
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -42,7 +38,7 @@ embodichain preview-robot --robot FlexivRizon4S --renderer rt
 embodichain preview-robot --robot FlexivRizon4S --headless --renderer no-render --max-steps 300
 ```
 
-## Assets and kinematic frames
+**Assets and kinematic frames**
 
 The approximately 0.8 MB Apache-2.0 asset archive is hosted in the
 [EmbodiChain Hugging Face dataset](https://huggingface.co/datasets/DexForceAI/embodichain_data/blob/main/robot_assets/FlexivRizon4S_v1.zip).
@@ -73,7 +69,7 @@ without assuming Franka or spherical-wrist dimensions.
 The initial joint positions are the official ready pose, in source order:
 `[0, -0.69813, 0, 1.570796, 0, 0.69813, 0]` radians.
 
-## Warp IK and optional reference alignment
+**Warp IK and optional reference alignment**
 
 The default `SSIKSolverCfg(backend="warp", geometry_mode="rr", rr_search="seed_local", ...)`
 runs the prepared Raghavan–Roth matrix-pencil solve on CPU or CUDA using Warp,
@@ -91,13 +87,13 @@ SciPy QZ test oracle. Finite lock sampling can miss a feasible interval; every
 query returns a validity mask and failure never invokes another solver.
 
 Explicit solver replacements remain authoritative; the original Pytorch
-configuration can be restored using the [numerical solver selection example](../../../overview/sim/motion/solvers/ssik_solver.md#selecting-the-numerical-solver).
+configuration can be restored using the [numerical solver selection example](../../overview/sim/motion/solvers/ssik_solver.md#selecting-the-numerical-solver).
 Optional pinned SSIK is used only for explicit numerical alignment with the packaged
 `flexiv_rizon4s.py` artifact. See
-[prepared SSIK models](../../../overview/sim/motion/solvers/ssik_solver.md#prepared-arx5-and-rizon4s-models)
+[prepared SSIK models](../../overview/sim/motion/solvers/ssik_solver.md#prepared-arx5-and-rizon4s-models)
 for configuration, acceptance and artifact rebuild details.
 
-## Published dynamics and simulation drives
+**Published dynamics and simulation drives**
 
 Link masses, centers of mass, complete inertia tensors, position limits and
 speed limits are preserved from the official URDF. No automatic mass scaling
@@ -144,7 +140,7 @@ cfg = FlexivRizon4SCfg.from_dict(
 )
 ```
 
-## Pinned sources
+**Pinned sources**
 
 - [Flexiv description, jazzy-v3.1](https://github.com/flexivrobotics/flexiv_description/tree/7d5dd28c3bbf66115b3e098d5df25c01c953104b):
   `config/Rizon4s`, `meshes/Rizon4s`, and the official Xacro macros.

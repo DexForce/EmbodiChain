@@ -48,7 +48,8 @@ def _arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     hand = parser.add_mutually_exclusive_group(required=True)
     hand.add_argument(
-        "--gripper", help="Catalog ID, e.g. DHPGI14080 or RobotiqArg2F140"
+        "--gripper",
+        help="Catalog ID, e.g. SO101Follower, DHPGI14080 or RobotiqArg2F140",
     )
     hand.add_argument(
         "--hand-config",
@@ -228,8 +229,16 @@ def _target(v, width, ratio):
         j.get("name"): j.get("type")
         for j in ET.parse(v.cfg.fpath).getroot().findall("joint")
     }
+    contact = cal.solve(widths, 0.0)[0]
+    delta = cal.contact_offsets(widths)[0].cpu().numpy()
     return dict(
         gripper=v.cfg.model_id,
+        contact_qpos=dict(zip(cal.joint_names, contact[0].tolist(), strict=True)),
+        contact_rotation_vector_rad=Rotation.from_matrix(delta[:3, :3])
+        .as_rotvec()
+        .tolist(),
+        contact_offset=delta.tolist(),
+        tcp_pose_right_offset=cal.tcp_offsets(widths)[0].tolist(),
         gap_range_m=[low, high],
         open_length_m=width,
         preload_ratio=ratio,
@@ -250,6 +259,7 @@ def _placement(v, labels, i, report):
         return (
             np.diag([1.0, -1.0, -1.0, 1.0])
             @ (torch.linalg.inv(v.root_contact) @ v.root_tcp).cpu().numpy()
+            @ np.asarray(report["tcp_pose_right_offset"])
         )[None]
     cal = v.calibration
     if labels["calibration_fingerprint"] != cal.fingerprint or list(
@@ -343,8 +353,11 @@ def _trial(v, pose, width, ratio, frames=None, links=()):
         ):
             frames.append(_record(v, elapsed, links))
 
+    # Both the test block and stored labels already include the TCP correction.
     kwargs = {} if ratio is None else dict(open_length=[width], preload_ratio=ratio)
-    result = v.validate(pose, after_substep=observe, **kwargs)[0]
+    result = v.validate(
+        pose, poses_are_corrected=True, after_substep=observe, **kwargs
+    )[0]
     result.update(
         peak_closing_speed_m_s=torch.stack(speeds).max().item(),
         peak_lateral_travel_mm=torch.stack(travel).max().item() * 1000,
@@ -441,6 +454,11 @@ def _show(server, v, report, frames, links, pose, actions):
         position=(0.0, 0.0, 0.0 if frames else -0.08),
     )
     contact = scene.add_frame("/contact", axes_length=0.02, axes_radius=0.0006)
+    nominal = (
+        scene.add_frame("/nominal", axes_length=0.012, axes_radius=0.00035)
+        if cal.is_hinged
+        else None
+    )
 
     def mesh(name, data, color, opacity):
         verts, faces = data
@@ -586,7 +604,9 @@ def _show(server, v, report, frames, links, pose, actions):
                 transforms = frame.links
                 origin = transforms[0] @ mount
                 _set_pose(obj, frame.obj)
-                measured_pads = np.linalg.inv(origin) @ transforms[1:3]
+                measured_pads = np.linalg.inv(origin) @ np.stack(
+                    [transforms[links.index(name)] for name in v.cfg.pad_links]
+                )
                 points = frame.endpoints
                 command = frame.command
                 result = report["trial"]
@@ -616,12 +636,25 @@ def _show(server, v, report, frames, links, pose, actions):
                 )
                 origin = np.diag([1.0, -1.0, -1.0, 1.0])
                 origin[:3, :3] = heading @ origin[:3, :3]
+                delta = cal.contact_offsets(widths)[0].cpu().numpy()
+                if nominal is not None:
+                    _set_pose(nominal, origin)
+                origin = origin @ delta
                 transforms = origin @ np.linalg.inv(fk[0] @ mount) @ fk
                 measured_pads = states[-1]
                 points = cal.measure(hand, q)[1][0].cpu().numpy()
                 command = q[0].tolist()
                 text += " · unloaded preview"
+                if cal.is_hinged:
+                    rot = Rotation.from_matrix(delta[:3, :3]).as_rotvec()
+                    text += (
+                        f"  \nContact qpos {equal[0, 0].item():.5f} rad"
+                        f"  \nContact rotation (rad) {rot.round(5)}"
+                        f"  \nTranslation (mm) {(delta[:3, 3] * 1000).round(2)}"
+                    )
             with server.atomic():
+                if nominal is not None:
+                    nominal.visible = not playback
                 _set_pose(contact, origin)
                 for i, node in visuals.items():
                     node.visible = show_hand.value

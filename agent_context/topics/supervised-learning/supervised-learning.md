@@ -48,7 +48,7 @@ recovery, expert coverage and ACT target boundaries.
   `embodichain.extensions.models.dynamics.rwm.sl_recipe:build_rwm_trainer`. Its model,
   state codec, objective, predictor and replay belong to that model family.
 - Visual ACT belongs to `embodichain.extensions.models.policy.act` and invokes LeRobot
-  0.6.1's official trainer rather than this SL trainer. `build_act_train_config`
+  0.7.1’s official trainer with Trackio disabled. `build_act_train_config`
   validates ordered data/control contracts; `load_act_policy` loads native
   weights and processors with a portable task/data manifest. The runtime uses
   the official temporal ensemble and resets it per episode. `examples/learning/act/`

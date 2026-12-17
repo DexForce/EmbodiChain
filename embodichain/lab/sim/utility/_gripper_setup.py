@@ -28,10 +28,12 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from embodichain.robot_registry import (
+    _robot_specs,
     _validate_gripper_command,
     _validate_gripper_description,
     _validate_gripper_drive_value,
     _validate_gripper_transform,
+    resolve_gripper_defaults,
     resolve_robot_cfg,
 )
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -135,7 +137,20 @@ def _gripper_cfg(
         for name, value in overrides.items():
             setattr(cfg, name, value)
     else:
-        cfg = resolve_robot_cfg(gripper, overrides, variant=variant)
+        # A standalone catalog class can own all its defaults. Only consult
+        # description providers when declared, and propagate provider errors.
+        description = (
+            resolve_gripper_defaults(gripper, variant=variant)
+            if "description_path" in _robot_specs().get(gripper, {})
+            else {}
+        )
+        if description.get("extract_subtree"):
+            # The catalog class can describe the entire arm, including an IK
+            # solver. Only mount the declared hand in the translation stage.
+            cfg = ParallelJawGripperCfg(variant=variant)
+            cfg._load_hand(description, overrides)
+        else:
+            cfg = resolve_robot_cfg(gripper, overrides, variant=variant)
     for name, value in drive_overrides.items():
         setattr(cfg.joint_drive_props, name, value)
     return cfg

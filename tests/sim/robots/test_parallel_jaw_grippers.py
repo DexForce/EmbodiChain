@@ -44,6 +44,13 @@ def _run_hands() -> None:
         ("TianjiMarvinGripper", "right"),
         ("RobotiqArg2F85", None),
         ("RobotiqArg2F140", None),
+        ("CobotMagicV70", None),
+        ("AgxGripper", None),
+        ("DH_AG95", None),
+        ("DH_PGC_140_50", None),
+        ("DH_PGC_140_50_M", None),
+        ("WheelTecFA2F", None),
+        ("ZH_CTM2F110", None),
     ]
     sim = SimulationManager(
         SimulationManagerCfg(
@@ -131,5 +138,5 @@ def test_native_parallel_jaw_configs_follow_independent_open_close_commands(
     # A native early-exit with status zero must not masquerade as a passed test.
     assert report.is_file(), result.stdout + result.stderr
     hands = json.loads(report.read_text())
-    assert len(hands) == 8
+    assert len(hands) == 15
     assert all(item["max_motion"] > 0.001 for item in hands)

@@ -339,6 +339,33 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     validator.sim.open_viewer.assert_not_called()
 
 
+def test_hinged_offset_applies_once_to_width_trials_only(
+    trial_validator: GraspValidator,
+) -> None:
+    trial = trial_validator
+    trial.cfg.control_parts = {"eef": ["pivot"]}
+    trial.hand.joint_names = ["stage_0", "stage_1", "stage_2", "pivot"]
+    correction = torch.eye(4)[None]
+    correction[0, 0, 3] = 0.005
+    trial.calibration = SimpleNamespace(
+        is_hinged=True,
+        solve=lambda widths, ratio: (torch.tensor([[0.2]]), widths, widths > 0),
+        tcp_offsets=lambda widths: correction,
+    )
+    nominal = np.eye(4)[None]
+    nominal[0, :2, :2] = [[0, -1], [1, 0]]
+    trial.validate(nominal, open_length=[0.025])
+    (start,) = trial.hand.set_local_pose.call_args.args
+    torch.testing.assert_close(start[0, :3, 3], torch.tensor([0.0, 0.005, -0.08]))
+    trial.validate(
+        nominal @ correction.numpy(), open_length=[0.025], poses_are_corrected=True
+    )
+    torch.testing.assert_close(trial.hand.set_local_pose.call_args.args[0], start)
+    trial.validate(nominal)
+    (fixed,) = trial.hand.set_local_pose.call_args.args
+    torch.testing.assert_close(fixed[0, :3, 3], torch.tensor([0.0, 0.0, -0.08]))
+
+
 def test_width_targets_follow_native_joint_order_and_hold_through_lift(
     trial_validator: GraspValidator,
 ) -> None:
@@ -359,12 +386,13 @@ def test_width_targets_follow_native_joint_order_and_hold_through_lift(
         torch.zeros(2, dtype=torch.bool),
     )
     trial.calibration = SimpleNamespace(
+        is_hinged=False,
         solve=lambda widths, ratio: solve_gripper_opening(
             torch.tensor([0.08, 0.0]),
             torch.tensor([[-0.04, 0.04], [0.0, 0.0]]),
             widths,
             ratio,
-        )
+        ),
     )
     poses = trial.initial.numpy()
     with pytest.raises(ValueError, match="open_length"):

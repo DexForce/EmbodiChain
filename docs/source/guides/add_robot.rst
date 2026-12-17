@@ -53,12 +53,12 @@ Checklist
    ``extensions/src/embodichain/extensions/robots/__init__.py`` and its ID, class import path, defaults,
    and control metadata in ``extensions/src/embodichain/extensions/robots/_catalog.py``. External packages
    advertise a catalog through an ``embodichain.robots`` entry point.
-9. **Add documentation** — create
-   ``docs/source/resources/robot/<vendor>/<model>.md`` and include it in the
-   owning vendor's ``index.rst`` and the Robots overview. Reuse the
-   source namespace; community projects with an unknown manufacturer use their
-   project namespace. Add an index for a new vendor or project and link it from
-   ``resources/robot/index.rst``. Generic composition remains separate.
+9. **Add documentation** — write the model notes in
+   ``docs/source/resources/robot/<vendor>/<model>.md``. Add a family entry to
+   ``resources/robot/catalog.yaml`` under the same category as the Ecosystem
+   gallery. Supply the portrait, format, stable anchor and exact preset IDs.
+   The build reads configuration classes, variants and DOFs from the registry.
+   Use the category page as the base for relative links in notes.
 10. **Test** — a ``__main__`` smoke test + the DOF drift guard + ``preview-asset`` CLI.
 
 Refresh the editable install after changing package entry-point metadata, then

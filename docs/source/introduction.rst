@@ -1,5 +1,12 @@
-EmbodiChain
-============
+.. _embodichain:
+
+|readme-logo| EmbodiChain
+=========================
+
+.. image:: ../../assets/imgs/embodichain-architecture-animated.svg
+   :alt: EmbodiChain system architecture, from simulation inputs and task execution to robot learning, deployment, and evaluation
+   :width: 100%
+   :class: dark-light
 
 **EmbodiChain** is a unified, GPU-accelerated platform for **Generative
 Simulation and Model Learning in Physical AI**. It integrates
@@ -219,3 +226,9 @@ citing our work:
       year = {2025},
       journal = {TechRxiv}
    }
+
+.. |readme-logo| image:: ../../assets/imgs/embodichain-mark.svg
+   :alt:
+   :height: 25px
+   :align: middle
+   :class: dark-light no-scaled-link

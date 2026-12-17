@@ -35,6 +35,8 @@ from embodichain.lab.sim.utility.cfg_utils import merge_robot_cfg
 from embodichain.lab.sim.utility.solver_utils import create_pk_serial_chain
 from embodichain.utils import configclass
 
+from . import _URDF_PATH
+
 if TYPE_CHECKING:
     import pytorch_kinematics as pk
 
@@ -53,7 +55,7 @@ _ARM_JOINTS = [
 class SO101FollowerCfg(RobotCfg):
     """Configure the five-axis SO101 follower and its actuated jaw.
 
-    Simulation and serial chains share the official ``so101_new_calib.urdf``.
+    Simulation and serial chains share the VisACD ``so101_new_calib.urdf``.
     Motor gains, friction, armature and effort follow the pinned upstream
     ``joints_properties.xml``; these are simulation references, not identified
     hardware parameters. Link mass, COM and inertia remain asset-owned.
@@ -82,9 +84,7 @@ class SO101FollowerCfg(RobotCfg):
             components=[
                 {
                     "component_type": "arm",
-                    "urdf_path": get_data_path(
-                        "SO101FollowerAssets/so101_new_calib.urdf"
-                    ),
+                    "urdf_path": get_data_path(_URDF_PATH),
                 }
             ]
         )

@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from math import cos, sin
 
+from . import _URDF_PATH
+
 __all__ = ["get_gripper_defaults"]
 
 
@@ -57,8 +59,8 @@ def get_gripper_defaults(variant: str | None = None) -> dict[str, object]:
     return {
         "catalog_id": "SO101Follower",
         "model_id": "so101_follower_jaw",
-        "fpath": "SO101FollowerAssets/so101_new_calib.urdf",
-        "source_sha256": "3a65d2d35e68a8d2f0c2cc176d19b884506543c93ba72980145b80abe276022c",
+        "fpath": _URDF_PATH,
+        "source_sha256": "347a81c578c0d3bf5605e0796d79cdfcf76cc5cbc4324149a19e5309e27a0125",
         "extract_subtree": True,
         "root_link": "gripper_link",
         "reference_link": "gripper_frame_link",

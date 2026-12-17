@@ -23,6 +23,8 @@ from typing import Any
 
 __all__ = ["SO101FollowerCfg"]
 
+_URDF_PATH = "SO101FollowerVis/so101_new_calib.urdf"
+
 
 def __getattr__(name: str) -> Any:
     if name != "SO101FollowerCfg":

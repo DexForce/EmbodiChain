@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Pinned official SO101 follower descriptions, meshes and motor references."""
+"""Official SO101 follower assets and the VisACD collision variant."""
 
 from __future__ import annotations
 
@@ -26,10 +26,13 @@ from urllib.request import urlopen
 
 import open3d as o3d
 
-from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
+from embodichain.data.constants import (
+    EMBODICHAIN_DEFAULT_DATA_ROOT,
+    EMBODICHAIN_DOWNLOAD_PREFIX,
+)
 from embodichain.data.dataset import EmbodiChainDataset, _dataset_download_lock
 
-__all__ = ["SO101FollowerAssets"]
+__all__ = ["SO101FollowerAssets", "SO101FollowerVis"]
 
 _REVISION = "a758567c3978dfeefe282ede0500085a48fe8f78"
 _SOURCE_ROOT = f"https://raw.githubusercontent.com/TheRobotStudio/SO-ARM100/{_REVISION}"
@@ -122,3 +125,25 @@ class SO101FollowerAssets(EmbodiChainDataset):
                     )
                     url = f"{_SOURCE_ROOT}/{source}"
                 _ensure_file(url, Path(self.extract_dir) / relative, digest)
+
+
+class SO101FollowerVis(EmbodiChainDataset):
+    """Download the SO101 follower URDF, meshes and motor references.
+
+    The fixed jaw and housing use eight VisACD hulls. The servo retains its
+    own collider. Load the robot with
+    ``get_data_path("SO101FollowerVis/so101_new_calib.urdf")``.
+
+    Args:
+        data_root: Optional asset cache root.
+    """
+
+    archive_md5: str = "62a7fb8d809e67b8858018870722d51c"
+
+    def __init__(self, data_root: str | None = None) -> None:
+        descriptor = o3d.data.DataDescriptor(
+            f"{EMBODICHAIN_DOWNLOAD_PREFIX}robot_assets/SO101FollowerVisACD8.zip",
+            self.archive_md5,
+        )
+        root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
+        super().__init__(type(self).__name__, descriptor, root)

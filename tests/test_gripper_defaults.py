@@ -26,7 +26,10 @@ import sys
 
 import pytest
 
-from embodichain.robot_registry import resolve_gripper_defaults
+from embodichain.robot_registry import (
+    _validate_gripper_description,
+    resolve_gripper_defaults,
+)
 
 
 @pytest.mark.parametrize(
@@ -62,6 +65,53 @@ def test_native_defaults_preserve_qualified_width_and_commands(
     )
 
 
+@pytest.mark.parametrize(
+    "name,independent,mimic",
+    [
+        ("CobotMagicV70", 1, 1),
+        ("AgxGripper", 1, 2),
+        ("DH_AG95", 1, 5),
+        ("DH_PGC_140_50", 1, 1),
+        ("DH_PGC_140_50_M", 1, 1),
+        ("WheelTecFA2F", 1, 1),
+        ("ZH_CTM2F110", 2, 4),
+    ],
+)
+def test_native_joint_space_grippers_do_not_declare_grasp_geometry(
+    name: str, independent: int, mimic: int
+) -> None:
+    from embodichain.robot_registry import _robot_specs
+
+    defaults = resolve_gripper_defaults(name)
+    metadata = _robot_specs()[name]
+    assert metadata["dof"] == independent
+    assert len(metadata["mimic_joints"]) == mimic
+    assert len(defaults["control_parts"]["eef"]) == independent + mimic
+    assert not defaults["grasp_generators"]
+    assert defaults["root_from_contact_frame"] is None
+    assert defaults["min_opening_width"] is None
+    assert defaults["max_opening_width"] is None
+    assert defaults["joint_commands"]["open"] != defaults["joint_commands"]["grasp"]
+    for command in defaults["joint_commands"].values():
+        for joint, position in command.items():
+            lo, hi = defaults["qpos_limits"][joint]
+            assert lo <= position <= hi
+
+
+def test_gripper_generator_requires_complete_contact_geometry() -> None:
+    defaults = resolve_gripper_defaults("AgxGripper")
+    with pytest.raises(ValueError, match="max_opening_width"):
+        _validate_gripper_description(dict(defaults, min_opening_width=0.01))
+    with pytest.raises(ValueError, match="min_opening_width"):
+        _validate_gripper_description(
+            dict(
+                defaults,
+                grasp_generators=["antipodal_parallel_jaw"],
+                collision_links=["gripper_link1", "gripper_link2"],
+            )
+        )
+
+
 def test_static_descriptions_do_not_import_runtime_or_access_assets():
     code = """
 import sys
@@ -72,6 +122,8 @@ class Fence:
 sys.meta_path.insert(0, Fence())
 from embodichain.robot_registry import resolve_gripper_defaults
 for name in ("FrankaPandaHand", "DHPGI14080", "CobotMagicV100Gripper", "PikaGripper", "RobotiqArg2F85", "RobotiqArg2F140", "SO101Follower"):
+    resolve_gripper_defaults(name)
+for name in ("CobotMagicV70", "AgxGripper", "DH_AG95", "DH_PGC_140_50", "DH_PGC_140_50_M", "WheelTecFA2F", "ZH_CTM2F110"):
     resolve_gripper_defaults(name)
 for side in ("left", "right"):
     resolve_gripper_defaults("TianjiMarvinGripper", variant=side)
@@ -647,6 +699,30 @@ def test_joint_only_binding_needs_no_solver_and_accepts_source_order_limit_array
     cfg.qpos_limits = {"gripper_finger[12]_joint_1": [0.0, 0.01]}
     with pytest.raises(ValueError, match="limits"):
         prepare_robot_grippers(cfg)
+
+
+def test_standalone_cobotmagic_urdf_uses_only_local_meshes(tmp_path, monkeypatch):
+    from embodichain import data
+    from embodichain.lab.sim.utility._gripper_setup import _gripper_cfg
+
+    mesh = tmp_path / "Visual/gripper_base_v100.dae"
+    mesh.parent.mkdir()
+    mesh.touch()
+    hand = tmp_path / "urdf/hand.urdf"
+    hand.parent.mkdir()
+    hand.write_text(
+        '<robot name="local"><link name="gripper_base"><visual><geometry>'
+        '<mesh filename="../Visual/gripper_base_v100.dae"/>'
+        "</geometry></visual></link></robot>"
+    )
+    monkeypatch.setattr(
+        data,
+        "get_data_path",
+        lambda path: pytest.fail(f"Unexpected catalog lookup: {path}"),
+    )
+    cfg = _gripper_cfg("CobotMagicV100Gripper", gripper_urdf=hand)
+    assert Path(cfg.fpath) == hand
+    assert Path(cfg.urdf_cfg.components["hand"]["urdf_path"]) == hand
 
 
 def test_native_drive_mapping_and_optional_resource_corrections(tmp_path, monkeypatch):
