@@ -10,9 +10,16 @@ library once with `learning/motion_tracking/prepare_lafan1.py` followed by
 The `model_based_full` recipe uses 4,096 environments and 10,000 policy
 updates. The actor learns through a frozen world model during policy updates.
 
+`shac.yaml` selects the separate `dexuni_shac` deployment. It requires a
+DexSim build with the native MuJoCo adjoint and multi-contact fixes. It uses
+the same 4,096 environments and 10,000 updates. Its gradients pass directly
+through the physical simulator. Use `--initial-policy ./h1-rwm/best.pt` to
+initialize a new SHAC run from the RWM actor and critic.
+
 ```bash
 AGENTS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/h1_motion/agents
 embodichain train-rl --config "$AGENTS/model_based_full.yaml" --output ./h1-rwm
+embodichain train-rl --config "$AGENTS/shac.yaml" --output ./h1-shac
 embodichain eval-policy ./h1-rwm --checkpoint best
 
 # Export trajectories for FastRT.

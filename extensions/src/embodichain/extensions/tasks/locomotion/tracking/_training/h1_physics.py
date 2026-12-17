@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Forward-only physical sampling for H1's learned world model."""
+"""H1 physical transitions for learned-model collection and direct SHAC."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from typing import Any
 
 import mujoco_warp as mjw
 import torch
+import numpy as np
 from torch import Tensor
 import warp as wp
 
@@ -122,3 +123,19 @@ class ForwardDynamics:
                 wp.capture_launch(self.graph, stream=stream)
         ok = (self._invalid == 0) & (self._overflow == 0)
         return torch.cat((self.qpos, self.qvel), dim=1), ok
+
+
+class AdjointDynamics:
+    """Retain the native DexUni graph for all four substeps of one control."""
+
+    def __init__(self, service: Any) -> None:
+        if service is None or not np.isclose(service.dt, profile.PHYSICS_DT):
+            raise ValueError("H1 SHAC requires an enabled 5 ms DexUni MuJoCo adjoint")
+        self.service = service
+
+    def __call__(self, x: Tensor, control: Tensor) -> tuple[Tensor, Tensor]:
+        finite = []
+        for _ in range(profile.STEPS_PER_CONTROL):
+            x, contacts = self.service.step_mujoco(x, control)
+            finite.append(contacts.raw.detach().isfinite().all((1, 2)))
+        return x, torch.stack(finite).all(0)

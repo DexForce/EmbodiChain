@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Shared run lifecycle for online motion tracking."""
+"""Run lifecycle shared by physical SHAC and both online motion workflows."""
 
 from __future__ import annotations
 

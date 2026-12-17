@@ -7,3 +7,6 @@ deployments:
   dexuni:
     config: env.dexuni.yaml
     note: Requires CUDA, MuJoCo Warp and prepared LAFAN1H1 motions.
+  dexuni_shac:
+    config: env.dexuni_shac.yaml
+    note: Direct SHAC requires the native DexUni MuJoCo adjoint and CUDA.
