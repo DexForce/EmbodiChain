@@ -951,6 +951,7 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
             bool(trainer.cfg.deterministic_actions),
             bool(trainer.cfg.clip_actions_to_space),
             float(trainer.cfg.action_adjoint_max_norm),
+            float(trainer.cfg.action_adjoint_clip_quantile),
             trainer.observation_normalizer is not None,
             isinstance(trainer.algorithm, APGActorCritic),
             float(trainer.algorithm.cfg.gamma),
@@ -1081,6 +1082,7 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
         self._grad_stats = (
             BatchedGradientNormStats(device)
             if trainer.cfg.action_adjoint_max_norm > 0.0
+            or trainer.cfg.action_adjoint_clip_quantile > 0.0
             else None
         )
         self._has_valid_mask = False
@@ -1117,6 +1119,7 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
         deterministic = bool(trainer.cfg.deterministic_actions)
         clip_actions = bool(trainer.cfg.clip_actions_to_space)
         adjoint_max_norm = float(trainer.cfg.action_adjoint_max_norm)
+        adjoint_quantile = float(trainer.cfg.action_adjoint_clip_quantile)
         use_separate_critic_obs = bool(
             getattr(policy, "uses_separate_critic_obs", False)
         )
@@ -1179,10 +1182,12 @@ class CUDAGraphTruncatedBPTTStrategy(BPTTStrategy):
                     torch.minimum(action, self._g_action_high),
                     self._g_action_low,
                 )
-            if adjoint_max_norm > 0.0 and action.requires_grad:
+            if (
+                adjoint_max_norm > 0.0 or adjoint_quantile > 0.0
+            ) and action.requires_grad:
                 action.register_hook(
-                    lambda grad, max_n=adjoint_max_norm, st=stats: clip_batched_gradient_norm(
-                        grad, max_n, st
+                    lambda grad, max_n=adjoint_max_norm, st=stats, q=adjoint_quantile: clip_batched_gradient_norm(
+                        grad, max_n, st, q
                     )
                 )
 
