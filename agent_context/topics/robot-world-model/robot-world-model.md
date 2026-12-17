@@ -60,6 +60,13 @@ policy performance.
 
 ## Online motion learning
 
+The G1 example also accepts `--learner xmimic-v2` with the full CSV directory
+and a fresh output. Its private learner replaces the default APG training
+loop. `_newton_stream.py` keeps physical stepping, randomization and resets in
+`UnitreeG1MotionRL-v1`. This path takes full setpoints, flips encoder offset
+sign for the learner and writes XMimic v2 EMA actors. The following APG
+configuration, replay, restore and evaluation contracts apply to the default route.
+
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.
