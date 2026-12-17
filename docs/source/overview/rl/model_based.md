@@ -221,47 +221,13 @@ newton_cfg = diff_cfg.to_dexsim_newton_cfg(dt=0.01, num_substeps=1, device="cuda
 # self._init_diff_mujoco(scene.functional_dynamics, diff_cfg)
 ```
 
-Enable **Gradient-based Adversarial Domain Randomization (Grad-AdvDR)** on any
-environment implementing
-{class}`~embodichain.learning.rl.env.DifferentiablePhysicsParamsProtocol` (either
-managed Gym `DifferentiableEnv` with `env.differentiation.params` or a
-standalone `DiffMuJoCoEnvMixin` env) via `trainer.adversarial_dr`
-({class}`~embodichain.learning.rl.adversarial_dr.AdversarialDRCfg` and
-{class}`~embodichain.learning.rl.adversarial_dr.GradAdvDRController`):
-
-- Splits parallel worlds into an adversarial cohort (`adv_frac`) that applies
-  projected gradient ascent (`update_mode: sign` or `normalized`) on the policy
-  loss within physical bounds `[lo, hi]`, and a uniform anchor cohort refreshed
-  every update to prevent forgetting.
-- Skips the adversarial ascent automatically whenever the policy update is
-  skipped or parameter gradients are non-finite.
-
-| Option (`trainer.adversarial_dr`) | Default | Effect |
-| --- | --- | --- |
-| `enabled` | `true` | Enable or disable adversarial parameter updates. |
-| `adv_frac` | `0.5` | Fraction of parallel worlds assigned to the adversarial cohort `(0, 1]`; remaining worlds form the uniform anchor cohort. |
-| `adv_alpha` | `0.10` | Step size as a fraction of each parameter's `[lo, hi]` span. |
-| `adv_warmup_updates` | `40` | Initial updates that sample all worlds uniformly before adversarial ascent begins. |
-| `adv_interval` | `2` | Perform an adversarial ascent step every `N` policy updates after warmup. |
-| `adv_reseed_every_adv` | `4` | Every `K` taken adversarial steps (`0` disables), reseed `adv_reseed_frac` of the adversarial cohort uniformly. |
-| `adv_reseed_frac` | `0.25` | Fraction of adversarial worlds reseeded at each reseed boundary. |
-| `update_mode` | `"sign"` | `"sign"` (FGSM-style step) or `"normalized"` (RMS-normalized clipped gradient). |
-| `grad_eps` | `1e-8` | Minimum finite `|grad|` threshold for updating a parameter entry. |
-| `seed` | `null` | Optional isolated RNG seed persisted in schema-v2 checkpoints. |
-
-```yaml
-trainer:
-  adversarial_dr:
-    enabled: true
-    adv_frac: 0.5
-    adv_alpha: 0.10
-    adv_warmup_updates: 20
-    adv_interval: 2
-    adv_reseed_every_adv: 4
-    adv_reseed_frac: 0.25
-    update_mode: sign
-    seed: 7
-```
+To train against difficult combinations of physical parameters, give each
+target parameter per-world values (`batched=True`) and finite bounds. Enable
+`trainer.adversarial_dr` in the agent recipe. The controller uses the
+gradients from the selected BPTT strategy to move a subset of worlds toward
+higher policy loss. See the {doc}`Grad-AdvDR guide <adversarial_dr>` for the
+update rule, configuration defaults, custom environments, and a comparison
+with uniform randomization.
 
 (rl-differentiable-scene-tasks)=
 ## Implementing a differentiable Gym Scene task
