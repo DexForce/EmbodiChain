@@ -78,9 +78,11 @@ count and retains each robot's task metrics. Compare evaluation reports by
 completion, coverage and mean normalized return within one task. The reward
 definitions and contact models differ across robots.
 
-Both G1 scene presets use `update_data_interval: 1` for explicit state writes
-on DexSim 0.7.0. Keep the same physical settings for checkpoint recovery.
-A previous run configured for interval zero requires a compatible simulator.
+Both G1 presets default to `update_data_interval: 1`. The G1 task also
+supports `0` on backends with complete-world articulation resets. For MuJoCo
+Warp the option is in `solver_cfg`. For DexUni it is in
+`solver_cfg.mujoco_options`. Keep the same setting across training and
+checkpoint recovery. See [Newton articulation resets](../sim/sim_articulation.md#newton-articulation-resets).
 
 ## APG algorithms and BPTT strategies
 

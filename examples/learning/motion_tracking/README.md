@@ -171,10 +171,11 @@ the actor and critic. Use the `online` rows' `update`, `physical_steps`,
 physical collection steps. H1 `iteration` counts policy updates. For a G1
 resume the replay refill contributes to physical transitions.
 
-Both packaged G1 scenes select `update_data_interval: 1` for articulation
-state writes on DexSim 0.7.0. Earlier interval-zero checkpoints retain their
-original scene requirements. The example commands below forward to the
-same training implementation and retain their robot-specific options.
+Both G1 scenes default to `update_data_interval: 1`. For interval-zero
+runs use a backend that supports complete-world state resets. Keep the
+training and evaluation solver settings consistent. The example commands
+below forward to the same training implementation and retain their
+robot-specific options.
 
 ## Train and evaluate DexForce H1
 

@@ -97,10 +97,10 @@ checkpoint recovery, output schema and physical convergence criteria.
 
 ## State synchronization and complete-clip evaluation
 
-Both G1 scenes use `update_data_interval: 1`. DexSim 0.7.0 requires per-substep
-synchronization when the task writes the floating-base articulation state at
-reset. The saved Gym configuration records this choice. Interval-zero snapshots
-require a runtime supporting state injection with that setting.
+Both G1 scenes default to `update_data_interval: 1`. For `0`, initial
+joint positions and episode resets use complete solver-world writes with
+`clear_dynamics=True`. Keep the same synchronization mode on resume. Normal
+control steps continue to send position targets.
 
 ```bash
 CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents

@@ -93,7 +93,7 @@ and `eval-policy`. See
 transitions and imagination. `loop.py` and `checkpoint.py` share logging,
 policy snapshots, trainer state and run manifests across G1 RWM, H1 RWM and
 H1 direct SHAC. Resume with `latest.pt`. G1 refills measured replay, H1
-restores it. G1 scene presets require synchronized articulation writes.
+restores it. G1 defaults to every-step synchronization. See [solver-world resets](../simulation-system/lifecycle.md) for sparse MuJoCo inputs.
 The task's `agents/model_based*.yaml` configs distinguish functional tests,
 four-clip development, complete 40-clip convergence and frozen-WM policy tests.
 The full recipe uses 60,000 collection iterations, no model-only warmup and
