@@ -492,7 +492,7 @@ topics:
   keywords: [train-rl, Trainer, trainer.gym_config, learning_env, RolloutKind, DifferentiableTrainer,
     BPTT, BPTTStrategy, CheckpointedBPTTStrategy, AdaptiveTruncatedBPTTStrategy, AHAC,
     checkpointed_bptt, register_bptt_strategy,
-    DiffMuJoCoCfg, DiffMuJoCoEnvMixin, GradAdvDRController, Grad-AdvDR,
+    GradAdvDRController, Grad-AdvDR,
     PPO, GRPO, APG, APGActorCritic, apg_actor_critic, SyncCollector, ScheduledDifferentiableEnvProtocol, DifferentiableRolloutSpec,
     complete rollout, full horizon, gradient accumulation, action adjoint, observation normalization,
     ActorCritic, AuxiliaryTask, ContactPrediction, TemporalActor, TemporalActorCfg,
@@ -506,7 +506,6 @@ topics:
   - embodichain/learning/rl/utils/trainer.py
   - embodichain/learning/rl/differentiable_trainer.py
   - embodichain/learning/rl/bptt.py
-  - embodichain/learning/rl/diff_mujoco.py
   - embodichain/learning/rl/adversarial_dr.py
   - embodichain/learning/rl/evaluation.py
   - embodichain/learning/rl/gradients.py
