@@ -349,13 +349,133 @@ def test_override_can_promote_an_alias_without_hiding_a_canonical_mode(
 
 
 def test_advanced_strategies_are_registered_with_aliases() -> None:
+    from types import SimpleNamespace
+    import gymnasium as gym
+    from embodichain.learning.rl import (
+        AdversarialDRCfg,
+        DifferentiationSpec,
+        TruncatedBPTTStrategy,
+    )
+
     names = get_registered_bptt_strategy_names()
-    assert "checkpointed_bptt" in names
-    assert "adaptive_truncated_bptt" in names
+    assert names == [
+        "adaptive_truncated_bptt",
+        "checkpointed_bptt",
+        "complete",
+        "segmented",
+    ]
     assert normalize_rollout_mode("checkpointed") == "checkpointed_bptt"
     assert normalize_rollout_mode("ahac") == "adaptive_truncated_bptt"
+    assert normalize_rollout_mode("truncated_bptt") == "segmented"
     assert isinstance(build_bptt_strategy("checkpointed"), CheckpointedBPTTStrategy)
     assert isinstance(build_bptt_strategy("ahac"), AdaptiveTruncatedBPTTStrategy)
+
+    eager = build_bptt_strategy("segmented")
+    assert isinstance(eager, TruncatedBPTTStrategy)
+    assert eager.use_cuda_graph is False
+
+    cg = build_bptt_strategy("segmented", use_cuda_graph=True, warmup_steps=3)
+    assert isinstance(cg, TruncatedBPTTStrategy)
+    assert cg.use_cuda_graph is True
+    assert cg.warmup_steps == 3
+
+    # Eager and CUDA-Graph modes share identical segmented checkpoint semantics.
+    cfg_eager = DifferentiableTrainerCfg(
+        rollout_mode="segmented", segment_length=8, update_horizon=8
+    )
+    cfg_cg = DifferentiableTrainerCfg(
+        rollout_mode="segmented",
+        use_cuda_graph=True,
+        segment_length=8,
+        update_horizon=8,
+    )
+    assert eager.checkpoint_trainer_config(
+        cfg_eager, SimpleNamespace(), 8
+    ) == cg.checkpoint_trainer_config(cfg_cg, SimpleNamespace(), 8)
+
+    # load_state_dict must invalidate captured CUDA graphs on resume.
+    assert cg._cuda_graph_runner is not None
+    cg._cuda_graph_runner._graph = SimpleNamespace()  # type: ignore[assignment]
+    cg._cuda_graph_runner._critic_graph = SimpleNamespace()  # type: ignore[assignment]
+    cg.load_state_dict({}, cfg_cg)
+    assert cg._cuda_graph_runner._graph is None
+    assert cg._cuda_graph_runner._critic_graph is None
+
+    with pytest.raises(ValueError, match="use_cuda_graph=True"):
+        TruncatedBPTTStrategy(use_cuda_graph=False, warmup_steps=3)
+
+    with pytest.raises(ValueError, match="adversarial_dr"):
+        cg.validate_config(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=True,
+                segment_length=8,
+                update_horizon=8,
+                adversarial_dr=AdversarialDRCfg(enabled=True),
+            ),
+            8,
+        )
+    cpu_env = SimpleNamespace(
+        device=torch.device("cpu"),
+        capture_checkpoint_state=lambda: ((), {}),
+        restore_checkpoint_state=lambda t, m: None,
+        single_observation_space=gym.spaces.Box(-1.0, 1.0, shape=(4,)),
+    )
+    with pytest.raises(ValueError, match="CUDA"):
+        cg.validate_env(cpu_env)
+    no_replay_env = SimpleNamespace(
+        device=torch.device("cuda:0"),
+        capture_checkpoint_state=lambda: ((), {}),
+        restore_checkpoint_state=lambda t, m: None,
+        differentiation_spec=DifferentiationSpec(
+            "dynamics", "same_step", 0.01, checkpoint_replay=False
+        ),
+        single_observation_space=gym.spaces.Box(-1.0, 1.0, shape=(4,)),
+    )
+    with pytest.raises(ValueError, match="checkpoint_replay"):
+        cg.validate_env(no_replay_env)
+    dict_obs_env = SimpleNamespace(
+        device=torch.device("cuda:0"),
+        capture_checkpoint_state=lambda: ((), {}),
+        restore_checkpoint_state=lambda t, m: None,
+        differentiation_spec=DifferentiationSpec(
+            "dynamics", "same_step", 0.01, checkpoint_replay=True
+        ),
+        single_observation_space=gym.spaces.Dict(
+            {"a": gym.spaces.Box(-1.0, 1.0, shape=(4,))}
+        ),
+    )
+    with pytest.raises(ValueError, match="1-D Box"):
+        cg.validate_env(dict_obs_env)
+
+    # Unsupported strategies fail fast when use_cuda_graph=True is requested.
+    env = _CheckpointedControlEnv(num_envs=2, dtype=torch.float32)
+    policy, algo = _make_policy_and_algo("apg", dtype=torch.float32)
+    with pytest.raises(ValueError, match="does not support use_cuda_graph=True"):
+        DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="complete",
+                use_cuda_graph=True,
+                segment_length=4,
+                update_horizon=4,
+            ),
+            env,
+            policy,
+            algo,
+        )
+    with pytest.raises(ValueError, match="Conflicting use_cuda_graph"):
+        DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=True,
+                bptt_options={"use_cuda_graph": False},
+                segment_length=4,
+                update_horizon=4,
+            ),
+            env,
+            policy,
+            algo,
+        )
 
 
 @pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])

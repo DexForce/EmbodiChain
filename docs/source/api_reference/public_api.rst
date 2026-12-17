@@ -7891,3 +7891,34 @@ different velocity and force control laws.
 
 .. autoclass:: DifferentiableHoverEnv
    :members:
+
+Differentiable quadruped velocity tracking task
+-----------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.velocity.diff_quadruped
+
+An 18-DOF floating-base quadruped velocity tracking task on DexUni MuJoCo
+analytic adjoints with 12 actuated leg joints and spherical feet.
+
+.. autosummary::
+
+   DiffQuadrupedTrackEnv
+
+.. autoclass:: DiffQuadrupedTrackEnv
+   :members:
+
+Force-controlled box slide task
+-------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.force_slide
+
+A force-controlled non-prehensile box sliding task that regulates a constant
+normal contact force via differentiable DexUni MuJoCo contact views while
+dragging a free box to randomized 2D goals.
+
+.. autosummary::
+
+   ForceSlideEnv
+
+.. autoclass:: ForceSlideEnv
+   :members:

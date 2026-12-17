@@ -1,0 +1,45 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/velocity/diff_quadruped/env.yaml
+  exp_name: diff_quadruped_ppo
+  num_envs: 256
+  device: cuda:0
+  seed: 0
+  iterations: 38
+  buffer_size: 32
+  headless: true
+policy:
+  name: actor_critic
+  actor_obs_normalization: true
+  critic_obs_normalization: true
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes: [256, 128]
+      activation: elu
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes: [256, 128]
+      activation: elu
+  initial_action_std: 0.4
+algorithm:
+  name: ppo
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0005
+    schedule: adaptive
+    desired_kl: 0.015
+    minimum_learning_rate: 1.0e-05
+    maximum_learning_rate: 0.01
+    n_epochs: 5
+    num_mini_batches: 4
+    batch_size: 2048
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_coef: 0.2
+    ent_coef: 0.005
+    vf_coef: 1.0
+    use_clipped_value_loss: true
+    max_grad_norm: 1.0

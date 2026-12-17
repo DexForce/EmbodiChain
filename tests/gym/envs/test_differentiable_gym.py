@@ -690,6 +690,111 @@ def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> No
             fn()
 
 
+def test_managed_env_initial_physical_state_graph_mode_and_ppo_hooks() -> None:
+    """Verify _initial_physical_state, branchless graph_capture_mode reset, and PPO rollout hooks."""
+    from types import SimpleNamespace
+    import torch
+    from embodichain.lab.differentiation import DifferentiationSpec
+    from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
+    from embodichain.lab.gym.envs.episode_context import EpisodeContext
+    from embodichain.learning.rl.utils.helper import _resolve_rollout_hooks
+
+    class _StateObj:
+        def __init__(self, physical, history=None, valid_history_lengths=None):
+            self.physical = physical
+            self.history = {} if history is None else history
+            self.valid_history_lengths = valid_history_lengths
+
+    class _MockExec:
+        def __init__(self) -> None:
+            self.initial = _StateObj({"x": torch.zeros(3, 1)})
+
+        def check_current(self) -> None:
+            pass
+
+        def reset_rows(self, state, ids, rows, *, reset_state=None):
+            tpl = self.initial if reset_state is None else reset_state
+            if len(rows) == 3:
+                return _StateObj({"x": tpl.physical["x"].detach().clone()})
+            mask = torch.zeros(3, dtype=torch.bool)
+            mask[ids] = True
+            return _StateObj(
+                {
+                    "x": torch.where(
+                        mask[:, None], tpl.physical["x"].detach(), state.physical["x"]
+                    )
+                }
+            )
+
+        def reset_rows_branchless(self, state, done_mask, *, reset_state=None):
+            tpl = self.initial if reset_state is None else reset_state
+            return _StateObj(
+                {
+                    "x": torch.where(
+                        done_mask[:, None],
+                        tpl.physical["x"].detach(),
+                        state.physical["x"],
+                    )
+                }
+            )
+
+    env = object.__new__(DifferentiableEnv)
+    env._managed = True
+    env._closed = False
+    env._started = True
+    env._replaying = False
+    env.graph_capture_mode = False
+    env._num_envs = 3
+    env.sim = SimpleNamespace(device=torch.device("cpu"))
+    env.episode_context = EpisodeContext(num_envs=3, device=torch.device("cpu"))
+    env._all_env_ids = torch.arange(3, dtype=torch.long)
+    env._elapsed_steps = torch.tensor([5, 6, 7], dtype=torch.long)
+    env._state = _StateObj(
+        {"x": torch.tensor([[1.0], [2.0], [3.0]], requires_grad=True)}
+    )
+    env._task_state = {"goal": torch.tensor([[10.0], [20.0], [30.0]])}
+    env._obs = env._state.physical["x"].clone()
+    env._component_generators = {"differentiation": torch.Generator().manual_seed(7)}
+    env._executor = _MockExec()
+    env.differentiation_spec = DifferentiationSpec(
+        "dynamics", "same_step", 0.01, checkpoint_replay=True
+    )
+    env._initial_physical_state = lambda ids, rng, base: _StateObj(
+        {"x": torch.tensor([[100.0], [200.0], [300.0]])}
+    )
+    env._initial_task_state = lambda ids, rng: {
+        "goal": ids.to(torch.float32).unsqueeze(-1) + 50.0
+    }
+    env._observe = lambda state, task: state.physical["x"] + 0.0 * task["goal"]
+
+    # 1. Partial reset applies custom _initial_physical_state only to selected rows
+    #    and keeps unselected row 1 connected to autograd.
+    obs_part, _ = env.reset(options={"reset_ids": [0, 2]})
+    torch.testing.assert_close(obs_part, torch.tensor([[100.0], [2.0], [300.0]]))
+    assert obs_part.requires_grad
+    assert env._elapsed_steps.tolist() == [0, 6, 0]
+
+    # 2. Branchless CUDA-graph auto-reset merges done rows without host sync and
+    #    preserves unselected row gradients while omitting host RNG state in capture.
+    env._state = _StateObj(
+        {"x": torch.tensor([[1.0], [2.0], [3.0]], requires_grad=True)}
+    )
+    env._obs = env._state.physical["x"]
+    env._elapsed_steps = torch.tensor([4, 5, 6], dtype=torch.long)
+    env.graph_capture_mode = True
+    obs_after = env._branchless_auto_reset(torch.tensor([False, True, False]))
+    torch.testing.assert_close(obs_after, torch.tensor([[1.0], [200.0], [3.0]]))
+    assert obs_after.requires_grad
+    assert env._elapsed_steps.tolist() == [4, 0, 6]
+    tensors, meta = env.capture_checkpoint_state()
+    assert meta["rng"] is None
+    env.restore_checkpoint_state(tensors, meta)
+
+    # 3. Managed DifferentiableEnv disables shared EmbodiedEnv rollout hooks so
+    #    SyncCollector populates reward/done itself when running PPO/GRPO.
+    assert _resolve_rollout_hooks(env) == (None, None)
+
+
 def test_differentiable_trainer_and_collector_spec_guards(tmp_path: Path) -> None:
     """Verify CPU contract rejections in train_from_config, Trainer, Strategy, and Collector."""
     import gymnasium as gym

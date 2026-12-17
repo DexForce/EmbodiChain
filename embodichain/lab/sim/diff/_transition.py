@@ -125,29 +125,7 @@ class _SceneTransition:
             self.initial = self._fk(
                 snapshot, {k: snapshot.physical[k] for k in ("joint_q", "joint_qd")}
             )
-            raw_world: dict[str, torch.Tensor] = {}
-            for key in ("joint_q", "joint_qd"):
-                raw_world[key] = torch.repeat_interleave(
-                    meta["joint_world"].long(),
-                    meta[key + "_start"].diff().long(),
-                    output_size=self.initial.physical[key].shape[0],
-                )
-            body_world = meta["body_world"].long()
-            raw_world["body_q"] = raw_world["body_qd"] = body_world
-            if any(
-                bool(((index < 0) | (index >= sim.num_envs)).any())
-                for index in raw_world.values()
-            ):
-                raise ValueError(
-                    "Per-row FK reset cannot address global bodies or joints."
-                )
-            world_to_env = _world_to_env_map(scene, tuple(self.arenas), body_world)
-            self._world = {
-                key: world_to_env.to(index.device)[index].to(
-                    self.initial.physical[key].device
-                )
-                for key, index in raw_world.items()
-            }
+            self._init_world_maps(meta, strict_local=True)
             return
 
         # Older Scene APIs expose functional stepping and reset for providers
@@ -184,6 +162,51 @@ class _SceneTransition:
         else:
             raise ValueError(f"Unknown differentiation mode {cfg.mode!r}.")
         self.initial = scene.create_functional_state()
+        self._init_world_maps(meta, strict_local=False)
+
+    def _init_world_maps(self, meta: Mapping[str, Any], *, strict_local: bool) -> None:
+        """Precompute flat element-to-env indices for branchless masked resets."""
+        num_envs = self.sim.num_envs
+        device = (
+            next(iter(self.initial.physical.values())).device
+            if self.initial.physical
+            else torch.device("cpu")
+        )
+        self._world_to_env = torch.arange(num_envs, dtype=torch.long, device=device)
+        self._world: dict[str, torch.Tensor] = {}
+        self._world_valid: dict[str, torch.Tensor] = {}
+        if not strict_local and "body_world" not in meta:
+            return
+
+        raw_world: dict[str, torch.Tensor] = {}
+        for key in ("joint_q", "joint_qd"):
+            if key in self.initial.physical and (
+                strict_local or ("joint_world" in meta and (key + "_start") in meta)
+            ):
+                raw_world[key] = torch.repeat_interleave(
+                    meta["joint_world"].long(),
+                    meta[key + "_start"].diff().long(),
+                    output_size=self.initial.physical[key].shape[0],
+                )
+        body_world = meta["body_world"].long()
+        if "body_q" in self.initial.physical:
+            raw_world["body_q"] = body_world
+        if "body_qd" in self.initial.physical:
+            raw_world["body_qd"] = body_world
+        if strict_local and any(
+            bool(((index < 0) | (index >= num_envs)).any())
+            for index in raw_world.values()
+        ):
+            raise ValueError("Per-row FK reset cannot address global bodies or joints.")
+        world_to_env = _world_to_env_map(self.scene, tuple(self.arenas), body_world)
+        self._world_to_env = world_to_env.to(device)
+        for key, index in raw_world.items():
+            key_device = self.initial.physical[key].device
+            w2e = world_to_env.to(index.device)
+            valid = (index >= 0) & (index < num_envs)
+            safe_idx = index.clamp(0, max(num_envs - 1, 0))
+            self._world[key] = w2e[safe_idx].to(key_device)
+            self._world_valid[key] = valid.to(key_device)
 
     def check_current(self) -> None:
         if (
@@ -253,25 +276,69 @@ class _SceneTransition:
                 impulse = delta if impulse is None else impulse + delta
         return state, {} if impulse is None else {"contact_impulse": impulse}
 
+    def functional_state_from_mujoco(
+        self, mj_state: torch.Tensor
+    ) -> FunctionalSolverState:
+        """Convert batched MuJoCo ``(num_envs, nq + nv)`` state to ``FunctionalSolverState``."""
+        self.check_current()
+        if self.mode != "dynamics" or self.service is None:
+            raise RuntimeError(
+                "functional_state_from_mujoco requires dynamics mode with DexUni pure_mujoco."
+            )
+        with torch.no_grad():
+            mj_detached = mj_state.detach()
+            joint_q, joint_qd, body_q, body_qd = self.service._codec.mujoco_to_newton(
+                mj_detached
+            )
+            history = {
+                key: (
+                    mj_detached.clone()
+                    if key == "mujoco_state"
+                    else val.detach().clone()
+                )
+                for key, val in self.initial.history.items()
+            }
+            lengths = (
+                None
+                if self.initial.valid_history_lengths is None
+                else self.initial.valid_history_lengths.clone()
+            )
+            return type(self.initial)(
+                physical={
+                    "joint_q": joint_q,
+                    "joint_qd": joint_qd,
+                    "body_q": body_q,
+                    "body_qd": body_qd,
+                },
+                history=history,
+                valid_history_lengths=lengths,
+            )
+
     def reset_rows(
-        self, state: FunctionalSolverState, ids: torch.Tensor, rows: tuple[int, ...]
+        self,
+        state: FunctionalSolverState,
+        ids: torch.Tensor,
+        rows: tuple[int, ...],
+        *,
+        reset_state: FunctionalSolverState | None = None,
     ) -> FunctionalSolverState:
         self.check_current()
+        template = self.initial if reset_state is None else reset_state
         if len(rows) == len(self.arenas):
-            return type(self.initial)(
-                physical={k: v.clone() for k, v in self.initial.physical.items()},
-                history={k: v.clone() for k, v in self.initial.history.items()},
+            return type(template)(
+                physical={k: v.detach().clone() for k, v in template.physical.items()},
+                history={k: v.detach().clone() for k, v in template.history.items()},
                 valid_history_lengths=(
                     None
-                    if self.initial.valid_history_lengths is None
-                    else self.initial.valid_history_lengths.clone()
+                    if template.valid_history_lengths is None
+                    else template.valid_history_lengths.clone()
                 ),
             )
         if self.mode != "kinematics":
             return self.scene.reset_functional_state(
                 state,
                 arenas=[self.arenas[i] for i in rows],
-                reset_state=self.initial,
+                reset_state=template,
                 publish=False,
             )
         selected = torch.zeros(len(self.arenas), dtype=torch.bool, device=ids.device)
@@ -279,5 +346,46 @@ class _SceneTransition:
         merged = {}
         for name, old in state.physical.items():
             mask = selected[self._world[name]].reshape((-1,) + (1,) * (old.ndim - 1))
-            merged[name] = torch.where(mask, self.initial.physical[name], old)
+            merged[name] = torch.where(mask, template.physical[name].detach(), old)
         return type(state)(physical=merged)
+
+    def reset_rows_branchless(
+        self,
+        state: FunctionalSolverState,
+        done_mask: torch.Tensor,
+        *,
+        reset_state: FunctionalSolverState | None = None,
+    ) -> FunctionalSolverState:
+        """Reset done rows purely on-device with zero CPU-GPU syncs."""
+        self.check_current()
+        template = self.initial if reset_state is None else reset_state
+        merged_physical: dict[str, torch.Tensor] = {}
+        for name, old in state.physical.items():
+            if name not in template.physical:
+                continue
+            fresh = template.physical[name].detach()
+            if old.numel() == 0:
+                merged_physical[name] = fresh.clone()
+                continue
+            row_mask = done_mask[self._world[name]] & self._world_valid[name]
+            mask = row_mask.reshape((-1,) + (1,) * (old.ndim - 1))
+            merged_physical[name] = torch.where(mask, fresh, old)
+
+        world_done = done_mask[self._world_to_env]
+        merged_history: dict[str, torch.Tensor] = {}
+        for name, old in state.history.items():
+            fresh = template.history[name].detach()
+            mask = world_done.reshape((len(self.arenas),) + (1,) * (old.ndim - 1))
+            merged_history[name] = torch.where(mask, fresh, old)
+
+        lengths = state.valid_history_lengths
+        if lengths is not None and template.valid_history_lengths is not None:
+            lmask = world_done.reshape((len(self.arenas),) + (1,) * (lengths.ndim - 1))
+            lengths = torch.where(
+                lmask, template.valid_history_lengths.detach(), lengths
+            )
+        return type(state)(
+            physical=merged_physical,
+            history=merged_history,
+            valid_history_lengths=lengths,
+        )
