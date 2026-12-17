@@ -716,7 +716,7 @@ can select another repository snapshot; named revisions resolve to one commit
 before the index and model are downloaded. That snapshot must use a supported
 model format and an installed task package.
 
-For the [DexForce H1 motion policy](../resources/robot/dexforce/h1.md),
+For the {ref}`DexForce H1 motion policy <robot-dexforce-h1>`,
 prepare the local H1 motion library first. The headless workflow accepts
 a control-step limit per clip. Omit the limit to score all frames.
 
