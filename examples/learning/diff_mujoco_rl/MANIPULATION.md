@@ -454,6 +454,11 @@ derivatives at each setting of the reward derivative. Repeat `apg` and
 `no_force` with the same seed in a separate output directory to check
 numerical repeatability. Keep repeat results separate from the initial runs.
 
+For the short-horizon controls on `soft_camera`, run `--method no_wrench`
+and `--method no_force` with `--variant revised --bptt 4 --out runs/short`.
+Compare with `--method short` so all three use the same normalization cadence,
+four backwards per batch and one optimizer step per 16 transitions per world.
+
 AutoMate uses bounded axial travel, lower speed near the end of the stroke
 and filtered yaw control. The revised objective scores physical displacement,
 penetration across substeps and stability. M16 tasks retain independent axial
