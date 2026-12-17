@@ -31,7 +31,7 @@ __all__: list[str] = []
 _REPOSITORY = "DexForceAI/embodichain_model"
 # The first H1 release predates the native policies layout.
 _LEGACY_H1_REVISION = "283aab0997edfd0c6ccddaa137c4b623e7203160"
-_H1_POLICY = "policies/dexforce-h1-motion-rwm-newton"
+_H1_POLICY = "policies/dexforce-h1-motion-rwm-dexuni"
 _FILES = (
     "manifest.json",
     "evaluation.json",
@@ -68,7 +68,12 @@ def main() -> None:
     if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise ValueError("The requested model revision did not resolve to a commit.")
     if args.robot == "h1" and revision != _LEGACY_H1_REVISION:
-        folder = _H1_POLICY
+        # Keep the original native release usable by its pinned revision.
+        folder = (
+            "policies/dexforce-h1-motion-rwm-newton"
+            if revision == "fa045f13d14835bc702b1866b139d0ba6f69d81e"
+            else _H1_POLICY
+        )
         checkpoint = "checkpoint.pt"
         files = (*_FILES, checkpoint, "policy.onnx", "run-manifest.json")
     else:

@@ -721,7 +721,7 @@ prepare the local H1 motion library first. The headless workflow accepts
 a control-step limit per clip. Omit the limit to score all frames.
 
 ```bash
-embodichain eval-policy --pretrained dexforce-h1-motion-rwm-newton --control-steps 250
+embodichain eval-policy --pretrained dexforce-h1-motion-rwm-dexuni --control-steps 250
 ```
 
 The first run downloads only the selected model bundle, then resolves robot

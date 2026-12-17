@@ -259,7 +259,7 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     )
     from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
 
-    model_id = "dexforce-h1-motion-rwm-newton"
+    model_id = "dexforce-h1-motion-rwm-dexuni"
     source = dict(
         model_id=model_id, revision="a" * 40, repo_id="DexForceAI/embodichain_model"
     )

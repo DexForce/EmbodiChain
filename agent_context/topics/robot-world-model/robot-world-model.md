@@ -161,7 +161,7 @@ source and preserves original-data, retargeting-project and download-mirror
 notices. `download_pretrained.py` resolves a model revision once and downloads
 the G1 (default) or H1 inference bundle from `DexForceAI/embodichain_model`.
 The record stores the immutable revision. G1 includes the learned dynamics
-model. The H1 policy lives under `policies/dexforce-h1-motion-rwm-newton`
+model. The H1 policy lives under `policies/dexforce-h1-motion-rwm-dexuni`
 and supports `eval-policy --pretrained`. H1 also ships an ONNX actor that takes
 a local ten-frame window. See `h1_onnx.py` for joint order and memory handling.
 `replay.py` consumes the self-contained evaluation NPZ and uses public

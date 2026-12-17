@@ -49,7 +49,7 @@ def test_motion_bundle_selection(tmp_path: Path, monkeypatch, h1: bool) -> None:
         args.extend(["--robot", "h1"])
     monkeypatch.setattr(sys, "argv", args)
     folder = (
-        "policies/dexforce-h1-motion-rwm-newton"
+        "policies/dexforce-h1-motion-rwm-dexuni"
         if h1
         else "neural_dynamics/motion_tracking/g1/v1"
     )
