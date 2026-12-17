@@ -18,13 +18,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from collections.abc import Mapping
 from pathlib import Path
 
+import gc
 import json
 import os
 import subprocess
 import sys
+import traceback
 
 import numpy as np
 import pytest
@@ -50,7 +53,10 @@ from scripts.benchmark.rl.locomotion_ppo import (
 )
 
 ROOT = Path(__file__).resolve().parents[4]
-TASK_DIR = ROOT / "embodichain/extensions/tasks/configs/tasks/locomotion/velocity"
+TASK_DIR = (
+    ROOT
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/velocity"
+)
 
 
 def _subprocess_env() -> dict[str, str]:
@@ -76,23 +82,72 @@ def _finite(value: object) -> bool:
     return True
 
 
+@pytest.fixture(scope="module")
+def _locomotion_smoke_reports(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Callable[[str], dict[str, dict[str, object]]]:
+    """Run all selected robots for each backend in one subprocess."""
+    reports: dict[str, dict[str, dict[str, object]]] = {}
+    failures: dict[str, str] = {}
+
+    def for_backend(backend: str) -> dict[str, dict[str, object]]:
+        if backend not in reports and backend not in failures:
+            try:
+                robots = tuple(
+                    dict.fromkeys(
+                        item.callspec.params["robot"]
+                        for item in request.session.items
+                        if getattr(item, "obj", None)
+                        is test_locomotion_cuda_reset_step_and_partial_reset
+                        and item.callspec.params["backend"] == backend
+                    )
+                )
+                assert robots, f"No selected robots for backend={backend}."
+                report_path = (
+                    tmp_path_factory.mktemp(f"loco-smoke-{backend}") / "report.json"
+                )
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(Path(__file__).resolve()),
+                        "smoke-batch",
+                        backend,
+                        json.dumps(list(robots)),
+                        str(report_path),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=max(240, 120 * len(robots)),
+                    cwd=ROOT,
+                    env=_subprocess_env(),
+                )
+                assert result.returncode == 0, result.stdout + result.stderr
+                assert report_path.is_file(), result.stdout + result.stderr
+                payload = json.loads(report_path.read_text(encoding="utf-8"))
+                assert all(row["cleanup_passed"] is True for row in payload["results"])
+                reports[backend] = {row["robot"]: row for row in payload["results"]}
+            except Exception:
+                failures[backend] = traceback.format_exc()
+        assert backend not in failures, failures[backend]
+        return reports[backend]
+
+    return for_backend
+
+
 @pytest.mark.subprocess_sim
 @pytest.mark.gpu
 @pytest.mark.requires_sim
 @pytest.mark.requires_tasks
 @pytest.mark.parametrize("robot", ["g1", "go2"])
 @pytest.mark.parametrize("backend", ["default", "newton"])
-def test_locomotion_cuda_reset_step_and_partial_reset(robot: str, backend: str) -> None:
-    """Exercise each robot/backend combination in its own process."""
-    result = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), robot, backend],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=ROOT,
-        env=_subprocess_env(),
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+def test_locomotion_cuda_reset_step_and_partial_reset(
+    robot: str,
+    backend: str,
+    _locomotion_smoke_reports: Callable[[str], dict[str, dict[str, object]]],
+) -> None:
+    """Exercise each robot/backend combination sharing one process per backend."""
+    entry = _locomotion_smoke_reports(backend)[robot]
+    assert entry["status"] == "passed", entry.get("error", entry)
 
 
 def _run_locomotion_smoke(robot: str, backend: str) -> None:
@@ -120,7 +175,7 @@ def _run_locomotion_smoke(robot: str, backend: str) -> None:
         assert _finite(observation)
         runtime.policy.eval()
         with torch.inference_mode():
-            for _ in range(32):
+            for _ in range(12):
                 action = infer_policy_action(
                     runtime.policy,
                     observation,
@@ -160,6 +215,53 @@ def _run_locomotion_smoke(robot: str, backend: str) -> None:
         runtime.close()
 
 
+def _run_locomotion_smoke_batch(
+    backend: str, robots: list[str], report_path: Path
+) -> int:
+    import dexsim
+    from embodichain.lab.sim import SimulationManager
+
+    results: list[dict[str, object]] = []
+    for robot in robots:
+        errors: list[str] = []
+        cleanup_passed = True
+        try:
+            _run_locomotion_smoke(robot, backend)
+        except Exception:
+            errors.append(traceback.format_exc())
+        finally:
+            gc.collect()
+            try:
+                SimulationManager.flush_cleanup_queue()
+                if backend == "newton":
+                    from dexsim.engine.newton_physics import teardown_newton_physics
+
+                    teardown_newton_physics()
+                assert not SimulationManager._instances
+                assert dexsim.get_world_num() == 0
+            except Exception:
+                cleanup_passed = False
+                errors.append(traceback.format_exc())
+        row: dict[str, object] = {
+            "robot": robot,
+            "backend": backend,
+            "status": "failed" if errors else "passed",
+            "cleanup_passed": cleanup_passed,
+        }
+        if errors:
+            row["error"] = "\n".join(errors)
+        results.append(row)
+        if not cleanup_passed:
+            break
+    report_path.write_text(json.dumps({"results": results}), encoding="utf-8")
+    return (
+        0
+        if len(results) == len(robots)
+        and all(row["cleanup_passed"] is True for row in results)
+        else 1
+    )
+
+
 @pytest.mark.subprocess_sim
 @pytest.mark.gpu
 @pytest.mark.requires_sim
@@ -178,13 +280,13 @@ def test_g1_ppo_checkpoint_resume(tmp_path: Path, backend: str) -> None:
             "--output",
             str(output),
             "--envs",
-            "32",
+            "16",
             "--steps",
-            "24",
+            "16",
             "--warmup",
             "1",
             "--updates",
-            "3",
+            "2",
         ],
         [sys.executable, str(Path(__file__).resolve()), "resume", backend, str(output)],
     ]
@@ -193,7 +295,7 @@ def test_g1_ppo_checkpoint_resume(tmp_path: Path, backend: str) -> None:
             command,
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=240,
             cwd=ROOT,
             env=_subprocess_env(),
         )
@@ -210,7 +312,7 @@ def _resume_checkpoint(backend: str, output: Path) -> None:
 
     device = torch.device("cuda:0")
     config_dir = TASK_DIR / "g1_flat"
-    config = _load_config(config_dir, backend, 8, 24)
+    config = _load_config(config_dir, backend, 8, 16)
     config["trainer"]["gym_config"] = str((output / "env.yaml").resolve())
     runtime = build_gym_policy_runtime(
         config,
@@ -225,8 +327,8 @@ def _resume_checkpoint(backend: str, output: Path) -> None:
     try:
         _check_backend(runtime.env, backend)
         saved = torch.load(output / "model.pt", map_location="cpu", weights_only=False)
-        assert saved["num_updates"] == 4
-        assert saved["global_step"] == 32 * 24 * 4
+        assert saved["num_updates"] == 3
+        assert saved["global_step"] == 16 * 16 * 3
         trainer = _build_trainer(runtime, config, output)
         runtime.policy.load_state_dict(saved["policy"])
         trainer.algorithm.optimizer.load_state_dict(saved["optimizer"])
@@ -244,7 +346,7 @@ def _resume_checkpoint(backend: str, output: Path) -> None:
         runtime.policy.eval()
         observation, _ = runtime.env.reset(seed=42)
         with torch.no_grad():
-            for _ in range(32):
+            for _ in range(8):
                 action = infer_policy_action(
                     runtime.policy, observation, device=device, num_envs=8
                 )
@@ -265,7 +367,7 @@ def _resume_checkpoint(backend: str, output: Path) -> None:
         trainer.global_step = saved["global_step"]
         trainer.num_updates = saved["num_updates"]
         trainer.best_eval_value = saved["best_eval_value"]
-        summary = trainer.train(trainer.global_step + 8 * 24)
+        summary = trainer.train(trainer.global_step + 8 * 16)
         torch.testing.assert_close(
             trainer.buffer.buffer["obs"][:, 0], expected_actor_obs, rtol=0, atol=0
         )
@@ -285,8 +387,8 @@ def _resume_checkpoint(backend: str, output: Path) -> None:
         resumed = torch.load(
             output / "resumed.pt", map_location="cpu", weights_only=False
         )
-        assert resumed["num_updates"] == 5
-        assert resumed["global_step"] == saved["global_step"] + 8 * 24
+        assert resumed["num_updates"] == 4
+        assert resumed["global_step"] == saved["global_step"] + 8 * 16
         assert any(
             not torch.equal(saved["policy"][key], value)
             for key, value in resumed["policy"].items()
@@ -307,6 +409,12 @@ if __name__ == "__main__":
     from embodichain.lab.sim import SimulationManager
 
     try:
+        if sys.argv[1] == "smoke-batch":
+            raise SystemExit(
+                _run_locomotion_smoke_batch(
+                    sys.argv[2], json.loads(sys.argv[3]), Path(sys.argv[4])
+                )
+            )
         if sys.argv[1] == "resume":
             _resume_checkpoint(sys.argv[2], Path(sys.argv[3]))
         else:

@@ -75,7 +75,9 @@ def test_dexterous_and_rough_catalog_configs_use_single_dexuni_deployment(
         assert "ElementTree" not in source
         assert ".xml" not in source
 
-    worktree_config_root = Path.cwd() / "embodichain/extensions/tasks/configs/tasks"
+    worktree_config_root = (
+        Path.cwd() / "extensions/src/embodichain/extensions/tasks/configs/tasks"
+    )
     if worktree_config_root.is_dir():
         config_root = worktree_config_root
     else:

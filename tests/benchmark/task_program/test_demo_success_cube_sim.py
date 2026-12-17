@@ -18,6 +18,10 @@
 
 from __future__ import annotations
 
+from functools import partial
+import json
+import math
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -41,29 +45,59 @@ _CASE_ID = "repeated_cube_three_cycle_live"
 _SEED = 0
 _NUM_ENVS = 1
 _SUBPROCESS_TIMEOUT_SECONDS = 300
-# ``main`` closes the environment; bypass native simulator interpreter teardown.
-_RUN_PUBLIC_MAIN = (
-    "import os, sys; "
-    "from scripts.benchmark.task_program.demo_success import main; "
-    "code = main(); sys.stdout.flush(); sys.stderr.flush(); os._exit(code)"
-)
+
+
+def _run_with_measurements() -> None:
+    """Read the cube before the benchmark discards the episode and resets."""
+    from scripts.benchmark.task_program import demo_success
+
+    positions = []
+
+    def observe_episode(env, **kwargs):
+        cube = env.unwrapped.sim.get_rigid_object("cube")
+
+        def measure(segment):
+            positions.append(cube.get_local_pose(to_matrix=True)[0, :3, 3].tolist())
+
+        measure(None)
+        return demo_success.execute_demo_episode(
+            env, on_segment_completed=measure, **kwargs
+        )
+
+    demo_success.run_gym_demo_success_benchmark = partial(
+        demo_success.run_gym_demo_success_benchmark, episode_executor=observe_episode
+    )
+    code = demo_success.main(sys.argv[3:])
+    Path(sys.argv[2]).write_text(json.dumps(positions))
+    # main closes the environment. Bypass native simulator interpreter teardown.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 @pytest.mark.requires_sim
 @pytest.mark.subprocess_sim
-@pytest.mark.slow
 @pytest.mark.gpu
 def test_live_repeated_cube_completes_three_trajectory_cycles(
     tmp_path: Path,
 ) -> None:
     """Run all three open-loop trajectory segments through the public entry point."""
+    from task_program_support import prepare_grasp_cache
+    from embodichain.lab.sim.affordance.grasp._video_output import (
+        headless_video_environment,
+    )
+
+    prepare_grasp_cache(_CUBE_GYM_CONFIG)
+    measurements = tmp_path / "cube_positions.json"
     raw_path = tmp_path / "cube_raw.json"
     report_path = tmp_path / "cube_report.md"
     completed = subprocess.run(
         [
             sys.executable,
             "-c",
-            _RUN_PUBLIC_MAIN,
+            "import runpy, sys; runpy.run_path(sys.argv[1])['_run_with_measurements']()",
+            __file__,
+            str(measurements),
             "--run-simulation",
             "--gym_config",
             str(_CUBE_GYM_CONFIG),
@@ -85,6 +119,7 @@ def test_live_repeated_cube_completes_three_trajectory_cycles(
             "--filter_dataset_saving",
         ],
         cwd=_REPOSITORY_ROOT,
+        env=headless_video_environment(),
         capture_output=True,
         text=True,
         timeout=_SUBPROCESS_TIMEOUT_SECONDS,
@@ -97,7 +132,7 @@ def test_live_repeated_cube_completes_three_trajectory_cycles(
     trial = decoded_trials[0]
     assert trial.case_id == _CASE_ID
     assert trial.seed == _SEED
-    assert trial.rows[0].success
+    assert trial.rows[0].success, trial.episode_result
     assert trial.rows[0].terminal_reason == "success"
 
     episode = trial.episode_result
@@ -107,6 +142,17 @@ def test_live_repeated_cube_completes_three_trajectory_cycles(
     segments = episode["segments"]
     assert isinstance(segments, list)
     assert [segment["name"] for segment in segments] == ["pick_cube", "place_cube"] * 3
+
+    positions = json.loads(measurements.read_text())
+    assert len(positions) == 7
+    for index, target in enumerate([(-0.40, 0.48), (-0.42, -0.08), (-0.40, 0.48)]):
+        start, lifted, placed = positions[2 * index : 2 * index + 3]
+        assert lifted[2] - start[2] == pytest.approx(0.10, abs=0.02)
+        assert math.dist(lifted[:2], start[:2]) < 0.02
+        assert math.dist(placed[:2], target) < 0.02
+        # The program's drop pose is the release point. The 50 mm cube
+        # should have settled on the table by the end of the segment.
+        assert placed[2] == pytest.approx(0.025, abs=0.005)
 
     for segment_index, segment in enumerate(segments):
         assert isinstance(segment, dict)

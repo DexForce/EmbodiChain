@@ -76,7 +76,7 @@ def test_precompute_disables_the_ur5_recorder_before_world_creation() -> None:
     """Offline labeling must keep the physics reset event and omit the video camera."""
     deployment = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     with (
         patch(
@@ -101,12 +101,17 @@ def test_label_grasps_loads_the_cohort_program_from_its_expansion_preset(
 ) -> None:
     task_dir = (
         Path(__file__).resolve().parents[2]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     )
     task = load_config(task_dir / "task.franka.yaml")
-    for group in ("environment", "task_program"):
-        task[group] = {key: str(task_dir / path) for key, path in task[group].items()}
-    task["embodiment"]["component"] = str(task_dir / task["embodiment"]["component"])
+    task["environment"] = {
+        key: str(task_dir / path) for key, path in task["environment"].items()
+    }
+    task_program = task["task_program"]
+    for key in ("program", "execution_policy"):
+        task_program[key] = str(task_dir / task_program[key])
+    for selector in (task["embodiment"], task_program["integration"]):
+        selector["component"] = str(task_dir / selector["component"])
     task["expansion"] = {"config": "presets/cohort.yaml"}
     deployment = tmp_path / "deployment.json"
     deployment.write_text(json.dumps(task))

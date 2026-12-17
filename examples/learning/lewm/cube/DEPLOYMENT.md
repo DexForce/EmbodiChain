@@ -39,7 +39,7 @@ listed GPUs. Eval uses `--gpu-id` for the camera and `--device` for CEM.
 ### MuJoCo 3.11 asset compiler
 
 To run Cube under Python 3.11, use `python3.11` in the setup above and
-install `torch==2.7.0` and `torchvision==0.22.0` from the same CUDA 12.8
+install `torch==2.10.0` and `torchvision==0.25.0` from the same CUDA 12.8
 index. The Cube requirements pin MuJoCo 3.17.0 for the runtime.
 
 To compile assets with the original MuJoCo 3.11.0 version, repeat the Python

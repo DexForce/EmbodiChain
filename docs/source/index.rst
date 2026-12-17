@@ -1,38 +1,19 @@
-EmbodiChain Documentation
-=========================
+.. _embodichain-documentation:
 
-EmbodiChain is a GPU-accelerated robotics simulation framework for embodied AI
-research. It provides tools for building, generating, and processing simulation
-assets and scenes; inspecting headless or remote simulations in a browser;
-creating robot learning environments; generating expert demonstration data;
-training policies with imitation learning and reinforcement learning; and
-deploying models into the real world.
-
-The framework is built on top of `DexSim <https://github.com/DexForce>`_, a high-performance physics and rendering engine, designed for Embodied AI research and production use.
-
-Start Here
-----------
-
-* :doc:`Install EmbodiChain <quick_start/install>` and
-  :ref:`create your first scene <first-run-scene>`.
-* :ref:`Preview an official task <first-run-task>` or browse the
-  :doc:`task catalog <resources/task/index>` for another deployment.
-* :doc:`Find a guide <guides/index>` for building environments, preparing assets,
-  or collecting and training on demonstration data.
-
-Table of Contents
------------------
+.. include:: introduction.rst
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
    :caption: Getting Started
 
-   Introduction <introduction>
+   Introduction <self>
    quick_start/install
    quick_start/first_run
    tutorial/index
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
    :caption: How-to Guides
 
@@ -42,6 +23,7 @@ Table of Contents
    guides/integrations
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
    :caption: Overview
    :glob:
@@ -53,6 +35,7 @@ Table of Contents
    overview/learning/index
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
    :caption: Features
    :glob:
@@ -64,6 +47,7 @@ Table of Contents
    features/mcp/index
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
    :caption: Resources
    :glob:
@@ -73,9 +57,10 @@ Table of Contents
    resources/task/index*
    resources/models/index
    resources/roadmap.md
-   resources/publications/README.md
+   Academic Publications <https://dexforce.github.io/embodichain-site/en/research/>
 
 .. toctree::
+   :hidden:
    :maxdepth: 2
    :caption: Reference
    :titlesonly:
@@ -84,6 +69,7 @@ Table of Contents
    Python API <api_reference/index>
 
 .. toctree::
+   :hidden:
    :maxdepth: 1
    :caption: Contributing
 

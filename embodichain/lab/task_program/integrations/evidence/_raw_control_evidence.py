@@ -20,7 +20,7 @@ from collections.abc import Mapping
 import math
 from types import SimpleNamespace
 from typing import Any
-from embodichain._json_contract import canonical_hash
+from embodichain.data._json_contract import canonical_hash
 from ._values import _identifier, _digest, _path
 
 __all__: list[str] = []

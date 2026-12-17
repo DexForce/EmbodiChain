@@ -215,6 +215,5 @@ with `cannot import name 'reconstruct_cable_rings_kernel'`; a mismatched Warp
 installation then produced `DexSim AOT runtime mismatch`.
 
 **Repair:** install the SDK-matched DexSim wheel and its matching dependencies
-using the package indexes in {doc}`/quick_start/install`. The validated setup uses
-DexSim `0.5.1rc1` with Warp `1.17.0`. Fix environment compatibility before physical
-validation; a static config check cannot substitute for a working simulator.
+using the package indexes in {doc}`/quick_start/install`. Verify that DexSim
+imports successfully before running physical validation.

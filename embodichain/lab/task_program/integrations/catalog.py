@@ -79,6 +79,7 @@ from embodichain.lab.task_program.semantics import (
     builtin_semantic_call_catalog,
 )
 from embodichain.lab.task_program.compiler.lowering import (
+    _ObjectStateFlow,
     ContainerRelationTargetGrounder,
     HandOverPoseProvider,
     RegisteredSemanticLowerer,
@@ -903,24 +904,7 @@ class TaskProgramIntegrationCatalog:
                     )
             factory = self.call_declaration_factories.get(call_id)
             if factory is not None and hasattr(factory, "routes"):
-                arguments = call.arguments
-                route = next(
-                    (r for r in factory.routes if r.target_id == arguments["target"]),
-                    None,
-                )
-                if (
-                    route is None
-                    or arguments.get("object", route.object_id) != route.object_id
-                ):
-                    raise ValueError(
-                        "MoveHeldObject call does not match a configured object-target route."
-                    )
-                if "reference" in arguments and arguments["reference"] != getattr(
-                    route.pose, "entity_id", None
-                ):
-                    raise ValueError(
-                        "MoveHeldObject reference does not match the configured target."
-                    )
+                self._transport_object_id(factory.routes, call.arguments)
             elif factory is not None and hasattr(factory, "target_id"):
                 if call.arguments != {"target": factory.target_id}:
                     raise ValueError(
@@ -933,6 +917,26 @@ class TaskProgramIntegrationCatalog:
                         expected_type=SceneObjectRef,
                         path=(*path, "arguments", role),
                     )
+
+    @staticmethod
+    def _transport_object_id(
+        routes: tuple[HeldObjectTransportRoute, ...], arguments: Mapping[str, object]
+    ) -> str:
+        """Resolve the carried object from the same route used for validation."""
+        route = next(
+            (r for r in routes if r.target_id == arguments.get("target")), None
+        )
+        if route is None or arguments.get("object", route.object_id) != route.object_id:
+            raise ValueError(
+                "MoveHeldObject call does not match a configured object-target route."
+            )
+        if "reference" in arguments and arguments["reference"] != getattr(
+            route.pose, "entity_id", None
+        ):
+            raise ValueError(
+                "MoveHeldObject reference does not match the configured target."
+            )
+        return route.object_id
 
     def semantic_planning_catalog(
         self, *, preset_id: str | None = None
@@ -1241,6 +1245,50 @@ class TaskProgramIntegrationCatalog:
                 replace(diagnostic, path=normalized.original_path(diagnostic.path))
             ) from error
 
+    def _check_registered_state(
+        self,
+        flow: _ObjectStateFlow,
+        call: RegisteredSemanticCall,
+        resources: Mapping[str, str],
+        path: ConfigPath,
+        index: int,
+    ) -> bool:
+        """Check declared inputs and report whether known holds survive this call."""
+        contract = self.call_contracts.get(call.call_id)
+        if contract is not None:
+            primary = resources.get("primary")
+            if "primary_free" in contract.preconditions:
+                flow.require_free(primary, "primary", path)
+            if "object_held_by_primary" in contract.preconditions:
+                factory = self.call_declaration_factories.get(call.call_id)
+                role = getattr(factory, "initial_held_role", None)
+                object_id = None
+                if role is not None:
+                    object_id = self.scene.resolve(
+                        call.arguments[role],
+                        expected_type=SceneObjectRef,
+                        path=(*path, "arguments", role),
+                    ).entity_id
+                elif hasattr(factory, "routes"):
+                    object_id = self._transport_object_id(
+                        factory.routes, call.arguments
+                    )
+                holder = flow.require_held(
+                    object_id,
+                    primary,
+                    "primary",
+                    path,
+                    object_path=(*path, "arguments", role or "target"),
+                )
+                if contract.effects == ("retain_attachment",):
+                    if object_id is not None:
+                        flow.record_hold(object_id, holder, index)
+                    return True
+        declaration = self.registered_semantic_lowerer_declarations[call.call_id]
+        return (
+            getattr(declaration.factory_type, "preserves_symbolic_state", False) is True
+        )
+
     def _preflight(
         self, program: TaskProgramCfg, *, strict_contracts: bool = False
     ) -> CompiledTaskProgram:
@@ -1255,6 +1303,7 @@ class TaskProgramIntegrationCatalog:
             call_catalog=self.call_catalog,
             runtime_preset=program.integration.runtime_preset,
         )
+        flow = _ObjectStateFlow()
         for segment in compiled.iter_segments():
             for policy in segment.post_policies:
                 if (
@@ -1310,9 +1359,19 @@ class TaskProgramIntegrationCatalog:
                     "Parallel execution requires a task-registration-owned "
                     "physical safety-validator factory.",
                 )
+            # Parallel calls are flattened in branch order. Do not carry a
+            # sequential hold into a branch, across siblings or past the join.
+            parallel = segment.parallel_block
+            branch_starts = (
+                {branch.calls[0].call_index for branch in parallel.branches}
+                if parallel is not None
+                else set()
+            )
             linked_calls = []
             for call in segment.calls:
-                linked = manifest.link_call(call.call, path=call.source_path)
+                linked, resources = manifest._link_call_with_resources(
+                    call.call, path=call.source_path
+                )
                 if call.call.semantic_id == "move_held_object":
                     preset = self.robot_profile.presets[linked.preset_id]
                     if (
@@ -1324,6 +1383,21 @@ class TaskProgramIntegrationCatalog:
                             call.source_path,
                             "Typed transport requires verified assurance and an effect monitor.",
                         )
+                if call.call_index in branch_starts:
+                    flow = _ObjectStateFlow()
+                preserves_state = False
+                if type(linked.call) is RegisteredSemanticCall:
+                    preserves_state = self._check_registered_state(
+                        flow, linked.call, resources, call.source_path, call.call_index
+                    )
+                flow.advance(
+                    linked.call,
+                    index=call.call_index,
+                    resources=resources,
+                    preset=self.robot_profile.presets[linked.preset_id],
+                    path=call.source_path,
+                    preserves_state=preserves_state,
+                )
                 linked_calls.append(linked)
                 if type(linked.call) is Place and linked.call.at is None:
                     destination = linked.affordances.get("destination")
@@ -1337,6 +1411,8 @@ class TaskProgramIntegrationCatalog:
                         affordance=destination,
                         path=call.source_path,
                     )
+            if parallel is not None:
+                flow = _ObjectStateFlow()
             if segment.contract is not None:
                 for index, evidence in enumerate(segment.contract.outcomes):
                     if evidence.assurance != "verified":
@@ -2228,6 +2304,20 @@ class SimulationTaskProgramRegistration:
                         f"Live lowerer {call_id!r} target_descriptor must exactly "
                         "match the registered catalog target."
                     )
+                if (
+                    getattr(type(factory), "preserves_symbolic_state", False) is True
+                    and not lowerer_type.preserves_symbolic_state
+                ):
+                    raise ValueError(
+                        f"Live lowerer {call_id!r} must preserve symbolic state as declared."
+                    )
+                qualification = getattr(type(factory), "feedback_contract", None)
+                if getattr(lowerer_type, "feedback_contract", None) != qualification:
+                    raise ValueError(
+                        "Live feedback contract must match its fingerprinted factory declaration"
+                    )
+                if qualification is not None:
+                    lowerer._qualified_feedback_contract = qualification
                 self._registered_semantic_lowerer_history.append(lowerer)
                 created.append(lowerer)
         return tuple(created)
@@ -2379,6 +2469,7 @@ class SimulationTaskProgramRegistration:
 
 
 if TYPE_CHECKING:
+    from .simulation.transport import HeldObjectTransportRoute
     from ._configured_measurements import _EpisodeMeasurementPlan
 
 __all__ = [

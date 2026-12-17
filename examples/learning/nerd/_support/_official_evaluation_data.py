@@ -51,8 +51,10 @@ def _hash(path: Path) -> str:
 def _default_transport_root() -> Path:
     """Find installed or source codec files without importing the model SDK."""
     relative = Path("embodichain/extensions/models/dynamics/nerd")
+    source_root = Path(__file__).resolve().parents[4]
     candidates = [
-        Path(__file__).resolve().parents[4] / relative,
+        source_root / "extensions/src" / relative,
+        source_root / relative,
         *(Path(entry) / relative for entry in sys.path),
     ]
     for candidate in candidates:

@@ -80,7 +80,7 @@ def evidence_packet(
     binding: Any, source: Mapping[str, Any], kind: str
 ) -> dict[str, Any]:
     """Start an owned normalized packet with exact original provenance."""
-    from embodichain._json_contract import canonical_hash
+    from embodichain.data._json_contract import canonical_hash
 
     return dict(
         kind=kind,
@@ -118,7 +118,7 @@ def validate_historical_claim(
     claimed: Mapping[str, Any], measured: Mapping[str, Any]
 ) -> None:
     """Check historical measurements; TaskSpec separately checks its verdict."""
-    from embodichain._json_contract import canonical_hash
+    from embodichain.data._json_contract import canonical_hash
 
     if canonical_hash(
         {k: v for k, v in claimed.items() if k != "accepted"}
@@ -134,7 +134,7 @@ def seal_packet(
     """Reuse owned Lab frame/batch contracts for derived, normalized facts."""
     import torch
     from embodichain.lab.evidence import PhysicalEvidenceBatch, PhysicalEvidenceFrame
-    from embodichain._json_contract import canonical_hash
+    from embodichain.data._json_contract import canonical_hash
 
     ids = torch.tensor(packet["env_ids"], dtype=torch.long)
     boundary = packet.get("boundary_frames", [0] * len(ids))

@@ -56,6 +56,28 @@ def test_run_defaults_to_latest_checkpoint(tmp_path):
     assert resolved.selected_checkpoint == "latest"
 
 
+def test_headless_eval_inherits_gym_renderer_from_saved_run(tmp_path, monkeypatch):
+    from embodichain.learning.rl.policy_evaluation import cli
+
+    run, checkpoint = _run(tmp_path)
+    args = parse_args((str(run),))
+    resolved = _resolve_input(args)
+    resolved.configs["train"].write_text("trainer: {gym_config: hover.yaml}")
+    policy = torch.nn.Linear(1, 1)
+    torch.save({"policy": policy.state_dict()}, checkpoint)
+
+    def build(config, *, renderer, **kwargs):
+        assert renderer is None
+        cfg = SimpleNamespace(
+            sim_cfg=SimpleNamespace(render_cfg=SimpleNamespace(renderer="no-render"))
+        )
+        return SimpleNamespace(env_cfg=cfg, policy=policy)
+
+    monkeypatch.setattr(cli, "build_gym_policy_runtime", build)
+    native = cli._build_native_runtime(args, resolved, viewer=False)
+    assert native.renderer == "no-render"
+
+
 def test_named_run_reports_the_host_owned_policy_outcomes(tmp_path, monkeypatch):
     from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
     from embodichain.lab.gym.envs.episode_context import EpisodeContext

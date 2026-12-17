@@ -1,22 +1,14 @@
-# Sharpa Wave 01
-
 `embodichain.extensions.robots.SharpaWaveCfg` configures a standalone left or right
 Sharpa Wave 01. The robot catalog ID is `SharpaWave`; `left` and `right` select the
 native models, with right as the default.
 
-<figure style="text-align: center; margin: 20px auto; max-width: 960px;">
-  <img src="../../../_static/robots/eef/sharpa_wave_left.png" alt="Native Sharpa Wave 01 left hand at its initial joint pose" width="1600" height="1080" style="display: block; width: 100%; height: auto;"/>
-  <figcaption><b>Sharpa Wave 01 · left hand · 22 independent joints</b></figcaption>
-</figure>
+<a href="../../_static/robots/eef/sharpa_wave_left.png">Reference render · Sharpa Wave 01 · left hand · 22 independent joints</a>
 
-[Render manifest](../../../_static/robots/eef/sharpa_wave_left.json).
+[Render manifest](../../_static/robots/eef/sharpa_wave_left.json).
 
-<figure style="text-align: center; margin: 20px auto; max-width: 960px;">
-  <img src="../../../_static/robots/eef/sharpa_wave_right.png" alt="Native Sharpa Wave 01 right hand at its initial joint pose" width="1600" height="1080" style="display: block; width: 100%; height: auto;"/>
-  <figcaption><b>Sharpa Wave 01 · right hand · 22 independent joints</b></figcaption>
-</figure>
+<a href="../../_static/robots/eef/sharpa_wave_right.png">Reference render · Sharpa Wave 01 · right hand · 22 independent joints</a>
 
-[Render manifest](../../../_static/robots/eef/sharpa_wave_right.json).
+[Render manifest](../../_static/robots/eef/sharpa_wave_right.json).
 
 The illustrations render the published visual geometry and authored materials
 in native OfflineRT, at the preset's initial joint coordinates and a presentation
@@ -25,7 +17,7 @@ Each manifest records the display lighting (environment intensity 40,
 half-intensity studio lights placed outside the camera view), camera and
 source/image hashes. See [EEF rendering conventions](../end_effectors.md#rendered-illustrations).
 
-## Construct, discover and preview
+**Construct, discover and preview**
 
 Given an existing `SimulationManager` named `sim`:
 
@@ -54,7 +46,7 @@ lookup. `from_dict()` builds defaults and applies isolated overrides through the
 standard `RobotCfg` path. An existing local `fpath` bypasses asset download.
 Caller-defined control-group names are retained.
 
-## Control contract
+**Control contract**
 
 `eef` commands all **22 independent revolute joints**, in radians.
 Source order is thumb (CMC_FE, CMC_AA, MCP_FE, MCP_AA, IP), then index,
@@ -75,7 +67,7 @@ articulation: no finger IK, single tool TCP, open/close service, grasping policy
 retargeting or tactile simulation is implied. Catalog metadata declares
 `dexterous_hand`, zero arms and no generic dual-arm base compatibility.
 
-## Physical defaults
+**Physical defaults**
 
 The palm is fixed to the world at `(0, 0, 0.3)` metres with the source orientation.
 This root placement clears the standalone ground and is not a calibrated mount.
@@ -93,7 +85,7 @@ replace the gains and physical defaults. Validation covers Default-backend CPU
 spawn, joint commands and reset for both sides; it does not qualify contact-rich
 manipulation or other physics backends.
 
-## Assets and provenance
+**Assets and provenance**
 
 ```python
 from embodichain.data import get_data_path
@@ -105,6 +97,6 @@ right_urdf = get_data_path("SharpaWave/right_sharpa_wave/right_sharpa_wave.urdf"
 The [published V1 archive](https://huggingface.co/datasets/DexForceAI/embodichain_data/blob/541650b05674ead90b58e9edcac650e87d1a35a6/eef_assets/SharpaWaveV1.zip)
 contains both sides and uses the `SharpaWaveV1` cache. Source:
 [sharpa-robotics/sharpa-urdf-usd-xml at `0d19cac602f4`](https://github.com/sharpa-robotics/sharpa-urdf-usd-xml/tree/0d19cac602f46456b819e4b6a2c09a74982c9a3e).
-The model-owned [provenance record](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/robots/sharpa/wave/README.md)
+The model-owned [provenance record](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/robots/sharpa/wave/README.md)
 records licensing, preparation, archive hashes and native MJCF resources.
 Host assemblies own mount transforms, naming prefixes and task-specific interfaces.

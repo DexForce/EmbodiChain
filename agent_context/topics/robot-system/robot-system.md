@@ -9,22 +9,23 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 |---|---|
 | Runtime control parts, FK/IK adaptation, joint ordering | `embodichain/lab/sim/objects/robot.py` → `Robot` |
 | Encoder-only URDF gravity feedforward | `embodichain/compute/kinematics/gravity.py` → `URDFGravityCompensation` |
+| XML-only asset assembly and frozen-joint provenance | `embodichain/data/robot_asset.py` → [asset geometry](../data-assets/data-assets.md#robot-asset-geometry) |
 | Pure parallel-jaw defaults, mounted/existing bindings and standalone hand configs | `embodichain/robot_registry.py` → `resolve_gripper_defaults`; `embodichain/lab/gym/utils/_gripper_composition.py`; `embodichain/lab/sim/cfg/gripper.py` |
 | Explicit hand geometry capture and lazy paired grasp ownership | `embodichain/lab/sim/utility/grasp_geometry.py` |
 | Config decoding, construction hooks, backend alternatives | `embodichain/lab/sim/cfg/robot.py` → `RobotCfg`, `RobotPresetCfg` |
-| Available robot configs and variants | `embodichain/extensions/robots/_catalog.py`; `embodichain/extensions/robots/__init__.py` owns lazy exports |
-| CobotMagic PiPER J6 variants and shared simulation/IK position limits | `embodichain/extensions/robots/agilex/cobotmagic/cfg.py` → [arm variant configuration](../../../docs/source/resources/robot/agilex/cobotmagic.md#arm-variants) |
-| YAM dual-arm defaults and source-aligned FK/IK | `embodichain/extensions/robots/i2rt/yam/cfg.py` → [model and asset usage](../../../docs/source/resources/robot/i2rt/yam.md) |
-| JSON-backed locomotion assets, standing poses, drives and reference frames | `embodichain/extensions/robots/locomotion_profiles.py` reads each vendor/model's `profile.json`; model packages own `cfg.py` and `assets.py` |
-| RoboParty RPO, RP1 variants and standalone RP Hand | `embodichain/extensions/robots/roboparty/` owns source archives and URDF-backed joint defaults |
-| X-Humanoid Tianyi 2.0 Pro and Tiangong 3.0 V3 | `embodichain/extensions/robots/x_humanoid/` owns model defaults and [published PBR robot archives](../../../docs/source/resources/robot/x_humanoid/index.rst) |
+| Available robot configs and variants | `extensions/src/embodichain/extensions/robots/_catalog.py`; `extensions/src/embodichain/extensions/robots/__init__.py` owns lazy exports |
+| CobotMagic PiPER J6 variants and shared simulation/IK position limits | `extensions/src/embodichain/extensions/robots/agilex/cobotmagic/cfg.py` → [arm variant configuration](../../../docs/source/resources/robot/agilex/cobotmagic.md) |
+| YAM dual-arm defaults and source-aligned FK/IK | `extensions/src/embodichain/extensions/robots/i2rt/yam/cfg.py` → [model and asset usage](../../../docs/source/resources/robot/i2rt/yam.md) |
+| JSON-backed locomotion assets, standing poses, drives and reference frames | `extensions/src/embodichain/extensions/robots/locomotion_profiles.py` reads each vendor/model's `profile.json`; model packages own `cfg.py` and `assets.py` |
+| RoboParty RPO, RP1 variants and standalone RP Hand | `extensions/src/embodichain/extensions/robots/roboparty/` owns source archives and URDF-backed joint defaults |
+| X-Humanoid Tianyi 2.0 Pro and Tiangong 3.0 V3 | `extensions/src/embodichain/extensions/robots/x_humanoid/` owns model defaults and [published PBR robot archives](../../../docs/source/resources/robot/x_humanoid/tiangong3.md) |
 | Shared Gym/CLI/dual-arm selection | `embodichain/robot_registry.py` → `list_robot_cfgs`, `resolve_robot_cfg` |
 | Robot listing CLI | `embodichain/cli/list_robot.py` → `embodichain list-robot` |
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
-| Bare Franka arm selection and explicit tool assembly | `embodichain/extensions/robots/franka/cfg.py`, `panda.py` → [catalog contracts](catalogs.md) |
-| W1 variants and serialization | `embodichain/extensions/robots/dexforce/w1/` → `cfg.py`, `specs.py`, `hand_specs.py` |
-| Independent Revo1 hand or shared hand asset names | `embodichain/extensions/robots/brainco/revo1/` → `cfg.py`, `_specs.py` |
-| AgiBot G1 preset and pinned GenieSim USD | `embodichain/extensions/robots/agibot/g1/` → `cfg.py`, `assets.py` |
+| Bare Franka arm selection and explicit tool assembly | `extensions/src/embodichain/extensions/robots/franka/cfg.py`, `panda.py` → [catalog contracts](catalogs.md) |
+| W1 variants and serialization | `extensions/src/embodichain/extensions/robots/dexforce/w1/` → `cfg.py`, `specs.py`, `hand_specs.py` |
+| Independent Revo1 hand or shared hand asset names | `extensions/src/embodichain/extensions/robots/brainco/revo1/` → `cfg.py`, `_specs.py` |
+| AgiBot G1 preset and pinned GenieSim USD | `extensions/src/embodichain/extensions/robots/agibot/g1/` → `cfg.py`, `assets.py` |
 | Composed robot frames and joint-name mapping | `embodichain/lab/sim/robots/dual_arm.py` |
 | Shared articulation state and drive properties | `embodichain/lab/sim/objects/articulation.py`, `embodichain/lab/sim/cfg/articulation.py` |
 
@@ -50,6 +51,33 @@ in `embodichain/lab/observations/joints.py`. The host adapter in
 `embodichain/lab/sim/dexsim_session/robot_state.py` resolves current DOF spans
 on each read and reports measured positions and velocities with aligned joint names and units, scene topology
 revision and available simulation clock. Disconnecting leaves the World running.
+
+The same package supplies DexSim `ControlHub` controllers for one session robot
+each: `policies.py` attaches a registered Motion Profile's Spec, `skills.py`
+(`AtomicSkillAdapter`) plans move, PickUp and Place Atomic Skills per command and
+plays them on the control grid (objects are session rigid bodies observed by
+path; grasps are fixed object-relative or explicit, not mesh-sampled), and `act.py` (`ACTAdapter`) runs a native ACT directory on a
+session camera posed like an EmbodiChain `Camera` sensor. Session robots bind
+through `Articulation.bind_existing` (no spawn configuration applied) and reach
+planners through `MotionGenerator(robot=...)`, which sets
+`base_planner.planner_robot` for planner construction; Warp is initialized
+explicitly because no SimulationManager exists. No adapter is registered with
+DexSim (`pyproject.toml` declares no `dexsim.policy_adapters` or Motion Profile
+entry points): `capabilities.py` loads a project's capability YAML (adapter
+`module:Class` or Policy Spec file, roles, timing, models/resources, config,
+named commands) and expands it into `ControlHub.attach` / `command`, binding
+`$role` strings to Scene paths, resolving a `place` `support` into the held
+object's target pose and packing `fields` commands. Examples live in
+`examples/sim/dexsim_session/`. Motion Profiles reach YAMLs as exported Spec
+files (`examples/learning/policy_evaluation/export_spec.py`); the ANYmal-C
+adapter lives in `extensions/models/policy/anymal_c.py`. Guide:
+`docs/source/guides/dexsim_session_controllers.md`; tests:
+`tests/lab/test_dexsim_session_{capabilities,policies,skills,act,rp1}.py`.
+
+`rp1.py` (`RP1ClipAdapter`) follows a sparse5 reference clip exported by
+`examples/learning/partymimic/export_clip.py`; task-specific step-up generation
+stays in the example and only mirroring (`_partymimic_mirror.py`) and windowing
+run in the adapter. See `examples/learning/partymimic/README.md`.
 
 ## Configuration resolution
 
@@ -124,6 +152,28 @@ commands and sample bounds. Commands cover moving subtree joints, including
 followers, in resolved order. Hand root and solver end must connect through
 fixed joints; TCP stays fixed during hand actuation. An opposite-arm TCP is not
 a hand reference. Calibration comes from model descriptions and explicit binding.
+
+Catalog parallel-jaw presets can provide native joint commands before grasp
+calibration. Those descriptions leave both opening bounds and the contact frame
+unset and declare no grasp generators. A grasp-generator declaration still
+requires the complete contact geometry.
+
+In `utility/gripper_geometry.py`, `GripperOpeningCalibration.from_gripper` loads
+the inverse gap table for a catalog hand or configuration. A miss prepares
+the hand in a separate process so DexSim leaves the caller's renderer unchanged.
+For an existing robot use `calibrate_gripper_opening(hand, cfg)`. The file cache
+in `utility/_gripper_cache.py` checks live travel, including implicit mimic
+followers, before reusing a table across targets. After changing runtime limits,
+request calibration again. Width and preload are query inputs. Calibration measures the
+opposing pad collision surfaces in the contact frame along the synchronized
+stroke. The open-to-grasp direction defines closure even when a revolute
+joint or mimic changes sign. The measured open gap determines preload.
+For a single rotating pad opposite a stationary pad, FK determines the hinge
+axis. Calibration uses the jaw bisector and treats zero native angle as neutral.
+`contact_offsets` centers the grasp with a taper allowance for a width-deep
+part. `tcp_offsets` expresses that right multiplier at the configured TCP.
+Both use the unloaded width independently of preload.
+See [physical validation](../motion-planning/motion-planning.md).
 
 Named FK uses the first measured reference row without changing robot state.
 Native capture may reuse the private sampler with same-observation state while

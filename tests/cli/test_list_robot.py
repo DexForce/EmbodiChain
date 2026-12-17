@@ -145,6 +145,33 @@ def test_list_robot_dispatch_reads_installed_catalogs(
         "RoboPartyRPHand",
         "XHumanoidTianyi2Pro",
         "XHumanoidTiangong3",
+        "ABBIRB1200",
+        "ABBIRB2600",
+        "MotomanGP7",
+        "MotomanGP12",
+        "KukaKR6R700",
+        "KukaKR6R900",
+        "FanucM20iA",
+        "FanucR2000iC",
+        "RokaeSR3",
+        "RokaeSR5",
+        "HansE05",
+        "HansE10",
+        "Diana7",
+        "AuboI5",
+        "RainbowY1",
+        "RidgeBack",
+        "UnitreeH1",
+        "InspireHand",
+        "LeapHand",
+        "ShadowHand",
+        "CobotMagicV70",
+        "AgxGripper",
+        "DH_AG95",
+        "DH_PGC_140_50",
+        "DH_PGC_140_50_M",
+        "WheelTecFA2F",
+        "ZH_CTM2F110",
         "DualArmRobot",
         "ur3",
         "ur3e",
@@ -485,6 +512,15 @@ def test_list_robot_reports_invalid_catalog_as_cli_error(
     error = capsys.readouterr().err
     assert message in error
     assert "Traceback" not in error
+
+
+def test_core_only_dual_arm_needs_a_base(catalogs, capsys) -> None:
+    list_robot.main([])
+    output = capsys.readouterr().out
+    assert "base_robot" in output and "embodichain[extensions]" in output
+    assert "12" not in output
+    with pytest.raises(ValueError, match="base_robot"):
+        registry.resolve_robot_cfg("DualArmRobot")
 
 
 def test_list_robot_empty_catalog_has_clear_message(

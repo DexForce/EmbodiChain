@@ -386,7 +386,11 @@ def _build_native_runtime(
     uses_simulator = "gym_config" in trainer
     if viewer and not uses_simulator:
         raise ValueError("--viewer requires a simulator training task")
-    renderer = args.renderer or str(trainer.get("renderer", "hybrid"))
+    # Like train-rl, let the saved Gym config select the headless renderer
+    # unless the caller or the trainer explicitly overrides it.
+    renderer = args.renderer or trainer.get("renderer")
+    if renderer is None and (viewer or not uses_simulator):
+        renderer = "hybrid"
     if viewer and renderer == "no-render":
         if args.renderer is not None:
             raise ValueError("--viewer requires a native renderer.")
@@ -419,6 +423,8 @@ def _build_native_runtime(
                 else {}
             ),
         )
+        if renderer is None:
+            renderer = runtime.env_cfg.sim_cfg.render_cfg.renderer
     else:
         runtime = build_learning_policy_runtime(
             config,

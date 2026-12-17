@@ -37,7 +37,7 @@ import argparse
 import csv
 from pathlib import Path
 
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 __all__ = [
     "compute_pose_errors",
@@ -180,9 +180,12 @@ def _compute_fk_trajectory(
 
 def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without importing simulation dependencies."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="DexUni is used by default. Pass --physics default for the Default backend.",
+    )
     add_sim_args_to_parser(parser)
-    parser.set_defaults(device="cpu", num_envs=1, arena_space=2.0)
+    parser.set_defaults(device="cpu", num_envs=1, arena_space=2.0, physics="newton")
     parser.add_argument("--physics-dt", type=float, default=0.01)
     parser.add_argument("--control-dt", type=float, default=0.04)
     parser.add_argument("--duration", type=float, default=2.0)
@@ -384,7 +387,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         SimulationManagerCfg(
             headless=args.headless,
             physics_dt=args.physics_dt,
-            sim_device=args.device,
+            **_demo_device_kwargs(args),
             num_envs=1,
             arena_space=args.arena_space,
             render_cfg=RenderCfg(renderer=args.renderer),

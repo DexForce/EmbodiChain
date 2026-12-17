@@ -1,0 +1,110 @@
+# Browsing purpose applies to all deployments unless overridden below.
+# Featured entries are starting points for a workflow, not policy qualifications.
+push_cube: {purpose: training, featured: [default, franka_visual]}
+go2_flat: {purpose: training, featured: [newton]}
+g1_flat: {purpose: training, featured: [newton]}
+anymal_c_flat: {purpose: training}
+go1_flat: {purpose: training}
+h1_2_flat: {purpose: training}
+microduck_flat: {purpose: training}
+g1_rough: {purpose: training}
+g1_motion:
+  purpose: training
+  overrides: {MotionTrackingModelRL: research}
+humanoid: {purpose: training}
+leap_cube_reorient: {purpose: training, featured: [default]}
+leap_cube_rotate_z: {purpose: training}
+leap_cube_face_turn: {purpose: training}
+shadow_pen_fixed: {purpose: training}
+shadow_pen_continuous: {purpose: training}
+drawer_storage: {purpose: showcase, featured: [ur5]}
+gaussian_pick_place: {purpose: showcase, featured: [office]}
+route_the_cable: {purpose: showcase, featured: [yam]}
+franka_rj45_cycle: {purpose: showcase}
+franka_rope_wrap: {purpose: showcase}
+cloth_fold: {purpose: showcase}
+carton_stocking: {purpose: showcase}
+open_drawer: {purpose: showcase}
+hand_over: {purpose: showcase}
+repeated_pick_place: {purpose: showcase}
+blocks_ranking_rgb: {purpose: showcase}
+pour_water: {purpose: showcase, featured: [franka_fluid]}
+cut_bread: {purpose: showcase}
+pour_rice: {purpose: showcase}
+roll_dough: {purpose: showcase}
+scoop_sand: {purpose: showcase}
+stack_blocks_two:
+  purpose: showcase
+  overrides: {policy_cobotmagic: research}
+blocks_ranking_size: {purpose: research}
+match_object_container: {purpose: research}
+place_object_drawer: {purpose: research}
+stack_cups: {purpose: research}
+peg_insertion: {purpose: research}
+gear_meshing: {purpose: research}
+nut_threading: {purpose: research}
+workspace_pose_pick_place: {purpose: reference}
+cart_pole: {purpose: reference}
+differentiable_hover: {purpose: reference}
+point_mass: {purpose: reference}
+franka_reach_apg: {purpose: reference}
+robosyn_click_bell: {purpose: showcase}
+robosyn_drawer_open_place: {purpose: showcase}
+robosyn_handle_basket: {purpose: showcase}
+robosyn_item_assembly: {purpose: showcase}
+robosyn_items_handover: {purpose: showcase}
+robosyn_manipulate_pipette: {purpose: showcase}
+robosyn_mixer_operating: {purpose: showcase}
+robosyn_sample_loading: {purpose: showcase}
+robosyn_table_rearrangement: {purpose: showcase}
+robosyn_water_pouring: {purpose: showcase}
+robotwin_adjust_bottle: {purpose: showcase}
+robotwin_beat_block_hammer: {purpose: showcase}
+robotwin_blocks_ranking_rgb: {purpose: showcase}
+robotwin_blocks_ranking_size: {purpose: showcase}
+robotwin_click_alarmclock: {purpose: showcase}
+robotwin_click_bell: {purpose: showcase}
+robotwin_dump_bin_bigbin: {purpose: showcase}
+robotwin_grab_roller: {purpose: showcase}
+robotwin_handover_block: {purpose: showcase}
+robotwin_handover_mic: {purpose: showcase}
+robotwin_hanging_mug: {purpose: showcase}
+robotwin_lift_pot: {purpose: showcase}
+robotwin_move_can_pot: {purpose: showcase}
+robotwin_move_pillbottle_pad: {purpose: showcase}
+robotwin_move_playingcard_away: {purpose: showcase}
+robotwin_move_stapler_pad: {purpose: showcase}
+robotwin_open_laptop: {purpose: showcase}
+robotwin_open_microwave: {purpose: showcase}
+robotwin_pick_diverse_bottles: {purpose: showcase}
+robotwin_pick_dual_bottles: {purpose: showcase}
+robotwin_place_a2b_left: {purpose: showcase}
+robotwin_place_a2b_right: {purpose: showcase}
+robotwin_place_bread_basket: {purpose: showcase}
+robotwin_place_bread_skillet: {purpose: showcase}
+robotwin_place_burger_fries: {purpose: showcase}
+robotwin_place_can_basket: {purpose: showcase}
+robotwin_place_cans_plasticbox: {purpose: showcase}
+robotwin_place_container_plate: {purpose: showcase}
+robotwin_place_dual_shoes: {purpose: showcase}
+robotwin_place_empty_cup: {purpose: showcase}
+robotwin_place_fan: {purpose: showcase}
+robotwin_place_mouse_pad: {purpose: showcase}
+robotwin_place_object_basket: {purpose: showcase}
+robotwin_place_object_scale: {purpose: showcase}
+robotwin_place_object_stand: {purpose: showcase}
+robotwin_place_phone_stand: {purpose: showcase}
+robotwin_place_shoe: {purpose: showcase}
+robotwin_press_stapler: {purpose: showcase}
+robotwin_put_bottles_dustbin: {purpose: showcase}
+robotwin_put_object_cabinet: {purpose: showcase}
+robotwin_rotate_qrcode: {purpose: showcase}
+robotwin_scan_object: {purpose: showcase}
+robotwin_shake_bottle: {purpose: showcase}
+robotwin_shake_bottle_horizontally: {purpose: showcase}
+robotwin_stack_blocks_three: {purpose: showcase}
+robotwin_stack_blocks_two: {purpose: showcase}
+robotwin_stack_bowls_three: {purpose: showcase}
+robotwin_stack_bowls_two: {purpose: showcase}
+robotwin_stamp_seal: {purpose: showcase}
+robotwin_turn_switch: {purpose: showcase}

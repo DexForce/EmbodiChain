@@ -101,7 +101,7 @@ windows cannot cross trajectory or train/validation/test boundaries.
 Prepare the published weights and trajectories, evaluate transitions, or
 train a new model with the [Cartpole and Ant examples](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/nerd).
 Use the installed EmbodiChain package with PyTorch on CPU or CUDA. For a
-source checkout, install it with `python -m pip install -e .`.
+source checkout, install it with `python -m pip install -e . -e ./extensions`.
 
 ### Prepare and evaluate
 
@@ -183,7 +183,7 @@ These are separate consumers of the same `NeRDTransition`:
 | Execution path | Entry and owner | Gradient/reset boundary |
 | --- | --- | --- |
 | Online tensor rollout | `NeRDState` plus `NeRDTransition.step(state, effort)` | State/history are explicit; the caller owns detach and reset |
-| Policy learning | `trainer.learning_env`, bootstrapped by `run-example learning/nerd train-policy` | Environment owns reward, terminal observations, row reset and `detach_state()` |
+| Policy learning | `trainer.learning_env` (`run-example learning/nerd train-policy`) or managed `DifferentiableEnv` (`env.differentiation.mode: ndm`) | Owns reward, terminal observations, same-step row reset, `detach_state()`, and opt-in checkpoint replay |
 | Native scene inference | `embodichain.extensions.solvers.physics.nerd.provider.NeRDProvider` | SDK owns buffers/step/reset/close; native prediction uses `no_grad` |
 
 Online `step` computes current-state FK/contact features through its injected
@@ -199,11 +199,15 @@ agent recipe to your matching export and run from the source repository root:
 embodichain run-example learning/nerd train-policy --config examples/learning/nerd/configs/cartpole/agents/apg.nerd.yaml
 ```
 
-The factory builds an FK-only reference model, without a World, Scene or solver.
-RWM uses the same learning-env/trainer protocols. The existing Warp
-`DifferentiableEnv` retains its kinematic execution path. Geometry caches only
-fixed tensors; full resets allocate independent episode storage, partial resets
-preserve peers, and boolean contact switches have piecewise gradients.
+The standalone factory builds an FK-only reference model without a World, Scene,
+or solver; RWM uses the same learning-env/trainer protocols. Managed Newton Scene
+tasks can also host `NeRDTransition` directly through `DifferentiableEnv` with
+`env.differentiation.mode: ndm` (`num_substeps=1`, `collision_cfg=None`,
+`joint_f` controls), while legacy Warp `DifferentiableEnv` subclasses retain
+their kinematic callback path; see {doc}`/overview/rl/model_based`. Geometry
+caches only fixed tensors; full resets allocate independent episode storage,
+partial resets preserve peers, and boolean contact switches have piecewise
+gradients.
 
 The [native solver quickstart](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/nerd/DEPLOYMENT.md)
 provides both the model-only preparation code and a complete two-robot native
@@ -373,7 +377,7 @@ Datasets and models use `neural_dynamics/nerd/<robot>/v1`, where `<robot>` is
 `cartpole` or `ant`. Raw assets use `demo/nerd/reference_assets/v1`; the verified
 archive includes the URDF/XML, attribution and license. These downloaded
 payloads are stored outside Git and the wheel. The model implementation and its
-third-party license ship in the main EmbodiChain wheel with the same version.
+third-party license ship in the matching `embodichain-extensions` wheel.
 
 Dataset manifests publish trajectory-level train/validation/test splits and
 physical provenance. Trajectories have T+1 states and T effort/contact inputs;

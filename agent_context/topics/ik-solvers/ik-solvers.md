@@ -11,6 +11,7 @@
 | Seed generation and retrieval | `embodichain/lab/sim/motion/solvers/qpos_seed_sampler.py`, `qpos_seed_sel_sampler.py` in that directory |
 | Pink posture integration | `embodichain/lab/sim/motion/solvers/null_space_posture_task.py` |
 | Floating-root full-tree FK and link-origin velocities | `embodichain/compute/kinematics/tree.py` → `TreeKinematics`, `LinkKinematics`; URDF geometry and explicit tensor joint order |
+| Fixed-root pose-only FK and rollout storage | `embodichain/compute/kinematics/pose_fk.py` → `KinematicModel`, `FrameSelection`, `BatchedPoseFK`, `FKWorkspace`; [lifetime and gradients](pose-fk.md) |
 | Batched matrix products shared with models/tasks | `embodichain/compute/kinematics/matrix.py` → `matrix_product`, `matrix_vector_product`; compiled small matrices and Torch fallback |
 | Analytical kernels | `embodichain/compute/kinematics/_warp/` |
 | Bounded B=1 waypoint branch search with solver callbacks | `embodichain/compute/kinematics/ik_path.py`; stateful adapter in `lab/sim/motion/ik.py` |
@@ -147,7 +148,7 @@ CPU-only; general algebraic models
 require an explicitly built artifact and matching manifest before initialization.
 Its build/load boundary lives in `solvers/_ssik_reference.py`; Warp imports do not
 load that dependency. Explicit prepared ARX5/Rizon4S reference artifacts live in
-`embodichain/extensions/robots/_ssik_artifacts/`; the former contains actual-model RR
+`extensions/src/embodichain/extensions/robots/_ssik_artifacts/`; the former contains actual-model RR
 coefficients, while the latter certifies the pinned prebuilt joint prefix and
 bakes its terminal-frame correction. The offline builder's `--prebuilt-model`
 option verifies joint order, normalized axes and pre-terminal offsets before

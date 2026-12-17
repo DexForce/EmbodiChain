@@ -44,7 +44,7 @@ from .bindings import JointPositionTarget
 from .control import GRASP_COMMAND, OPEN_COMMAND
 from .nominal import InstantiatedSkillMotion
 from .plans import TimedTrajectory
-from .state import PlanningContext
+from .state import PlanningContext, held_grasp_qpos
 from .trajectory_ops import build_pose_plan_states
 
 __all__ = ["PrototypeMotionProvider"]
@@ -416,31 +416,43 @@ class PrototypeMotionProvider:
                 device=positions.device,
                 dtype=positions.dtype,
             )
-            for phase in unit.phases:
-                count = phase.stop - phase.start
-                if phase.name == "close":
-                    fraction = torch.linspace(
-                        0, 1, count, dtype=positions.dtype, device=positions.device
-                    )
-                    values = torch.lerp(
-                        opened[:, None], closed[:, None], fraction[None, :, None]
-                    )
-                elif phase.name == "release":
-                    fraction = torch.linspace(
-                        0, 1, count, dtype=positions.dtype, device=positions.device
-                    )
-                    values = torch.lerp(
-                        closed[:, None], opened[:, None], fraction[None, :, None]
-                    )
-                else:
-                    target = (
-                        opened
-                        if (request.skill_id == "pick_up" and phase.name == "approach")
-                        or (request.skill_id == "place" and phase.name == "retract")
-                        else closed
-                    )
-                    values = target[:, None].expand(-1, count, -1)
-                positions[:, phase.start : phase.stop, hand_ids] = values
+            if request.skill_id != "pick_up":
+                closed = held_grasp_qpos(
+                    context.get_held_object(hand.task_state_key), hand_ids, closed
+                )
+
+            def set_hand_commands(closed: torch.Tensor) -> None:
+                for phase in unit.phases:
+                    count = phase.stop - phase.start
+                    if phase.name == "close":
+                        fraction = torch.linspace(
+                            0, 1, count, dtype=positions.dtype, device=positions.device
+                        )
+                        values = torch.lerp(
+                            opened[:, None], closed[:, None], fraction[None, :, None]
+                        )
+                    elif phase.name == "release":
+                        fraction = torch.linspace(
+                            0, 1, count, dtype=positions.dtype, device=positions.device
+                        )
+                        values = torch.lerp(
+                            closed[:, None], opened[:, None], fraction[None, :, None]
+                        )
+                    else:
+                        target = (
+                            opened
+                            if (
+                                request.skill_id == "pick_up"
+                                and phase.name == "approach"
+                            )
+                            or (request.skill_id == "place" and phase.name == "retract")
+                            else closed
+                        )
+                        values = target[:, None].expand(-1, count, -1)
+                    positions[:, phase.start : phase.stop, hand_ids] = values
+
+            set_hand_commands(closed)
+        refined_command = None
         segment_lengths = {
             phase.name: phase.stop - phase.start for phase in unit.phases
         }
@@ -519,7 +531,7 @@ class PrototypeMotionProvider:
                             "refinement object and skill goal do not match"
                         )
                     index = unit.phases[2].start
-                    anchor, geometry_id, evidence = _pick_refinement_anchor(
+                    anchor, geometry_id, evidence, command = _pick_refinement_anchor(
                         request,
                         context,
                         object_pose[0].detach().cpu().numpy(),
@@ -527,7 +539,11 @@ class PrototypeMotionProvider:
                         cfg,
                         self.grasp_pose_generators or {},
                         generator,
+                        recorded_hand=self.gripper_mode == "recorded",
                     )
+                    if self.gripper_mode == "semantic" and command is not None:
+                        refined_command = command.to(positions)
+                        set_hand_commands(refined_command)
                     refined_grasp_pose = anchor
                 else:
                     assert held is not None
@@ -1147,5 +1163,6 @@ class PrototypeMotionProvider:
                 phase.name: phase.allowed_operators for phase in unit.phases
             },
             grasp_pose=grasp_pose,
+            grasp_qpos=refined_command,
             joint_names=unit.joint_names,
         )

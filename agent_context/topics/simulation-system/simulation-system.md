@@ -32,6 +32,9 @@ materialization, arenas and backend handles. `add_*` returns declared facades;
 
 Backend differences belong in physics hooks or object adapters; tasks do not
 perform native access. Spawn owns replication/isolation and source overlays.
+The default `arena_collision_policy="isolated"` assigns per-arena collision
+groups. The DexUni grasp benchmark uses `"shared"` to preserve the hand's
+authored groups and keeps arenas independent through separate solver worlds.
 Contact sensors use the finalized Scene query boundary. Cameras/lights use the
 same Scene, including its pre-finalization prepared-Arena phase.
 
@@ -56,7 +59,8 @@ native USD reference limits and capture contracts are in [rendering](rendering.m
 Whole-scene USD imports own namespaces, placement and sparse
 source-path overrides; singleton placement remains asset-owned. Returned source
 identities do not request a second spawn. Imported visuals/deformables keep their
-physical type and supported lifecycle. Single-articulation USD imports via
+physical type and supported lifecycle. See [deformable attachments](deformables.md#deformable-attachments)
+for whole-scene relationship rebinding and supported solve paths. Single-articulation USD imports via
 `add_robot()`/`add_articulation()` preserve constraints between selected-prim
 links. `spawn/usd.py` maps endpoints/names to the runtime UID while retaining
 body-local frames and scale. Declare constrained assets before prepare on

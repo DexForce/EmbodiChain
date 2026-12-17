@@ -31,13 +31,13 @@ Action/Goal inputs rather than Affordance variation.
 
 An Atomic Skill using the Antipodal generator requires a GraspValidator cache
 and two configured contact pads. The worker validates proposals on the scaled
-target mesh in an isolated PhysX process and caches object-local TCPs and
-opening widths by hand URDF, mesh and validation settings. The target is
+target mesh in an isolated physics process and caches object-local TCPs,
+contact widths and tested joint commands by hand URDF, mesh and validation settings. The target is
 validated on its simulated collision representation when its binding supplies one
 (`validation_attrs["collision"]`; Task Program bindings supply it for meshes and convex
 primitives, not for compound shapes, whose parts collide separately), otherwise on the
-former 12-hull decomposition;
-labels prepared on that default still resolve through the compatible-key lookup.
+default 12-hull decomposition. Width-aware labels require the exact collision
+and policy key. Regenerate older caches before planning.
 An `env_variants` replacement is validated with its own physics and collision, so
 its labels prepared with the parent's physics no longer resolve; a missing label
 names `precompute-grasp-cache`, which prepares matching ones.
@@ -64,12 +64,18 @@ receiving TCP angle limits independently in degrees. During vertical pickup, the
 approach uses the farther arm root when the TCP projects within the pre-grasp
 distance of the object in XY. This preserves a source-side approach after a
 drop beneath the gripper. The live angle limits reuse the same physical labels.
-Handle validation tests the isolated link mesh; Slide and
-OpenDoor check motion against the live joint. Suspended handles and receiving
+Handle validation tests the isolated link mesh. Slide and OpenDoor check
+motion against the live joint. In the validation cache,
+`validation_support_up_axis` is object-local and guides stable drops.
+`validation_approach_directions` is expressed in the validation world. Both
+affect the label key independently of the live TCP cone. Suspended handles and receiving
 hands skip the inferred tabletop. Explicit mirror, upright and retraction
 adjustments and PickUp's `grasp_frame_to_eef` are applied before physical
-validation and included in the cache key. New task labels always test both
-orientations about the final calibrated TCP's local Z axis. The runtime
+validation and included in the cache key. Labels test both orientations about
+the final TCP's local Z axis for parallel pads. Width-aware single-pivot
+labels pair and rank the sampled `contact_pose` before applying the opposite
+half-angle correction. Both sides retain the actual validated TCP and command
+for clearance checks and execution. The runtime
 `tcp_symmetry` setting uses the same file in either mode. Its default,
 `z_roll_180`, allows both tested sides. With `none`, only surviving original
 sides are eligible. The per-label `authored_mask` also identifies original
@@ -78,7 +84,12 @@ recover these IDs from their trials. Older compact pairs retain only the
 representative's original side and can be regenerated. Pose NMS treats reversed
 pairs as the same grasp and prefers a complete pair over a nearby compatible
 singleton. The retained label IDs identify exact tested TCPs, with a missing
-side marked -1. Legacy pose-only labels supply singletons.
+side marked -1. Legacy pose-only providers supply singletons.
+Keep the file key and label ID together across hand-command pools. Resolve
+the selected side's tested command in endpoint order before trajectory checks.
+A retry replaces both pose and command only on accepted rows. An explicit
+grasp override selects fixed validation. A semantic prototype can use the
+selected command, while a recorded hand requires fixed validation.
 
 Branch selection and preferred-pose matching operate on groups that pass
 waypoint IK. By default, paired queries prefer groups with a reachable,

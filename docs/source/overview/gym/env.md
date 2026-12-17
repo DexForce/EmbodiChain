@@ -78,6 +78,11 @@ fully inline Gym format remains supported; a standalone physical
 selected. See {doc}`/guides/configuration` for the full file schemas and
 {doc}`/tutorial/task_program` for a complete Task Program composition.
 
+For a physical environment authored in USD, use
+{ref}`simulation.usd_scene <gym-usd-scene>`. The environment declares the
+assets during scene setup. Access them through `env.usd_scene_import` by
+source key after preparation.
+
 ### BaseEnvCfg Parameters
 
 Since {class}`~envs.EmbodiedEnvCfg` inherits from {class}`~envs.EnvCfg`, it includes the following base parameters:

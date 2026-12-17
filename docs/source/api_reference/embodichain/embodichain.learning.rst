@@ -6,11 +6,101 @@ embodichain.learning
 
    .. autosummary::
 
+      il
       layers
       models
       rl
       sl
       dynamics
+      inference
+
+Interactive imitation learning
+------------------------------
+
+A DAgger collector uses the pre-action observation to request an expert label.
+Pass the executed command to the environment and the labelled target to the
+supervised learner. Preserve the environment control index when cutting
+intervention segments out of an episode. The expert window mask stops at the
+first unavailable label or segment change.
+
+.. currentmodule:: embodichain.learning.il
+
+.. autosummary::
+
+   DaggerActions
+   dagger_actions
+   expert_window_mask
+   BetaScheduleCfg
+   DaggerCfg
+   ExpertLabels
+   ExpertPolicy
+   PolicyAdapter
+   CollectionRequest
+   CollectionBackend
+   TorchPolicyAdapter
+   DaggerCollector
+   DaggerDataset
+   DaggerDataView
+   single_step_batch
+   DaggerTrainer
+   DaggerPhaseCfg
+   DaggerPhaseController
+   StreamingDaggerCfg
+   StreamingDaggerTrainer
+   TaskProgramExpertCfg
+   TaskProgramExpert
+   TaskProgramExpertUnavailable
+
+.. automodule:: embodichain.learning.il.dagger
+   :members:
+
+Standard rounds freeze collection policies, label every visited state, aggregate
+the complete historical corpus and update through the shared supervised learner.
+Policies and experts reset private randomness from each collection request.
+Recovery binds the committed round, data contents, optimizer and random streams;
+older checkpoints require a fresh destination if newer output already exists.
+
+.. automodule:: embodichain.learning.il.types
+   :members:
+
+.. automodule:: embodichain.learning.il.collector
+   :members:
+
+.. automodule:: embodichain.learning.il.dataset
+   :members:
+
+.. automodule:: embodichain.learning.il.trainer
+   :members:
+
+``DaggerPhaseController`` keeps bootstrap and BC warm-up at expert-only execution.
+Activation and subsequent beta decay depend on committed optimizer updates,
+independently of collection rounds or attempted updates. Its checkpoint records
+configuration, phase, activation reason and collecting-policy version. Both
+round and streaming trainers accept it as an optional training-state participant;
+restoring that state does not restore an in-flight environment or producer.
+
+.. automodule:: embodichain.learning.il.phases
+   :members:
+
+Optional ODS collection archives complete groups before acknowledging reuse.
+The worker factory owns task-specific policy and expert construction. Streaming
+is a separate asynchronous variant; its saved artifacts support warm starts,
+not exact restoration of live producers.
+
+.. automodule:: embodichain.learning.il.ods
+   :members:
+
+.. automodule:: embodichain.learning.il.streaming
+   :members:
+
+Task Program experts use explicit full-joint controller targets and actual-step
+receipts. Nominal mode accepts expert-only execution. Feedback mode requires
+measured effects and in-flight tracking; this admission check is not a physical
+success certificate or an arbitrary-state recovery guarantee. The native adapter
+binds one environment and must be collected through its manual-reset wrapper.
+
+.. automodule:: embodichain.learning.il.task_program
+   :members:
 
 Reinforcement Learning
 ----------------------

@@ -20,18 +20,24 @@ from __future__ import annotations
 
 import os
 from importlib import import_module
-from types import ModuleType
+from typing import TYPE_CHECKING, Any
 
 from .constants import EMBODICHAIN_DEFAULT_DATABASE_ROOT
+from .default_materials import get_default_material_info, list_default_materials
+from .resources import snapshot_urdf_resources
+
+if TYPE_CHECKING:
+    from .dataset import (
+        DEFAULT_DATA_MODULES,
+        EmbodiChainDataset,
+        get_data_class,
+        get_data_path,
+    )
 
 database_dir = EMBODICHAIN_DEFAULT_DATABASE_ROOT
 database_2d_dir = os.path.join(database_dir, "2dasset")
 database_agent_prompt_dir = os.path.join(database_dir, "agent_prompt")
 database_demo_dir = os.path.join(database_dir, "demostration")
-
-from .dataset import *
-from .resources import snapshot_urdf_resources
-from .default_materials import list_default_materials, get_default_material_info
 
 __all__ = [
     "assets",
@@ -50,12 +56,20 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str) -> ModuleType:
-    # Asset implementations import this package's dataset base. Loading all
-    # asset re-exports here would re-enter a partially initialized provider.
-    if name != "assets":
+def __getattr__(name: str) -> Any:
+    if name == "assets":
+        # Providers import the dataset base while their classes are being defined.
+        value = import_module(".assets", __name__)
+    elif name in (
+        "DEFAULT_DATA_MODULES",
+        "EmbodiChainDataset",
+        "get_data_class",
+        "get_data_path",
+    ):
+        # Load Open3D only when a dataset export is accessed.
+        value = getattr(import_module(".dataset", __name__), name)
+    else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = import_module(".assets", __name__)
     globals()[name] = value
     return value
 

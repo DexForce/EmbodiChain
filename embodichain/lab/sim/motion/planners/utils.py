@@ -302,14 +302,28 @@ class PlanResult:
     """
 
     waypoint_indices: torch.Tensor | None = None
-    """Ordered target arrival indices in output positions, ``(B, K)``.
+    """Ordered target boundary indices in output positions, ``(B, K)``.
 
     Each column is a distinct target visit, including repeated target values.
     Unreached or unavailable visits use -1; terminal padding is not an arrival.
+    A synchronized retimed plan indexes common completion boundaries; a raw
+    policy plan indexes first individual arrivals. These always index the
+    returned ``positions``, never ``policy_rollout_positions``.
     """
 
     policy_waypoint_indices: torch.Tensor | None = None
-    """Original policy arrival indices before retiming, using the same target order."""
+    """First individual arrivals in ``policy_rollout_positions``, before retiming.
+
+    These indices retain waiting members' earlier arrivals. Never use them to
+    slice a retimed ``positions`` trajectory.
+    """
+
+    policy_completion_indices: torch.Tensor | None = field(default=None, kw_only=True)
+    """Shared goal completion boundaries in ``policy_rollout_positions``.
+
+    Optional for non-policy providers. Synchronized retiming uses these common
+    boundaries while retaining ``policy_waypoint_indices`` as arrival evidence.
+    """
 
     policy_batching: dict[str, int] | None = None
     """Optional shared-policy inference dimensions and call count.
@@ -383,6 +397,12 @@ class PlanResult:
         for name, indices, source, valid_lengths in (
             ("waypoint_indices", self.waypoint_indices, self.positions, None),
             ("policy_waypoint_indices", self.policy_waypoint_indices, rollout, lengths),
+            (
+                "policy_completion_indices",
+                self.policy_completion_indices,
+                rollout,
+                lengths,
+            ),
         ):
             if indices is None:
                 continue

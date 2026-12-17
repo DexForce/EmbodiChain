@@ -52,7 +52,7 @@ unavailable.
 
 The repeated-pick-place catalog is authored alongside its deployments:
 
-```{literalinclude} ../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/catalog.yaml
+```{literalinclude} ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/catalog.yaml
 :language: yaml
 ```
 

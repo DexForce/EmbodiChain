@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import importlib.util
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -39,7 +40,7 @@ def _load_demo_module():
 def test_build_engine_configures_a_named_renderer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The worker receives a renderer name accepted by SimulationManagerCfg."""
+    """The worker receives a named renderer and the Franka deployment overrides."""
     demo = _load_demo_module()
     captured: dict[str, object] = {}
 
@@ -54,10 +55,16 @@ def test_build_engine_configures_a_named_renderer(
 
     demo._build_engine(SimpleNamespace(device="cpu"))
 
-    assert captured["cfg"].gym_config["renderer"] == "hybrid"
-    assert captured["cfg"].gym_config["id"] == "TaskProgramRepeatedPickPlace-Franka-v1"
+    gym_config = captured["cfg"].gym_config
+    assert gym_config["renderer"] == "hybrid"
+    assert gym_config["id"] == "TaskProgramRepeatedPickPlace-Franka-v1"
+    integration = gym_config["task_program"]["integration"]
+    component = Path(integration["component"])
+    assert component.is_absolute() and component.is_file()
+    pick = integration["overrides"]["profile"]["skill_options"]["pick"]
+    assert pick["approach_alignment_max_angle"] == pytest.approx(math.radians(5))
     assert captured["cfg"].state_dim == 9
-    assert captured["cfg"].gym_config["enable_sensor"] is False
+    assert gym_config["enable_sensor"] is False
     assert captured["started"] is True
 
 

@@ -44,9 +44,11 @@ class _RLAsset(EmbodiChainDataset):
 
     def __init__(self, data_root: str | None = None) -> None:
         name = type(self).__name__
-        descriptor = o3d.data.DataDescriptor(
-            f"{EMBODICHAIN_DOWNLOAD_PREFIX}{self.category}/{name}.zip", self.archive_md5
-        )
+        urls = [f"{EMBODICHAIN_DOWNLOAD_PREFIX}{self.category}/{name}.zip"]
+        # Older dataset revisions stored the two hand tasks under robot_assets.
+        if self.category == "task_assets":
+            urls.append(f"{EMBODICHAIN_DOWNLOAD_PREFIX}robot_assets/{name}.zip")
+        descriptor = o3d.data.DataDescriptor(urls, self.archive_md5)
         super().__init__(
             name,
             descriptor,
@@ -70,12 +72,14 @@ class G1RoughTerrains(_RLAsset):
 class ShadowHandPen(_RLAsset):
     """Bundled model inputs for ShadowHandPen."""
 
+    category = "task_assets"
     archive_md5 = "5dc61ae6cfe2f993c2f27eba8103cb89"
 
 
 class LeapHandCubeFaceTurn(_RLAsset):
     """Bundled model inputs for LeapHandCubeFaceTurn."""
 
+    category = "task_assets"
     archive_md5 = "0dcc05a60e258a305af4e5bb49fc3e2c"
 
 
@@ -88,7 +92,7 @@ class LeapHandCube(_RLAsset):
 _ASSET_CATALOG: dict[str, dict[str, str]] = {
     name: {
         "class_path": f"{__name__}:{name}",
-        "category": "scene" if name == "G1RoughTerrains" else "robot",
+        "category": globals()[name].category.removesuffix("_assets"),
     }
     for name in __all__
 }

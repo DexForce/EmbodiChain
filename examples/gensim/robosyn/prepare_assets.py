@@ -53,8 +53,9 @@ ASSET_SUFFIXES = {
 def _sources_path() -> Path:
     """Prefer the checkout's manifest; wheel examples live outside site-packages."""
     root = Path(__file__).resolve().parents[3]
-    if (root / SOURCES).is_file():
-        return root / SOURCES
+    checkout = root / "extensions/src" / SOURCES
+    if checkout.is_file():
+        return checkout
 
     from embodichain.utils import resolve_config_path
 

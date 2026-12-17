@@ -37,7 +37,7 @@ def _probe(source: str = "task_program") -> None:
     root = Path(__file__).resolve().parents[3]
     path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     if source == "task_program_newton":
         path = root / "examples/expansion/engine/task.newton.yaml"
@@ -311,6 +311,7 @@ def _probe(source: str = "task_program") -> None:
 
 
 @pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.slow
 @pytest.mark.parametrize(
     "source",
@@ -323,7 +324,7 @@ def _probe(source: str = "task_program") -> None:
         "real2sim",
     ],
 )
-def test_native_task_program_two_rows_one_world(source):
+def test_native_task_program_two_rows_one_world(source, native_grasp_probe):
     if source == "real2sim" and not all(
         os.environ.get(key)
         for key in ("EXPANSION_REAL2SIM_DEPLOYMENT", "EXPANSION_REAL2SIM_PROFILE")
@@ -333,8 +334,11 @@ def test_native_task_program_two_rows_one_world(source):
         )
     root = Path(__file__).resolve().parents[3]
     command = "import os,runpy,sys;runpy.run_path(sys.argv[1])['_probe'](sys.argv[2]);sys.stdout.flush();sys.stderr.flush();os._exit(0)"
+    interpreter = (
+        [sys.executable] if source == "real2sim" else native_grasp_probe("workloads")
+    )
     result = subprocess.run(
-        [sys.executable, "-c", command, str(Path(__file__).resolve()), source],
+        [*interpreter, "-c", command, str(Path(__file__).resolve()), source],
         cwd=root,
         env={
             **os.environ,
@@ -369,17 +373,20 @@ def _equal_parameter_engine_probe(output: str) -> None:
 
 
 @pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.slow
-def test_native_engine_keeps_distinct_recipes_with_equal_physical_parameters(tmp_path):
+def test_native_engine_keeps_distinct_recipes_with_equal_physical_parameters(
+    tmp_path, native_grasp_probe
+):
     command = "import os,runpy,sys;runpy.run_path(sys.argv[1])['_equal_parameter_engine_probe'](sys.argv[2]);sys.stdout.flush();sys.stderr.flush();os._exit(0)"
     result = subprocess.run(
-        [
-            sys.executable,
+        native_grasp_probe(
+            "workloads",
             "-c",
             command,
             str(Path(__file__).resolve()),
             str(tmp_path / "job"),
-        ],
+        ),
         env={
             **os.environ,
             "EMBODICHAIN_SIM_EXIT_PROCESS": "0",

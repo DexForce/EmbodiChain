@@ -1,0 +1,22 @@
+id: TaskProgramRepeatedPickPlace-Franka-v1
+
+environment:
+  default: envs/default.yaml
+  newton: envs/newton.yaml
+
+task_program:
+  program: task_program/program.yaml
+  integration:
+    component: task_program/integration.yaml
+    overrides:
+      profile:
+        skill_options:
+          pick:
+            # Approach within 5 degrees of vertical to clear the cube before closure.
+            approach_alignment_max_angle: 0.0872664626
+  execution_policy: ../../../components/execution_policies/trajectory_open_loop.yaml
+
+embodiment:
+  component: ../../../components/embodiments/franka_panda.yaml
+  overrides:
+    init_rot: [0.0, 0.0, 180.0]

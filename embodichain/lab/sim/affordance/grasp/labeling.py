@@ -19,8 +19,8 @@
 Drop the object into stable table placements, sample antipodal candidates from
 upper-hemisphere approach directions and test them in parallel with GraspValidator.
 Pose NMS retains distinct successful grasps as object-local 4×4 TCP transforms.
-The full evidence output includes opening widths in metres, source placements,
-world-frame approach directions and each trial's hold and disturbance measurements.
+Both formats include opening widths in metres and the tested closing commands.
+Full evidence adds placements, directions and hold and disturbance measurements.
 """
 
 from __future__ import annotations
@@ -42,80 +42,31 @@ from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 import torch
 
-from embodichain.lab.sim.cfg import (
-    JointDrivePropertiesCfg,
-    RigidBodyPhysicsCfg,
-    RigidObjectCfg,
-    link_attrs_from_dict,
-)
+from embodichain.lab.sim.cfg import RigidObjectCfg
+from embodichain.lab.sim.utility._gripper_setup import _resolve_hand
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
 from embodichain.lab.sim.affordance.grasp.grasp_validation import GraspValidator
 from embodichain.lab.sim.utility.gripper_geometry import (
     build_gripper_collision_geometry,
     grasp_generator_parameters,
 )
-from embodichain.robot_registry import (
-    _validate_gripper_description,
-    resolve_gripper_defaults,
-)
+from embodichain.robot_registry import resolve_gripper_defaults
 from embodichain.toolkits.graspkit.pg_grasp import (
     AntipodalGraspPoseGenerator,
     AntipodalGraspPoseGeneratorCfg,
     GraspAnnotationCfg,
     ParallelJawGraspCollisionCfg,
 )
-from .cache import _authored_label_mask
+from .cache import _authored_label_mask, _compact_fields, _target_digest
 from .config import (
+    DEFAULT_PRELOAD_RATIO,
     VALIDATION_REVISION,
     GraspSamplingCfg,
+    _closing_policy,
     _normalize_validation_directions,
 )
 
 __all__ = ["label_grasps"]
-
-
-def _resolve_hand(settings: dict, urdf: Path):
-    options = settings.copy()
-    model = options.pop("model", None)
-    description = options.pop("description", None)
-    unknown = options.keys() - {
-        "variant",
-        "root_from_tcp",
-        "open_qpos",
-        "close_qpos",
-        "stiffness",
-        "max_effort",
-    }
-    if unknown:
-        raise ValueError(f"Unknown gripper settings: {sorted(unknown)}")
-    if (model is None) == (description is None):
-        raise ValueError("Set exactly one of gripper.model and gripper.description")
-    if description is not None:
-        opened, closed = options["open_qpos"], options["close_qpos"]
-        data = _validate_gripper_description(
-            dict(
-                **description,
-                fpath=str(urdf),
-                default_root_from_tcp=options["root_from_tcp"],
-                control_parts={"eef": list(opened)},
-                joint_commands={"open": opened, "grasp": closed},
-                grasp_generators=["antipodal_parallel_jaw"],
-            )
-        )
-        if not data.get("pad_links"):
-            raise ValueError("Custom grippers require two pad_links")
-        drives = data.pop("joint_drive_props", None)
-        data["attrs"] = RigidBodyPhysicsCfg.from_dict(data.get("attrs", {}))
-        data["link_attrs"] = link_attrs_from_dict(data.get("link_attrs", {}))
-        model = ParallelJawGripperCfg(
-            uid=data["model_id"],
-            **data,
-            solver_cfg={},
-        )
-        if drives is not None:
-            model.joint_drive_props = JointDrivePropertiesCfg.from_dict(drives)
-        model.root_props.fixed_base = True
-    return model, options
 
 
 def _label_scene_inputs(
@@ -396,7 +347,52 @@ def _fingerprint(config, mesh, urdf, num_envs):
 
 
 _QUALITY_FIELDS = ("slip_mm", "rotation_deg", "bilateral_fraction")
-_FAILURE_STAGES = ("passed", "lift", "disturbance", "hold")
+_FAILURE_STAGES = ("passed", "lift", "disturbance", "hold", "opening")
+
+
+def _trial_targets(v, groups, policy):
+    """Resolve once in stable trial order, before packing the available arenas."""
+    names = list(v.cfg.control_parts["eef"])
+    header = dict(policy, joint_names=names)
+    counts = [len(group["widths"]) for _, _, group, _ in groups]
+    if policy["closing_mode"] == "fixed":
+        closed = torch.tensor(
+            [v.cfg.joint_commands["grasp"][name] for name in names], dtype=torch.float32
+        )
+        for count, (_, _, group, _) in zip(counts, groups, strict=True):
+            group["close_qpos"] = closed.expand(count, -1)
+        return header
+
+    calibration = v.calibration
+    if list(calibration.joint_names) != names:
+        raise ValueError(
+            "Opening calibration does not match the native hand joint order."
+        )
+    g_min, g_max = calibration.gaps[[-1, 0]].tolist()
+    header.update(
+        calibration_fingerprint=calibration.fingerprint,
+        gap_range=[g_min, g_max],
+    )
+    widths = torch.cat([group["widths"] for _, _, group, _ in groups])
+    ratio = policy["preload_ratio"]
+    commands, gaps, valid = calibration.solve(widths, ratio)
+    for (_, _, group, path), command, gap, accepted in zip(
+        groups,
+        commands.split(counts),
+        gaps.split(counts),
+        valid.split(counts),
+        strict=True,
+    ):
+        # Clone slices so saving a single checkpoint never writes the entire table.
+        group["close_qpos"] = command.clone()
+        group["target_gap"] = gap.clone()
+        group["saturated"] = accepted & (group["widths"] - ratio * g_max < g_min)
+        if not accepted.all():
+            group["tested"][~accepted] = True
+            group["success"][~accepted] = False
+            group["failure_stage"][~accepted] = _FAILURE_STAGES.index("opening")
+            _save(path, group)
+    return header
 
 
 def _validate_groups(v, placements, groups):
@@ -411,8 +407,9 @@ def _validate_groups(v, placements, groups):
     while batch := list(islice(work, v.sim.num_envs)):
         padded = batch + [batch[-1]] * (v.sim.num_envs - len(batch))
         poses = torch.stack([groups[g][2]["poses"][row] for g, row in padded])
+        closed = torch.stack([groups[g][2]["close_qpos"][row] for g, row in padded])
         v.restore_placement(placements[[groups[g][0] for g, _ in padded]])
-        results = v.validate(poses.numpy())
+        results = v._validate_targets(poses.numpy(), closed)
         real += len(batch)
         slots += len(padded)
         for arena, ((g, row), result) in enumerate(
@@ -487,10 +484,33 @@ def _paired_nms_sources(poses, passed, ordered, sampling):
     return torch.from_numpy(source), torch.from_numpy(swapped)
 
 
-def _paired_trials(group):
-    """Interleave each authored TCP with its half-turn for independent trials."""
-    paired = {name: value.repeat_interleave(2, dim=0) for name, value in group.items()}
+def _paired_trials(group, calibration=None, candidate_transform=None, *, retract=0.0):
+    """Generate both sides at one grasp point before freezing the tested TCPs."""
+    poses = group["poses"]
+    hinged = calibration is not None and calibration.is_hinged
+    if hinged:
+        # An offset TCP orbits the contact point during mirroring and roll.
+        contact_from_tcp = calibration.contact_from_tcp.to(poses)
+        poses = poses @ torch.linalg.inv(contact_from_tcp)
+    if candidate_transform is not None:
+        poses = candidate_transform(poses)
+    paired = {
+        name: value.repeat_interleave(2, dim=0)
+        for name, value in (group | {"poses": poses}).items()
+    }
     paired["poses"][1::2, :3, :2] *= -1
+    if hinged:
+        paired["contact_pose"] = paired["poses"]
+        delta = calibration.contact_offsets(group["widths"])
+        paired["poses"] = (
+            paired["contact_pose"]
+            @ delta.repeat_interleave(2, dim=0)
+            @ contact_from_tcp
+        )
+    if retract:
+        # HandOver backs off along each corrected TCP without moving the sample
+        # used to decide which end of the object the hand can grasp.
+        paired["poses"][:, :3, 3] -= retract * paired["poses"][:, :3, 2]
     return paired
 
 
@@ -499,7 +519,9 @@ def _label_representatives(trials, sampling):
     label_ids = torch.full_like(trials["candidate_index"], -1)
     passed = trials["success"].reshape(-1, 2)
     ordered = trials["costs"][::2].argsort(stable=True)
-    source, swapped = _paired_nms_sources(trials["poses"], passed, ordered, sampling)
+    source, swapped = _paired_nms_sources(
+        trials.get("contact_pose", trials["poses"]), passed, ordered, sampling
+    )
     retained = ordered[source[ordered] == ordered]
     rows = 2 * retained[:, None] + torch.arange(2)
     representatives = rows[passed[retained]]
@@ -527,6 +549,10 @@ def _labels(groups, placements, directions, sampling, physics):
             "disturbance",
         )
     }
+    if "contact_pose" in groups[0][2]:
+        trials["contact_pose"] = torch.cat(
+            [group["contact_pose"] for _, _, group, _ in groups]
+        )
     trials["object_pose_index"] = torch.cat(
         [torch.full((len(g["poses"]),), p, dtype=torch.long) for p, _, g, _ in groups]
     )
@@ -555,7 +581,13 @@ def _labels(groups, placements, directions, sampling, physics):
         failure_stages=list(_FAILURE_STAGES),
         physics=physics,
     )
+    if "contact_pose" in trials:
+        labels["contact_pose"] = trials["contact_pose"][representatives]
     labels["authored_mask"] = _authored_label_mask(labels)
+    for name in ("close_qpos", "target_gap", "saturated"):
+        if name in groups[0][2]:
+            trials[name] = torch.cat([group[name] for _, _, group, _ in groups])
+            labels[name] = trials[name][representatives]
     return labels
 
 
@@ -608,10 +640,11 @@ def label_grasps(
         checkpoints: Working directory for placements and completed trials.
         num_envs: Maximum number of simultaneous physical trials.
         resume: Continue compatible checkpoints.
-        save_evidence: Include opening widths, placements and trial measurements.
-            Compact files contain object-local TCPs and their paired label indices.
+        save_evidence: Include placements and trial measurements. Both formats
+            include widths, tested closing commands and paired label indices.
         generator_settings: Effective mounted generator settings, when available.
-        candidate_transform: Invocation-specific TCP adjustment applied before validation.
+        candidate_transform: Invocation-specific adjustment before validation.
+            For a single hinged jaw it acts about the sampled contact frame.
         tcp_symmetry: Legacy keyword. Both accepted values generate paired trials.
     """
     if tcp_symmetry not in ("none", "z_roll_180"):
@@ -649,8 +682,17 @@ def _validate_and_save(
     candidate_transform,
 ):
     started = time.perf_counter()
+    policy = _closing_policy(
+        config.get("closing_mode", "open_length"),
+        config.get("preload_ratio", DEFAULT_PRELOAD_RATIO),
+    )
+    config = config | policy
     obj, hand, options = _label_scene_inputs(config, mesh_path, urdf)
-    inputs = config | {"sampling": sampling.to_dict(), "tcp_symmetry": "z_roll_180"}
+    inputs = config | {
+        "sampling": sampling.to_dict(),
+        "tcp_symmetry": "z_roll_180",
+        "generator": generator_settings,
+    }
     fingerprint = _fingerprint(inputs, mesh_path, urdf, num_envs)
     manifest = checkpoints / "placements.pt"
     state = None
@@ -707,6 +749,15 @@ def _validate_and_save(
                 v = None
         if v is None:
             v = scene(num_envs)
+        calibration = v.calibration if policy["closing_mode"] == "open_length" else None
+        if calibration is not None:
+            if "calibration_fingerprint" not in state:
+                state["calibration_fingerprint"] = calibration.fingerprint
+                _save(manifest, state)
+            elif state["calibration_fingerprint"] != calibration.fingerprint:
+                raise ValueError(
+                    "Hand collision calibration changed; choose a fresh output."
+                )
         placements, directions = state["placements"], state["directions"]
         seed = int(geometry_seed.generate_state(1)[0])
         np.random.seed(seed)
@@ -734,17 +785,22 @@ def _validate_and_save(
                     np.random.seed(group_seed)
                     torch.manual_seed(group_seed)
                     group = _candidates(gen, mesh, placement, direction)
-                    if candidate_transform is not None:
-                        group["poses"] = candidate_transform(group["poses"])
-                    group = _paired_trials(group)
+                    group = _paired_trials(
+                        group,
+                        calibration,
+                        candidate_transform,
+                        retract=config.get("grasp_retract_distance", 0.0),
+                    )
                     _save(path, group)
                 groups.append((p, d, group, path))
+        header = _trial_targets(v, groups, policy)
         stats = _validate_groups(v, placements, groups)
         if stats["missing"]:
             raise RuntimeError(
                 f"{stats['missing']} trials lack complete observations; retry with --resume"
             )
         labels = _labels(groups, placements, directions, sampling, physics)
+        labels.update(header)
         labels.update(
             {
                 key: state[key]
@@ -771,9 +827,14 @@ def _validate_and_save(
             engine_version=version("dexsim-engine"),
             sampling=sampling.to_dict(),
         )
+        if policy["closing_mode"] == "open_length":
+            # Standalone runs have a checkpoint fingerprint but no planning key.
+            labels["target_digest"] = _target_digest(
+                config.get("label_key", fingerprint), labels
+            )
         compact = {
             name: labels[name]
-            for name in ("grasp_pose", "variant_pairs", "authored_mask")
+            for name in _compact_fields(policy["closing_mode"], labels)
         }
         _save(output, labels if save_evidence else compact)
         elapsed = time.perf_counter() - started

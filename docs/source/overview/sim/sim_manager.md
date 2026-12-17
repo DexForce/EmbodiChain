@@ -225,7 +225,13 @@ For more details on simulation assets, please refer to their respective document
 
 #### Importing USD Files
 
-EmbodiChain supports importing USD files (`.usd`, `.usda`, `.usdc`) for both rigid objects and articulations. When importing USD files, you can choose whether to use the physical properties defined in the USD file or override them with configuration values:
+Use `sim.add_usd(UsdImportCfg(...))` before `sim.prepare()` to load a scene
+or subtree with connected assets. Include both ends of each mount, seam,
+collision filter or cable weld in the selection. See
+{ref}`composite-usd-import` for naming and solver requirements.
+
+For a standalone rigid object or articulation, the following configurations
+preserve the USD file's physical properties.
 
 ```python
 # Import rigid object with USD properties

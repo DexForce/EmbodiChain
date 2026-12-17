@@ -31,7 +31,7 @@ does not qualify real photograph-to-scene generation or model quality.
 Install the project with its GenSim extra in a supported DexSim environment:
 
 ```bash
-pip install -e ".[gensim]"
+python scripts/install_dev.py --extra gensim
 embodichain run-example gensim/scripted_pick_place --help
 ```
 

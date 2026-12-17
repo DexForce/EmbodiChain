@@ -124,7 +124,17 @@ class CheckResult:
         return not self.missing
 
 
-DEFAULT_PACKAGE_ROOTS = (PackageRoot("embodichain", REPO_ROOT / "embodichain"),)
+DEFAULT_PACKAGE_ROOTS = (
+    PackageRoot("embodichain", REPO_ROOT / "embodichain"),
+    PackageRoot(
+        "embodichain.extensions",
+        REPO_ROOT / "extensions/src/embodichain/extensions",
+    ),
+)
+_PUBLIC_MODULE_ALIASES = {
+    "embodichain.planning._neural": "embodichain.neural_planning",
+    "embodichain.planning._registry": "embodichain.planner_registry",
+}
 
 
 def _module_scope_statements(node: ast.AST) -> Iterator[ast.stmt]:
@@ -212,7 +222,11 @@ def discover_public_modules(
             )
             if relative_parts[-1] == "__init__":
                 relative_parts.pop()
-            if any(part.startswith(("_", ".")) for part in relative_parts):
+            source_module = ".".join((package_root.module, *relative_parts))
+            module = _PUBLIC_MODULE_ALIASES.get(source_module, source_module)
+            if module == source_module and any(
+                part.startswith(("_", ".")) for part in relative_parts
+            ):
                 continue
 
             tree = ast.parse(
@@ -222,7 +236,6 @@ def discover_public_modules(
             if not exports:
                 continue
 
-            module = ".".join((package_root.module, *relative_parts))
             if module in seen_modules:
                 raise ApiDocsError(f"Duplicate package mapping for {module}")
             seen_modules.add(module)

@@ -4,8 +4,8 @@
 > dependency profile. This checkout requires Python 3.11 or newer;
 > the main CI explicitly activates Python 3.11 in the dual-profile image;
 > the public image and the internal image's interactive default use Python 3.12.
-> The current Docker locks select DexSim 0.7.0rc1. The published image digests
-> and qualification runs below describe the earlier DexSim 0.5.1rc1 images.
+> The image digests and qualification runs below apply to the recorded source
+> revisions. See the [Docker locks](locks/) for this checkout's dependencies.
 
 Source commit: `c42e8a0b0857ae00aeeb21d414d30318abb2e171`.
 Implementation: [PR #914](https://github.com/DexForce/EmbodiChain/pull/914),
@@ -118,7 +118,7 @@ used the formal internal tag with explicit `py311` activation, and the SDK
 matrix selected Python 3.10/3.11/3.12. The current checkout's SDK matrix selects
 Python 3.11 and 3.12; its main test job still explicitly activates `py311`.
 
-## DexSim 0.6.0rc1 build and dependency follow-up — 2026-11-09
+## DexSim build and dependency follow-up — 2026-11-09
 
 Runtime and Dockerfile revision:
 `c1af874bae7f0a6bc53691a8b2b9d2e063d80e57`.
@@ -131,7 +131,7 @@ The current package requires Python `>=3.11`. The installation guide now
 lists Python 3.11/3.12, and distinguishes the `py312` interactive image default
 from the main workflow's explicit `py311` activation.
 
-The published DexSim 0.6.0rc1 wheels resolved successfully with isolated pip
+The DexSim wheels pinned at this revision resolved successfully with isolated pip
 dry-runs targeting CPython 3.11 and 3.12 on `manylinux_2_31_x86_64`.
 Downloaded hashes matched both the profiles and locks:
 
@@ -201,7 +201,7 @@ This follow-up qualifies distribution availability, resolution, container
 builds and installed dependencies. It does not rerun the full GPU, media and
 Blender behavior checks in `docker/validate.sh`. The candidates were exported
 locally; published image tags and the historical native qualification above
-were not promoted or reused as evidence for DexSim 0.6.0rc1.
+were not promoted or reused as evidence for this revision.
 
 The concurrent fluid update `e14fc4e78d4074ec448b4042fc09ea926bffd179` was
 preserved during integration. Its dependency-relevant inputs (`pyproject.toml`,

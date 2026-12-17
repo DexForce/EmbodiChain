@@ -16,6 +16,9 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,10 +30,11 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name, parse_wheel_filename
 from setuptools import Distribution
 from setuptools.command.build_py import build_py
+from setuptools.config.pyprojecttoml import apply_configuration
 
 import setup as package_setup
 from scripts.validate_wheel_metadata import WheelMetadataError, validate_wheel
-from setup import get_package_data, get_packages
+from setup import get_packages
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _TEST_VERSION = "0.2.4"
@@ -91,37 +95,130 @@ def _write_test_wheel(tmp_path: Path, requirements: list[str]) -> Path:
     return wheel_path
 
 
-def test_official_tasks_share_core_distribution_metadata() -> None:
-    task_root = _REPOSITORY_ROOT / "embodichain" / "extensions" / "tasks"
-    metadata = _read_project_metadata()
-    task_entry_points = metadata["project"]["entry-points"]["embodichain.tasks"]
-
-    assert not (task_root / "VERSION").exists()
-    assert not (task_root / "pyproject.toml").exists()
-    assert task_entry_points == {"official_tasks": "embodichain.extensions.tasks"}
-
-
-def test_package_discovery_includes_only_runtime_trees() -> None:
-    packages = get_packages()
-    runtime_roots = {
-        "embodichain",
-        "embodichain.extensions",
-        "embodichain.extensions.tasks",
-        "embodichain.extensions.robots",
-        "embodichain.extensions.benchmarks",
-        "embodichain.extensions.models",
-        "embodichain.extensions.solvers",
-        "embodichain.extensions.sensors",
+def test_official_task_registration_belongs_to_optional_distribution() -> None:
+    core = _read_project_metadata()["project"]
+    assert core["optional-dependencies"]["extensions"] == ["embodichain-extensions"]
+    assert "embodichain.tasks" not in core["entry-points"]
+    assert "official_robots" not in core["entry-points"]["embodichain.assets"]
+    metadata_path = _REPOSITORY_ROOT / "extensions/pyproject.toml"
+    with metadata_path.open("rb") as stream:
+        extensions = tomllib.load(stream)["project"]
+    assert extensions["entry-points"]["embodichain.tasks"] == {
+        "official_tasks": "embodichain.extensions.tasks"
     }
-    assert runtime_roots | {
-        "embodichain.extensions.tasks.configs",
-        "embodichain.extensions.robots.dexforce.w1",
+
+
+def test_core_package_discovery_excludes_extensions() -> None:
+    packages = get_packages()
+    assert {
+        "embodichain",
+        "embodichain.compute",
+        "embodichain.lab.gym.envs.managers.observations",
     } <= set(packages)
-    assert "embodichain.extensions.tasks.manipulation.tableware" in packages
-    assert "embodichain.lab.gym.envs.managers.observations" in packages
-    assert "embodichain.extensions.solvers.physics.nerd" in packages
-    assert "embodichain.extensions.tasks.tableware" not in packages
+    assert not any(
+        name == "embodichain.extensions" or name.startswith("embodichain.extensions.")
+        for name in packages
+    )
     assert all(package.partition(".")[0] == "embodichain" for package in packages)
+
+
+def test_development_install_uses_official_extension_sources(tmp_path: Path) -> None:
+    """Install both editables even when a retired source directory still exists."""
+    checkout = tmp_path / "checkout"
+    for name in (
+        "setup.py",
+        "pyproject.toml",
+        "MANIFEST.in",
+        "VERSION",
+        "README.md",
+        "LICENSE",
+        "NOTICE",
+        "embodichain/__init__.py",
+        "extensions/pyproject.toml",
+        "extensions/requirements.txt",
+        "scripts/install_dev.py",
+        "extensions/setup.py",
+        "extensions/VERSION",
+        "extensions/LICENSE",
+        "extensions/NOTICE",
+        "extensions/README.md",
+        "extensions/licenses/YamI2rt-MIT.txt",
+    ):
+        destination = checkout / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(_REPOSITORY_ROOT / name, destination)
+    shutil.copytree(_REPOSITORY_ROOT / "licenses", checkout / "licenses")
+
+    (checkout / "embodichain/extensions/tasks").mkdir(parents=True)
+    extension_root = checkout / "extensions/src/embodichain/extensions"
+    extension_root.mkdir(parents=True)
+    (extension_root / "__init__.py").touch()
+    for name in ("tasks", "robots", "models", "solvers", "sensors", "benchmarks"):
+        package = extension_root / name
+        package.mkdir()
+        (package / "__init__.py").touch()
+
+    target = tmp_path / "installed"
+    subprocess.run(
+        [
+            sys.executable,
+            str(checkout / "scripts/install_dev.py"),
+            "--",
+            "--no-build-isolation",
+            "--no-index",
+            "--no-deps",
+            "--target",
+            str(target),
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=60,
+    )
+    native = checkout / ".venv/lib/native.so"
+    native.parent.mkdir(parents=True)
+    native.touch()
+    subprocess.run([sys.executable, "setup.py", "clean"], cwd=checkout, check=True)
+    assert native.is_file()
+    subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            """
+from importlib.metadata import distribution, entry_points
+from importlib.util import find_spec
+import json
+from pathlib import Path
+from site import addsitedir
+import sys
+
+addsitedir(sys.argv[1])
+source = Path(sys.argv[2])
+# An older bundled checkout must not supply the extension of this SDK.
+foreign = source.parents[4] / "foreign"
+for package in ("embodichain", "embodichain/extensions", "embodichain/extensions/tasks"):
+    (foreign / package).mkdir(parents=True, exist_ok=True)
+    (foreign / package / "__init__.py").touch()
+sys.path.insert(sys.path.index(str(source.parents[1])), str(foreign))
+core = distribution("embodichain")
+extensions = distribution("embodichain-extensions")
+assert core.version == extensions.version
+for dist in (core, extensions):
+    assert json.loads(dist.read_text("direct_url.json"))["dir_info"]["editable"]
+for name in ("tasks", "robots", "models", "solvers", "sensors", "benchmarks"):
+    actual = Path(find_spec(f"embodichain.extensions.{name}").origin).resolve()
+    assert actual == source / name / "__init__.py", actual
+entry, = entry_points(group="embodichain.tasks", name="official_tasks")
+assert entry.dist.name == "embodichain-extensions"
+""",
+            str(target),
+            str(extension_root),
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=30,
+    )
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
@@ -130,8 +227,7 @@ def test_build_staging_prunes_retired_packages(tmp_path: Path, dry_run: bool) ->
         tmp_path / name
         for name in (
             "embodichain_tasks",
-            "embodichain/extensions/models/policies",
-            "embodichain/extensions/tasks/manipulation/cable",
+            "embodichain/extensions",
             "embodichain/lab/_scene_config",
             "embodichain/lab/sim/atomic_actions",
             "embodichain/toolkits/graspkit/scripts",
@@ -161,15 +257,21 @@ def test_build_staging_prunes_retired_packages(tmp_path: Path, dry_run: bool) ->
     for directory in stale_dirs:
         assert directory.exists() == dry_run
     assert stale_link.is_symlink() == dry_run
-    assert cable_config.is_file()
+    assert cable_config.is_file() == dry_run
 
 
 def test_new_extension_package_and_resources_are_discovered(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    package = tmp_path / "embodichain" / "extensions" / "example"
+    source = tmp_path / "source"
+    shutil.copytree(
+        Path(__file__).resolve().parents[1] / "extensions",
+        source,
+        ignore=shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__"),
+    )
+    package = source / "src/embodichain/extensions/example"
     (package / "feature").mkdir(parents=True)
-    for module in (package.parent.parent, package.parent, package, package / "feature"):
+    for module in (package, package / "feature"):
         (module / "__init__.py").touch()
     resources = {
         "README.md": "Extension usage",
@@ -193,26 +295,19 @@ def test_new_extension_package_and_resources_are_discovered(
         path = package / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
-    monkeypatch.setattr(package_setup, "THIS_DIR", tmp_path)
-    monkeypatch.chdir(tmp_path)
-    packages = get_packages()
+    monkeypatch.chdir(source)
+    distribution = apply_configuration(
+        Distribution({"script_name": "setup.py"}), "pyproject.toml"
+    )
     assert {
         "embodichain.extensions.example",
         "embodichain.extensions.example.feature",
-    } <= set(packages)
-    distribution = Distribution(
-        {
-            "packages": packages,
-            "package_data": get_package_data(),
-            "include_package_data": False,
-            "script_name": str(tmp_path / "setup.py"),
-        }
-    )
+    } <= set(distribution.packages)
     command = build_py(distribution)
     command.build_lib = str(tmp_path / "lib")
     command.ensure_finalized()
     command.run()
-    output = Path(command.build_lib) / package.relative_to(tmp_path)
+    output = Path(command.build_lib) / package.relative_to(source / "src")
     for relative, content in resources.items():
         assert (output / relative).read_text() == content
     for relative in excluded:

@@ -28,6 +28,7 @@ Configure the asset with {class}`~cfg.SurfaceDeformableObjectCfg`.
 | `attrs.density` | `1.0` | Surface density in kg/m². |
 | `attrs.surface_props` | Solver defaults | `tri_ke`, `tri_ka`, and `tri_kd` control triangle stiffness and damping. `tri_drag` and `tri_lift` configure aerodynamics. `edge_ke` and `edge_kd` control bending. |
 | `attrs.add_springs` | `False` | Enable explicit mesh-edge springs with optional `spring_ke` and `spring_kd`. |
+| `attrs.newton_cha` | `None` | Required panel geometry and anisotropic material for DexUniCHA cloth. |
 
 `attrs.surface_props` uses {class}`~cfg.SurfaceElementPropertiesCfg`.
 `None` inherits the solver value for that coefficient. An explicit
@@ -44,10 +45,37 @@ can be reordered by the importer. `particle_flags` and
 Register nodal trajectories before preparing the scene and clear Newton's
 `ACTIVE` flag for the driven nodes in the configuration.
 
+(cha-cloth-panels)=
+## Cloth panels and seams with DexUniCHA
+
+Select {ref}`DexUniCHA <dexunicha>` and provide a flat pattern for the cloth.
+For a procedural `TriangleSurfaceModelCfg` the pattern belongs in
+`model.attrs.newton_cha`. For a USD cloth, supply it under
+`asset_cfgs[prim_path]["attrs"]["newton_cha"]`. The USD mesh still supplies
+the simulation topology, initial positions and density.
+
+| Panel field | Meaning |
+| :--- | :--- |
+| `panel_vertices` | Two-dimensional coordinates in metres. Vertices can be duplicated at seams. |
+| `panel_triangles` | Counterclockwise vertex indices into the pattern. Supply one triangle per simulation face in matching order. |
+| `stretch`, `bending` | Three stiffness values each, ordered by weft, warp and shear. |
+
+The panel replaces scalar stretch and bend stiffness. Leave `tri_ke`,
+`edge_ke` and `edge_rest_angle` unset in procedural cloth. Omit `tri_ka`,
+`tri_kd` and `tri_lift` or set them to scalar zero. Mesh-edge springs and
+pneumatic cavities are incompatible with this material. On a USD simulation
+mesh set `omniphysics:restBendAnglesDefault` to `restShape`.
+
+To sew two edges, supply ordered `particles` and `target_particles` in
+`DeformableAttachmentCfg`. CHA requires zero damping and a positive rest
+length. In the procedural [cloth and gel example](https://github.com/DexForce/EmbodiChain/blob/main/examples/sim/dexunicha/cloth_and_gel.py),
+the initial 4 mm gap sets the rest length. For a USD point seam, set
+{ref}`attachment_rest_lengths <composite-usd-import>` explicitly.
+
 ## Setup & Initialization
 
 This example declares a four-node cloth patch without a mesh file. The
-prepared scene uses CUDA and the DexUni solver.
+prepared scene uses CUDA and the composed DexUni kernel.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg

@@ -1,5 +1,8 @@
 # Running examples
 
+The SDK includes the example scripts. Examples that use official tasks, robots,
+models, or benchmarks also require `pip install 'embodichain[extensions]'`.
+
 The [Gaussian scene Pick/Place example](gym/gaussian_pick_place/README.md)
 records the official `gaussian_pick_place` task deployments from the task
 extension, using standardized public 3DGS backgrounds, independent collision
@@ -11,13 +14,24 @@ Use the path of any Python script under this directory, with or without `.py`:
 ```bash
 embodichain run-example --list
 embodichain run-example sim/motion/planners/curobo_planner --help
-embodichain run-example ods/simple_bc_demo/train --help
+embodichain run-example learning/act/train --help
 embodichain run-example learning/nerd --help
 embodichain run-example learning/lewm/cube --help
 embodichain run-example learning/rwm --help
 embodichain run-example learning/rigidformer demo --help
 embodichain run-example sim/atomic_skill --skill place --variants 8
 embodichain run-example sim/atomic_skill/coordinated_pickment --help
+```
+
+The [DexUniCHA examples](sim/dexunicha/README.md) drape a sewn cloth over a
+beam, drop a deformable cube and pack a jar into a flexible bag with a W1.
+Both support a native viewer, headless physics and offscreen MP4 recording.
+Both require CUDA. The cloth example generates its meshes.
+The W1 example requires the V030 parallel-gripper URDF and its mesh files.
+
+```bash
+embodichain run-example sim/dexunicha/cloth_and_gel --headless
+embodichain run-example sim/dexunicha/w1_gift_bag --help
 ```
 
 The DexUni pouring example plans a fresh Franka grasp, pour and place sequence
@@ -31,7 +45,7 @@ The [X-Humanoid hand-motion example](sim/motion/x_humanoid_hand_motion.py)
 records a right-hand wave, left wrist turn and two-hand reach with a fixed
 upper-body camera. It writes a 30 fps MP4 and a JSON trajectory with the joint
 names, gesture intervals and radian samples. The example loads the
-[published robot assets](../docs/source/resources/robot/x_humanoid/index.rst)
+[published robot assets](../docs/source/resources/robot/x_humanoid/tiangong3.md)
 and requires a DexSim OfflineRT environment with FFmpeg and libx264.
 
 ```bash
@@ -48,7 +62,7 @@ them. Private files and `__init__.py` are omitted from the list.
 
 Examples keep their existing command-line options and dependency requirements.
 The launcher preserves the caller's working directory, so relative input and
-output arguments resolve there. Package imports such as `examples.ods...`,
+output arguments resolve there. Package imports such as `examples.learning.act`,
 relative imports, sibling imports, exit codes and Ctrl+C reach the selected script.
 
 Add new examples and their resources anywhere in this tree. There is no catalog,
@@ -80,6 +94,11 @@ It records the DexUni rollouts, payload welds, and foot contacts.
 The [SL data-source example](learning/sl_data_source/README.md) connects resident
 causal windows to explicit action or state-transition encoders, and describes
 caller-owned online sampling and the limits of exact recovery.
+
+The [standard DAgger example](learning/dagger/README.md) trains a CPU policy with
+an analytic feedback expert, complete historical aggregation and round recovery.
+It documents optional ODS transport, ACT label adapters and streaming DAgger
+execution.
 
 The [differentiable FK example](learning/differentiable_fk/README.md) trains a local
 Franka joint predictor through fixed FK using TCP pose supervision and the shared

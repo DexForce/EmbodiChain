@@ -1,0 +1,1 @@
+The published Ridgeback URDF contains zero movable joints. The chassis loads and can be moved as a root body. Wheel-joint commands and a drive model are outside this preset. The loader resolves the archive's original chassis meshes without changing the source geometry.

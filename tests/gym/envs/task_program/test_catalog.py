@@ -99,6 +99,7 @@ from embodichain.lab.sim.atomic_skills.tracking import (
     TrackingPolicy,
 )
 from embodichain.lab.task_program.semantics.effects import EffectMonitorRef
+from embodichain.lab.task_program.semantics.integration import SemanticValidationError
 from embodichain.lab.task_program.runtime.parallel_executor import (
     ParallelCommandSafetyValidator,
 )
@@ -109,7 +110,7 @@ _CUBE_RUNTIME_PRESET_ID = "trajectory"
 _REPOSITORY_ROOT = Path(__file__).parents[4]
 _CUBE_ENV_PATH = (
     _REPOSITORY_ROOT
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     / "task.ur5.yaml"
 )
 
@@ -685,6 +686,139 @@ def test_catalog_decodes_compiles_and_links_without_simulation() -> None:
     compiled = registration.catalog.preflight(program)
 
     assert tuple(compiled.iter_segments())[0].calls[0].call.semantic_id == "pick"
+
+
+def test_preflight_reports_the_second_acquisition_at_the_authored_path() -> None:
+    catalog = _registration().catalog
+    payload = _program_payload()
+    payload["program"] = [
+        {"segment": name, "steps": {"pick": {"object": "cube"}}}
+        for name in ("first", "second")
+    ]
+    program = decode_task_program(payload, validation_context=catalog)
+    with pytest.raises(SemanticValidationError) as error:
+        catalog.preflight(program)
+    diagnostic = error.value.diagnostic
+    assert diagnostic.code == "invalid_object_state_flow"
+    assert diagnostic.path == ("program", 1, "steps", "pick", "object")
+    assert "call 0" in diagnostic.message
+
+
+def test_preflight_distinguishes_an_incoming_hold_from_a_known_release() -> None:
+    catalog = _registration().catalog
+    payload = _program_payload()
+    payload["targets"] = {
+        "drop": {
+            "kind": "pose",
+            "position": [0, 0, 0.2],
+            "quaternion_xyzw": [0, 0, 0, 1],
+        }
+    }
+    place = {"place": {"object": "cube", "at": "drop"}}
+    payload["program"] = [place, {"pick": {"object": "cube"}}, place]
+    assert catalog.preflight(decode_task_program(payload)).segment_count == 3
+    payload["program"] = [place, place]
+    with pytest.raises(SemanticValidationError) as error:
+        catalog.preflight(decode_task_program(payload))
+    assert error.value.diagnostic.code == "invalid_object_state_flow"
+    assert error.value.diagnostic.path == ("program", 1, "place", "object")
+
+
+@pytest.fixture
+def bottle_preflight():
+    """Compile fragments against real resource, route and handover declarations."""
+    path = (
+        _REPOSITORY_ROOT
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/gensim/robotwin"
+        / "put_bottles_dustbin/task.dual_arx5.yaml"
+    )
+    physical = _resolve_gym_components(load_config(path), base_dir=path.parent)
+    deployment = _load_configured_task_program_deployment(
+        task_program=physical.config["task_program"],
+        skill_profile=physical.embodiment_skill_profile,
+        evaluation=physical.evaluation,
+        base_dir=path.parent,
+    )
+    catalog = deployment.integration.registration.catalog
+
+    def check(*calls):
+        payload = dict(
+            program_id=deployment.program_id,
+            integration=deployment.selection.to_dict(),
+            targets={},
+            program=list(calls),
+        )
+        return catalog.preflight(
+            decode_task_program(payload, validation_context=catalog)
+        )
+
+    return check
+
+
+def test_preflight_tracks_the_receiver_across_segments_and_parking(bottle_preflight):
+    bottle = "cola_bottle_1"
+    right = dict(primary="right")
+    pickup = dict(pick=dict(object=bottle, resources=right))
+    handover = dict(
+        hand_over=dict(
+            object=bottle, resources=dict(source="right", destination="left")
+        )
+    )
+    park = dict(
+        registered=dict(call_id="simulation.park", arguments={}, resources=right)
+    )
+    drop = dict(object=bottle, inside="silver_dustbin_1")
+    left_drop = dict(place=dict(**drop, resources=dict(primary="left")))
+    right_drop = dict(place=dict(**drop, resources=right))
+    assert bottle_preflight(pickup, handover, park, left_drop).segment_count == 4
+    with pytest.raises(SemanticValidationError) as error:
+        bottle_preflight(pickup, handover, park, right_drop)
+    diagnostic = error.value.diagnostic
+    assert diagnostic.code == "held_resource_mismatch"
+    assert diagnostic.path == ("program", 3, "place", "resources", "primary")
+    assert "call 1" in diagnostic.message
+    assert diagnostic.candidates == ("left",)
+
+
+def test_preflight_checks_the_held_object_selected_by_a_route(bottle_preflight):
+    right = dict(primary="right")
+    pickup = dict(pick=dict(object="cola_bottle_1", resources=right))
+    drop = dict(
+        place=dict(object="cola_bottle_1", inside="silver_dustbin_1", resources=right)
+    )
+    # The target alone determines the object, even without an object argument.
+    move = dict(
+        registered=dict(
+            call_id="simulation.move_held_object",
+            arguments=dict(target="cola_exchange_pose"),
+            resources=right,
+        )
+    )
+    with pytest.raises(SemanticValidationError) as error:
+        bottle_preflight(pickup, drop, move)
+    assert error.value.diagnostic.code == "invalid_object_state_flow"
+    assert error.value.diagnostic.path == (
+        "program",
+        2,
+        "registered",
+        "arguments",
+        "target",
+    )
+    assert "released by call 1" in error.value.diagnostic.message
+    # An incoming hold is legal. Moving it does not free the object for a new Pick.
+    with pytest.raises(SemanticValidationError, match="already acquired"):
+        bottle_preflight(move, pickup)
+
+
+def test_preflight_rejects_a_second_object_on_an_occupied_resource(bottle_preflight):
+    right = dict(primary="right")
+    with pytest.raises(SemanticValidationError) as error:
+        bottle_preflight(
+            dict(pick=dict(object="cola_bottle_1", resources=right)),
+            dict(pick=dict(object="water_bottle_1", resources=right)),
+        )
+    assert error.value.diagnostic.path == ("program", 1, "pick", "resources", "primary")
+    assert "cola_bottle_1" in error.value.diagnostic.message
 
 
 def test_catalog_declares_builtin_endpoint_and_ordered_transport_contracts() -> None:

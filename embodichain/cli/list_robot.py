@@ -231,7 +231,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     if not entries:
         print("No registered robots found.")
         return
-    print(_format_robot_entries(entries))
+    if "DualArmRobot" in entries and not entries["DualArmRobot"].get("variants"):
+        print(
+            "DualArmRobot is a composition template. Supply a registered base_robot "
+            "or install official presets with pip install 'embodichain[extensions]'."
+        )
+        entries = {
+            name: spec for name, spec in entries.items() if name != "DualArmRobot"
+        }
+    if entries:
+        print(_format_robot_entries(entries))
 
 
 if __name__ == "__main__":

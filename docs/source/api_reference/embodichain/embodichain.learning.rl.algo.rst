@@ -35,6 +35,7 @@ policy, while :func:`compute_gae` provides generalized advantage estimation.
       build_algo
       get_registered_algo_names
       compute_gae
+      clipped_policy_loss
       differentiable_lambda_returns
       complete_discounted_return
       segmented_discounted_return
@@ -81,12 +82,27 @@ exclusive. At a time limit PPO bootstraps from the pre-reset observation.
 APG Update Boundaries
 ---------------------
 
-Programmatic updates begin with ``begin_update()``. Use
-``accumulate_segment()`` or ``accumulate_complete_rollout()`` before
-``finish_update()``. Basic APG accepts a graph-connected terminal value in a
-complete rollout for rows that reach the horizon before termination or
-truncation. Both APG variants default to ``skip_nonfinite_updates=True`` for
-actor updates with non-finite losses or gradients.
+Programmatic updates begin with ``begin_update()`` and finalize with
+``finish_update()`` (calling ``cancel_update()`` on ``BaseException`` or
+``Exception`` to release gradients and pending critic batches). Both
+:class:`APG` and :class:`APGActorCritic` expose the unified
+``accumulate(chunk)`` entry point consuming
+:class:`~embodichain.learning.rl.bptt.DifferentiableRolloutChunk` (with
+:class:`~embodichain.learning.rl.bptt.EpisodeBoundaryMode` selecting ``RESTART`` vs
+``STOP`` boundary semantics); ``accumulate_segment()`` and
+``accumulate_complete_rollout()`` remain backward-compatible facades.
+
+Basic :class:`APG` accepts a graph-connected ``terminal_value`` in a complete
+rollout for valid final rows without termination or truncation;
+:class:`APGActorCritic` computes terminal values from its own frozen critic and
+rejects external ``terminal_value``. Both APG variants default to
+``skip_nonfinite_updates=True`` for actor updates with non-finite losses or
+gradients, and also skip the optimizer and LR scheduler when action-adjoint
+clipping discards every row and no other actor gradient remains. See
+:doc:`/overview/rl/model_based` and :doc:`embodichain.learning.rl` for the
+decoupled :class:`~embodichain.learning.rl.bptt.BPTTStrategy` implementations
+(``segmented``, ``complete``, ``checkpointed_bptt``, and
+``adaptive_truncated_bptt`` / ``ahac``).
 
 APG Actor-Critic environment inputs
 ------------------------------------

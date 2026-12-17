@@ -22,6 +22,8 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Any
 
+from embodichain.learning.rl.env import DifferentiationSpec
+
 import gymnasium as gym
 import numpy as np
 import torch
@@ -55,6 +57,16 @@ class NeRDModelEnv:
     it never resets counters, draws random values or changes observations.
     """
 
+    # Identity recoverable from a pre-strategy schema-v2 trainer checkpoint.
+    _legacy_v2_differentiation = {
+        "mode": "ndm",
+        "lifecycle": "same_step",
+        "recurrent_grad": True,
+        "terminal_batch": True,
+        "physics_params": False,
+        "signals": [],
+    }
+
     def __init__(
         self,
         transition: NeRDTransition,
@@ -76,6 +88,13 @@ class NeRDModelEnv:
         self.num_envs = transition.geometry.gravity.shape[0]
         self.device = transition.geometry.gravity.device
         self.physics_dt = transition.dt
+        self.differentiation_spec = DifferentiationSpec(
+            mode="ndm",
+            lifecycle="same_step",
+            step_dt=self.physics_dt,
+            terminal_batch=True,
+            checkpoint_replay=reset_source is None,
+        )
         self.max_episode_steps = max_episode_steps
         self.random_reset = random_reset
         self._reset_source = reset_source
@@ -245,6 +264,49 @@ class NeRDModelEnv:
             fresh, _ = self.reset(options={"reset_ids": done.nonzero().flatten()})
             obs = torch.where(done[:, None], fresh, obs)
         return obs, reward, terminated, truncated, info
+
+    def capture_checkpoint_state(
+        self,
+    ) -> tuple[tuple[torch.Tensor, ...], dict[str, Any]]:
+        """Return graph-connected coordinates and history with owned reset metadata."""
+        self._check_open()
+        if self._reset_source is not None:
+            raise ValueError("An external reset source cannot be replayed.")
+        state = self._state
+        keys = tuple(state.history)
+        return (state.q, state.qd, *(state.history[k] for k in keys)), {
+            "owner": id(self),
+            "keys": keys,
+            "lengths": state.valid_lengths.clone(),
+            "elapsed": self._elapsed_steps.clone(),
+            "rng": self._generator.get_state(),
+        }
+
+    def restore_checkpoint_state(
+        self, state_tensors: tuple[torch.Tensor, ...], metadata: dict[str, Any]
+    ) -> torch.Tensor:
+        """Restore a block without rebuilding the transition or sampling reset noise.
+
+        Args:
+            state_tensors: Coordinates, velocities and ordered history tensors.
+            metadata: History layout, lengths, elapsed controls and RNG state.
+
+        Returns:
+            The observation connected to the restored state.
+        """
+        self._check_open()
+        if metadata["owner"] != id(self) or self._reset_source is not None:
+            raise ValueError("Incompatible NeRD checkpoint owner.")
+        q, qd, *history = state_tensors
+        self._state = NeRDState(
+            q,
+            qd,
+            dict(zip(metadata["keys"], history, strict=True)),
+            metadata["lengths"].clone(),
+        )
+        self._elapsed_steps = metadata["elapsed"].clone()
+        self._generator.set_state(metadata["rng"].cpu())
+        return self.get_obs()
 
     def detach_state(self) -> torch.Tensor:
         """Cut recurrent gradients without reset, resampling or time advancement.

@@ -50,6 +50,11 @@ and failure scope; `SkillPlan.segments` remain descriptive command ranges.
 registered trajectory source. It resolves each chunk after the preceding command is
 acknowledged and supplies the original host cadence and velocity targets.
 
+The opt-in `ObservedCartesianControl` uses that continuation boundary for
+current-state full-joint feedback. Its source supplies geometry and availability;
+Atomic planning owns control generation. See [execution](execution.md) for source
+lifetime and control-cadence boundaries.
+
 Row-local planning within a larger World must carry the same explicit
 `context.env_ids` through FK/IK, root poses and diagnostics. HandOver applies this
 to both source/destination arms, including its continuation and failed-waypoint
@@ -131,10 +136,15 @@ are calibrated scene inputs. Preserve their selected owners and fingerprints;
 never infer capabilities or general physical success from a sample name. The
 host's sampled footprint/support checks remain finite measured acceptance,
 separate from geometric proposal qualification.
-`CoordinatedPlacement` retains each binding's configured grasp command during
-approach/hold and on the support hand through release/retreat. Contact-blocked
-measured jaw positions cannot replace these closing targets. Measured robot
-observations and held-object transforms still supply geometry and validation.
+
+For [validated grasps](affordance-sampling.md), `_grasp_selection.py` keeps
+each row's TCP and tested hand target together through retries. An explicit
+`grasp` override selects fixed-command labels. `HeldObjectState` carries the
+selected PD target and robot joint IDs across skills. Use `held_grasp_qpos`
+to restore it in binding order, preserving the skill's fallback on rows without
+a target. `CoordinatedPlacement` keeps the support hand's target through release
+and retreat. Contact-blocked jaw measurements supply observations and must not
+replace a retained closing target.
 
 ## Reward templates
 

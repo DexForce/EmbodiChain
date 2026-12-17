@@ -18,10 +18,12 @@
 
 from __future__ import annotations
 
+import gc
 import json
 from pathlib import Path
 import subprocess
 import sys
+import traceback
 
 import pytest
 import torch
@@ -38,6 +40,57 @@ from embodichain.lab.sim.cfg import (
 pytestmark = [pytest.mark.gpu, pytest.mark.subprocess_sim]
 
 
+def _fluid_case_key(num_envs: int, automatic: bool) -> str:
+    return f"{num_envs}-{int(automatic)}"
+
+
+@pytest.fixture(scope="module")
+def _fluid_lifecycle_reports(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> dict[str, dict[str, object]]:
+    """Run all selected fluid lifecycle configurations in one NoRender subprocess."""
+    from dexsim.engine.newton_physics import DexUniSolverCfg
+
+    if "sph_cfg" not in getattr(DexUniSolverCfg, "__dataclass_fields__", {}):
+        pytest.skip("This DexSim build lacks DexUni fluid composition.")
+    selected = [
+        (int(item.callspec.params["num_envs"]), bool(item.callspec.params["automatic"]))
+        for item in request.session.items
+        if getattr(item, "function", None)
+        is TestFluidRuntime.test_prepare_write_reset_and_repeat
+    ]
+    assert selected
+    # Include the single-env reference in the same worker whenever a multi-env
+    # case is selected so we never launch a duplicate reference subprocess.
+    cases: list[tuple[int, bool]] = []
+    for num_envs, automatic in selected:
+        if (num_envs, automatic) not in cases:
+            cases.append((num_envs, automatic))
+        if num_envs > 1 and (1, automatic) not in cases:
+            cases.append((1, automatic))
+    if any(num_envs > 1 for num_envs, _ in cases):
+        from dexsim.engine.newton_physics.solver_runtime import ensure_solver_available
+
+        ensure_solver_available("dexuni")
+    result_path = tmp_path_factory.mktemp("fluid-runtime") / "batch.json"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            str(result_path),
+            json.dumps(cases),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180 * len(cases),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result_path.is_file(), result.stdout + result.stderr
+    payload = json.loads(result_path.read_text(encoding="utf-8"))
+    assert all(row["cleanup_passed"] is True for row in payload["results"])
+    return {row["key"]: row for row in payload["results"]}
+
+
 class TestFluidRuntime:
     @pytest.mark.parametrize(
         "num_envs,automatic",
@@ -45,45 +98,26 @@ class TestFluidRuntime:
         ids=["single-explicit", "two-explicit", "single-default"],
     )
     def test_prepare_write_reset_and_repeat(
-        self, tmp_path: Path, num_envs: int, automatic: bool
+        self,
+        _fluid_lifecycle_reports: dict[str, dict[str, object]],
+        num_envs: int,
+        automatic: bool,
     ) -> None:
-        from dexsim.engine.newton_physics import DexUniSolverCfg
-
-        if "sph_cfg" not in getattr(DexUniSolverCfg, "__dataclass_fields__", {}):
-            pytest.skip("This DexSim build lacks DexUni fluid composition.")
+        entry = _fluid_lifecycle_reports[_fluid_case_key(num_envs, automatic)]
+        assert entry["status"] == "passed", entry.get("error", entry)
+        state = entry["state"]
+        assert state["num_particles"] == 64
+        assert state["num_envs"] == num_envs
+        assert state["automatic"] is automatic
         if num_envs > 1:
-            from dexsim.engine.newton_physics.solver_runtime import (
-                ensure_solver_available,
-            )
-
-            ensure_solver_available("dexuni")
-
-        def run_worlds(count: int, use_default: bool) -> dict:
-            result_path = tmp_path / f"lifecycle-{count}-{use_default}.json"
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    str(Path(__file__).resolve()),
-                    str(result_path),
-                    str(count),
-                    str(int(use_default)),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=180,
-            )
-            assert result.returncode == 0, result.stdout + result.stderr
-            state = json.loads(result_path.read_text())
-            assert state["num_particles"] == 64
-            assert state["num_envs"] == count
-            assert state["automatic"] is use_default
-            return state
-
-        result = run_worlds(num_envs, automatic)
-        if num_envs > 1:
-            reference = run_worlds(1, automatic)
+            ref_entry = _fluid_lifecycle_reports[_fluid_case_key(1, automatic)]
+            assert ref_entry["status"] == "passed", ref_entry.get("error", ref_entry)
+            reference = ref_entry["state"]
+            assert reference["num_particles"] == 64
+            assert reference["num_envs"] == 1
+            assert reference["automatic"] is automatic
             torch.testing.assert_close(
-                torch.tensor(result["first_velocity"]),
+                torch.tensor(state["first_velocity"]),
                 torch.tensor(reference["first_velocity"]),
                 rtol=1e-4,
                 atol=1e-5,
@@ -216,8 +250,52 @@ def _run_fluid_lifecycle(num_envs: int, automatic: bool) -> dict[str, object]:
         SimulationManager.flush_cleanup_queue()
 
 
+def _run_fluid_lifecycle_batch(result_path: Path, cases: list[list[object]]) -> int:
+    import dexsim
+    from dexsim.engine.newton_physics import teardown_newton_physics
+
+    results: list[dict[str, object]] = []
+    for num_envs_raw, automatic_raw in cases:
+        num_envs = int(num_envs_raw)
+        automatic = bool(automatic_raw)
+        errors: list[str] = []
+        cleanup_passed = True
+        state: dict[str, object] = {}
+        try:
+            state = _run_fluid_lifecycle(num_envs, automatic)
+        except Exception:
+            errors.append(traceback.format_exc())
+        finally:
+            gc.collect()
+            try:
+                SimulationManager.flush_cleanup_queue()
+                teardown_newton_physics()
+                assert not SimulationManager._instances
+                assert dexsim.get_world_num() == 0
+            except Exception:
+                cleanup_passed = False
+                errors.append(traceback.format_exc())
+        row: dict[str, object] = {
+            "key": _fluid_case_key(num_envs, automatic),
+            "status": "failed" if errors else "passed",
+            "cleanup_passed": cleanup_passed,
+            "state": state,
+        }
+        if errors:
+            row["error"] = "\n".join(errors)
+        results.append(row)
+        if not cleanup_passed:
+            break
+    result_path.write_text(json.dumps({"results": results}) + "\n", encoding="utf-8")
+    return (
+        0
+        if len(results) == len(cases)
+        and all(row["cleanup_passed"] is True for row in results)
+        else 1
+    )
+
+
 if __name__ == "__main__":
-    Path(sys.argv[1]).write_text(
-        json.dumps(_run_fluid_lifecycle(int(sys.argv[2]), bool(int(sys.argv[3]))))
-        + "\n"
+    raise SystemExit(
+        _run_fluid_lifecycle_batch(Path(sys.argv[1]), json.loads(sys.argv[2]))
     )

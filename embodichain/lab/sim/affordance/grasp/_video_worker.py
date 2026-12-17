@@ -25,6 +25,7 @@ import sys
 import torch
 
 from .visualization import _video_rows
+from .cache import _validate_targets
 
 __all__: list[str] = []
 
@@ -36,7 +37,9 @@ def _record_manifest(manifest: Path) -> None:
     for job in json.loads(manifest.read_text()):
         pair = f"{job['hand']} / {job['target']}"
         labels = Path(job["labels"])
-        poses, placements = _video_rows(labels)
+        data, placements = _video_rows(labels)
+        _validate_targets(data, labels, job["config"], Path(job["urdf"]))
+        poses = data["grasp_pose"]
         if not len(poses):
             print(f"Skipping {pair}: {labels} contains no grasp poses.", flush=True)
             continue
@@ -60,7 +63,10 @@ def _record_manifest(manifest: Path) -> None:
             Path(job["urdf"]),
             poses,
             staged,
+            close_qpos=data["close_qpos"],
+            calibration_fingerprint=data.get("calibration_fingerprint"),
             placements=placements,
+            contact_pose=data.get("contact_pose"),
             approach_filter=approach_filter,
         )
         if recorded:

@@ -20,10 +20,10 @@ From a checkout of that revision:
 .. code-block:: bash
 
    # In the host environment
-   python -m pip install -e .
+   python -m pip install -e . -e ./extensions
 
    # In the environment that will run the MCP server and the example client
-   python -m pip install -e '.[mcp]'
+   python -m pip install -e '.[mcp]' -e ./extensions
 
 List local Runtime sessions and choose the ID for the running host. Replace
 the example ID below. Copy the object's exact scene path from the listing:

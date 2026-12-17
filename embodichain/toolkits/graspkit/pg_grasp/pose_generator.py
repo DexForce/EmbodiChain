@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import asdict
 import math
 import hashlib
 import json
@@ -32,7 +33,7 @@ from embodichain.toolkits.graspkit import (
 )
 from embodichain.utils import configclass, logger
 
-from ._antipodal_backend import _AntipodalMeshBackend
+from ._antipodal_backend import _AntipodalMeshBackend, _CandidateCounts
 from ._ranking import _DEFAULT_RANKING_WEIGHTS, _normalized_ranking_weights
 from .contact_fit import SampledHandGeometry
 from .antipodal_sampler import AntipodalSamplerCfg
@@ -652,15 +653,21 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
         obj_longest_axis: torch.Tensor | None = None,
         is_positive_part: bool | torch.Tensor = True,
         axis_region_selector: GraspRegionSelector | None = None,
+        diagnostics: list[dict[str, int]] | None = None,
     ) -> list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
         """Expose aligned candidates without changing configured region defaults.
 
         The selector sees only qualified fallback geometry before top-K.
-        Default calls retain the original backend keyword shape.
+        If supplied, ``diagnostics`` receives one dictionary per object pose.
+        ``sampled_poses`` counts materialized proposals before alignment and
+        NMS. ``collision_tested`` and ``collision_passed`` count poses submitted
+        to and accepted by the open-hand collision check. With a region
+        fallback these counts include both qualification passes.
+        ``eligible_poses`` counts qualified poses entering the final ranking.
         """
         if axis_region_selector is not None and not callable(axis_region_selector):
             raise TypeError("axis_region_selector must be callable or None.")
-        region_options = (
+        backend_options = (
             {}
             if axis_region_selector is None
             else {"axis_region_selector": axis_region_selector}
@@ -710,13 +717,18 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
                     f"({poses.shape[0]},)."
                 )
         results: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
+        counts_by_pose = []
         for index, object_pose in enumerate(poses):
+            if diagnostics is not None:
+                counts = _CandidateCounts()
+                counts_by_pose.append(counts)
+                backend_options["counts"] = counts
             success, grasp_poses, widths, costs = backend.get_valid_grasp_poses(
                 object_pose=object_pose,
                 approach_direction=directions[index],
                 obj_longest_axis=None if axes is None else axes[index],
                 is_positive_part=bool(positive_parts[index].item()),
-                **region_options,
+                **backend_options,
             )
             if grasp_poses.shape == (4, 4):
                 grasp_poses = grasp_poses.unsqueeze(0)
@@ -744,6 +756,8 @@ class AntipodalGraspPoseGenerator(ParallelJawGraspPoseGenerator):
                     costs,
                 )
             )
+        if diagnostics is not None:
+            diagnostics.extend(asdict(counts) for counts in counts_by_pose)
         return results
 
     def get_best_grasp_poses(

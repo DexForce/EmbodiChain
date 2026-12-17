@@ -47,7 +47,9 @@ different answers, ask one concise clarifying question. For example,
 4. If nothing matches, use `rg --files` and `rg -n` for symbols, flags, config
    keys, registries and imports. CLI ownership starts in `embodichain/cli/` and
    `pyproject.toml`; `embodichain/__main__.py` is an entry wrapper.
-5. Do not read `docs/source/` unless the user asks for Sphinx documentation.
+5. Skip `docs/source/` during ordinary navigation; read and update mapped
+   `user_docs` when the user asks for Sphinx documentation or when the change
+   introduces or alters user-facing behavior (see `AGENTS.md`).
 
 Do not load writing conventions, this skill's reference schema or agent UI
 metadata for ordinary reads/navigation. Answer with the owning entry point,
@@ -67,13 +69,17 @@ python .agents/skills/project-dev-context/scripts/context.py affected --base ori
 python .agents/skills/project-dev-context/scripts/context.py affected embodichain/lab/gym/envs/base_env.py
 ```
 
-Review affected topics in the same change; this is an impact hint, not proof
-that prose is stale or that unchanged paths are fresh. Choose **no update**,
-**revise**, or **add** using the loaded maintenance conventions, and briefly state
-the outcome in the PR or task result. Edit only guidance or metadata made
-inaccurate or materially incomplete. Replace/consolidate the owning passage;
-do not append a PR summary. Add a topic for a requested or recurring missing
-domain, not automatically for every unmatched lookup.
+Review affected topics and their mapped `user_docs` (printed by `--explain`)
+in the same change; this is an impact hint, not proof that prose is stale or
+that unchanged paths are fresh. Choose **no update**, **revise**, or **add**
+using the loaded maintenance conventions, and briefly state the outcome in the
+PR or task result. Edit only guidance or metadata made inaccurate or materially
+incomplete. Replace/consolidate the owning passage; do not append a PR summary.
+For user-visible feature, CLI, configuration, workflow, or capability changes,
+update the owning Sphinx pages under `docs/source/` rather than adding
+standalone `docs/architecture/*.md` notes as user documentation. Add a topic
+for a requested or recurring missing domain, not automatically for every
+unmatched lookup.
 
 After editing:
 

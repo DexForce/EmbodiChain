@@ -33,7 +33,7 @@ pytestmark = pytest.mark.no_sim
 
 _EXAMPLE = Path("examples/gensim/robosyn/prepare_assets.py")
 _SOURCES = Path(
-    "embodichain/extensions/tasks/configs/tasks/gensim/robosyn/sources.yaml"
+    "extensions/src/embodichain/extensions/tasks/configs/tasks/gensim/robosyn/sources.yaml"
 )
 _ASSETS = {
     "inputs/assets/Franka/robot.urdf": b'<robot name="arm"/>',
