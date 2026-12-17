@@ -45,7 +45,7 @@ The [X-Humanoid hand-motion example](sim/motion/x_humanoid_hand_motion.py)
 records a right-hand wave, left wrist turn and two-hand reach with a fixed
 upper-body camera. It writes a 30 fps MP4 and a JSON trajectory with the joint
 names, gesture intervals and radian samples. The example loads the
-[published robot assets](../docs/source/resources/robot/x_humanoid/index.rst)
+[published robot assets](../docs/source/resources/robot/x_humanoid/tiangong3.md)
 and requires a DexSim OfflineRT environment with FFmpeg and libx264.
 
 ```bash

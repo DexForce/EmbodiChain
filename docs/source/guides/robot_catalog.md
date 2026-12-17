@@ -47,7 +47,7 @@ summary, and `None` in the mimic column means a known absence of followers.
 When a provider omits per-part mimic membership, part counts are marked
 `total` instead of being presented as independent counts.
 
-The official catalog currently groups configurations into these families:
+Selected examples from the [robot catalog](../resources/robot/index.md) illustrate how control DOFs are counted.
 
 | Robot ID | Independent control DOF | Variant coverage |
 |---|---|---|
@@ -55,8 +55,8 @@ The official catalog currently groups configurations into these families:
 | `AlohaMini` | 15 | Complete Aloha Mini 2 Pro default control groups |
 | `CobotMagic` | 14 | Default dual six-joint arms and two independent gripper commands |
 | `DexforceW1` | 20, 22, or 32 | Four body releases: six profiles per V021/V022/V025 and standard V030 bare body |
-| `DualArmRobot` | 12 or 16 | Six UR bases or a pair of Franka Panda arms with grippers |
-| `FrankaPanda` | 8 | Seven arm joints and one independent gripper command |
+| `DualArmRobot` | 12 or 14 | A pair of six-axis UR arms or seven-axis FR3 arms |
+| `FrankaPanda` | 7 | Bare FR3 arm selected for compatibility |
 | `FlexivRizon4S` | 7 | Seven-joint Rizon 4S arm |
 | `SO101Follower` | 6 | Five arm axes and one jaw command |
 | `TianjiMarvin` | 16 | Default dual seven-joint arms with grippers |
@@ -83,15 +83,15 @@ ur5_preset_cfg = resolve_robot_cfg("ur5")
 `list_robot_cfgs()` returns all registered IDs, including the six UR presets.
 `resolve_robot_cfg()` imports and constructs the selected configuration, so
 asset resolution and robot dependencies can be required at that point.
-The same registered IDs are accepted by Gym's `robot.class_type`, workspace
-analysis's `--robot`, and dual-arm composition's `base_robot`.
+Gym uses registered IDs in `robot.class_type`. For workspace analysis, select an
+arm with a configured solver. Dual-arm composition requires a compatible
+single-arm base.
 
 ### Dual-arm Bases
 
 The default base is `ur10`. Every listed UR base contributes six independent
 arm joints per side, giving 12 control DOFs. A `FrankaPanda` base contributes
-seven arm joints and one independent gripper command per side, giving 16
-control DOFs plus two mimic followers. The overlapping `dual_arm` group is
+seven joints per bare arm, giving 14 independent control DOFs. The overlapping `dual_arm` group is
 counted once.
 
 ```python
@@ -100,7 +100,7 @@ panda_pair_cfg = resolve_robot_cfg(
 )
 ```
 
-See {doc}`/resources/robot/dual_arm` for mounts and the base-robot contract.
+See {doc}`/guides/dual_arm` for mounts and the base-robot contract.
 
 ### W1 Body and Hand Profiles
 
@@ -153,7 +153,7 @@ w1_bare_cfg = resolve_robot_cfg(
 )
 ```
 
-See {doc}`/resources/robot/dexforce/w1` for hardware releases and calibration.
+See {ref}`robot-dexforce-w1` for hardware releases and calibration.
 
 ## Register a Third-party Catalog
 

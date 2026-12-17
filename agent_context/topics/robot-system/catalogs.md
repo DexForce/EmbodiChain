@@ -102,7 +102,7 @@ the range shared with the source follower.
 The articulated RP1 variant exposes independent `left_eef` and `right_eef`
 commands and preserves passive mimic followers. `RoboPartyRPHand` derives
 standalone hands from the same RP1 archive and uses an `eef` group on each side.
-See the [RoboParty model pages](../../../docs/source/resources/robot/roboparty/index.rst)
+See the [RoboParty model notes](../../../docs/source/resources/robot/roboparty/rp1.md)
 for variant defaults and asset provenance.
 
 ## Model-specific calibration

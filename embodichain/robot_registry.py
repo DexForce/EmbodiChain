@@ -462,20 +462,32 @@ def _validate_gripper_description(value: object) -> dict[str, object]:
         or not set(pads) <= set(data["collision_links"])
     ):
         raise ValueError("pad_links must identify two distinct collision links.")
-    for name in ("min_opening_width", "max_opening_width"):
-        number = data[name]
-        if (
-            isinstance(number, bool)
-            or not isinstance(number, (int, float))
-            or not math.isfinite(number)
-            or number <= 0
-        ):
-            raise ValueError(f"{name} must be finite and positive.")
-        data[name] = float(number)
-    if data["min_opening_width"] >= data["max_opening_width"]:
-        raise ValueError("min_opening_width must be less than max_opening_width.")
-    for name in ("root_from_contact_frame", "default_root_from_tcp"):
-        data[name] = [list(row) for row in _validate_gripper_transform(data[name])]
+    contact_fields = (
+        "min_opening_width",
+        "max_opening_width",
+        "root_from_contact_frame",
+    )
+    has_contact_geometry = any(data[name] is not None for name in contact_fields)
+    if has_contact_geometry or data["grasp_generators"]:
+        for name in ("min_opening_width", "max_opening_width"):
+            number = data[name]
+            if (
+                isinstance(number, bool)
+                or not isinstance(number, (int, float))
+                or not math.isfinite(number)
+                or number <= 0
+            ):
+                raise ValueError(f"{name} must be finite and positive.")
+            data[name] = float(number)
+        if data["min_opening_width"] >= data["max_opening_width"]:
+            raise ValueError("min_opening_width must be less than max_opening_width.")
+        data["root_from_contact_frame"] = [
+            list(row)
+            for row in _validate_gripper_transform(data["root_from_contact_frame"])
+        ]
+    data["default_root_from_tcp"] = [
+        list(row) for row in _validate_gripper_transform(data["default_root_from_tcp"])
+    ]
     parts = data["control_parts"]
     names = parts.get("eef") if isinstance(parts, Mapping) else None
     if (

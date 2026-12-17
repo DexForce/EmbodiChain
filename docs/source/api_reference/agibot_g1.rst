@@ -3,7 +3,7 @@ AgiBot G1
 
 The preset loads the original GenieSim G1_120s USD and exposes its joint
 controls. It uses the source-authored mimic and gripper closure relationships
-on the Default physics backend. See :doc:`../resources/robot/agibot/g1` for
+on the Default physics backend. See :ref:`robot-agibot-g1` for
 preview and local source selection.
 
 .. py:class:: embodichain.extensions.robots.AgibotG1Cfg
