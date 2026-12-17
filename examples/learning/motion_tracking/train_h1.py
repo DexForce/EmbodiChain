@@ -161,7 +161,11 @@ class _Run:
         torch.nn.init.zeros_(self.net.critic[-1].weight)
         if self.method == "ppo":
             self.net.log_std = torch.nn.Parameter(
-                torch.full((31,), math.log(self.cfg["initial_std"]), device=e.device)
+                torch.full(
+                    e.single_action_space.shape,
+                    math.log(self.cfg["initial_std"]),
+                    device=e.device,
+                )
             )
         config = deepcopy(recipe["algorithm"]["cfg"])
         if "betas" in config["optimizer"].get("kwargs", {}):

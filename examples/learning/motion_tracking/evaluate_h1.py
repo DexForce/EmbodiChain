@@ -33,6 +33,7 @@ from torch import Tensor
 
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from embodichain.extensions.robots.dexforce.h1._tracking import TRACKED_LINKS
+from embodichain.extensions.robots.dexforce.h1.retargeting import signed_turn_windows
 from embodichain.extensions.tasks.locomotion.tracking._task import (
     MotionTrackingCfg,
     MotionTrackingTask,
@@ -44,10 +45,8 @@ from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
 
 if __package__:
     from ._h1_runtime import anchors, identity, load_policy, make_env
-    from .retarget_h1 import _turns
 else:
     from _h1_runtime import anchors, identity, load_policy, make_env
-    from retarget_h1 import _turns
 
 __all__: list[str] = []
 
@@ -77,9 +76,9 @@ def _roll(
     active = f < end
     valid = torch.ones_like(f)
     if record:
-        xs = x.new_empty((max(lengths), count, 75))
+        xs = x.new_empty((max(lengths), count, x.shape[-1]))
         xs[0] = x[:count]
-        actions = x.new_empty((max(lengths) - 1, count, 31))
+        actions = x.new_empty((max(lengths) - 1, count, *e.single_action_space.shape))
     bad = torch.zeros_like(active)
     for t in range(max(lengths) - 1):
         a = actor(e.observe(_state(x), f, h, actor_only=True))
@@ -153,7 +152,7 @@ def _turn_scores(actual: np.ndarray, reference: np.ndarray) -> list[dict]:
 
     yaw = np.unwrap(Rotation.from_quat(actual[:, [4, 5, 6, 3]]).as_euler("ZYX")[:, 0])
     out = []
-    for start, end, goal in _turns(reference):
+    for start, end, goal in signed_turn_windows(reference):
         value = float(np.degrees(yaw[end] - yaw[start])) if end < len(yaw) else None
         out.append(
             dict(

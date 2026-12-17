@@ -18,7 +18,13 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from collections import Counter
+from typing import NamedTuple, TYPE_CHECKING
+
+import numpy as np
+
+if TYPE_CHECKING:
+    import mujoco as mj
 
 __all__: list[str] = []
 
@@ -65,6 +71,21 @@ for _side in ("l", "r"):
         }
     )
 JOINTS = tuple(name + "_joint" for name in _DRIVES)
+# The archived poses and the functional training state use the same free joint.
+FPS = 50
+DT = 1 / FPS
+STEPS_PER_CONTROL = 4
+PHYSICS_DT = DT / STEPS_PER_CONTROL
+ROOT_Q = 7
+ROOT_V = 6
+DOF = len(JOINTS)
+NQ = ROOT_Q + DOF
+NV = ROOT_V + DOF
+JOINT_Q = slice(ROOT_Q, NQ)
+LINEAR_V = slice(NQ, NQ + 3)
+ANGULAR_V = slice(NQ + 3, NQ + ROOT_V)
+JOINT_V = slice(NQ + ROOT_V, NQ + NV)
+
 REST = tuple(d.rest for d in _DRIVES.values())
 SCALES = tuple(d.scale for d in _DRIVES.values())
 TRACKED_LINKS = (
@@ -89,3 +110,42 @@ def drives() -> dict[str, dict[str, float]]:
         field: {name + "_joint": getattr(d, field) for name, d in _DRIVES.items()}
         for field in ("stiffness", "damping", "armature")
     }
+
+
+def validate_model(model: mj.MjModel) -> None:
+    """Check the compiled floating H1 layout used for conversion and training."""
+    import mujoco as mj
+
+    names = tuple(
+        model.joint(i).name.removeprefix("arena_0_") for i in range(1, model.njnt)
+    )
+    if (model.nq, model.nv) != (NQ, NV) or names != JOINTS:
+        raise ValueError("Unexpected floating H1 state layout or joint order")
+    shapes = Counter(mj.mjtGeom(int(kind)) for kind in model.geom_type)
+    expected = {
+        mj.mjtGeom.mjGEOM_PLANE: 1,
+        mj.mjtGeom.mjGEOM_CAPSULE: 17,
+        mj.mjtGeom.mjGEOM_SPHERE: 20,
+    }
+    if shapes != expected:
+        raise ValueError("Expected a plane, 17 H1 capsules and 20 foot pads")
+    foot_pads(model)
+
+
+def foot_pads(model: mj.MjModel) -> tuple[list[int], np.ndarray]:
+    """Resolve ankle bodies and verify their common local contact geometry."""
+    import mujoco as mj
+
+    feet = [model.body(f"arena_0_{s}_ankle_x_link").id for s in "lr"]
+    pads = [model.geom_bodyid == foot for foot in feet]
+    if any(
+        mask.sum() != 10
+        or not (model.geom_type[mask] == mj.mjtGeom.mjGEOM_SPHERE).all()
+        or not np.allclose(model.geom_size[mask, 0], 0.005)
+        for mask in pads
+    ):
+        raise ValueError("Expected ten 5 mm spherical pads on each H1 foot")
+    left, right = (model.geom_pos[mask] for mask in pads)
+    if not np.allclose(left, right):
+        raise ValueError("Expected matching H1 foot pad layouts")
+    return feet, left

@@ -263,12 +263,13 @@ class WorldTraining:
         self.env, self.net, self.algo, self.cfg = e, net, algorithm, cfg
         self.recovery = Recovery(e, cfg["recovery"]) if cfg.get("recovery") else None
         e.sampling_override = self.recovery
+        action_dim = e.single_action_space.shape[0]
         self.model = KinematicWorldModel(
             e.urdf,
             KinematicWorldModelCfg(
                 joint_names=e.names,
                 resting_position=tuple(e.rest.tolist()),
-                action_dim=31,
+                action_dim=action_dim,
                 context_dim=0,
                 hidden_dims=tuple(cfg["wm_hidden"]),
                 step_dt=e.step_dt,
@@ -287,14 +288,14 @@ class WorldTraining:
             cfg["buffer_steps"],
             e.num_envs,
             self.model.state_dim,
-            31,
+            action_dim,
             context_dim=0,
             device=e.device,
             seed=seed + 1,
             extra_fields={
                 "frame": (None, torch.int64),
-                "bias": (31, torch.float32),
-                "previous_action": (31, torch.float32),
+                "bias": (action_dim, torch.float32),
+                "previous_action": (action_dim, torch.float32),
             },
         )
         self.schedule = OnlineModelBasedSchedule(

@@ -23,7 +23,8 @@ from typing import NamedTuple
 import mujoco as mj
 import numpy as np
 
-from ._model import DOF, HEAD, NQ, NV, ROOT_Q, ROOT_V, SIDES, WAIST
+from .._tracking import DOF, ROOT_Q, ROOT_V, foot_pads
+from ._model import HEAD, SIDES, WAIST
 
 __all__: list[str] = []
 
@@ -43,18 +44,7 @@ class Projector:
         self.data = mj.MjData(model)
         self.bounds = model.jnt_range[1:] + [0.003, -0.003]
         self.projection_bounds = model.jnt_range[1:] + [0.001, -0.001]
-        self.feet = [model.body(f"arena_0_{s}_ankle_x_link").id for s in "lr"]
-        pads = [model.geom_bodyid == foot for foot in self.feet]
-        if (model.nq, model.nv) != (NQ, NV) or any(
-            mask.sum() != 10
-            or not (model.geom_type[mask] == mj.mjtGeom.mjGEOM_SPHERE).all()
-            or not np.allclose(model.geom_size[mask, 0], 0.005)
-            for mask in pads
-        ):
-            raise ValueError("Expected ten 5 mm spherical pads on each H1 foot")
-        self.pads = model.geom_pos[pads[0]]
-        if not np.allclose(self.pads, model.geom_pos[pads[1]]):
-            raise ValueError("Expected matching H1 foot pad layouts")
+        self.feet, self.pads = foot_pads(model)
         # Joint indices in the verified H1 layout. The torso has no scalar joint.
         self.joint = model.body_jntadr - 1
         # Prefer moving arms over disturbing the stance or the waist.

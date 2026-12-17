@@ -61,10 +61,10 @@ def _state(x: Tensor) -> dict[str, Tensor]:
     return dict(
         pos=x[..., :3],
         rot=rot,
-        q=x[..., 7:38],
-        v=x[..., 38:41],
-        w=(rot @ x[..., 41:44, None]).squeeze(-1),
-        qd=x[..., 44:],
+        q=x[..., profile.JOINT_Q],
+        v=x[..., profile.LINEAR_V],
+        w=(rot @ x[..., profile.ANGULAR_V, None]).squeeze(-1),
+        qd=x[..., profile.JOINT_V],
     )
 
 
@@ -133,7 +133,7 @@ class DexForceH1MotionEnv(BaseEnv):
 
     def _setup_robot(self, **kwargs: Any) -> Any:
         self.single_action_space = gym.spaces.Box(
-            -np.inf, np.inf, (31,), dtype=np.float32
+            -np.inf, np.inf, (profile.DOF,), dtype=np.float32
         )
         return self.robot
 
@@ -146,26 +146,25 @@ class DexForceH1MotionEnv(BaseEnv):
         self.model = get_newton_backend(self.sim.get_world()).mujoco_solver.mj_model
         m = self.model
         self.names = profile.JOINTS
-        names = tuple(
-            m.joint(i).name.removeprefix("arena_0_") for i in range(1, m.njnt)
-        )
+        profile.validate_model(m)
         if (
-            (m.nq, m.nv, m.nu, m.ngeom, m.nmesh) != (38, 37, 31, 38, 0)
-            or names != self.names
-            or not np.array_equal(m.actuator_trnid[:, 0], np.arange(1, 32))
+            m.nu != profile.DOF
+            or m.nmesh
+            or not np.array_equal(m.actuator_trnid[:, 0], np.arange(1, profile.DOF + 1))
         ):
-            raise ValueError("Unexpected H1 model, joint order or actuator mapping.")
+            raise ValueError("Unexpected H1 mesh or actuator mapping.")
+        calibrated = profile.drives()
         for key, actual in (
             ("stiffness", m.actuator_gainprm[:, 0]),
             ("damping", -m.actuator_biasprm[:, 2]),
-            ("armature", m.dof_armature[6:]),
+            ("armature", m.dof_armature[profile.ROOT_V :]),
         ):
-            if not np.allclose(actual, list(profile.drives()[key].values()), rtol=1e-5):
+            if not np.allclose(actual, list(calibrated[key].values()), rtol=1e-5):
                 raise ValueError(f"H1 {key} calibration did not reach the solver")
         if (
-            self.cfg.sim_steps_per_control != 4
-            or not np.isclose(self.service.dt, 0.005)
-            or not np.isclose(self.step_dt, 0.02)
+            self.cfg.sim_steps_per_control != profile.STEPS_PER_CONTROL
+            or not np.isclose(self.service.dt, profile.PHYSICS_DT)
+            or not np.isclose(self.step_dt, profile.DT)
         ):
             raise ValueError("H1 requires four 5 ms steps per 50 Hz control.")
         self.differentiation_spec = DifferentiationSpec(
@@ -187,7 +186,7 @@ class DexForceH1MotionEnv(BaseEnv):
             device=self.device,
             clips=self.options.clips,
         )
-        if self.motion.fps != 50:
+        if self.motion.fps != profile.FPS:
             raise ValueError("Expected 50 Hz H1 motion")
         self.sampler = MotionStartSampler(self.motion)
         self.kin = TreeKinematics(self.urdf, self.names, device=self.device)
@@ -222,7 +221,7 @@ class DexForceH1MotionEnv(BaseEnv):
 
     def targets(self, f: Tensor) -> Tensor:
         """Return next-frame reference angles without crossing clip boundaries."""
-        return self.reference[torch.minimum(f + 1, self.hi[f]), 7:38]
+        return self.reference[torch.minimum(f + 1, self.hi[f]), profile.JOINT_Q]
 
     def observe(
         self,
@@ -257,19 +256,21 @@ class DexForceH1MotionEnv(BaseEnv):
     @torch.no_grad()
     def _fresh(self, f: Tensor) -> tuple[Tensor, ...]:
         x = self.reference[f]
-        a = torch.zeros_like(x[:, 7:38])
+        a = torch.zeros_like(x[:, profile.JOINT_Q])
         bias = torch.zeros_like(a)
         if self.options.reset_noise:
             noise = self._noise(x[:, :12]) * self.reset_scale
             x[:, :3] += noise[:, :3]
             q = quat_from_euler_xyz(*noise[:, 3:6].unbind(1))
             x[:, 3:7] = quat_mul(q, x[:, 3:7].roll(-1, 1)).roll(1, 1)
-            x[:, 7:38] = (x[:, 7:38] + 0.1 * self._noise(a)).clamp(
-                *self.task.soft_limits.T
-            )
-            x[:, 38:41] += noise[:, 6:9]
+            x[:, profile.JOINT_Q] = (
+                x[:, profile.JOINT_Q] + 0.1 * self._noise(a)
+            ).clamp(*self.task.soft_limits.T)
+            x[:, profile.LINEAR_V] += noise[:, 6:9]
             w = _state(self.reference[f])["w"] + noise[:, 9:12]
-            x[:, 41:44] = (_state(x)["rot"].transpose(1, 2) @ w[:, :, None]).squeeze(-1)
+            x[:, profile.ANGULAR_V] = (
+                _state(x)["rot"].transpose(1, 2) @ w[:, :, None]
+            ).squeeze(-1)
             bias = 0.01 * self._noise(a)
         proprio = self.task.observation(_state(x), a, bias)
         if self.options.observation_noise:
@@ -353,7 +354,7 @@ class DexForceH1MotionEnv(BaseEnv):
         """Retain pre-reset terminal states for replay and timeout bootstrap."""
         if self._closed:
             raise RuntimeError("H1 scene is closed")
-        if action.shape != (self.num_envs, 31):
+        if action.shape != (self.num_envs, profile.DOF):
             raise ValueError("Expected 31 H1 residuals per row.")
         if self.action_noise:
             noise = torch.randn_like(action) * self.action_noise

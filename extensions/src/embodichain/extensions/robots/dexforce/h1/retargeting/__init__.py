@@ -31,7 +31,8 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from ._archive import differentiate, load_clips, save_library, signed_turn_windows
-from ._model import MAX_JOINT_SPEED, NQ, ROOT_V, build_model
+from .._tracking import JOINT_V
+from ._model import MAX_JOINT_SPEED, build_model
 
 if TYPE_CHECKING:
     import mujoco as mj
@@ -59,7 +60,7 @@ def _convert(
         states = differentiate(poses)
         if (
             not np.isfinite(states).all()
-            or abs(states[:, NQ + ROOT_V :]).max() > MAX_JOINT_SPEED
+            or abs(states[:, JOINT_V]).max() > MAX_JOINT_SPEED
         ):
             raise ValueError("Invalid H1 state or excessive joint velocity")
     except (ValueError, KeyError, np.linalg.LinAlgError) as exc:

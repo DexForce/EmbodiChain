@@ -25,11 +25,10 @@ from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
 
 from ._kinematics import ARM, Targets
+from .._tracking import DT, ROOT_Q
 from ._model import (
-    DT,
     MAX_JOINT_SPEED,
     MAX_PENETRATION,
-    ROOT_Q,
     SCALE,
     SIDES,
     SUBSTEPS,

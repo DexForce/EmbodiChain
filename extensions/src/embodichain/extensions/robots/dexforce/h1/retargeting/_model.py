@@ -18,30 +18,26 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from copy import copy
 from pathlib import Path
 from typing import NamedTuple, TYPE_CHECKING
 
 import numpy as np
 
+from .. import _tracking as profile
+
 if TYPE_CHECKING:
     import mujoco as mj
 
 __all__: list[str] = []
 
-FPS = 50
-DT = 1 / FPS
-SUBSTEPS = (0.25, 0.5, 0.75)
+SUBSTEPS = tuple(
+    i / profile.STEPS_PER_CONTROL for i in range(1, profile.STEPS_PER_CONTROL)
+)
 MAX_JOINT_SPEED = 20.0  # rad/s
 MAX_PENETRATION = 1e-4  # m
 
 # Joint slices below exclude the floating base in both qpos and qvel.
-ROOT_Q = 7
-ROOT_V = 6
-DOF = 31
-NQ = ROOT_Q + DOF
-NV = ROOT_V + DOF
 HEAD = slice(0, 2)
 WAIST = slice(16, 19)
 
@@ -85,7 +81,6 @@ def unit(v: np.ndarray) -> np.ndarray:
 
 def build_model(urdf: Path | None) -> tuple[mj.MjModel, tuple[str, ...]]:
     """Compile the same spherical soles and self-contact filters as training."""
-    import mujoco as mj
     from dexsim.engine.newton_physics.backend_registry import get_newton_backend
     from embodichain.extensions.robots.dexforce.h1.motion import h1_motion_robot_cfg
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -107,7 +102,7 @@ def build_model(urdf: Path | None) -> tuple[mj.MjModel, tuple[str, ...]]:
             startup_summary="off",
             render_cfg=RenderCfg(renderer="no-render"),
             physics_cfg=NewtonPhysicsCfg(
-                physics_dt=DT / (1 + len(SUBSTEPS)),
+                physics_dt=profile.PHYSICS_DT,
                 num_substeps=1,
                 use_cuda_graph=False,
                 solver_cfg={"solver_type": "dexuni"},
@@ -122,18 +117,8 @@ def build_model(urdf: Path | None) -> tuple[mj.MjModel, tuple[str, ...]]:
     finally:
         sim.destroy(exit_process=False)
         SimulationManager.flush_cleanup_queue()
-    actual = tuple(
-        model.joint(i).name.removeprefix("arena_0_") for i in range(1, model.njnt)
-    )
-    shapes = Counter(mj.mjtGeom(int(kind)) for kind in model.geom_type)
-    expected = {
-        mj.mjtGeom.mjGEOM_PLANE: 1,
-        mj.mjtGeom.mjGEOM_CAPSULE: 17,
-        mj.mjtGeom.mjGEOM_SPHERE: 20,
-    }
-    if (model.nq, model.nv) != (NQ, NV) or shapes != expected:
-        raise ValueError("Expected floating H1 with 17 capsules and 20 foot pads")
+    profile.validate_model(model)
     for group, columns in groups.items():
-        if actual[columns] != tuple(robot.control_parts[group]):
+        if profile.JOINTS[columns] != tuple(robot.control_parts[group]):
             raise ValueError(f"Unexpected H1 joint order for {group}")
-    return model, actual
+    return model, profile.JOINTS

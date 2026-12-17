@@ -136,7 +136,8 @@ the command reports the clip and stops before publishing the library.
 
 The full prepared dataset has 40 clips and 441,140 frames. Velocities are
 recomputed within each clip. Geometric acceptance does not guarantee dynamic
-balance. The training commands below continue to use the original G1 library.
+balance. The H1 workflow uses the converted archive. G1 commands keep the
+original G1 library.
 
 ## Train and evaluate DexForce H1
 

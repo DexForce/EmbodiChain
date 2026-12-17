@@ -54,8 +54,14 @@ def test_h1_gyro_conversion() -> None:
     """A local X gyro on a yawed root must become a world Y angular velocity."""
     x = torch.zeros(1, 75)
     x[:, 3] = x[:, 6] = 2**-0.5
+    # The cache stores 7 root values, 31 angles, 6 root rates and 31 joint rates.
+    x[:, 37] = 0.25
+    x[:, 38] = 0.5
     x[:, 41] = 1.0
+    x[:, 44] = -0.75
     s = _state(x)
+    assert s["q"][0, -1] == 0.25 and s["qd"][0, 0] == -0.75
+    torch.testing.assert_close(s["v"], torch.tensor([[0.5, 0.0, 0.0]]))
     torch.testing.assert_close(s["w"], torch.tensor([[0.0, 1.0, 0.0]]))
     s["quat"] = x[:, 3:7].roll(-1, 1)
     torch.testing.assert_close(_pack(s), x)
