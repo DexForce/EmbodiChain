@@ -109,6 +109,14 @@ Use a new or empty output directory. The source must contain the 50 Hz XYZW
 `glb/` directory. Keep the source notices with the data and check the upstream
 terms before sharing any derived motion.
 
+The CLI delegates to
+`embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library`.
+The Python API accepts the same source and output directories, optional clip
+names and H1 URDF, and a worker count. Use `workers=1` for an in-process call
+or protect the entry point with `if __name__ == "__main__"` for multiple workers.
+Import `signed_turn_windows` from the same module to score a single 50 Hz
+MuJoCo clip in WXYZ order.
+
 The converter maps the G1 pelvis to the H1 torso across the reversed waist
 chain. It fits limb endpoints, bend positions and orientations with joint
 limits, then corrects self-contact and sole height. It ranks whole-clip
