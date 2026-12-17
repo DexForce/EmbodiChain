@@ -82,16 +82,18 @@ space validation. Collection and evaluation use separate `workflow.collection_en
 and `workflow.evaluation_env` paths. Checkpoints retain the full recipe, and the
 entry normalizes earlier flat recipe fields before compatibility checks. It validates
 `MotionTrackingModelRL`, `motion_tracking` and `apg_actor_critic` selections before
-physical allocation. Model/objective/replay construction and three-optimizer
-recovery remain specific to this composition; provider factories belong with a
-second model integration.
+physical allocation.
 
-`learning/dynamics/schedule.py::OnlineModelBasedSchedule` owns prefill/warmup/update counters and fractional
-update credit. `examples/learning/motion_tracking/train.py` composes physical
-collection, shared SL and `DifferentiableTrainer.update_once()`. It freezes the WM
-around the full policy update. The recipe checkpoint includes all three networks,
-optimizers, schedule, normalizers, RNGs and reference sampling statistics. Replay
-is refilled from a newly reset physical environment after restoring learning state.
+The tracking package registers its `motion_tracking` workflow for `train-rl`
+and `eval-policy`. See
+`extensions/src/embodichain/extensions/tasks/locomotion/tracking/_training/`.
+`workflow.py` resolves recipes and budgets. `world.py` composes
+`OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
+`DifferentiableTrainer.update_once()`. The robot adapters own measured
+transitions and imagination. `loop.py` and `checkpoint.py` share logging,
+policy snapshots, trainer state and run manifests across G1 RWM, H1 RWM and
+H1 direct SHAC. Resume with `latest.pt`. G1 refills measured replay, H1
+restores it. G1 scene presets require synchronized articulation writes.
 The task's `agents/model_based*.yaml` configs distinguish functional tests,
 four-clip development, complete 40-clip convergence and frozen-WM policy tests.
 The full recipe uses 60,000 collection iterations, no model-only warmup and
@@ -100,7 +102,7 @@ The full recipe uses 60,000 collection iterations, no model-only warmup and
 DexUni alternative. `save_every: 0` retains final checkpoints only.
 `--wm-checkpoint` initializes the fixed-model recipe from fitted or online WM
 weights, while `--no-evaluate-final` separates successful training from evaluation.
-The installed entry is `embodichain run-example learning/motion_tracking/train.py`.
+Use `embodichain train-rl --config <recipe>`. The earlier example commands are compatibility entry points.
 
 The full recipe enables `compile_mode: reduce-overhead` for the actor, complete
 WM objective, tensor-only model transition and reference-window FK. Sampling and episode bookkeeping
@@ -146,10 +148,9 @@ The DexForce H1 example `retarget_h1.py` delegates to
 The converter and tracking environment share the 50 Hz state layout, joint order
 and contact checks in the H1 robot package. `evaluate_h1.py` uses the same
 `signed_turn_windows` function as the conversion report.
-`train_h1.py` selects the `model_based_full` baseline or direct `shac` recipe
+H1 uses the `model_based_full` baseline or direct `shac` recipe
 under `locomotion/tracking/h1_motion/agents/`. The task owns the functional
-DexUni state and same-step resets. The H1 RWM workflow restores its full replay
-on resume and uses no randomized model context. `evaluate_h1.py` scores the
+DexUni state and same-step resets. H1 uses no randomized model context. `evaluate_h1.py` scores the
 deterministic RWM or SHAC actor in independent physical runs.
 See the [H1 workflow](../../../examples/learning/motion_tracking/README.md#train-and-evaluate-dexforce-h1).
 

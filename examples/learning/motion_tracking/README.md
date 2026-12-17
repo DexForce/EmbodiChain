@@ -1,4 +1,4 @@
-# SuperMimic on Unitree G1
+# Motion tracking on Unitree G1 and DexForce H1
 
 This guide trains a 29-joint G1 to track 40 LAFAN1 clips at 50 Hz with MuJoCo
 Warp (`env.newton.yaml`). The training loop fits a Robot World Model (RWM) to
@@ -139,14 +139,50 @@ recomputed within each clip. Geometric acceptance does not guarantee dynamic
 balance. The H1 workflow uses the converted archive. G1 commands keep the
 original G1 library.
 
+## Shared training and evaluation CLI
+
+Use the same entry point for the G1 and H1 world models and for direct H1
+SHAC. The paths below resolve from the installed extensions. For G1, prepare
+the G1 data only. For H1, run the conversion above first.
+
+```bash
+TRACK=embodichain/extensions/tasks/configs/tasks/locomotion/tracking
+embodichain train-rl --config "$TRACK/g1_motion/agents/model_based_full.yaml" --output outputs/g1
+embodichain train-rl --config "$TRACK/h1_motion/agents/model_based_full.yaml" --output outputs/h1
+embodichain train-rl --config "$TRACK/h1_motion/agents/shac.yaml" --output outputs/shac
+```
+
+To check a recipe, add `--num-envs 16 --updates 1 --eval-cap 32` to the chosen
+command, using an empty directory. Use G1's `model_based.yaml` for the smaller
+two-clip networks. Resume and evaluate the H1 example as follows.
+
+```bash
+embodichain train-rl --config outputs/h1/configs/train.json --resume latest \
+    --run outputs/h1 --updates 2 --eval-cap 32
+embodichain eval-policy outputs/h1 --checkpoint best --control-steps 31
+```
+
+The cap includes frame zero. Omit both the training cap and the evaluation
+step limit for complete-clip results. Each run writes `run-manifest.json`,
+`configs/train.json`, `metrics.jsonl`, `result.json` and `latest.pt`. Only
+`latest.pt` restores a run. `last.pt` and, after evaluation, `best.pt` store
+the actor and critic. Use the `online` rows' `update`, `physical_steps`,
+`imagined_steps` and `wm_updates` to compare budgets. G1 `iteration` counts
+physical collection steps. H1 `iteration` counts policy updates. For a G1
+resume the replay refill contributes to physical transitions.
+
+Both packaged G1 scenes select `update_data_interval: 1` for articulation
+state writes on DexSim 0.7.0. Earlier interval-zero checkpoints retain their
+original scene requirements. The example commands below forward to the
+same training implementation and retain their robot-specific options.
+
 ## Train and evaluate DexForce H1
 
 The H1 workflow uses `DexForceH1MotionRL-v1` and the local
 `LAFAN1H1/motion.npz` produced above. The official extensions include all
 31 drive gains, rotor inertias, rest angles, action scales and joint mappings.
-No external calibration files or ONNX policies are needed. Use the dedicated
-`train_h1.py` entry point with a packaged recipe or a local YAML copy passed
-to `--config`. Check the task with `embodichain show-task h1_motion`.
+No external calibration files or ONNX policies are needed. The `train_h1.py` compatibility command accepts either a packaged recipe
+or a local YAML copy passed to `--config`. Check the task with `embodichain show-task h1_motion`.
 
 The simulator advances at 200 Hz. Each 50 Hz control is held for four physics
 steps. For every joint the target is the next reference angle plus its scale
@@ -470,7 +506,7 @@ sampled native process GPU allocation describe separate memory measurements.
 | Model environment | Replay starts, history, reference progress and differentiable stepping |
 | Motion-tracking policy | Goal encoder, action decoder and scalar critic |
 | APG Actor-Critic | Differentiable rollout, actor objective, lambda-return targets and critic regression |
-| Online schedule and `train.py` | Collection/update order, normalization cadence, records and recovery |
+| Online schedule and the shared motion workflow | Collection/update order, normalization cadence, records and recovery |
 
 The full model has 9,166,918 WM parameters, 9,214,877 actor parameters and 291,585
 critic parameters. The actor encodes 730 goal features into a 128-dimensional latent,

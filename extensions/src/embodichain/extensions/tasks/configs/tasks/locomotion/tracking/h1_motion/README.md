@@ -8,12 +8,15 @@ library once with `learning/motion_tracking/prepare_lafan1.py` followed by
 `embodichain run-example`. Keep the same `EMBODICHAIN_DATA_ROOT` across commands.
 
 The H1 runner defaults to the `model_based_full` RWM baseline. Choose
-`--recipe shac` to differentiate the native simulation directly. Both
+`--config "$AGENTS/shac.yaml"` to differentiate the native simulation directly. Both
 recipes default to 4,096 environments and 10,000 policy updates.
 
 ```bash
-embodichain run-example learning/motion_tracking/train_h1.py \
-  --recipe model_based_full --output ./h1-rwm
+AGENTS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/h1_motion/agents
+embodichain train-rl --config "$AGENTS/model_based_full.yaml" --output ./h1-rwm
+embodichain eval-policy ./h1-rwm --checkpoint best
+
+# Export trajectories for FastRT.
 embodichain run-example learning/motion_tracking/evaluate_h1.py \
   ./h1-rwm/best.pt --output ./h1-eval --runs 3 --trajectories
 embodichain run-example learning/motion_tracking/replay.py \

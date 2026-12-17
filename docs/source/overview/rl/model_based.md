@@ -52,6 +52,36 @@ For aligning and fitting dynamics models from offline or replay transitions,
 see {ref}`learning-dynamics-models`.
 
 (rl-apg-variants)=
+## Online motion tracking
+
+The [training CLI](../../guides/cli.md#motion-tracking-workflows) resolves a
+tracking workflow before constructing a generic Gym or learning environment.
+G1 and H1 use the same `OnlineModelBasedSchedule`, measured transition replay,
+supervised world-model fitting and `DifferentiableTrainer.update_once()`.
+The world model stays frozen while policy gradients pass through imagined states.
+H1 SHAC uses the same run lifecycle and differentiates the physical rollout
+directly, with no world-model updates.
+
+| Recipe | Native iteration | Default budget | Policy transition |
+|---|---|---|---|
+| G1 `model_based_full` | One vector collection | 60,000 collections, 24,000 policy updates | 32 imagined steps |
+| H1 `model_based_full` | One policy update | 10,000 policy updates | 32 imagined steps |
+| H1 `shac` | One policy update | 10,000 policy updates | 32 physics controls in two 16-step segments |
+
+Read the `online` records in `metrics.jsonl` for `iteration`, `update`,
+`physical_steps`, `imagined_steps`, `wm_updates` and `training_s`.
+The transition totals include all parallel environments. Physical steps
+include prefill and any G1 refill after resumption. Training time covers the
+online update loop, excluding prefill, offline warmup, evaluation and saving.
+`result.json` summarizes the run. `eval_XXXXXX.json` uses the policy update
+count and retains each robot's task metrics. Compare evaluation reports by
+completion, coverage and mean normalized return within one task. The reward
+definitions and contact models differ across robots.
+
+Both G1 scene presets use `update_data_interval: 1` for explicit state writes
+on DexSim 0.7.0. Keep the same physical settings for checkpoint recovery.
+A previous run configured for interval zero requires a compatible simulator.
+
 ## APG algorithms and BPTT strategies
 
 Algorithms own the return objective and value estimation; temporal strategies

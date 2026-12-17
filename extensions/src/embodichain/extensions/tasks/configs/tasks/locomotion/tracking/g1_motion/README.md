@@ -97,8 +97,15 @@ checkpoint recovery, output schema and physical convergence criteria.
 
 ## State synchronization and complete-clip evaluation
 
-The MuJoCo-Warp configuration uses `update_data_interval: 0` so that native state advances continuously across the four substeps. This avoids converting floating-base velocity between world and body coordinates before each substep. After `write_state()` writes selected robot rows, the task calls the public `Scene.reset(arenas=..., reset_clock=False)` API to publish their new starting state and clear their integration history. This covers episode initialization, automatic resets and explicit state injection. Other arenas and physical parameters remain unchanged; shared simulation time continues, and the next step recaptures the CUDA Graph.
+Both G1 scenes use `update_data_interval: 1`. DexSim 0.7.0 requires per-substep
+synchronization when the task writes the floating-base articulation state at
+reset. The saved Gym configuration records this choice. Interval-zero snapshots
+require a runtime supporting state injection with that setting.
 
-Setting `update_data_interval: 1` retains per-substep synchronization for diagnostic comparisons and does not add a Scene reset after task state writes. Evaluation preserves the checkpoint's original configuration unless an explicit evaluation configuration selects another interval; the checkpoint metadata continues to describe the original training run. Continuous native integration requires DexSim's selected-world DexUni reset and child-solver CUDA Graph state-preservation fixes.
+```bash
+CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents
+embodichain train-rl --config "$CONFIGS/model_based.yaml" --output ./g1-check
+embodichain eval-policy ./g1-check --checkpoint best
+```
 
 For complete-clip evaluation, `fixed_clip_assignment: true` assigns world `i` to motion clip `i` on every automatic reset. It requires one world per clip and disables random starts and adaptive sampling. The evaluation entry point enables this option and records the assigned and final episode start frames.

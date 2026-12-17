@@ -39,6 +39,7 @@ from embodichain.learning.rl.runtime import (
     build_gym_policy_runtime,
     build_learning_policy_runtime,
 )
+from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 
 from .manifest import RunManifest
@@ -151,6 +152,21 @@ def run(args: argparse.Namespace) -> Path:
         return _run_profile(args, resolved)
     discover_task_packages()
     execute_init_hooks()
+    from embodichain.learning.rl._workflows import resolve_workflow
+
+    if "train" in resolved.configs:
+        recipe = load_config(resolved.configs["train"])
+        workflow = resolve_workflow(recipe)
+        if workflow is not None:
+            try:
+                return workflow.evaluate_checkpoint(
+                    recipe,
+                    resolved.checkpoint,
+                    _output_parent(args.output, resolved),
+                    args,
+                )
+            finally:
+                _flush_simulator(True)
     _validate_native_options(args)
     if args.viewer:
         return _run_native_viewer(args, resolved)
@@ -193,7 +209,9 @@ def _resolve_input(args: argparse.Namespace) -> EvaluationInput:
             )
         configs = dict(manifest.configs)
         if args.config is not None:
-            configs["train"] = Path(args.config).expanduser().resolve()
+            configs["train"] = resolve_config_path(
+                Path(args.config).expanduser()
+            ).resolve()
         if args.gym_config is not None:
             configs["gym"] = Path(args.gym_config).expanduser().resolve()
         return EvaluationInput(
@@ -208,7 +226,7 @@ def _resolve_input(args: argparse.Namespace) -> EvaluationInput:
         raise ValueError("--checkpoint is required without RUN")
     configs = {}
     if args.config is not None:
-        configs["train"] = Path(args.config).expanduser().resolve()
+        configs["train"] = resolve_config_path(Path(args.config).expanduser()).resolve()
     if args.gym_config is not None:
         configs["gym"] = Path(args.gym_config).expanduser().resolve()
     if args.profile is None and "train" not in configs:
