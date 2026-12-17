@@ -69,6 +69,21 @@ TASK_CONFIGS = (
         TASKS_ROOT / "locomotion" / "velocity" / "diff_quadruped",
         ("shac", "ahac", "ppo"),
     ),
+    (
+        "DiffPegInsert-v1",
+        TASKS_ROOT / "manipulation" / "diff_peg_insert",
+        ("shac", "ahac", "ppo"),
+    ),
+    (
+        "DiffDexInHandCube-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_inhand_cube",
+        ("shac", "ahac", "ppo"),
+    ),
+    (
+        "DiffBimanualFlip-v1",
+        TASKS_ROOT / "manipulation" / "diff_bimanual_flip",
+        ("shac", "ahac", "ppo"),
+    ),
 )
 
 
@@ -178,7 +193,15 @@ def _exercise_standard_diff_mujoco_task_gpu(
     env_cfg = config_to_cfg(
         raw_env, manager_modules=get_manager_modules(), source_path=env_yaml
     )
-    env = build_env(env_id, base_env_cfg=env_cfg)
+    try:
+        env = build_env(env_id, base_env_cfg=env_cfg)
+    except NotImplementedError as exc:
+        if "mocap" in str(exc).lower():
+            pytest.skip(
+                f"{env_id} requires a DexSim pure_mujoco adjoint build with "
+                f"per-world static mocap root support: {exc}"
+            )
+        raise
     try:
         device = torch.device(env.device)
 

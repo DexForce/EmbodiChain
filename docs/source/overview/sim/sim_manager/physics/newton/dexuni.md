@@ -315,15 +315,17 @@ CUDA graph defaults):
   `normal_force`, and `tangent_force`. Invalid worlds are zero-seed safe:
   masking their loss to zero keeps shared policy and parameter gradients finite
   while unmasked invalid rows fail loudly with `NaN`.
-- **Current limitations.** Fixed-root articulations lowered to mocap
-  bodies (`nmocap > 0`), sparse constraint matrices (`nv > 60`), elliptic
+- **Current limitations.** Per-world static mocap fixed-base roots
+  (`nmocap > 0`) and per-world static body/geom poses are supported in updated
+  DexSim adjoint builds (with zero mocap-pose differentiation; DexSim `0.7.0`
+  rejects `nmocap > 0`). Sparse constraint matrices (`nv > 60`), elliptic
   friction cones, `condim` in `{4, 6}`, collider pairs (`capsule-cylinder`,
   `cylinder-cylinder`, `cylinder-box`, `ellipsoid-*`, `hfield-*`), equalities
   (`neq > 0`, including mimic/connect/weld), tendons (`ntendon > 0`), stateful
   actuator activations (`na > 0`), `dof_frictionloss`, passive `jnt_stiffness`,
   `body_gravcomp` / `jnt_actgravcomp`, polynomial stiffness/damping, flex or
   plugins, external Newton collision pipelines, and any deformable/particle/fluid
-  content.
+  content remain unsupported.
 
 ## Composed kernel limitations
 

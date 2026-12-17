@@ -7911,3 +7911,51 @@ dragging a free box to randomized 2D goals.
 
 .. autoclass:: ForceSlideEnv
    :members:
+
+Differentiable peg-in-hole insertion task
+-----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_peg_insert
+
+A 6-DOF compliant impedance wrist peg-in-hole insertion task on DexUni MuJoCo
+analytic adjoints with tight 4 mm wall clearance and per-world static mocap
+root and socket wall geometry.
+
+.. autosummary::
+
+   DiffPegInsertEnv
+
+.. autoclass:: DiffPegInsertEnv
+   :members:
+
+Differentiable in-hand dexterous cube rotation task
+---------------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_inhand_cube
+
+A 16-DOF palm-up four-finger dexterous hand continuous +Z cube reorientation
+task differentiated through multi-finger rigid contact dynamics on DexUni
+MuJoCo analytic adjoints.
+
+.. autosummary::
+
+   DiffDexInHandCubeEnv
+
+.. autoclass:: DiffDexInHandCubeEnv
+   :members:
+
+Differentiable bimanual parcel flip task
+----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_bimanual_flip
+
+A 14-DOF dual-arm Piper bimanual manipulation task that flips a flat parcel
+by 180 degrees and transports it to a +y outfeed target on DexUni MuJoCo
+analytic adjoints.
+
+.. autosummary::
+
+   DiffBimanualFlipEnv
+
+.. autoclass:: DiffBimanualFlipEnv
+   :members:

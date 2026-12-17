@@ -1,0 +1,50 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/manipulation/diff_bimanual_flip/env.yaml
+  exp_name: diff_bimanual_flip_ppo
+  num_envs: 128
+  device: cuda:0
+  seed: 0
+  iterations: 61
+  buffer_size: 32
+  headless: true
+  enable_eval: true
+  eval_freq: 40000
+  num_eval_envs: 32
+  num_eval_episodes: 32
+  eval_seed: 777
+policy:
+  name: actor_critic
+  actor_obs_normalization: true
+  critic_obs_normalization: true
+  initial_action_std: 0.4
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes: [256, 128]
+      activation: elu
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes: [256, 128]
+      activation: elu
+algorithm:
+  name: ppo
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0005
+    schedule: adaptive
+    desired_kl: 0.015
+    minimum_learning_rate: 1.0e-05
+    maximum_learning_rate: 0.01
+    n_epochs: 5
+    num_mini_batches: 4
+    batch_size: 1024
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_coef: 0.2
+    ent_coef: 0.005
+    vf_coef: 1.0
+    use_clipped_value_loss: true
+    max_grad_norm: 1.0
