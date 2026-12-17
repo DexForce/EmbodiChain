@@ -1,0 +1,12 @@
+task_key: diff_peg_insert
+title: Differentiable Peg-in-Hole Precision Insertion
+summary: Insert a 40x40x84 mm square peg into a 4 mm clearance static socket with a 6-DOF compliant impedance wrist on differentiable DexUni MuJoCo.
+tags:
+  - manipulation
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
