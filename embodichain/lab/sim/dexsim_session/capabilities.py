@@ -120,7 +120,9 @@ def capability_controls(
         )
     template = commands[command]
     if overrides and "skill" not in template:
-        raise ValueError(f"{cap['id']}.{command}: overrides need a single-skill command")
+        raise ValueError(
+            f"{cap['id']}.{command}: overrides need a single-skill command"
+        )
     unknown = sorted(set(overrides or {}) - {"goal", "options", "motion_policy"})
     if unknown:
         raise KeyError(f"overrides take goal, options and motion_policy, not {unknown}")
@@ -132,12 +134,15 @@ def capability_controls(
         return {template["control_key"]: [float(values[f]) for f in template["fields"]]}
     template = _drop_other_modes(dict(template), (overrides or {}).get("goal", {}))
     if values:
-        raise KeyError(f"{cap['id']}.{command} takes no values; set options through overrides")
+        raise KeyError(
+            f"{cap['id']}.{command} takes no values; set options through overrides"
+        )
     controls = _bind(template, _check_roles(cap, bindings))
     return _merge(controls, overrides or {})
 
 
 def _has_null(value: Any) -> bool:
+    """Whether ``value`` holds ``None`` at any depth of its mappings and lists."""
     if isinstance(value, Mapping):
         return any(map(_has_null, value.values()))
     if isinstance(value, list):
@@ -223,6 +228,9 @@ def run(
         bindings: Scene path for each role used.
         values: Named numbers for a ``fields`` command.
         overrides: Configuration fields (attach) or skill command fields (command).
+        sequence: ``{command, bindings, values, overrides}`` steps planned as one
+            command in place of ``command``.
+        dry_run: Plan the command or sequence without moving.
 
     Returns:
         The controller description from the hub, the command description, or
@@ -250,11 +258,27 @@ def run(
             f"{robot!r} runs {controller_id} attached without capability {cap['id']!r}"
         )
     steps = sequence or [
-        {"command": command, "bindings": bindings, "values": values, "overrides": overrides}
+        {
+            "command": command,
+            "bindings": bindings,
+            "values": values,
+            "overrides": overrides,
+        }
     ]
     skills = [
-        _tilt_grasp(context.scene, _ground_support(context.scene, capability_controls(
-            cap, s["command"], s.get("bindings") or {}, s.get("values"), s.get("overrides"))))
+        _tilt_grasp(
+            context.scene,
+            _ground_support(
+                context.scene,
+                capability_controls(
+                    cap,
+                    s["command"],
+                    s.get("bindings") or {},
+                    s.get("values"),
+                    s.get("overrides"),
+                ),
+            ),
+        )
         for s in steps
     ]
     if dry_run:
@@ -266,7 +290,9 @@ def describe_command(cap: Mapping[str, Any], command: str) -> dict[str, Any]:
     """A command's template and, for a skill, what overrides can set."""
     commands = cap.get("commands", {})
     if command not in commands:
-        raise KeyError(f"{cap['id']}: unknown command {command!r}; has {list(commands)}")
+        raise KeyError(
+            f"{cap['id']}: unknown command {command!r}; has {list(commands)}"
+        )
     template = commands[command]
     if "skill" not in template:
         return {"command": command, "template": template}
@@ -277,9 +303,16 @@ def describe_command(cap: Mapping[str, Any], command: str) -> dict[str, Any]:
         fields["goal"] |= _SUPPORT_GOAL
     if "grasp_offset" in template.get("goal", {}):
         fields["goal"] |= _GRASP_TURN
-    fields["goal_modes"] = [sorted(mode) for mode in _GOAL_MODES if mode & fields["goal"].keys()]
+    fields["goal_modes"] = [
+        sorted(mode) for mode in _GOAL_MODES if mode & fields["goal"].keys()
+    ]
     end_link = cap.get("config", {}).get("end_link")
-    return {"command": command, "template": template, "end_effector": end_link, "overridable": fields}
+    return {
+        "command": command,
+        "template": template,
+        "end_effector": end_link,
+        "overridable": fields,
+    }
 
 
 # Goal keys of a place on a support: _ground_support turns them into ``object_pose``.
@@ -303,17 +336,30 @@ _GRASP_TURN = {
 # Goal keys by how they give a skill's target. A goal override in one mode drops the
 # template's keys of the others, e.g. ``object_pose`` drops ``support: $destination``.
 _GOAL_MODES = (
-    {"pose"}, {"poses"}, {"offset"}, {"object_pose"}, {"grasp_pose"},
-    {"grasp_offset", *_GRASP_TURN}, {"target"}, {"targets"}, set(_SUPPORT_GOAL),
+    {"pose"},
+    {"poses"},
+    {"offset"},
+    {"object_pose"},
+    {"grasp_pose"},
+    {"grasp_offset", *_GRASP_TURN},
+    {"target"},
+    {"targets"},
+    set(_SUPPORT_GOAL),
 )
 
 
-def _drop_other_modes(template: dict[str, Any], goal: Mapping[str, Any]) -> dict[str, Any]:
+def _drop_other_modes(
+    template: dict[str, Any], goal: Mapping[str, Any]
+) -> dict[str, Any]:
+    """``template`` without the goal keys of the modes ``goal`` does not use."""
     modes = [mode for mode in _GOAL_MODES if mode & set(goal)]
     if not modes:
         return template
     other = set().union(*_GOAL_MODES) - set().union(*modes)
-    return {**template, "goal": {k: v for k, v in template.get("goal", {}).items() if k not in other}}
+    return {
+        **template,
+        "goal": {k: v for k, v in template.get("goal", {}).items() if k not in other},
+    }
 
 
 def _ground_support(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
@@ -322,6 +368,9 @@ def _ground_support(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
     The object goes to the top face's centre, moved by ``support_offset``
     (world ``[dx, dy]``) and turned ``yaw`` radians about world z from its
     current orientation; its bottom ends ``clearance`` above the top face.
+    With ``upright`` (default true) the object axis nearest world up is first
+    turned onto world up by the smallest rotation, so a tilt from the grasp
+    does not land it on an edge.
     """
     goal = controls.get("goal", {})
     if "support" not in goal:
@@ -350,13 +399,18 @@ def _ground_support(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
         k = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
         rotation = (np.eye(3) + k + k @ k / (1.0 + up[2])) @ rotation
     target[:3, :3] = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ rotation
-    target[:2, 3] = (low[:2] + high[:2]) / 2 + np.asarray(goal.get("support_offset", (0, 0)))
+    target[:2, 3] = (low[:2] + high[:2]) / 2 + np.asarray(
+        goal.get("support_offset", (0, 0))
+    )
     target[2, 3] = high[2] + pose[2, 3] - bounds(goal["object"])[0, 2]
     target[2, 3] += goal.get("clearance", 0.005)
     return {
         **controls,
-        "goal": {"object": goal["object"], "object_pose": target.tolist(),
-                 **({"yaw_free": goal["yaw_free"]} if "yaw_free" in goal else {})},
+        "goal": {
+            "object": goal["object"],
+            "object_pose": target.tolist(),
+            **({"yaw_free": goal["yaw_free"]} if "yaw_free" in goal else {}),
+        },
     }
 
 
@@ -382,7 +436,8 @@ def _tilt_grasp(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
     (cx, sx), (cy, sy) = [(np.cos(a), np.sin(a)) for a in goal.get("tilt", (0.0, 0.0))]
     turn = np.eye(4)
     turn[:3, :3] = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array(
-        [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+        [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
+    )
     turn[:3, 3] = obj[:3, 3] - turn[:3, :3] @ obj[:3, 3]
     tilted = turn @ eef
     goal = {k: v for k, v in goal.items() if k not in _GRASP_TURN}

@@ -505,7 +505,11 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             messages = unreachable_pose_messages(
                 self.robot,
                 control_part,
-                {"approach": approach_xpos, "place": place_xpos[:, -1], "retract": retract_xpos},
+                {
+                    "approach": approach_xpos,
+                    "place": place_xpos[:, -1],
+                    "retract": retract_xpos,
+                },
                 start_arm_qpos,
                 self.planning_services.env_ids,
             )

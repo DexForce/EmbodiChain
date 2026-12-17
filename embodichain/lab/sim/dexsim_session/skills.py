@@ -26,8 +26,13 @@ controller's control grid; the adapter then emits one trajectory sample per
 control period and holds the final pose. It stays attached between skills, so
 skills can be sent one after another. ``busy()`` is true while a trajectory
 plays; ``report()`` gives ``state`` (``idle``, ``running``, ``done`` once the
-last target was sent, or ``failed`` with the planning error) and progress.
-Neither checks the physical outcome; read the object state for that.
+last target was sent, or ``failed`` with the planning error), progress and,
+once ``done``, an ``outcome``: the arm's error to the plan's end, each named
+object's pose, rotation and rise since the command, its error to an
+``object_pose`` goal, and after a final ``pick_up`` whether it was ``grasped``.
+The errors are reported, not judged; only ``grasped`` is a verdict.
+:meth:`AtomicSkillAdapter.plan` plans commands from the scene as it is now
+without moving (a dry run).
 
 Command ``controls``::
 
@@ -37,7 +42,13 @@ Command ``controls``::
     {"skill": "pick_up", "goal": {"object": "<rigid body path>"}}
     {"skill": "place", "goal": {"pose": <4x4 world pose> | "offset": [...]}}
     {"skill": "place", "goal": {"object": "<path>", "object_pose": <4x4 world pose>}}
+    {"skill": "move_held_object", "goal": {"object": "<path>", "object_pose": <4x4>}}
+    {"skill": "axis_align", "goal": {"object": "<path>"}}        # stand the object up
+    {"skill": "push_object", "goal": {"object": "<path>", "offset": [dx, dy]}}
     {"skills": [<skill>, <skill>, ...]}   # planned as one sequence
+
+Unknown skills and goal keys are rejected; :func:`skill_fields` lists each
+skill's goal keys and options.
 
 ``goal.poses`` / ``goal.targets`` give waypoint lists. Each skill may also
 carry ``options`` (the skill's options dataclass fields) and
@@ -47,7 +58,8 @@ fields); adapter ``config["motion_policy"]`` supplies defaults.
 ``pick_up`` reads the object's current pose from the session Scene when it
 plans. Its grasp is, in order of precedence: ``goal.grasp_pose`` (4x4 world
 end-effector pose), ``goal.grasp_offset`` (4x4 object-to-end-effector
-transform), or the object's centre with the current end-effector orientation,
+transform in the object's frame relabelled by :func:`relabel_up`, so a lying
+object is grasped from its top face as an upright one would be), or the object's centre with the current end-effector orientation,
 shifted by ``goal.offset`` (world). ``place`` gives the end-effector release
 pose, or the held object's target ``object_pose``, which is carried there with
 the object-to-end-effector transform the task state recorded at ``pick_up``
@@ -62,7 +74,8 @@ or neither: the scene robot's own URDF with
 ``gripper.joints``; ``planner`` (``trapezoidal``, ``toppra`` or ``curobo``);
 the ``arm`` motion part and ``eef`` gripper part, with
 ``gripper: {open: [...], grasp: [...]}`` joint commands, required by
-``pick_up``/``place``; and ``device``. Every dynamic rigid body and
+``pick_up``/``place``; optional ``arm_limits`` (``[[low, high], ...]`` per arm
+joint, passed to the IK as user joint limits); and ``device``. Every dynamic rigid body and
 single-link articulation of the Scene at bind is observable by ``object`` path.
 """
 
@@ -407,9 +420,14 @@ class AtomicSkillAdapter:
         requests = controls["skills"] if "skills" in controls else [controls]
         names = [str(request.get("skill")) for request in requests]
         self.skills, self.trajectory, self.cursor, self.length = names, None, 0, 0
-        self.goals = [(name, dict(r.get("goal", {}))) for name, r in zip(names, requests)]
-        self.start_poses = {str(g["object"]): np.asarray(self.objects[str(g["object"])].pose)
-                            for _, g in self.goals if str(g.get("object")) in self.objects}
+        self.goals = [
+            (name, dict(r.get("goal", {}))) for name, r in zip(names, requests)
+        ]
+        self.start_poses = {
+            str(g["object"]): np.asarray(self.objects[str(g["object"])].pose)
+            for _, g in self.goals
+            if str(g.get("object")) in self.objects
+        }
         try:
             positions, self.task = self._plan(requests)
         except Exception as exc:
@@ -448,7 +466,9 @@ class AtomicSkillAdapter:
             self.planning_task = context.task
             compiled = self.engine.compile([self._invocation(request)], context)
             if not bool(compiled.plan_success.all()):
-                raise RuntimeError(f"step {step} ({request.get('skill')}): {_failure(compiled)}")
+                raise RuntimeError(
+                    f"step {step} ({request.get('skill')}): {_failure(compiled)}"
+                )
             positions.append(compiled.trajectory.positions[0].detach().cpu().numpy())
             context = compiled.projected_context
         return np.concatenate(positions), context.task
@@ -468,22 +488,50 @@ class AtomicSkillAdapter:
             pose = np.asarray(self.objects[path].pose)
             entry = objects[path] = {
                 "pose": np.round(pose.astype(float), 4).tolist(),
-                "rotation_deg": round(float(np.degrees(np.arccos(np.clip(
-                    (np.trace(self.start_poses[path][:3, :3].T @ pose[:3, :3]) - 1) / 2, -1, 1)))), 1),
+                "rotation_deg": round(
+                    float(
+                        np.degrees(
+                            np.arccos(
+                                np.clip(
+                                    (
+                                        np.trace(
+                                            self.start_poses[path][:3, :3].T
+                                            @ pose[:3, :3]
+                                        )
+                                        - 1
+                                    )
+                                    / 2,
+                                    -1,
+                                    1,
+                                )
+                            )
+                        )
+                    ),
+                    1,
+                ),
                 "risen": round(float(pose[2, 3] - self.start_poses[path][2, 3]), 4),
             }
             if "object_pose" in goal:
                 target = np.asarray(goal["object_pose"])
-                entry["position_error"] = round(float(np.linalg.norm(pose[:3, 3] - target[:3, 3])), 4)
+                entry["position_error"] = round(
+                    float(np.linalg.norm(pose[:3, 3] - target[:3, 3])), 4
+                )
                 cos = (np.trace(target[:3, :3].T @ pose[:3, :3]) - 1) / 2
-                entry["angle_error_deg"] = round(float(np.degrees(np.arccos(np.clip(cos, -1, 1)))), 2)
-        result: dict[str, Any] = {"joint_error": round(joint_error, 4), "objects": objects}
+                entry["angle_error_deg"] = round(
+                    float(np.degrees(np.arccos(np.clip(cos, -1, 1)))), 2
+                )
+        result: dict[str, Any] = {
+            "joint_error": round(joint_error, 4),
+            "objects": objects,
+        }
         skill, goal = self.goals[-1] if self.goals else ("", {})
         if skill == "pick_up" and str(goal.get("object")) in objects:
             risen = objects[str(goal["object"])]["risen"]
             result["grasped"] = risen >= 0.01
             if self.gripper:
-                short = float(np.abs(self.qpos[self.fingers] - self.gripper["grasp"]).max())
+                short = float(
+                    np.abs(self.qpos[self.fingers] - self.gripper["grasp"]).max()
+                )
                 result["grasped"] &= short > 0.002
                 result["gripper_short_of_closed"] = round(short, 4)
         return result
@@ -551,6 +599,7 @@ class AtomicSkillAdapter:
         return PlaceGoal(pose.reshape(1, 1, 4, 4)), PlaceOptions(**options)
 
     def _semantics(self, goal: Mapping[str, Any]) -> ObjectSemantics:
+        """The goal object as an Atomic Skill entity, labelled ``goal.label`` or its path."""
         path = str(goal["object"])
         label = str(goal.get("label", path))
         return ObjectSemantics(
@@ -561,10 +610,14 @@ class AtomicSkillAdapter:
         )
 
     def _push_object(self, goal, options):
+        """Push to ``goal.object_pose`` or by ``goal.offset``; without ``contact_distance``
+        the fingers start just behind the object's bounding box along the push."""
         path = str(goal["object"])
         start = self.objects[path].get_local_pose(to_matrix=True)[0].cpu()
         if "object_pose" in goal:
-            target = torch.as_tensor(np.asarray(goal["object_pose"]), dtype=torch.float32)
+            target = torch.as_tensor(
+                np.asarray(goal["object_pose"]), dtype=torch.float32
+            )
         else:
             target = start.clone()
             target[:2, 3] += torch.as_tensor(goal["offset"][:2], dtype=target.dtype)
@@ -572,11 +625,16 @@ class AtomicSkillAdapter:
         if "contact_distance" not in options and np.linalg.norm(push) > 1e-6:
             # Start the closed fingers _PUSH_START_GAP behind the object's world bounding box
             # along the push, and go _PUSH_OVERSHOOT past the target to make up the travel lost at contact.
-            box = np.asarray(self.scene.handles[path].get_aabb_attr(), dtype=float).reshape(2, 3)[:, :2]
+            box = np.asarray(
+                self.scene.handles[path].get_aabb_attr(), dtype=float
+            ).reshape(2, 3)[:, :2]
             corners = np.array([[box[i, 0], box[j, 1]] for i in (0, 1) for j in (0, 1)])
             behind = (start[:2, 3].numpy() - corners) @ (push / np.linalg.norm(push))
-            options = {"contact_distance": float(behind.max()) + _PUSH_START_GAP,
-                       "push_overshoot": _PUSH_OVERSHOOT, **options}
+            options = {
+                "contact_distance": float(behind.max()) + _PUSH_START_GAP,
+                "push_overshoot": _PUSH_OVERSHOOT,
+                **options,
+            }
         return PushObjectGoal(
             self._semantics(goal), target_pose=target.to(self.device).unsqueeze(0)
         ), PushObjectOptions(**options)
@@ -615,6 +673,7 @@ class AtomicSkillAdapter:
         )
 
     def _move_held_object(self, goal, options):
+        """Carry the held object to ``goal.object_pose`` without releasing it."""
         pose = torch.as_tensor(np.asarray(goal["object_pose"]), dtype=torch.float32)
         return HeldObjectPoseGoal(
             pose.to(self.device).unsqueeze(0),
@@ -623,15 +682,17 @@ class AtomicSkillAdapter:
         ), MoveHeldObjectOptions(**options)
 
     def _axis_align(self, goal, options):
-        # Turn ``goal.axis`` (default: the object axis nearest world up) onto
-        # ``options.target_axis`` (default: world up), i.e. set the object flat.
+        """Grasp the object and turn ``goal.axis`` (default: the object axis
+        nearest world up) onto ``options.target_axis`` (default: world up)."""
         path = str(goal["object"])
         object_pose = self.objects[path].get_local_pose(to_matrix=True)[0]
         axis = goal.get("axis")
         if axis is None:
             axis = relabel_up(object_pose)[:3, 2]
         if "grasp_offset" in goal:
-            offset = torch.as_tensor(np.asarray(goal["grasp_offset"]), dtype=torch.float32)
+            offset = torch.as_tensor(
+                np.asarray(goal["grasp_offset"]), dtype=torch.float32
+            )
             grasp = object_pose @ relabel_up(object_pose) @ offset.to(object_pose)
         else:
             grasp = self._planning_pose()[0].clone().to(object_pose)

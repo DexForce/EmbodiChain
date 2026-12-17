@@ -58,7 +58,9 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
     def capabilities() -> dict[str, Path]:
         return _scan(directory, data)
 
-    def call(module: str, cancel: threading.Event | None = None, **arguments: Any) -> dict[str, Any]:
+    def call(
+        module: str, cancel: threading.Event | None = None, **arguments: Any
+    ) -> dict[str, Any]:
         try:
             if cancel is None:
                 return session.invoke(module, **arguments)
@@ -114,7 +116,12 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
         their defaults) that command_capability's
         ``overrides`` can change, e.g. grasp offset, approach direction,
         pre-grasp distance, lift height, or where on a support to place."""
-        return call(_LOADER, capability=str(find(capability)), action="describe", command=command)
+        return call(
+            _LOADER,
+            capability=str(find(capability)),
+            action="describe",
+            command=command,
+        )
 
     @server.tool()
     def attach_capability(
@@ -203,12 +210,27 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
         """
 
         def run(cancel: threading.Event) -> dict[str, Any]:
-            invoke(capability, action="command", robot=robot, command=command,
-                   bindings=bindings or {}, values=values, overrides=overrides,
-                   sequence=sequence, dry_run=False)
+            invoke(
+                capability,
+                action="command",
+                robot=robot,
+                command=command,
+                bindings=bindings or {},
+                values=values,
+                overrides=overrides,
+                sequence=sequence,
+                dry_run=False,
+            )
             dt = call(_CONTROL, action="status")["physics_dt"]
-            stepped = call(_CONTROL, cancel, action="step", dt=dt, steps=max_steps,
-                           until="controllers_idle", watch=True)
+            stepped = call(
+                _CONTROL,
+                cancel,
+                action="step",
+                dt=dt,
+                steps=max_steps,
+                until="controllers_idle",
+                watch=True,
+            )
             report = call(_CONTROL, action="status", robot=robot)["adapter_report"]
             outcome = report["outcome"] or {}
             state = report["state"]
@@ -217,9 +239,13 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
             # Bodies the command did not name moved because the motion touched them.
             named = set(outcome.get("objects", {}))
             moved = stepped["moved"]
-            return {"state": state, "steps": stepped["steps"], "error": report["error"],
-                    "outcome": outcome,
-                    "disturbed": [m for m in moved if m["object"] not in named]}
+            return {
+                "state": state,
+                "steps": stepped["steps"],
+                "error": report["error"],
+                "outcome": outcome,
+                "disturbed": [m for m in moved if m["object"] not in named],
+            }
 
         cancel = threading.Event()
         try:

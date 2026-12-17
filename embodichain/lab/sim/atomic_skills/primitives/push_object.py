@@ -615,16 +615,24 @@ class PushObject(AtomicSkill[PushObjectGoal, PushObjectOptions]):
             },
             # Contact and push intentionally move the dynamic object.
             scene_dependency_end_segment="approach",
-            diagnostics=None if bool(success.all()) else PlannerDiagnostics(
-                backend=self.planning_services.planner_name,
-                messages=unreachable_pose_messages(
-                    self.robot,
-                    control_part,
-                    {"approach": approach_xpos, "contact": contact_xpos,
-                     "pushed": pushed_xpos, "retract": retract_xpos},
-                    start_arm_qpos,
-                    self.planning_services.env_ids,
-                ),
+            diagnostics=(
+                None
+                if bool(success.all())
+                else PlannerDiagnostics(
+                    backend=self.planning_services.planner_name,
+                    messages=unreachable_pose_messages(
+                        self.robot,
+                        control_part,
+                        {
+                            "approach": approach_xpos,
+                            "contact": contact_xpos,
+                            "pushed": pushed_xpos,
+                            "retract": retract_xpos,
+                        },
+                        start_arm_qpos,
+                        self.planning_services.env_ids,
+                    ),
+                )
             ),
         )
 
