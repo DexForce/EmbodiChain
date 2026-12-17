@@ -323,6 +323,40 @@ def test_runner_preserves_source_and_semantic_verification_boundaries(failure):
         assert sink.cancel.called and sink.hold.called
 
 
+def test_movable_role_accepts_motion_and_requires_fresh_measured_pose(tmp_path):
+    from embodichain.data_pipeline.real2sim import (
+        DemoSkillRole,
+        load_demo_skill,
+        save_demo_skill,
+    )
+
+    original = _asset()
+    spec = original.spec
+    pose = np.eye(4)
+    spec.roles = (DemoSkillRole("fixture", "c" * 64, tuple(pose.flat), "movable"),)
+    artifact = build_demo_skill(
+        original.demonstration, spec, joints=original.joint_specs, control_dt=DT
+    )
+    artifact = load_demo_skill(save_demo_skill(artifact, tmp_path / "movable"))
+    observed = {"fixture": pose}
+    monitor = DemoSkillMonitor(
+        artifact,
+        SimpleNamespace(
+            observe=lambda context: DemoSkillObservation(
+                context.robot.timestamp, 0, observed
+            )
+        ),
+    )
+    monitor.observe(_context(), None)
+    pose[0, 3] = 0.05
+    monitor.observe(_context(DT), 0)
+    assert monitor.last_sample == 0
+    observed.clear()
+    with pytest.raises(ValueError, match="missing movable scene pose: fixture"):
+        monitor.observe(_context(2 * DT), 1)
+    assert monitor.last_sample == 0
+
+
 def test_monitor_missing_contact_is_not_evidence_of_no_contact():
     asset = _asset()
     spec = asset.spec
@@ -475,3 +509,113 @@ def test_contact_loss_is_latched_before_terminal_success():
     with pytest.raises(ValueError, match="contact_maintained"):
         monitor.observe(_context(3 * DT), 2)
     assert not monitor.terminal_passed
+
+
+@pytest.mark.parametrize(
+    "mode", ["preserve", "measured_placeholder", "retarget", "vary", "no_snapshot"]
+)
+def test_held_demo_keeps_only_the_other_grippers_existing_target(mode):
+    from embodichain.data_pipeline.real2sim import DemoSkillRole
+    from embodichain.lab.sim.atomic_skills.core import Affordance, ObjectSemantics
+    from embodichain.lab.sim.atomic_skills.state import EntityState, HeldObjectState
+
+    original = _asset()
+    recorded = np.zeros((6, 3))
+    recorded[:, 0] = np.linspace(0.0019, 0.0014, len(recorded))
+    recorded[:, 2] = 0.006
+    observed = recorded[0].copy()
+    observed[0] = 0.002
+    observed[2] = 0.014
+    if mode == "measured_placeholder":
+        recorded[:, 2] = 0.014
+    elif mode == "retarget":
+        recorded[:, 2] = 0.010
+    elif mode == "vary":
+        recorded[3:, 2] = 0.014
+    artifact = build_demo_skill(
+        replace(
+            original.demonstration,
+            joint_names=("a", "h", "other_hand"),
+            joint_units=("rad", "m", "m"),
+            qpos=recorded,
+            initial_observed_qpos=observed,
+        ),
+        replace(
+            original.spec,
+            roles=(DemoSkillRole("tool", "c" * 64, tuple(np.eye(4).flat), "held"),),
+            initial_held_role="tool",
+            constraints=(
+                *original.spec.constraints,
+                DemoSkillConstraint(
+                    "released", "no_contact", "terminal", subject="tcp", other="tool"
+                ),
+            ),
+            release_on_exit=True,
+        ),
+        joints=(*original.joint_specs, JointSpec("other_hand", "prismatic")),
+        control_dt=DT,
+    )
+    engine, _, invocation, _ = _setup()
+    generator = engine.motion_generator
+    generator.robot.dof = 3
+    generator.robot.joint_names = ("a", "h", "other_hand")
+    generator.robot.get_qpos.side_effect = lambda name=None: torch.zeros(
+        2, 1 if name else 3
+    )
+    generator.robot.get_qvel.return_value = torch.zeros(2, 3)
+    provider = DemoSkillMotionProvider(
+        artifact,
+        role_bindings={"tool": "tool"},
+        robot_geometry_sha256="a" * 64,
+        role_geometry_sha256={"tool": "c" * 64},
+        evidence_provider=SimpleNamespace(
+            observe=lambda _: DemoSkillObservation(0.0, 0, {"tool": np.eye(4)})
+        ),
+        motion_generator=generator,
+    )
+    invocation = replace(
+        invocation, goal=DemoSkillGoal(artifact.content_sha256, {"tool": "tool"})
+    )
+    task_key = invocation.binding.endpoint("primary", "motion").task_state_key
+    qpos = torch.tensor(observed[None], dtype=torch.float32)
+    command = qpos.clone()
+    command[0, 2] = 0.006
+    pose = torch.eye(4)[None]
+    context = replace(
+        _context(),
+        robot=RobotObservation(
+            0.0,
+            qpos,
+            torch.zeros_like(qpos),
+            command_qpos=None if mode == "no_snapshot" else command,
+        ),
+        task=TaskState(
+            1,
+            "cpu",
+            held_objects={
+                task_key: HeldObjectState(
+                    ObjectSemantics(Affordance(), {}, "tool"), pose, pose
+                ),
+                "other_arm": HeldObjectState(
+                    ObjectSemantics(Affordance(), {}, "other_payload"), pose, pose
+                ),
+            },
+        ),
+        scene=SceneSnapshot(0.0, 0, {"tool": EntityState(pose)}),
+    )
+    if mode not in {"preserve", "measured_placeholder"}:
+        with pytest.raises(
+            ValueError, match="external motion cannot command unowned joints"
+        ):
+            engine.plan(invocation, context, nominal_source=provider)
+        return
+    plan = engine.plan(invocation, context, nominal_source=provider)
+    assert plan.success_all
+    assert all(
+        2 not in command.target.joint_ids
+        for frame in plan.commands.frames
+        for command in frame.commands
+    )
+    expected = 0.006 if mode == "preserve" else 0.014
+    assert (plan.joint_trajectory.positions[:, :, 2] == expected).all()
+    torch.testing.assert_close(plan.joint_trajectory.positions[:, 0, 0], qpos[:, 0])
