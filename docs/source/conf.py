@@ -95,7 +95,8 @@ myst_fence_as_directive = ["mermaid"]
 
 
 templates_path = ["_templates"]
-exclude_patterns = []
+# index.rst includes the generated README. Publish it only at the homepage.
+exclude_patterns = ["introduction.rst"]
 
 
 # -- Version selector sidebar ---------------------------------------------------
@@ -113,6 +114,7 @@ html_sidebars = {
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
 html_theme = "sphinx_book_theme"
+html_favicon = "_static/favicon.ico"
 html_static_path = ["_static"]
 html_extra_path = ["labs"]
 # Don't include version-redirect.js automatically - we add it manually to root
@@ -125,6 +127,7 @@ html_baseurl = ""
 
 # Keep published URLs working after documentation reorganizations.
 doc_redirects = {
+    "introduction": "index",
     "features/neural_dynamics": "resources/models/neural_dynamics/index",
     "resources/models/policy_models": "resources/models/policy/index",
     "resources/models/nmg": "resources/models/policy/nmg",
