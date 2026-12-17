@@ -165,11 +165,9 @@ def train(
         if "workflow" in recipe:
             from .g1 import MotionTraining
 
-            session = MotionTraining(recipe, directory)
+            session = MotionTraining(recipe, directory, resume=resume)
             try:
-                if resume:
-                    session.restore(resume)
-                elif recipe["workflow"].get("wm_checkpoint"):
+                if not resume and recipe["workflow"].get("wm_checkpoint"):
                     state = torch.load(
                         recipe["workflow"]["wm_checkpoint"],
                         map_location=session.env.device,

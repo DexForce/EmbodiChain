@@ -233,8 +233,10 @@ def _run_sparse_reset(solver: str, directory: Path, setup: str) -> None:
         JointDrivePropertiesCfg,
         NewtonPhysicsCfg,
         RenderCfg,
+        RigidObjectCfg,
         RobotCfg,
     )
+    from embodichain.lab.sim.shapes import CubeCfg
 
     def slider(dof: int) -> str:
         path = directory / f"slider{dof}.urdf"
@@ -296,6 +298,11 @@ def _run_sparse_reset(solver: str, directory: Path, setup: str) -> None:
     robots = []
     homes = ([0.19], [-0.13, 0.28])
     try:
+        # A free box selects DexUni's hybrid path instead of pure MuJoCo.
+        if solver == "mujoco_warp":
+            box = sim.add_rigid_object(
+                RigidObjectCfg(uid="box", shape=CubeCfg(), init_pos=(0.0, 1.0, 1.0))
+            )
         for i, home in enumerate(homes):
             robot = sim.add_robot(
                 RobotCfg(
@@ -352,6 +359,22 @@ def _run_sparse_reset(solver: str, directory: Path, setup: str) -> None:
                 new[0][selected], home[0][selected], atol=1e-5, rtol=0
             )
             assert not torch.equal(new[0][1], old[0][1])
+
+        if solver == "mujoco_warp":
+            # Compare the first step after a full reset to the same step after
+            # a partial reset. The unselected box must keep falling.
+            sim.reset_objects_state()
+            sim.update(step=1, render_final_step=False)
+            first_height = box.get_local_pose()[:, 2].clone()
+            assert torch.all(first_height > 0.999)
+            sim.update(step=11, render_final_step=False)
+            falling = box.get_local_pose()[:, 2].clone()
+            assert torch.all(falling < first_height)
+            sim.reset_objects_state(env_ids=selected)
+            sim.update(step=1, render_final_step=False)
+            height = box.get_local_pose()[:, 2]
+            torch.testing.assert_close(height[selected], first_height[selected])
+            assert height[1] < falling[1]
     finally:
         robot = None
         robots.clear()

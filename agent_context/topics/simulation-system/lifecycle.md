@@ -69,8 +69,10 @@ visual rows, preserving implicit and unselected visibility.
 
 Manager reset covers all Newton articulations in each selected solver world.
 For sparse MuJoCo input, `SpawnScene.bind()` and manager resets group the
-initial positions and dynamics clear into a single native write. The batch
-adapter in `objects/backends/scene.py` pads mixed DOF counts and carries
+initial positions and dynamics clear into a single native write. On reset,
+write selected free bodies and rigid groups before this operation so their
+state reaches the next solver step. The batch adapter in
+`objects/backends/scene.py` pads mixed DOF counts and carries
 retained robots' state through topology changes. Single-robot resets use
 `Articulation.set_state(clear_dynamics=True)`. With every-step input sync,
 the manager can still restore individual poses before clearing the batch.

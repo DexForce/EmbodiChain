@@ -99,8 +99,9 @@ checkpoint recovery, output schema and physical convergence criteria.
 
 Both G1 scenes default to `update_data_interval: 1`. For `0`, initial
 joint positions and episode resets use complete solver-world writes with
-`clear_dynamics=True`. Keep the same synchronization mode on resume. Normal
-control steps continue to send position targets.
+`clear_dynamics=True`. On resume, the packaged presets inherit the saved
+synchronization interval. A custom environment file must specify the same
+interval as the checkpoint. Normal control steps continue to send position targets.
 
 ```bash
 CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents

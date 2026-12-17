@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import json
 import math
 from pathlib import Path
@@ -97,7 +98,7 @@ def _trim_metrics(path: Path, iteration: int) -> None:
                             "Metrics do not match the saved iteration prefix"
                         )
                     previous = i
-                stream.write(line)
+                stream.write(line if line.endswith(b"\n") else line + b"\n")
         if previous is not None and previous != iteration:
             raise ValueError("Metrics stop before the saved iteration")
 
@@ -116,6 +117,7 @@ def run_loop(
     cap: int | None,
     initial_eval: bool = False,
     first_eval: int | None = None,
+    prepare_online: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Advance native iteration boundaries and expose common policy/step counters.
 
@@ -132,7 +134,20 @@ def run_loop(
         )
     if session.index:
         _trim_metrics(log, session.index)
+    # G1 logs construction and replay refill before the first online update.
+    if prepare_online is not None:
+        prepare_online()
     save_json(config, recipe)
+
+    def save_progress() -> None:
+        session.checkpoint(latest)
+        write_run_manifest(
+            output,
+            train_config=config,
+            latest_checkpoint=latest,
+            best_checkpoint=best if best.is_file() else None,
+        )
+
     review = None
     if initial_eval and session.index == 0:
         session.evaluate("initial", cap)
@@ -179,6 +194,11 @@ def run_loop(
                 or (eval_every and i % eval_every == 0)
                 or (evaluate_final and i == target)
             )
+            if due or i == target or (save_every and i % save_every == 0):
+                # The evaluator can fail independently of the completed update.
+                stream.flush()
+                save_progress()
+                save_weights(output / "last.pt", session.snapshot())
             if due:
                 report = session.evaluate(str(i), cap)
                 review = report["metrics"]
@@ -188,15 +208,8 @@ def run_loop(
                 if session.best is None or score > session.best:
                     session.best = score
                     save_weights(best, session.snapshot())
-            if due or i == target or (save_every and i % save_every == 0):
-                save_weights(output / "last.pt", session.snapshot())
-                session.checkpoint(latest)
-                write_run_manifest(
-                    output,
-                    train_config=config,
-                    latest_checkpoint=latest,
-                    best_checkpoint=best if best.is_file() else None,
-                )
+                    # Persist the new best score for subsequent resumes.
+                    save_progress()
     result = {
         k: record[k]
         for k in (

@@ -77,11 +77,18 @@ count and retains each robot's task metrics. Compare evaluation reports by
 completion, coverage and mean normalized return within one task. The reward
 definitions and contact models differ across robots.
 
-Both G1 presets default to `update_data_interval: 1`. The G1 task also
-supports `0` on backends with complete-world articulation resets. For MuJoCo
-Warp the option is in `solver_cfg`. For DexUni it is in
-`solver_cfg.mujoco_options`. Keep the same setting across training and
-checkpoint recovery. See [Newton articulation resets](../sim/sim_articulation.md#newton-articulation-resets).
+G1 and H1 save `latest.pt` and the run manifest before evaluating an online
+update, even when periodic saves are disabled. If evaluation fails, the
+error propagates and the previous best policy stays available. To continue
+training, resume from `latest.pt` with a higher target. Recovery discards an
+incomplete final metrics record before appending new events.
+
+Both packaged G1 presets use `update_data_interval: 1` for new runs. On
+resume they inherit the saved interval before building the simulator. A
+custom environment file must match the saved value. Set it under
+`physics_config.solver_cfg` for MuJoCo Warp or
+`physics_config.solver_cfg.mujoco_options` for DexUni. Interval zero requires
+[complete-world resets](../sim/sim_articulation.md#newton-articulation-resets).
 
 ## APG algorithms and BPTT strategies
 

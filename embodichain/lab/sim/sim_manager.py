@@ -7110,14 +7110,7 @@ class SimulationManager:
         sparse_reset = use_coordinated_newton_clear and _requires_mujoco_reset(
             self.spawn_result
         )
-        if sparse_reset:
-            actors = {**self._robots, **self._articulations}
-            _reset_mujoco_articulations(
-                newton_articulation_batch,
-                [actors[uid] for uid in reset_articulation_uids],
-                env_ids,
-            )
-        else:
+        if not sparse_reset:
             for group in (self._robots, self._articulations):
                 for uid, obj in group.items():
                     if uid in excluded_uids:
@@ -7135,6 +7128,15 @@ class SimulationManager:
         for uid, rigid_obj_group in self._rigid_object_groups.items():
             if uid not in excluded_uids:
                 rigid_obj_group.reset(env_ids)
+        # Sparse MuJoCo takes its next input from the solver. Commit the selected
+        # worlds only after all free rigid bodies have written their reset state.
+        if sparse_reset:
+            actors = {**self._robots, **self._articulations}
+            _reset_mujoco_articulations(
+                newton_articulation_batch,
+                [actors[uid] for uid in reset_articulation_uids],
+                env_ids,
+            )
         for uid, fluid_obj in self._fluid_objects.items():
             if uid not in excluded_uids:
                 fluid_obj.reset(env_ids)

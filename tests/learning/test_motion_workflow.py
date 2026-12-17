@@ -52,7 +52,8 @@ def test_cli_preserves_policy_update_target_and_workflow(
         from embodichain.extensions.tasks.locomotion.tracking._training import g1
 
         class Session:
-            def __init__(self, config, folder):
+            def __init__(self, config, folder, *, resume):
+                assert resume is None
                 assert (
                     config["trainer"]["num_envs"] == config["workflow"]["num_envs"] == 8
                 )
@@ -125,7 +126,7 @@ class _Session:
         return dict(num_updates=self.index)
 
     def checkpoint(self, path):
-        save_weights(path, dict(**self.snapshot(), trainer={}))
+        save_weights(path, dict(**self.snapshot(), trainer={}, best=self.best))
 
 
 def test_run_manifest_resume_and_policy_evaluation(tmp_path, monkeypatch):
@@ -157,7 +158,9 @@ def test_run_manifest_resume_and_policy_evaluation(tmp_path, monkeypatch):
     manifest = RunManifest.load(tmp_path)
     latest = manifest.select_checkpoint("latest")[1]
     best = manifest.select_checkpoint("best")[1]
-    assert torch.load(latest, weights_only=True)["num_updates"] == 2
+    restored = torch.load(latest, weights_only=True)
+    assert restored["num_updates"] == 2
+    assert restored["best"] == (1, 1.0, 1.0)
     assert torch.load(best, weights_only=True)["num_updates"] == 1
 
     def score(recipe, checkpoint, output, args):
@@ -169,3 +172,78 @@ def test_run_manifest_resume_and_policy_evaluation(tmp_path, monkeypatch):
         [str(tmp_path), "--checkpoint", "best", "--control-steps", "20"]
     )
     assert policy_cli.run(args) == tmp_path / "evaluations/evaluation.json"
+
+
+def test_final_evaluation_failure_preserves_training_boundary(tmp_path, monkeypatch):
+    session = _Session()
+    config = load_config(f"{_ROOT}/g1_motion/agents/model_based.yaml")
+
+    def fail(label, cap):
+        manifest = RunManifest.load(tmp_path)
+        latest = torch.load(manifest.checkpoints["latest"], weights_only=True)
+        assert latest["num_updates"] == 2 and "trainer" in latest
+        assert manifest.checkpoints["best"] is None
+        raise RuntimeError("evaluation failed")
+
+    monkeypatch.setattr(session, "evaluate", fail)
+    with pytest.raises(RuntimeError, match="evaluation failed"):
+        run_loop(
+            session,
+            tmp_path,
+            config,
+            target=2,
+            save_every=0,
+            eval_every=0,
+            evaluate_final=True,
+            cap=None,
+        )
+    assert session.best is None and not (tmp_path / "best.pt").exists()
+
+
+@pytest.mark.parametrize("tail", ['{"iteration": 2', ""])
+def test_resume_repairs_metrics_before_prefill(tmp_path, tail):
+    session = _Session()
+    session.update()
+    metrics = tmp_path / "metrics.jsonl"
+    metrics.write_text('{"iteration": 1}' + ("\n" + tail if tail else ""))
+
+    def prefill():
+        with metrics.open("a") as stream:
+            print(json.dumps(dict(phase="prefill", iteration=1)), file=stream)
+
+    run_loop(
+        session,
+        tmp_path,
+        {},
+        target=2,
+        save_every=0,
+        eval_every=0,
+        evaluate_final=False,
+        cap=None,
+        prepare_online=prefill,
+    )
+    rows = [json.loads(line) for line in metrics.read_text().splitlines()]
+    assert [(r.get("phase", "online"), r["iteration"]) for r in rows] == [
+        ("online", 1),
+        ("prefill", 1),
+        ("online", 2),
+    ]
+
+
+@pytest.mark.parametrize("preset", ["env.newton.yaml", "env.dexuni.yaml"])
+def test_g1_resume_sync_interval_respects_explicit_environment(tmp_path, preset):
+    from embodichain.extensions.tasks.locomotion.tracking._training.g1 import _load_gym
+
+    path = f"{_ROOT}/g1_motion/{preset}"
+    saved = load_config(path)
+    solver = saved["physics_config"]["solver_cfg"]
+    options = solver.get("mujoco_options", solver)
+    assert options["update_data_interval"] == 1
+    custom = tmp_path / "explicit.json"
+    custom.write_text(json.dumps(saved))
+
+    options["update_data_interval"] = 0
+    assert _load_gym(path, saved) == saved
+    assert _load_gym(path, None) == load_config(custom)
+    with pytest.raises(ValueError, match="update_data_interval.*saved=0.*current=1"):
+        _load_gym(str(custom), saved)

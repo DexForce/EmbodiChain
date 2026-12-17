@@ -65,6 +65,40 @@ from .config import normalize_recipe, recipe_identity, validate_recipe
 __all__: list[str] = []
 
 
+def _load_gym(path: str, saved: dict | None) -> dict:
+    """Inherit only the saved synchronization interval for packaged G1 presets."""
+    gym = load_config(path)
+    if not saved:
+        return gym
+    current = gym.get("physics_config", {}).get("solver_cfg", {})
+    previous = saved.get("physics_config", {}).get("solver_cfg", {})
+    solver = current.get("solver_type")
+    if solver != previous.get("solver_type") or solver not in ("mujoco_warp", "dexuni"):
+        return gym
+    field = "physics_config.solver_cfg."
+    if solver == "dexuni":
+        previous = previous.get("mujoco_options", {})
+        current = current.get("mujoco_options", {})
+        field += "mujoco_options."
+    interval = previous.get("update_data_interval")
+    configured = current.get("update_data_interval")
+    if interval is None or configured == interval:
+        return gym
+    preset = "env.dexuni.yaml" if solver == "dexuni" else "env.newton.yaml"
+    default = resolve_config_path(
+        f"embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/{preset}",
+        base_dir=Path(__file__).parent,
+    )
+    if configured is None or resolve_config_path(path).resolve() != default.resolve():
+        raise ValueError(
+            f"{field}update_data_interval differs in {path}: saved={interval}, "
+            f"current={configured}. Set update_data_interval to {interval} in "
+            "the environment config or resume with the packaged G1 preset."
+        )
+    current["update_data_interval"] = interval
+    return gym
+
+
 def _optimizer_steps(optimizer: torch.optim.Optimizer) -> dict[str, int]:
     """Read actual Adam step ranges, including restored optimizer history."""
     steps = [
@@ -85,7 +119,9 @@ class MotionTraining(OnlineWorld):
     critic optimizers. Recipe names are validated before environment allocation.
     """
 
-    def __init__(self, config: dict[str, Any], output: Path) -> None:
+    def __init__(
+        self, config: dict[str, Any], output: Path, *, resume: Path | None = None
+    ) -> None:
         self.invocation_started = time.perf_counter()
         self.invocation_started_at = datetime.now(timezone.utc).isoformat()
         self.sampled_peak_process_gpu_bytes = 0
@@ -118,8 +154,15 @@ class MotionTraining(OnlineWorld):
         torch.set_num_threads(4)
         torch.backends.cuda.matmul.allow_tf32 = config.get("tf32", False)
         torch.backends.cudnn.allow_tf32 = config.get("tf32", False)
-        gym = load_config(config["collection_env"])
-        self.evaluation_gym_config = load_config(config["evaluation_env"])
+        # Solver synchronization is fixed when the environment is built.
+        state = (
+            torch.load(resume, map_location="cpu", weights_only=True) if resume else {}
+        )
+        saved_gym = state.get("gym_config")
+        gym = _load_gym(config["collection_env"], saved_gym)
+        self.evaluation_gym_config = _load_gym(
+            config["evaluation_env"], state.get("evaluation_gym_config", saved_gym)
+        )
         for name, environment in (
             ("collection_env", gym),
             ("evaluation_env", self.evaluation_gym_config),
@@ -278,6 +321,13 @@ class MotionTraining(OnlineWorld):
             "policy": self.policy.cfg.to_dict(),
         }
 
+        if resume is not None:
+            try:
+                self._restore(resume, state)
+            except BaseException:
+                self.close()
+                raise
+
     @torch.no_grad()
     def collect(
         self, *, update_normalization: bool = True, reference_control: bool = False
@@ -369,8 +419,10 @@ class MotionTraining(OnlineWorld):
 
     def restore(self, path: Path) -> None:
         """Validate recipe and model state before restoring a saved learning boundary."""
+        self._restore(path, torch.load(path, map_location="cpu", weights_only=True))
+
+    def _restore(self, path: Path, state: dict) -> None:
         started = time.perf_counter()
-        state = torch.load(path, map_location=self.env.device, weights_only=True)
         if (
             state.get("purpose") == "evaluation"
             or "config" not in state
@@ -526,7 +578,9 @@ class MotionTraining(OnlineWorld):
     def evaluate(self, label: str, cap: int | None = None) -> dict:
         """Evaluate frozen weights in an isolated physical process."""
         checkpoint = self.output / f"policy-{self.index:06d}.pt"
-        self.save_policy(checkpoint)
+        # Online evaluations use the policy already saved at the update boundary.
+        if self.index == 0 or not checkpoint.is_file():
+            self.save_policy(checkpoint)
         started = time.perf_counter()
         evaluation_path = self.output / f"evaluation-{label}.json"
         subprocess.run(
@@ -556,7 +610,7 @@ class MotionTraining(OnlineWorld):
 
         return evaluation
 
-    def run(self, *, cap: int | None = None, target: int | None = None) -> dict:
+    def _prepare_online(self) -> None:
         self.environment_metadata = write_run_metadata(
             self.output,
             invocation_started_at=self.invocation_started_at,
@@ -568,7 +622,7 @@ class MotionTraining(OnlineWorld):
             resume_checkpoint=self.resume_checkpoint,
         ).name
         config = self.workflow
-        run_start = time.perf_counter()
+        self.run_start = time.perf_counter()
         self.record(
             "constructed",
             {
@@ -579,7 +633,7 @@ class MotionTraining(OnlineWorld):
         self.initialize_world()
         self.record(
             "prefill",
-            {**self.latest_collection, "seconds": time.perf_counter() - run_start},
+            {**self.latest_collection, "seconds": time.perf_counter() - self.run_start},
         )
         warmup_started = time.perf_counter()
         while self.schedule.warmup_updates < config["warmup_updates"]:
@@ -589,8 +643,11 @@ class MotionTraining(OnlineWorld):
                 or self.schedule.warmup_updates == config["warmup_updates"]
             ):
                 self.record("model_warmup", values)
-        warmup_seconds = time.perf_counter() - warmup_started
+        self.warmup_seconds = time.perf_counter() - warmup_started
         self.online_start = time.perf_counter()
+
+    def run(self, *, cap: int | None = None, target: int | None = None) -> dict:
+        config = self.workflow
         try:
             common = run_loop(
                 self,
@@ -601,6 +658,7 @@ class MotionTraining(OnlineWorld):
                 eval_every=config["eval_every"],
                 evaluate_final=config.get("evaluate_final", bool(config["eval_every"])),
                 initial_eval=bool(config["eval_every"]),
+                prepare_online=self._prepare_online,
                 cap=cap,
             )
         finally:
@@ -623,8 +681,8 @@ class MotionTraining(OnlineWorld):
             "peak_reserved_bytes": torch.cuda.max_memory_reserved(),
             "process_peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             * 1024,
-            "run_seconds": time.perf_counter() - run_start,
-            "warmup_seconds": warmup_seconds,
+            "run_seconds": time.perf_counter() - self.run_start,
+            "warmup_seconds": self.warmup_seconds,
             "construction_seconds": self.construction_seconds,
             "restore_seconds": self.restore_seconds,
             "resources_at_end": self.resource_usage(),

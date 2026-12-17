@@ -171,8 +171,9 @@ physical collection steps. H1 `iteration` counts policy updates. For a G1
 resume the replay refill contributes to physical transitions.
 
 Both G1 scenes default to `update_data_interval: 1`. For interval-zero
-runs use a backend that supports complete-world state resets. Keep the
-training and evaluation solver settings consistent. The example commands
+runs use a backend that supports complete-world state resets. On resume,
+packaged G1 presets inherit the checkpoint's synchronization interval.
+Custom environment files must match that interval. The example commands
 below forward to the same training implementation and retain their
 robot-specific options.
 

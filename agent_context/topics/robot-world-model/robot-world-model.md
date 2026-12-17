@@ -91,8 +91,11 @@ and `eval-policy`. See
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
 `DifferentiableTrainer.update_once()`. The robot adapters own measured
 transitions and imagination. `loop.py` and `checkpoint.py` share logging,
-policy snapshots, trainer state and run manifests across G1 and H1 RWM. Resume with `latest.pt`. G1 refills measured replay, H1
-restores it. G1 defaults to every-step synchronization. See [solver-world resets](../simulation-system/lifecycle.md) for sparse MuJoCo inputs.
+policy snapshots, trainer state and run manifests across G1 and H1 RWM.
+Commit `latest.pt` and the manifest before online evaluation. Trim interrupted
+metrics before any new phase records. G1 refills measured replay. H1 restores
+it. Packaged G1 presets default to every-step synchronization and recover the
+saved interval before scene construction on resume. See [solver-world resets](../simulation-system/lifecycle.md) for sparse MuJoCo inputs.
 The task's `agents/model_based*.yaml` configs distinguish functional tests,
 four-clip development, complete 40-clip convergence and frozen-WM policy tests.
 The full recipe uses 60,000 collection iterations, no model-only warmup and
