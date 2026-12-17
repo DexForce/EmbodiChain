@@ -98,7 +98,7 @@ expert-controlled traces, stopping at label gaps, handoffs and episode changes.
 Labels acquired on future student states are not silently promoted into an
 expert rollout chunk.
 
-`ACTDaggerObjective` calls LeRobot 0.6.1's native masked ACT objective through
+`ACTDaggerObjective` calls LeRobot 0.7.1's native masked ACT objective through
 `SupervisedLearner`. Observation and action transforms stay model-owned and
 must match inference.
 
@@ -127,7 +127,7 @@ when a new backend instance is created. Telemetry can be disabled explicitly.
 
 ```bash
 python -m pytest -q tests/learning/il tests/data_pipeline/test_tensor_shards.py
-# Native ACT checks require the repository's LeRobot 0.6.1 environment.
+# Native ACT checks require the repository's LeRobot 0.7.1 environment.
 python -m pytest -q tests/models/policy/test_act_dagger.py
 ```
 

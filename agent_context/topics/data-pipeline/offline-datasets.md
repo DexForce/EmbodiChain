@@ -5,7 +5,7 @@ identity, and cross-version conversion boundaries.
 
 ## Runtime ownership
 
-The learning extra selects LeRobot 0.4.4 on Python 3.11 and 0.6.1 on Python
+The learning extra selects LeRobot 0.4.4 on Python 3.11 and 0.7.1 on Python
 3.12+. Keep Torch, TorchVision and TorchCodec paired in `pyproject.toml`,
 `docker/profiles/` and `.github/workflows/dataset-tooling.yml`.
 `tests/test_lerobot_compatibility.py` exercises video decoding and ACT on

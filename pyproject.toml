@@ -19,6 +19,10 @@ dependencies = [
   "opencv-python==4.12.0.88; python_version < '3.12'",
   "opencv-python==4.13.0.92; python_version >= '3.12'",
   "shapely>=2.0",
+  # Torch and TorchVision pull these in even without learning or GenSim.
+  "fsspec>=2026.6.0; python_version >= '3.12'",
+  "Pillow; python_version < '3.12'",
+  "Pillow>=13; python_version >= '3.12'",
   "setuptools>=78.1.1",
   "gymnasium>=0.29.1",
   "huggingface_hub>=0.35.3,<0.36; python_version < '3.12'",
@@ -58,7 +62,8 @@ learning = [
   "wandb>=0.21.0",
   "tensorboard>=2.20.0",
   "lerobot==0.4.4; python_version < '3.12'",
-  "lerobot[training]==0.6.1; python_version >= '3.12'",
+  "lerobot[training]==0.7.1; python_version >= '3.12'",
+  "datasets>=5.0.1; python_version >= '3.12'",
   # Match TorchCodec to the Torch ABI, and headless OpenCV to DexSim's cv2.
   "torchcodec>=0.10,<0.11; python_version < '3.12'",
   "torchcodec>=0.11.1,<0.12; python_version >= '3.12'",
@@ -86,10 +91,11 @@ gensim = [
   "langchain",
   "langchain-openai",
   # Blender runs in a separate Python 3.11 runtime; see docker/README.md.
-  "gradio>=6.17.3,<6.18",
+  # LeRobot 0.4.4 requires the pre-1.0 Hub client on Python 3.11.
+  "gradio>=6.17.3,<6.18; python_version < '3.12'",
+  "gradio>=6.33.1,<6.34; python_version >= '3.12'",
   "pyrender==0.1.45",
   "requests",
-  "Pillow",
   "matplotlib",
 ]
 

@@ -136,7 +136,7 @@ select an image/environment. Headless startup does not require X11 files.
 
 ## Blender and native library isolation
 
-Blender 4.5 LTS uses Python 3.11 and NumPy 1.26, whereas LeRobot 0.6.1 uses
+Blender 4.5 LTS uses Python 3.11 and NumPy 1.26, whereas LeRobot 0.7.1 uses
 Python 3.12 and NumPy 2. Both images therefore contain a small `blender311`
 worker environment in addition to the business environment(s). It has no
 Torch or DexSim installation.

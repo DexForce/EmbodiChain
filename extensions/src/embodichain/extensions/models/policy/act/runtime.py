@@ -313,7 +313,7 @@ def load_act_policy(
     root = Path(path).resolve()
     if root.is_file():
         raise ValueError(
-            "Historical EmbodiChain ACT .pt files are incompatible; retrain with LeRobot 0.6.1"
+            "Historical EmbodiChain ACT .pt files are incompatible; retrain with LeRobot 0.7.1"
         )
     manifest = root / "embodichain_act.json"
     if not manifest.is_file():

@@ -27,7 +27,7 @@ import torch
 
 
 def test_python_selects_supported_lerobot_stack() -> None:
-    expected = "0.4.4" if sys.version_info < (3, 12) else "0.6.1"
+    expected = "0.4.4" if sys.version_info < (3, 12) else "0.7.1"
     assert version("lerobot") == expected
     hub = Version(version("huggingface-hub"))
     if expected == "0.4.4":

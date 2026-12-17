@@ -1,14 +1,14 @@
 # Visual PushCube imitation learning with official LeRobot ACT
 
 This example uses EmbodiChain to collect Franka demonstrations and evaluate a
-policy in GPU simulation. LeRobot 0.6.1 owns the ACT network, dataset loader,
+policy in GPU simulation. LeRobot 0.7.1 owns the ACT network, dataset loader,
 normalization, loss, temporal ensemble, optimizer updates and native checkpoints.
 The example invokes `lerobot.scripts.lerobot_train` directly. The shared
 EmbodiChain SL trainer remains available for the dynamics model workflows.
 
 ## Environment and control contract
 
-Use Python 3.12 with `lerobot[training]==0.6.1` and the native camera renderer.
+Use Python 3.12 with `lerobot[training]==0.7.1` and the native camera renderer.
 From the repository root, install the matching CUDA wheels, then install
 EmbodiChain with its simulator dependency.
 

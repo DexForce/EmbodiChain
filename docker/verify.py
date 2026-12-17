@@ -49,7 +49,7 @@ def _versions() -> dict[str, str]:
     expected = (
         ("0.4.4", "2.10.0", "0.25.0", "0.10.0", "0.13.0")
         if sys.version_info[:2] == (3, 11)
-        else ("0.6.1", "2.11.0", "0.26.0", "0.11.1", "0.15.3")
+        else ("0.7.1", "2.11.0", "0.26.0", "0.11.1", "0.15.3")
     )
     names = ("lerobot", "torch", "torchvision", "torchcodec", "tensordict")
     actual = {
