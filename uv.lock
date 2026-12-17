@@ -1059,6 +1059,9 @@ rigidformer = [
     { name = "roma" },
     { name = "trimesh" },
 ]
+trajectory-annotation = [
+    { name = "av" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -1068,6 +1071,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "av", specifier = ">=12" },
+    { name = "av", marker = "extra == 'trajectory-annotation'", specifier = ">=15.1,<18" },
     { name = "black", marker = "extra == 'dev'", specifier = "==26.10.1" },
     { name = "casadi" },
     { name = "dexsim-engine", specifier = "==0.7.0", index = "http://pyp.open3dv.site:2345/simple/" },
@@ -1126,7 +1130,7 @@ requires-dist = [
     { name = "viser", specifier = "==1.0.21" },
     { name = "wandb", marker = "extra == 'learning'", specifier = ">=0.21.0" },
 ]
-provides-extras = ["dev", "all", "learning", "extensions", "mcp", "geometry", "rigidformer", "policy-deploy", "gensim"]
+provides-extras = ["dev", "all", "learning", "extensions", "mcp", "trajectory-annotation", "geometry", "rigidformer", "policy-deploy", "gensim"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "embodichain", extras = ["dev"], editable = "." }]
