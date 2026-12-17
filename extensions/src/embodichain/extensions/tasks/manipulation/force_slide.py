@@ -104,14 +104,16 @@ class ForceSlideEnv(DifferentiableEnv):
     _supports_replay = True
 
     TARGET_NORMAL_FORCE: float = 6.0
-    PUSHER_KP: float = 220.0
-    PUSHER_KV: float = 15.5
+    PUSHER_KP: tuple[float, float, float] = (180.0, 180.0, 120.0)
+    PUSHER_KV: tuple[float, float, float] = (15.0, 15.0, 12.0)
     PUSHER_MAX_FORCE: float = 60.0
     PUSHER_ROT_DAMPING: float = 10.0
 
     X_BOUNDS: tuple[float, float] = (-0.15, 0.45)
     Y_BOUNDS: tuple[float, float] = (-0.30, 0.30)
-    Z_BOUNDS: tuple[float, float] = (0.11, 0.22)
+    Z_MID: float = 0.180
+    Z_SCALE: float = 0.045
+    Z_BOUNDS: tuple[float, float] = (0.11, 0.24)
     XY_DELTA_SCALE: float = 0.055
     TARGET_X_RANGE: tuple[float, float] = (0.18, 0.34)
     TARGET_Y_RANGE: tuple[float, float] = (-0.14, 0.14)
@@ -169,10 +171,11 @@ class ForceSlideEnv(DifferentiableEnv):
         self._dtip = int(mj_model.jnt_dofadr[jnt_tip])
         self._dbox = int(mj_model.jnt_dofadr[jnt_box])
 
-        tip_mass = float(mj_model.body_mass[self._tip_mj_body])
-        grav_z = float(-mj_model.opt.gravity[2])
-        self._tip_gravity_comp = torch.tensor(
-            [0.0, 0.0, tip_mass * grav_z], dtype=torch.float32, device=self.device
+        self._pusher_kp = torch.tensor(
+            self.PUSHER_KP, dtype=torch.float32, device=self.device
+        )
+        self._pusher_kv = torch.tensor(
+            self.PUSHER_KV, dtype=torch.float32, device=self.device
         )
 
         # Only normalize randomized target_rel dims (indices 20, 21) so near-constant
@@ -260,15 +263,15 @@ class ForceSlideEnv(DifferentiableEnv):
 
         u_x = _soft_clamp(tip_pos[:, 0] + self.XY_DELTA_SCALE * a[:, 0], *self.X_BOUNDS)
         u_y = _soft_clamp(tip_pos[:, 1] + self.XY_DELTA_SCALE * a[:, 1], *self.Y_BOUNDS)
+        # Compliant Z impedance around the box-top contact plane under natural
+        # pusher gravity (0.85 kg -> 8.34 N downward; a_z=0 balances near 6 N).
         z_lo, z_hi = self.Z_BOUNDS
-        z_mid = 0.5 * (z_lo + z_hi)
-        u_z = (z_mid + 0.020 * a[:, 2] + 0.035 * (a[:, 2] ** 3)).clamp(z_lo, z_hi)
+        u_z = (self.Z_MID + self.Z_SCALE * a[:, 2]).clamp(z_lo, z_hi)
         target_xyz = torch.stack((u_x, u_y, u_z), dim=-1)
 
-        force_pd = (
-            self.PUSHER_KP * (target_xyz - tip_pos) - self.PUSHER_KV * tip_vel
+        force = (
+            self._pusher_kp * (target_xyz - tip_pos) - self._pusher_kv * tip_vel
         ).clamp(-self.PUSHER_MAX_FORCE, self.PUSHER_MAX_FORCE)
-        force = force_pd + self._tip_gravity_comp
         torque = -self.PUSHER_ROT_DAMPING * tip_omega
         tip_wrench = torch.cat((force, torque), dim=-1)
 
