@@ -771,6 +771,12 @@ def main() -> None:
     parser.add_argument(
         "--evaluate-final", action=argparse.BooleanOptionalAction, default=None
     )
+    parser.add_argument("--learner", choices=("apg", "blinkmimic"), default="apg")
+    parser.add_argument(
+        "--motion-dir",
+        type=Path,
+        help="G1 CSV directory matching the physical motion archive.",
+    )
     args = parser.parse_args()
     config_path = resolve_config_path(args.config).resolve()
     recipe = normalize_recipe(load_config(config_path))
@@ -799,6 +805,22 @@ def main() -> None:
         args.resume or config.get("wm_checkpoint")
     ):
         parser.error("Fixed-model training requires --wm-checkpoint or --resume.")
+    if args.learner == "blinkmimic":
+        if (
+            args.resume
+            or config.get("wm_checkpoint")
+            or config.get("learning_mode") == "fixed_world_model"
+        ):
+            parser.error("The blinkmimic learner requires a fresh online training run.")
+        if not args.motion_dir or not args.motion_dir.is_dir() or config.get("clips"):
+            parser.error("Supply --motion-dir for the full G1 motion dataset.")
+        if config["iterations"] <= 0 or config["iterations"] % 5:
+            parser.error("Use a positive multiple of 5 collection steps.")
+        if args.evaluate_final:
+            parser.error("Evaluate the exported blinkmimic actor separately.")
+        config["evaluate_final"] = False
+    elif args.motion_dir:
+        parser.error("--motion-dir requires --learner blinkmimic.")
     if not args.resume and args.output.exists():
         parser.error("Use a new output directory or --resume.")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -809,6 +831,14 @@ def main() -> None:
             parser.error(
                 "This output directory already has an active training process."
             )
+        if args.learner == "blinkmimic":
+            from _blinkmimic import run
+
+            (args.output / "config.yaml").write_text(
+                yaml.safe_dump(recipe, sort_keys=False)
+            )
+            run(config, args.output, args.motion_dir.resolve())
+            return
         workflow = MotionTraining(recipe, args.output)
         try:
             if args.resume:
