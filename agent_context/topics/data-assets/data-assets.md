@@ -147,6 +147,12 @@ category. It resolves a pinned official URDF and individual STL/reference files,
 verifies every SHA256, and repairs dependencies under the shared dataset lock.
 Keep its source revision and complete file checksums together when updating it.
 
+The `SO101Follower` arm and standalone jaw default to `SO101FollowerVis`.
+Its `robot_assets/SO101FollowerVisACD8.zip` archive contains eight VisACD
+hulls for the fixed jaw and housing plus a separate servo collider.
+Keep this cache separate from `SO101FollowerAssets`. When updating
+the archive, verify its MD5, the jaw's source SHA256 and the offline URDF fixture.
+
 ZIP bundles must include directory entries before nested files for Open3D
 extraction. Validate new bundles through `get_data_path()` with an empty cache.
 

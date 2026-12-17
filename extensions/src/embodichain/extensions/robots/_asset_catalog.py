@@ -171,6 +171,10 @@ ROBOT_ASSETS = {
         "class_path": "embodichain.extensions.robots.the_robot_studio.so101.assets:SO101FollowerAssets",
         "category": "robot",
     },
+    "SO101FollowerVis": {
+        "class_path": "embodichain.extensions.robots.the_robot_studio.so101.assets:SO101FollowerVis",
+        "category": "robot",
+    },
     "DH_PGC_140_50": {
         "class_path": "embodichain.extensions.robots.dh_robotics.pgc_140_50.assets:DH_PGC_140_50",
         "category": "eef",

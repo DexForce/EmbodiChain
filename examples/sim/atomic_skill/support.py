@@ -1490,6 +1490,11 @@ def create_tutorial_simulation(
     physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
     if isinstance(physics_cfg, DefaultPhysicsCfg) and default_num_substeps is not None:
         physics_cfg.num_substeps = default_num_substeps
+    elif getattr(args, "gripper", None) == "so101":
+        # Keep replay and grasp validation on the same integration interval.
+        physics_cfg.num_substeps = (
+            16 if isinstance(physics_cfg, NewtonPhysicsCfg) else 4
+        )
     if newton_solver_options is not None:
         if not isinstance(physics_cfg, NewtonPhysicsCfg):
             raise ValueError("Newton solver options require the Newton backend.")

@@ -72,6 +72,7 @@ class AtomicSkillRunCfg:
     skill: str = "pickup"
     physics: str = "default"
     robot: str = "ur5"
+    gripper: str = "default"
     planner: str = "trapezoidal"
     variants: int = 1
     expansion: str = "both"

@@ -71,8 +71,11 @@ motion against the live joint. In the validation cache,
 affect the label key independently of the live TCP cone. Suspended handles and receiving
 hands skip the inferred tabletop. Explicit mirror, upright and retraction
 adjustments and PickUp's `grasp_frame_to_eef` are applied before physical
-validation and included in the cache key. New task labels always test both
-orientations about the final calibrated TCP's local Z axis. The runtime
+validation and included in the cache key. Labels test both orientations about
+the final TCP's local Z axis for parallel pads. Width-aware single-pivot
+labels pair and rank the sampled `contact_pose` before applying the opposite
+half-angle correction. Both sides retain the actual validated TCP and command
+for clearance checks and execution. The runtime
 `tcp_symmetry` setting uses the same file in either mode. Its default,
 `z_roll_180`, allows both tested sides. With `none`, only surviving original
 sides are eligible. The per-label `authored_mask` also identifies original

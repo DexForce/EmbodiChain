@@ -48,6 +48,7 @@ __all__ = [
     "AlohaMini",
     "TianjiMarvin",
     "FlexivRizon4S",
+    "SO101FollowerVis",
 ]
 
 
@@ -452,6 +453,7 @@ _ASSET_EXPORTS = {
     "AlohaMini": "embodichain.extensions.robots.alohamini.aloha_mini.assets",
     "TianjiMarvin": "embodichain.extensions.robots.tianji.marvin.assets",
     "FlexivRizon4S": "embodichain.extensions.robots.flexiv.rizon4s.assets",
+    "SO101FollowerVis": "embodichain.extensions.robots.the_robot_studio.so101.assets",
     "Franka": "embodichain.extensions.robots.franka.assets",
     "FrankaPandaArm": "embodichain.extensions.robots.franka.assets",
     "UniversalRobots": "embodichain.extensions.robots.universal_robots.assets",

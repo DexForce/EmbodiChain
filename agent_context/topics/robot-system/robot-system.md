@@ -163,6 +163,11 @@ request calibration again. Width and preload are query inputs. Calibration measu
 opposing pad collision surfaces in the contact frame along the synchronized
 stroke. The open-to-grasp direction defines closure even when a revolute
 joint or mimic changes sign. The measured open gap determines preload.
+For a single rotating pad opposite a stationary pad, FK determines the hinge
+axis. Calibration uses the jaw bisector and treats zero native angle as neutral.
+`contact_offsets` centers the grasp with a taper allowance for a width-deep
+part. `tcp_offsets` expresses that right multiplier at the configured TCP.
+Both use the unloaded width independently of preload.
 See [physical validation](../motion-planning/motion-planning.md).
 
 Named FK uses the first measured reference row without changing robot state.

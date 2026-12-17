@@ -176,6 +176,21 @@ grippers:
     close_qpos:
       LEFT_HAND_FINGER_1: -0.05
       LEFT_HAND_FINGER_2: -0.05
+  SO101Follower:
+    # The catalog owns the jaw subtree, contact frame and offset TCP.
+    use_catalog_urdf: true
+    stiffness: 15.0  # N·m/rad
+    max_effort: 1.3  # N·m
+    open_qpos: {gripper: 0.65}
+    close_qpos: {gripper: 0.0}
+    dexuni:
+      finger_mass_props: *finger_mass_props
+      solver_substeps: 16
+      damping: 1.5
+      max_effort: 0.4  # N·m
+      pad_solref: [-400000, -2000]
+      pad_condim: 4
+      pad_mu_torsional: 0.01
 seeds: [0]
 algorithms:
   antipodal: null

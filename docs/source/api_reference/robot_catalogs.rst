@@ -760,6 +760,14 @@ and cache prefixes while using the shared core download and locking services.
    Download the official follower URDF and its dependencies at a fixed revision.
 
 
+.. py:class:: embodichain.extensions.robots.the_robot_studio.so101.assets.SO101FollowerVis
+   :no-index:
+
+   Download the SO101 follower with eight VisACD collision hulls for the fixed
+   jaw and housing. The servo retains its own collider. Resolve the URDF with
+   ``get_data_path("SO101FollowerVis/so101_new_calib.urdf")``.
+
+
 embodichain.extensions.robots.tianji.marvin
 -------------------------------------------
 
