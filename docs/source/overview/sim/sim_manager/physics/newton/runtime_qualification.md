@@ -143,8 +143,9 @@ Graph capture) supports three explicit differentiable paths through
 Managed functional training runs on headless `NoRender` isolated scenes
 (`arena_collision_policy="isolated"`, `Scene.functional_step(..., publish=False)`)
 without ordinary manager terms, sensors, recording, or live `sim.update()`
-calls. See {doc}`/overview/rl/model_based` for full configuration, BPTT
-strategies, and Grad-AdvDR usage.
+calls. See {doc}`/overview/rl/model_based` for configuration and BPTT
+strategies and the {doc}`Grad-AdvDR guide </overview/rl/adversarial_dr>`
+for training with bounded physical parameters.
 
 ## CUDA Graph and rendering status
 

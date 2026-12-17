@@ -129,6 +129,9 @@ Routing
 Adversarial Domain Randomization
 --------------------------------
 
+See the :doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` for the
+update rule, configuration defaults and a runnable Hover example.
+
 .. automodule:: embodichain.learning.rl.adversarial_dr
    :members:
    :undoc-members:

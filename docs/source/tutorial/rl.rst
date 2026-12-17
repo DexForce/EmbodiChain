@@ -105,6 +105,10 @@ adjoint-capable DexSim build):
    embodichain train-rl --config "$HOVER_TASK/agents/apg.fk.yaml"
    embodichain train-rl --config "$HOVER_TASK/agents/apg.yaml"
 
+The dynamics recipe (``apg.yaml``) varies body mass. See the
+:doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` to verify the update
+schedule in TensorBoard and compare checkpoints at fixed masses.
+
 For differentiable routes (both ``trainer.gym_config`` and
 ``trainer.learning_env``), ``trainer.iterations`` counts update attempts unless
 ``trainer.total_timesteps`` is explicitly set, and headless ``eval-policy``
