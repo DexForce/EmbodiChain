@@ -1,0 +1,12 @@
+task_key: diff_openarm_drawer
+title: Differentiable OpenArm Drawer Opening
+summary: Open the lower Sektion cabinet drawer with a 7-DOF OpenArm and parallel gripper on differentiable DexUni MuJoCo using Isaac Lab v3 task equations.
+tags:
+  - manipulation
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
