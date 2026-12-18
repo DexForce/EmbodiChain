@@ -16,8 +16,8 @@
 
 """XMimic v2 fast learner with EmbodiChain Newton collection.
 
-Initialization, normalizers and failure statistics adapt xmimic/algorithm.py
-and sim.py at 7f99ee2. See xmimic-v2.LICENSE for the MIT notice.
+Initialization, rollouts and failure statistics adapt xmimic/algorithm.py,
+fast.py and sim.py at 7f99ee2. See xmimic-v2.LICENSE for the MIT notice.
 """
 
 from __future__ import annotations
@@ -50,9 +50,18 @@ import jax.numpy as jnp
 from xmimic import buffer as rb, nets, optim, sym
 from xmimic.algorithm import Mirror, widths, ERR_FLOOR_PARTS
 from xmimic.config import Config
-from xmimic.fast import FastXMimic
+from xmimic import fast_nets as fn
+from xmimic.fast import FastXMimic, _gclip
 from xmimic.kin import Kinematics
-from xmimic.mdp import MDP, flatten_state, inv_dim, obs_dim, state_dim
+from xmimic.mdp import (
+    MDP,
+    flatten_state,
+    inv_dim,
+    obs_dim,
+    state_dim,
+    invariant_features,
+    unflatten_state,
+)
 from xmimic.model import load_meta
 from xmimic.motion import CONTROL_DT, GOAL_Q_OFFSET, load_motion
 from xmimic.runtime import export_policy
@@ -63,6 +72,17 @@ __all__ = ["run"]
 
 def _array(t: torch.Tensor) -> jax.Array:
     return jax.dlpack.from_dlpack(t.detach().contiguous())
+
+
+def _horizontal_error(
+    position: jax.Array, rotation: jax.Array, target: jax.Array
+) -> jax.Array:
+    """Match _newton_stream.horizontal_error on the differentiable JAX path."""
+    dx = target[..., 0] - position[..., 0]
+    dy = target[..., 1] - position[..., 1]
+    x, y = rotation[..., 0, 0], rotation[..., 1, 0]
+    scale = jax.lax.rsqrt(x * x + y * y + 1e-9)
+    return jnp.stack(((x * dx + y * dy) * scale, (x * dy - y * dx) * scale), -1)
 
 
 class _Learner(FastXMimic):
@@ -96,7 +116,15 @@ class _Learner(FastXMimic):
             np.asarray(meta["action_scale"], np.float32),
         )
         self.mirror = Mirror(meta["joint_names"], self.layout)
+        # Keep obs_dim at 99 for upstream noise, model fitting and the CUDA ABI.
+        self.policy_obs_dim = self.obs_dim + 2
         self.sym = sym.build(self)
+        # Reflection leaves forward error unchanged and negates lateral error.
+        xy = (np.arange(2), np.array([1.0, -1.0], np.float32))
+        self.sym["obs"] = sym.cat(self.sym["obs"], xy)
+        self.sym["pi"]["dec"][0] = sym.cat(
+            sym.swap(c.z_dim), *([self.sym["obs"]] * c.hist)
+        )
         self.err_floor = np.concatenate(
             [
                 np.full((n,), v, np.float32)
@@ -107,6 +135,194 @@ class _Learner(FastXMimic):
         clips = np.asarray(self.motion.bin_clip)
         i = np.arange(len(clips), dtype=np.int32)
         self._previous = np.where((i > 0) & (clips == np.roll(clips, 1)), i - 1, i)
+
+    def observe(
+        self,
+        key: jax.Array,
+        motion: Any,
+        state: tuple[jax.Array, ...],
+        previous: jax.Array,
+        xi: jax.Array,
+        frame: jax.Array,
+    ) -> jax.Array:
+        """Append uncorrupted planar feedback to a frame or replay sequence."""
+        obs = self.mdp.add_noise(key, self.mdp.obs(motion, state, previous, xi, frame))
+        error = _horizontal_error(state[0], state[1], motion.root_p[frame])
+        return jnp.concatenate((obs, error), -1)
+
+    def sample_policy_batch(
+        self, consts: dict, buf: dict, key: jax.Array
+    ) -> tuple[dict, jax.Array]:
+        """Rebuild all ten observations at their own frame index."""
+        motion = consts["motion"]
+        ks, kn = jax.random.split(key)
+        start, h = self.sample_valid_starts(motion, buf, ks, self.cfg.pi_batch)
+        obs = self.observe(
+            kn, motion, unflatten_state(h["s"]), h["a_prev"], h["xi"], h["f"]
+        )
+        return start, obs
+
+    def imagine(
+        self,
+        pi: dict,
+        pi_b: dict,
+        wm: dict,
+        wm_b: dict,
+        critic: dict,
+        critic_b: dict,
+        motion: Any,
+        start: dict,
+        o_hist0: jax.Array,
+        keys: jax.Array,
+        taps: tuple | None = None,
+        rows: tuple | None = None,
+    ) -> tuple[jax.Array, dict]:
+        """Run best1 with a differentiable XY update after each fused transition.
+
+        The CUDA step normalizes only its original 99 channels. Keep its
+        constants and noise packed at that width. Compute the new two channels
+        from the predicted successor and the reference at the same time.
+        """
+        c = self.cfg
+        mdp, H, K, J, D = (
+            self.mdp,
+            c.horizon,
+            c.goal_frames,
+            self.J,
+            self.policy_obs_dim,
+        )
+        defer = taps is not None
+        S0, xi, f0, a_prev0 = (
+            unflatten_state(start["s"]),
+            start["xi"],
+            start["f"],
+            start["a_prev"],
+        )
+        B = f0.shape[0]
+        xi_n = self.layout.normalize(xi)
+        F_all = f0[None] + jnp.arange(H + 1, dtype=f0.dtype)[:, None]
+        F, F1 = F_all[:H], F_all[1:]
+        G_all = motion.goal(F_all, K)
+        G, g_H = G_all[:H], G_all[H]
+        Z = jnp.tanh(
+            self._mlp(pi["enc"], nets.rn_apply(pi_b["goal_norm"], G), nets.PI_ACT)[0]
+        )
+        off, q0, alpha = self.ref
+        GR = (G[..., off : off + J] - q0) / alpha
+        rotations = motion.root_R[F1].reshape(H, B, 9)
+        positions = motion.root_p[F1, :2]
+        noise = (
+            self._noise(keys, B)
+            if rows is None
+            else self._noise(keys, rows[2])[:, rows[0] : rows[1]]
+        )
+        dq0 = xi[..., 1 : 1 + J]
+        on = pi_b["obs_norm"]
+        hn0 = nets.rn_apply(on, o_hist0).reshape(B, -1)
+        mean, std = on["mean"], nets.rn_std(on)
+        nf = 13 + 2 * J
+        im, isd = wm_b["in_norm"]["mean"], nets.rn_std(wm_b["in_norm"])
+        constants = fn.step_consts(
+            nets.rn_std(wm_b["out_norm"], 1e-4),
+            wm_b["out_norm"]["mean"],
+            mdp.default_q,
+            mean[: self.obs_dim],
+            std[: self.obs_dim],
+            im,
+            isd,
+        )
+        ft0 = (invariant_features(S0) - im[:nf]) / isd[:nf]
+
+        def step(carry, inputs):
+            X, ft, hn, a_prev = carry
+            z, gr, rr, rp, nz, tp = inputs
+            a, ins = self._mlp(
+                pi["dec"],
+                jnp.concatenate((z, hn), -1),
+                nets.PI_ACT,
+                taps=tp,
+                defer=defer,
+            )
+            a = a + gr
+            tail = (jnp.concatenate((a, xi_n), -1) - im[nf:]) / isd[nf:]
+            y, _ = self._mlp(
+                wm["net"], jnp.concatenate((ft, tail), -1), nets.WM_ACT, frozen=True
+            )
+            X1, o1n, ft1 = fn.step_glue(X, y, a, rr, nz, dq0, constants)
+            p1, R1, *_ = fn.unpack_state(X1)
+            xy = (_horizontal_error(p1, R1, rp) - mean[-2:]) / std[-2:]
+            next_carry = X1, ft1, jnp.concatenate((hn[:, D:], o1n, xy), -1), a
+            if c.pi_gclip > 0:
+                next_carry = _gclip(next_carry, jnp.float32(c.pi_gclip))
+            return next_carry, (X1, a, a_prev, ins if defer else None)
+
+        xs = (Z, GR, rotations, positions, noise, tuple(taps) if defer else None)
+        carry0 = (fn.pack_state(S0), ft0, hn0, a_prev0)
+        # Preserve best1's scan boundaries, deferred decoder gradients and bootstrap.
+        split = fn.cbsplit()
+        if split and H % split == 0:
+
+            def group(carry, xg):
+                (X, ft, hn, ap), ys = jax.lax.scan(step, carry, xg, unroll=True)
+                return (fn.cb_barrier(X), ft, hn, ap), ys
+
+            grouped = jax.tree.map(
+                lambda x: x.reshape((H // split, split) + x.shape[1:]), xs
+            )
+            (X_H, _, _, _), ys = jax.lax.scan(group, carry0, grouped, unroll=True)
+            X_all, A, Ap, dec_in = jax.tree.map(
+                lambda y: y.reshape((H,) + y.shape[2:]), ys
+            )
+        else:
+            (X_H, _, _, _), (X_all, A, Ap, dec_in) = jax.lax.scan(
+                step, carry0, xs, unroll=True
+            )
+        S_H, S_all = fn.unpack_state(X_H), fn.unpack_state(X_all)
+        flat = lambda x: x.reshape((-1,) + x.shape[2:])  # noqa: E731
+        Sf = tuple(flat(x) for x in S_all)
+        F1f = flat(F1)
+        fk = self.kin.forward(*Sf)
+        r, anch = self._reward_fk(
+            motion, Sf, F1f, flat(A), flat(Ap), fk, c.contact_reward
+        )
+        r = r.reshape(H, -1)
+        d = mdp.soft_termination(motion, Sf, F1f, rot=c.term_rot).reshape(H, -1)
+        # critic bootstrap on S_H from the same kinematics (the reference runs a second forward kinematics on S_H)
+        unf = lambda x: x.reshape((H, -1) + x.shape[1:])  # noqa: E731
+        bp_all = unf(fk[0])
+        anch_all = tuple(unf(x) for x in anch)
+        f_H = F_all[H]
+        feat_H = self._critic_features_fk(
+            motion, S_H, f_H, xi_n, bp_all[-1], tuple(x[-1] for x in anch_all)
+        )
+        v_boot = self._critic_apply(
+            critic, nets.rn_apply(critic_b["norm"], jnp.concatenate((feat_H, g_H), -1))
+        )
+        alive = jnp.cumprod(1 - d, 0)
+        c_t = jnp.concatenate((jnp.ones_like(alive[:1]), alive[:-1]), 0)
+        disc = (c.pi_gam or c.gamma) ** jnp.arange(H, dtype=jnp.float32)[
+            :, None
+        ]  # TRACK OPT: the actor's own reward discount
+        Jr = (disc * c_t * r).sum(0) + c.gamma**H * alive[-1] * v_boot
+        aux = {
+            "S0": S0,
+            "S_all": S_all,
+            "F": F,
+            "G": G,
+            "g_H": g_H,
+            "xi_n": xi_n,
+            "r": r,
+            "d": d,
+            "c_t": c_t,
+            "surv": alive[-1],
+            "F_all": F_all,
+            "G_all": G_all,
+            "bp_all": jax.lax.stop_gradient(bp_all),
+            "anch_all": jax.tree.map(jax.lax.stop_gradient, anch_all),
+        }
+        if defer:
+            aux["dec_in"] = dec_in
+        return -Jr.mean(), aux
 
     def _follow_w(self, env: dict[str, jax.Array]) -> jax.Array:
         # Spread failure statistics backwards within a clip for hard windows.
@@ -122,7 +338,7 @@ class _Learner(FastXMimic):
         ks = jax.random.split(key, 6)
         pi, pi_b = nets.pi_init(
             ks[1],
-            self.obs_dim,
+            self.policy_obs_dim,
             self.goal_dim,
             self.J,
             c.hist,
@@ -136,7 +352,7 @@ class _Learner(FastXMimic):
             ks[2], self.wm_in, self.wm_out, widths(c.wm_hidden), norm=c.wm_norm
         )
         critic, critic_b = nets.critic_init(ks[3], self.critic_in, norm=c.critic_norm)
-        sym.check(self, self.sym)
+        sym.check(self, sym.build(self))
         pi = sym.proj_tree(pi, self.sym["pi"], init=True)
         self.pi_mask = {
             "enc": nets.muon_mask(pi["enc"]),
@@ -200,7 +416,14 @@ def run(config: dict[str, Any], output: Path, motion_dir: Path) -> None:
         physics="newton",
         probe_physics="disabled",
     )
-    meta = dict(asdict(c), collector="newton", preset="xmimic-v2-best1")
+    meta = dict(
+        asdict(c),
+        collector="newton",
+        preset="xmimic-v2-best1",
+        obs_dim=101,
+        xy_feedback="robot_heading_v1",
+        randomize_com_once=True,
+    )
     (output / "args.json").write_text(json.dumps(meta, indent=2))
     stream = NewtonStream(config)
     try:
@@ -225,7 +448,7 @@ def _learn(c: Config, stream: NewtonStream, output: Path, meta: dict[str, Any]) 
     )
     key = jax.random.PRNGKey(c.seed)
     train = learner.initialize(key)
-    hist = jnp.zeros((c.num_envs, c.hist, learner.obs_dim))
+    hist = jnp.zeros((c.num_envs, c.hist, learner.policy_obs_dim))
     prev = jnp.zeros((c.num_envs, learner.J))
     age = jnp.zeros(c.num_envs, jnp.int32)
     noise_key = jax.random.fold_in(key, 101)
@@ -233,7 +456,7 @@ def _learn(c: Config, stream: NewtonStream, output: Path, meta: dict[str, Any]) 
     @jax.jit
     def act(motion, pi, norm, history, state, previous, ep_step, xi, f, rng):
         rng, ko, ka = jax.random.split(rng, 3)
-        obs = learner.mdp.add_noise(ko, learner.mdp.obs(motion, state, previous, xi, f))
+        obs = learner.observe(ko, motion, state, previous, xi, f)
         history = jnp.where(
             (ep_step == 0)[:, None, None],
             obs[:, None],
@@ -353,7 +576,7 @@ def _learn(c: Config, stream: NewtonStream, output: Path, meta: dict[str, Any]) 
     )
     print(f"Compiled learner in {compile_s:.2f}s", flush=True)
     test_h = 0.5 * jax.random.normal(
-        jax.random.PRNGKey(91), (4, c.hist, learner.obs_dim)
+        jax.random.PRNGKey(91), (4, c.hist, learner.policy_obs_dim)
     )
     test_g = mo.goal(
         jnp.linspace(0, mo.num_frames - 2, 4, dtype=jnp.int32), c.goal_frames

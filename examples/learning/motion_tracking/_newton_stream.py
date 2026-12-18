@@ -22,7 +22,7 @@ from typing import Any, Sequence
 
 import torch
 
-__all__ = ["NewtonStream", "policy_context", "state_tuple"]
+__all__ = ["NewtonStream", "horizontal_error", "policy_context", "state_tuple"]
 
 
 def state_tuple(state: dict[str, torch.Tensor]) -> tuple[torch.Tensor, ...]:
@@ -35,6 +35,17 @@ def policy_context(context: torch.Tensor) -> torch.Tensor:
     if context.shape[-1] != 33:
         raise ValueError("Expected friction, 29 encoder biases and xyz COM.")
     return torch.cat((context[..., :1], -context[..., 1:30], context[..., 30:]), -1)
+
+
+def horizontal_error(
+    position: torch.Tensor, rotation: torch.Tensor, target: torch.Tensor
+) -> torch.Tensor:
+    """Return reference minus actual XY in the robot heading frame, in metres."""
+    dx = target[..., 0] - position[..., 0]
+    dy = target[..., 1] - position[..., 1]
+    x, y = rotation[..., 0, 0], rotation[..., 1, 0]
+    scale = torch.rsqrt(x * x + y * y + 1e-9)
+    return torch.stack(((x * dx + y * dy) * scale, (x * dy - y * dx) * scale), -1)
 
 
 class NewtonStream:
@@ -58,6 +69,7 @@ class NewtonStream:
         options = gym["env"]["extensions"]["motion_tracking"]
         options.update(config.get("task_options", {}))
         options["clips"] = None
+        options["randomize_com_once"] = True
         options.setdefault("compile_mode", config.get("compile_mode"))
         cfg = config_to_cfg(gym)
         cfg.init_rollout_buffer = False
@@ -65,6 +77,12 @@ class NewtonStream:
         self.env = build_env(gym["id"], base_env_cfg=cfg)
         self.env.task.reference_weight.zero_()
         self.env.reset(seed=config["seed"])
+        if (
+            self.env.motion_cfg.domain_randomization
+            and not self.env._torso_com_initialized
+        ):
+            raise RuntimeError("Initial G1 reset did not set the torso offsets.")
+        self._initial_com = self.env._com_offset.clone()
         self._first = True
         self.invalid = torch.zeros((), dtype=torch.long, device=self.env.device)
 
@@ -130,4 +148,9 @@ class NewtonStream:
 
     def close(self) -> None:
         """Release the owned Newton environment."""
-        self.env.close(exit_process=False)
+        try:
+            torch.testing.assert_close(
+                self.env._com_offset, self._initial_com, rtol=0, atol=0
+            )
+        finally:
+            self.env.close(exit_process=False)
