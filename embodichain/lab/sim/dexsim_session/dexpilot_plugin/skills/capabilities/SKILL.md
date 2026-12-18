@@ -12,23 +12,37 @@ gripper control yourself.
 
 ## Tools
 
-- `list_capabilities`: each capability's `id`, description, `roles` and
-  `commands`; a command lists the roles it binds or the numeric `fields` it takes.
-- `attach_capability(capability, robot, bindings)`: once per robot. `robot` is
-  the articulation's Scene path; `bindings` maps roles to Scene paths.
-- `command_capability(capability, robot, command, bindings, values)`.
-- `controller_status(robot)`, `reset_controller(robot)`, `detach_controller(robot)`.
+`list_capabilities`, `describe_command`, `attach_capability`, `command_capability`,
+`execute_capability`, `controller_status`, `reset_controller`, `detach_controller`;
+each tool's description gives its arguments and result.
 
 ## Steps
 
 1. `list_capabilities`, pick the capability that matches the robot and task,
    and find the Scene paths of the robot and the objects for its roles.
 2. `attach_capability`.
-3. `command_capability`, then `dexsim_step_simulation` with
-   `until="controllers_idle"`, the capability's physics step as `dt` (the
-   attach result's `physics_dt`) and a step limit such as 2000.
-4. `controller_status`: `adapter_report.state` `done` only means the
-   motion finished playing. Read the objects' poses to confirm the result.
+3. `execute_capability`; on `failed` read `error` (or `outcome.grasped`), and
+   on `done` check the `outcome` errors against what the task needs; adjust
+   and run it again. To move two robots at once, send each a
+   `command_capability`, then `dexsim_step_simulation` with
+   `until="controllers_idle"` and the attach result's `physics_dt` as `dt`,
+   and read `controller_status` (`done` there only means the motion finished
+   playing).
 
-Send `pick` and `place` as separate commands: the place target is computed
-when its command arrives, from where the held object is then.
+While the gripper holds an object, move it only with a command whose skill is
+`move_held_object` (`carry`), `place` or `release`. `move_end_effector` and
+`move_joints` commands (such as `move`, `home`) plan the arm alone: the gripper
+stops squeezing and the object drops, yet the command reports `done`.
+
+An `axis_align` command (`upright`) grasps a lying object and stands it up.
+The `upright` key of a place on a support (default true) is different: it only
+levels the held object as it is set down.
+
+The defaults are tuned for the robot: override only what the task asks for
+(a target position, a grasp height), not gripper values or motion settings.
+Before moving, a command checks that each of its phases can be reached and
+fails naming the phase that cannot.
+
+A place on a support computes its target when its command arrives, from where
+the held object is then: send `pick` and `place` as separate commands, or as one
+`sequence` when the grasp is not expected to shift.

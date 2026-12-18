@@ -26,8 +26,13 @@ controller's control grid; the adapter then emits one trajectory sample per
 control period and holds the final pose. It stays attached between skills, so
 skills can be sent one after another. ``busy()`` is true while a trajectory
 plays; ``report()`` gives ``state`` (``idle``, ``running``, ``done`` once the
-last target was sent, or ``failed`` with the planning error) and progress.
-Neither checks the physical outcome; read the object state for that.
+last target was sent, or ``failed`` with the planning error), progress and,
+once ``done``, an ``outcome``: the arm's error to the plan's end, each named
+object's pose, rotation and rise since the command, its error to an
+``object_pose`` goal, and after a final ``pick_up`` whether it was ``grasped``.
+The errors are reported, not judged; only ``grasped`` is a verdict.
+:meth:`AtomicSkillAdapter.plan` plans commands from the scene as it is now
+without moving (a dry run).
 
 Command ``controls``::
 
@@ -37,7 +42,13 @@ Command ``controls``::
     {"skill": "pick_up", "goal": {"object": "<rigid body path>"}}
     {"skill": "place", "goal": {"pose": <4x4 world pose> | "offset": [...]}}
     {"skill": "place", "goal": {"object": "<path>", "object_pose": <4x4 world pose>}}
+    {"skill": "move_held_object", "goal": {"object": "<path>", "object_pose": <4x4>}}
+    {"skill": "axis_align", "goal": {"object": "<path>"}}        # stand the object up
+    {"skill": "push_object", "goal": {"object": "<path>", "offset": [dx, dy]}}
     {"skills": [<skill>, <skill>, ...]}   # planned as one sequence
+
+Unknown skills and goal keys are rejected; :func:`skill_fields` lists each
+skill's goal keys and options.
 
 ``goal.poses`` / ``goal.targets`` give waypoint lists. Each skill may also
 carry ``options`` (the skill's options dataclass fields) and
@@ -47,7 +58,8 @@ fields); adapter ``config["motion_policy"]`` supplies defaults.
 ``pick_up`` reads the object's current pose from the session Scene when it
 plans. Its grasp is, in order of precedence: ``goal.grasp_pose`` (4x4 world
 end-effector pose), ``goal.grasp_offset`` (4x4 object-to-end-effector
-transform), or the object's centre with the current end-effector orientation,
+transform in the object's frame relabelled by :func:`relabel_up`, so a lying
+object is grasped from its top face as an upright one would be), or the object's centre with the current end-effector orientation,
 shifted by ``goal.offset`` (world). ``place`` gives the end-effector release
 pose, or the held object's target ``object_pose``, which is carried there with
 the object-to-end-effector transform the task state recorded at ``pick_up``
@@ -62,13 +74,19 @@ or neither: the scene robot's own URDF with
 ``gripper.joints``; ``planner`` (``trapezoidal``, ``toppra`` or ``curobo``);
 the ``arm`` motion part and ``eef`` gripper part, with
 ``gripper: {open: [...], grasp: [...]}`` joint commands, required by
-``pick_up``/``place``; and ``device``. Every dynamic rigid body and
+``pick_up``/``place``; optional ``arm_limits`` (``[[low, high], ...]`` per arm
+joint, passed to the IK as user joint limits); and ``device``. Every dynamic rigid body and
 single-link articulation of the Scene at bind is observable by ``object`` path.
 """
 
 from __future__ import annotations
 
+import ast
+import dataclasses
+import functools
 import importlib
+import inspect
+import textwrap
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -78,7 +96,7 @@ import warp as wp
 
 from dexsim.kit.motion_policy import JointCommand, PolicyOutput
 
-from embodichain.lab.sim.affordance.interactions import Affordance
+from embodichain.lab.sim.affordance.interactions import Affordance, AxisAlignAffordance
 from embodichain.lab.sim.atomic_skills import (
     AtomicSkillEngine,
     ControlPartCommandProfile,
@@ -91,12 +109,24 @@ from embodichain.lab.sim.atomic_skills import (
     PlaceOptions,
     RigidObjectSceneProvider,
 )
+from embodichain.lab.sim.atomic_skills.primitives.axis_align import (
+    AxisAlignGoal,
+    AxisAlignOptions,
+)
+from embodichain.lab.sim.atomic_skills.primitives.move_held_object import (
+    HeldObjectPoseGoal,
+    MoveHeldObjectOptions,
+)
 from embodichain.lab.sim.atomic_skills.primitives.move_end_effector import (
     MoveEndEffectorOptions,
 )
 from embodichain.lab.sim.atomic_skills.primitives.move_joints import (
     JointPositionGoal,
     MoveJointsOptions,
+)
+from embodichain.lab.sim.atomic_skills.primitives.push_object import (
+    PushObjectGoal,
+    PushObjectOptions,
 )
 from embodichain.lab.sim.motion.motion_generator import MotionGenCfg, MotionGenerator
 from embodichain.lab.sim.motion.planners import (
@@ -123,6 +153,7 @@ __all__ = [
     "bind_session_robot",
     "resolve_session_robot_cfg",
     "session_rigid_objects",
+    "skill_fields",
 ]
 
 # Control parts the adapter plans with: the arm and its gripper.
@@ -250,6 +281,7 @@ class AtomicSkillAdapter:
         self.robot_cfg_factory = config.get("robot_cfg_factory")
         self.arm_joints = config.get("arm_joints")
         self.end_link = config.get("end_link")
+        self.arm_limits = config.get("arm_limits")
         self.planner = str(config.get("planner", "trapezoidal"))
         self.gripper = config.get("gripper")
         self.device = torch.device(str(config.get("device", "cpu")))
@@ -276,6 +308,7 @@ class AtomicSkillAdapter:
         self.robot = bind_session_robot(scene, path, cfg, device=self.device)
         planner_cfg = _PLANNERS[self.planner](robot_uid=self.robot.uid)
         self.objects = session_rigid_objects(scene, self.device)
+        self.scene = scene
         profiles = None
         if self.gripper is not None:
             profiles = {
@@ -295,6 +328,10 @@ class AtomicSkillAdapter:
         )
         names = list(self.robot.joint_names)
         self.order = [names.index(name) for name in self.joint_names]
+        fingers = self.gripper and (
+            self.gripper.get("joints") or self.robot.control_parts[_EEF]
+        )
+        self.fingers = [self.joint_names.index(n) for n in fingers or []]
 
     def reset(self, frame: EvaluationFrame) -> None:
         # -1 makes a command sent before this episode start at the first infer.
@@ -306,6 +343,9 @@ class AtomicSkillAdapter:
         self.skills: list[str] = []
         self.error: str | None = None
         self.task = None  # symbolic TaskState projected by the last plan
+        self.goals: list[tuple[str, dict[str, Any]]] = []
+        self.start_poses: dict[str, np.ndarray] = {}
+        self.qpos: np.ndarray | None = None
 
     def infer(self, frame: EvaluationFrame) -> PolicyOutput:
         self._observe(frame)
@@ -337,6 +377,7 @@ class AtomicSkillAdapter:
             "revision": self.revision,
             "progress": [self.cursor, self.length],
             "error": self.error,
+            "outcome": self._outcome() if self.state == "done" else None,
         }
 
     def close(self) -> None:
@@ -362,62 +403,155 @@ class AtomicSkillAdapter:
                 _ARM: PytorchSolverCfg(
                     end_link_name=self.end_link,
                     root_link_name=self.context.robot.root_name,
+                    user_qpos_limits=self.arm_limits,
                 )
             },
         )
 
     def _observe(self, frame: EvaluationFrame) -> None:
         """Refresh tracked object poses from the frame's ``objects``."""
+        self.qpos = np.asarray(frame.robot_state.qpos)
         for path, entry in frame.observation["objects"].items():
             if path in self.objects:
                 self.objects[path].pose = entry["pose"]
 
     def _start(self, controls: Mapping[str, Any]) -> None:
         """Plan the commanded skills; a planning failure only sets ``failed``."""
-        self.skills = []
-        self.trajectory = None
-        self.cursor = 0
-        self.length = 0
+        requests = controls["skills"] if "skills" in controls else [controls]
+        names = [str(request.get("skill")) for request in requests]
+        self.skills, self.trajectory, self.cursor, self.length = names, None, 0, 0
+        self.goals = [
+            (name, dict(r.get("goal", {}))) for name, r in zip(names, requests)
+        ]
+        self.start_poses = {
+            str(g["object"]): np.asarray(self.objects[str(g["object"])].pose)
+            for _, g in self.goals
+            if str(g.get("object")) in self.objects
+        }
         try:
-            requests = controls["skills"] if "skills" in controls else [controls]
-            if not requests:
-                raise ValueError("no skills to plan")
-            self.skills = [str(request["skill"]) for request in requests]
-            # Each skill is planned from the state the previous one projects,
-            # so relative goals chain instead of all starting from now.
-            context = self.engine.initial_context(
-                task=self.task, control_dt=self.context.policy_dt
-            )
-            positions = []
-            for request in requests:
-                self.planning_qpos = context.robot.qpos
-                self.planning_task = context.task
-                compiled = self.engine.compile([self._invocation(request)], context)
-                if not bool(compiled.plan_success.all()):
-                    raise RuntimeError(_failure(compiled))
-                positions.append(
-                    compiled.trajectory.positions[0].detach().cpu().numpy()
-                )
-                context = compiled.projected_context
-            self.task = context.task
+            positions, self.task = self._plan(requests)
         except Exception as exc:
             self.state = "failed"
             self.error = f"{type(exc).__name__}: {exc}"
             return
-        positions = np.concatenate(positions)
         self.trajectory = positions[:, self.order].astype(np.float32)
+        self.final = self.trajectory[-1]
         self.length = len(self.trajectory)
         self.state = "running"
         self.error = None
 
+    def plan(self, skills: list[Mapping[str, Any]]) -> dict[str, Any]:
+        """Plan ``skills`` from the scene as it is now, without moving; the
+        current motion goes on. Returns ``{"planned", "error"}``."""
+        for path, obj in self.objects.items():
+            obj.pose = self.scene.handles[path].get_world_pose()
+        try:
+            self._plan(skills)
+        except Exception as exc:
+            return {"planned": False, "error": f"{type(exc).__name__}: {exc}"}
+        return {"planned": True, "error": None}
+
+    def _plan(self, requests: list[Mapping[str, Any]]) -> tuple[np.ndarray, Any]:
+        """Joint positions of the planned skills and the task state they leave."""
+        if not requests:
+            raise ValueError("no skills to plan")
+        # Each skill is planned from the state the previous one projects,
+        # so relative goals chain instead of all starting from now.
+        context = self.engine.initial_context(
+            task=self.task, control_dt=self.context.policy_dt
+        )
+        positions = []
+        for step, request in enumerate(requests, 1):
+            self.planning_qpos = context.robot.qpos
+            self.planning_task = context.task
+            compiled = self.engine.compile([self._invocation(request)], context)
+            if not bool(compiled.plan_success.all()):
+                raise RuntimeError(
+                    f"step {step} ({request.get('skill')}): {_failure(compiled)}"
+                )
+            positions.append(compiled.trajectory.positions[0].detach().cpu().numpy())
+            context = compiled.projected_context
+        return np.concatenate(positions), context.task
+
+    def _outcome(self) -> dict[str, Any]:
+        """The finished command against the scene: how far the arm stopped from
+        the plan's end, where each commanded object is, the error to an
+        ``object_pose`` goal, and for a final pick whether the object came up
+        (risen 1 cm) in a gripper that closed on it (stopped 2 mm short)."""
+        arm = [i for i in range(len(self.final)) if i not in self.fingers]
+        joint_error = float(np.abs(self.qpos[arm] - self.final[arm]).max())
+        objects = {}
+        for skill, goal in self.goals:
+            path = str(goal.get("object"))
+            if path not in self.start_poses:
+                continue
+            pose = np.asarray(self.objects[path].pose)
+            entry = objects[path] = {
+                "pose": np.round(pose.astype(float), 4).tolist(),
+                "rotation_deg": round(
+                    float(
+                        np.degrees(
+                            np.arccos(
+                                np.clip(
+                                    (
+                                        np.trace(
+                                            self.start_poses[path][:3, :3].T
+                                            @ pose[:3, :3]
+                                        )
+                                        - 1
+                                    )
+                                    / 2,
+                                    -1,
+                                    1,
+                                )
+                            )
+                        )
+                    ),
+                    1,
+                ),
+                "risen": round(float(pose[2, 3] - self.start_poses[path][2, 3]), 4),
+            }
+            if "object_pose" in goal:
+                target = np.asarray(goal["object_pose"])
+                entry["position_error"] = round(
+                    float(np.linalg.norm(pose[:3, 3] - target[:3, 3])), 4
+                )
+                cos = (np.trace(target[:3, :3].T @ pose[:3, :3]) - 1) / 2
+                entry["angle_error_deg"] = round(
+                    float(np.degrees(np.arccos(np.clip(cos, -1, 1)))), 2
+                )
+        result: dict[str, Any] = {
+            "joint_error": round(joint_error, 4),
+            "objects": objects,
+        }
+        skill, goal = self.goals[-1] if self.goals else ("", {})
+        if skill == "pick_up" and str(goal.get("object")) in objects:
+            risen = objects[str(goal["object"])]["risen"]
+            result["grasped"] = risen >= 0.01
+            if self.gripper:
+                short = float(
+                    np.abs(self.qpos[self.fingers] - self.gripper["grasp"]).max()
+                )
+                result["grasped"] &= short > 0.002
+                result["gripper_short_of_closed"] = round(short, 4)
+        return result
+
     def _invocation(self, request: Mapping[str, Any]):
         """Build one invocation; ``_<skill>`` turns the goal into typed values."""
         skill = str(request["skill"])
+        if skill not in _OPTIONS:
+            raise ValueError(f"unknown skill {skill!r}; has {sorted(_OPTIONS)}")
+        goal = dict(request.get("goal", {}))
+        unknown = sorted(set(goal) - set(_GOAL_KEYS[skill]))
+        if unknown:
+            raise ValueError(
+                f"{skill}: unknown goal keys {unknown}; has {sorted(_GOAL_KEYS[skill])}"
+            )
         goal_value, skill_options = getattr(self, f"_{skill}")(
-            dict(request.get("goal", {})), dict(request.get("options", {}))
+            goal, _tensor_options(_OPTIONS[skill], request.get("options", {}))
         )
         parts = {"motion": _ARM}
-        if skill in ("pick_up", "place"):
+        if skill != "move_end_effector" and skill != "move_joints":
             parts["grasp"] = _EEF
         policy = MotionPolicy(
             **{**self.default_motion_policy, **request.get("motion_policy", {})}
@@ -464,17 +598,52 @@ class AtomicSkillAdapter:
         pose = object_pose.to(self.device) @ object_to_eef
         return PlaceGoal(pose.reshape(1, 1, 4, 4)), PlaceOptions(**options)
 
-    def _pick_up(
-        self, goal: Mapping[str, Any], options: dict[str, Any]
-    ) -> tuple[GraspGoal, PickUpOptions]:
+    def _semantics(self, goal: Mapping[str, Any]) -> ObjectSemantics:
+        """The goal object as an Atomic Skill entity, labelled ``goal.label`` or its path."""
         path = str(goal["object"])
         label = str(goal.get("label", path))
-        semantics = ObjectSemantics(
+        return ObjectSemantics(
             affordance=Affordance(object_label=label),
             geometry={},
             entity_id=path,
             label=label,
         )
+
+    def _push_object(self, goal, options):
+        """Push to ``goal.object_pose`` or by ``goal.offset``; without ``contact_distance``
+        the fingers start just behind the object's bounding box along the push."""
+        path = str(goal["object"])
+        start = self.objects[path].get_local_pose(to_matrix=True)[0].cpu()
+        if "object_pose" in goal:
+            target = torch.as_tensor(
+                np.asarray(goal["object_pose"]), dtype=torch.float32
+            )
+        else:
+            target = start.clone()
+            target[:2, 3] += torch.as_tensor(goal["offset"][:2], dtype=target.dtype)
+        push = (target[:2, 3] - start[:2, 3]).numpy()
+        if "contact_distance" not in options and np.linalg.norm(push) > 1e-6:
+            # Start the closed fingers _PUSH_START_GAP behind the object's world bounding box
+            # along the push, and go _PUSH_OVERSHOOT past the target to make up the travel lost at contact.
+            box = np.asarray(
+                self.scene.handles[path].get_aabb_attr(), dtype=float
+            ).reshape(2, 3)[:, :2]
+            corners = np.array([[box[i, 0], box[j, 1]] for i in (0, 1) for j in (0, 1)])
+            behind = (start[:2, 3].numpy() - corners) @ (push / np.linalg.norm(push))
+            options = {
+                "contact_distance": float(behind.max()) + _PUSH_START_GAP,
+                "push_overshoot": _PUSH_OVERSHOOT,
+                **options,
+            }
+        return PushObjectGoal(
+            self._semantics(goal), target_pose=target.to(self.device).unsqueeze(0)
+        ), PushObjectOptions(**options)
+
+    def _pick_up(
+        self, goal: Mapping[str, Any], options: dict[str, Any]
+    ) -> tuple[GraspGoal, PickUpOptions]:
+        path = str(goal["object"])
+        semantics = self._semantics(goal)
         if "grasp_pose" in goal:
             pose = torch.as_tensor(np.asarray(goal["grasp_pose"]), dtype=torch.float32)
             return (
@@ -485,6 +654,9 @@ class AtomicSkillAdapter:
             object_to_eef = torch.as_tensor(
                 np.asarray(goal["grasp_offset"]), dtype=torch.float32
             )
+            # An object lying on another face is grasped as if that face were its bottom.
+            pose = self.objects[path].get_local_pose(to_matrix=True)[0]
+            object_to_eef = relabel_up(pose).cpu() @ object_to_eef
         else:
             # Grasp at the object's centre with the current gripper orientation.
             object_pose = self.objects[path].get_local_pose(to_matrix=True)[0]
@@ -498,6 +670,41 @@ class AtomicSkillAdapter:
             object_to_eef = torch.linalg.inv(object_pose) @ grasp
         return GraspGoal(semantics), PickUpOptions(
             **options, fixed_object_to_eef=object_to_eef.to(self.device)
+        )
+
+    def _move_held_object(self, goal, options):
+        """Carry the held object to ``goal.object_pose`` without releasing it."""
+        pose = torch.as_tensor(np.asarray(goal["object_pose"]), dtype=torch.float32)
+        return HeldObjectPoseGoal(
+            pose.to(self.device).unsqueeze(0),
+            world_yaw_free=bool(goal.get("yaw_free", False)),
+            object_id=str(goal["object"]),
+        ), MoveHeldObjectOptions(**options)
+
+    def _axis_align(self, goal, options):
+        """Grasp the object and turn ``goal.axis`` (default: the object axis
+        nearest world up) onto ``options.target_axis`` (default: world up)."""
+        path = str(goal["object"])
+        object_pose = self.objects[path].get_local_pose(to_matrix=True)[0]
+        axis = goal.get("axis")
+        if axis is None:
+            axis = relabel_up(object_pose)[:3, 2]
+        if "grasp_offset" in goal:
+            offset = torch.as_tensor(
+                np.asarray(goal["grasp_offset"]), dtype=torch.float32
+            )
+            grasp = object_pose @ relabel_up(object_pose) @ offset.to(object_pose)
+        else:
+            grasp = self._planning_pose()[0].clone().to(object_pose)
+            grasp[:3, 3] = object_pose[:3, 3]
+        affordance = AxisAlignAffordance(
+            object_label=path, internal_axis=torch.as_tensor(axis, dtype=torch.float32)
+        )
+        semantics = ObjectSemantics(
+            affordance=affordance, geometry={}, entity_id=path, label=path
+        )
+        return AxisAlignGoal(semantics, grasp_xpos=grasp.to(self.device)), (
+            AxisAlignOptions(**options)
         )
 
     def _planning_pose(self) -> torch.Tensor:
@@ -524,6 +731,133 @@ class AtomicSkillAdapter:
             return target
         value = torch.as_tensor(np.asarray(target), dtype=torch.float32)
         return value.to(self.device).unsqueeze(0)
+
+
+_OPTIONS = {
+    "move_end_effector": MoveEndEffectorOptions,
+    "move_joints": MoveJointsOptions,
+    "pick_up": PickUpOptions,
+    "place": PlaceOptions,
+    "move_held_object": MoveHeldObjectOptions,
+    "axis_align": AxisAlignOptions,
+    "push_object": PushObjectOptions,
+}
+# Push defaults (m): the closed fingers start this far behind the object, and go
+# this far past the target (the travel measured lost at contact).
+_PUSH_START_GAP = 0.02
+_PUSH_OVERSHOOT = 0.015
+# Goal keys each skill reads, with what each means (see the module documentation).
+# "End-effector" is the adapter's ``end_link``, not a tool centre beyond it.
+_GOAL_KEYS = {
+    "move_end_effector": {
+        "pose": "4x4 world pose (m) of the end-effector to move to",
+        "poses": "list of 4x4 world end-effector poses, visited in order",
+        "offset": "[dx, dy, dz] world translation (m) from the current end-effector pose; orientation kept",
+    },
+    "move_joints": {
+        "target": "arm joint positions (rad, or m for prismatic joints) in arm_joints order",
+        "targets": "list of arm joint position waypoints, visited in order",
+    },
+    "pick_up": {
+        "object": "scene path of the rigid body to pick up",
+        "label": "semantic label of the held object (default: object)",
+        "grasp_pose": "4x4 world end-effector pose to grasp at; overrides grasp_offset and offset",
+        "grasp_offset": "4x4 end-effector pose in the object's frame, its axis nearest world up taken as +z "
+        "(object world pose @ that relabelling @ grasp_offset = end-effector world pose); its translation "
+        "is in metres along those axes",
+        "offset": "[dx, dy, dz] world shift (m) of the end-effector from the object's centre, "
+        "keeping the current end-effector orientation (when no grasp_pose/grasp_offset)",
+    },
+    "place": {
+        "object": "scene path of the held object (with object_pose)",
+        "object_pose": "4x4 world pose to carry the held object to, with the grasp recorded at pick",
+        "pose": "4x4 world end-effector pose to release at",
+        "poses": "list of 4x4 world end-effector poses; released at the last",
+        "offset": "[dx, dy, dz] world translation (m) of the release pose from the current end-effector pose",
+    },
+    "move_held_object": {
+        "object": "scene path of the held object",
+        "object_pose": "4x4 world pose to carry the held object to; its orientation is followed exactly",
+        "yaw_free": "allow the final world yaw to differ when the exact one is unreachable (default false)",
+    },
+    "axis_align": {
+        "object": "scene path of the rigid body to grasp at its centre and turn",
+        "axis": "[x, y, z] object-frame axis to point along options.target_axis "
+        "(default: the object axis nearest world up, i.e. set the object flat)",
+        "grasp_offset": "4x4 end-effector pose in the object's frame, its axis nearest world up taken as +z "
+        "(default: the object's centre with the current end-effector orientation)",
+    },
+    "push_object": {
+        "object": "scene path of the rigid body to push along the support plane",
+        "label": "semantic label of the pushed object (default: object)",
+        "object_pose": "4x4 world pose to push the object to; its x axis sets the contact frame's heading",
+        "offset": "[dx, dy] world shift (m) of the object from where it is now",
+    },
+}
+
+
+def relabel_up(pose: torch.Tensor) -> torch.Tensor:
+    """4x4 relabelling the object's axes so the one nearest world up becomes local +z."""
+    up = int(pose[2, :3].abs().argmax())
+    relabel = torch.zeros(4, 4, dtype=pose.dtype, device=pose.device)
+    relabel[up, 2] = 1.0 if pose[2, up] >= 0 else -1.0
+    relabel[(up + 1) % 3, 0] = 1.0
+    relabel[:3, 1] = torch.linalg.cross(relabel[:3, 2], relabel[:3, 0])
+    relabel[3, 3] = 1.0
+    return relabel
+
+
+def _tensor_options(cls: type, options: Mapping[str, Any]) -> dict[str, Any]:
+    """Options with sequences given for tensor fields (e.g. ``approach_direction``) as tensors."""
+    tensors = {f.name for f in dataclasses.fields(cls) if "Tensor" in str(f.type)}
+    return {
+        key: (
+            torch.as_tensor(value, dtype=torch.float32)
+            if key in tensors and isinstance(value, (list, tuple))
+            else value
+        )
+        for key, value in options.items()
+    }
+
+
+def skill_fields(skill: str) -> dict[str, Any]:
+    """A skill's goal keys and options: ``{"goal": {key: doc}, "options": {name: {"default", "doc"}}}``."""
+    docs = _option_docs(_OPTIONS[skill])
+    options = {}
+    for field in dataclasses.fields(_OPTIONS[skill]):
+        if not field.init:
+            continue
+        if field.default is not dataclasses.MISSING:
+            value = field.default
+        elif field.default_factory is not dataclasses.MISSING:
+            value = field.default_factory()
+        else:
+            continue
+        if isinstance(value, torch.Tensor):
+            value = value.tolist()
+        if value is None or isinstance(value, (bool, int, float, str, list)):
+            options[field.name] = {"default": value, "doc": docs.get(field.name, "")}
+    return {"goal": dict(sorted(_GOAL_KEYS[skill].items())), "options": options}
+
+
+@functools.cache
+def _option_docs(cls: type) -> dict[str, str]:
+    """The docstring under each field of an options dataclass and its bases."""
+    docs = {}
+    for klass in reversed(cls.__mro__):
+        if not dataclasses.is_dataclass(klass):
+            continue
+        body = ast.parse(textwrap.dedent(inspect.getsource(klass))).body[0].body
+        for node, after in zip(body, body[1:]):
+            if (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and isinstance(after, ast.Expr)
+                and isinstance(after.value, ast.Constant)
+                and isinstance(after.value.value, str)
+            ):
+                docs[node.target.id] = " ".join(after.value.value.split())
+    return docs
 
 
 def _failure(compiled: Any) -> str:

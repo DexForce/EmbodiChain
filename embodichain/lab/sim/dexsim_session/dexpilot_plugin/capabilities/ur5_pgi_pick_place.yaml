@@ -13,7 +13,7 @@ config:
   gripper:
     joints: [gripper_finger1_joint_1, gripper_finger2_joint_1]
     open: [0.0, 0.0]
-    grasp: [0.024, 0.024]
+    grasp: [0.04, 0.04]
   motion_policy: {strategy: motion_gen}
 commands:
   pick:
@@ -23,3 +23,12 @@ commands:
   place:
     skill: place
     goal: {object: "$object", support: "$destination", clearance: 0.005}
+  carry:
+    skill: move_held_object
+    goal: {object: "$object", support: "$destination", clearance: 0.03}
+  upright:
+    skill: axis_align
+    goal: {object: "$object", grasp_offset: [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0.167], [0, 0, 0, 1]]}
+  move:
+    skill: move_end_effector
+    goal: {offset: [0.0, 0.0, 0.1]}

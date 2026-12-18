@@ -43,12 +43,17 @@ from embodichain.lab.sim.atomic_skills.invocation import (
     SkillOptions,
     ResolvedSkillRequest,
 )
-from embodichain.lab.sim.atomic_skills.plans import SkillPlan, TimedTrajectory
+from embodichain.lab.sim.atomic_skills.plans import (
+    PlannerDiagnostics,
+    SkillPlan,
+    TimedTrajectory,
+)
 from embodichain.lab.sim.atomic_skills.primitives._binding_contracts import (
     make_manipulation_slot,
 )
 from embodichain.lab.sim.atomic_skills.primitives._helpers import (
     arm_qpos_from_state,
+    unreachable_pose_messages,
     plan_named_arm_trajectory,
 )
 from embodichain.lab.sim.atomic_skills.requirements import (
@@ -515,6 +520,7 @@ class PushObject(AtomicSkill[PushObjectGoal, PushObjectOptions]):
             n_contact,
             interpolation_dt=interpolation_dt,
             cartesian_linear=linear_contact,
+            planned=approach_success,
         )
         push_keyframes = (
             axis_translation_keyframes(
@@ -534,6 +540,7 @@ class PushObject(AtomicSkill[PushObjectGoal, PushObjectOptions]):
             n_push,
             interpolation_dt=interpolation_dt,
             cartesian_linear=linear_contact,
+            planned=contact_success,
         )
         if options.retract_height <= 1.0e-6:
             retract_success = push_success.clone()
@@ -557,6 +564,7 @@ class PushObject(AtomicSkill[PushObjectGoal, PushObjectOptions]):
                 n_retract,
                 interpolation_dt=interpolation_dt,
                 cartesian_linear=linear_contact,
+                planned=push_success,
             )
         success = completed | (
             valid_direction
@@ -607,6 +615,25 @@ class PushObject(AtomicSkill[PushObjectGoal, PushObjectOptions]):
             },
             # Contact and push intentionally move the dynamic object.
             scene_dependency_end_segment="approach",
+            diagnostics=(
+                None
+                if bool(success.all())
+                else PlannerDiagnostics(
+                    backend=self.planning_services.planner_name,
+                    messages=unreachable_pose_messages(
+                        self.robot,
+                        control_part,
+                        {
+                            "approach": approach_xpos,
+                            "contact": contact_xpos,
+                            "pushed": pushed_xpos,
+                            "retract": retract_xpos,
+                        },
+                        start_arm_qpos,
+                        self.planning_services.env_ids,
+                    ),
+                )
+            ),
         )
 
     @staticmethod
@@ -634,7 +661,11 @@ class PushObject(AtomicSkill[PushObjectGoal, PushObjectOptions]):
         *,
         interpolation_dt: float,
         cartesian_linear: bool = False,
+        planned: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        if planned is not None and not bool(planned.any()):
+            hold = start_qpos.unsqueeze(1).expand(-1, sample_count, -1).clone()
+            return torch.zeros_like(planned), hold
         return plan_named_arm_trajectory(
             self.motion_generator,
             control_part,
