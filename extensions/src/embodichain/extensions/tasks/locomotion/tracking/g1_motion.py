@@ -93,6 +93,7 @@ class G1MotionCfg:
     sampler: MotionStartSamplerCfg = MotionStartSamplerCfg()
     reset_noise: bool = False
     domain_randomization: bool = False
+    randomize_com_once: bool = False
     compile_mode: str | None = None
     gamma: float = 0.99
     task: MotionTrackingCfg = MotionTrackingCfg()
@@ -292,6 +293,8 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
         for handle in self.sim.spawn_result.handles.values():
             if handle.get_name() == "default_plane":
                 handle.enable_collision(False)
+        # COM properties can only be written in batch after scene preparation.
+        self._torso_com_initialized = False
         self.sim.prepare()
         self._refresh(
             torch.arange(self.num_envs, device=self.device), reset_history=True

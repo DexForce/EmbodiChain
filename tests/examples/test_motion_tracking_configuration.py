@@ -165,3 +165,72 @@ def test_newton_stream_uses_terminal_successor_before_reset() -> None:
     for actual, expected in zip(state, terminal.values(), strict=True):
         torch.testing.assert_close(actual, expected)
     assert rest[0].tolist() == [True, False]
+
+
+def test_horizontal_error_uses_heading_and_keeps_position_gradient() -> None:
+    import torch
+    from examples.learning.motion_tracking._newton_stream import horizontal_error
+
+    pose = torch.tensor([[[1.0, 2.0, 0.0], [1.0, 2.0, 1.0]]], requires_grad=True)
+    rot = torch.tensor(
+        [
+            [
+                [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            ]
+        ]
+    )
+    target = torch.tensor([[[1.25, 1.5, 2.0], [1.25, 1.5, 2.0]]])
+    delta = horizontal_error(pose, rot, target)
+    torch.testing.assert_close(delta, torch.tensor([[[0.25, -0.5], [-0.5, -0.25]]]))
+    delta.sum().backward()
+    torch.testing.assert_close(
+        pose.grad, torch.tensor([[[-1.0, -1.0, 0.0], [1.0, -1.0, 0.0]]])
+    )
+
+
+def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import torch
+    from embodichain.extensions.tasks.locomotion.managers.events import (
+        randomize_motion_context,
+    )
+
+    generator = torch.Generator().manual_seed(12)
+    env = SimpleNamespace(
+        num_envs=3,
+        _torso_com_initialized=False,
+        robot=Mock(),
+        sim=Mock(),
+        device="cpu",
+        get_generator=lambda name: generator,
+        motion_cfg=SimpleNamespace(randomize_com_once=True),
+        episode_context=SimpleNamespace(_ids=lambda x: x),
+        _default_torso_com=torch.zeros(3, 1, 7),
+        _com_offset=torch.zeros(3, 3),
+        _friction=torch.zeros(3, 1),
+        task=SimpleNamespace(dof=29),
+        position_action=SimpleNamespace(position_bias=torch.zeros(3, 29)),
+    )
+    randomize_motion_context(env, torch.tensor([2]))
+    initial = env._com_offset.clone()
+    assert not torch.equal(initial[0], initial[1])
+    torch.testing.assert_close(
+        env.robot.set_com_pose.call_args.args[0][:, 0, :3], initial
+    )
+    randomize_motion_context(env, torch.arange(3))
+    biases = env.position_action.position_bias.clone()
+    friction = env._friction.clone()
+    randomize_motion_context(env, torch.tensor([1]))
+    assert env.robot.set_com_pose.call_count == 1
+    assert torch.equal(initial, env._com_offset)
+    for old, new in (
+        (biases, env.position_action.position_bias),
+        (friction, env._friction),
+    ):
+        assert torch.equal(old[[0, 2]], new[[0, 2]]) and not torch.equal(old[1], new[1])
+    env.motion_cfg.randomize_com_once = False
+    randomize_motion_context(env, torch.tensor([0]))
+    assert not torch.equal(initial[0], env._com_offset[0])
+    assert torch.equal(initial[1:], env._com_offset[1:])

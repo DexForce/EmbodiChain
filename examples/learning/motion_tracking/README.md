@@ -172,14 +172,33 @@ structured RMS-normalized model, a quarter of the model windows biased
 toward tilted poses or recent failures, and EMA 0.99. Three optimizer
 iterations collect 3, 3 and 4 steps. Use a multiple of 10 collection steps.
 A full run gives 18,000 policy and 90,000 model updates. The branch saves
-`ckpt_018000.npz` and earlier EMA policies every 150 updates. Convert the
-directory with XMimic's `tools/xmimic_to_blink.py` for BlinkMimic evaluation.
-It checks stored JAX action vectors against the converted policy.
+`ckpt_018000.npz` and earlier EMA policies every 150 updates. To convert
+with XMimic's `tools/xmimic_to_blink.py`, construct `Policy` with the
+observation width in `args["obs_dim"]` in place of `obs_dim(J)` and retain
+the stored action check. Adapt rollout observations as described below.
 
 Both the 64-step replay prefill and online steps count toward `sim_steps`
 in `train_log.csv`. The exported checkpoints contain the actor and running
 statistics for separate evaluation. This mode does not support resuming or
 loading a fitted world model. The APG commands below use their own format.
+
+### Horizontal feedback and initialization
+
+The Newton integration uses a separate seeded stream to sample a torso COM
+offset once per environment during simulator initialization. With domain
+randomization enabled, resets still resample floor friction and encoder bias.
+The default APG workflow retains its original reset behavior.
+
+Check `args.xy_feedback` on the saved actor before deployment. For
+`robot_heading_v1`, append two channels to **each** 99-channel observation
+before updating the ten-frame history. Use `horizontal_error` in
+`_newton_stream.py` with the current robot position, rotation and current
+reference root position. This is reference minus robot XY in metres, rotated
+into the robot's heading frame. The decoder receives 101 channels per frame,
+including during imagined rollouts. Reset history with the first observation.
+The 730-channel reference goal and action mapping are unchanged. Earlier
+99-channel checkpoints use the original input. Evaluators that hard-code
+99 channels need to be adapted before using the new checkpoints.
 
 ## Evaluate a trained run
 
