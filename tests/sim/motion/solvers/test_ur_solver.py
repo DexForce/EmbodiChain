@@ -154,6 +154,29 @@ def test_ur_nearest_preserves_periodic_representatives() -> None:
 
 
 @pytest.mark.no_sim
+@pytest.mark.parametrize(
+    ("theta5", "theta6"),
+    [(-0.5 * torch.pi, -torch.pi), (0.5 * torch.pi, 0.0)],
+    ids=["wrist-down-flipped", "wrist-up"],
+)
+def test_ur_nearest_stays_accurate_where_cos5_and_sin6_vanish(
+    theta5: float, theta6: float
+) -> None:
+    """A path through cos(theta5) = sin(theta6) = 0 keeps its own solution."""
+    solver = _make_analytic_ur_solver()
+    crossing = torch.tensor([-0.52, -1.58, 2.01, -1.0, theta5, theta6])
+    rate = torch.tensor([1.2e-3, -4.0e-4, 4.0e-4, 0.0, -1.8e-3, -1.1e-3])
+    # Steps of about 1e-3 rad around the crossing, the crossing included.
+    steps = torch.arange(-8, 9, dtype=torch.float32)[:, None]
+    joints = crossing + steps * rate
+
+    valid, qpos = solver.get_ik(_ur_dh_poses(solver, joints), joints)
+
+    assert valid.all()
+    torch.testing.assert_close(qpos, joints, rtol=0.0, atol=5e-6)
+
+
+@pytest.mark.no_sim
 def test_ur_nearest_respects_limits_requiring_periodic_shifts() -> None:
     joints = torch.tensor([[0.4, -1.1, 1.3, -0.7, 0.8, 0.2]])
     shifted = joints.clone()
