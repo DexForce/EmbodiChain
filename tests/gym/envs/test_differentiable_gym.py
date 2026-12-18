@@ -436,6 +436,24 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
     with pytest.raises(ValueError, match="actuator columns"):
         tr.advance(tr.initial, {"target": torch.zeros(2, 4)})
 
+    # A callable control is evaluated once per interval on that interval's state,
+    # with the same validation and target reordering as a held control.
+    seen_controls.clear()
+    visited: list[tuple[Any, int]] = []
+
+    def interval_control(interval_state: Any, interval: int) -> dict[str, torch.Tensor]:
+        visited.append((interval_state, interval))
+        return {"target": torch.tensor([[1.0, 2.0], [3.0, 4.0]]) + interval}
+
+    tr.advance(tr.initial, interval_control)
+    assert [interval for _, interval in visited] == [0, 1]
+    assert visited[0][0] is tr.initial and visited[1][0] is not tr.initial
+    torch.testing.assert_close(
+        seen_controls[1]["target"], torch.tensor([[3.0, 2.0], [5.0, 4.0]])
+    )
+    with pytest.raises(ValueError, match="target and/or wrench"):
+        tr.advance(tr.initial, lambda _state, _interval: {"joint_f": torch.zeros(2)})
+
     # Topology revision change must invalidate check_current() immediately.
     sim.spawn_result.topology_revision = 2
     with pytest.raises(RuntimeError, match="Differentiable scene changed"):
@@ -793,6 +811,43 @@ def test_managed_env_initial_physical_state_graph_mode_and_ppo_hooks() -> None:
     # 3. Managed DifferentiableEnv disables shared EmbodiedEnv rollout hooks so
     #    SyncCollector populates reward/done itself when running PPO/GRPO.
     assert _resolve_rollout_hooks(env) == (None, None)
+
+    # 4. Interval control replaces _map_action, threads task memory through the
+    #    intervals and hands the last memory to _evaluate_transition.
+    def advance(state, control):
+        for interval in range(3):
+            step = control(state, interval)["wrench"]
+            state = _StateObj({"x": state.physical["x"] + step})
+        return state, {}
+
+    def map_interval_action(state, action, task, interval):
+        gain = task["gain"] + 1.0
+        return {"wrench": gain * action}, {**task, "gain": gain}
+
+    def evaluate(previous, action, successor, task):
+        done = torch.zeros(3, dtype=torch.bool)
+        return successor.physical["x"][:, 0], done, done, task, {}
+
+    env.graph_capture_mode = False
+    env._interval_control = True
+    env.cfg = SimpleNamespace(ignore_terminations=False)
+    env.single_action_space = SimpleNamespace(shape=(1,))
+    env.max_episode_steps = 100
+    env._elapsed_steps = torch.zeros(3, dtype=torch.long)
+    env._state = _StateObj({"x": torch.zeros(3, 1)})
+    env._task_state = {"gain": torch.zeros(3, 1)}
+    env._executor.advance = advance
+    env._map_action = lambda state, action: pytest.fail("held control was used")
+    env._map_interval_action = map_interval_action
+    env._evaluate_transition = evaluate
+    env._observe = lambda state, task: state.physical["x"]
+    action = torch.ones(3, 1, requires_grad=True)
+    _, reward, _, _, _ = env.step(action)
+    # Gains 1, 2 and 3 over the three intervals.
+    torch.testing.assert_close(reward, torch.full((3,), 6.0))
+    torch.testing.assert_close(env._task_state["gain"], torch.full((3, 1), 3.0))
+    (grad,) = torch.autograd.grad(reward.sum(), action)
+    torch.testing.assert_close(grad, torch.full((3, 1), 6.0))
 
 
 def test_differentiable_trainer_and_collector_spec_guards(tmp_path: Path) -> None:

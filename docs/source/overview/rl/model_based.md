@@ -285,6 +285,7 @@ read-only functional tensors:
 | `_initial_physical_state(ids, rng, base)` | Optional hook returning a full-batch detached `FunctionalSolverState` for randomized initial physical coordinates (use `_functional_state_from_mujoco` in `dynamics` mode). Returning `None` resets to `base`. |
 | `_initial_task_state(ids, rng)` | Return batched task memory for the selected `ids` in selection order using the supplied generator. |
 | `_map_action(state, action)` | Map policy actions to named solver inputs while preserving action and state gradients. |
+| `_map_interval_action(state, action, task, interval)` | Optional replacement for `_map_action`, used when the task class sets `_interval_control = True`. Called at the start of every physics interval with that interval's state, it returns the interval control and the task memory carried to the next interval. Use it for controls that change inside one control step, such as actuator dynamics. |
 | `_observe(state, task)` | Compute the observation tensor or `TensorDict` purely from functional state without sampling, mutation, or live simulation reads. |
 | `_evaluate_transition(previous, action, successor, task)` | Return `(reward, terminated, truncated, next_task_state, info)` with device-local float rewards and boolean flags of shape `[num_envs]`. |
 | `_differentiation_signals()` | Optional hook returning extra per-transition `info` signal names exposed on `DifferentiationSpec.signals` (defaults to `{"contact_impulse"}` for `dynamics` with `num_substeps=1`). |
@@ -360,7 +361,10 @@ Mode-specific input contracts:
   `num_substeps` inside each interval. Never call `sim.update()` inside a
   functional transition. Normal contact impulses (`info["contact_impulse"]`)
   are aggregated across intervals when `mode == "dynamics"` and
-  `num_substeps == 1`.
+  `num_substeps == 1`. One control is held for all intervals unless the task
+  opts into `_interval_control`, in which case `_map_interval_action` supplies
+  the control of each interval and the task memory it returns for the last
+  interval is passed to `_evaluate_transition`.
 - **Same-step selective reset.** Finished rows reset inside `step()` via Spawn
   replica names while preserving unselected rows' autograd graphs and exposing
   the full pre-reset graph-connected batch in `info["terminal_observation"]`.
