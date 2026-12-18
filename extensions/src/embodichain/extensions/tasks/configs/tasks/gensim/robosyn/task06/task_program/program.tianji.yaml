@@ -1,0 +1,318 @@
+program_id: robosyn_drawer_open_place
+instruction: Open the drawer with the right gripper, place the tomato inside with
+  the left gripper, and return both arms to their initial postures.
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: drawer_preshape
+    instruction: Preshape the right hand for the handle.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_open
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_approach
+    instruction: Move to the archived handle pregrasp pose.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_pregrasp
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_reach
+    instruction: Approach the handle along its rail axis.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_reach
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_clamp
+    instruction: Close the right gripper on the handle.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_close
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_pull
+    instruction: Pull the moving tray to the open rail window.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_pull
+        resources:
+          primary: right
+    validators:
+    - kind: articulation_joint_position
+      articulation: drawer
+      joint: slide_rails
+      minimum_position: 0.195
+      maximum_position: 0.201
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: drawer_loosen
+    instruction: Loosen the fingers before withdrawing from the handle.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_loosen
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: drawer_withdraw
+    instruction: Withdraw the released hand away from the moving tray.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: drawer_withdraw
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: open_drawer
+    instruction: Fully release the handle and let the open drawer settle.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: drawer_jaw_open
+    post:
+    - kind: wait_stable
+      entity: drawer
+      preset: open_rail
+    validators:
+    - kind: articulation_joint_position
+      articulation: drawer
+      joint: slide_rails
+      minimum_position: 0.195
+      maximum_position: 0.201
+    contract:
+      outcomes:
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: park_right_via_before_tomato
+    instruction: Move the right arm through the archived work-standby clearance waypoint.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_work_via
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: park_right_before_tomato
+    instruction: Move the right arm to its archived work standby posture.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: pick_tomato
+    instruction: Grasp and lift the tomato with the left hand.
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: tomato
+        resources:
+          primary: left
+    validators:
+    - kind: object_lifted
+      object: tomato
+      minimum_lift: 0.06
+    contract:
+      outcomes:
+      - kind: validator
+        ref: 0
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: lower_to_drawer_entry
+    instruction: Carry the held tomato to the drawer entry using the retained route.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          target: drawer_entry_clearance
+        resources:
+          primary: left
+    contract:
+      prerequisites:
+      - kind: held
+        ref: tomato
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: place_tomato
+    instruction: Lower the tomato into the open tray, release it, and withdraw.
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: tomato
+        inside: inside__drawer__tomato
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: tomato
+      preset: tomato_settled
+    validators:
+    - kind: articulation_joint_position
+      articulation: drawer
+      joint: slide_rails
+      minimum_position: 0.195
+      maximum_position: 0.201
+    - kind: condition
+      ref: tomato_contained
+    contract:
+      prerequisites:
+      - kind: held
+        ref: tomato
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+  - kind: segment
+    name: return_left
+    instruction: Return the left arm to its initial posture without disturbing the
+      tomato.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    validators:
+    - kind: condition
+      ref: tomato_contained
+    - kind: condition
+      ref: left_home
+    contract:
+      outcomes:
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+  - kind: segment
+    name: return_right
+    instruction: Confirm the right arm is home and the drawer and tomato remain in
+      place.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right_home
+    validators:
+    - kind: condition
+      ref: rail_open
+    - kind: condition
+      ref: tomato_contained
+    - kind: condition
+      ref: right_home
+    contract:
+      outcomes:
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: validator
+        ref: 2

@@ -1,0 +1,11 @@
+task_key: robosyn_items_handover
+title: RoboSyn Pen Handover
+summary: Pass the pen between hands, insert it into its holder and return both arms.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+    note: Precompute receiver grasp labels in the same state directory before running.
+  tianji:
+    config: task.tianji.yaml

@@ -1,0 +1,404 @@
+environment_id: robosyn_handle_basket_workcell
+physics: default
+max_episode_steps: 1100
+max_episodes: 1
+env:
+  control_parts:
+  - left_arm
+  - left_eef
+  - right_arm
+  - right_eef
+  target_control_frequency: 25
+  events:
+    settle_loaded_scene:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - uid: milk
+        - uid: basket
+        min_steps: 20
+        max_steps: 240
+        check_interval_steps: 2
+        required_stable_checks: 5
+        timeout_behavior: raise
+simulation:
+  light:
+    direct:
+    - uid: light_0
+      light_type: point
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 5.0
+      init_pos:
+      - 0.8
+      - 0.0
+      - 2.0
+      radius: 20.0
+  background:
+  - uid: table
+    shape:
+      shape_type: Cube
+      size:
+      - 1.0
+      - 1.0
+      - 0.1
+      visual_material:
+        uid: white_table_mat
+        base_color:
+        - 1.0
+        - 1.0
+        - 1.0
+        - 1.0
+        metallic: 0.0
+        roughness: 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_scale:
+    - 1
+    - 1
+    - 1
+    body_type: kinematic
+    init_pos:
+    - 0.725
+    - -1.3877787807814457e-17
+    - 0.775
+    init_rot:
+    - 0
+    - 0
+    - 0
+  rigid_object:
+  - uid: milk
+    shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task02/inputs/assets/generated_workcell/milk.obj
+      compute_uv: false
+      collision:
+        approximation: convex_hull
+    attrs:
+      mass_props:
+        mass: 0.05
+      material_props:
+        static_friction: 2.0
+        dynamic_friction: 2.0
+        restitution: 0.01
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      rigid_props:
+        max_depenetration_velocity: 0.4
+        min_position_iters: 32
+        min_velocity_iters: 8
+    init_pos:
+    - 0.61
+    - 0.22
+    - 0.83
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    init_rot:
+    - 90
+    - 0
+    - 0
+  - uid: basket
+    shape:
+      shape_type: Compound
+      parts:
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-00-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-00-1.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-00-2.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-01-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-01-1.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-01-3.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-02-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-03-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-04-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-05-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-06-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-07-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-08-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-09-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-10-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-10-1.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-12-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-13-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-14-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-14-1.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-14-2.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-15-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-15-1.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-15-2.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-16-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-17-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-18-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-19-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-20-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-21-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-22-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-23-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-24-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-25-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-26-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-27-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-28-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-29-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-30-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-31-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-32-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-33-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-34-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-35-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Mesh
+          fpath: RoboSynAssets/task02/variants/basin-and-grip/parts/hull-36-0.obj
+          collision:
+            approximation: convex_hull
+      - shape:
+          shape_type: Cube
+          size:
+          - 0.116
+          - 0.013000000000000001
+          - 0.107
+        position:
+        - 0.0
+        - 0.0095
+        - -0.006499999999999999
+      - shape:
+          shape_type: Cube
+          size:
+          - 0.102
+          - 0.0145
+          - 0.016
+        position:
+        - 0.0
+        - 0.245
+        - 0.041
+    attrs:
+      mass_props:
+        mass: 0.025
+        inertia:
+        - 0.00027131769456900656
+        - 0.00038994872011244297
+        - 0.0002918675309047103
+        com_position:
+        - -0.0015180847840383649
+        - 0.07705292105674744
+        - 0.002610601717606187
+        com_quaternion:
+        - -0.04182752966880798
+        - -0.017970643937587738
+        - -0.003508483525365591
+        - 0.998957097530365
+      material_props:
+        static_friction: 4.0
+        dynamic_friction: 3.8
+        restitution: 0.01
+      collision_props:
+        contact_offset: 0.003
+        rest_offset: 0.001
+      rigid_props:
+        max_depenetration_velocity: 0.4
+        min_position_iters: 32
+        min_velocity_iters: 8
+    init_pos:
+    - 0.63
+    - -0.13
+    - 0.83
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    init_rot:
+    - 90
+    - 0
+    - 0
+    visuals:
+    - id: generated_basket
+      representation:
+        shape_type: Mesh
+        fpath: RoboSynAssets/task02/variants/basin-and-grip/basket.obj
+        compute_uv: false

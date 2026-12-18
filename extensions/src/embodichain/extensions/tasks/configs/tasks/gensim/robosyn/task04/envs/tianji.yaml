@@ -1,0 +1,156 @@
+environment_id: robosyn_table_rearrangement_workcell
+physics: default
+max_episode_steps: 750
+max_episodes: 1
+env:
+  control_parts:
+  - left_arm
+  - left_eef
+  - right_arm
+  - right_eef
+  target_control_frequency: 25
+  events:
+    settle_objects:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - uid: plate
+        - uid: fork
+        - uid: spoon
+        min_steps: 20
+        max_steps: 150
+        check_interval_steps: 2
+        required_stable_checks: 5
+        timeout_behavior: raise
+simulation:
+  background:
+  - uid: table
+    shape:
+      shape_type: Cube
+      size:
+      - 1.0
+      - 0.9999999999999999
+      - 0.1
+      visual_material:
+        uid: white_table_mat
+        base_color:
+        - 1.0
+        - 1.0
+        - 1.0
+        - 1.0
+        metallic: 0.0
+        roughness: 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.01
+    body_scale:
+    - 1
+    - 1
+    - 1
+    body_type: kinematic
+    init_pos:
+    - 0.7250000000000001
+    - 0.0
+    - 0.775
+    init_rot:
+    - 0
+    - 0
+    - 0
+  rigid_object:
+  - uid: plate
+    shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task04/inputs/assets/generated_workcell/plate.obj
+      compute_uv: false
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    init_pos:
+    - 0.49938212292612727
+    - -6.842240205917616e-05
+    - 0.8275
+    init_rot:
+    - 0
+    - 0
+    - 0
+    attrs: {}
+  - uid: fork
+    shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task04/inputs/assets/generated_workcell/fork.obj
+      compute_uv: false
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    init_pos:
+    - 0.529
+    - -0.22
+    - 0.8275
+    attrs:
+      mass_props:
+        mass: 0.01
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.05
+      collision_props:
+        contact_offset: 0.0015
+        rest_offset: 0.0
+      rigid_props:
+        min_position_iters: 16
+        min_velocity_iters: 4
+    init_rot:
+    - 0
+    - 0
+    - -145.0
+  - uid: spoon
+    shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task04/inputs/assets/generated_workcell/spoon.obj
+      compute_uv: false
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    init_pos:
+    - 0.482
+    - 0.255
+    - 0.8275
+    attrs:
+      mass_props:
+        mass: 0.01
+      material_props:
+        static_friction: 0.95
+        dynamic_friction: 0.9
+        restitution: 0.05
+      collision_props:
+        contact_offset: 0.0015
+        rest_offset: 0.0
+      rigid_props:
+        min_position_iters: 16
+        min_velocity_iters: 4
+    init_rot:
+    - 0
+    - 0
+    - 145.0
+  light:
+    direct:
+    - uid: light_0
+      light_type: point
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 5.0
+      init_pos:
+      - 0.8
+      - 0.0
+      - 2.0
+      radius: 20.0

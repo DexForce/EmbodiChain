@@ -1,0 +1,10 @@
+task_key: robosyn_water_pouring
+title: RoboSyn Dry Pouring Motion
+summary: Tilt an empty bottle toward the cup, then set both objects down. No liquid is simulated.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+  tianji:
+    config: task.tianji.yaml

@@ -1,0 +1,169 @@
+integration_id: robosyn_item_assembly_tianji
+program_id: robosyn_item_assembly
+requires:
+  scene_contract: robosyn_item_assembly_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_item_assembly_scene
+  registry_id: robosyn_item_assembly_registry
+  rigid_objects:
+  - entity_id: table
+    dynamics: static
+  - entity_id: right_tube
+    simulation_uid: guijiao1
+    dynamics: dynamic
+    semantic_type: centrifuge_tube
+    affordances:
+    - entity_id: right_tube_grasp
+      kind: antipodal_grasp
+  - entity_id: left_tube
+    simulation_uid: guijiao2
+    dynamics: dynamic
+    semantic_type: centrifuge_tube
+    affordances:
+    - entity_id: left_tube_grasp
+      kind: antipodal_grasp
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.052
+      lift_height: 0.098
+      hand_interp_steps: 11
+      grasp_settle_steps: 7
+      grasp_commit_fraction: 0.84
+      fixed_object_to_eef:
+        position:
+        - -0.009999999999999998
+        - 0.010738859436028984
+        - 0.04751801448596396
+        rotation_matrix:
+        - - 0
+          - -1
+          - 0
+        - - -0.9755345439458566
+          - 0.0
+          - -0.2198462043528375
+        - - 0.2198462043528375
+          - 0.0
+          - -0.9755345439458566
+      approach_along_grasp_axis: true
+    simulation.move_held_object:
+      kind: move_held_object
+    simulation.park:
+      kind: move_joints
+    place:
+      kind: place
+      approach_lift_height: 0.001
+      lift_height: 0.105
+      cartesian_approach: true
+      cartesian_waypoint_count: 3
+      hand_interp_steps: 16
+      release_settle_steps: 20
+      preserve_current_object_orientation: true
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_held_object
+    routes:
+    - object_id: right_tube
+      target_id: right_docking_datum
+      pose:
+        kind: scene_entity
+        entity_id: table
+        relative_pose:
+          position:
+          - -0.13500000000000012
+          - -0.096
+          - 0.0707502774606058
+          rotation_matrix:
+          - - 1.6653345369377348e-16
+            - -1.0000000000000002
+            - -1.734723475976807e-18
+          - - 0.999877096851546
+            - 1.6653345369377348e-16
+            - -0.015677729163517354
+          - - 0.015677729163517354
+            - 0.0
+            - 0.999877096851546
+    - object_id: left_tube
+      target_id: horizontal_end_to_end
+      waypoints:
+      - kind: scene_entity
+        entity_id: right_tube
+        relative_pose:
+          position:
+          - 0.20393498510399347
+          - 0.00039295794602058716
+          - 0.05506877361586165
+          rotation_matrix:
+          - - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 1.0
+      - kind: scene_entity
+        entity_id: right_tube
+        relative_pose:
+          position:
+          - 0.20307271000000002
+          - 0.00039295794602058716
+          - 7.553328902661343e-05
+          rotation_matrix:
+          - - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 1.0
+      pose:
+        kind: scene_entity
+        entity_id: right_tube
+        relative_pose:
+          position:
+          - 0.16527271000000002
+          - 0.00039295794602058716
+          - 7.553328902661343e-05
+          rotation_matrix:
+          - - 1.0
+            - 0.0
+            - 0.0
+          - - 0.0
+            - 1.0
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 1.0
+  - kind: park
+  settle_presets:
+    dock_still:
+      min_steps: 12
+      max_steps: 55
+      check_interval_steps: 1
+      required_stable_checks: 6
+      measurement: pose_delta
+      linear_velocity_threshold: 0.018
+      angular_velocity_threshold: 0.18

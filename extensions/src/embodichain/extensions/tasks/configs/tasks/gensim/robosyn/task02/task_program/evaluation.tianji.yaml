@@ -1,0 +1,64 @@
+graph:
+  roots:
+  - carton_contained
+  - left_home
+  - right_home
+  rules:
+    carton_contained:
+      kind: corner_containment_in_object
+      bindings:
+        pose: rigid_objects/milk_carton/frame
+        frame: rigid_objects/basket/frame
+      params:
+        corners:
+        - - -0.02220903
+          - 0
+          - -0.01850808
+        - - -0.02220903
+          - 0
+          - 0.01844889
+        - - -0.02220903
+          - 0.10429779
+          - -0.01850808
+        - - -0.02220903
+          - 0.10429779
+          - 0.01844889
+        - - 0.02215499
+          - 0
+          - -0.01850808
+        - - 0.02215499
+          - 0
+          - 0.01844889
+        - - 0.02215499
+          - 0.10429779
+          - -0.01850808
+        - - 0.02215499
+          - 0.10429779
+          - 0.01844889
+        lower:
+        - -0.08
+        - -0.006
+        - -0.0755
+        upper:
+        - 0.08
+        - 0.155
+        - 0.0755
+        tolerance: 0.0
+    left_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/left_home/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.035
+    right_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/right/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.035
+final_acceptance:
+- carton_contained
+- left_home
+- right_home

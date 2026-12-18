@@ -1,0 +1,160 @@
+integration_id: robosyn_click_bell_tianji
+program_id: robosyn_click_bell
+requires:
+  scene_contract: robosyn_click_bell_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_click_bell_scene
+  registry_id: robosyn_click_bell_registry
+  rigid_objects:
+  - entity_id: table
+    simulation_uid: table
+    dynamics: static
+  articulations:
+  - entity_id: bell
+    simulation_uid: button
+  links:
+  - entity_id: bell_button
+    articulation_id: bell
+    native_link_name: button_cover
+profile:
+  defaults: {}
+  skill_options:
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_end_effector
+    routes:
+    - target_id: bell_pregrasp
+      poses:
+      - - 1.0
+        - 1.2246467991473532e-16
+        - 0.0
+        - 0.6986835007301316
+        - 1.2246467991473532e-16
+        - -1.0
+        - 0.0
+        - 0.2963398598935496
+        - 0.0
+        - 0.0
+        - -1.0
+        - 0.9778369168479013
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: bell_press
+      poses:
+      - - 1.0
+        - 1.2246467991473532e-16
+        - 0.0
+        - 0.6986835007301316
+        - 1.2246467991473532e-16
+        - -1.0
+        - 0.0
+        - 0.2963398598935496
+        - 0.0
+        - 0.0
+        - -1.0
+        - 0.9472369168479013
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 1.0
+        - 1.2246467991473532e-16
+        - 0.0
+        - 0.6986835007301316
+        - 1.2246467991473532e-16
+        - -1.0
+        - 0.0
+        - 0.2963398598935496
+        - 0.0
+        - 0.0
+        - -1.0
+        - 0.9242869168479013
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 1.0
+        - 1.2246467991473532e-16
+        - 0.0
+        - 0.6986835007301316
+        - 1.2246467991473532e-16
+        - -1.0
+        - 0.0
+        - 0.2963398598935496
+        - 0.0
+        - 0.0
+        - -1.0
+        - 0.9089869168479013
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 1.0
+        - 1.2246467991473532e-16
+        - 0.0
+        - 0.6986835007301316
+        - 1.2246467991473532e-16
+        - -1.0
+        - 0.0
+        - 0.2963398598935496
+        - 0.0
+        - 0.0
+        - -1.0
+        - 0.9013369168479013
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - target_id: bell_withdraw
+      poses:
+      - - 1.0
+        - 1.2246467991473532e-16
+        - 0.0
+        - 0.6986835007301316
+        - 1.2246467991473532e-16
+        - -1.0
+        - 0.0
+        - 0.2963398598935496
+        - 0.0
+        - 0.0
+        - -1.0
+        - 0.9395869168479013
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+      - - 1.0
+        - 1.2246467991473532e-16
+        - 0.0
+        - 0.6986835007301316
+        - 1.2246467991473532e-16
+        - -1.0
+        - 0.0
+        - 0.2963398598935496
+        - 0.0
+        - 0.0
+        - -1.0
+        - 0.9778369168479013
+        - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  - kind: park
+  settle_presets:
+    bell_released:
+      kind: joint_position_and_stability
+      entity: bell
+      joint: press
+      target: 0.0
+      tolerance: 0.0015
+      duration: 0.24
+      timeout: 2.0
+      position_drift: 0.00035

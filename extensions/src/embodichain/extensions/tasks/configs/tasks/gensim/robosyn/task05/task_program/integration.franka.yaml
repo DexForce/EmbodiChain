@@ -1,0 +1,164 @@
+integration_id: robosyn_items_handover_franka
+program_id: robosyn_items_handover
+requires:
+  scene_contract: robosyn_items_handover_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_items_handover_scene
+  registry_id: robosyn_items_handover_registry
+  rigid_objects:
+  - entity_id: pen
+    simulation_uid: pen
+    dynamics: dynamic
+    semantic_type: pen
+    affordances:
+    - entity_id: pen_grasp
+      kind: antipodal_grasp
+  - entity_id: pen_holder
+    simulation_uid: holder
+    dynamics: dynamic
+    semantic_type: container
+    affordances:
+    - entity_id: inside__pen_holder__pen
+      kind: container
+      native_name: interior
+      object_target_pose:
+        position:
+        - 0.0
+        - 0.105
+        - 0.0
+        rotation_matrix:
+        - - 0.0
+          - 0.5000000000000002
+          - -0.8660254037844386
+        - - 1.0
+          - 0.0
+          - 0.0
+        - - 0.0
+          - -0.8660254037844386
+          - -0.5000000000000002
+profile:
+  defaults: {}
+  grounding_providers:
+    hand_over: simulation.configured_handover_pose
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.048
+      lift_height: 0.044
+      hand_interp_steps: 11
+      grasp_settle_steps: 4
+      grasp_commit_fraction: 0.84
+      fixed_object_to_eef:
+        position:
+        - -0.02673748156428337
+        - -0.013725656948983669
+        - 0.03486579954624176
+        rotation_matrix:
+        - - -0.08814599364995956
+          - -0.9807665944099426
+          - 0.1741471290588379
+        - - -0.9241617321968079
+          - 0.1457560658454895
+          - 0.3531009256839752
+        - - -0.37169256806373596
+          - -0.12981566786766052
+          - -0.9192347526550293
+      approach_along_grasp_axis: true
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.045
+      grasp_retract_distance: 0.034
+      lift_height: 0.027
+      hand_interp_steps: 10
+      hold_steps: 6
+      retreat_steps: 11
+      retreat_distance: 0.061
+      receive_approach_tolerance_deg: 32
+    place:
+      kind: place
+      hand_interp_steps: 18
+      lift_height: 0.041
+      approach_lift_height: 0.042
+      cartesian_approach: true
+      cartesian_waypoint_count: 3
+      release_settle_steps: 14
+    simulation.park:
+      kind: move_joints
+    simulation.move_end_effector:
+      kind: move_end_effector
+      preserve_cartesian_samples: false
+    simulation.move_held_object:
+      kind: move_held_object
+runtime_services:
+  handover_pose_providers:
+  - kind: configured_pose
+    final_position:
+    - 0.6
+    - 0
+    - 0.965
+    final_quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  settle_presets:
+    pen_still:
+      min_steps: 10
+      max_steps: 65
+      check_interval_steps: 1
+      required_stable_checks: 5
+      measurement: pose_delta
+      linear_velocity_threshold: 0.022
+      angular_velocity_threshold: 0.3
+  registered_semantic_lowerers:
+  - kind: park
+  - kind: move_end_effector
+    routes:
+    - target_id: raise_left_clear_of_work
+      poses:
+      # Retreat in the release orientation before turning the wrist to park.
+      - [-0.121408658404, 0.506011588628, -0.853939230764, 0.53748,
+         0.95068075598, 0.306657979636, 0.046550872539, 0.145,
+         0.285422560203, -0.806171914482, -0.518286413508, 1.12,
+         0.0, 0.0, 0.0, 1.0]
+  - kind: move_held_object
+    routes:
+    - object_id: pen
+      target_id: pen_exchange_prepose
+      pose:
+        kind: pose
+        position:
+        - 0.6
+        - -0.08
+        - 0.94
+        quaternion_xyzw:
+        - 0.3826834323650898
+        - 0.0
+        - 0.0
+        - 0.9238795325112867
+      preserve_current_object_orientation: false

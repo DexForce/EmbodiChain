@@ -1,0 +1,206 @@
+environment_id: robosyn_water_pouring_workcell_dry
+physics: default
+max_episode_steps: 2200
+max_episodes: 1
+env:
+  control_parts:
+  - left_arm
+  - left_eef
+  - right_arm
+  - right_eef
+  target_control_frequency: 25
+  events:
+    settle_objects:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - uid: cup
+        - uid: bottle
+        min_steps: 20
+        max_steps: 220
+        check_interval_steps: 2
+        required_stable_checks: 5
+        timeout_behavior: raise
+    record_main_camera:
+      func: record_camera_data
+      mode: interval
+      interval_step: 1
+      is_global: true
+      params:
+        name: main
+        resolution:
+        - 1280
+        - 720
+        intrinsics:
+        - 885
+        - 885
+        - 640
+        - 360
+        eye:
+        - 1.19
+        - 0.41
+        - 1.59
+        target:
+        - 0.62
+        - 0.015
+        - 1.03
+        up:
+        - 0
+        - 0
+        - 1
+        fps: null
+        max_env_num: 1
+        save_path: video
+simulation:
+  background:
+  - uid: table
+    shape:
+      shape_type: Cube
+      size:
+      - 1.0
+      - 1.0
+      - 0.1
+      visual_material:
+        uid: white_table_mat
+        base_color:
+        - 1.0
+        - 1.0
+        - 1.0
+        - 1.0
+        metallic: 0.0
+        roughness: 1.0
+    attrs:
+      mass_props:
+        mass: 10.0
+      material_props:
+        static_friction: 0.72
+        dynamic_friction: 0.72
+        restitution: 0.0
+    body_scale:
+    - 1
+    - 1
+    - 1
+    body_type: static
+    init_pos:
+    - 0.7250000000000001
+    - -1.3877787807814457e-17
+    - 0.775
+    init_rot:
+    - 0
+    - 0
+    - 0
+  rigid_object:
+  - uid: cup
+    shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task03/variants/fluid-a006/cup-planar-support.obj
+      collision:
+        approximation: convex_hull
+    attrs:
+      mass_props:
+        mass: 0.03
+        inertia:
+        - - 1.2659461083608443e-05
+          - -1.2298419758541033e-08
+          - 4.951323759337124e-08
+        - - -1.2298419758541033e-08
+          - 1.256602908354044e-05
+          - 1.9741364054646748e-07
+        - - 4.951323759337124e-08
+          - 1.9741364054646748e-07
+          - 9.322104006957101e-06
+        com_position:
+        - 0.0004707144237683865
+        - 0.0009730502548145278
+        - 0.004109890844334934
+      material_props:
+        static_friction: 1.06
+        dynamic_friction: 1.06
+        restitution: 0.0
+      collision_props:
+        contact_offset: 0.0006
+        rest_offset: 0.0001
+    init_pos:
+    - 0.649855543970722
+    - 0.09278799335140572
+    - 0.8560255800000001
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    init_rot:
+    - 0
+    - 0
+    - 0
+    visual_shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task03/inputs/assets/generated_workcell/cup.obj
+      compute_uv: false
+  - uid: bottle
+    shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task03/inputs/assets/generated_workcell/bottle.obj
+      compute_uv: false
+      collision:
+        approximation: convex_decomposition
+        max_hulls: 8
+    attrs:
+      mass_props:
+        mass: 0.01
+        inertia:
+        - - 4.7219602246459045e-05
+          - -3.75188931300847e-09
+          - -3.8025776105702825e-09
+        - - -3.75188931300847e-09
+          - 5.386437741143563e-06
+          - 2.975006354713592e-08
+        - - -3.8025776105702825e-09
+          - 2.975006354713592e-08
+          - 4.7218425335223857e-05
+        com_position:
+        - -1.3349484785890256e-05
+        - 0.1159821083216347
+        - 9.766352404864305e-05
+      material_props:
+        static_friction: 1.06
+        dynamic_friction: 1.06
+        restitution: 0.0
+      collision_props:
+        contact_offset: 0.0006
+        rest_offset: 0.0001
+    init_pos:
+    - 0.651266064468917
+    - -0.12539664638679268
+    - 0.8290000000000001
+    init_rot:
+    - 90
+    - 0
+    - 0
+    body_scale:
+    - 1.0
+    - 1.0
+    - 1.0
+    visual_shape:
+      shape_type: Mesh
+      fpath: RoboSynAssets/task03/variants/open-bottle-visual-a001/uncapped-bottle.obj
+      compute_uv: false
+  light:
+    direct:
+    - uid: light_0
+      light_type: point
+      color:
+      - 1.0
+      - 1.0
+      - 1.0
+      intensity: 5.0
+      init_pos:
+      - 0.8
+      - 0.0
+      - 2.0
+      radius: 20.0
+physics_config:
+  physics_dt: 0.005
+  enable_ccd: true
+render_cfg:
+  renderer: rt

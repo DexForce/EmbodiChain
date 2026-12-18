@@ -1,0 +1,33 @@
+graph:
+  roots: [rail_open, tomato_contained, left_home, right_home]
+  rules:
+    rail_open:
+      kind: joint_range
+      bindings: {position: articulations/drawer/qpos/slide_rails}
+      params: {lower: 0.195, upper: 0.201}
+    tomato_contained:
+      kind: corner_containment
+      bindings: {pose: rigid_objects/tomato/frame, frame: links/drawer_handle/frame}
+      params:
+        # Conservative corners of the archived tomato OBJ bounds.
+        corners:
+        - [-0.0280666, -0.02776615, -0.01607229]
+        - [-0.0280666, -0.02776615, 0.01607229]
+        - [-0.0280666, 0.02776615, -0.01607229]
+        - [-0.0280666, 0.02776615, 0.01607229]
+        - [0.0280666, -0.02776615, -0.01607229]
+        - [0.0280666, -0.02776615, 0.01607229]
+        - [0.0280666, 0.02776615, -0.01607229]
+        - [0.0280666, 0.02776615, 0.01607229]
+        lower: [-0.0805, -0.0805, 0.004]
+        upper: [0.0805, 0.0805, 0.069]
+        tolerance: 0.0
+    left_home:
+      kind: command_preset_match
+      bindings: {position: robot/left/motion/qpos}
+      params: {preset: park, tolerance: 0.035}
+    right_home:
+      kind: command_preset_match
+      bindings: {position: robot/right_home/motion/qpos}
+      params: {preset: park, tolerance: 0.035}
+final_acceptance: [rail_open, tomato_contained, left_home, right_home]

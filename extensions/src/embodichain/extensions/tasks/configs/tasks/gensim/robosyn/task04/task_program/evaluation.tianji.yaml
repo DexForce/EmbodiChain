@@ -1,0 +1,79 @@
+graph:
+  roots:
+  - fork_on_side
+  - fork_flat
+  - spoon_on_side
+  - spoon_flat
+  - plate_stable
+  - left_home
+  - right_home
+  rules:
+    fork_on_side:
+      kind: near_frame_target
+      bindings:
+        position: rigid_objects/fork/pose
+        reference: rigid_objects/plate/frame
+      params:
+        displacement:
+        - 2.856598468497396e-05
+        - -0.1601795324217528
+        - 0.015215675354003907
+        tolerance: 0.035
+    fork_flat:
+      kind: upright
+      bindings:
+        pose: rigid_objects/fork/frame
+      params:
+        maximum_tilt_degrees: 15
+    spoon_on_side:
+      kind: near_frame_target
+      bindings:
+        position: rigid_objects/spoon/pose
+        reference: rigid_objects/plate/frame
+      params:
+        displacement:
+        - 4.583306610584259e-05
+        - 0.1598340288363397
+        - 0.015782310605049133
+        tolerance: 0.035
+    spoon_flat:
+      kind: upright
+      bindings:
+        pose: rigid_objects/spoon/frame
+      params:
+        maximum_tilt_degrees: 15
+    plate_stable:
+      kind: inside_region
+      bindings:
+        position: rigid_objects/plate/pose
+      params:
+        lower:
+        - 0.48438212292612726
+        - -0.015068422402059176
+        - 0.8125
+        upper:
+        - 0.5143821229261273
+        - 0.014931577597940823
+        - 0.8425
+    left_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/left/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+    right_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/right/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+final_acceptance:
+- fork_on_side
+- fork_flat
+- spoon_on_side
+- spoon_flat
+- plate_stable
+- left_home
+- right_home

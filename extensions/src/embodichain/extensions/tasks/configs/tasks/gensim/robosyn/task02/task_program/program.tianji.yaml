@@ -1,0 +1,416 @@
+program_id: robosyn_handle_basket
+targets:
+  basket_center_on_table:
+    kind: pose
+    position:
+    - 0.63
+    - 0.073
+    - 0.8337944898605346
+    quaternion_xyzw:
+    - 0.7071067811865476
+    - 0.0
+    - 0.0
+    - 0.7071067811865476
+  basket_carry_target:
+    kind: pose
+    position:
+    - 0.63
+    - 0.071
+    - 0.898
+    quaternion_xyzw:
+    - 0.7071067811865476
+    - 0.0
+    - 0.0
+    - 0.7071067811865476
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: carton_preshape
+    instruction: Open the left fingers for the carton.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: carton_jaw_open
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: carton_approach
+    instruction: Move to the archived carton pregrasp.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: carton_pregrasp
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: carton_reach
+    instruction: Reach the original calibrated carton grip.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: carton_reach
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: carton_clamp
+    instruction: Close the fingers on the carton.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: carton_jaw_close
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: pick_bottle
+    instruction: Lift the milk carton while maintaining the grip.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: carton_lift_1
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: object_lifted
+      object: milk_carton
+      minimum_lift: 0.06
+  - kind: segment
+    name: carton_transport
+    instruction: Carry the carton along the archived basket approach.
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_transport_1
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_transport_2
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_transport_3
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_transport_4
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_transport_5
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_transport_6
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
+        assurance: projected
+      - kind: call_effect
+        ref: 2
+        assurance: projected
+      - kind: call_effect
+        ref: 3
+        assurance: projected
+      - kind: call_effect
+        ref: 4
+        assurance: projected
+      - kind: call_effect
+        ref: 5
+        assurance: projected
+  - kind: segment
+    name: carton_lower
+    instruction: Lower the carton into the basket.
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_lower_1
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_lower_2
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: carton_lower_3
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
+        assurance: projected
+      - kind: call_effect
+        ref: 2
+        assurance: projected
+  - kind: segment
+    name: carton_release
+    instruction: Release the carton inside the basket.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: carton_jaw_open
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: place_bottle
+    instruction: Withdraw the open left fingers and settle the carton.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: carton_withdraw
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+    validators:
+    - kind: condition
+      ref: carton_contained
+    post:
+    - kind: wait_stable
+      entity: milk_carton
+      preset: carton_settled
+  - kind: segment
+    name: park_left_before_right_pick
+    instruction: Return the left arm to its archived standby posture.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: pick_basket
+    instruction: Grasp and lift the loaded basket using the archived handle TCP.
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: basket
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: object_lifted
+      object: basket
+      minimum_lift: 0.01
+    - &id001
+      kind: condition
+      ref: carton_contained
+  - kind: segment
+    name: carry_basket
+    instruction: Carry the loaded basket across the table.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          target: basket_carry_target
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+      prerequisites:
+      - kind: held
+        ref: basket
+    validators:
+    - kind: object_near_target
+      object: basket
+      target: basket_carry_target
+      position_tolerance: 0.04
+    - *id001
+    post:
+    - kind: wait_stable
+      entity: basket
+      preset: basket_still
+  - kind: segment
+    name: set_loaded_basket_down
+    instruction: Set the loaded basket down and release the handle.
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: basket
+        at:
+          kind: target_ref
+          target: basket_center_on_table
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      prerequisites:
+      - kind: held
+        ref: basket
+    validators:
+    - &id002
+      kind: object_near_target
+      object: basket
+      target: basket_center_on_table
+      position_tolerance: 0.025
+    - *id001
+  - kind: segment
+    name: return_left
+    instruction: Return the left arm to its original posture.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left_home
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: return_right
+    instruction: Return the right arm to its original posture.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - *id002
+    - *id001
+instruction: Place the milk carton inside the basket, carry the loaded basket across
+  the table, set it down, and return both arms.
