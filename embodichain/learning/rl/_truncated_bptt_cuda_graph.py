@@ -502,6 +502,8 @@ class _TruncatedBPTTCUDAGraphRunner:
 
         B = int(env.num_envs)
         device = algo.device
+        divisor = float(horizon) if (is_ac and bool(algo.cfg.normalize_return)) else 1.0
+        row_loss_scale = 1.0 / (float(B) * divisor)
         ones = torch.ones(B, dtype=torch.float32, device=device)
         zeros = torch.zeros(B, dtype=torch.float32, device=device)
 
@@ -513,6 +515,8 @@ class _TruncatedBPTTCUDAGraphRunner:
         ent_list: list[torch.Tensor | None] = []
 
         stats = self._grad_stats
+        if stats is not None:
+            stats.row_loss_scale = row_loss_scale
         for t in range(horizon):
             obs_raw = obs
             obs_norm = self._normalize_obs_static(obs_raw)
@@ -537,8 +541,11 @@ class _TruncatedBPTTCUDAGraphRunner:
                 )
             if adjoint_max_norm > 0.0 and action.requires_grad:
                 action.register_hook(
-                    lambda grad, max_n=adjoint_max_norm, st=stats: clip_batched_gradient_norm(
-                        grad, max_n, st
+                    lambda grad, max_n=adjoint_max_norm, st=stats, rscale=row_loss_scale: clip_batched_gradient_norm(
+                        grad,
+                        max_n,
+                        st,
+                        row_loss_scale=rscale,
                     )
                 )
 
@@ -630,7 +637,6 @@ class _TruncatedBPTTCUDAGraphRunner:
             else:
                 discount = torch.where(done_list[t], ones, discount * gamma)
 
-        divisor = float(horizon) if (is_ac and bool(algo.cfg.normalize_return)) else 1.0
         objective = returns.mean() / divisor
         entropy_mean = entropy_accum.mean() / divisor
         if ent_coef != 0.0:

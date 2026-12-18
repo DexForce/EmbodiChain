@@ -264,6 +264,10 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         backward_loss = (
             loss if chunk.boundary_loss is None else loss + chunk.boundary_loss
         )
+        if rollout.action_gradient_stats is not None:
+            rollout.action_gradient_stats.row_loss_scale = float(
+                chunk.accumulation_scale
+            ) / float(returns.numel())
         self._accumulate_loss(
             rollout,
             loss=backward_loss,
