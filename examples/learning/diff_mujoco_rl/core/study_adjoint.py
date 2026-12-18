@@ -27,7 +27,8 @@ __all__ = []
 
 
 class _AdjointTrace:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, horizon: int = 16) -> None:
+        self.horizon = horizon
         self.folder = folder
         self.saved = 0
         self._clear()
@@ -77,7 +78,7 @@ class _AdjointTrace:
         self.flags.append((engine.last_adjoint_valid, engine.last_invalid_reason))
 
     def finish(self, steps: int, record: dict) -> dict:
-        if len(self.actions) != 16 or not self.flags or not self.peaks:
+        if len(self.actions) != self.horizon or not self.flags or not self.peaks:
             raise RuntimeError("missing physical substeps")
         valid, reason = map(torch.stack, zip(*self.flags))
         bad = (~valid).nonzero().cpu().numpy()

@@ -586,3 +586,43 @@ explicit load signals and keeps the state transition derivative. Both
 ablations use the same forward step as APG. The control-only variant retains
 the preceding cable reward. A single training seed measures paired outcomes
 on these scenes without estimating variance across training seeds.
+
+## Threaded assembly and persistence
+
+The opt-in `r11` study uses the paired SAT runtime above for both methods.
+The CAD contact field uses an interpolating quadratic B-spline so the normal
+is continuous across grid cells. Sample damping and the effective contact
+count ramp together over the first 15 micrometers of penetration. This
+changes the contact law in the forward pass as well as its derivative.
+Compare gradients with finite differences of the same contact law.
+
+The additional reward uses the measured translation and unwrapped angle,
+a 32-step drift estimate, and the axial servo tracking gap. It applies no
+action target, automatic locking, or terminal reset. Both tasks retain the
+original 450-step evaluation and the eight consecutive valid steps at the end.
+
+Use 256 parallel worlds and a 64-step update for APG and PPO. The short
+control accumulates four 16-step segments per update with the same frozen
+normalization window. Each run consumes 4,194,304 transitions in 256 batches.
+The preceding study used a different number of worlds and optimizer updates.
+Attribute path effects only within the matched study.
+
+```bash
+for task in nut forge_nut; do
+    for method in apg ppo no_force no_transfer short; do
+        if [ "$task" = forge_nut ] && [ "$method" = short ]; then continue; fi
+        python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+            --variant r11 --task "$task" --method "$method" --seed 11 \
+            --steps 4194304 --num-envs 256 --intervals 8 --eval-envs 256 \
+            --out runs/r11
+        python -m examples.learning.diff_mujoco_rl.study_states replay \
+            --run "runs/r11/${task}_${method}_11" \
+            --reference "runs/paired/${task}_apg_11/test.npz"
+    done
+done
+```
+
+Compare deterministic final actors on the same test states. Keep continuation
+stress tests separate from the official result. To measure uninterrupted
+holding, retain the terminal physical state and action history, freeze the
+policy clock at 449/450, and require every extra step to remain valid.

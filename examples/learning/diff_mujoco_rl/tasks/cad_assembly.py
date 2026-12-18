@@ -84,6 +84,30 @@ def _thread_score(z, turn, travel, pitch):
     )
 
 
+def _settling_score(
+    z: torch.Tensor,
+    angle: torch.Tensor,
+    dz: torch.Tensor,
+    turn: torch.Tensor,
+    axial_gap: torch.Tensor,
+    centered: torch.Tensor,
+) -> torch.Tensor:
+    """Credit stable seating and penalize stored axial strain near one turn.
+
+    Predict drift over 32 control steps. An accumulating servo/workpiece
+    separation can pull a seated part out before its measured velocity rises.
+    Both signs of tracking error are costly. No controller action is imposed.
+    """
+    height = z / 0.00035
+    rotation = angle / (0.2 * pi)
+    seat = centered * torch.exp(-0.5 * (height.square() + rotation.square()))
+    future_height = height + 32 * dz / 0.00035
+    future_rotation = rotation + 32 * turn / (0.2 * pi)
+    future = torch.exp(-0.5 * (future_height.square() + future_rotation.square()))
+    strain = torch.log1p((axial_gap / 0.00085).square())
+    return seat * (4.0 + 4.0 * future - 3.0 * strain)
+
+
 class CADAssembly(DiffMuJoCoBaseEnv):
     """Train on assembly or removal from a pregrasp, with no imposed workpiece motion."""
 
@@ -104,9 +128,12 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         device: str = "cuda:0",
         variant: str = "original",
     ) -> None:
-        self.r9 = variant in ("r9", "r10")
-        self.revised_ctrl = variant in ("control", "revised", "r9", "r10")
-        self.revised_reward = variant in ("reward", "revised", "r9", "r10")
+        self.settling = variant == "r11"
+        if self.settling and task not in ("nut", "forge_nut"):
+            raise ValueError("R11 requires a threaded assembly task")
+        self.r9 = variant in ("r9", "r10", "r11")
+        self.revised_ctrl = variant in ("control", "revised", "r9", "r10", "r11")
+        self.revised_reward = variant in ("reward", "revised", "r9", "r10", "r11")
         self.task = task
         self.sensed = task.startswith("forge_")
         self.rotary = task.endswith("nut") or task == "nist"
@@ -135,9 +162,11 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             self.j,
         ) or "carrier" not in self.mj_model.joint(self.j).name:
             raise RuntimeError("Unexpected workpiece joint order")
-        if variant == "r10":
+        if variant in ("r10", "r11"):
             self._use_box_manifold()
-        self.parts = PartBatch(ASSETS / "contact", task, num_envs, self.device)
+        self.parts = PartBatch(
+            ASSETS / "contact", task, num_envs, self.device, smooth=self.settling
+        )
         self.knots, self.refs, self.correction = [
             self._phys_state.new_tensor(a) for a in assembly_reference(arm, self.rotary)
         ]
@@ -484,6 +513,10 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                     - violation
                     - 2 * (self.peak >= 0.0008).float()
                 )
+                if self.settling:
+                    reward = reward + _settling_score(
+                        z, rot_err, dz, turn, self.command[:, 0] - z, centered
+                    )
             if self.sensed:
                 reward = reward - 0.25 * (peak_load - self.limit).relu()
         else:

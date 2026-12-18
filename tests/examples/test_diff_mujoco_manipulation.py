@@ -46,10 +46,16 @@ from examples.learning.diff_mujoco_rl.tasks.material_lift import (
     lattice,
     volume_force,
 )
-from examples.learning.diff_mujoco_rl.tasks.assembly_contact import distance_normal
+from examples.learning.diff_mujoco_rl.tasks.assembly_contact import (
+    distance_normal,
+    _smooth_load,
+    _spline_coefficients,
+    _spline_distance_normal,
+)
 from examples.learning.diff_mujoco_rl.tasks.cad_assembly import (
     _bounded_command,
     _thread_score,
+    _settling_score,
 )
 
 pytestmark = pytest.mark.no_sim
@@ -113,6 +119,65 @@ def test_per_world_signed_distance_has_physical_gradient_and_no_edge_wall() -> N
     torch.testing.assert_close(g[:, 0], normal)
     torch.testing.assert_close(torch.autograd.grad(d.sum(), xyz)[0], g)
     assert (d[:, 1] > 0).all() and not g[:, 1].any()
+
+
+def test_thread_field_interpolates_knots_and_preserves_normal_across_cells() -> None:
+    coords = torch.arange(5, dtype=torch.float64)
+    x, y, z = torch.meshgrid(coords, coords, coords, indexing="ij")
+    field = (x.square() + y + z.square()).unsqueeze(0)
+    coeff = _spline_coefficients(field)
+    spacing = torch.tensor([[1.0, 2.0, 3.0]], dtype=torch.float64)
+    offsets = torch.tensor(
+        [(i * 7 + j) * 7 + k for i in range(3) for j in range(3) for k in range(3)]
+    )
+    queries = torch.tensor(
+        [
+            [
+                [0.0, 0.0, 0.0],
+                [4.0, 8.0, 12.0],
+                [2.0, 4.0, 6.0],
+                [1.5 - 1e-8, 4.0, 6.0],
+                [1.5 + 1e-8, 4.0, 6.0],
+                [-1.0, 0.0, 0.0],
+            ]
+        ],
+        dtype=torch.float64,
+        requires_grad=True,
+    )
+    d, g = _spline_distance_normal(
+        coeff, torch.tensor([0]), queries, torch.zeros_like(spacing), spacing, offsets
+    )
+    torch.testing.assert_close(d[0, :3], queries.new_tensor([0.0, 36.0, 10.0]))
+    torch.testing.assert_close(g[0, 3], g[0, 4], rtol=1e-6, atol=1e-7)
+    torch.testing.assert_close(torch.autograd.grad(d.sum(), queries)[0], g)
+    assert d[0, -1] > 0 and not g[0, -1].any()
+
+
+def test_contact_entry_does_not_jump_or_apply_force_in_free_space() -> None:
+    depth = torch.tensor(
+        [[0.0, 0.0001], [1e-10, 0.0001], [0.0001, 0.0001]],
+        dtype=torch.float64,
+        requires_grad=True,
+    )
+    loads = _smooth_load(depth, torch.full_like(depth, -0.2))
+    assert loads[0, 0] == 0 and 0 < loads[1, 0] < 1e-8
+    torch.testing.assert_close(loads[1, 1], loads[0, 1])
+    torch.testing.assert_close(loads[-1, 0], loads[0, 1] / np.sqrt(2))
+    grad = torch.autograd.grad(loads.sum(), depth)[0]
+    assert torch.isfinite(grad).all() and grad[0, 0] == 0
+
+
+def test_seating_reward_distinguishes_drift_and_stored_strain() -> None:
+    gap = torch.tensor([0.0, 0.0017, -0.0017, 0.0, 0.0], requires_grad=True)
+    zero = torch.zeros_like(gap)
+    dz = zero.clone()
+    dz[3] = 0.00002
+    turn = zero.clone()
+    turn[4] = 0.03
+    r = _settling_score(zero, zero, dz, turn, gap, torch.ones_like(gap))
+    assert r[0] > r[1:].max() and r[1] == r[2]
+    grad = torch.autograd.grad(r.sum(), gap)[0]
+    assert grad[1] < 0 < grad[2] and grad[0] == 0
 
 
 def test_compressed_material_pushes_outward_with_no_net_force() -> None:
