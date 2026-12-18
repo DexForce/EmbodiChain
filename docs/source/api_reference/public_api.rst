@@ -7959,3 +7959,34 @@ analytic adjoints.
 
 .. autoclass:: DiffBimanualFlipEnv
    :members:
+
+Differentiable CartPole balance task
+------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_cartpole
+
+A force-controlled CartPole balancing task ported from the Isaac Lab v3
+formulation onto managed DexUni MuJoCo analytic adjoints.
+
+.. autosummary::
+
+   DiffCartPoleEnv
+
+.. autoclass:: DiffCartPoleEnv
+   :members:
+
+Differentiable OpenArm drawer-opening task
+------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_openarm_drawer
+
+A 7-DOF OpenArm and parallel-gripper drawer-opening task against a 4-DOF
+Sektion cabinet differentiated through contact dynamics on DexUni MuJoCo
+analytic adjoints.
+
+.. autosummary::
+
+   DiffOpenArmDrawerEnv
+
+.. autoclass:: DiffOpenArmDrawerEnv
+   :members:

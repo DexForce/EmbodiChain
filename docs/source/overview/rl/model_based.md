@@ -423,10 +423,12 @@ Minimal managed task skeleton (see
 [diff_quadruped.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py),
 [diff_peg_insert.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_peg_insert.py),
 [diff_inhand_cube.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py),
+[diff_bimanual_flip.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py),
+[diff_cartpole.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/diff_cartpole.py),
 and
-[diff_bimanual_flip.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py)
-for complete FK, differentiable-contact manipulation, dexterous in-hand,
-bimanual, and 18-DOF locomotion references with paired `shac`
+[diff_openarm_drawer.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py)
+for complete FK, classic-control, differentiable-contact manipulation,
+dexterous in-hand, bimanual, and 18-DOF locomotion references with paired `shac`
 (`use_cuda_graph: true` by default), `ahac`, `ppo`, and `grad_advdr` configs
 runnable through `embodichain train-rl`):
 
@@ -547,8 +549,9 @@ Mode-specific input contracts:
   mesh pairs), and 8 trainable physics parameter groups. Per-world static mocap
   fixed-base roots (`nmocap > 0`) and per-world static body/geom poses are
   supported in updated DexSim builds (required by `DiffPegInsert-v1`,
-  `DiffDexInHandCube-v1`, and `DiffBimanualFlip-v1`; DexSim `0.7.0` rejects
-  `nmocap > 0`). Equalities (including mimic constraints), tendons,
+  `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, and
+  `DiffOpenArmDrawer-v1`; DexSim `0.7.0` rejects `nmocap > 0`). Equalities
+  (including mimic constraints), tendons,
   `dof_frictionloss`, passive springs, `gravcomp`, elliptic cones, `condim` in
   `{4, 6}`, and sparse `nv > 60` models remain unsupported.
   See {ref}`dexuni-mujoco-adjoint` for complete parameter and coverage details.
@@ -621,7 +624,7 @@ return, `3.1%` success).
 | **ForceSlide-v1** | Gym `DifferentiableEnv` (`dynamics`, differentiable contact force + `Grad-AdvDR`). | `embodichain train-rl --config .../manipulation/force_slide/agents/{shac,ahac,grad_advdr,ppo}.yaml` or `scripts/benchmark/rl/differentiable_rl.py --tasks force_slide --eval-ood-corners`. |
 | **DiffQuadrupedTrack-v1** | Gym `DifferentiableEnv` (`dynamics`, 18-DOF articulated quadruped via `controlled_joints`). | `embodichain train-rl --config .../locomotion/velocity/diff_quadruped/agents/{shac,ahac,ppo}.yaml` or `scripts/benchmark/rl/differentiable_rl.py --tasks diff_quadruped`. |
 | **DifferentiableHover** | Gym `DifferentiableEnv` (`kinematics` FK velocity and `dynamics` DexUni force + Grad-AdvDR). | Launch `apg.fk.yaml` or `apg.yaml` in {ref}`Differentiable Gym launch <rl-training-launch>`. No extra robot assets required. |
-| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`. | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` to compare SHAC (CUDA Graph / eager), AHAC, Grad-AdvDR, and PPO on the same scene. |
+| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`. | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` to compare SHAC (CUDA Graph / eager), AHAC, Grad-AdvDR, and PPO on the same scene. |
 | **PointMass** | Lightweight `learning_env` (analytic equations). | Compare `apg.yaml`, `apg_actor_critic.yaml`, and `ppo.yaml` on the same dynamics in {ref}`PointMass recipes <rl-training-launch>`. |
 | **NeRD CartPole** | Lightweight `learning_env` or Scene `ndm` provider (`NeRDTransition`). | Set the recipe checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |
 | **G1 / H1 + RWM** | Lightweight `learning_env` (`MotionModelEnv` + online RWM, `fixed_horizon`). | [SuperMimic on Unitree G1 / DexForce H1](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md) walks through replay collection, world-model fitting, APG Actor-Critic updates, and physical evaluation. |

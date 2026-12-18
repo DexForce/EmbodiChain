@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import os
 from pathlib import Path
 import subprocess
@@ -84,7 +85,41 @@ TASK_CONFIGS = (
         TASKS_ROOT / "manipulation" / "diff_bimanual_flip",
         ("shac", "ahac", "ppo"),
     ),
+    (
+        "DiffCartPole-v1",
+        TASKS_ROOT / "classic_control" / "diff_cartpole",
+        ("shac", "ahac", "ppo"),
+    ),
+    (
+        "DiffOpenArmDrawer-v1",
+        TASKS_ROOT / "manipulation" / "diff_openarm_drawer",
+        ("shac", "ahac", "ppo"),
+    ),
 )
+
+
+_FIXED_BASE_TASKS = frozenset(
+    {
+        "DiffPegInsert-v1",
+        "DiffDexInHandCube-v1",
+        "DiffBimanualFlip-v1",
+        "DiffCartPole-v1",
+        "DiffOpenArmDrawer-v1",
+    }
+)
+
+
+def _dexsim_lacks_static_mocap_adjoint() -> bool:
+    """Return True when the installed DexSim pure_mujoco adjoint rejects nmocap > 0."""
+    try:
+        from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
+            PureMuJoCoForestGPUAdjoint,
+        )
+
+        src = inspect.getsource(PureMuJoCoForestGPUAdjoint._validate_solver)
+    except (ImportError, OSError, TypeError):
+        return False
+    return "mocap_pos" not in src
 
 
 @pytest.mark.parametrize(("env_id", "task_dir", "expected_agents"), TASK_CONFIGS)
@@ -195,8 +230,13 @@ def _exercise_standard_diff_mujoco_task_gpu(
     )
     try:
         env = build_env(env_id, base_env_cfg=env_cfg)
-    except NotImplementedError as exc:
-        if "mocap" in str(exc).lower():
+    except (NotImplementedError, ValueError) as exc:
+        msg = str(exc).lower()
+        if "mocap" in msg or (
+            env_id in _FIXED_BASE_TASKS
+            and "unsupported features" in msg
+            and _dexsim_lacks_static_mocap_adjoint()
+        ):
             pytest.skip(
                 f"{env_id} requires a DexSim pure_mujoco adjoint build with "
                 f"per-world static mocap root support: {exc}"
