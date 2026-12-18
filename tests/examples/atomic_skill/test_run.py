@@ -591,6 +591,30 @@ def test_variant_count_is_the_parallel_environment_count(count: int, mode: str) 
     )
 
 
+def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
+    parser = launcher._create_parser()
+    pickup = parser.parse_args(["--skill", "pickup", "--gripper", "revo1"])
+    defaults = _scene_args(launcher._resolve_sample(pickup))
+    assert (defaults.robot, defaults.gripper, defaults.num_envs) == ("ur5", "revo1", 1)
+    assert defaults.grasps is None and defaults.candidate_id is None
+
+    place = parser.parse_args(
+        [
+            "--skill",
+            "place",
+            "--gripper",
+            "revo1",
+            "--grasps",
+            "cylinder/validated.npz",
+            "--candidate-id",
+            "0",
+        ]
+    )
+    selected = _scene_args(launcher._resolve_sample(place))
+    assert selected.grasps == "cylinder/validated.npz"
+    assert selected.candidate_id == 0
+
+
 @pytest.mark.parametrize(
     "arguments,message",
     (
@@ -603,6 +627,9 @@ def test_variant_count_is_the_parallel_environment_count(count: int, mode: str) 
         (["--arena-space", "nan"], "finite"),
         (["--device", ""], "device must"),
         (["--save-video", "--renderer", "no-render"], "requires a renderer"),
+        (["--gripper", "revo1", "--robot", "franka"], "requires --robot ur5"),
+        (["--gripper", "revo1", "--variants", "2"], "--variants 1"),
+        (["--candidate-id", "57"], "require --gripper revo1"),
     ),
 )
 def test_invalid_cli_settings_fail_before_simulation(

@@ -33,6 +33,8 @@ from examples.sim.atomic_skill.defaults import (
     SCENES,
     AtomicSkillRunCfg,
     _add_closing_args,
+    _add_gripper_args,
+    _validate_gripper,
     _sample_defaults,
     _scene_args,
 )
@@ -64,12 +66,7 @@ def _create_parser() -> argparse.ArgumentParser:
         default="ur5",
         help="Sample robot preset (default: ur5).",
     )
-    parser.add_argument(
-        "--gripper",
-        choices=("default", "so101"),
-        default="default",
-        help="Mount the SO101 follower jaw for the UR5 PickUp example.",
-    )
+    _add_gripper_args(parser)
     parser.add_argument(
         "--planner",
         choices=PLANNERS,
@@ -159,6 +156,8 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         )
     for key in (
         "device",
+        "grasps",
+        "candidate_id",
         "headless",
         "renderer",
         "arena_space",
@@ -191,6 +190,7 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         cfg.output_dir = str(args.output_dir.expanduser().resolve())
     if cfg.save_video and cfg.renderer == "no-render":
         raise ValueError("--save-video requires a renderer")
+    _validate_gripper(cfg)
     cfg.validate()
     return cfg
 

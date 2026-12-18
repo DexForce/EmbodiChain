@@ -24,10 +24,14 @@ Hosts acquire versioned measurements; verification is the boundary that commits
 or invalidates observed effects. Preserve required stop/hold boundaries on the
 executed control grid instead of relying only on native planner timing.
 
-`PickUp` accepts a rigid `GraspGoal` or an explicit `ContactGraspGoal`.
-The rigid path projects its existing held-object relation. Contact pickup
-requires a free task-state resource, shares the approach/close/lift command
-assembly and declares `EffectVerificationRequirement(kind="contact_grasp")`
+`PickUp` projects a held-object relation for a rigid `GraspGoal`. Positive
+`PickUpOptions.preload_steps` requires a fixed or explicit TCP paired with
+`open`, `contact` and `grasp` joint commands. Keep each pose unchanged and
+retain the final drive target for Place.
+
+`ContactGraspGoal` requires a free task-state resource, shares the
+approach/close/lift command assembly and declares
+`EffectVerificationRequirement(kind="contact_grasp")`
 without a rigid held-object update. Hosts supply physical evidence such as
 material-point lift and tool-frame retention before accepting that boundary.
 The routing host samples its material reference at the end of the `close`
@@ -122,6 +126,12 @@ Core code imports no examples. See the
 [example guide](../../../examples/sim/atomic_skill/README.md) for commands and
 calibrated embodiments, and the
 [switching walkthrough](../../../scripts/tutorials/atomic_skill/README.md).
+
+For `--gripper revo1`, `examples/sim/atomic_skill/revo1_gripper.py` owns the
+mount, palm TCP and named hand commands. Its sibling `revo1.py` binds
+`fixed_object_to_eef` for PickUp. Place uses the matching held TCP from
+the validation archive. The example compiles the sequence once and checks
+physical lift and release during playback.
 
 The shared Atomic plan adapter rebuilds trajectories, velocities and phase
 metadata through Motion expansion. Built-in permissions can only narrow;

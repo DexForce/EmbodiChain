@@ -24,7 +24,7 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
 | Bare Franka arm selection and explicit tool assembly | `extensions/src/embodichain/extensions/robots/franka/cfg.py`, `panda.py` → [catalog contracts](catalogs.md) |
 | W1 variants and serialization | `extensions/src/embodichain/extensions/robots/dexforce/w1/` → `cfg.py`, `specs.py`, `hand_specs.py` |
-| Independent Revo1 hand or shared hand asset names | `extensions/src/embodichain/extensions/robots/brainco/revo1/` → `cfg.py`, `_specs.py` |
+| Independent Revo1 hand or shared hand asset names | `extensions/src/embodichain/extensions/robots/brainco/revo1/` → `cfg.py`, `_specs.py`, `grasp.py` (standalone right-hand preshape) |
 | AgiBot G1 preset and pinned GenieSim USD | `extensions/src/embodichain/extensions/robots/agibot/g1/` → `cfg.py`, `assets.py` |
 | Composed robot frames and joint-name mapping | `embodichain/lab/sim/robots/dual_arm.py` |
 | Shared articulation state and drive properties | `embodichain/lab/sim/objects/articulation.py`, `embodichain/lab/sim/cfg/articulation.py` |

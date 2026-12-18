@@ -312,7 +312,7 @@ The animations below are the runnable simulator demonstrations under
 |---|---|---|---|---|---|
 | `move_end_effector` | `EndEffectorPoseGoal` | `primary.motion` | none | none | none |
 | `move_joints` | `JointPositionGoal` | `primary.motion` | named target only: command matching `target` on `primary.motion` | none | none |
-| `pick_up` | `GraspGoal` or `ContactGraspGoal` | `primary.motion`, `primary.grasp` | `primary.grasp`: `open`, `grasp` | semantic object or explicit contact pose | rigid held relation or terminal contact verification |
+| `pick_up` | `GraspGoal` or `ContactGraspGoal` | `primary.motion`, `primary.grasp` | `primary.grasp`: `open`, `grasp`, optional `contact` for preload | semantic object or explicit contact pose | rigid held relation or terminal contact verification |
 | `axis_align` | `AxisAlignGoal` | `primary.motion`, `primary.grasp` | `primary.grasp`: `open`, `grasp` | unheld object with `AxisAlignAffordance` | open-loop pick and align while retaining the grasp |
 | `move_held_object` | `HeldObjectPoseGoal` | `primary.motion`, `primary.grasp` | `primary.grasp`: `grasp` | object held exclusively by the `primary.motion` target | preserve attachment |
 | `pour` | `PourGoal` | `primary.motion`, `primary.grasp` | `primary.grasp`: `grasp` | exclusively held object with `AxisAlignAffordance` | preserve attachment; open-loop rotate and return |
@@ -583,12 +583,26 @@ automatically records the ID as a scene dependency. An explicit ID never falls
 back to a live simulation entity when the snapshot entry is missing.
 
 `PickUp` requires typed `open` and `grasp` commands on `primary.grasp`.
+For a rigid grasp with a known finger posture, pass the exact tool pose via
+`GraspGoal.grasp_xpos` or `fixed_object_to_eef` and bind a third joint command,
+`contact`, on the same endpoint. With `hand_interp_steps=40` and
+`preload_steps=8`, the hand first interpolates from `open` to `contact` over
+32 steps, then to `grasp` over eight steps. Both segments follow quintic
+ramps. The held state carries the final drive target into Place. The
+[Revo1 walkthrough](../../../tutorial/dexterous_grasp_generator.rst)
+shows the joint order, mounting frame and physical checks.
+
+This option requires a native rigid PickUp with an explicit or fixed pose.
+It cannot rotate an explicit grasp upright or flip a fixed grasp for lower
+joint motion because each hand command belongs to a specific pose.
+
 Important `PickUpOptions` fields:
 
 | Field | Purpose |
 |---|---|
 | `pre_grasp_distance`, `approach_direction` | Pre-grasp offset and world-frame approach direction |
 | `lift_height`, `hand_interp_steps` | Lift distance and close-segment discretization |
+| `preload_steps` | Final steps of `hand_interp_steps` reserved for preload. Defaults to zero and must be less than the close duration. |
 | `grasp_settle_steps` | Closed-hand hold frames before lifting |
 | `grasp_variant` | Default `closest` preserves the nearest feasible symmetric TCP roll; `original` or `mirrored` requires that side to pass screening without falling back to the other side |
 | `prefer_least_joint_motion` | Opt-in: rank the first `least_motion_candidates` (32) reachable grasps by joint travel (from the start, or from the clearance waypoint after `initial_lift_height`, to pre-grasp to grasp, `joint_motion_weights`) ahead of the other reachable grasps, which keep their order; with `grasp_variant="closest"` the symmetric roll is also chosen by joint travel, and a `fixed_object_to_eef` grasp may be replaced by its half-turn twin (the authored grasp is planned where the twin's trajectory fails) |

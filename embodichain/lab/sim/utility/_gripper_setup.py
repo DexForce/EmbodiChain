@@ -27,6 +27,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
+from embodichain.compute.geometry._urdf_geometry import _mesh_path
 from embodichain.robot_registry import (
     _robot_specs,
     _validate_gripper_command,
@@ -156,7 +157,9 @@ def _gripper_cfg(
     return cfg
 
 
-def _stage(hand, directory, physics, close_qpos=None, *, open_qpos=None):
+def _stage(
+    hand, directory, physics, close_qpos=None, *, open_qpos=None, palm_link=None
+):
     """Mount the native hand on three axes and hard-couple its PhysX mimics."""
     source = Path(hand.fpath or hand.urdf_cfg.assemble_urdf()).resolve(strict=True)
     xml = ET.parse(source)
@@ -227,12 +230,12 @@ def _stage(hand, directory, physics, close_qpos=None, *, open_qpos=None):
         for link in root.findall("link")
         if link.get("name") not in children
     ]
-    root_from_mount = _fixed_transform(root, hand.root_link, mount)
+    root_from_mount = _fixed_transform(root, palm_link or hand.root_link, mount)
     # Importers can normalize '..' before following symlinks. Mount each mesh
     # directory directly, including for extracted hands with external assets.
     asset_dirs = {}
     for mesh in root.iter("mesh"):
-        asset = (source.parent / mesh.attrib["filename"]).resolve(strict=True)
+        asset = _mesh_path(source.parent, mesh.attrib["filename"])
         if asset.parent not in asset_dirs:
             link = Path(directory) / f"hand_assets_{len(asset_dirs)}"
             link.symlink_to(asset.parent, target_is_directory=True)

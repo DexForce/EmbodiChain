@@ -21,6 +21,7 @@ pages are ordered as a progressive learning path.
    ../simple_newton_solver
    ../motion_gen
    ../trajectory_planning
+   ../dexterous_grasp_generator
    ../robot_workspace
    ../robot_articulation
    ../atomic_skills
