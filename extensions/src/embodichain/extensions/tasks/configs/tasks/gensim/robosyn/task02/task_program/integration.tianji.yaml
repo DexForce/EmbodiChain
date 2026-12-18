@@ -72,7 +72,7 @@ profile:
       approach_along_grasp_axis: true
       fixed_object_to_eef:
         position:
-        - -0.04124299211911778
+        - -0.021
         - 0.2899112366912685
         - 0.041
         rotation_matrix:
