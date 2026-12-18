@@ -1,0 +1,6 @@
+# The manifest locks each deployment, model dependency, archive and frozen input.
+repository: DexForceAI/embodichain_data
+revision: 9ee56c1da9e28797da63f612effb6d074c5b0f8a
+manifest: gen_sim_assets/task20/scene_assets/manifest.json
+size: 515029
+sha256: ff24279d3d6608251f0de1fadd66a20fb487c1e7e6ad66432766bb18f095b7d0
