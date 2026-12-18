@@ -2,6 +2,7 @@ embodichain.lab.task_program.integrations.simulation
 ====================================================
 
 .. automodule:: embodichain.lab.task_program.integrations.simulation
+   :no-autosummary:
    :members:
    :undoc-members:
 

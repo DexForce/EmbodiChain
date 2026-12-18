@@ -1,7 +1,7 @@
 embodichain.data_pipeline.datasets
 ==================================
 
-.. automodule:: embodichain.data_pipeline.datasets
+.. currentmodule:: embodichain.data_pipeline.datasets
 
 Overview
 --------

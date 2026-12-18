@@ -1,7 +1,7 @@
 embodichain.lab.sim.cfg
 ============================
 
-.. automodule:: embodichain.lab.sim.cfg
+.. currentmodule:: embodichain.lab.sim.cfg
 
 Overview
 --------
@@ -87,6 +87,7 @@ UV seams and render detail.
    URDFCfg
    ArticulationCfg
    RobotCfg
+   RobotWorkspaceCfg
    RobotPresetCfg
 
 Gaussian visual composition
@@ -497,3 +498,14 @@ accepts an optional ``priority`` for MuJoCo contact-parameter selection;
    RigidBodyMaterialCfg
    NewtonRigidBodyMaterialCfg
    RigidBodyPhysicsCfg
+
+Configuration reference
+-----------------------
+
+.. automodule:: embodichain.lab.sim.cfg
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :exclude-members: __init__, copy, replace, to_dict, validate, ParallelJawGripperCfg,
+      LightCfg, RigidObjectCfg, RigidObjectGroupCfg, ArticulationCfg, RobotCfg,
+      RobotWorkspaceCfg, DenoisingCfg, DLSSCfg, NRDCfg

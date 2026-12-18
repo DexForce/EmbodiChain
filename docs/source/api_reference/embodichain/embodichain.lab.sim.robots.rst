@@ -30,6 +30,6 @@ see :doc:`/api_reference/robot_catalogs` for those configuration classes and
    :members:
    :inherited-members:
    :show-inheritance:
-   :exclude-members: __init__, copy, replace, to_dict, validate
+   :exclude-members: __init__, copy, replace, to_dict, validate, SolverCfg
 
 .. autofunction:: build_dual_arm_cfg

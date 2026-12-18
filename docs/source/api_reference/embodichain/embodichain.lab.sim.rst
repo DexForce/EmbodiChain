@@ -17,7 +17,6 @@ utilities that wire all of these together.
 .. rubric:: Submodules
 
 .. autosummary::
-   :toctree: .
 
    sim_manager
    profiler
@@ -46,6 +45,11 @@ Simulation Manager
 Profiler
 --------
 
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.lab.sim.profiler
+
 .. autoclass:: Profiler
    :members:
    :undoc-members:
@@ -60,11 +64,10 @@ Profiler
 Configuration
 -------------
 
-.. automodule:: embodichain.lab.sim.cfg
-   :members:
-   :undoc-members:
-   :show-inheritance:
-   :exclude-members: __init__, copy, replace, to_dict, validate, ParallelJawGripperCfg
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.lab.sim.cfg
 
 Common Components
 -----------------
@@ -141,10 +144,10 @@ Scene Services
 Shared Types
 ------------
 
-.. automodule:: embodichain.lab.sim.types
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.lab.sim.types
 
 Authored source geometry
 ------------------------

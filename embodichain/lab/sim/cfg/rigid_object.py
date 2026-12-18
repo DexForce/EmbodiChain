@@ -355,20 +355,20 @@ class RigidObjectGroupCfg:
     If `folder_path` is specified, user should provide a RigidObjectCfg in `rigid_objects` as a template configuration for
     all objects in the group.
 
-    For example:
-    ```python
-    rigid_object_group: RigidObjectGroupCfg(
-        folder_path="path/to/folder",
-        max_num=5,
-        rigid_objects={
-            "template_obj": RigidObjectCfg(
-                shape=MeshCfg(
-                    fpath="",  # fpath will be ignored when folder_path is specified
-                ),
-                body_type="dynamic",
-            )
-        }
-    )
+    .. code-block:: python
+
+        rigid_object_group = RigidObjectGroupCfg(
+            folder_path="path/to/folder",
+            max_num=5,
+            rigid_objects={
+                "template_obj": RigidObjectCfg(
+                    shape=MeshCfg(
+                        fpath="",  # fpath will be ignored when folder_path is specified
+                    ),
+                    body_type="dynamic",
+                )
+            }
+        )
     """
 
     uid: str | None = None

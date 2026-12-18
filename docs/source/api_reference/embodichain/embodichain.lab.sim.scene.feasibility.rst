@@ -271,7 +271,7 @@ latency is reported separately.
 
    RobotWorkspaceProposalSource
 
-.. automethod:: embodichain.lab.sim.objects.Articulation.get_link_collision_shapes
+See :meth:`~embodichain.lab.sim.objects.Articulation.get_link_collision_shapes`.
 
 The initial physical collision gate includes static/static layout overlap;
 intended support/mount contacts must be declared explicitly. Runtime checks cover

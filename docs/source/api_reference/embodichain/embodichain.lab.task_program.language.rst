@@ -2,8 +2,10 @@ embodichain.lab.task_program.language
 =====================================
 
 .. automodule:: embodichain.lab.task_program.language
+   :no-autosummary:
    :members:
    :undoc-members:
+   :exclude-members: SegmentContractCfg, SegmentEvidenceCfg, ConditionValidatorCfg
 
    Task Program source is represented by executable-free schema values. The
    same package owns strict JSON/YAML decoding, reference validation, bounded
@@ -34,6 +36,7 @@ embodichain.lab.task_program.language
       RepeatCfg
       SceneReferenceRole
       SegmentCfg
+      ConditionValidatorCfg
       SegmentContractCfg
       SegmentEvidenceCfg
       SequenceCfg
@@ -66,7 +69,7 @@ These exported values describe configuration paths and reference categories.
 .. autodata:: SceneReferenceRole
 
 Authoring and effective call contracts
--------------------------------------
+--------------------------------------
 
 The normalizer expands shorthand into the same strict AST and retains original
 source locations. Deployment catalogs supply Demo Skill aliases and effective

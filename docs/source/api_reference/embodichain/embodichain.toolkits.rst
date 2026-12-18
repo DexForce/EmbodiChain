@@ -47,7 +47,7 @@ or installed in a higher-level planning runtime.
    ParallelJawGraspPoseGenerator
 
 Box-side grasp regions
-~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~
 
 Rectangular cartons can declare opposed object-Y faces, an inset along object-X
 and a height along object-Z. Projection selects the nearest legal longitudinal
@@ -168,7 +168,7 @@ ParallelJawGraspCollisionCfg
    :exclude-members: __init__, copy, replace, to_dict, validate
 
 FixedGripperCollisionGeometry
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 This required geometry represents a declared pre-grasp joint state from actual
 URDF collision meshes. The loader preserves

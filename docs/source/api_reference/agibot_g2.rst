@@ -32,9 +32,6 @@ Model namespace
 
    AgibotG2Cfg
 
-.. autoclass:: AgibotG2Cfg
-   :members:
-
 Configuration implementation
 ----------------------------
 
@@ -43,9 +40,6 @@ Configuration implementation
 .. autosummary::
 
    AgibotG2Cfg
-
-.. autoclass:: AgibotG2Cfg
-   :members:
 
 Official asset cache
 --------------------

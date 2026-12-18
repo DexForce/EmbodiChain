@@ -5929,6 +5929,7 @@ class SimulationManager:
 
         Args:
             cfg (MarkerCfg): Marker configuration with the following key parameters:
+
                 - name (str): Unique identifier for the marker group
                 - marker_type (str): Type of marker ("axis" currently supported)
                 - axis_xpos (np.ndarray | List[np.ndarray]): 4x4 transformation matrices
@@ -5941,11 +5942,10 @@ class SimulationManager:
             List[MeshObject]: List of created marker handles, False if invalid input,
             None if no poses provided.
 
-        Example:
-            ```python
+        .. code-block:: python
+
             cfg = MarkerCfg(name="test_axis", marker_type="axis", axis_xpos=np.eye(4))
             markers = sim.draw_marker(cfg)
-            ```
         """
         # Validate marker type
         if cfg.marker_type != "axis":
