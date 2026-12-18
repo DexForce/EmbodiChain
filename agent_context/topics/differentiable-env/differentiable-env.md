@@ -59,11 +59,13 @@ Keep unselected state and gradients intact. New tasks must explicitly
 qualify deterministic checkpoint replay, including RNG and task memory.
 
 See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py`,
+`extensions/src/embodichain/extensions/tasks/classic_control/diff_cartpole.py`,
 `extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py`,
 `extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py`,
 `extensions/src/embodichain/extensions/tasks/manipulation/diff_peg_insert.py`,
 `extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py`,
-and `extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py`
+`extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py`,
+and `extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py`
 and their task-local agents. CUDA DexUni's `pure_mujoco` adjoint uses
 native MuJoCo contacts with dense or CSR sparse Jacobians, Newton and
 implicitfast. Both friction cones support condim 1/3/4/6. Named gravity
