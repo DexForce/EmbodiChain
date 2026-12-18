@@ -189,16 +189,27 @@ offset once per environment during simulator initialization. With domain
 randomization enabled, resets still resample floor friction and encoder bias.
 The default APG workflow retains its original reset behavior.
 
-Check `args.xy_feedback` on the saved actor before deployment. For
-`robot_heading_v1`, append two channels to **each** 99-channel observation
-before updating the ten-frame history. Use `horizontal_error` in
-`_newton_stream.py` with the current robot position, rotation and current
-reference root position. This is reference minus robot XY in metres, rotated
-into the robot's heading frame. The decoder receives 101 channels per frame,
-including during imagined rollouts. Reset history with the first observation.
-The 730-channel reference goal and action mapping are unchanged. Earlier
-99-channel checkpoints use the original input. Evaluators that hard-code
-99 channels need to be adapted before using the new checkpoints.
+By default, the actor needs no measured root position. Each of its ten
+history frames contains 93 proprioceptive features and six features for the
+current reference orientation relative to the robot. The 730-value goal
+describes the next ten reference frames, with displacements measured from
+the current reference root in its heading frame. The robot still needs an
+orientation estimate aligned to the reference. Training rewards, the
+critic and evaluation can use the full simulation state.
+
+For systems with localization, enable `--xy-feedback` or set
+`workflow.xy_feedback: true`. The CLI takes precedence, including
+`--no-xy-feedback` when reusing a recipe. For these actors, append the
+current reference minus robot XY in metres, rotated into the robot's
+heading frame, to every history frame before normalization. Use
+`horizontal_error` from `_newton_stream.py`. The same layout is used in
+collection, replay and imagined rollouts. Fill history with the first
+observation on reset.
+
+Use the exported actor metadata to select the input layout. A null
+`args.xy_feedback` means 99 features per frame. The marker
+`robot_heading_v1` means 101. Older actors without a marker use 99
+features. Changing the flag for inference alone cannot convert the weights.
 
 ## Evaluate a trained run
 
