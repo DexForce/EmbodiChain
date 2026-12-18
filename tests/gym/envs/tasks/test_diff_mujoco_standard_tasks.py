@@ -95,6 +95,26 @@ TASK_CONFIGS = (
         TASKS_ROOT / "manipulation" / "diff_openarm_drawer",
         ("shac", "ahac", "ppo"),
     ),
+    (
+        "DiffCartDoublePendulum-v1",
+        TASKS_ROOT / "classic_control" / "diff_double_pendulum",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffArlHover-v1",
+        TASKS_ROOT / "classic_control" / "diff_arl_hover",
+        ("shac", "shac_eager", "apg"),
+    ),
+    (
+        "DiffAnt-v1",
+        TASKS_ROOT / "locomotion" / "diff_ant",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffHumanoid-v1",
+        TASKS_ROOT / "locomotion" / "diff_humanoid",
+        ("shac", "ppo"),
+    ),
 )
 
 
@@ -105,6 +125,7 @@ _FIXED_BASE_TASKS = frozenset(
         "DiffBimanualFlip-v1",
         "DiffCartPole-v1",
         "DiffOpenArmDrawer-v1",
+        "DiffCartDoublePendulum-v1",
     }
 )
 
@@ -263,7 +284,9 @@ def _exercise_standard_diff_mujoco_task_gpu(
         grad_ana = actions.grad.detach().clone()
         direction = grad_ana / grad_ana.norm().clamp_min(1.0e-8)
 
-        eps = 1.0e-3
+        # The ant's mean reward moves by about 1e-5 per 1e-3 of action, close to
+        # the single-precision resolution of the rollout, so it takes a larger step.
+        eps = 3.0e-3 if env_id == "DiffAnt-v1" else 1.0e-3
 
         def _eval_at(delta: float) -> float:
             with torch.no_grad():
