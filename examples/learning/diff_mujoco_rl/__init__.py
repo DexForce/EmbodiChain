@@ -16,6 +16,8 @@
 
 """Differentiable lift and precision assembly experiments."""
 
+from __future__ import annotations
+
 from ._registry import (
     ALL_REGISTERED_ENV_NAMES,
     DIFF_MUJOCO_ENV_SPECS,

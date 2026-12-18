@@ -141,8 +141,12 @@ soft survival multiplier. The common trainer does not fit a value function
 automatically.
 
 Complete mode can clamp actions to the environment space and install a
-per-environment action-adjoint norm hook. Non-finite adjoint rows are zeroed;
-finite rows are clipped independently with an overflow-safe norm. If every
+per-environment action-adjoint norm hook. APG applies the configured limit
+in per-environment return units. The hook threshold follows the batch mean,
+segment accumulation weight and optional actor-critic return normalization.
+Pre-clip norms use the reduced gradient seen by the hook.
+Non-finite adjoint rows are zeroed and counted in `action_adjoint_dropped_rows`.
+Finite rows are clipped independently with an overflow-safe norm. If every
 adjoint row was discarded and no other actor gradient remains, skip optimizer
 and scheduler steps. AHAC shortens the next segment cap for nonfinite rows,
 including mixed batches. A nonfinite contact metric triggers a cut when

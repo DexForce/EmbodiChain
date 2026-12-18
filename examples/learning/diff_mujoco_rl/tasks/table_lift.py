@@ -431,6 +431,9 @@ class TableLift(DiffMuJoCoBaseEnv):
             self.record_observation(obs.detach(), self._loads)
         return obs, r, end, tr, info
 
+    def _reward_loads(self, parts, st, con, default):
+        return default
+
     def _compute_reward_and_done(
         self,
         prev_state,
@@ -459,7 +462,14 @@ class TableLift(DiffMuJoCoBaseEnv):
             )
             # Only the world-model supervision buffer is detached.
             self._loads = loads.detach()
-        r = self._reward(prev_state, next_state, parts, action, prev_action, loads)
+        r = self._reward(
+            prev_state,
+            next_state,
+            parts,
+            action,
+            prev_action,
+            self._reward_loads(parts, next_state, con_out, loads),
+        )
         lifted, reached, fingers, self.held = _lift_status(
             a, b, c, self.goal, next_state, con_out, self.held, candidates
         )

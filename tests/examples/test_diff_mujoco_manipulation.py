@@ -18,6 +18,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 import torch
 
@@ -210,6 +214,8 @@ def test_lowest_particle_and_slip_control_transport_credit() -> None:
         ("ur10e_85", "original"),
         ("nist", "original"),
         ("forge_nut", "revised"),
+        ("forge_nut", "r9"),
+        ("cloth_camera", "r9"),
     ],
 )
 def test_extended_task_reset_and_timeout(task: str, variant: str) -> None:
@@ -245,7 +251,7 @@ def test_extended_task_reset_and_timeout(task: str, variant: str) -> None:
         action = torch.full(
             (16, env.action_dim), 0.12, device=env.device, requires_grad=True
         )
-        if task == "cloth_camera" and variant == "revised":
+        if task == "cloth_camera" and variant in ("revised", "r9"):
             f = env.feature_count
             assert not first[:, 21 + f : -9].any()
             second = env.step(action)[0]
@@ -257,7 +263,7 @@ def test_extended_task_reset_and_timeout(task: str, variant: str) -> None:
         assert not info["success"].any()
         assert not env._prev_action.any()
         assert not env.held.any()
-        if task == "cloth_camera" and variant == "revised":
+        if task == "cloth_camera" and variant in ("revised", "r9"):
             assert not obs[:, 21 + env.feature_count : -9].any()
         if task.startswith("forge"):
             assert (obs[:, -2] == 0).all() and (obs[:, -1] >= 0.5).all()
@@ -680,3 +686,71 @@ def test_physical_probe_preserves_collector_and_pin_state(tmp_path) -> None:
         assert torch.equal(meta["step_count"], info["step_count"])
     finally:
         env.close()
+
+
+def test_short_segments_share_one_normalization_window() -> None:
+    """Splitting the graph must leave the policy inputs and statistics unchanged."""
+    from examples.learning.diff_mujoco_rl.core.runner import _UpdateNormalizer
+    from embodichain.learning.rl.normalization import RunningObservationNormalizer
+
+    env = SimpleNamespace(
+        obs_dim=3, device="cpu", observation_normalize_mask=[True, False, True]
+    )
+    split = _UpdateNormalizer(env)
+    full = RunningObservationNormalizer(3, "cpu", env.observation_normalize_mask)
+    observations = torch.arange(48, dtype=torch.float32).reshape(16, 3)
+    for segment in observations.chunk(4):
+        split.update(segment)
+        assert torch.equal(split.normalize(segment), full.normalize(segment))
+    full.update(observations)
+    split.flush()
+    split.flush()
+    assert split.count == full.count
+    assert torch.equal(split.mean, full.mean) and torch.equal(split.var, full.var)
+
+
+def test_reference_reset_only_accepts_small_arm_roundoff() -> None:
+    """Catch changes in particle or fixture state even at sub-micrometre scale."""
+    from examples.learning.diff_mujoco_rl.study_states import _reset_difference
+
+    target = np.zeros((2, 12), dtype=np.float32)
+    actual = target.copy()
+    actual[0, 1] = 1e-8
+    assert _reset_difference(target, actual) == pytest.approx(1e-8)
+    actual[1, 7] = 1e-9
+    with pytest.raises(ValueError, match="scenes"):
+        _reset_difference(target, actual)
+    actual[1, 7] = 0
+    actual[0, 1] = 2e-6
+    with pytest.raises(ValueError, match="arm"):
+        _reset_difference(target, actual)
+
+
+def test_frozen_curriculum_checks_seed_and_pool_finiteness(tmp_path: Path) -> None:
+    """Refuse a mismatched or corrupt bank before resetting a training world."""
+    from examples.learning.diff_mujoco_rl.tasks.material_lift import MaterialLift
+
+    seeds = []
+    env = SimpleNamespace(kind="cable", num_envs=3, nq=2, nv=2, device="cpu")
+    env.reset = lambda *, seed: seeds.append(seed)
+    path = tmp_path / "cable_3_11.npz"
+    pool = np.zeros((2, 4), dtype=np.float32)
+
+    def save(seed: int) -> None:
+        np.savez(
+            path, kind="cable", count=3, seed=seed, pool0=pool, pool1=pool, pool2=pool
+        )
+
+    save(10)
+    with pytest.raises(ValueError, match="Mismatched"):
+        MaterialLift._load_curriculum(env, tmp_path, 11)
+    pool[0, 0] = np.nan
+    save(11)
+    with pytest.raises(ValueError, match="Invalid"):
+        MaterialLift._load_curriculum(env, tmp_path, 11)
+    assert not hasattr(env, "bank")
+    pool[0, 0] = 1
+    save(11)
+    MaterialLift._load_curriculum(env, tmp_path, 11)
+    assert seeds == [11] and env.curriculum_info["stable"] == 2
+    assert torch.equal(env.bank[0], torch.from_numpy(pool))

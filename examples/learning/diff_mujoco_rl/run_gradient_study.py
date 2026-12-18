@@ -28,6 +28,7 @@ import torch
 import numpy as np
 
 from .core import runner
+from .core.study_adjoint import _AdjointTrace
 from .physical_update import PhysicalUpdate
 from .run_manipulation import STEPS, VAL, _evaluate, _order_contacts, _put
 from .tasks.gradient_study import ForcePin, StudyLift, StudyPin
@@ -38,7 +39,7 @@ __all__ = ["main"]
 # New evaluation scenes, kept separate from all five rounds of method development.
 HELD_OUT = 810036
 INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
-ABLATIONS = ("no_wrench", "no_force", "short")
+ABLATIONS = ("no_wrench", "no_force", "short", "state_short")
 CAD = ("automate", "disassemble", "nut", "forge_nut")
 RGB = ("soft_camera", "cloth_camera", "cable_camera")
 
@@ -61,7 +62,8 @@ def _run(args, train, ev, folder):
         total_steps=args.steps,
         eval_interval_steps=args.steps // args.intervals,
         horizon=16,
-        segment_length=4 if method == "short" else 16,
+        segment_length=4 if method in ("short", "state_short") else 16,
+        freeze_update_norm=args.variant == "r9",
         ppo_horizon=16,
         seed=args.seed,
         hidden=(128, 64),
@@ -85,7 +87,8 @@ def _run(args, train, ev, folder):
         holdout=HELD_OUT,
         variant=args.variant,
         force_grad=method in ("apg", "force", "short", "no_wrench"),
-        wrench_grad=method in ("apg", "short", "no_force"),
+        wrench_grad=method in ("apg", "short", "no_force", "state_short"),
+        normalization_window=16 if args.variant == "r9" and cfg.algo == "apg" else None,
         bptt=cfg.segment_length if cfg.algo == "apg" else None,
         update_horizon=16,
         lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
@@ -194,6 +197,9 @@ def _run(args, train, ev, folder):
         resume()
         return r
 
+    if args.variant == "r9" and cfg.algo == "apg":
+        train.study_trace = _AdjointTrace(folder)
+
     def after_update(policy, norm):
         if helper:
             helper.update(policy, norm)
@@ -241,6 +247,8 @@ def _run(args, train, ev, folder):
             for k, v in metrics.items()
             if k in keys or k.startswith("action_adjoint_")
         }
+        if getattr(train, "study_trace", None) is not None:
+            record.update(train.study_trace.finish(train.interactions, record))
         with (folder / "gradients.jsonl").open("a") as f:
             print(json.dumps(dict(steps=train.interactions, **record)), file=f)
 
@@ -302,6 +310,7 @@ def main() -> None:
         choices=[
             "original",
             "revised",
+            "r9",
             "baseline",
             "control",
             "reward",
@@ -332,7 +341,11 @@ def main() -> None:
         parser.error(
             "Screening requires a revised study and a quarter-budget validation"
         )
-    if args.method in ABLATIONS and args.variant != "revised":
+    if args.variant == "r9" and args.task not in ("nut", "forge_nut", "cable", *RGB):
+        parser.error("R9 covers threaded assembly and deformable lift only")
+    if args.method == "state_short" and args.variant != "r9":
+        parser.error("state_short requires r9")
+    if args.method in ABLATIONS and args.variant not in ("revised", "r9"):
         parser.error("Gradient ablations require the complete revised task")
     if args.variant != "original":
         if (
@@ -366,7 +379,7 @@ def main() -> None:
             variant=args.variant,
         )
         train.wrench_grad = args.method != "no_wrench"
-        train.force_grad = args.method != "no_force"
+        train.force_grad = args.method not in ("no_force", "state_short")
         ev = model(args.task, args.eval_envs, variant=args.variant)
     elif args.task in INSERTIONS:
         train = INSERTIONS[args.task](args.num_envs, seed=args.seed)
@@ -379,6 +392,13 @@ def main() -> None:
     try:
         for env in (train, ev):
             _order_contacts(env)
+        if args.variant == "r9" and isinstance(train, MaterialLift):
+            bank_dir = os.getenv("STUDY_BANKS")
+            if bank_dir:
+                train._load_curriculum(Path(bank_dir), args.seed)
+            else:
+                train.prepare_curriculum(args.seed)
+            _put(folder / "curriculum.json", train.curriculum_info)
         _run(args, train, ev, folder)
     finally:
         train.close()

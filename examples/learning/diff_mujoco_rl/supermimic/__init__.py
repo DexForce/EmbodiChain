@@ -14,4 +14,8 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""SuperMimic Manipulation 5-Task Benchmark on PureMuJoCoForestGPUAdjoint."""
+"""SuperMimic baseline for manipulation experiments."""
+
+from __future__ import annotations
+
+__all__ = []

@@ -465,3 +465,57 @@ The default `original` keeps the earlier training setup. Compare final
 `test.strict` counts out of 256 and report the last three validation counts
 separately. The shared evaluation cases measure regression on known conditions
 and do not establish generalization to new seeds or parts.
+
+### Paired material and thread experiments
+
+Use the ordered contact overlay above and a DexSim build with native substep
+validity diagnostics. The recorded runs used DexVerse revision `69b5f3b4`.
+Set `STUDY_ENGINE` to the installed engine revision. Keep a clean checkout
+when using the Git commit as the source identifier.
+
+```bash
+export STUDY_SOURCE="$(git rev-parse HEAD)"
+export STUDY_BANKS="$PWD/runs/banks"
+python -m examples.learning.diff_mujoco_rl.study_states freeze \
+    --out "$STUDY_BANKS" --num-envs 512 --seed 11
+for task in nut forge_nut soft_camera cable cable_camera cloth_camera
+do
+    for method in apg ppo no_force short state_short
+    do
+        python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+            --variant r9 --task "$task" --method "$method" --seed 11 \
+            --steps 4194304 --num-envs 512 --eval-envs 256 --intervals 8 \
+            --out runs/paired
+    done
+done
+```
+
+The freeze command generates grasp states using 39 simulation steps per world
+and checks their reload. The two cable observation modes share one file.
+Only the reset states enter training. The last 40% of training and all
+evaluation episodes start from the normal distribution of table poses.
+Keep the files with their hashes. If `STUDY_BANKS` is unset, each process
+generates a new bank and small contact differences can change initialization.
+
+The `r9` APG variants update observation statistics once every 16 steps.
+`short` and `state_short` truncate the graph every four steps. The latter
+also detaches the same reward loads as `no_force`. Inspect `gradients.jsonl`
+and the first four abnormal `replay_*.pt` windows. Native forward validity,
+finite backward intermediates and successful optimizer steps are distinct
+checks. Action clipping limits the signal at the policy boundary and cannot
+repair a state derivative that overflowed inside a simulation segment.
+
+For cross-device comparisons, preserve the native evaluation and rerun the
+final checkpoint with the exact initial array from a reference task. The
+replay command rejects changes outside the first seven arm positions and
+arm differences of one microradian or more.
+
+```bash
+python -m examples.learning.diff_mujoco_rl.study_states replay \
+    --run runs/paired/cable_apg_11 \
+    --reference runs/revised/cable_apg_11/test.npz
+```
+
+Compare the SHA-256 of `initial` and `strict` in `paired.json` alongside
+the native scores. Identical starts do not guarantee identical trajectories
+across GPU architectures. Keep the same test batch size and engine build.

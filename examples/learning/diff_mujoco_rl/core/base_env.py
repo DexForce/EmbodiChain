@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Differentiable MuJoCo RL base environment implementing PR #1378 & PPO contracts."""
+"""Differentiable MuJoCo RL base environment for differentiable policies and PPO."""
 
 from __future__ import annotations
 
@@ -175,7 +175,7 @@ class DiffMuJoCoBaseEnv(ABC):
 
     Simultaneously satisfies:
     - ``DifferentiableEnvProtocol`` (for APG / APGActorCritic / SHAC / AHAC)
-    - ``CheckpointedDifferentiableEnvProtocol`` (PR #1378 Checkpointed BPTT)
+    - ``CheckpointedDifferentiableEnvProtocol``
     - Same-source no-grad execution for ``SyncCollector`` + ``PPO``
     """
 
@@ -277,7 +277,7 @@ class DiffMuJoCoBaseEnv(ABC):
 
     @property
     def differentiation_spec(self) -> DifferentiationSpec:
-        """Declare same-step differentiable MuJoCo dynamics semantics for PR #1378."""
+        """Declare same-step differentiable MuJoCo dynamics semantics."""
         return DifferentiationSpec(
             mode="dynamics",
             lifecycle="same_step",
@@ -386,7 +386,12 @@ class DiffMuJoCoBaseEnv(ABC):
         action = action.to(device=self.device, dtype=torch.float32)
         prev_state = self._phys_state
         old_prev_action = self._prev_action
+        audit = getattr(self, "study_trace", None)
+        if audit is not None:
+            audit.start(self, action)
         ctrl = self._action_to_ctrl(action)
+        if audit is not None:
+            audit.watch("ctrl", ctrl)
         params = self._step_params()
 
         st = prev_state
@@ -394,6 +399,8 @@ class DiffMuJoCoBaseEnv(ABC):
         for _ in range(self.control_substeps):
             wrench = self._step_wrench(st)
             st, con_out = self.adjoint.step(st, ctrl, wrench, params=params)
+            if audit is not None:
+                audit.observe(self.adjoint, st, con_out, wrench)
             if self.validity_trace is not None:
                 self.validity_trace.append(self.adjoint.last_adjoint_valid)
             con_accum = con_out if con_accum is None else (con_accum + con_out)
@@ -470,7 +477,7 @@ class DiffMuJoCoBaseEnv(ABC):
         xpos, xmat = self.fk.forward(self._phys_state[:, : self.nq])
         return self._compute_obs(self._phys_state, xpos, xmat, self._last_con_out)
 
-    # -- CheckpointedDifferentiableEnvProtocol (PR #1378) -- #
+    # -- CheckpointedDifferentiableEnvProtocol -- #
     def capture_checkpoint_state(self) -> tuple[tuple[torch.Tensor, ...], Any]:
         tensors = (
             self._phys_state,

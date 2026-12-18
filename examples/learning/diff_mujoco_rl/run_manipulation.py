@@ -126,6 +126,7 @@ def _evaluate(
         diagnostics = []
         load_samples = []
         assembly_samples = []
+        rotation_deltas = []
         opposed_terminal = None
         states, commands = [], []
         for _ in range(ev.max_episode_steps):
@@ -141,6 +142,8 @@ def _evaluate(
             obs, r, term, tr, i = ev.step(a.clamp(-1, 1))
             if "load_n" in i:
                 load_samples.append(torch.stack((i["load_n"], i["limit_n"]), 1))
+            if "raw_turn_delta" in i:
+                rotation_deltas.append(i["raw_turn_delta"])
             if "turn_rad" in i:
                 assembly_samples.append(torch.stack((i["turn_rad"], i["axial_mm"]), 1))
             if isinstance(ev, TableLift):
@@ -259,6 +262,9 @@ def _evaluate(
                     res[f"xyz_{h}_mm"] = float(err[:, 9:12].norm(dim=1).mean() * 1000)
                     res[f"load_{h}_mae"] = float(err[:, 31:33].abs().mean())
     gear_pass = None
+    if rotation_deltas:
+        extra["raw_turn"] = torch.stack(rotation_deltas).cumsum(0).cpu().numpy()
+        res["raw_turn_deg"] = float(np.rad2deg(extra["raw_turn"][-1]).mean())
     if assembly_samples:
         metrics = torch.stack(assembly_samples).cpu().numpy()
         if not np.isfinite(metrics).all():

@@ -51,10 +51,29 @@ from embodichain.learning.rl.differentiable_trainer import (
     DifferentiableTrainer,
     DifferentiableTrainerCfg,
 )
+from embodichain.learning.rl.normalization import RunningObservationNormalizer
 from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 from embodichain.learning.rl.utils import OptimizerCfg
 
 from .base_env import DiffMuJoCoBaseEnv
+
+
+class _UpdateNormalizer(RunningObservationNormalizer):
+    """Apply the same Welford update after all segments of a policy update."""
+
+    def __init__(self, env: DiffMuJoCoBaseEnv) -> None:
+        super().__init__(
+            env.obs_dim, env.device, getattr(env, "observation_normalize_mask", None)
+        )
+        self._samples = []
+
+    def update(self, observations: torch.Tensor) -> None:
+        self._samples.append(observations.detach())
+
+    def flush(self) -> None:
+        if self._samples:
+            super().update(torch.cat(self._samples, dim=0))
+            self._samples.clear()
 
 
 def make_mlp(
@@ -322,6 +341,7 @@ class BenchConfig:
     ppo_initial_std: float = 0.6
     out_dir: str = "outputs/diff_mujoco_rl_bench"
     segment_length: int | None = None
+    freeze_update_norm: bool = False
 
 
 def _call_env_factory(
@@ -584,7 +604,9 @@ def run_benchmark(
             normalize_observations=True,
             use_wandb=False,
         )
+        batch_norm = _UpdateNormalizer(env) if cfg.freeze_update_norm else None
         trainer = DifferentiableTrainer(
+            observation_normalizer=batch_norm,
             cfg=trainer_cfg,
             env=env,
             policy=policy,
@@ -648,6 +670,8 @@ def run_benchmark(
                     1 - cfg.shac_deterministic_fraction
                 )
             collected, train_m = trainer.bptt_strategy.run_update(trainer)
+            if batch_norm is not None:
+                batch_norm.flush()
             if gradient_callback is not None:
                 gradient_callback(train_m)
             if auxiliary_update is not None:

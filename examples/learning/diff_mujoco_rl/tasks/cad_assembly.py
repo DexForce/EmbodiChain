@@ -104,8 +104,9 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         device: str = "cuda:0",
         variant: str = "original",
     ) -> None:
-        self.revised_ctrl = variant in ("control", "revised")
-        self.revised_reward = variant in ("reward", "revised")
+        self.r9 = variant == "r9"
+        self.revised_ctrl = variant in ("control", "revised", "r9")
+        self.revised_reward = variant in ("reward", "revised", "r9")
         self.task = task
         self.sensed = task.startswith("forge_")
         self.rotary = task.endswith("nut") or task == "nist"
@@ -114,6 +115,8 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         self.arm_dof = 6 if arm.startswith("ur10e") else 7
         self.j = self.arm_dof + int(self.rotary) + 2
         self.obs_dim = 2 * self.j + 13 + 3 + 3 + 5 + 1 + 4 + int(self.sensed) * 2
+        if self.r9:
+            self.obs_dim += 6
         super().__init__(
             xml=assembly_scene(arm, self.rotary),
             num_envs=num_envs,
@@ -231,7 +234,18 @@ class CADAssembly(DiffMuJoCoBaseEnv):
 
     def _action_to_ctrl(self, action):
         p = self.parts
-        if self.revised_ctrl:
+        if self.r9:
+            # Scale incremental control close to the target. Both signs remain
+            # available, with no automatic alignment or target command.
+            z0, angle0 = self.command.unbind(1)
+            slow_z = torch.tanh(z0 / 0.00045).square()
+            slow_yaw = torch.tanh((angle0 - 2 * pi) / 0.60).square()
+            entry = torch.sigmoid((z0 - p.travel - 0.00018) / 0.00007)
+            dz = 0.0000015 + 0.0000145 * slow_z + 0.000044 * entry
+            da = 0.003 + 0.042 * slow_yaw
+            z = (z0 - dz * action[:, 2]).clamp(-0.0006, 0.077)
+            angle = (angle0 + da * action[:, 3]).clamp(-0.25, 7.8)
+        elif self.revised_ctrl:
             z, angle = _bounded_command(
                 self.command, action, p.travel, self.rotary, self.removal
             )
@@ -253,6 +267,10 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         if self.rotary:
             q = torch.cat((q, angle[:, None]), 1)
         finger = 0.005 + 0.0015 * action[:, 4:5]
+        if self.r9:
+            # Ease into the normal grip force without opening the initial grasp.
+            ramp = (self._step_count / 8.0).clamp(0, 1)[:, None]
+            finger = torch.lerp(torch.full_like(finger, 0.0067), finger, ramp)
         self.command = torch.stack((z, angle), 1)
         return torch.cat((q, finger, finger), 1).clamp(
             self.ctrl_range[:, 0], self.ctrl_range[:, 1]
@@ -290,6 +308,20 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             clock[:, None] / self.max_episode_steps,
             self.features,
         ]
+        if self.r9:
+            cols.append(
+                torch.stack(
+                    (
+                        delta[:, 2] * 1000,
+                        (self.turn - 2 * pi) / 0.5,
+                        phys_state[:, -4] * 500,
+                        phys_state[:, -1] / 4,
+                        (self.command[:, 0] - delta[:, 2]) * 1000,
+                        (self.held / 8).clamp_max(1),
+                    ),
+                    1,
+                )
+            )
         if self.sensed:
             cols.append(torch.stack((self.load, self.limit), 1) * 0.1)
         return torch.cat(cols, 1)
@@ -390,6 +422,42 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                 - violation
                 - 2 * (self.peak >= 0.0008).float()
             )
+            if self.r9:
+                # Reward motion of the part, including signed velocity at the
+                # working surface. The strict terminal guard stays independent.
+                dz = z - (old[:, 2] - self.goal[2])
+                rot_err = self.turn - 2 * pi
+                forecast_z = z + 8 * dz
+                forecast_turn = rot_err + 8 * turn
+
+                def margin(zerr, angle_err):
+                    return centered * torch.exp(
+                        -0.5 * ((zerr / 0.00032).square() + (angle_err / 0.49).square())
+                    )
+
+                steady = torch.exp(
+                    -0.5 * ((dz / 0.000009).square() + (turn / 0.016).square())
+                )
+                synchronization = (dz + turn * p.pitch / (2 * pi)) / 0.000020
+                lag_cost = torch.tanh(synchronization).square() * torch.sigmoid(
+                    (p.travel - z) / 0.00015
+                )
+                overshoot = (-z / 0.00035).relu().square() + (
+                    rot_err / 0.56
+                ).relu().square()
+                close = margin(z, rot_err)
+                reward = (
+                    1.5 * centered
+                    + 0.65 * support
+                    + progress_score
+                    + 1.8 * torch.tanh(advance * 2000)
+                    + close * (4 + 6 * steady)
+                    + 3 * margin(forecast_z, forecast_turn)
+                    - 0.8 * lag_cost
+                    - 3 * torch.log1p(overshoot)
+                    - violation
+                    - 2 * (self.peak >= 0.0008).float()
+                )
             if self.sensed:
                 reward = reward - 0.25 * (peak_load - self.limit).relu()
         else:
@@ -445,6 +513,8 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             turn_rad=self.turn.detach(),
             axial_mm=axial * 1000,
         )
+        if self.r9:
+            info["raw_turn_delta"] = turn.detach()
         if self.sensed:
             info.update(load_n=self.load, limit_n=self.limit)
         return reward, torch.zeros_like(done), done, info

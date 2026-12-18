@@ -16,6 +16,8 @@
 
 """Core differentiable MuJoCo RL benchmark infrastructure."""
 
+from __future__ import annotations
+
 from .base_env import DiffMuJoCoBaseEnv, build_pure_mujoco_solver, make_adjoint_config
 from .fk import BatchedMuJoCoFK, axis_angle_to_mat, quat_wxyz_to_mat
 from .runner import (

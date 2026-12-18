@@ -551,6 +551,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
                     stats.norm_max,
                     stats.clipped_rows,
                     stats.nonfinite_rows,
+                    stats.dropped_rows,
                 )
                 for stats in self._action_gradient_stats
             ]
@@ -562,7 +563,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
                 # Python sum/max order and precision across rollout segments.
                 values = torch.stack(scalars).cpu().tolist()
                 snapshots = [
-                    values[index : index + 6] for index in range(0, len(values), 6)
+                    values[index : index + 7] for index in range(0, len(values), 7)
                 ]
             else:
                 snapshots = [list(map(float, values)) for values in fields]
@@ -583,6 +584,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
                         if rows > 0.0
                         else 0.0
                     ),
+                    "action_adjoint_dropped_rows": sum(v[6] for v in snapshots),
                     "action_adjoint_nonfinite_fraction": (
                         sum(values[5] for values in snapshots) / rows
                         if rows > 0.0

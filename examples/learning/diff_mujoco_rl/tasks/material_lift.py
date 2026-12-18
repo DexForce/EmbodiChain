@@ -19,12 +19,15 @@
 from __future__ import annotations
 
 from itertools import product
+import hashlib
+from pathlib import Path
 import xml.etree.ElementTree as ET
 import numpy as np
 import torch
 from ..core.fk import quat_wxyz_to_mat
 from .gradient_study import StudyLift, _lift_objective
 from .lift_models import build
+from .table_lift import _pad_loads
 
 __all__ = [
     "MATERIALS",
@@ -183,9 +186,13 @@ class MaterialLift(StudyLift):
         variant: str = "original",
     ) -> None:
         self.camera = kind.endswith("_camera")
+        self.r9 = variant == "r9"
+        self.bank = None
         self.revised = variant != "original"
-        self.temporal = self.camera and variant in ("history", "revised")
-        self.width = 32 if variant == "revised" else 20
+        if self.r9 and self.camera:
+            self.feature_count += 8
+        self.temporal = self.camera and variant in ("history", "revised", "r9")
+        self.width = 32 if variant in ("revised", "r9") else 20
         self.volumetric = kind == "soft_volume"
         kind = kind.split("_")[0]
         self.kind = kind
@@ -288,16 +295,101 @@ class MaterialLift(StudyLift):
                 )
         return ET.tostring(root, encoding="unicode")
 
+    @torch.no_grad()
+    def _load_curriculum(self, directory: Path, seed: int) -> None:
+        """Use identical simulated reset states for all algorithms and modalities."""
+        path = directory / f"{self.kind}_{self.num_envs}_{seed}.npz"
+        count = self.num_envs
+        with np.load(path, allow_pickle=False) as bundle:
+            pools = [
+                torch.from_numpy(bundle[f"pool{i}"]).to(self.device) for i in range(3)
+            ]
+            if (
+                str(bundle["kind"]) != self.kind
+                or int(bundle["seed"]) != seed
+                or int(bundle["count"]) != count
+            ):
+                raise ValueError("Mismatched initial-state bank")
+        if any(
+            p.ndim != 2
+            or p.shape[1] != self.nq + self.nv
+            or p.dtype != torch.float32
+            or not 0 < len(p) <= count
+            or not torch.isfinite(p).all()
+            for p in pools
+        ):
+            raise ValueError("Invalid initial-state bank")
+        self.bank = pools
+        self.curriculum_info = dict(
+            stable=len(self.bank[0]),
+            first=len(self.bank[1]),
+            open=len(self.bank[2]),
+            preparation_steps=0,
+            shared_preparation_steps=39 * count,
+            bank=path.name,
+            sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        )
+        self.reset(seed=seed)
+
+    @torch.no_grad()
+    def prepare_curriculum(self, seed: int) -> None:
+        """Collect physical reset states only. No expert actions enter the rollout."""
+        budget = self.curriculum_steps
+        self.curriculum_steps = 0
+        self.reset(seed=seed)
+        masks = []
+        states = []
+        for k in range(39):
+            u = self.scripted()
+            closed = {"soft": 0.013, "cloth": 0.003, "cable": 0.005}[self.kind]
+            f = 0.038 + (closed - 0.038) * min(1, max(0, (k / self.hz - 0.85) / 0.25))
+            u[:, 7] = (f - 0.022) / 0.019
+            _, _, _, _, info = self.step(u)
+            states.append(self._phys_state.detach().clone())
+            masks.append(info["opposed"])
+        v = torch.stack(masks)
+        stable = v[-4:].all(0)
+        first = v.long().argmax(0)
+        ids = torch.arange(self.num_envs, device=self.device)
+        starts = torch.stack(states)
+        self.bank = [starts[-1, stable], starts[first, ids][v.any(0)], starts[24]]
+        if not all(len(z) > 0 and torch.isfinite(z).all() for z in self.bank):
+            raise RuntimeError("Unable to sample valid grasp resets")
+        self.curriculum_info = dict(
+            stable=len(self.bank[0]),
+            first=len(self.bank[1]),
+            open=len(self.bank[2]),
+            preparation_steps=39 * self.num_envs,
+        )
+        self.curriculum_steps = budget
+        self.reset(seed=seed)
+
     def _sample_initial_state(self, count, generator=None):
         x = super()._sample_initial_state(count, generator)
         if self.nodes == 1:
             return x
         pos = x[:, None, 9:12] + self.offsets
         q = x[:, None, 12:16].expand(-1, self.nodes, -1)
-        return torch.cat(
+        base = torch.cat(
             (x[:, :9], torch.cat((pos, q), 2).flatten(1), x.new_zeros(count, self.nv)),
             1,
         )
+        if self.bank is None or not self.curriculum_steps:
+            return base
+        stage = min(3, 5 * self.interactions // self.curriculum_steps)
+        if stage == 3:
+            return base
+        rng = generator or self._reset_rng
+        weights = ((0.50, 0.18, 0.12), (0.20, 0.34, 0.16), (0.08, 0.12, 0.22))[stage]
+        u = torch.rand(count, device=self.device, generator=rng)
+        start = 0.0
+        for pool, weight in zip(self.bank, weights):
+            idx = torch.randint(len(pool), (count,), device=self.device, generator=rng)
+            base = torch.where(
+                ((u >= start) & (u < start + weight))[:, None], pool[idx], base
+            )
+            start += weight
+        return base
 
     def _positions(self, x):
         return x[:, 9 : self.nq].reshape(-1, self.nodes, 7)[..., :3]
@@ -398,7 +490,14 @@ class MaterialLift(StudyLift):
             (first < 1)[..., None], self.colors[idx] * shade[..., None], 0.12
         )
         if self.revised:
-            image = _rgb_features(image, self.pixels, self.width)
+            feat = _rgb_features(image, self.pixels, self.width)
+            if self.r9:
+                # Fine vertical profile from visible red/blue contrast. No object pose.
+                contrast = (image[..., 0] - image[..., 2]).reshape(
+                    len(st), self.width, 8, -1
+                )
+                feat = torch.cat((feat, contrast.mean((1, 3))), 1)
+            image = feat
             if self.temporal:
                 image = torch.cat((image, self._lag), 1)
         return torch.cat(
@@ -417,7 +516,89 @@ class MaterialLift(StudyLift):
         a, b, _ = super()._parts(st, xpos, xmat)
         return a, b, self._positions(st).mean(1)
 
+    def _reward_loads(self, parts, st, con, default):
+        if not self.r9:
+            return default
+        a, b, c = parts
+        # Use the nearest local particle surface for the reward only. Keep
+        # the original, independent strict success test exactly comparable.
+        with torch.no_grad():
+            axis = torch.nn.functional.normalize(a - b, dim=1)
+            pos = con[..., 1:4]
+            normal = (con[..., 4:7] * axis[:, None, :]).sum(2).abs()
+            nodes = self._positions(st)
+            delta = pos[:, :, None, :] - nodes[:, None, :, :]
+            dist2 = delta.square().sum(-1)
+            nearest = dist2.argmin(2)
+            local = nodes.gather(1, nearest[..., None].expand(-1, -1, 3))
+            side = ((pos - local) * axis[:, None, :]).sum(2)
+            near = (
+                (dist2.amin(2) < (self.radius + 0.002) ** 2)
+                & (pos[:, :, 2] > 0.002)
+                & (normal > 0.5)
+            )
+            left = near & (side > 0) & ((pos - a[:, None]).norm(dim=2) < 0.022)
+            right = near & (side < 0) & ((pos - b[:, None]).norm(dim=2) < 0.022)
+            masks = torch.stack((left, right), 2)
+        return _pad_loads(a, b, c, con, (left, right), masks=masks, ordered=True)
+
+    def _carry_reward(self, prev, st, parts, act, pa, loads):
+        # A geometric potential provides a gradient before contact. Assess
+        # grasp quality through measured load, slip and object displacement.
+        a, b, c = parts
+        xp, xm = self.fk.forward(prev[:, : self.nq])
+        oa, ob, oc = self._parts(prev, xp, xm)
+        shift = self.bottom - self.start_z
+
+        def potential(l, r, center, state):
+            axis = torch.nn.functional.normalize(l - r, dim=1)
+            surface = ((self._positions(state) - center[:, None]) * axis[:, None]).sum(
+                2
+            ).abs().amax(1) + self.radius
+            offset = (l + r) * 0.5 - center
+            gap = ((l - r).norm(dim=1) * 0.5 - 0.004 - surface).relu()
+            dz = offset[:, 2] - shift
+            d = (
+                offset[:, :2].square().sum(1) + dz.square() + gap.square() + 1e-7
+            ).sqrt()
+            return 2 * torch.exp(-15 * d) + torch.exp(-70 * d), offset
+
+        new, offset = potential(a, b, c, st)
+        old, last = potential(oa, ob, oc, prev)
+        slip = (offset - last) * self.hz
+        stable = torch.exp(-slip.square().sum(1) / 0.10**2)
+        force = loads if self.force_grad else loads.detach()
+        grip = (2 * force / (1 + force)).prod(1)
+        gap = -0.002 * torch.logsumexp(
+            (self.radius - self._positions(st)[..., 2]) / 0.002, dim=1
+        )
+        clear = torch.sigmoid((gap - 0.030) / 0.007)
+        error = (self.goal - c).norm(dim=1)
+        advance = (self.goal - oc).norm(dim=1) - error
+        up = c[:, 2] - oc[:, 2]
+        height = torch.tanh((c[:, 2] - self.start_z) / 0.060)
+        lift = 1.9 * torch.tanh(90 * up) + 3 * height + 1.4 * torch.tanh(55 * advance)
+        approach = 2.5 * (new - old) + 0.12 * new
+        # A dropped or launched object cannot collect the sustained hold bonus.
+        return (
+            approach
+            + 0.25 * force.sum(1)
+            + grip * (1.6 + 1.2 * stable)
+            + (0.22 + 0.78 * grip) * lift
+            + grip
+            * clear
+            * (
+                5
+                + 4 * torch.exp(-9 * error)
+                + 8 * stable * torch.exp(-(error / 0.045).square())
+            )
+            - 0.04 * (act - pa).square().sum(1)
+            - 0.0003 * st[:, self.nq : self.nq + 7].square().sum(1)
+        )
+
     def _reward(self, prev, st, parts, act, pa, loads):
+        if self.r9:
+            return self._carry_reward(prev, st, parts, act, pa, loads)
         a, b, c = parts
         axis = torch.nn.functional.normalize(a - b, dim=1)
         if self.nodes == 1:

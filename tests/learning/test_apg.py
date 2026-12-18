@@ -331,6 +331,7 @@ def test_action_adjoint_metrics_preserve_python_reduction_across_segments(
     assert metrics["action_adjoint_preclip_max_norm"] == 100_000_000
     assert metrics["action_adjoint_clipped_fraction"] == 1 / 6
     assert metrics["action_adjoint_nonfinite_fraction"] == 1 / 6
+    assert metrics["action_adjoint_dropped_rows"] == 1
 
 
 def test_complete_rollout_objective_scale_equalizes_sequence_lengths() -> None:
