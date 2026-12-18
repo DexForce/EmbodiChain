@@ -30,9 +30,16 @@ fails instead of disappearing from the world.
 
 `curobo_yaml.py` keeps supported primitives analytic and converts mesh-backed
 shapes to convex-hull ESDF voxels. Direct native mesh entries are unsupported.
+cuRobo 0.9 `SceneData` has no sphere buffer and silently drops sphere entries,
+so `_auto_generate_world_scene()` turns each sphere into an exact zero-length
+capsule for fresh and cached scenes.
 Dense allocations obey `max_voxel_count`, and representation changes require
 cache-version invalidation. Compatibility-only options must not silently regain
 old representation-selection behavior; inspect their config definitions.
+For both fresh and cached scenes, `_build_backend()` rounds cuRobo 0.9's native
+voxel counts in place before warmup. Warp truncates fractional counts when
+indexing the flat ESDF, so even a small roundoff can change the grid strides.
+Keep the metric extents, voxel size and sampled field unchanged.
 Native cylinders expose a circumscribed convex planning proxy per collider;
 the simulation retains analytic cylinders. Compound pieces are never combined
 into a single hull, and unsupported piece extraction fails explicitly.
