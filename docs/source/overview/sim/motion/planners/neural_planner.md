@@ -9,7 +9,6 @@ same runtime for deployment and differentiable training task semantics.
 ## Configure an explicit provider
 
 ```python
-from nmg.integrations.embodichain import register_provider
 from embodichain.lab.sim.motion.motion_generator import (
     MotionGenCfg, MotionGenOptions, MotionGenerator,
 )
@@ -17,15 +16,13 @@ from embodichain.lab.sim.motion.planners import (
     NeuralPlannerCfg, NeuralPlanOptions, PlanState,
 )
 
-register_provider()
 generator = MotionGenerator(MotionGenCfg(planner_cfg=NeuralPlannerCfg(
     robot_uid=robot.uid,
     sim_instance_id=sim.instance_id,
     provider="nmg",
     provider_config={
-        "bundle_path": "/path/to/nmg-bundle",
-        "format": "weights",
-        "task_config": {"goal_capacity": 12, "steps_per_goal": 30},
+        "pretrained": "franka",  # or "bundle_path": "/path/to/nmg-bundle"
+        "task_config": {"goal_capacity": 12, "steps_per_goal": 75},
         "trajectory": {"dt": 0.01},
     },
 )))
@@ -41,9 +38,11 @@ finally:
     generator.planner.close()
 ```
 
-The supplied bundle must match the robot's physical joint limits and frames.
-No default model is downloaded. Select `pt2` or `onnx` explicitly when that
-artifact exists; ONNX requires a compatible ORT installation. See the
+EmbodiChain includes a built-in exported-graph (`ONNX` / `PT2`) `ModelBundle` provider
+for `provider="nmg"` with no external `nmg` package dependency (`format="onnx"` uses
+ONNX Runtime; `format="pt2"` uses `torch.export`). Pass `pretrained`
+(`"franka"` or `"piper"`) to download and SHA256-verify official Hugging Face
+bundles, or `bundle_path` for an explicit local bundle. See the
 [NMG guide](../../../../resources/models/policy/nmg.md). Missing providers and
 invalid bundles fail rather than invoking another planner.
 
@@ -87,5 +86,5 @@ include the initial point. Keep these coordinate systems distinct when reporting
 completion steps or resampling.
 
 ```bash
-embodichain run-example sim/motion/planners/neural_planner --bundle-path /path/to/nmg-bundle --format weights --headless
+embodichain run-example sim/motion/planners/neural_planner --headless
 ```
