@@ -476,3 +476,17 @@ main(["playground", "info", "g1-flat-ppo-newton", "--no-cache-check"])
     assert "anymal-c-newton-velocity" in result.stdout
     assert "DexPilot Session Attachable: True" in result.stdout
     assert result.stderr == ""
+
+
+def test_playground_probe_artifact_status_calls_real_provider_and_maps_extras(
+    tmp_path: Path,
+) -> None:
+    """Real cache probe invokes provider.artifact_status without AttributeError."""
+    from embodichain.policy_registry import get_policy_spec
+
+    spec = get_policy_spec("g1-flat-ppo-newton")
+    status = playground_cli._probe_artifact_status(spec, cache_dir=tmp_path)
+    assert "error" not in status
+    assert status["ready"] is False
+    assert status["missing"] == ["policies/g1-flat-ppo-newton"]
+    assert playground_cli._EXTRA_MODULE_MAP["policy-deploy"] == "onnxruntime"

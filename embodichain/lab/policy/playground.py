@@ -231,6 +231,15 @@ class NativeGymPlaygroundSession:
         ):
             effective_duration = 20.0
 
+        is_viewer = (opts.viewer and not opts.headless) or opts.web
+        term_behavior: str | None = None
+        if is_viewer and opts.termination_behavior is not None:
+            term_behavior = (
+                "pause"
+                if opts.termination_behavior == "stop"
+                else opts.termination_behavior
+            )
+
         eval_args = argparse.Namespace(
             run=str(self._run_dir),
             profile=None,
@@ -251,10 +260,14 @@ class NativeGymPlaygroundSession:
             episodes=effective_episodes,
             num_envs=opts.num_envs,
             episode_allocation="first_completed",
-            control_steps=effective_steps,
-            duration=effective_duration,
-            command=list(effective_command) if effective_command is not None else None,
-            keymap=opts.keymap,
+            control_steps=effective_steps if is_viewer else None,
+            duration=effective_duration if is_viewer else None,
+            command=(
+                list(effective_command)
+                if (is_viewer and effective_command is not None)
+                else None
+            ),
+            keymap=opts.keymap if is_viewer else None,
             device=opts.device,
             sim_device=opts.sim_device,
             seed=opts.seed,
@@ -262,11 +275,12 @@ class NativeGymPlaygroundSession:
             renderer=opts.renderer,
             gpu_id=opts.gpu_id,
             scene_config=None,
-            termination_behavior=opts.termination_behavior,
-            viewer=opts.viewer and not opts.headless,
+            termination_behavior=term_behavior,
+            viewer=is_viewer,
             web=opts.web,
             web_host=opts.web_host,
             web_port=opts.web_port,
+            web_fps=opts.extra.get("web_fps"),
             cache_dir=None,
             offline=False,
             output=str(opts.output_dir) if opts.output_dir is not None else None,

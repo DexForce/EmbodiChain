@@ -45,6 +45,7 @@ _EXTRA_MODULE_MAP: dict[str, str] = {
     "huggingface-hub": "huggingface_hub",
     "huggingface_hub": "huggingface_hub",
     "onnxruntime": "onnxruntime",
+    "policy-deploy": "onnxruntime",
     "torch": "torch",
     "pyyaml": "yaml",
     "yaml": "yaml",
@@ -76,10 +77,14 @@ def _probe_artifact_status(
 ) -> dict[str, Any]:
     """Lazily query the policy provider for local cache readiness."""
     try:
-        from embodichain.lab.policy.provider import resolve_policy_provider
+        from embodichain.lab.policy.provider import (
+            default_policy_cache_dir,
+            resolve_policy_provider,
+        )
 
         provider = resolve_policy_provider(spec)
-        status = provider.check_artifacts(spec, cache_dir=cache_dir)
+        root = default_policy_cache_dir(cache_dir)
+        status = provider.artifact_status(spec, cache_dir=root)
         return status.to_dict()
     except Exception as exc:  # pragma: no cover - defensive fallback
         return {
@@ -633,10 +638,20 @@ def _handle_prepare(args: argparse.Namespace, parser: argparse.ArgumentParser) -
 
     results: list[dict[str, Any]] = []
     for spec in specs:
+        target_robot = (
+            args.robot
+            if args.robot is not None and args.robot == spec.robot.robot_id
+            else spec.robot.robot_id
+        )
+        target_variant = (
+            args.variant
+            if args.robot is not None and args.robot == spec.robot.robot_id
+            else None
+        )
         composed = compose_robot_policy(
-            args.robot or spec.robot.robot_id,
+            target_robot,
             spec,
-            variant=args.variant,
+            variant=target_variant,
             cache_dir=args.cache_dir,
         )
         prepared = composed.prepare(
@@ -1041,7 +1056,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument(
         "--termination-behavior",
         default=None,
-        choices=("reset", "stop", "continue"),
+        choices=("auto_reset", "pause", "stop", "continue"),
         help="Action when a policy reports termination.",
     )
     run_parser.add_argument(

@@ -38,16 +38,16 @@ Installing `embodichain[extensions]` registers official policies via the
 | Policy ID | Robot ID | Family | Execution Mode | Physics | Control Hz | DexPilot Session |
 |---|---|---|---|---|---|---|
 | `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Yes |
-| `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `newton` | 50 Hz | Yes |
-| `rp1-partymimic-sparse5`* | `RoboPartyRP1` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
+| `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Yes |
+| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
 | `microduck-walking`* | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
-| `microduck-pushups` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
-| `microduck-roulade` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
-| `microduck-backflip` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
-| `microduck-frontflip` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
-| `microduck-handstand` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
-| `microduck-crouched-walk` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
-| `microduck-high-jump` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
+| `microduck-velstand` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
+| `microduck-standup` | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
+| `microduck-sitstand` | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
+| `microduck-roulade` | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
+| `microduck-kick-left` | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
+| `microduck-kick-right` | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
+| `microduck-ground-pick` | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
 
 `*` marks the default policy launched when you pass `--robot <ID>` without an
 explicit policy ID.

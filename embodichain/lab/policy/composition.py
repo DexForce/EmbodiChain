@@ -145,6 +145,14 @@ class ComposedRobotPolicy:
         )
         return self.provider.artifact_status(self.policy_spec, cache_dir=root)
 
+    def _require_runtime_dependencies(self) -> None:
+        missing_deps = self.check_dependencies()
+        if missing_deps:
+            raise ImportError(
+                f"Policy {self.policy_spec.policy_id!r} has missing dependencies: "
+                + "; ".join(missing_deps)
+            )
+
     def prepare(
         self,
         *,
@@ -153,12 +161,6 @@ class ComposedRobotPolicy:
         offline: bool = False,
     ) -> PreparedArtifacts:
         """Download or verify local artifacts required by this policy."""
-        missing_deps = self.check_dependencies()
-        if missing_deps:
-            raise ImportError(
-                f"Policy {self.policy_spec.policy_id!r} has missing dependencies: "
-                + "; ".join(missing_deps)
-            )
         root = default_policy_cache_dir(
             cache_dir if cache_dir is not None else self.cache_dir
         )
@@ -250,6 +252,7 @@ class ComposedRobotPolicy:
         config_overrides: Mapping[str, Any] | None = None,
     ) -> RobotPolicyController:
         """Prepare artifacts, instantiate controller, bind to ``robot``, and reset."""
+        self._require_runtime_dependencies()
         artifacts = self._ensure_artifacts(
             cache_dir=cache_dir,
             auto_prepare=auto_prepare,
@@ -282,6 +285,7 @@ class ComposedRobotPolicy:
         """Create a turnkey :class:`PlaygroundSession` for this composed robot+policy."""
         if options is not None and kwargs:
             raise ValueError("Pass either options or keyword overrides, not both.")
+        self._require_runtime_dependencies()
         resolved_options = (
             options if options is not None else PlaygroundRunOptions(**kwargs)
         )

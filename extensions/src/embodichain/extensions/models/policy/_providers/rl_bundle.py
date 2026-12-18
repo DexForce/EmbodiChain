@@ -33,6 +33,7 @@ from embodichain.lab.policy.controller import (
 from embodichain.lab.policy.playground import (
     NativeGymPlaygroundSession,
     PlaygroundSession,
+    SimulationPlaygroundSession,
 )
 from embodichain.lab.policy.provider import (
     ArtifactStatus,
@@ -259,6 +260,28 @@ class RLBundleProvider:
         artifacts: PreparedArtifacts,
         options: PlaygroundRunOptions,
     ) -> PlaygroundSession:
+        if (
+            options.headless
+            and options.episodes is None
+            and any(
+                value is not None
+                for value in (options.command, options.control_steps, options.duration)
+            )
+        ):
+            overrides: dict[str, Any] = {}
+            if options.checkpoint_override is not None:
+                overrides["checkpoint"] = options.checkpoint_override
+            controller = self.create_controller(
+                composed,
+                artifacts=artifacts,
+                device=options.device or "cpu",
+                config_overrides=overrides,
+            )
+            return SimulationPlaygroundSession(
+                composed=composed,
+                controller=controller,
+                options=options,
+            )
         return NativeGymPlaygroundSession(
             policy_id=composed.policy_spec.policy_id,
             robot_id=composed.robot_id,

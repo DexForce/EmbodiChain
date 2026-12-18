@@ -187,6 +187,32 @@ def test_rl_bundle_provider_capability_and_playground_session(
     )
     assert isinstance(pg, NativeGymPlaygroundSession)
 
+    # Headless native eval must not forward viewer-only keymap to eval_cli.
+    captured_args: dict[str, Any] = {}
+    report_file = tmp_path / "evaluation.json"
+    report_file.write_text(
+        json.dumps({"result": {"reason": "completed"}}), encoding="utf-8"
+    )
+
+    from embodichain.learning.rl.policy_evaluation import cli as eval_cli
+
+    orig_run = eval_cli.run
+    try:
+
+        def _fake_eval_run(args: Any) -> Path:
+            captured_args.update(vars(args))
+            return report_file
+
+        eval_cli.run = _fake_eval_run  # type: ignore[assignment]
+        pg.run(episodes=1)
+    finally:
+        eval_cli.run = orig_run  # type: ignore[assignment]
+
+    assert captured_args["viewer"] is False
+    assert captured_args["keymap"] is None
+    assert captured_args["termination_behavior"] is None
+    assert captured_args["episodes"] == 1
+
 
 def test_anymal_c_provider_capability_spec_and_playground_session(
     official_registries: None, tmp_path: Path

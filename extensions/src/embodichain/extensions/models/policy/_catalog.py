@@ -343,7 +343,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             ),
         },
         "runtime": {
-            "physics_backends": ("default", "newton"),
+            "physics_backends": ("default",),
             "default_physics_backend": "default",
             "physics_dt": 0.005,
             "sim_steps_per_control": 4,
