@@ -12,7 +12,7 @@ trainer:
   update_horizon: 16
   deterministic_actions: false
   clip_actions_to_space: true
-  action_adjoint_max_norm: 10.0
+  action_adjoint_max_norm: 20.0
   normalize_observations: true
   enable_eval: true
   eval_freq: 40000

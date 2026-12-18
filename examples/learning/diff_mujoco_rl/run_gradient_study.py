@@ -96,6 +96,9 @@ def _run(args, train, ev, folder):
         action_adjoint_max_norm=(
             cfg.action_adjoint_max_norm if cfg.algo == "apg" else None
         ),
+        action_adjoint_norm_units=(
+            "per_environment_return" if cfg.algo == "apg" else None
+        ),
         action_hook_limit=(
             cfg.action_adjoint_max_norm / args.num_envs if cfg.algo == "apg" else None
         ),

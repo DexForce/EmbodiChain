@@ -1633,3 +1633,260 @@ def test_checkpointed_bptt_pass2_interrupt_restores_buffers_and_recovers() -> No
     assert all(p.grad is None for p in policy.parameters())
     metrics = trainer.update_once()
     assert metrics["skipped_update"] == 0.0
+
+
+class _TiledCheckpointedControlEnv:
+    """Deterministic CUDA-graph-safe env tiling a 2-world pair for invariance checks."""
+
+    def __init__(
+        self,
+        *,
+        num_envs: int,
+        device: str | torch.device = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> None:
+        assert num_envs % 2 == 0
+        self.num_envs = num_envs
+        self.device = torch.device(device)
+        self.dtype = dtype
+        self.single_observation_space = Box(-1000.0, 1000.0, (2,))
+        self.single_action_space = Box(-1000.0, 1000.0, (2,))
+        self._pos = torch.zeros((num_envs, 1), device=self.device, dtype=dtype)
+        self._vel = torch.zeros((num_envs, 1), device=self.device, dtype=dtype)
+        # Alternating mild/high gains ensure 0 < clipped_fraction < 1.
+        pair_gain = torch.tensor(
+            [[0.5], [8.0]], device=self.device, dtype=dtype
+        ).repeat(num_envs // 2, 1)
+        self._gain = pair_gain
+        self._zeros_done = torch.zeros(num_envs, device=self.device, dtype=torch.bool)
+
+    def _obs(self) -> torch.Tensor:
+        return torch.cat((self._pos, self._vel), dim=-1)
+
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> tuple[torch.Tensor, dict[str, Any]]:
+        del seed, options
+        pair_pos = torch.tensor([[0.2], [1.2]], device=self.device, dtype=self.dtype)
+        self._pos = pair_pos.repeat(self.num_envs // 2, 1)
+        self._vel = -0.1 * self._pos
+        return self._obs(), {}
+
+    def step(
+        self,
+        action: torch.Tensor,
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        dict[str, Any],
+    ]:
+        new_vel = (
+            0.85 * self._vel + self._gain * action[:, :1] - 0.1 * torch.sin(self._pos)
+        )
+        new_pos = self._pos + 0.3 * new_vel + 0.2 * self._gain * action[:, 1:2]
+        self._pos = new_pos
+        self._vel = new_vel
+        reward = -(self._pos[:, 0].square() + 0.2 * self._vel[:, 0].square())
+        obs = self._obs()
+        return (
+            obs,
+            reward,
+            self._zeros_done,
+            self._zeros_done,
+            {"terminal_observation": obs},
+        )
+
+    def detach_state(self) -> torch.Tensor:
+        self._pos = self._pos.detach()
+        self._vel = self._vel.detach()
+        return self._obs()
+
+    def capture_checkpoint_state(self) -> tuple[tuple[torch.Tensor, ...], Any]:
+        return (self._pos, self._vel), {}
+
+    def restore_checkpoint_state(
+        self,
+        state_tensors: tuple[torch.Tensor, ...],
+        metadata: Any,
+    ) -> torch.Tensor:
+        del metadata
+        self._pos, self._vel = state_tensors
+        return self._obs()
+
+    def close(self) -> None:
+        return None
+
+
+def test_action_adjoint_clip_is_invariant_to_num_envs_return_norm_and_grad_accum() -> (
+    None
+):
+    """Per-world action-adjoint clipping and metrics do not depend on B, H divisor, or grad accum."""
+
+    def run_ac(
+        *, num_envs: int, normalize_return: bool
+    ) -> tuple[dict[str, float], list[torch.Tensor]]:
+        env = _TiledCheckpointedControlEnv(num_envs=num_envs, dtype=torch.float64)
+        policy, algo = _make_policy_and_algo(
+            "apg_actor_critic",
+            obs_dim=2,
+            act_dim=2,
+            dtype=torch.float64,
+            normalize_return=normalize_return,
+            ent_coef=0.0,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                segment_length=4,
+                update_horizon=4,
+                action_adjoint_max_norm=5.0,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        return metrics, [p.detach().clone() for p in policy.actor.parameters()]
+
+    m_b2_norm, p_b2_norm = run_ac(num_envs=2, normalize_return=True)
+    m_b16_norm, p_b16_norm = run_ac(num_envs=16, normalize_return=True)
+    m_b2_raw, _ = run_ac(num_envs=2, normalize_return=False)
+
+    assert 0.0 < m_b2_norm["action_adjoint_clipped_fraction"] < 1.0
+    for other in (m_b16_norm, m_b2_raw):
+        assert other["action_adjoint_clipped_fraction"] == pytest.approx(
+            m_b2_norm["action_adjoint_clipped_fraction"], rel=1e-6, abs=1e-8
+        )
+        assert other["action_adjoint_preclip_mean_norm"] == pytest.approx(
+            m_b2_norm["action_adjoint_preclip_mean_norm"], rel=1e-6, abs=1e-8
+        )
+        assert other["action_adjoint_preclip_max_norm"] == pytest.approx(
+            m_b2_norm["action_adjoint_preclip_max_norm"], rel=1e-6, abs=1e-8
+        )
+    assert m_b16_norm["grad_norm"] == pytest.approx(
+        m_b2_norm["grad_norm"], rel=1e-6, abs=1e-8
+    )
+    for p2, p16 in zip(p_b2_norm, p_b16_norm, strict=True):
+        torch.testing.assert_close(p16, p2, rtol=1e-6, atol=1e-8)
+
+    def run_apg(
+        *, num_envs: int, grad_accum: int
+    ) -> tuple[dict[str, float], list[torch.Tensor]]:
+        env = _TiledCheckpointedControlEnv(num_envs=num_envs, dtype=torch.float64)
+        policy, algo = _make_policy_and_algo(
+            "apg",
+            obs_dim=2,
+            act_dim=2,
+            dtype=torch.float64,
+            ent_coef=0.0,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="complete",
+                update_horizon=4,
+                gradient_accumulation_steps=grad_accum,
+                action_adjoint_max_norm=5.0,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        return metrics, [p.detach().clone() for p in policy.actor.parameters()]
+
+    m_a2, p_a2 = run_apg(num_envs=2, grad_accum=1)
+    m_a16, p_a16 = run_apg(num_envs=16, grad_accum=1)
+    m_a2_acc2, p_a2_acc2 = run_apg(num_envs=2, grad_accum=2)
+
+    assert 0.0 < m_a2["action_adjoint_clipped_fraction"] < 1.0
+    for other_m, other_p in ((m_a16, p_a16), (m_a2_acc2, p_a2_acc2)):
+        assert other_m["action_adjoint_clipped_fraction"] == pytest.approx(
+            m_a2["action_adjoint_clipped_fraction"], rel=1e-6, abs=1e-8
+        )
+        assert other_m["action_adjoint_preclip_mean_norm"] == pytest.approx(
+            m_a2["action_adjoint_preclip_mean_norm"], rel=1e-6, abs=1e-8
+        )
+        assert other_m["action_adjoint_preclip_max_norm"] == pytest.approx(
+            m_a2["action_adjoint_preclip_max_norm"], rel=1e-6, abs=1e-8
+        )
+        assert other_m["grad_norm"] == pytest.approx(
+            m_a2["grad_norm"], rel=1e-6, abs=1e-8
+        )
+        for p_ref, p_cur in zip(p_a2, other_p, strict=True):
+            torch.testing.assert_close(p_cur, p_ref, rtol=1e-6, atol=1e-8)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
+@pytest.mark.parametrize("normalize_return", [True, False])
+def test_cuda_graph_tbptt_action_adjoint_clipping_matches_eager_gpu(
+    normalize_return: bool,
+) -> None:
+    """CUDA-Graph segmented TBPTT matches eager row-loss-scaled adjoint clipping and metrics."""
+
+    def run(*, use_cuda_graph: bool) -> tuple[dict[str, float], list[torch.Tensor]]:
+        device = torch.device("cuda:0")
+        env = _TiledCheckpointedControlEnv(
+            num_envs=8, device=device, dtype=torch.float32
+        )
+        torch.manual_seed(123)
+        actor = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2))
+        critic = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1))
+        policy = ActorCritic(2, 2, device, actor=actor, critic=critic)
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                critic_epochs=2,
+                critic_minibatches=2,
+                gamma=0.95,
+                gae_lambda=0.85,
+                ent_coef=0.0,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+                normalize_return=normalize_return,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=4,
+                update_horizon=4,
+                action_adjoint_max_norm=5.0,
+                deterministic_actions=True,
+                bptt_options={"warmup_steps": 1} if use_cuda_graph else None,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        return metrics, [p.detach().clone() for p in policy.actor.parameters()]
+
+    m_eager, p_eager = run(use_cuda_graph=False)
+    m_cg, p_cg = run(use_cuda_graph=True)
+
+    assert m_cg["cuda_graph_replayed"] == 1.0
+    assert 0.0 < m_eager["action_adjoint_clipped_fraction"] < 1.0
+    assert m_cg["action_adjoint_clipped_fraction"] == pytest.approx(
+        m_eager["action_adjoint_clipped_fraction"], rel=1e-5, abs=1e-6
+    )
+    assert m_cg["action_adjoint_preclip_mean_norm"] == pytest.approx(
+        m_eager["action_adjoint_preclip_mean_norm"], rel=1e-4, abs=1e-5
+    )
+    assert m_cg["action_adjoint_preclip_max_norm"] == pytest.approx(
+        m_eager["action_adjoint_preclip_max_norm"], rel=1e-4, abs=1e-5
+    )
+    assert m_cg["grad_norm"] == pytest.approx(m_eager["grad_norm"], rel=1e-4, abs=1e-5)
+    for pe, pc in zip(p_eager, p_cg, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)

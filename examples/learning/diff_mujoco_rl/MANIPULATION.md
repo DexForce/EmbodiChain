@@ -502,7 +502,11 @@ The `r9` APG variants update observation statistics once every 16 steps.
 also detaches the same reward loads as `no_force`. Inspect `gradients.jsonl`
 and the first four abnormal `replay_*.pt` windows. Native forward validity,
 finite backward intermediates and successful optimizer steps are distinct
-checks. Action clipping limits the signal at the policy boundary and cannot
+checks. With the shared trainer from #1415, pre-clip norms are in per-world
+return units. Earlier snapshot logs used reduced loss units. For these APG
+runs multiply their recorded pre-clip norms by the number of worlds before
+comparing magnitudes. The clipped fraction already uses equivalent limits.
+Action clipping limits the signal at the policy boundary and cannot
 repair a state derivative that overflowed inside a simulation segment.
 
 For cross-device comparisons, preserve the native evaluation and rerun the

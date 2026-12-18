@@ -145,7 +145,13 @@ class DifferentiableRollout:
 
 
 class DifferentiableCollector:
-    """Collect graph-preserving rollouts without a preallocated buffer."""
+    """Collect graph-preserving rollouts without a preallocated buffer.
+
+    When ``action_adjoint_max_norm > 0``, installs per-step action backward
+    hooks backed by a shared :class:`BatchedGradientNormStats` whose
+    ``row_loss_scale`` is set by the algorithm before ``backward()`` so the
+    threshold and reported norms stay in unscaled per-environment return units.
+    """
 
     def __init__(
         self,
@@ -266,7 +272,7 @@ class DifferentiableCollector:
                 action.register_hook(
                     lambda gradient, stats=gradient_stats: clip_batched_gradient_norm(
                         gradient,
-                        self.action_adjoint_max_norm * stats.loss_scale,
+                        self.action_adjoint_max_norm,
                         stats,
                     )
                 )

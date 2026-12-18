@@ -152,9 +152,17 @@ trainer:
   are reported separately.
 - **Action-adjoint stabilization.** Setting `trainer.action_adjoint_max_norm`
   installs a per-environment row-local norm hook: finite rows clip
-  independently while non-finite rows are zeroed. If clipping drops every row
-  and no actor gradient remains, both APG variants skip the optimizer and
-  scheduler step so Adam momentum does not drift.
+  independently while non-finite rows are zeroed. Both the threshold and the
+  reported `action_adjoint_preclip_mean_norm` /
+  `action_adjoint_preclip_max_norm` metrics are evaluated in unscaled
+  per-environment return units (decoupled from `num_envs`, `normalize_return`
+  horizon averaging, and `gradient_accumulation_steps`) across eager, CUDA
+  Graph, checkpointed, and AHAC modes, so a task-calibrated threshold transfers
+  unchanged across batch sizes and horizons. Start around `1.0`–`10.0`
+  depending on per-step reward scale and check `action_adjoint_preclip_mean_norm`
+  and `action_adjoint_clipped_fraction`. If clipping drops every row and no
+  actor gradient remains, both APG variants skip the optimizer and scheduler
+  step so Adam momentum does not drift.
 - **Checkpointed replay state.** During `checkpointed_bptt`, each block
   snapshots the environment's connected continuous state, discrete counters,
   private reset generator, and the policy's registered module buffers
