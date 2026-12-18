@@ -754,3 +754,75 @@ def test_frozen_curriculum_checks_seed_and_pool_finiteness(tmp_path: Path) -> No
     MaterialLift._load_curriculum(env, tmp_path, 11)
     assert seeds == [11] and env.curriculum_info["stable"] == 2
     assert torch.equal(env.bank[0], torch.from_numpy(pool))
+
+
+def test_cable_increment_redistributes_saturated_axis_and_keeps_gradient() -> None:
+    """A blocked joint should not absorb a reachable upward command."""
+    from examples.learning.diff_mujoco_rl.tasks.cable_control import _bounded_ik
+
+    j = torch.zeros(1, 3, 7, dtype=torch.float64)
+    j[0, 2, :2] = 1.0
+    low = -torch.ones(1, 7, dtype=j.dtype)
+    high = -low
+    high[0, 0] = 0.0
+    delta = torch.tensor([[0.0, 0.0, 0.003]], dtype=j.dtype, requires_grad=True)
+    target = _bounded_ik(
+        j,
+        delta,
+        torch.zeros_like(low),
+        low,
+        high,
+        torch.eye(3, dtype=j.dtype) * 0.015**2,
+    )
+    assert target[0, 0] == 0 and target[0, 1].item() == pytest.approx(0.003, abs=1.0e-6)
+    derivative = torch.autograd.grad(target.sum(), delta)[0]
+    assert derivative[0, 2].item() == pytest.approx(1.0, abs=0.001)
+
+
+def test_cable_reward_separates_support_from_contact_and_respects_ablation() -> None:
+    """Only the held segment earns transport credit and pressing the table costs reward."""
+    from examples.learning.diff_mujoco_rl.tasks.material_lift import MaterialLift
+
+    env = MaterialLift.__new__(MaterialLift)
+    env.nodes, env.nq, env.hz = 2, 23, 30
+    env.radius, env.bottom, env.start_z = 0.009, 0.0165, 0.009
+    env.goal = torch.tensor([0.0, 0.0, 0.155])
+    env.fk = SimpleNamespace(forward=lambda _: (None, None))
+    old = torch.zeros(1, 46)
+    old[0, [11, 18]] = 0.009
+    old[0, 16] = 0.04
+
+    def parts(st, x, y):
+        return st[:, :3], st[:, 3:6], env._positions(st).mean(1)
+
+    env._parts = parts
+    old[0, :6] = torch.tensor([0.0, 0.012, 0.0165, 0.0, -0.012, 0.0165])
+    act = torch.zeros(1, 8)
+    contacts = torch.zeros(1, 5, 17)
+    contacts[0, :, 16] = torch.tensor([5.0, 6.0, 70.0, 0.7, 100.0])
+    contacts.requires_grad_()
+    env.adjoint = SimpleNamespace(
+        last_contact_geoms=torch.tensor([[[2, 4], [4, 3], [0, 3], [5, 0], [4, 5]]])
+    )
+    loaded = env._cable_contacts(contacts)
+    torch.testing.assert_close(loaded, torch.tensor([[5.0, 6.0, 70.0, 0.7]]))
+    up = old.clone()
+    up[0, [2, 5, 11]] += 0.003
+    up.requires_grad_()
+
+    def value(st, load):
+        return env._cable_reward(old, st, parts(st, None, None), act, act, load)
+
+    held = loaded * torch.tensor([1.0, 1.0, 0.0, 1.0])
+    env.force_grad = True
+    assert value(up, held) > value(old, held) > value(old, loaded)
+    assert value(up, held) > value(up, held * 0.0)
+    reward = value(up, loaded)
+    gx, gc = torch.autograd.grad(reward.sum(), (up, contacts))
+    assert gc[0, 2, 16] < 0 and gc[0, 4, 16] == 0
+    env.force_grad = False
+    stopped = value(up, loaded)
+    sx, sc = torch.autograd.grad(stopped.sum(), (up, contacts), allow_unused=True)
+    assert sc is None
+    torch.testing.assert_close(stopped, reward, rtol=0, atol=0)
+    torch.testing.assert_close(gx, sx)

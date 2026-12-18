@@ -104,9 +104,9 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         device: str = "cuda:0",
         variant: str = "original",
     ) -> None:
-        self.r9 = variant == "r9"
-        self.revised_ctrl = variant in ("control", "revised", "r9")
-        self.revised_reward = variant in ("reward", "revised", "r9")
+        self.r9 = variant in ("r9", "r10")
+        self.revised_ctrl = variant in ("control", "revised", "r9", "r10")
+        self.revised_reward = variant in ("reward", "revised", "r9", "r10")
         self.task = task
         self.sensed = task.startswith("forge_")
         self.rotary = task.endswith("nut") or task == "nist"
@@ -135,6 +135,8 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             self.j,
         ) or "carrier" not in self.mj_model.joint(self.j).name:
             raise RuntimeError("Unexpected workpiece joint order")
+        if variant == "r10":
+            self._use_box_manifold()
         self.parts = PartBatch(ASSETS / "contact", task, num_envs, self.device)
         self.knots, self.refs, self.correction = [
             self._phys_state.new_tensor(a) for a in assembly_reference(arm, self.rotary)
@@ -158,6 +160,30 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             ),
             1,
         )
+
+    def _use_box_manifold(self) -> None:
+        """Select primitive SAT only for the plane and boxed gripper/handle model."""
+        import mujoco
+
+        m = self.mj_model
+        expected = ("palm", "left_finger_pad", "right_finger_pad", "handle")
+        if (
+            self.task not in ("nut", "forge_nut")
+            or m.ngeom != 5
+            or m.npair
+            or m.geom_type[0] != mujoco.mjtGeom.mjGEOM_PLANE
+            or any(
+                m.geom_type[i] != mujoco.mjtGeom.mjGEOM_BOX
+                or name not in m.geom(i).name
+                for i, name in enumerate(expected, 1)
+            )
+        ):
+            raise ValueError("R10 SAT is scoped to the threaded gripper scene")
+        if not getattr(self.adjoint, "box_features", False):
+            raise RuntimeError(
+                "Install the paired SAT overlay and DexSim box-feature VJP"
+            )
+        self.adjoint._mw.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_NATIVECCD)
 
     def _interpolate(self, x, z):
         t = (z * 1000 + 3).clamp(0, 82)

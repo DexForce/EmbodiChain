@@ -84,8 +84,11 @@ def _replay(folder: Path, reference: Path) -> None:
     if output.exists() or output.with_suffix(".json").exists():
         raise FileExistsError("Paired evaluation already exists")
     ck = torch.load(folder / "final.pt", weights_only=True, map_location="cpu")
-    if ck["variant"] != "r9" or ck["at_step"] != ck["steps"]:
-        raise ValueError("A final round-nine checkpoint is required")
+    if (
+        ck["variant"] not in ("r9", "r10", "r10_control")
+        or ck["at_step"] != ck["steps"]
+    ):
+        raise ValueError("A final paired study checkpoint is required")
     with (
         np.load(reference, allow_pickle=False) as ref,
         np.load(folder / "test.npz", allow_pickle=False) as test,
@@ -94,7 +97,7 @@ def _replay(folder: Path, reference: Path) -> None:
     error = _reset_difference(target, native)
     task = ck["task"]
     model = CADAssembly if task.endswith("nut") else MaterialLift
-    env = model(task, len(target), variant="r9")
+    env = model(task, len(target), variant=ck["variant"])
     try:
         _order_contacts(env)
         generate = env._sample_initial_state

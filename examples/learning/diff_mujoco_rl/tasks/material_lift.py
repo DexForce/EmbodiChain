@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import torch
 from ..core.fk import quat_wxyz_to_mat
+from .cable_control import CableServo
 from .gradient_study import StudyLift, _lift_objective
 from .lift_models import build
 from .table_lift import _pad_loads
@@ -186,13 +187,22 @@ class MaterialLift(StudyLift):
         variant: str = "original",
     ) -> None:
         self.camera = kind.endswith("_camera")
-        self.r9 = variant == "r9"
+        self.r10_control = variant in ("r10", "r10_control")
+        self.r10_reward = variant == "r10"
+        self.r9 = variant == "r9" or self.r10_control
+        self._collecting_bank = False
         self.bank = None
         self.revised = variant != "original"
         if self.r9 and self.camera:
             self.feature_count += 8
-        self.temporal = self.camera and variant in ("history", "revised", "r9")
-        self.width = 32 if variant in ("revised", "r9") else 20
+        self.temporal = self.camera and variant in (
+            "history",
+            "revised",
+            "r9",
+            "r10",
+            "r10_control",
+        )
+        self.width = 32 if variant in ("revised", "r9", "r10", "r10_control") else 20
         self.volumetric = kind == "soft_volume"
         kind = kind.split("_")[0]
         self.kind = kind
@@ -211,6 +221,22 @@ class MaterialLift(StudyLift):
         super().__init__(
             "panda", num_envs, seed=seed, curriculum_steps=curriculum_steps
         )
+        if self.r10_control:
+            if kind != "cable":
+                raise ValueError("Incremental table control requires the cable scene")
+            self.servo = CableServo(self.mj_model, self.center, self.scale)
+            if self.r10_reward:
+                if not hasattr(self.adjoint, "record_contact_geoms"):
+                    raise RuntimeError("R10 needs packed contact geometry IDs")
+                self.adjoint.record_contact_geoms = True
+                names = [self.mj_model.geom(i).name for i in range(self.mj_model.ngeom)]
+                if (
+                    names[2:4] != self.pads
+                    or "table" not in names[0]
+                    or "palm" not in names[1]
+                    or len(names) != 4 + self.nodes
+                ):
+                    raise ValueError("Unexpected pad or cable collision ordering")
         self.max_episode_steps = 150
         self.init[11] = float(self.start_z)
         self.spread = 0.009
@@ -334,6 +360,13 @@ class MaterialLift(StudyLift):
     @torch.no_grad()
     def prepare_curriculum(self, seed: int) -> None:
         """Collect physical reset states only. No expert actions enter the rollout."""
+        self._collecting_bank = True
+        try:
+            self._collect_initial_states(seed)
+        finally:
+            self._collecting_bank = False
+
+    def _collect_initial_states(self, seed: int) -> None:
         budget = self.curriculum_steps
         self.curriculum_steps = 0
         self.reset(seed=seed)
@@ -390,6 +423,18 @@ class MaterialLift(StudyLift):
             )
             start += weight
         return base
+
+    def _action_to_ctrl(self, action: torch.Tensor) -> torch.Tensor:
+        if not self.r10_control or self._collecting_bank:
+            return super()._action_to_ctrl(action)
+        state = self._phys_state
+        pos, rot = self.fk.forward(state[:, : self.nq])
+        a, b, _ = self._parts(state, pos, rot)
+        arm = self.servo.targets(action, state, pos, rot, 0.5 * (a + b))
+        finger = 0.022 + 0.019 * action[:, 7:8]
+        return torch.cat((arm, finger, finger), 1).clamp(
+            self.ranges[:, 0], self.ranges[:, 1]
+        )
 
     def _positions(self, x):
         return x[:, 9 : self.nq].reshape(-1, self.nodes, 7)[..., :3]
@@ -517,6 +562,8 @@ class MaterialLift(StudyLift):
         return a, b, self._positions(st).mean(1)
 
     def _reward_loads(self, parts, st, con, default):
+        if self.r10_reward:
+            return self._cable_contacts(con)
         if not self.r9:
             return default
         a, b, c = parts
@@ -541,6 +588,94 @@ class MaterialLift(StudyLift):
             right = near & (side < 0) & ((pos - b[:, None]).norm(dim=2) < 0.022)
             masks = torch.stack((left, right), 2)
         return _pad_loads(a, b, c, con, (left, right), masks=masks, ordered=True)
+
+    def _cable_contacts(self, con: torch.Tensor) -> torch.Tensor:
+        """Separate table reaction and finger load by the solver's packed geometry IDs."""
+        geoms = self.adjoint.last_contact_geoms
+        low, high = geoms.amin(2), geoms.amax(2)
+        cable = high >= 4
+        masks = torch.stack(
+            (
+                (low == 2) & cable,
+                (low == 3) & cable,
+                (low == 0) & ((high == 2) | (high == 3)),
+                (low == 0) & cable,
+            ),
+            2,
+        )
+        normal = con[..., 16:17].clamp_min(0.0)
+        # Padding is masked by zero force. Sort before summing to avoid slot-order drift.
+        return torch.where(masks, normal, 0.0).sort(1).values.sum(1)
+
+    def _cable_reward(
+        self,
+        prev: torch.Tensor,
+        st: torch.Tensor,
+        parts: tuple,
+        act: torch.Tensor,
+        pa: torch.Tensor,
+        loads: torch.Tensor,
+    ) -> torch.Tensor:
+        """Credit motion of the captured span before the last free node clears."""
+        a, b, center = parts
+        pos, rot = self.fk.forward(prev[:, : self.nq])
+        old_a, old_b, old_center = self._parts(prev, pos, rot)
+        pads, old_pads = (a + b) * 0.5, (old_a + old_b) * 0.5
+        xyz, old = self._positions(st), self._positions(prev)
+        # Use the same material points on both sides of the finite time interval.
+        weights = torch.softmax(-((old - old_pads[:, None]) / 0.018).square().sum(2), 1)
+        transport = ((xyz - old) * weights[..., None]).sum(1)
+        slip = ((pads - old_pads) - transport) * self.hz
+        stable = torch.exp(-slip.square().sum(1) / 0.12**2)
+        force = loads if self.force_grad else loads.detach()
+        grip = (force[:, :2] / (force[:, :2] + 0.8)).prod(1)
+        table = force[:, 2] / (force[:, 2] + 10.0)
+        supported = force[:, 3] / (force[:, 3] + 0.25)
+        height = xyz[:, :, 2] - self.radius
+        old_height = old[:, :, 2] - self.radius
+        # A smooth, bounded measure of how much of the cable has left the table.
+        fraction = torch.tanh(height.clamp_min(0.0) / 0.012).mean(1)
+        before = torch.tanh(old_height.clamp_min(0.0) / 0.012).mean(1)
+        bottom = -0.002 * torch.logsumexp(-height / 0.002, 1)
+        clear = torch.sigmoid((bottom - 0.030) / 0.006)
+        error = (self.goal - center).norm(dim=1)
+        advance = (self.goal - old_center).norm(dim=1) - error
+        local = torch.tanh(100 * transport[:, 2])
+        rise = torch.tanh(70 * (center[:, 2] - old_center[:, 2]))
+
+        def reach(hand, obj):
+            offset = hand - obj
+            dist = (
+                offset[:, :2].square().sum(1)
+                + (offset[:, 2] - (self.bottom - self.start_z)).square()
+                + 1e-7
+            ).sqrt()
+            return torch.exp(-22.0 * dist)
+
+        near = reach(pads, center)
+        approach = 1.8 * (near - reach(old_pads, old_center)) + 0.06 * near
+        pickup = (
+            3.0 * local
+            + 2.0 * rise
+            + 5.0 * (fraction - before)
+            + 0.8 * fraction * (1.0 - supported)
+        )
+        carry = 2.0 * torch.tanh(50 * advance) + 2.5 * torch.tanh(
+            (center[:, 2] - self.start_z) / 0.060
+        )
+        hold = clear * (
+            3.0
+            + 6.0 * torch.exp(-12 * error)
+            + 10.0 * stable * torch.exp(-(error / 0.043).square())
+        )
+        return (
+            approach
+            - 0.9 * table
+            + 0.16 * grip * stable
+            + grip * (pickup + carry + hold)
+            - 0.025 * (act - pa).square().sum(1)
+            - 0.0003 * st[:, self.nq : self.nq + 7].square().sum(1)
+        )
 
     def _carry_reward(self, prev, st, parts, act, pa, loads):
         # A geometric potential provides a gradient before contact. Assess
@@ -597,6 +732,8 @@ class MaterialLift(StudyLift):
         )
 
     def _reward(self, prev, st, parts, act, pa, loads):
+        if self.r10_reward:
+            return self._cable_reward(prev, st, parts, act, pa, loads)
         if self.r9:
             return self._carry_reward(prev, st, parts, act, pa, loads)
         a, b, c = parts

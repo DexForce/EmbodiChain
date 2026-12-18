@@ -39,7 +39,7 @@ __all__ = ["main"]
 # New evaluation scenes, kept separate from all five rounds of method development.
 HELD_OUT = 810036
 INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
-ABLATIONS = ("no_wrench", "no_force", "short", "state_short")
+ABLATIONS = ("no_transfer", "no_wrench", "no_force", "short", "state_short")
 CAD = ("automate", "disassemble", "nut", "forge_nut")
 RGB = ("soft_camera", "cloth_camera", "cable_camera")
 
@@ -63,7 +63,7 @@ def _run(args, train, ev, folder):
         eval_interval_steps=args.steps // args.intervals,
         horizon=16,
         segment_length=4 if method in ("short", "state_short") else 16,
-        freeze_update_norm=args.variant == "r9",
+        freeze_update_norm=args.variant in ("r9", "r10", "r10_control"),
         ppo_horizon=16,
         seed=args.seed,
         hidden=(128, 64),
@@ -86,9 +86,15 @@ def _run(args, train, ev, folder):
         worlds=args.num_envs,
         holdout=HELD_OUT,
         variant=args.variant,
-        force_grad=method in ("apg", "force", "short", "no_wrench"),
-        wrench_grad=method in ("apg", "short", "no_force", "state_short"),
-        normalization_window=16 if args.variant == "r9" and cfg.algo == "apg" else None,
+        force_grad=method in ("apg", "force", "short", "no_wrench", "no_transfer"),
+        wrench_grad=method
+        in ("apg", "short", "no_force", "state_short", "no_transfer"),
+        object_transfer=method not in ("ppo", "no_transfer"),
+        normalization_window=(
+            16
+            if args.variant in ("r9", "r10", "r10_control") and cfg.algo == "apg"
+            else None
+        ),
         bptt=cfg.segment_length if cfg.algo == "apg" else None,
         update_horizon=16,
         lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
@@ -200,7 +206,7 @@ def _run(args, train, ev, folder):
         resume()
         return r
 
-    if args.variant == "r9" and cfg.algo == "apg":
+    if args.variant in ("r9", "r10", "r10_control") and cfg.algo == "apg":
         train.study_trace = _AdjointTrace(folder)
 
     def after_update(policy, norm):
@@ -314,6 +320,8 @@ def main() -> None:
             "original",
             "revised",
             "r9",
+            "r10",
+            "r10_control",
             "baseline",
             "control",
             "reward",
@@ -344,11 +352,29 @@ def main() -> None:
         parser.error(
             "Screening requires a revised study and a quarter-budget validation"
         )
-    if args.variant == "r9" and args.task not in ("nut", "forge_nut", "cable", *RGB):
+    if args.variant in ("r9", "r10", "r10_control") and args.task not in (
+        "nut",
+        "forge_nut",
+        "cable",
+        *RGB,
+    ):
         parser.error("R9 covers threaded assembly and deformable lift only")
+    if args.variant in ("r10", "r10_control"):
+        allowed = ("cable", "cable_camera")
+        if args.variant == "r10":
+            allowed += ("nut", "forge_nut")
+        if args.task not in allowed:
+            parser.error("R10 covers cable control and threaded assembly only")
+    if args.method == "no_transfer" and args.variant != "r10":
+        parser.error("The object-transfer ablation requires the R10 engine")
     if args.method == "state_short" and args.variant != "r9":
         parser.error("state_short requires r9")
-    if args.method in ABLATIONS and args.variant not in ("revised", "r9"):
+    if args.method in ABLATIONS and args.variant not in (
+        "revised",
+        "r9",
+        "r10",
+        "r10_control",
+    ):
         parser.error("Gradient ablations require the complete revised task")
     if args.variant != "original":
         if (
@@ -381,6 +407,21 @@ def main() -> None:
             curriculum_steps=args.steps,
             variant=args.variant,
         )
+        if args.method == "no_transfer":
+            if not hasattr(train.adjoint, "robot_state_mask"):
+                raise RuntimeError("Missing block-selective state VJP")
+            # The actuated coordinates are a prefix, followed by free objects.
+            if (
+                train.nq - train.nu != 7 * (train.nv - train.nu) // 6
+                or (train.nv - train.nu) % 6
+            ):
+                raise ValueError("Expected one or more unactuated free bodies")
+            train.adjoint.robot_state_mask = torch.cat(
+                (
+                    torch.arange(train.nq, device=train.device) < train.nu,
+                    torch.arange(train.nv, device=train.device) < train.nu,
+                )
+            )
         train.wrench_grad = args.method != "no_wrench"
         train.force_grad = args.method not in ("no_force", "state_short")
         ev = model(args.task, args.eval_envs, variant=args.variant)
@@ -395,7 +436,9 @@ def main() -> None:
     try:
         for env in (train, ev):
             _order_contacts(env)
-        if args.variant == "r9" and isinstance(train, MaterialLift):
+        if args.variant in ("r9", "r10", "r10_control") and isinstance(
+            train, MaterialLift
+        ):
             bank_dir = os.getenv("STUDY_BANKS")
             if bank_dir:
                 train._load_curriculum(Path(bank_dir), args.seed)

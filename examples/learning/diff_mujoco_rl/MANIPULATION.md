@@ -523,3 +523,66 @@ python -m examples.learning.diff_mujoco_rl.study_states replay \
 Compare the SHA-256 of `initial` and `strict` in `paired.json` alongside
 the native scores. Identical starts do not guarantee identical trajectories
 across GPU architectures. Keep the same test batch size and engine build.
+
+## Paired cable and threaded-contact study
+
+The opt-in `r10` study requires a matched DexSim GPU adjoint and MuJoCo Warp
+overlay. Build the paired box-feature patch against DexVerse 16ac4a5b and
+apply its MuJoCo Warp 3.17.0 patch to the isolated contact-order directory
+above. Rebuild the binding together with the CUDA sources. A stock engine
+does not supply the recorded box features or the packed contact IDs used here.
+Existing studies keep their original command lines.
+
+The two nut scenes use the primitive box manifold. The forward pass records
+the winning face or edge axes in the slot used to save each contact. The
+adjoint consumes that feature when differentiating the contact geometry.
+This changes forward physics relative to the earlier convex route. Use the
+same build and collision mode for every algorithm within a comparison.
+
+For `cable` and `cable_camera`, the first three action components request
+world-frame pad translations of up to 8, 8 and 14 mm per control step.
+Four additional components bias the redundant joint motion, and the last
+controls the finger opening. The controller recomputes the gravity-supported
+reference from the current pose, then solves a bounded damped least-squares
+problem for all seven joints. Contact forces on the table and the grasped
+segment have different roles in the reward. Final acceptance still requires
+15 consecutive frames of opposed grasp, whole-cable clearance and goal
+proximity. The frozen reset bank contains states only.
+
+Use the same bank and evaluation reference as the preceding study. Save the
+control-only comparison in its own output directory to avoid checkpoint name
+collisions.
+
+```bash
+export STUDY_BANKS="$PWD/runs/banks"
+for task in cable cable_camera nut forge_nut; do
+    for method in apg ppo no_transfer no_force; do
+        python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+            --variant r10 --task "$task" --method "$method" --seed 11 \
+            --steps 4194304 --num-envs 512 --intervals 8 --eval-envs 256 \
+            --out runs/r10
+        python -m examples.learning.diff_mujoco_rl.study_states replay \
+            --run "runs/r10/${task}_${method}_11" \
+            --reference "runs/paired/${task}_apg_11/test.npz"
+    done
+done
+for method in apg ppo; do
+    python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+        --variant r10_control --task cable --method "$method" --seed 11 \
+        --steps 4194304 --num-envs 512 --intervals 8 --eval-envs 256 \
+        --out runs/r10_control
+    python -m examples.learning.diff_mujoco_rl.study_states replay \
+        --run "runs/r10_control/cable_${method}_11" \
+        --reference runs/paired/cable_apg_11/test.npz
+done
+```
+
+Compare APG with PPO on the same final test scenes. Use `no_transfer` to
+estimate the contribution of the object-state derivative with respect to
+the robot state and actuator targets. A second VJP masks object-state
+output seeds for these inputs, preserving the object self-dynamics, external
+wrench path and contact-output seeds. The `no_force` comparison detaches
+explicit load signals and keeps the state transition derivative. Both
+ablations use the same forward step as APG. The control-only variant retains
+the preceding cable reward. A single training seed measures paired outcomes
+on these scenes without estimating variance across training seeds.
