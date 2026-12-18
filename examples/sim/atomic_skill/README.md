@@ -160,6 +160,14 @@ speed and lateral travel during closure and settling before lift.
 
 ### Dual-arm handover
 
+To reproduce the gallery, run the upright can with the gallery sampling
+budget. The first run validates grasps for both hands and can take several
+minutes. Open the video and compare pickup, transfer and placement.
+
+```bash
+embodichain run-example sim/atomic_skill/handover --n_sample 12 --headless --auto_play --auto_play_video_path outputs/handover.mp4
+```
+
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
 variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm
 grasp model. The stick rests with its local +Z face on the table. Its
@@ -186,6 +194,23 @@ MoveJoint and PushObject support trajectory expansion only; explicitly selecting
 `affordance` for either is an error. `--num-envs` remains a compatibility check
 and must equal N; `--no-expansion` requires N = 1. The old fixed-bank
 `--recipe-indices` selector has been removed.
+
+## One task, multiple robots
+
+The same two invocations move a cube using interchangeable motion and grasp
+bindings. Use the measured task outcome and final placement error in the log.
+The first run prepares grasp labels. The earlier source command under
+`scripts/tutorials/atomic_skill/` forwards to this example.
+
+```bash
+embodichain run-example sim/atomic_skill/embodiment_switching --robot franka --n_sample 64 --headless --renderer no-render
+embodichain run-example sim/atomic_skill/embodiment_switching --robot ur5 --n_sample 64 --headless --renderer no-render
+embodichain run-example sim/atomic_skill/embodiment_switching --robot arx5 --headless --renderer no-render
+```
+
+Use `--task handover --robot cobotmagic` to exercise the two-role transfer.
+See the [binding and calibration guide](../../../docs/source/guides/atomic_skill_recipes.rst)
+for recorded trials and device-specific settings.
 
 ## Standalone demonstrations
 
@@ -216,7 +241,7 @@ than passing fixed-scene expansion options such as `--variants`. Their
 `--auto_play` option skips prompts and records a native video. `--headless`
 alone skips the viewer and prompts without enabling recording.
 
-The two teaching scripts in `scripts/tutorials/atomic_skill/single_arm.py` and
+The single-arm and dual-arm teaching scripts in `scripts/tutorials/atomic_skill/single_arm.py` and
 `dual_arm.py` explain PickUp→Place and HandOver using the typed engine API.
 They reuse this directory's physical setup and calibration. The tutorial
 chapter at `docs/source/tutorial/atomic_skills.rst` walks through their code;

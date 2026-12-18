@@ -1,4 +1,51 @@
-# Running examples
+# Example gallery
+
+**[Open the Streaming DAgger replay](https://dexforce.github.io/EmbodiChain/main/examples/streaming.html)** to compare three Panda policies on the same targets. No installation required.
+For step-by-step lessons start with the [tabletop tutorials](../docs/source/tutorial/basics/index.rst).
+
+```bash
+embodichain run-example --list --featured
+embodichain run-example --list
+embodichain run-example learning/dagger/streaming --output outputs/panda-stream --open
+```
+
+<!-- featured:start -->
+
+### Core workflows
+
+| | |
+| --- | --- |
+| [![Learn while simulating](../docs/source/_static/examples/featured/streaming.jpg)](https://dexforce.github.io/EmbodiChain/main/examples/streaming.html)<br>**[Learn while simulating](https://dexforce.github.io/EmbodiChain/main/examples/streaming.html)**<br>Watch a Panda learn from expert corrections while the simulator supplies new trajectories. Compare three policies on the same eight goals.<br><sub>Linux, official extensions and CPU physics</sub><br>[Run](learning/dagger/streaming/README.md) · [Lesson](../docs/source/tutorial/advanced/streaming.rst) | [![One task, multiple robots](../docs/source/_static/atomic_actions/embodiment_switching/single-arm-comparison.png)](https://dexforce.github.io/EmbodiChain/main/examples/embodiments.html)<br>**[One task, multiple robots](https://dexforce.github.io/EmbodiChain/main/examples/embodiments.html)**<br>Keep the PickUp and Place calls fixed. Swap the arm, hand and tool calibration, then measure the outcome.<br><sub>Official extensions and CPU physics</sub><br>[Run](sim/atomic_skill/README.md) · [Lesson](../docs/source/tutorial/atomic_skills.rst) |
+| [![From instruction to execution](../docs/source/_static/examples/featured/instruction.jpg)](https://dexforce.github.io/EmbodiChain/main/examples/instruction.html)<br>**[From instruction to execution](https://dexforce.github.io/EmbodiChain/main/examples/instruction.html)**<br>Turn a scripted tabletop instruction into a semantic graph, bind it to a dual UR5 and inspect measured execution.<br><sub>Extensions and GenSim, CPU physics</sub><br>[Run](gensim/scripted_pick_place/README.md) · [Lesson](../docs/source/tutorial/data/gensim.rst) | [![One demonstration, many experiences](../docs/source/_static/examples/featured/expansion.jpg)](https://dexforce.github.io/EmbodiChain/main/examples/expansion.html)<br>**[One demonstration, many experiences](https://dexforce.github.io/EmbodiChain/main/examples/expansion.html)**<br>Vary a planned UR5 task and a demonstration-driven Franka trajectory. Inspect aligned motion, RGB-D and physical checks.<br><sub>Source checkout, extensions, CUDA, LeRobot and FFmpeg</sub><br>[Run](expansion/engine/showcase/README.md) · [Lesson](../docs/source/tutorial/data/expansion.rst) |
+
+### Technology highlights
+
+| | |
+| --- | --- |
+| [![Multiphysics in one world](../docs/source/_static/examples/featured/cloth.jpg)](https://dexforce.github.io/EmbodiChain/main/examples/cloth.html)<br>**[Multiphysics in one world](https://dexforce.github.io/EmbodiChain/main/examples/cloth.html)**<br>Watch a sewn panel drape over a beam as a gel cube compresses on impact.<br><sub>CUDA, DexUniCHA, OfflineRT and FFmpeg</sub><br>[Run](sim/dexunicha/README.md) · [Lesson](../docs/source/tutorial/create_cloth.rst) | [![Grasp inside a 3D scan](../docs/source/_static/examples/featured/gaussian.jpg)](https://dexforce.github.io/EmbodiChain/main/examples/gaussian.html)<br>**[Grasp inside a 3D scan](https://dexforce.github.io/EmbodiChain/main/examples/gaussian.html)**<br>See the same physical grasp from a fixed camera and a wrist camera inside a Gaussian scene.<br><sub>Extensions, Gaussian rendering GPU and FFmpeg</sub><br>[Run](gym/gaussian_pick_place/README.md) · [Lesson](../docs/source/tutorial/basics/camera.rst) |
+| [![Recover after a disturbance](../docs/source/_static/examples/featured/recovery.jpg)](https://dexforce.github.io/EmbodiChain/main/examples/recovery.html)<br>**[Recover after a disturbance](https://dexforce.github.io/EmbodiChain/main/examples/recovery.html)**<br>Move the cube 8.5 cm before contact. See a Task Program replan the push toward its original goal.<br><sub>Extensions, CUDA and video encoding</sub><br>[Run](sim/task_program/recovery/README.md) · [Lesson](../docs/source/tutorial/task_program.rst) | [![Differentiate a robot trajectory](learning/differentiable_toppra/assets/showcase.png)](https://dexforce.github.io/EmbodiChain/main/examples/retiming.html)<br>**[Differentiate a robot trajectory](https://dexforce.github.io/EmbodiChain/main/examples/retiming.html)**<br>Compare two Franka trajectories before and after optimizing free path nodes through a duration gradient.<br><sub>CPU and browser with Plotly, Matplotlib, Trimesh and yourdfpy</sub><br>[Run](learning/differentiable_toppra/README.md) · [Lesson](../docs/source/tutorial/trajectory_planning.rst) |
+<!-- featured:end -->
+
+## Explore by capability
+
+| Area | More examples |
+| --- | --- |
+| Multiphysics | [Soft contact](sim/dexunicha/) · [Material points](sim/mpm/) · [Attachments](sim/attachments/) |
+| Rendering and perception | [Gaussian scenes](gym/gaussian_pick_place/) · [Sensors](sim/sensors/) |
+| Manipulation | [Motion](sim/motion/) · [Atomic Skills](sim/atomic_skill/) · [Assembly](sim/assembly/) |
+| Task Programs | [Direct execution](sim/task_program/) · [Recovery](sim/task_program/recovery/) |
+| Generative simulation | [GenSim workflows](gensim/) |
+| Data generation | [Expansion](expansion/) · [Grouped randomization](expansion/grouped_scene_randomization/) · [Online datasets](data_pipeline/) |
+| Learning | [Policies and dynamics](learning/) · [ACT](learning/act/) · [Streaming DAgger](learning/dagger/streaming/) · [DAgger](learning/dagger/) |
+| Integrations | [MCP](mcp/) · [Grasp labeling](toolkits/grasp_labeling/) |
+
+## All examples
+
+The full list includes support modules and individual workflow stages.
+Options following a script path go to the script. Use the linked guides for dependencies.
+
+<details>
+<summary>Installation, command syntax and additional demonstrations</summary>
 
 The SDK includes the example scripts. Examples that use official tasks, robots,
 models, or benchmarks also require `pip install 'embodichain[extensions]'`.
@@ -65,8 +112,7 @@ The launcher preserves the caller's working directory, so relative input and
 output arguments resolve there. Package imports such as `examples.learning.act`,
 relative imports, sibling imports, exit codes and Ctrl+C reach the selected script.
 
-Add new examples and their resources anywhere in this tree. There is no catalog,
-registration entry, special example namespace, or required wrapper function.
+Add new examples and their resources anywhere in this tree. Ordinary examples need no registration. Only the gallery uses [featured.yaml](featured.yaml).
 Executable scripts should use the usual `if __name__ == "__main__":` entry point.
 
 Source and editable installs run the checkout's examples. Wheels and source
@@ -131,7 +177,7 @@ or records an engine-camera video with `--headless`.
 
 The [Atomic Skill example catalog](sim/atomic_skill/README.md) contains standalone
 skill, coordinated-manipulation and Atomic Skill recovery demonstrations.
-The two source-checkout walkthroughs under `scripts/tutorials/atomic_skill/`
+The three source-checkout walkthroughs under `scripts/tutorials/atomic_skill/`
 teach single-arm and dual-arm API composition using the canonical example setup.
 
 The [Task Program recovery example](sim/task_program/recovery/README.md) runs
@@ -241,7 +287,7 @@ The three demos load the shared `DexUniMpmDemoAssets` bundle through
 into the standard asset cache. It contains OpenUSD scene geometry, NPZ material
 points and a manifest of solver settings for each demo.
 
-The [bread-cutting tutorial](../scripts/tutorials/sim/cut_material_point_dough.py)
+The [bread-cutting demo](sim/mpm/cut_material_point_dough.py)
 loads the fixture URDF, drive targets, textured loaf meshes and skin bindings
 from the bundle. It uses the swept-edge damage law and implicit cohesion solver
 from DexSim's `demo_dexuni_mjmpm_w1_bread_cut.py`. A three-axis tabletop fixture
@@ -252,7 +298,7 @@ crumb use DexSim's native soft-mesh renderer with eight particle weights per
 vertex. The crumb texture depicts pores; constitutive damage is measured on
 the underlying particles.
 
-The tutorial uses the Python example sources from the matching DexSim build.
+The demo uses the Python example sources from the matching DexSim build.
 An editable SDK source checkout is discovered automatically. For wheel installs,
 pass `--dexsim-examples /path/to/dexsim/examples/python/physics/multiphys`.
 Add `--frames-dir frames/cut --trace cut.npz` to capture OfflineRT images,
@@ -263,8 +309,8 @@ or set `PYTHONPATH="$PWD"` there when sharing an existing SDK environment.
 
 ```bash
 python -m embodichain data download --name DexUniMpmDemoAssets
-python scripts/tutorials/sim/cut_material_point_dough.py --headless
-python scripts/tutorials/sim/cut_material_point_dough.py --headless --no-damage
+embodichain run-example sim/mpm/cut_material_point_dough --headless
+embodichain run-example sim/mpm/cut_material_point_dough --headless --no-damage
 python -m embodichain run-example sim/mpm/sand_collapse --headless --friction 0.1
 python -m embodichain run-example sim/mpm/sand_collapse --headless --friction 0.6
 python -m embodichain run-example sim/mpm/chute_fill --headless --viscosity 0.001
@@ -275,3 +321,5 @@ The sand and chute examples require a DexSim build with DexUni MJMPM support.
 Omit `--headless` to open the native viewer. Use `--viser` to view their material
 points in a browser. The sand column reports height and footprint quantiles.
 The chute reports arrival time, half-collection time and the mass in each region.
+
+</details>

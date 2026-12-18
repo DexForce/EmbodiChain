@@ -835,6 +835,7 @@ risk = "medium"
 [[rules]]
 id = "tutorials-general"
 paths = [
+  "scripts/tutorials/basics/*.py",
   "scripts/tutorials/gym/*.py",
   "scripts/tutorials/sim/*.py",
   "scripts/tutorials/scene/*.py",

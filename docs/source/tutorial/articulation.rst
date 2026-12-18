@@ -36,15 +36,15 @@ with native or browser visualization.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_articulation.py
    :language: python
-   :start-at: def create_articulation
+   :start-at: sim_cfg = SimulationManagerCfg(
    :end-at: sim = SimulationManager(sim_cfg)
 
 Loading the URDF
 ----------------
 
 Resolve the bundled drawer asset, then pass its path to
-:class:`cfg.ArticulationCfg`. The example intentionally does not set
-``joint_drive_props``. Therefore the configuration uses the Articulation default,
+:class:`cfg.ArticulationCfg`. The example sets
+``joint_drive_props`` explicitly to request passive motion with
 ``drive_type="none"``. ``SimulationManager.add_articulation`` loads one drawer
 into each configured environment and returns a batched
 :class:`objects.Articulation` handle.
@@ -56,7 +56,7 @@ effective physics limit used by both the backend and the force-control loop.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_articulation.py
    :language: python
-   :start-at: # Resolve the drawer URDF
+   :start-at: is_usd = asset == "usd"
    :end-at: articulation: Articulation = sim.add_articulation(cfg=articulation_cfg)
 
 Verifying the constructed drive type
@@ -91,37 +91,29 @@ Opening and closing the drawer
 The articulation state APIs are batched. For example,
 :meth:`objects.Articulation.get_qpos` returns a tensor with shape
 ``(num_envs, dof)``, while :meth:`objects.Articulation.get_qpos_limits` returns
-``(num_envs, dof, 2)``. The tutorial treats each lower limit as the closed
-position and each upper limit as the open position.
+``(num_envs, dof, 2)``. For the URDF, the lower limit is closed and the upper limit is open.
+The optional USD model uses the opposite convention for its top drawer.
 
-Because this Articulation has ``drive_type="none"``, it does not track position
-or velocity targets. Instead, the example uses :meth:`objects.Articulation.set_qf`
-to apply a ``+1 N`` generalized joint force while opening and a ``-1 N`` force
-while closing. Applying external effort does not change the passive drive type.
+With the drive disabled, the application computes a force from position
+error and joint velocity and sends it with :meth:`objects.Articulation.set_qf`.
+The command is limited to ±1 N and decreases as the drawer settles.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_articulation.py
    :language: python
    :start-at: def apply_drawer_force(
    :end-before: def run_simulation(
 
-The simulation loop reads the current joint position on every step. When every
-drawer instance reaches its upper limit, it reverses the force to close; at the
-lower limit, it reverses again to open. The force is cleared before the loop
-returns.
+The simulation loop changes targets when all rows satisfy both position
+and velocity tolerances. It clears the joint force on exit.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_articulation.py
    :language: python
    :start-at: def run_simulation(
    :end-before: def main
 
-The finite run reports both limit transitions:
-
-.. code-block:: text
-
-   [INFO]: Applying +1.0 N to open the drawer
-   [INFO]: Drawer reached open limit: tensor([[0.1800]])
-   [INFO]: Applying -1.0 N to close the drawer
-   [INFO]: Drawer reached closed limit: tensor([[0.]])
+Watch for ``Drawer settled at open position`` and
+``Drawer settled at closed position`` in a sufficiently long run.
+Try ``--asset usd`` to control just the top drawer.
 
 Run the interactive example from the repository root:
 

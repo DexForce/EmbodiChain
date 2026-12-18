@@ -5,6 +5,11 @@ visited pre-action state, appends all labels to the historical corpus, and fits
 the student with the shared supervised learner. Each environment independently
 chooses its acting policy using beta. Failed episodes retain valid labels.
 
+For a physical experiment, [learn while simulating](streaming/README.md)
+compares fixed demonstrations, round-based aggregation and an asynchronous
+ODS producer on a Panda robot. The smaller point example below runs without
+simulator assets.
+
 ## CPU recipe
 
 ```bash

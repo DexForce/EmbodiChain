@@ -55,10 +55,16 @@ Getting Started
    installation, Python compatibility, and optional dependencies.
 2. **Create your first scene or preview an official task** with the
    `First Run guide <quick_start/first_run.html>`__.
-3. **Explore runnable workflows** in the
-   `examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md>`__,
-   or consult the `API Reference <api_reference/index.html>`__ to build
+3. **Learn by doing** with the `tabletop
+   lessons <tutorial/basics/index.html>`__ or **watch a demo** in the
+   `examples
+   gallery <https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md>`__.
+   Explore the `API Reference <api_reference/index.html>`__ to build
    your own.
+4. **Learn while simulating** in the `Streaming DAgger
+   replay <examples/streaming.html>`__, or work through the `Advanced
+   Tutorials <tutorial/advanced/index.html>`__ on online data and
+   interactive imitation.
 
 After installing the `official extensions <#official-extensions>`__,
 discover the available tasks, robots, and examples.
@@ -67,6 +73,7 @@ discover the available tasks, robots, and examples.
 
    embodichain list-task
    embodichain list-robot
+   embodichain run-example --list --featured
    embodichain run-example --list
 
 Task Environments

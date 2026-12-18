@@ -93,7 +93,7 @@ Running the simulation
 
 The simulation is advanced through a loop in the ``run_simulation`` function. Before starting the loop, GPU physics is initialized if a CUDA device is used.
 
-Inside the loop, :meth:`SimulationManager.update` is called to step the physics simulation forward. The script also includes logic to calculate and print the Frames Per Second (FPS) to monitor performance. In GUI mode the simulation runs until it is manually stopped with ``Ctrl+C``. In headless mode the loop exits automatically after the configured number of recording steps.
+Inside the loop, :meth:`SimulationManager.update` is called to step the physics simulation forward. The script also includes logic to calculate and print the Frames Per Second (FPS) to monitor performance. The loop stops after ``--max_steps`` (1000 by default). Press ``Ctrl+C`` to stop earlier.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_scene.py
    :language: python

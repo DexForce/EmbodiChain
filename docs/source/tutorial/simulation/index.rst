@@ -1,42 +1,63 @@
-Simulation and Control
-======================
+Simulation guides
+==========================
 
-Start here to learn EmbodiChain's simulation objects, sensors, robot control,
-motion generation, Atomic Skills, and provider-independent task authoring. The
-pages are ordered as a progressive learning path.
+Choose a topic independently after :doc:`../basics/index`. The detailed
+scene example covers mesh assets and video export. The SR5 and BrainCo
+lessons cover multi-component URDF assembly and camera mounting.
+
+Multiphysics and scene objects
+------------------------------
+
 
 .. toctree::
    :maxdepth: 1
 
    ../create_scene
-   ../point_cloud_visualization
-   ../create_softbody
-   ../create_cloth
+   ../articulation
+   ../data/layout
    ../rigid_object_group
    ../rigid_constraint
-   ../articulation
-   ../robot
-   ../sensor
-   ../solver
+   ../create_softbody
+   ../create_cloth
    ../simple_newton_solver
+
+For cables and fluids, run ``scripts/tutorials/sim/create_cable.py`` or
+``scripts/tutorials/sim/create_fluid.py`` with ``--headless --renderer no-render``
+on CUDA. Inspect the reported heights and reset checks.
+
+Robots, sensors and visualization
+---------------------------------
+
+
+.. toctree::
+   :maxdepth: 1
+
+   ../basics/robot
+   ../robot
+   ../robot_articulation
+   ../sensor
+   ../point_cloud_visualization
+   ../gizmo
+
+For the low-level browser runtime see ``scripts/tutorials/visualization/README.md``.
+For another robot see :doc:`/guides/add_robot`.
+
+Motion and workspace
+--------------------
+
+
+.. toctree::
+   :maxdepth: 1
+
+   ../solver
    ../motion_gen
    ../trajectory_planning
    ../robot_workspace
-   ../robot_articulation
-   ../atomic_skills
-   ../task_program_python
-   ../gizmo
 
-Additional runnable scripts
-----------------------------
-
-The repository also includes focused scripts that are intentionally kept
-standalone rather than expanded into separate narrative pages:
-
-* ``scripts/tutorials/grasp/grasp_generator.py`` demonstrates antipodal grasp
-  annotation and trajectory generation.
-* ``scripts/tutorials/sim/import_usd.py`` and
-  ``scripts/tutorials/sim/export_usd.py`` demonstrate USD scene I/O.
-* ``scripts/tutorials/visualization/viser_scene.py`` is a lower-level Viser
-  runtime example; its options and expected browser endpoint are documented in
-  ``scripts/tutorials/visualization/README.md``.
+* Try antipodal annotation with ``scripts/tutorials/grasp/grasp_generator.py``.
+* Compare solutions using ``scripts/tutorials/sim/ik_manipulability_selection.py``.
+* Color the workspace with ``scripts/tutorials/sim/workspace_manipulability_visualization.py``
+  or compare path variants in ``scripts/tutorials/sim/planner/manipulability_augmentation_plot.py``.
+* Explore :doc:`scene composition </overview/sim/scene/workflows>`, then use
+  ``scripts/tutorials/sim/export_usd.py`` and ``scripts/tutorials/sim/import_usd.py``
+  for USD exchange. For a closed-loop robot asset, see ``scripts/tutorials/sim/import_g1_usd.py``.

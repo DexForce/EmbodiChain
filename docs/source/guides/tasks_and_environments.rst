@@ -12,3 +12,7 @@ preview, run, record, or replay it. Use :doc:`configuration` and
    task_catalog
    configuration
    custom_functors
+   /tutorial/environments/index
+   atomic_skill_recipes
+   /tutorial/simulation/index
+   /tutorial/data/gensim

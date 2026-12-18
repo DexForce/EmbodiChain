@@ -246,6 +246,10 @@ physical parent's clock. Qualification requires admitted operator evidence, not
 just a requested profile or completed nominal episodes. Report completeness and
 capability acceptance are separate, including diagnostic unsupported combinations.
 
+The showcase's `--demo` route checks fresh, selected quick jobs and native
+replay receipts separately. The audit still writes the full verdict to
+`acceptance.json`. Existing quick and full modes retain their exit behavior.
+
 ## Offline distribution reports
 
 `python -m embodichain.lab.expansion._distribution` compares explicit before/after

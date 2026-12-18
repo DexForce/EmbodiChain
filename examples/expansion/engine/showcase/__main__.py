@@ -118,10 +118,42 @@ def run_worker(
             return 124
 
 
+def _demo_passed(root: Path, report: dict) -> bool:
+    """Check the fresh gallery subset and its playback without changing full acceptance."""
+    selected = {
+        c["id"]
+        for c in json.loads((root / "cases.json").read_text())["cases"]
+        if c["selected"]
+    }
+    passed = {row["id"] for row in report["checks"] if row["status"] == "passed"}
+    if not selected or not selected.issubset(passed):
+        return False
+    for case in selected:
+        replay = root / "results" / f"replay.job.{case}.json"
+        if not replay.exists():
+            return False
+        receipt = json.loads(replay.read_text())
+        if (
+            not receipt.get("ok")
+            or not receipt.get("episodes")
+            or not receipt.get("native_fk_agreement")
+        ):
+            return False
+    return not any(
+        c["required"] and c["status"] in ("failed", "not_qualified")
+        for c in report["checks"]
+    )
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, default=Path("outputs/expansion_showcase"))
     p.add_argument("--mode", choices=("full", "quick"), default=None)
+    p.add_argument(
+        "--demo",
+        action="store_true",
+        help="Run a fresh quick subset and check its measured jobs and replays only.",
+    )
     action = p.add_mutually_exclusive_group()
     action.add_argument("--resume", action="store_true")
     action.add_argument("--reuse", action="store_true")
@@ -138,6 +170,12 @@ def main() -> None:
         help="Explicitly extend selected resumed jobs; distributions remain pinned",
     )
     args = p.parse_args()
+    if args.demo:
+        if args.resume or args.reuse or args.mode or args.case:
+            p.error(
+                "--demo requires a fresh run without --mode, --case, --reuse or --resume"
+            )
+        args.mode = "quick"
     if args.extra_attempts < 0 or (
         args.extra_attempts and not (args.resume and args.case)
     ):
@@ -220,13 +258,21 @@ def main() -> None:
             for backend in ("default", "newton"):
                 bounded("probe", 180, backend=backend)
             bounded("faults", 900)
-        bounded("audit", 900)
+        audit_code = bounded("audit", 900)
     from ._report import build_page
 
     result = build_page(root)
     print(f"Preview: {root/'index.html'}", flush=True)
     if args.open:
         webbrowser.open((root / "index.html").as_uri())
+    if args.demo:
+        passed = audit_code == 0 and _demo_passed(root, result)
+        print(
+            f"Gallery subset passed={passed}. Full acceptance={result['acceptance_passed']}."
+        )
+        if not passed:
+            raise SystemExit(2)
+        return
     if not result["acceptance_passed"]:
         raise SystemExit(2)
 

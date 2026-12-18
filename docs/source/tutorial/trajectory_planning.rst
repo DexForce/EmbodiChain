@@ -41,7 +41,7 @@ standard environment launcher options, including ``--headless``,
 
 .. code-block:: bash
 
-   python scripts/tutorials/sim/planner/trapezoidal_planner.py \
+   embodichain run-example sim/motion/planners/trapezoidal_planner \
        --path both \
        --profile acceleration_trapezoidal \
        --headless \
@@ -50,7 +50,7 @@ standard environment launcher options, including ``--headless``,
 Use ``--plot-output outputs/trajectory.png`` to save the diagnostic figure.
 The script's complete option list is kept in the executable source:
 
-.. literalinclude:: ../../../scripts/tutorials/sim/planner/trapezoidal_planner.py
+.. literalinclude:: ../../../examples/sim/motion/planners/trapezoidal_planner.py
    :language: python
    :start-at: def parse_args
    :end-before: def build_demo_waypoints
@@ -64,19 +64,19 @@ valid choices are ``bezier``, ``trapezoidal``, ``double-s``, ``blend``,
 
 .. code-block:: bash
 
-   python scripts/tutorials/sim/planner/trajectory_pr_checks.py backend
+   python -m scripts.validation.trajectory_profiles backend
 
-``trajectory_pr_plots.py`` writes a PNG for one of ``bezier``, ``trapezoidal``,
+``profile_plots.py`` writes a PNG for one of ``bezier``, ``trapezoidal``,
 ``double-s``, ``blend``, ``minimum-duration``, or ``se3``. Add ``--show`` only
 when a graphical display is available:
 
 .. code-block:: bash
 
-   python scripts/tutorials/sim/planner/trajectory_pr_plots.py \
+   embodichain run-example sim/motion/planners/profile_plots \
        double-s \
        --output outputs/trajectory_plots/double-s.png
 
-.. literalinclude:: ../../../scripts/tutorials/sim/planner/trajectory_pr_checks.py
+.. literalinclude:: ../../../scripts/validation/trajectory_profiles.py
    :language: python
    :start-at: SCENARIOS:
    :end-at: if __name__ == "__main__":

@@ -196,7 +196,7 @@ Run the full batched simulation tutorial for joint planning, Cartesian path IK,
 timed replay, and position/velocity/acceleration diagnostics:
 
 ```bash
-python scripts/tutorials/sim/planner/trapezoidal_planner.py \
+embodichain run-example sim/motion/planners/trapezoidal_planner \
     --path joint --profile both --backend auto
 ```
 

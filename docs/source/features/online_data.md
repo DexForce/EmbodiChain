@@ -6,8 +6,7 @@ learner can run independently; explicit provenance and optional per-trajectory
 delivery budgets make data use auditable. Shared APIs live in
 `embodichain.data_pipeline` and do not depend on a particular learner or task.
 
-Start with the [runnable examples](#runnable-examples) to see a simulator feed
-live batches to a learner.
+Start with the {doc}`online BC lab </tutorial/advanced/ods>` to watch a simulator feed a learner, or try the [raw sampling example](#runnable-examples).
 
 | Component | Responsibility |
 | --- | --- |

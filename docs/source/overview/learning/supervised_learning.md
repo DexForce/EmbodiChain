@@ -12,6 +12,8 @@ their recipes live in the optional `embodichain.extensions.models` extension.
 See [Integrated models](#integrated-models) to choose a model and find its data
 preparation and training workflow.
 
+For a feedback expert and asynchronous collection, try the {doc}`Streaming DAgger tutorial </tutorial/advanced/streaming>`.
+
 ## Components and data flow
 
 | Component | Responsibility |
