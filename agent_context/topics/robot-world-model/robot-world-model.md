@@ -60,6 +60,20 @@ policy performance.
 
 ## Online motion learning
 
+The G1 example also accepts `--learner blinkmimic` with the full CSV directory
+and a fresh output. Its private learner replaces the default APG training
+loop. `_newton_stream.py` keeps physical stepping, randomization and resets in
+`UnitreeG1MotionRL-v1`. This path takes full setpoints, flips encoder offset
+sign for the learner and writes BlinkMimic EMA actors. The integration sets
+`randomize_com_once` to assign per-world torso offsets at initialization.
+Friction and encoder bias still change on reset. By default each actor
+frame has 99 features and uses no measured robot position. Goal translation
+uses only the reference trajectory. `--xy-feedback` opts into 101 features
+with `xy_feedback=robot_heading_v1` in the checkpoint. Only that mode appends
+reference minus robot XY in the robot heading frame at every history step
+in collection, imagination and evaluation. The following APG
+configuration, replay, restore and evaluation contracts apply to the default route.
+
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.
