@@ -2392,6 +2392,7 @@ def replay_trajectory(
     on_trajectory_step: Callable[[int, int], None] | None = None,
     look_at: tuple[Sequence[float], Sequence[float], Sequence[float]] | None = None,
     record: bool = True,
+    record_fps: int = AUTO_PLAY_RECORD_FPS,
     compiled: CompiledTrajectory | None = None,
 ) -> None:
     """Replay a trajectory, optionally record it, and hold its final pose.
@@ -2412,6 +2413,7 @@ def replay_trajectory(
         on_trajectory_step: Optional callback run after each trajectory update.
         look_at: Optional recorder camera pose for auto-play videos.
         record: Whether to start auto-play recording for this replay.
+        record_fps: Requested video cadence, capped by the recorder memory budget.
         compiled: Already transformed Atomic compilation owned by the sample
             host. Standalone example calls may omit it.
     """
@@ -2478,7 +2480,7 @@ def replay_trajectory(
         holds[last] = holds.get(last, 0.0) + hold_steps * hold_sim_steps * physics_dt
     duration = float(dt.max(dim=0).values.sum()) + sum(holds.values())
     video_fps = (
-        _recording_fps(duration)
+        _recording_fps(duration, record_fps)
         if record and getattr(args, "auto_play", False)
         else AUTO_PLAY_RECORD_FPS
     )
@@ -2621,15 +2623,17 @@ def should_wait_for_tutorial_input(args: argparse.Namespace) -> bool:
     return not (getattr(args, "auto_play", False) or _uses_noninteractive_display(args))
 
 
-def _recording_fps(duration: float) -> int:
+def _recording_fps(duration: float, requested: int = AUTO_PLAY_RECORD_FPS) -> int:
     """Fit the complete known-duration replay in the existing RGB frame budget."""
+    if type(requested) is not int or requested < 1:
+        raise ValueError("record_fps must be a positive integer")
     if not math.isfinite(duration) or duration < 0:
         raise ValueError("recording duration must be finite and nonnegative")
     frame_capacity = (
         AUTO_PLAY_RECORD_MAX_MEMORY * 1024 * 1024 // (RECORD_WIDTH * RECORD_HEIGHT * 3)
         - 2
     )
-    fps = min(AUTO_PLAY_RECORD_FPS, int(frame_capacity / max(duration, 1.0)))
+    fps = min(requested, int(frame_capacity / max(duration, 1.0)))
     if fps < 1:
         raise ValueError(
             "replay exceeds the recording memory budget even at one frame per second"

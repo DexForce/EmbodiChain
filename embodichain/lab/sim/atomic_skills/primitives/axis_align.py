@@ -130,6 +130,8 @@ class AxisAlignOptions(PickUpOptions):
 
     def __post_init__(self) -> None:
         PickUpOptions.__post_init__(self)
+        if self.preload_steps:
+            raise ValueError("preload_steps is supported only by PickUp.")
         if self.initial_lift_height > 0.0:
             raise ValueError("initial_lift_height is supported only by PickUp.")
         if (

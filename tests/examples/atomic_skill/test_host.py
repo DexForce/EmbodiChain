@@ -196,6 +196,8 @@ def test_recording_cadence_retains_the_complete_long_replay_within_its_budget() 
     expected_bytes = (int(duration * fps) + 2) * RECORD_WIDTH * RECORD_HEIGHT * 3
     assert expected_bytes <= AUTO_PLAY_RECORD_MAX_MEMORY * 1024 * 1024
     assert _recording_fps(10.0) == AUTO_PLAY_RECORD_FPS
+    assert _recording_fps(10.0, 50) == 50
+    assert _recording_fps(duration, 50) == fps
 
 
 def test_long_standalone_playback_does_not_validate_an_unused_recording_budget() -> (

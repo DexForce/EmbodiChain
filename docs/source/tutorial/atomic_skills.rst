@@ -174,6 +174,39 @@ The host subsequently passes ``compiled.trajectory`` to the shared
 steps. The source script shows the complete setup, lift-boundary callback,
 terminal hold and ``run_tutorial()`` resource-cleanup boundary.
 
+PickUp with a configured Revo1 hand
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run the first command to lift a cylinder with a UR5 and hold it for
+1.2 seconds. The second command adds transport, release and withdrawal.
+Both run in one environment with Default physics on CUDA. Add
+``--headless --renderer no-render`` for a run without a viewer.
+
+.. code-block:: bash
+
+   embodichain run-example sim/atomic_skill --skill pickup --gripper revo1
+   embodichain run-example sim/atomic_skill --skill place --gripper revo1
+
+The example includes validated grasp 57. In
+``examples/sim/atomic_skill/revo1_gripper.py``, the gripper configuration
+sets the arm's tool frame at the palm and binds three finger commands to
+``eef``. The ``PickUp`` invocation in ``revo1.py`` pairs these commands with
+the same grasp's object-relative tool pose.
+
+.. literalinclude:: ../../../examples/sim/atomic_skill/revo1.py
+   :language: python
+   :start-after: # -- PickUp --
+   :end-before: # -- Execution --
+   :dedent: 4
+
+``GraspGoal`` identifies the cylinder. ``fixed_object_to_eef`` locates the
+palm relative to it. When ``scene.execute(engine, pick)`` runs, the fingers
+move from ``open`` to ``contact``, then to ``grasp`` for preload.
+For ``place``, the example uses the held palm pose measured by the grasp
+validator to plan release. It compiles the full motion before playback and
+checks physical contact at lift and release. See :ref:`revo1-cylinder-pickup`
+to supply another grasp and inspect the results.
+
 Two arms: one HandOver invocation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

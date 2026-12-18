@@ -292,3 +292,18 @@ the execution host's responsibility.
 `box_region.project_box_side_grasp()` projects input anchors onto declared
 opposed box-Y faces and chooses the nearest jaw-symmetric orientation. It does
 not establish physical grasp success or read a hidden reference trajectory.
+
+## Dexterous hands
+
+Use `embodichain.toolkits.graspkit.dex_grasp.DexterousGraspPoseGenerator` with
+an explicit URDF and `DexterousHandCfg`. Each named preshape gives the starting
+positions and signed stroke of the active joints. The solver advances each
+independent group to contact, expands mimic joints and checks the
+original collision surfaces. Candidate IDs bind the TCP,
+contact posture and contact witnesses through ranking and deduplication.
+
+Use `object_from_tcp` and the same row's pregrasp, contact and preloaded
+commands for physical testing. The [Revo1 tutorial](../../../scripts/tutorials/grasp/dexterous_grasp_generator.py)
+runs the complete lift, disturbance and hold trial. The
+[usage guide](../../../docs/source/tutorial/dexterous_grasp_generator.rst)
+covers calibration, output frames, replay and failure diagnostics.

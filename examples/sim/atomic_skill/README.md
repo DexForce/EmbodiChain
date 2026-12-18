@@ -34,6 +34,39 @@ same command reuses the labels. Add `--force_reannotate` to regenerate them.
 python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
 ```
 
+### Pick up a cylinder with the Revo1 hand
+
+Start with `pickup` to lift the cylinder and hold it for 1.2 seconds. Use
+`place` to pick it up, move it 12 cm, release it and watch it settle for
+1.2 seconds. Both commands use a single environment with a UR5, the right
+Revo1 hand and Default physics on CUDA. The example includes the validated
+pose and finger commands for cylinder grasp 57.
+
+```bash
+embodichain run-example sim/atomic_skill --skill pickup --gripper revo1
+embodichain run-example sim/atomic_skill --skill place --gripper revo1
+```
+
+Add `--headless --renderer no-render` to run without a viewer. To replay
+your own cylinder validation, add `--grasps path/to/validated.npz`. This
+selects the first row unless you supply an original ID such as `--candidate-id 57`.
+
+Read [revo1.py](revo1.py) for the `engine.make_invocation("pick_up", ...)`
+call. [revo1_gripper.py](revo1_gripper.py) configures the mount, palm TCP
+and six active joints. Its `eef` profile takes `open`, `contact` and `grasp`
+from the same row as `PickUpOptions.fixed_object_to_eef`. Place uses that
+row's `measured_object_from_tcp` from the held grasp to plan release.
+
+The example compiles the complete motion before playback. Commands run
+at 100 Hz with four physics substeps per command. The cylinder is a free
+rigid body. The example checks contact, lift and release during simulation.
+Add `--save-video` with a renderer to record the motion at 50 fps.
+
+Check `result.json` for physical success and `trajectory.npz` for measured
+poses, joint targets and contacts. The default directories are
+`/tmp/atomic-skill/pickup` and `/tmp/atomic-skill/place`. Use `--output-dir`
+to keep separate runs.
+
 ### Pick up a cube with the SO101 jaw
 
 The UR5 example can mount the SO101 follower's gripper subtree. Its fixed
@@ -60,7 +93,7 @@ Pass the original proposal to `GraspValidator.validate` with `open_length`.
 The validator applies the correction once. Stored `grasp_pose` rows already
 include it. Set `poses_are_corrected=True` when replaying these rows.
 
-### Inspect the closing target
+### Inspect the parallel-jaw closing target
 
 PickUp, AxisAlign, OpenDoor, Slide, HandOver and CoordinatedPickment use
 the command physically tested for the selected grasp. Each hand closes to
@@ -279,8 +312,9 @@ retain their command and callback indices and do not advance physics.
 
 Status `executed` means planning, expansion, and simulation playback completed.
 SO101 PickUp sets `measured_task_success` from the retained cube height.
-Other scenes leave this field null. Failures and interruptions persist their
-reason and release simulation/recording resources.
+For Revo1, inspect `result.json` for lift, retention or placement checks.
+Failures and interruptions persist their reason and release simulation/recording
+resources.
 
 ### Physical regression tests
 
@@ -325,10 +359,10 @@ floor gap to be between 0 and 12 mm.
 
 ## Fixture TCP calibration
 
-TCP poses are maintained in `tcp_presets.py`, independently for each mounted
-robot/gripper combination. The full 4x4 matrix maps the arm's configured end
-link to the selected tool point. Translation is in meters in the end link's
-local frame; the upper-left 3x3 block is rotation.
+Parallel-jaw TCP poses are maintained in `tcp_presets.py`, independently for
+each mounted robot/gripper combination. The full 4x4 matrix maps the arm's
+configured end link to the selected tool point. Translation is in meters in
+the end link's local frame. The upper-left 3x3 block is rotation.
 
 | Mounted fixture / tool point | Pose to edit | Existing local-Z offset |
 | --- | --- | --- |
