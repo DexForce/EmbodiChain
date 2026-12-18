@@ -64,7 +64,13 @@ __all__ = ["DifferentiableTrainer", "DifferentiableTrainerCfg"]
 
 @configclass
 class DifferentiableTrainerCfg:
-    """Configuration for segmented or complete graph-preserving training."""
+    """Configuration for segmented or complete graph-preserving training.
+
+    ``action_adjoint_max_norm`` bounds each environment's action-adjoint L2
+    norm in unscaled per-environment return units—decoupled from ``num_envs``,
+    ``normalize_return`` horizon averaging, and ``gradient_accumulation_steps``.
+    Zero disables clipping.
+    """
 
     segment_length: int = 16
     update_horizon: int | None = None
