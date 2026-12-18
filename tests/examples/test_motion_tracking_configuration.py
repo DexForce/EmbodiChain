@@ -234,3 +234,70 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
     randomize_motion_context(env, torch.tensor([0]))
     assert not torch.equal(initial[0], env._com_offset[0])
     assert torch.equal(initial[1:], env._com_offset[1:])
+
+
+@pytest.mark.parametrize(
+    ("flag", "saved", "expected"),
+    [
+        (None, None, False),
+        ("--xy-feedback", None, True),
+        ("--no-xy-feedback", True, False),
+    ],
+)
+def test_tracking_actor_localization_is_opt_in(
+    tmp_path, monkeypatch, flag: str | None, saved: bool | None, expected: bool
+) -> None:
+    """Fresh training is position-free and the CLI overrides saved feedback."""
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+    import yaml
+
+    example = Path(__file__).resolve().parents[2] / "examples/learning/motion_tracking"
+    monkeypatch.syspath_prepend(str(example))
+    from examples.learning.motion_tracking import train
+
+    recipe = tmp_path / "recipe.yaml"
+    out = tmp_path / "trained"
+    workflow = dict(collection_env="env.yaml", evaluation_env="env.yaml", iterations=10)
+    if saved is not None:
+        workflow["xy_feedback"] = saved
+    (tmp_path / "env.yaml").write_text("{}")
+    recipe.write_text(
+        yaml.safe_dump(
+            dict(
+                trainer={"learning_env": {"name": "MotionTrackingModelRL", "cfg": {}}},
+                algorithm={"name": "apg_actor_critic", "cfg": {}},
+                policy={"name": "motion_tracking", "cfg": {}},
+                workflow=workflow,
+            )
+        )
+    )
+    argv = [
+        "train.py",
+        "--config",
+        str(recipe),
+        "--output",
+        str(out),
+        "--learner",
+        "blinkmimic",
+        "--motion-dir",
+        str(tmp_path),
+    ]
+    if flag:
+        argv.append(flag)
+    monkeypatch.setattr(sys, "argv", argv)
+    observed = []
+    monkeypatch.setitem(
+        sys.modules,
+        "_blinkmimic",
+        SimpleNamespace(
+            run=lambda cfg, output, motion_dir: observed.append(cfg["xy_feedback"])
+        ),
+    )
+    train.main()
+    assert observed == [expected]
+    assert (
+        yaml.safe_load((out / "config.yaml").read_text())["workflow"]["xy_feedback"]
+        is expected
+    )

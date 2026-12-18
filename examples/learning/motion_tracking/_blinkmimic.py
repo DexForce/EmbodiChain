@@ -152,13 +152,14 @@ def run(config: dict[str, Any], output: Path, motion_dir: Path) -> None:
         iterations=config["iterations"] * 2 // 5,
         seed=config["seed"],
     )
+    xy_feedback = config.get("xy_feedback", False)
     meta = dict(
         vars(args),
         motion_dir=str(motion_dir),
         collector="newton",
         learner="blinkmimic",
-        obs_dim=101,
-        xy_feedback="robot_heading_v1",
+        obs_dim=101 if xy_feedback else 99,
+        xy_feedback="robot_heading_v1" if xy_feedback else None,
         randomize_com_once=True,
     )
     (output / "args.json").write_text(json.dumps(meta, indent=2))
@@ -192,6 +193,8 @@ def _learn(
         robot.sensing,
     )
     K, Hh, HZ = args.goal_frames, args.hist, args.horizon
+    xy_feedback = meta["xy_feedback"] is not None
+    obs_dim = meta["obs_dim"]
 
     def observe(
         state: tuple[torch.Tensor, ...],
@@ -201,6 +204,8 @@ def _learn(
     ) -> torch.Tensor:
         # Keep the original sensor noise model. XY is a measured tracking error.
         o = mdp.add_noise(mdp.obs(state, previous, xi, frame))
+        if not xy_feedback:
+            return o
         xy = horizontal_error(state[0], state[1], motion.root_p[frame])
         return torch.cat((o, xy), -1)
 
@@ -214,7 +219,7 @@ def _learn(
     wm = WorldModel(J, layout.dim, use_prev_action=robot.has_action_delay, hidden=widths(args.wm_hidden),
                     structured=args.wm_structured, dt=CONTROL_DT).to(dev)  # fmt: skip
     pi = Policy(
-        mdp.obs_dim + 2,
+        obs_dim,
         GOAL_DIM,
         J,
         hist=Hh,
@@ -494,7 +499,7 @@ def _learn(
 
     update_model = Graphed(wm_update, lambda: True)
     update_policy = Graphed(policy_update, lambda: int(pi_avg.n_averaged) > 0)
-    obs_hist = torch.zeros(args.num_envs, Hh, mdp.obs_dim + 2, device=dev)
+    obs_hist = torch.zeros(args.num_envs, Hh, obs_dim, device=dev)
     prev = torch.zeros(args.num_envs, J, device=dev)
     age = torch.zeros(args.num_envs, dtype=torch.int32, device=dev)
     returns = []

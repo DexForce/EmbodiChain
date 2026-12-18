@@ -777,6 +777,12 @@ def main() -> None:
         type=Path,
         help="G1 CSV directory matching the physical motion archive.",
     )
+    parser.add_argument(
+        "--xy-feedback",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Append planar tracking error to each actor observation. Requires localization.",
+    )
     args = parser.parse_args()
     config_path = resolve_config_path(args.config).resolve()
     recipe = normalize_recipe(load_config(config_path))
@@ -819,6 +825,12 @@ def main() -> None:
         if args.evaluate_final:
             parser.error("Evaluate the exported blinkmimic actor separately.")
         config["evaluate_final"] = False
+        if args.xy_feedback is not None:
+            config["xy_feedback"] = args.xy_feedback
+        if not isinstance(config.setdefault("xy_feedback", False), bool):
+            parser.error("workflow.xy_feedback must be a boolean.")
+    elif args.xy_feedback is not None:
+        parser.error("--xy-feedback requires --learner blinkmimic.")
     elif args.motion_dir:
         parser.error("--motion-dir requires --learner blinkmimic.")
     if not args.resume and args.output.exists():
