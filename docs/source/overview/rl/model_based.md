@@ -426,8 +426,12 @@ Minimal managed task skeleton (see
 [diff_inhand_cube.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py),
 [diff_bimanual_flip.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py),
 [diff_cartpole.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/diff_cartpole.py),
+[diff_openarm_drawer.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py),
+[diff_double_pendulum.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/diff_double_pendulum.py),
+[diff_arl_hover.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_hover.py),
+[diff_ant.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/diff_ant.py),
 and
-[diff_openarm_drawer.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py)
+[diff_humanoid.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/diff_humanoid.py)
 for complete FK, classic-control, differentiable-contact manipulation,
 dexterous in-hand, bimanual, and 18-DOF locomotion references with paired `shac`
 (`use_cuda_graph: true` by default), `ahac`, `ppo`, and `grad_advdr` configs
@@ -553,8 +557,9 @@ Mode-specific input contracts:
   mesh pairs), and 8 trainable physics parameter groups. Per-world static mocap
   fixed-base roots (`nmocap > 0`) and per-world static body/geom poses are
   supported in updated DexSim builds (required by `DiffPegInsert-v1`,
-  `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, and
-  `DiffOpenArmDrawer-v1`; DexSim `0.7.0` rejects `nmocap > 0`). Equalities
+  `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`,
+  `DiffOpenArmDrawer-v1`, and `DiffCartDoublePendulum-v1`; DexSim `0.7.0`
+  rejects `nmocap > 0`). Equalities
   (including mimic constraints), tendons,
   `dof_frictionloss`, passive springs, `gravcomp`, elliptic cones, `condim` in
   `{4, 6}`, and sparse `nv > 60` models remain unsupported.
@@ -625,7 +630,7 @@ return, `3.1%` success).
 
 | Example | Host & transition | What to run |
 | --- | --- | --- |
-| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`. | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` or run `scripts/benchmark/rl/differentiable_rl.py` (with `--eval-ood-corners` on `force_slide`). |
+| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DiffCartDoublePendulum-v1`, `DiffArlHover-v1`, `DiffAnt-v1`, `DiffHumanoid-v1`. | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` or run `scripts/benchmark/rl/differentiable_rl.py` (with `--eval-ood-corners` on `force_slide`). |
 | **DifferentiableHover** | Gym `DifferentiableEnv` (`kinematics` FK velocity and `dynamics` DexUni force + Grad-AdvDR). | Launch `apg.fk.yaml` or `apg.yaml` in {ref}`Differentiable Gym launch <rl-training-launch>`. No extra robot assets required. |
 | **PointMass** | Lightweight `learning_env` (analytic equations). | Compare `apg.yaml`, `apg_actor_critic.yaml`, and `ppo.yaml` on the same dynamics in {ref}`PointMass recipes <rl-training-launch>`. |
 | **NeRD CartPole** | Lightweight `learning_env` or Scene `ndm` provider (`NeRDTransition`). | Set the recipe checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |

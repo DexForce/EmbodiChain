@@ -1,0 +1,12 @@
+task_key: diff_humanoid
+title: Differentiable Humanoid Run
+summary: Run forward with a 21-joint humanoid on differentiable DexUni MuJoCo, following the Isaac Lab humanoid task.
+tags:
+  - locomotion
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.

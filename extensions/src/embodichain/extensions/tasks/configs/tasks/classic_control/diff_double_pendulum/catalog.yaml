@@ -1,0 +1,12 @@
+task_key: diff_double_pendulum
+title: Differentiable Cart Double Pendulum
+summary: Keep a two-link pendulum upright with one cart force and one elbow torque on differentiable DexUni MuJoCo, following the Isaac Lab cart double pendulum task.
+tags:
+  - classic_control
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).

@@ -5845,6 +5845,19 @@ embodichain.extensions.tasks.utils.importer
 
    import_packages
 
+embodichain.extensions.tasks.utils.smooth_reward
+------------------------------------------------
+
+Smooth counterparts of hard reward conditions, shared by differentiable tasks
+so reward gradients stay defined where the source task uses a threshold.
+
+.. currentmodule:: embodichain.extensions.tasks.utils.smooth_reward
+
+.. autosummary::
+
+   soft_bound
+   soft_gate
+
 Standalone simulation command-line options
 ------------------------------------------
 
@@ -7939,4 +7952,66 @@ analytic adjoints.
    DiffOpenArmDrawerEnv
 
 .. autoclass:: DiffOpenArmDrawerEnv
+   :members:
+
+Differentiable cart double pendulum task
+----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_double_pendulum
+
+A cart double pendulum balancing task with one cart force and one elbow torque,
+ported from the Isaac Lab v3 formulation onto managed DexUni MuJoCo analytic
+adjoints.
+
+.. autosummary::
+
+   DiffCartDoublePendulumEnv
+
+.. autoclass:: DiffCartDoublePendulumEnv
+   :members:
+
+Differentiable multirotor hover task
+------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_arl_hover
+
+A multirotor position-hold task ported from the Isaac Lab v3 ARL Robot 1
+formulation. The lagged rotor thrust model advances at every physics interval
+through the per-interval control hook of ``DifferentiableEnv``.
+
+.. autosummary::
+
+   DiffArlHoverEnv
+
+.. autoclass:: DiffArlHoverEnv
+   :members:
+
+Differentiable ant run task
+---------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.diff_ant
+
+An eight-joint ant forward-running task ported from the Isaac Lab v3
+formulation onto managed DexUni MuJoCo analytic adjoints.
+
+.. autosummary::
+
+   DiffAntEnv
+
+.. autoclass:: DiffAntEnv
+   :members:
+
+Differentiable humanoid run task
+--------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.diff_humanoid
+
+A 21-joint humanoid forward-running task ported from the Isaac Lab v3
+formulation onto managed DexUni MuJoCo analytic adjoints.
+
+.. autosummary::
+
+   DiffHumanoidEnv
+
+.. autoclass:: DiffHumanoidEnv
    :members:
