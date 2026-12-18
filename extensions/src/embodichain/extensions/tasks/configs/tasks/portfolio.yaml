@@ -17,6 +17,8 @@ leap_cube_rotate_z: {purpose: training}
 leap_cube_face_turn: {purpose: training}
 shadow_pen_fixed: {purpose: training}
 shadow_pen_continuous: {purpose: training}
+force_slide: {purpose: training}
+diff_quadruped: {purpose: training}
 drawer_storage: {purpose: showcase, featured: [ur5]}
 gaussian_pick_place: {purpose: showcase, featured: [office]}
 route_the_cable: {purpose: showcase, featured: [yam]}

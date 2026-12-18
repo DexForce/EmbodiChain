@@ -208,6 +208,7 @@ def _differentiable_config(
             else adversarial
         ),
         bptt_options=dict(bptt_options) if bptt_options is not None else None,
+        use_cuda_graph=bool(trainer_cfg.get("use_cuda_graph", False)),
         segment_length=segment_length,
         update_horizon=update_horizon,
         rollout_mode=str(trainer_cfg.get("rollout_mode", "segmented")),
@@ -735,9 +736,11 @@ def train_from_config(
                 eval_env=eval_env,
             )
         else:
-            if getattr(gym_env_cfg, "differentiation", None) is not None:
+            if getattr(gym_env_cfg, "differentiation", None) is not None and (
+                distributed or train_event_cfg or eval_event_cfg
+            ):
                 raise ValueError(
-                    "A managed differentiable Gym task requires a differentiable algorithm."
+                    "Managed differentiable Gym training does not support distributed mode or trainer events."
                 )
             trainer = Trainer(
                 policy=policy,

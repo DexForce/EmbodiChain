@@ -74,7 +74,7 @@ TD(lambda) targets after actor backward.
 | `trainer.rollout_mode` (aliases) | Temporal boundary | Requirements & typical use |
 | --- | --- | --- |
 | `complete` (`full_bptt`) | Independent full-horizon trajectories per microbatch (`gradient_accumulation_steps`). | Stops accumulating rewards after each row's first `done`. Scheduled environments supply per-rollout horizons. |
-| `segmented` (`truncated_bptt`, default) | Fixed `segment_length` windows separated by `detach_state()` up to `update_horizon`. | Requires `same_step` auto-reset. Paired with `apg_actor_critic`, this yields SHAC (Short-Horizon Actor-Critic). |
+| `segmented` (`truncated_bptt`, default) | Fixed `segment_length` windows separated by `detach_state()` up to `update_horizon`. | Requires `same_step` auto-reset. Paired with `apg_actor_critic`, this yields SHAC (Short-Horizon Actor-Critic). Set `trainer.use_cuda_graph: true` (or `TruncatedBPTTStrategy(use_cuda_graph=True)`) to capture the `segment_length` rollout + frozen-critic bootstrap + backward pass (and optional critic TD(lambda) Adam loop) into CUDA Graphs via {mod}`embodichain.utils.cuda_graph` (requires CUDA, `checkpoint_replay=True`, 1-D `Box` observations, and `adversarial_dr` disabled; checkpoints remain interchangeable with eager `segmented`). |
 | `checkpointed_bptt` (`checkpointed`) | Two-pass exact full-horizon BPTT: a no-grad forward sweep storing block boundaries, followed by reverse-order differentiable replay. | Requires {class}`~embodichain.learning.rl.env.CheckpointedDifferentiableEnvProtocol` (and `_supports_replay = True` on Scene tasks). Caps graph/tape memory at `O(segment_length)` while matching `complete` gradients. |
 | `adaptive_truncated_bptt` (`ahac`) | Online event/contact cutting plus closed-loop horizon control between `min_segment_length` and `segment_length`. | Continuous `same_step` trajectories. Cuts immediately on truthy `cut_info_key` or `contact_metric_key` exceeding `contact_threshold` (or non-finite), and shrinks the active cap after skipped updates, non-finite adjoints, or excessive clipping. Paired with `apg_actor_critic`, this yields AHAC. |
 
@@ -92,7 +92,7 @@ Pass strategy-specific keyword arguments under `trainer.bptt_options`:
 
 Choose the strategy by rollout memory and dynamics stiffness:
 
-- Start with `segmented` (SHAC with `apg_actor_critic`) for continuous `same_step` tasks with smooth gradients.
+- Start with `segmented` (SHAC with `apg_actor_critic`) for continuous `same_step` tasks with smooth gradients; enable `trainer.use_cuda_graph: true` on CUDA checkpointed tasks to remove per-step Python/autograd dispatch overhead (optional `bptt_options`: `warmup_steps`, `capture_critic_update`, `track_episode_stats`).
 - Use `complete` for short fixed horizons or scheduled variable-horizon tasks where the full graph fits in memory.
 - Use `checkpointed_bptt` when you need exact full-horizon gradients with `O(segment_length)` peak graph memory on a replay-capable environment.
 - Use `ahac` (`adaptive_truncated_bptt`) for contact-rich `same_step` tasks where stiff impacts or sporadic non-finite adjoints require online chunk cuts and automatic horizon backoff.
@@ -152,9 +152,17 @@ trainer:
   are reported separately.
 - **Action-adjoint stabilization.** Setting `trainer.action_adjoint_max_norm`
   installs a per-environment row-local norm hook: finite rows clip
-  independently while non-finite rows are zeroed. If clipping drops every row
-  and no actor gradient remains, both APG variants skip the optimizer and
-  scheduler step so Adam momentum does not drift.
+  independently while non-finite rows are zeroed. Both the threshold and the
+  reported `action_adjoint_preclip_mean_norm` /
+  `action_adjoint_preclip_max_norm` metrics are evaluated in unscaled
+  per-environment return units (decoupled from `num_envs`, `normalize_return`
+  horizon averaging, and `gradient_accumulation_steps`) across eager, CUDA
+  Graph, checkpointed, and AHAC modes, so a task-calibrated threshold transfers
+  unchanged across batch sizes and horizons. Start around `1.0`–`10.0`
+  depending on per-step reward scale and check `action_adjoint_preclip_mean_norm`
+  and `action_adjoint_clipped_fraction`. If clipping drops every row and no
+  actor gradient remains, both APG variants skip the optimizer and scheduler
+  step so Adam momentum does not drift.
 - **Checkpointed replay state.** During `checkpointed_bptt`, each block
   snapshots the environment's connected continuous state, discrete counters,
   private reset generator, and the policy's registered module buffers
@@ -274,6 +282,7 @@ read-only functional tensors:
 
 | Hook | Responsibility |
 | --- | --- |
+| `_initial_physical_state(ids, rng, base)` | Optional hook returning a full-batch detached `FunctionalSolverState` for randomized initial physical coordinates (use `_functional_state_from_mujoco` in `dynamics` mode). Returning `None` resets to `base`. |
 | `_initial_task_state(ids, rng)` | Return batched task memory for the selected `ids` in selection order using the supplied generator. |
 | `_map_action(state, action)` | Map policy actions to named solver inputs while preserving action and state gradients. |
 | `_observe(state, task)` | Compute the observation tensor or `TensorDict` purely from functional state without sampling, mutation, or live simulation reads. |
@@ -281,8 +290,12 @@ read-only functional tensors:
 | `_differentiation_signals()` | Optional hook returning extra per-transition `info` signal names exposed on `DifferentiationSpec.signals` (defaults to `{"contact_impulse"}` for `dynamics` with `num_substeps=1`). |
 
 Minimal managed task skeleton (see
-[differentiable_hover.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py)
-for the complete FK and DexUni dynamics reference):
+[differentiable_hover.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py),
+[force_slide.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py), and
+[diff_quadruped.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py)
+for complete FK, differentiable-contact manipulation, and 18-DOF locomotion
+references with paired `shac` (`use_cuda_graph: true` by default), `ahac`,
+`ppo`, and `grad_advdr` configs runnable through `embodichain train-rl`):
 
 ```python
 import gymnasium as gym

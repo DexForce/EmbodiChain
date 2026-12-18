@@ -1,0 +1,13 @@
+task_key: diff_quadruped
+title: Differentiable Quadruped Velocity Tracking
+summary: Track a 1.2 m/s forward velocity command with an 18-DOF floating-base quadruped on differentiable DexUni MuJoCo.
+tags:
+  - locomotion
+  - reinforcement_learning
+  - quadruped
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.
