@@ -30,7 +30,7 @@ __all__ = ["randomize_motion_context"]
 
 
 def randomize_motion_context(env: UnitreeG1MotionEnv, env_ids: torch.Tensor) -> None:
-    """Set ground friction, joint encoder bias and torso COM for reset rows.
+    """Set ground friction, joint encoder bias and optional torso COM for reset rows.
 
     The sampled context is retained by the task and stored with each measured
     replay transition. The physics scene applies pending property writes before
@@ -45,11 +45,27 @@ def randomize_motion_context(env: UnitreeG1MotionEnv, env_ids: torch.Tensor) -> 
     )
     env._friction[ids] = 0.3 + 0.9 * draw(1)
     env.position_action.position_bias[ids] = (2 * draw(env.task.dof) - 1) * 0.01
-    env._com_offset[ids] = (2 * draw(3) - 1) * env._com_offset.new_tensor(
-        [0.025, 0.05, 0.05]
-    )
     env.sim.get_rigid_object("floor").set_friction(env._friction[ids, 0], env_ids=ids)
+    if not env.motion_cfg.randomize_com_once:
+        _randomize_torso_com(env, ids, generator)
+    elif not env._torso_com_initialized:
+        # The initial reset runs after scene preparation. Initialize every row
+        # even if the first reset was requested for only a subset of them.
+        _randomize_torso_com(
+            env,
+            torch.arange(env.num_envs, device=env.device),
+            env.get_generator("motion_torso_com"),
+        )
+        env._torso_com_initialized = True
+    env.sim.prepare()
+
+
+def _randomize_torso_com(
+    env: UnitreeG1MotionEnv, ids: torch.Tensor, generator: torch.Generator
+) -> None:
+    """Publish the same torso offset to the solver and the replay context."""
+    offsets = torch.rand((len(ids), 3), generator=generator, device=env.device)
+    env._com_offset[ids] = (2 * offsets - 1) * offsets.new_tensor([0.025, 0.05, 0.05])
     com = env._default_torso_com[ids].clone()
     com[:, :, :3] += env._com_offset[ids, None]
     env.robot.set_com_pose(com, link_names=["torso_link"], env_ids=ids)
-    env.sim.prepare()
