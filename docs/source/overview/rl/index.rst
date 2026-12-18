@@ -41,6 +41,8 @@ Train and Evaluate
 ------------------
 
 * :doc:`/tutorial/rl` covers recipe configuration, launch, and checkpoint recovery.
+* :doc:`adversarial_dr` shows how to train against difficult physical conditions
+  and compare policies at fixed parameter values.
 * :doc:`/guides/policy_evaluation` covers evaluating a saved policy in simulation.
 * :doc:`/resources/task/index` lists runnable deployments and task-specific metrics.
 
@@ -53,3 +55,4 @@ for policy, collector, buffer, and trainer interfaces.
 
    model_free
    model_based
+   adversarial_dr

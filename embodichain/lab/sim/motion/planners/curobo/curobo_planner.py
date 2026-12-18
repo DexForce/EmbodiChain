@@ -864,97 +864,24 @@ def _validate_world_cfg(cfg: CuroboWorldCfg) -> None:
 # =============================================================================
 
 
-class _LocalCaptureCoordinator:
-    """Fallback per-device capture lock when DexSim's coordinator is unavailable."""
-
-    _instance: "_LocalCaptureCoordinator | None" = None
-    _instance_lock = threading.Lock()
-
-    def __init__(self) -> None:
-        self._locks: dict[str, threading.Lock] = {}
-        self._locks_guard = threading.Lock()
-
-    @classmethod
-    def get(cls) -> "_LocalCaptureCoordinator":
-        """Return the process-wide fallback coordinator."""
-        with cls._instance_lock:
-            if cls._instance is None:
-                cls._instance = cls()
-            return cls._instance
-
-    def acquire_for_capture(
-        self,
-        device: str,
-        owner: object,  # noqa: ARG002 - API-compatible with DexSim coordinator
-        timeout: float | None = None,
-        wait_log_interval: float | None = None,  # noqa: ARG002
-    ) -> bool:
-        """Acquire the lock for ``device`` within ``timeout``."""
-        with self._locks_guard:
-            lock = self._locks.setdefault(str(device), threading.Lock())
-        if timeout is None:
-            lock.acquire()
-            return True
-        return lock.acquire(timeout=max(0.0, float(timeout)))
-
-    def release_for_capture(
-        self,
-        device: str,
-        owner: object,  # noqa: ARG002 - API-compatible with DexSim coordinator
-    ) -> None:
-        """Release the lock for ``device`` when held."""
-        with self._locks_guard:
-            lock = self._locks.get(str(device))
-        if lock is not None and lock.locked():
-            lock.release()
-
-
 class _CaptureOwner:
     """Weak-referenceable identity for one backend capture attempt."""
 
 
 @contextmanager
 def _torch_cuda_graph_capture_mode(mode: str) -> Iterator[None]:
-    """Temporarily force a capture mode for cuRobo's PyTorch graph contexts.
+    """Temporarily force a capture mode for cuRobo's PyTorch graph contexts."""
+    from embodichain.utils.cuda_graph import capture_error_mode_guard
 
-    cuRobo graph executors use ``torch.cuda.graph`` but do not
-    forward its ``capture_error_mode`` argument. The patch is deliberately
-    scoped to planner warmup/planning and restored even when capture raises.
-    """
-    valid_modes = ("global", "thread_local", "relaxed")
-    if mode not in valid_modes:
-        raise ValueError(
-            "CuroboPlannerCfg.cuda_graph_capture_error_mode must be one of "
-            f"{valid_modes}, got {mode!r}."
-        )
-
-    with _TORCH_CUDA_GRAPH_PATCH_LOCK:
-        original_graph = torch.cuda.graph
-
-        def graph_with_capture_mode(*args: "Any", **kwargs: "Any") -> "Any":
-            kwargs["capture_error_mode"] = mode
-            return original_graph(*args, **kwargs)
-
-        torch.cuda.graph = graph_with_capture_mode  # type: ignore[assignment]
-        try:
-            yield
-        finally:
-            torch.cuda.graph = original_graph  # type: ignore[assignment]
+    with capture_error_mode_guard(mode):
+        yield
 
 
 def _get_capture_coordinator() -> "Any":
     """Return DexSim Newton's shared capture coordinator when available."""
-    try:
-        coordinator_mod = importlib.import_module(
-            "dexsim.engine.newton_physics.capture_coordinator"
-        )
-    except (ImportError, AttributeError):
-        logger.log_warning(
-            "DexSim CaptureCoordinator is unavailable; cuRobo CUDA graph "
-            "capture will use a local per-device lock."
-        )
-        return _LocalCaptureCoordinator.get()
-    return coordinator_mod.CaptureCoordinator.get()
+    from embodichain.utils.cuda_graph import get_capture_coordinator
+
+    return get_capture_coordinator()
 
 
 def _configure_curobo_logging(log_level: str) -> None:

@@ -57,14 +57,13 @@ scheduled APG supplies the next complete horizon/objective scale. Legacy vector
 environment names remain aliases. This path currently rejects distributed mode
 and environment profiling; see [differentiable environments](../differentiable-env/differentiable-env.md).
 
-For analytic MuJoCo dynamics, `learning/rl/diff_mujoco.py` owns
-`DiffMuJoCoCfg` and `DiffMuJoCoEnvMixin`. Pass `cfg.to_dexsim_solver_cfg()`
-to [Newton physics](../simulation-system/physics-configuration.md) with
-`requires_grad=True`. After preparation, bind
-`sim.spawn_result.functional_dynamics` with `_init_diff_mujoco`.
+For analytic MuJoCo dynamics, configure `solver_cfg.adjoint` (`MuJoCoAdjointCfg`)
+on [Newton physics](../simulation-system/physics-configuration.md) with
+`requires_grad=True` and bind named physics parameters through
+`env.differentiation.params` (`embodichain.lab.differentiation.DiffPhysicsParamSpec`).
 Named overrides replace only their selected rows in DexSim's live trainable
-groups. `GradAdvDRController` in `adversarial_dr.py` uses bounded per-world
-parameters. Gym tasks use `env.differentiation` instead of the mixin.
+groups (8 keys). `GradAdvDRController` in `adversarial_dr.py` uses
+bounded per-world parameters.
 `trainer.bptt_options` is forwarded to the selected strategy. Independent
 model horizons require a compatible complete or checkpointed strategy.
 Do not route fixed horizons to the asynchronous episode evaluator.
