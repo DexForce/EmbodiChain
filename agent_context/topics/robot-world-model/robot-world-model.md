@@ -66,10 +66,12 @@ loop. `_newton_stream.py` keeps physical stepping, randomization and resets in
 `UnitreeG1MotionRL-v1`. This path takes full setpoints, flips encoder offset
 sign for the learner and writes BlinkMimic EMA actors. The integration sets
 `randomize_com_once` to assign per-world torso offsets at initialization.
-Friction and encoder bias still change on reset. Checkpoint metadata
-`xy_feedback=robot_heading_v1` requires 101 features at every history step.
-Append current reference minus robot XY in the robot heading frame during
-collection, imagined updates and evaluation. The following APG
+Friction and encoder bias still change on reset. By default each actor
+frame has 99 features and uses no measured robot position. Goal translation
+uses only the reference trajectory. `--xy-feedback` opts into 101 features
+with `xy_feedback=robot_heading_v1` in the checkpoint. Only that mode appends
+reference minus robot XY in the robot heading frame at every history step
+in collection, imagination and evaluation. The following APG
 configuration, replay, restore and evaluation contracts apply to the default route.
 
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
