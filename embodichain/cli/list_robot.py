@@ -141,12 +141,12 @@ def _format_robot_entries(
     table.align = "l"
     available_width = width - 22
     robot_id_width = max(
-        10, min(18, int(available_width * 0.20), max(map(len, families), default=10))
+        12, min(18, int(available_width * 0.21), max(map(len, families), default=12))
     )
     variants_width = max(8, int(available_width * 0.14))
     dof_width = 7 if width < 100 else 9
-    parts_width = max(9, int(available_width * 0.17))
-    classification_width = max(8, int(available_width * 0.17))
+    parts_width = max(9, int(available_width * 0.16))
+    classification_width = max(8, int(available_width * 0.15))
     policies_width = 8
     mimic_width = max(
         6,
