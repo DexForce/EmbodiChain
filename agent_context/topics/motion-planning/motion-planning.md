@@ -19,7 +19,7 @@ collection belong to their hosts.
 | Neural provider scene routing and retiming | `embodichain/lab/sim/motion/planners/neural_planner.py` |
 | Provider contracts and registration | `embodichain/planning/_neural.py`, `embodichain/planning/_registry.py` |
 | Generic ONNX/PT2 graph execution | `embodichain/learning/inference/`; [inference contract](../learning-inference/learning-inference.md) |
-| Installable evaluation suites and external planner adapters | `embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
+| Installable evaluation suites and external planner adapters | `extensions/src/embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
 | Pure interpolation, resampling and retiming | `embodichain/compute/trajectory/` |
 | Contact-qualified paired grasp sampling and explicit URDF surfaces | `embodichain/toolkits/graspkit/pg_grasp/coordinated.py`, `urdf_surfaces.py` in that directory |
 | Bounded interaction pose refinement before expansion | `embodichain/lab/sim/motion/refinement.py`, with numeric fitting in `compute/trajectory/refinement.py`; [Real2Sim boundary](../data-pipeline/real2sim.md) |
@@ -127,14 +127,15 @@ owns layout proposals and host integration. [Real2Sim](../data-pipeline/real2sim
 owns protected source mapping and retiming.
 
 The installed benchmark host is `embodichain.extensions.benchmarks.motion_generation`.
-It owns scene lifetime, frozen cases, evaluation and artifacts; adapters return
-`PlanResult` and expose `MotionGenerator` for Atomic evaluation. Configuration
-preflight and runtime capability declarations remain separate. Frozen inputs do
+It owns scene lifetime, frozen cases, evaluation and artifacts. Cases that
+freeze only the grasp TCP validate with the suite's fixed hand commands.
+Adapters return `PlanResult` and expose `MotionGenerator` for Atomic evaluation.
+Configuration preflight and runtime capability declarations remain separate. Frozen inputs do
 not guarantee identical stochastic outcomes across schedules. Parallel quality
 work uses spawned processes; performance replay stays serial and excludes
 contended timing. Population, masked-constraint, contact-scoring and uncertainty
-rules live in the [benchmark README](../../../embodichain/extensions/benchmarks/motion_generation/README.md)
-and [design contract](../../../embodichain/extensions/benchmarks/motion_generation/BENCHMARK_DESIGN.md).
+rules live in the [benchmark README](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md)
+and [design contract](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/BENCHMARK_DESIGN.md).
 
 ## Focused validation
 
@@ -152,24 +153,38 @@ Tests target production owners rather than importing tutorial implementations.
 ## Physical grasp validation
 
 `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
-one object-from-TCP pose per replicated arena. The hand closes, lifts, optionally
-moves 3 cm out and back along world +X and then +Y, and by default holds for three seconds.
+one object-from-TCP pose per replicated arena. Pass `open_length` in metres per
+arena to `validate()` for collision-calibrated closure. Omitting widths retains
+the fixed command. For a one-sided pivot, supply the nominal TCP. Validation
+applies the contact-frame translation and opposite half-angle rotation once.
+`scripts/tools/gripper_open_length.py` exposes both the contact and TCP
+offsets. Replay stored `grasp_pose` rows directly with their tested commands.
+The hand closes, lifts, optionally moves 3 cm out and back
+along world +X and then +Y, and by default holds for three seconds.
 `drop_objects()` and `restore_placement()` support replay from measured resting
 poses, including a different pose in each arena.
 
 For offline labels, `embodichain affordance label-grasps` samples settled placements
 and world-space approaches, then saves validated object-relative TCP poses under
 `grasp_pose`. Sampling parameters live in `embodichain/lab/sim/affordance/grasp/config.py`.
-Use `--save-evidence` for opening widths, placements and trial measurements.
+Both formats preserve `open_length` and the tested `close_qpos` in native
+`joint_names` order. By default `closing_mode=open_length` uses the opposing
+physical pads' open gap and `preload_ratio` to compute a per-row `target_gap`
+before testing. Fixed mode uses the configured command. Width-aware labels
+bind the ordered poses, widths, gaps and commands to the job with a digest.
+Planning verifies it before ranking. Regenerate earlier labels and checkpoints.
+Use `--save-evidence` for placements and trial measurements. The opening
+replay tool checks the saved TCP transform when present.
 The [CobotMagic cup example](../../../examples/toolkits/grasp_labeling/README.md)
 describes support-mode sampling, mixed-placement batches, checkpoints and the
 mapping from every tested TCP and its hold/disturbance evidence to a pose NMS
 representative.
 
 Both deployment labeling commands discover mounted hands and targets from the
-Task Program's sampled-grasp calls. The physical cache key includes hand drives,
-contact settings, the physics backend, resolved open/grasp commands and final
-TCP adjustments. `affordance label-grasps --gym-config` writes one object-relative
+Task Program's sampled-grasp calls. The physical cache key includes mounted
+joint limits, drives, contact settings, the physics backend, closing policy,
+resolved open/grasp commands and final TCP adjustments. Rows with different
+commands use their own labels. `affordance label-grasps --gym-config` writes one object-relative
 pose file per key to `--output-dir` and reuses existing matching files.
 With `--record-video`, the NoRender labeling process passes the resolved mesh,
 mounted hand settings and label paths to a fresh FastRT process. The recorder
@@ -184,8 +199,12 @@ final TCP +Z against the live approach direction (default half-angle 20°), then
 checks the calibrated closing axis. It ranks eligible physical labels by
 contact-frame geometric cost before waypoint IK.
 
-The [grasp-pose-generator benchmark](../../../embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
-freezes ranked object-local TCPs and records one physical trial per candidate.
+The [grasp-pose-generator benchmark](../../../extensions/src/embodichain/extensions/benchmarks/grasp_pose_generator/README.md)
+freezes ranked object-local TCPs. Built-in candidates default to `open_length`.
+The validator resolves each `opening_m` into a native joint command before
+arena packing. Out-of-range candidates keep their rank and fail at `opening`
+without physical evidence. Resuming matches the closing policy and reuses
+frozen targets by rank. Use `--closing-mode fixed` for earlier fixed runs.
 Both `run` and `validate` use Newton with DexUni by default. The benchmark
 imports each target as one dynamic rigid body. DexUni uses `coupling="auto"`
 so compatible scenes run on `pure_mujoco`. Each arena is a separate Newton
@@ -193,16 +212,21 @@ world. Hands with self-collision disabled use one negative collision group so
 their fingers still receive contact forces from the target. The benchmark
 uses an analytical support plane and multi-point MuJoCo contacts. Per-hand
 `dexuni` settings in the packaged suite configure solver substeps, drives,
-pad response and link masses, with proportional inertia scaling. These
-settings also apply to standalone cases. Each case records its calibration
+pad response and link masses. The suite derives pad centers of mass and
+inertia from collision geometry at the configured mass per pad. Other mass
+overrides scale the source tensor when available. These settings also apply
+to standalone cases. Each case records its calibration
 and the backend selected for generation and validation. DexUni builds target
 mesh collisions with VisACD from the whole object's visual geometry, with up to 16 hulls
 per object. Select PhysX with `--physics default` to use
 the asset's collision geometry.
 Its suite configures the hand, drives, open/closed commands, pre-lift wait,
 disturbance, object placements and attempt budgets. Generation and execution
-share the hand URDF, variant, frames and open command. External candidates
-go directly to physical validation. The leaderboard ranks by Precision@10.
+share the hand URDF, variant, frames and open command. In a suite with a
+`gripper_root`, set `use_catalog_urdf: true` for an integrated hand such as
+`SO101Follower` whose jaw comes from the catalog. Width-aware hinge trials
+freeze the corrected TCP with the command before packing. External candidates
+use fixed closure. The leaderboard ranks by Precision@10.
 Category stage rates use measured cases for sampling, pre-budget poses for
 collision checks and observed trials for each physical stage. The final
 pre-lift frame supplies bilateral close contact independently of the lift result.

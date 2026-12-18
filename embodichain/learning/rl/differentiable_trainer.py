@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -86,6 +86,25 @@ class DifferentiableTrainerCfg:
     best_eval_mode: str = "max"
     adversarial_dr: AdversarialDRCfg | None = None
     bptt_options: dict[str, Any] | None = None
+    use_cuda_graph: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.use_cuda_graph, bool):
+            raise TypeError("DifferentiableTrainerCfg.use_cuda_graph must be a bool.")
+        if self.adversarial_dr is not None:
+            if isinstance(self.adversarial_dr, Mapping):
+                self.adversarial_dr = AdversarialDRCfg(**self.adversarial_dr)
+            elif not isinstance(self.adversarial_dr, AdversarialDRCfg):
+                raise TypeError(
+                    "DifferentiableTrainerCfg.adversarial_dr must be an "
+                    "AdversarialDRCfg, mapping, or None."
+                )
+        if self.bptt_options is not None:
+            if not isinstance(self.bptt_options, Mapping):
+                raise TypeError(
+                    "DifferentiableTrainerCfg.bptt_options must be a mapping or None."
+                )
+            self.bptt_options = dict(self.bptt_options)
 
 
 class DifferentiableTrainer:
@@ -110,11 +129,33 @@ class DifferentiableTrainer:
         )
         if bptt_strategy is not None and cfg.bptt_options:
             raise ValueError("Specify an explicit strategy or bptt_options, not both.")
-        strategy = (
-            build_bptt_strategy(cfg.rollout_mode, **(cfg.bptt_options or {}))
-            if bptt_strategy is None
-            else bptt_strategy
-        )
+        if bptt_strategy is None:
+            strategy_options = dict(cfg.bptt_options or {})
+            if cfg.use_cuda_graph:
+                if "use_cuda_graph" in strategy_options and not bool(
+                    strategy_options["use_cuda_graph"]
+                ):
+                    raise ValueError(
+                        "Conflicting use_cuda_graph settings between "
+                        "DifferentiableTrainerCfg.use_cuda_graph and bptt_options."
+                    )
+                strategy_options["use_cuda_graph"] = True
+            try:
+                strategy = build_bptt_strategy(cfg.rollout_mode, **strategy_options)
+            except TypeError as exc:
+                if strategy_options.get("use_cuda_graph"):
+                    raise ValueError(
+                        f"rollout_mode={cfg.rollout_mode!r} does not support "
+                        "use_cuda_graph=True."
+                    ) from exc
+                raise
+        else:
+            strategy = bptt_strategy
+            if cfg.use_cuda_graph and not getattr(strategy, "use_cuda_graph", False):
+                raise ValueError(
+                    "DifferentiableTrainerCfg.use_cuda_graph=True requires the "
+                    "provided bptt_strategy to have use_cuda_graph=True."
+                )
         if cfg.gradient_accumulation_steps <= 0:
             raise ValueError("gradient_accumulation_steps must be positive.")
         strategy.validate_config(cfg, update_horizon)
@@ -351,9 +392,12 @@ class DifferentiableTrainer:
             collected_steps, metrics = self.bptt_strategy.run_update(
                 self, update_steps=num_steps
             )
-        except BaseException:
+        except BaseException as exc:
             if self.adversarial_dr is not None:
-                self.adversarial_dr.cancel_update()
+                try:
+                    self.adversarial_dr.cancel_update()
+                except Exception as cleanup_error:
+                    exc.add_note(f"Grad-AdvDR cleanup also failed: {cleanup_error!r}")
             raise
         if self.adversarial_dr is not None:
             adv_metrics = self.adversarial_dr.after_update(self.num_updates, metrics)

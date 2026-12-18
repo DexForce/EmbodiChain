@@ -37,7 +37,7 @@ from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.sim import SimulationManager
 from embodichain.utils.utility import load_config
 
-pytestmark = [pytest.mark.subprocess_sim, pytest.mark.gpu]
+pytestmark = pytest.mark.subprocess_sim
 
 
 @pytest.mark.parametrize(
@@ -46,10 +46,13 @@ pytestmark = [pytest.mark.subprocess_sim, pytest.mark.gpu]
         "usd",
         pytest.param(
             "gaussian_zip",
-            marks=pytest.mark.skipif(
-                find_spec("embodichain.lab.sim.cfg.visuals") is None,
-                reason="Requires Gaussian visual integration from PR #934",
-            ),
+            marks=[
+                pytest.mark.gpu,
+                pytest.mark.skipif(
+                    find_spec("embodichain.lab.sim.cfg.visuals") is None,
+                    reason="Requires Gaussian visual integration from PR #934",
+                ),
+            ],
         ),
     ],
 )
@@ -162,7 +165,7 @@ def _exercise_imported_scene_verified_pick_place(
     (tmp_path / "env.yaml").write_text(yaml.safe_dump(environment))
     task_root = (
         Path(__file__).resolve().parents[4]
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     )
     source_task = task_root / "task.dual_ur5_dh_pgi_140_80.yaml"
     config = load_config(source_task)

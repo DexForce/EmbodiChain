@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from typing import Any
 
-from embodichain.lab.differentiation import DifferentiationSpec
+from embodichain.learning.rl.env import DifferentiationSpec
 
 import gymnasium as gym
 import numpy as np

@@ -130,6 +130,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
     rollout_kind = RolloutKind.DIFFERENTIABLE
 
     supports_transition_weights = False
+    bootstraps_chunks = False
 
     def __init__(self, cfg: APGCfg, policy: torch.nn.Module) -> None:
         if cfg.max_grad_norm_before_clip < 0.0:
@@ -160,7 +161,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         try:
             self.accumulate_segment(rollout)
             return self.finish_update()
-        except Exception:
+        except BaseException:
             self.cancel_update()
             raise
 
@@ -269,6 +270,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             objective=logged_objective,
             entropy=logged_entropy,
             logged_loss=loss,
+            boundary_adjoints=chunk.boundary_adjoints,
         )
 
     @staticmethod
@@ -350,6 +352,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         objective: torch.Tensor,
         entropy: torch.Tensor,
         logged_loss: torch.Tensor | None = None,
+        boundary_adjoints: tuple[tuple[torch.Tensor, torch.Tensor], ...] = (),
     ) -> None:
         """Validate and backpropagate one contribution to the active update."""
         scalars = (
@@ -379,7 +382,22 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         # Backward is also the lifecycle boundary for custom differentiable
         # simulator steps. Invoke it even when this accumulation window is
         # already invalid so every rollout can release its retained graph/tape.
-        loss.backward()
+        if boundary_adjoints:
+            outputs: list[torch.Tensor] = []
+            grad_outputs: list[torch.Tensor] = []
+            if loss.requires_grad:
+                outputs.append(loss)
+                grad_outputs.append(torch.ones_like(loss))
+            for out, grad in boundary_adjoints:
+                if out.requires_grad:
+                    outputs.append(out)
+                    grad_outputs.append(
+                        grad.detach().to(dtype=out.dtype, device=out.device)
+                    )
+            if outputs:
+                torch.autograd.backward(outputs, grad_outputs)
+        else:
+            loss.backward()
         gradients = [
             parameter.grad
             for parameter in self._optimization_parameters()

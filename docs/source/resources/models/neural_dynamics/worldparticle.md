@@ -61,7 +61,7 @@ native scenes with the [WorldParticle examples](https://github.com/DexForce/Embo
 ### Runtime requirements
 
 The checked profile is Linux x86_64 / Python 3.12, Torch 2.11.0+cu128,
-CXX11 ABI, SDK 0.6.0rc2 and SM120. Open3D `0.19.0+1e7b1743` and FlashAttention
+CXX11 ABI and SM120. Open3D `0.19.0+1e7b1743` and FlashAttention
 2.8.3 need the corresponding Torch/CUDA build. Historical Torch 2.7 wheels do
 not replace main's Torch 2.11 operators. Compatible wheels remain local build
 artifacts, without a published `worldparticle` installation extra.
@@ -148,4 +148,4 @@ Lagrangian Particle Dynamics via Transformer*. [arXiv:2605.15305](https://arxiv.
 ```
 
 The upstream revision, source-file hashes and retained licenses, including the
-ToMe notice, are recorded in the [source provenance](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/models/dynamics/worldparticle/PROVENANCE.json).
+ToMe notice, are recorded in the [source provenance](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/models/dynamics/worldparticle/PROVENANCE.json).

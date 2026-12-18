@@ -66,8 +66,8 @@ registered configuration and ``variant`` optionally selects a declared model
 variant. ``control_part`` supplies the configured joint selectors and their
 order. These checks establish that the selected joints can be read.
 
-Example structured result from the two-UR5 test with the released DexSim 0.6.0
-wheel on Newton MuJoCo-Warp (measurements rounded):
+The two-UR5 test on Newton MuJoCo-Warp returned the following structured
+result with rounded measurements.
 
 .. code-block:: json
 

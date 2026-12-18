@@ -20,9 +20,13 @@ the implementation and choose the next relevant detail. Link specialized
 contracts on demand; `related_topics` and source directories are search scopes,
 not automatic read lists. Exact defaults, field inventories, local algorithms,
 example parameters and one-off results belong in source, tests or user guides.
-Retain non-obvious frame, unit, timing, ownership and failure boundaries that
-change an implementation decision. Distinguish defaults from examples and
-optional dependencies from unconditional requirements.
+Human-facing tutorials, guides, capability matrices and usage workflows belong
+in Sphinx documentation under `docs/source/` (mapped via `user_docs`), not
+duplicated in `agent_context/` or written only as standalone
+`docs/architecture/*.md` notes. Retain non-obvious frame, unit, timing,
+ownership and failure boundaries that change an implementation decision.
+Distinguish defaults from examples and optional dependencies from unconditional
+requirements.
 
 ## Names and references
 
@@ -35,14 +39,18 @@ Every detail page must be reachable from an overview.
 Aliases and keywords should identify concrete domains, including useful Chinese
 phrases and distinct symbols. Avoid broad terms that swamp specific matches.
 Keep prioritized implementation owners in `source_of_truth`; use `watch_paths`
-only for additional change coverage. A directory already covers its descendants.
+only for additional change coverage. Use `user_docs` for owning Sphinx user
+guides under `docs/source/` (excluding `docs/source/api_reference/`), not for
+internal `docs/architecture/` design notes. A directory already covers its
+descendants.
 
 ## Review source changes
 
-Review affected context when entry points, loaders, lifecycle, public config,
-serialization or resource boundaries change. Impact matches identify candidates;
-they prove neither stale prose nor fresh unchanged paths. Verify facts against
-current implementation and supported callers, then choose:
+Review affected context and mapped `user_docs` when entry points, loaders,
+lifecycle, public config, workflows, serialization or resource boundaries
+change. Impact matches identify candidates; they prove neither stale prose nor
+fresh unchanged paths. Verify facts against current implementation and
+supported callers, then choose:
 
 | Outcome | When | Action |
 |---|---|---|

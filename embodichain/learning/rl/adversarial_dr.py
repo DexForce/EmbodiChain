@@ -264,6 +264,14 @@ class GradAdvDRController:
                 {key: val.detach() for key, val in self._phi.items()}
             )
 
+    def active_grad_tensors(self) -> tuple[torch.Tensor, ...]:
+        """Return active gradient-bearing physics leaves bound for this update."""
+        if not self._active_leaves:
+            return ()
+        return tuple(
+            leaf for leaf in self._active_leaves.values() if leaf.requires_grad
+        )
+
     def cancel_update(self) -> None:
         """Release unfinished gradient bindings without applying an ascent step."""
         self._active_leaves = None

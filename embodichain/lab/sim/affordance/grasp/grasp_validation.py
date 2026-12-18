@@ -20,49 +20,38 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from functools import cached_property
 from numbers import Real
 from pathlib import Path
-import re
 from tempfile import TemporaryDirectory
 import time
 from typing import TYPE_CHECKING, Literal
-import xml.etree.ElementTree as ET
 
 import numpy as np
 from numpy.typing import ArrayLike
 from scipy.spatial.transform import Rotation
 import torch
 
-from embodichain.robot_registry import (
-    _validate_gripper_command,
-    _validate_gripper_drive_value,
-    _validate_gripper_transform,
-    resolve_robot_cfg,
-)
-from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import (
-    DefaultPhysicsCfg,
-    JointDrivePropertiesCfg,
-    MimicComplianceCfg,
-    NewtonPhysicsCfg,
-    RenderCfg,
-    RigidObjectCfg,
-)
+from embodichain.lab.sim import SimulationManager
+from embodichain.lab.sim.cfg import RenderCfg, RigidObjectCfg
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
 from embodichain.lab.sim.sensors import ContactSensorCfg, ArticulationContactFilterCfg
 from embodichain.lab.sim.shapes import CubeCfg, PlaneCfg
-from embodichain.lab.sim.utility.gripper_geometry import _native_joint_limits
-from embodichain.lab.sim.utility.gripper_binding import (
-    _fixed_transform,
-    _native_joint_drives,
+from embodichain.lab.sim.utility._gripper_setup import (
+    DT,
+    _gripper_cfg,
+    _gripper_scene_cfg,
+    _stage,
 )
+from .config import DEFAULT_PRELOAD_RATIO
 
 if TYPE_CHECKING:
     from dexsim.spawn import ArticulationDesc, ObjectDesc
 
+    from embodichain.lab.sim.utility.gripper_geometry import GripperOpeningCalibration
+
 __all__ = ["GraspValidator"]
 
-DT = 0.01
 _APPROACH_STEPS = 60
 _CLOSE_STEPS = 40
 _LIFT_STEPS = 80
@@ -76,150 +65,6 @@ _CLEARANCE = 12
 _PADS = slice(13, 15)
 _SUPPORT = 15
 _ACCEL = 16
-
-
-def _stage(hand, directory, physics, close_qpos=None, *, open_qpos=None):
-    """Mount the native hand on three axes and hard-couple its PhysX mimics."""
-    source = Path(hand.fpath or hand.urdf_cfg.assemble_urdf()).resolve(strict=True)
-    xml = ET.parse(source)
-    root = xml.getroot()
-    names = hand.control_parts["eef"]
-    joints = {joint.attrib["name"]: joint for joint in root.findall("joint")}
-    native_joints = {
-        name: name for name, joint in joints.items() if joint.get("type") != "fixed"
-    }
-    # Resolve native travel before the translation stage adds three more DOFs.
-    limits = _native_joint_limits(hand.qpos_limits, list(native_joints))
-    if hand.qpos_limits is not None:
-        hand.qpos_limits = {re.escape(name): bounds for name, bounds in limits.items()}
-    for field, action, values in (
-        ("open_qpos", "open", open_qpos),
-        ("close_qpos", "grasp", close_qpos),
-    ):
-        if values is None:
-            continue
-        command = _validate_gripper_command(values, names)
-        for name, value in command.items():
-            joint = joints.get(name)
-            if joint is None or joint.get("type") == "fixed":
-                raise ValueError(
-                    f"{field} joint {name!r} must be movable in the hand URDF"
-                )
-            bounds = limits.get(name)
-            if bounds is None and joint.get("type") != "continuous":
-                limit = joint.find("limit")
-                if limit is None:
-                    raise ValueError(f"Missing joint limits for {field} joint {name!r}")
-                bounds = (float(limit.attrib["lower"]), float(limit.attrib["upper"]))
-            if bounds is not None and not bounds[0] <= value <= bounds[1]:
-                bound = bounds[0] if value < bounds[0] else bounds[1]
-                # Runtime qpos buffers round exact URDF endpoints to float32.
-                if value != float(np.float32(bound)):
-                    raise ValueError(
-                        f"{field} for {name!r} exceeds joint limits {bounds}"
-                    )
-                command[name] = float(bound)
-        for name, value in command.items():
-            joint = joints[name]
-            mimic = joint.find("mimic")
-            if mimic is not None:
-                master = mimic.attrib["joint"]
-                if master not in command or not np.isclose(
-                    value,
-                    command[master] * float(mimic.get("multiplier", "1"))
-                    + float(mimic.get("offset", "0")),
-                    rtol=0,
-                    atol=1e-8,
-                ):
-                    raise ValueError(
-                        f"{field} for {name!r} contradicts its mimic of {master!r}"
-                    )
-        hand.joint_commands[action] = command
-    if physics == "default":
-        masters = {mimic.attrib["joint"] for mimic in root.findall("joint/mimic")}
-        hand.mimic_compliance = {
-            name: MimicComplianceCfg(natural_frequency=0.0, damping_ratio=0.0)
-            for name in sorted(masters)
-        }
-    children = {joint.find("child").get("link") for joint in root.findall("joint")}
-    (mount,) = [
-        link.get("name")
-        for link in root.findall("link")
-        if link.get("name") not in children
-    ]
-    root_from_mount = _fixed_transform(root, hand.root_link, mount)
-    # Importers can normalize '..' before following symlinks. Mount each mesh
-    # directory directly, including for extracted hands with external assets.
-    asset_dirs = {}
-    for mesh in root.iter("mesh"):
-        asset = (source.parent / mesh.attrib["filename"]).resolve(strict=True)
-        if asset.parent not in asset_dirs:
-            link = Path(directory) / f"hand_assets_{len(asset_dirs)}"
-            link.symlink_to(asset.parent, target_is_directory=True)
-            asset_dirs[asset.parent] = link.name
-        mesh.set("filename", str(Path(asset_dirs[asset.parent]) / asset.name))
-    parent = "stage_base"
-    ET.SubElement(root, "link", name=parent)
-    # A massless URDF frame can be fixed to a moving stage but cannot be the
-    # moving child of a prismatic joint (e.g. the Pika mounting adapter).
-    mount_mass = root.find(f"link[@name='{mount}']/inertial/mass")
-    fixed_mount = mount_mass is not None and float(mount_mass.attrib["value"]) == 0
-    for i, axis in enumerate(("1 0 0", "0 1 0", "0 0 1")):
-        child = mount if i == 2 and not fixed_mount else f"stage_link{i}"
-        if child != mount:
-            link = ET.SubElement(root, "link", name=child)
-        else:
-            link = root.find(f"link[@name='{mount}']")
-        if link.find("inertial") is None:
-            inertia = ET.SubElement(link, "inertial")
-            ET.SubElement(inertia, "mass", value="0.1")
-            ET.SubElement(
-                inertia,
-                "inertia",
-                ixx=".001",
-                iyy=".001",
-                izz=".001",
-                ixy="0",
-                ixz="0",
-                iyz="0",
-            )
-        joint = ET.SubElement(root, "joint", name=f"stage_{i}", type="prismatic")
-        for tag, attrs in (
-            ("parent", {"link": parent}),
-            ("child", {"link": child}),
-            ("axis", {"xyz": axis}),
-            ("limit", {"lower": "-1", "upper": "1", "velocity": "2", "effort": "2000"}),
-        ):
-            ET.SubElement(joint, tag, attrs)
-        parent = child
-    if fixed_mount:
-        joint = ET.SubElement(root, "joint", name="stage_mount", type="fixed")
-        ET.SubElement(joint, "parent", link=parent)
-        ET.SubElement(joint, "child", link=mount)
-    path = Path(directory) / "stage.urdf"
-    xml.write(path)
-    hand.urdf_cfg = None
-    hand.fpath = str(path)
-    hand.init_qpos = None
-    drives = _native_joint_drives(
-        hand.joint_drive_props, list(native_joints), hand.control_parts, native_joints
-    )
-    # Preserve passive fingers without disabling the independently driven stage.
-    if drives.get("drive_type") == "none":
-        del drives["drive_type"]
-        modes = drives.setdefault("target_mode", {})
-        for name in native_joints:
-            modes.setdefault(re.escape(name), "none")
-    for field, value in (
-        ("stiffness", 30000.0),
-        ("damping", 350.0),
-        ("max_effort", 2000.0),
-        ("target_mode", "position_velocity"),
-    ):
-        drives.setdefault(field, {})["stage_.*"] = value
-    hand.joint_drive_props = JointDrivePropertiesCfg.from_dict(drives)
-
-    return root_from_mount
 
 
 def _rotation_shift_matrix(rotation_shift_deg: ArrayLike | None) -> np.ndarray | None:
@@ -245,55 +90,6 @@ def _rotation_shift_matrix(rotation_shift_deg: ArrayLike | None) -> np.ndarray |
 def _smooth(x):
     x = min(max(x, 0.0), 1.0)
     return x**3 * (10 + x * (6 * x - 15))
-
-
-def _validation_scene(
-    num_envs,
-    physics,
-    headless,
-    render_cfg: RenderCfg | None,
-    physics_config=None,
-    arena_collision_policy: Literal["isolated", "shared"] = "isolated",
-):
-    overrides = dict(physics_config or {})
-    if set(overrides) - {"num_substeps", "solver_cfg"}:
-        raise ValueError(
-            "Grasp validation physics accepts num_substeps and solver_cfg."
-        )
-    if physics == "default":
-        if "solver_cfg" in overrides:
-            raise ValueError("Grasp validation solver_cfg requires Newton physics.")
-        physics_cfg = DefaultPhysicsCfg(
-            **(dict(device="cuda:0", physics_dt=DT, num_substeps=4) | overrides)
-        )
-    elif physics == "newton":
-        physics_cfg = NewtonPhysicsCfg(
-            **(
-                dict(
-                    physics_dt=DT,
-                    num_substeps=4,
-                    solver_cfg={"solver_type": "dexuni", "coupling": "two_way"},
-                )
-                | overrides
-            )
-        )
-    else:
-        raise ValueError("physics must be default or newton")
-    return SimulationManager(
-        SimulationManagerCfg(
-            num_envs=num_envs,
-            arena_collision_policy=arena_collision_policy,
-            headless=True,
-            width=1280,
-            height=720,
-            enable_ground_plane=False,
-            enable_entity_gizmo=False,
-            robot_ik_gizmo=None,
-            render_cfg=render_cfg
-            or RenderCfg(renderer="no-render" if headless else "fast-rt"),
-            physics_cfg=physics_cfg,
-        )
-    )
 
 
 class GraspValidator:
@@ -328,7 +124,8 @@ class GraspValidator:
         open_qpos: Optional open target used for trial reset and approach, by
             native joint name including mimic followers. Positions use metres
             for prismatic joints and radians for revolute joints.
-        close_qpos: Optional closing target in the same joint names and units.
+        close_qpos: Optional fixed closing target in the same joint names and
+            units. Width-based trials use the calibrated mechanical travel.
         rotation_shift_deg: Optional object rotation about the fixed arena X, Y
             and Z axes, in that order, in degrees. A rotated target starts with
             its lowest collision point on the support, then settles.
@@ -393,13 +190,15 @@ class GraspValidator:
             raise ValueError("hold_steps must be a positive integer")
         self.disturbance_leg_steps = disturbance_leg_steps
         self.hold_steps = hold_steps
-        self.sim = _validation_scene(
-            num_envs,
-            physics,
-            headless,
-            render_cfg,
-            physics_config,
-            arena_collision_policy,
+        self.sim = SimulationManager(
+            _gripper_scene_cfg(
+                num_envs,
+                physics,
+                headless,
+                render_cfg,
+                physics_config,
+                arena_collision_policy=arena_collision_policy,
+            )
         )
         self.temp = TemporaryDirectory()
         try:
@@ -415,37 +214,15 @@ class GraspValidator:
                 raise ValueError(
                     "Each validator batch requires a single target geometry"
                 )
-            overrides = {}
-            if gripper_urdf is not None:
-                overrides["fpath"] = str(Path(gripper_urdf).resolve(strict=True))
-            if root_from_tcp is not None:
-                overrides["default_root_from_tcp"] = [
-                    list(row)
-                    for row in _validate_gripper_transform(
-                        np.asarray(root_from_tcp).tolist()
-                    )
-                ]
-            drive_overrides = {
-                name: _validate_gripper_drive_value(name, value)
-                for name, value in (
-                    ("stiffness", stiffness),
-                    ("damping", damping),
-                    ("max_effort", max_effort),
-                )
-                if value is not None
-            }
-            if isinstance(gripper, ParallelJawGripperCfg):
-                if variant is not None:
-                    raise ValueError(
-                        "Select the variant before passing a gripper config"
-                    )
-                cfg = gripper.copy()
-                for name, value in overrides.items():
-                    setattr(cfg, name, value)
-            else:
-                cfg = resolve_robot_cfg(gripper, overrides, variant=variant)
-            for name, value in drive_overrides.items():
-                setattr(cfg.joint_drive_props, name, value)
+            cfg = _gripper_cfg(
+                gripper,
+                variant=variant,
+                gripper_urdf=gripper_urdf,
+                root_from_tcp=root_from_tcp,
+                stiffness=stiffness,
+                damping=damping,
+                max_effort=max_effort,
+            )
             root_from_mount = _stage(
                 cfg, self.temp.name, physics, close_qpos, open_qpos=open_qpos
             )
@@ -786,13 +563,37 @@ class GraspValidator:
         SimulationManager.flush_cleanup_queue()
         self.temp.cleanup()
 
+    @cached_property
+    def calibration(self) -> GripperOpeningCalibration:
+        """Bind the shared gripper calibration on the first width query."""
+        from embodichain.lab.sim.utility.gripper_geometry import (
+            calibrate_gripper_opening,
+        )
+
+        return calibrate_gripper_opening(self.hand, self.cfg)
+
     def validate(
-        self, poses: np.ndarray, *, after_substep: Callable[[float], None] | None = None
+        self,
+        poses: np.ndarray,
+        *,
+        open_length: ArrayLike | torch.Tensor | None = None,
+        preload_ratio: float = DEFAULT_PRELOAD_RATIO,
+        poses_are_corrected: bool = False,
+        after_substep: Callable[[float], None] | None = None,
     ) -> list[dict]:
         """Execute one continuous grasp trajectory per arena.
 
         Args:
-            poses: One object-from-TCP transform per arena, shape (N, 4, 4).
+            poses: One nominal object-from-TCP transform per arena, shape (N, 4, 4).
+                With widths, a single turning finger is centered about the
+                contact point at first contact, before applying preload.
+            open_length: Antipodal contact distances in metres, shape (N,).
+                Omit for the configured fixed closing command. Out-of-travel
+                widths are rejected before moving the hand.
+            preload_ratio: Fraction of the physical open gap subtracted once
+                from each contact distance, clipped to the calibrated travel.
+            poses_are_corrected: Set when replaying stored, physically tested
+                TCPs or proposals already multiplied by the opening offset.
             after_substep: Optional observer receiving the physics interval in seconds
                 after each step of the trial. See :meth:`SimulationManager.update`.
 
@@ -805,6 +606,31 @@ class GraspValidator:
             Retention is evaluated at the configured hold endpoint. The
             0.5, 1 and 3 second checkpoints are None when beyond that endpoint.
         """
+        targets = None
+        if open_length is not None:
+            widths = self._tensor(open_length)
+            if widths.shape != (self.sim.num_envs,):
+                raise ValueError("Expected one open_length per arena.")
+            targets, _, valid = self.calibration.solve(widths, preload_ratio)
+            if not valid.all():
+                raise ValueError("open_length outside the calibrated gripping range.")
+            if not poses_are_corrected and self.calibration.is_hinged:
+                if np.shape(poses) != (len(widths), 4, 4):
+                    raise ValueError("One object_from_tcp pose per arena required")
+                poses = (
+                    np.asarray(poses)
+                    @ self.calibration.tcp_offsets(widths).cpu().numpy()
+                )
+        return self._validate_targets(poses, targets, after_substep=after_substep)
+
+    def _validate_targets(
+        self,
+        poses: np.ndarray,
+        close_qpos: torch.Tensor | None,
+        *,
+        after_substep: Callable[[float], None] | None = None,
+    ) -> list[dict]:
+        """Execute already resolved native-joint rows, keeping stage motion separate."""
         if self.initial is None:
             raise ValueError("Restore a settled object placement before validation")
         poses = np.asarray(poses)
@@ -821,6 +647,15 @@ class GraspValidator:
             and np.allclose(np.linalg.det(rotations), 1, atol=1e-4)
         ):
             raise ValueError("Candidates must be proper rigid transforms")
+        closed = self.closed
+        if close_qpos is not None:
+            names = self.cfg.control_parts["eef"]
+            if close_qpos.shape != (n, len(names)):
+                raise ValueError("Expected one native hand command per arena.")
+            # The native hand order need not match the staged articulation.
+            columns = [self.hand.joint_names.index(name) for name in names]
+            closed = self.opened.expand(n, -1).clone()
+            closed[:, columns] = self._tensor(close_qpos)
         placements = self.initial.expand(n, -1, -1).contiguous()
         goal = placements @ self._tensor(poses) @ torch.linalg.inv(self.root_tcp)
         axis = (goal @ self.root_contact)[:, :3, 2]
@@ -872,11 +707,9 @@ class GraspValidator:
                 progress = _smooth((tick + 1) / leg_steps)
                 # Each arena follows the same out-and-back in world X, then Y.
                 position[:, leg // 2] += 0.03 * (1 - progress if leg % 2 else progress)
-            q = (
-                opened
-                + (self.closed - self.opened)
-                * _smooth((step - _APPROACH_STEPS) / _CLOSE_STEPS)
-            ).clone()
+            q = torch.lerp(
+                opened, closed, _smooth((step - _APPROACH_STEPS) / _CLOSE_STEPS)
+            )
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
             self.hand.set_qpos(q)
             self.sim.update(step=1, after_substep=after_substep)

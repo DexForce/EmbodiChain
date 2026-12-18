@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import math
 import time
@@ -137,13 +138,18 @@ def evaluate_policy(
     horizon: int | None = None,
     seed: int = 9999,
 ) -> dict[str, float]:
-    """Run deterministic full-horizon evaluation and collect task metrics."""
+    """Run deterministic full-horizon evaluation and collect task metrics.
+
+    Episode success is scored on each environment's terminal step (matching
+    ``embodichain.learning.rl.evaluation.evaluate_episodes``).
+    """
     policy.eval()
     H = env.max_episode_steps if horizon is None else int(horizon)
     obs, _ = env.reset(seed=seed)
     total_ret = torch.zeros(env.num_envs, device=env.device)
     alive = torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
-    succ_ever = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    ep_success = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    last_success = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
     metric_sums: dict[str, torch.Tensor] = {}
     metric_counts: dict[str, int] = {}
 
@@ -154,10 +160,14 @@ def evaluate_policy(
         action = out["action"].clamp(-1.0, 1.0)
         obs, reward, terminated, truncated, info = env.step(action)
         total_ret = total_ret + torch.where(alive, reward, torch.zeros_like(reward))
+        done = (terminated | truncated).to(torch.bool)
+        done_now = alive & done
         if "success" in info:
             s_val = info["success"]
             if isinstance(s_val, torch.Tensor):
-                succ_ever = succ_ever | (alive & s_val.to(torch.bool))
+                s_bool = s_val.to(device=env.device, dtype=torch.bool)
+                last_success = torch.where(alive, s_bool, last_success)
+                ep_success = torch.where(done_now, s_bool, ep_success)
         for k, v in info.items():
             if k in ("terminal_observation", "contact_impulse", "success"):
                 continue
@@ -178,14 +188,17 @@ def evaluate_policy(
                     k, torch.zeros((), device=env.device)
                 ) + float(v)
                 metric_counts[k] = metric_counts.get(k, 0) + 1
-        alive = alive & ~(terminated | truncated)
+        alive = alive & (~done)
         if not bool(alive.any()):
             break
+
+    # If a caller supplied horizon < max_episode_steps, score surviving rows by their final step.
+    ep_success = torch.where(alive, last_success, ep_success)
 
     res = {
         "eval_return": float(total_ret.mean().item()),
         "eval_return_std": float(total_ret.std().item()),
-        "eval_success": float(succ_ever.float().mean().item()),
+        "eval_success": float(ep_success.float().mean().item()),
     }
     for k, s in metric_sums.items():
         res[f"eval_{k}"] = float(s.item() / max(metric_counts[k], 1))
@@ -227,21 +240,48 @@ def verify_env_gradients(
     direction = direction / direction.norm().clamp_min(1e-8)
 
     @torch.no_grad()
-    def eval_dir(alpha: float) -> float:
+    def eval_dir_per_env(alpha: float) -> torch.Tensor:
         env.reset(seed=seed)
-        s = 0.0
+        acc = torch.zeros(env.num_envs, dtype=torch.float64, device=env.device)
         for t in range(horizon):
             _, rew, _, _, _ = env.step((u_seq.detach() + alpha * direction)[t])
-            s += float(rew.mean().item())
-        return s
+            acc = acc + rew.to(torch.float64)
+        return acc
 
+    r_0 = eval_dir_per_env(0.0)
+    r_plus = eval_dir_per_env(eps)
+    r_minus = eval_dir_per_env(-eps)
+
+    an_env = (an_grad * direction).sum(dim=(0, 2)).to(torch.float64) * float(
+        env.num_envs
+    )
+    fd_env = (r_plus - r_minus) / (2.0 * eps)
+    fd_plus = (r_plus - r_0) / eps
+    fd_minus = (r_0 - r_minus) / eps
+
+    # Detect piecewise-smooth contact-manifold jumps where one-sided derivatives diverge by O(1/eps).
+    smooth_mask = (fd_plus - fd_minus).abs() <= (
+        0.25 * (fd_plus.abs() + fd_minus.abs()) + 0.05 / max(eps, 1e-6) * eps
+    )
     an_dir = float((an_grad * direction).sum().item())
-    fd_dir = (eval_dir(eps) - eval_dir(-eps)) / (2.0 * eps)
+    fd_dir = float(fd_env.mean().item())
     rel_err = abs(an_dir - fd_dir) / max(abs(fd_dir), 1e-6)
+
+    smooth_envs = int(smooth_mask.sum().item())
+    if smooth_envs > 0:
+        an_smooth = float(an_env[smooth_mask].mean().item())
+        fd_smooth = float(fd_env[smooth_mask].mean().item())
+        smooth_rel_err = abs(an_smooth - fd_smooth) / max(abs(fd_smooth), 1e-6)
+    else:
+        smooth_rel_err = float("inf")
+
     return {
         "an_dir": an_dir,
         "fd_dir": fd_dir,
         "rel_err": rel_err,
+        "smooth_rel_err": smooth_rel_err,
+        "smooth_envs": float(smooth_envs),
+        "total_envs": float(env.num_envs),
         "grad_norm": float(an_grad.norm().item()),
         "finite": float(torch.isfinite(an_grad).all().item()),
     }
@@ -275,6 +315,7 @@ class BenchConfig:
     hidden: tuple[int, ...] = (256, 128)
     seed: int = 0
     precision_mode: str = "fp32_refined"
+    deterministic: bool | None = None
     cosine_lr: bool = False
     shac_initial_std: float = 0.3
     shac_deterministic_fraction: float = 0.0
@@ -283,8 +324,25 @@ class BenchConfig:
     segment_length: int | None = None
 
 
+def _call_env_factory(
+    env_factory: Callable[..., DiffMuJoCoBaseEnv],
+    num_envs: int,
+    precision_mode: str,
+    seed: int,
+    *,
+    deterministic: bool | None = None,
+) -> DiffMuJoCoBaseEnv:
+    sig = inspect.signature(env_factory)
+    if deterministic is not None and (
+        "deterministic" in sig.parameters
+        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    ):
+        return env_factory(num_envs, precision_mode, seed, deterministic=deterministic)
+    return env_factory(num_envs, precision_mode, seed)
+
+
 def run_benchmark(
-    env_factory: Callable[[int, str, int], DiffMuJoCoBaseEnv],
+    env_factory: Callable[..., DiffMuJoCoBaseEnv],
     cfg: BenchConfig,
     *,
     evaluation_callback: Callable[..., dict[str, float]] | None = None,
@@ -328,8 +386,20 @@ def run_benchmark(
     np.random.seed(cfg.seed)
     device = torch.device("cuda:0")
 
-    env = env_factory(cfg.num_envs, cfg.precision_mode, cfg.seed)
-    eval_env = env_factory(cfg.eval_envs, "fp32", cfg.seed + 1000)
+    env = _call_env_factory(
+        env_factory,
+        cfg.num_envs,
+        cfg.precision_mode,
+        cfg.seed,
+        deterministic=cfg.deterministic,
+    )
+    eval_env = _call_env_factory(
+        env_factory,
+        cfg.eval_envs,
+        "fp32",
+        cfg.seed + 1000,
+        deterministic=cfg.deterministic,
+    )
 
     out_path = Path(cfg.out_dir) / cfg.task_name
     out_path.mkdir(parents=True, exist_ok=True)

@@ -124,7 +124,13 @@ class CheckResult:
         return not self.missing
 
 
-DEFAULT_PACKAGE_ROOTS = (PackageRoot("embodichain", REPO_ROOT / "embodichain"),)
+DEFAULT_PACKAGE_ROOTS = (
+    PackageRoot("embodichain", REPO_ROOT / "embodichain"),
+    PackageRoot(
+        "embodichain.extensions",
+        REPO_ROOT / "extensions/src/embodichain/extensions",
+    ),
+)
 _PUBLIC_MODULE_ALIASES = {
     "embodichain.planning._neural": "embodichain.neural_planning",
     "embodichain.planning._registry": "embodichain.planner_registry",

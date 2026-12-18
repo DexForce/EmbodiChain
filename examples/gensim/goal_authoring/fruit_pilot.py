@@ -32,6 +32,7 @@ from embodichain.gen_sim.workflow import (
     qualify_task_scene,
     prepare_task_deployment,
 )
+from embodichain.utils.config_paths import resolve_config_path
 import numpy as np
 from itertools import product
 
@@ -195,10 +196,7 @@ def run(root, image, execute):
             artifacts={p.name: digest(p) for p in scene.iterdir()},
         ),
     )
-    components = (
-        Path(__file__).resolve().parents[3]
-        / "embodichain/extensions/tasks/configs/components"
-    )
+    components = resolve_config_path("embodichain/extensions/tasks/configs/components")
     runtime = root / "runtime.yaml"
     runtime.write_text(
         yaml.safe_dump(

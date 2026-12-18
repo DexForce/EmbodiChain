@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from embodichain.lab.gym.envs.embodied_env import EmbodiedEnvCfg
     from embodichain.lab.evaluation import PredicateRegistry
     from embodichain.lab.gym.envs.managers.cfg import RLTaskCfg
-    from embodichain.lab.sim.cfg import RobotCfg
+    from embodichain.lab.sim.cfg import DefaultPhysicsCfg, NewtonPhysicsCfg, RobotCfg
     from embodichain.lab.sim.sensors import SensorCfg
 
 # Default manager modules for config parsing
@@ -87,6 +87,29 @@ def _declared_physics_backend(config: Mapping[str, object]) -> str:
             f"got {backend!r}."
         )
     return backend
+
+
+def _physics_cfg_from_dict(
+    physics_backend: str, value: object
+) -> DefaultPhysicsCfg | NewtonPhysicsCfg:
+    """Decode file-owned physics settings for both composition and execution."""
+    from embodichain.lab.sim.cfg import physics_cfg_for_backend
+
+    if not isinstance(value, Mapping):
+        raise TypeError("Gym config physics_config must be a mapping.")
+    if not all(type(key) is str for key in value):
+        raise TypeError("Gym config physics_config keys must be exact strings.")
+    options = deepcopy(dict(value))
+    if "gravity" in options:
+        options["gravity"] = np.asarray(options["gravity"])
+    cfg_type = type(physics_cfg_for_backend(physics_backend))
+    try:
+        return cfg_type(**options)
+    except TypeError as exc:
+        raise ValueError(
+            f"physics_config does not match declared physics backend "
+            f"{physics_backend!r}: {exc}"
+        ) from exc
 
 
 def configure_fluid_spacing(cfg: EmbodiedEnvCfg, spacing: float) -> None:
@@ -721,7 +744,6 @@ def config_to_cfg(
         ParticleSeamReleaseCfg,
         LightCfg,
         RenderCfg,
-        physics_cfg_for_backend,
     )
     from embodichain.lab.sim import SimulationManagerCfg
     from embodichain.lab.visualization import VisualizationCfg, ViserServerCfg
@@ -787,12 +809,15 @@ def config_to_cfg(
 
         pass
 
-    if "rl_task" in config:
-        if ("task_program" in config or task_program_path_override is not None) and (
-            not isinstance(config.get("task_program"), Mapping)
-            or config["task_program"].get("execution", "expert") != "policy"
-        ):
-            raise ValueError("rl_task and task_program cannot share one deployment.")
+    from embodichain.lab.gym.utils._component_composition import (
+        _resolve_gym_components,
+        _validate_scene_binding_targets,
+        _validate_task_modes,
+    )
+
+    _validate_task_modes(
+        config, program_override=task_program_path_override is not None
+    )
 
     env_cfg = EmbodiedEnvCfg()
     if isinstance(config.get("task_program"), Mapping):
@@ -802,28 +827,6 @@ def config_to_cfg(
         env_cfg.task_program_action_owners = deepcopy(
             config["task_program"].get("action_owners", {})
         )
-        if env_cfg.task_program_execution == "policy" and "rl_task" not in config:
-            raise ValueError("Policy Task Program declarations require rl_task.")
-
-    removed_task_program_fields = sorted(
-        field
-        for field in (
-            "task_program_dir",
-            "task_program_path",
-            "task_program_integration_path",
-        )
-        if field in config
-    )
-    if removed_task_program_fields:
-        raise ValueError(
-            f"Removed Task Program fields {removed_task_program_fields}; "
-            "use the task_program component mapping instead."
-        )
-
-    from embodichain.lab.gym.utils._component_composition import (
-        _resolve_gym_components,
-        _validate_scene_binding_targets,
-    )
 
     base_dir = (
         Path.cwd() if source_path is None else Path(source_path).expanduser().parent
@@ -840,22 +843,9 @@ def config_to_cfg(
         )
 
     physics_backend = _declared_physics_backend(config)
-    physics_config_value = config.get("physics_config", {})
-    if not isinstance(physics_config_value, Mapping):
-        raise TypeError("Gym config physics_config must be a mapping.")
-    if not all(type(key) is str for key in physics_config_value):
-        raise TypeError("Gym config physics_config keys must be exact strings.")
-    physics_config = deepcopy(dict(physics_config_value))
-    if "gravity" in physics_config:
-        physics_config["gravity"] = np.asarray(physics_config["gravity"])
-    physics_cfg = physics_cfg_for_backend(physics_backend)
-    try:
-        physics_cfg = type(physics_cfg)(**physics_config)
-    except TypeError as exc:
-        raise ValueError(
-            f"physics_config does not match declared physics backend "
-            f"{physics_backend!r}: {exc}"
-        ) from exc
+    physics_cfg = _physics_cfg_from_dict(
+        physics_backend, config.get("physics_config", {})
+    )
 
     # Check required fields after reusable task expansion.
     required_keys = ["id", "env"]
@@ -2308,6 +2298,7 @@ def init_rollout_buffer_from_config(
     action_dim: int | None = None,
     *,
     source_path: str | os.PathLike[str] | None = None,
+    camera_color_channels: int = 4,
 ) -> TensorDict:
     """Initialize a rollout buffer based on the environment configuration.
 
@@ -2324,6 +2315,7 @@ def init_rollout_buffer_from_config(
         batch_size (int): The batch size for the rollout buffer.
         state_dim (int): The dimension of the flattened state vector.
         action_dim: Stored action width, defaulting to state_dim.
+        camera_color_channels: Store RGB (3) or RGBA (4) for each camera eye.
         source_path: Owning Gym configuration file for relative component paths.
             None preserves resolution from the current working directory.
 
@@ -2334,6 +2326,8 @@ def init_rollout_buffer_from_config(
     from embodichain.lab.gym.utils._component_composition import _resolve_gym_components
     from embodichain.lab.sim.sensors import SensorCfg
 
+    if type(camera_color_channels) is not int or camera_color_channels not in (3, 4):
+        raise ValueError("camera_color_channels must be 3 or 4")
     if action_dim is not None and (type(action_dim) is not int or action_dim < 1):
         raise ValueError("action_dim must be a positive integer or None")
 
@@ -2394,7 +2388,7 @@ def init_rollout_buffer_from_config(
                     max_episode_steps,
                     height,
                     width,
-                    4,
+                    camera_color_channels,
                 ),
                 dtype=torch.uint8,
                 device=device,
@@ -2429,7 +2423,7 @@ def init_rollout_buffer_from_config(
                         max_episode_steps,
                         height,
                         width,
-                        4,
+                        camera_color_channels,
                     ),
                     dtype=torch.uint8,
                     device=device,

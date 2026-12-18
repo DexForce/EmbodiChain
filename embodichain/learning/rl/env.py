@@ -18,20 +18,19 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Mapping, Protocol, TypeAlias, runtime_checkable
+from typing import Any, Literal, Mapping, Protocol, TypeAlias, runtime_checkable
 
 import torch
 from gymnasium.spaces import Space
 from tensordict import TensorDict
 
-if TYPE_CHECKING:
-    from embodichain.lab.differentiation import DifferentiationSpec
-
 __all__ = [
     "DifferentiableObservation",
     "DifferentiableRolloutSpec",
+    "DifferentiationSpec",
     "CheckpointedDifferentiableEnvProtocol",
     "DifferentiableEnvProtocol",
     "DifferentiablePhysicsParamsProtocol",
@@ -45,6 +44,63 @@ __all__ = [
     "ScheduledDifferentiableVecEnv",
     "stratified_rollout_value",
 ]
+
+_DifferentiationMode: TypeAlias = Literal["kinematics", "dynamics", "ndm"]
+_DIFFERENTIATION_MODES: tuple[str, ...] = ("kinematics", "dynamics", "ndm")
+
+
+@dataclass(frozen=True)
+class DifferentiationSpec:
+    """Describe a bound transition and its rollout semantics.
+
+    Args:
+        mode: Source of the state transition, independent of the host.
+        lifecycle: Same-step row replacement, independent finite horizons,
+            or a legacy tape that must finish backward before reset.
+        step_dt: Duration of one policy action in seconds.
+        recurrent_grad: Whether state gradients propagate across steps.
+        terminal_batch: Whether truncation exposes a full pre-reset observation.
+        checkpoint_replay: Whether backward replay can restore the complete state.
+        physics_params: Whether physical parameters can be bound by name.
+        signals: Additional per-transition info fields consumed by the algorithm.
+    """
+
+    mode: _DifferentiationMode
+    lifecycle: Literal["same_step", "fixed_horizon", "deferred"]
+    step_dt: float
+    recurrent_grad: bool = True
+    terminal_batch: bool = False
+    checkpoint_replay: bool = False
+    physics_params: bool = False
+    signals: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        if self.mode not in _DIFFERENTIATION_MODES or self.lifecycle not in (
+            "same_step",
+            "fixed_horizon",
+            "deferred",
+        ):
+            raise ValueError("Unknown differentiation mode or lifecycle.")
+        if (
+            isinstance(self.step_dt, bool)
+            or not math.isfinite(self.step_dt)
+            or self.step_dt <= 0
+        ):
+            raise ValueError("step_dt must be positive and finite.")
+        for flag in (
+            self.recurrent_grad,
+            self.terminal_batch,
+            self.checkpoint_replay,
+            self.physics_params,
+        ):
+            if type(flag) is not bool:
+                raise TypeError("Differentiation capabilities must be booleans.")
+        if isinstance(self.signals, str) or any(
+            not isinstance(key, str) or not key for key in self.signals
+        ):
+            raise TypeError("signals must contain nonempty field names.")
+        object.__setattr__(self, "signals", frozenset(self.signals))
+
 
 DifferentiableObservation: TypeAlias = torch.Tensor | TensorDict
 LearningEnvFactory: TypeAlias = Callable[..., "LearningEnvProtocol"]
@@ -164,9 +220,6 @@ def _differentiation_spec(env: Any) -> DifferentiationSpec | None:
     spec = getattr(env, "differentiation_spec", None)
     if spec is None:
         return None
-
-    from embodichain.lab.differentiation import DifferentiationSpec
-
     if isinstance(spec, Mapping):
         return DifferentiationSpec(**spec)
     if not isinstance(spec, DifferentiationSpec):

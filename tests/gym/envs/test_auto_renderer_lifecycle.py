@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import gc
 import importlib
 import json
@@ -25,8 +26,67 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import traceback
 
 import pytest
+
+
+def _run_batch_subprocess(
+    scenario: str, tasks: tuple[str, ...], work_dir: Path
+) -> dict[str, dict[str, object]]:
+    report = work_dir / f"{scenario}.json"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            scenario,
+            json.dumps(list(tasks)),
+            str(report),
+        ],
+        cwd=Path(__file__).resolve().parents[3],
+        env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
+        text=True,
+        capture_output=True,
+        timeout=180 * max(1, len(tasks)),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert report.is_file(), result.stdout + result.stderr
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert payload["scenario"] == scenario
+    assert payload["tasks"] == list(tasks)
+    assert all(row["cleanup_passed"] is True for row in payload["results"])
+    return {row["task"]: row for row in payload["results"]}
+
+
+@pytest.fixture(scope="module")
+def _lifecycle_reports(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Callable[[str], dict[str, dict[str, object]]]:
+    """Run all selected tasks for each renderer mode in one subprocess."""
+    reports: dict[str, dict[str, dict[str, object]]] = {}
+    failures: dict[str, str] = {}
+
+    def for_scenario(scenario: str) -> dict[str, dict[str, object]]:
+        if scenario not in reports and scenario not in failures:
+            try:
+                tasks = tuple(
+                    dict.fromkeys(
+                        item.callspec.params["task"]
+                        for item in request.session.items
+                        if getattr(item, "obj", None)
+                        is test_auto_renderer_process_lifecycle
+                        and item.callspec.params["scenario"] == scenario
+                    )
+                )
+                assert tasks, f"No selected lifecycle tasks for {scenario}."
+                work_dir = tmp_path_factory.mktemp(f"renderer-{scenario}")
+                reports[scenario] = _run_batch_subprocess(scenario, tasks, work_dir)
+            except Exception:
+                failures[scenario] = traceback.format_exc()
+        assert scenario not in failures, failures[scenario]
+        return reports[scenario]
+
+    return for_scenario
 
 
 @pytest.mark.subprocess_sim
@@ -47,25 +107,19 @@ import pytest
     ],
 )
 def test_auto_renderer_process_lifecycle(
-    scenario: str, task: str, tmp_path: Path
+    scenario: str,
+    task: str,
+    _lifecycle_reports: Callable[[str], dict[str, dict[str, object]]],
 ) -> None:
-    report = tmp_path / "renderer.json"
-    result = subprocess.run(
-        [sys.executable, str(Path(__file__).resolve()), scenario, task, str(report)],
-        cwd=Path(__file__).resolve().parents[3],
-        env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
-        text=True,
-        capture_output=True,
-        timeout=180,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert report.is_file(), result.stdout + result.stderr
-    result = json.loads(report.read_text())
-    assert result["scenario"] == scenario
-    assert result["task"] == task
+    entry = _lifecycle_reports(scenario)[task]
+    assert entry["scenario"] == scenario
+    assert entry["task"] == task
+    assert entry["status"] == "passed", entry.get("error", entry)
 
 
-def _run_scenario(scenario: str, task: str, report: Path) -> None:
+def _run_single_scenario(scenario: str, task: str, work_dir: Path) -> dict[str, object]:
+    import dexsim
+    from dexsim.engine.newton_physics import teardown_newton_physics
     import torch
     from embodichain.lab.gym.envs.managers.cfg import EventCfg
     from embodichain.lab.gym.envs.managers.event_manager import EventManager
@@ -80,18 +134,21 @@ def _run_scenario(scenario: str, task: str, report: Path) -> None:
     from embodichain.learning.rl.runtime import _build_gym_environment
     from embodichain.utils.utility import load_config
 
-    discover_task_packages()
-    execute_init_hooks()
-    importlib.import_module(f"embodichain.extensions.tasks.locomotion.velocity.{task}")
-    sim_cfg.DEFAULT_RENDERER = "auto"
-    task_path = Path(
-        f"embodichain/extensions/tasks/configs/tasks/locomotion/velocity/{task}/env.newton.yaml"
-    )
-    raw = load_config(task_path)
-    agent = load_config(task_path.parent / "agents/ppo.newton.yaml")
-
+    errors: list[str] = []
+    cleanup_passed = True
     env = runtime = manager = None
     try:
+        discover_task_packages()
+        execute_init_hooks()
+        importlib.import_module(
+            f"embodichain.extensions.tasks.locomotion.velocity.{task}"
+        )
+        sim_cfg.DEFAULT_RENDERER = "auto"
+        task_path = Path(
+            f"extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/velocity/{task}/env.newton.yaml"
+        )
+        raw = load_config(task_path)
+        agent = load_config(task_path.parent / "agents/ppo.newton.yaml")
         if scenario == "trainer-recording":
             event = EventCfg(
                 func=record_camera_data,
@@ -101,7 +158,7 @@ def _run_scenario(scenario: str, task: str, report: Path) -> None:
                     "resolution": (16, 16),
                     "eye": (2, 2, 2),
                     "target": (0, 0, 0.3),
-                    "save_path": str(report.parent / "videos"),
+                    "save_path": str(work_dir / f"videos-{task}"),
                 },
             )
             runtime = _build_gym_environment(
@@ -149,18 +206,60 @@ def _run_scenario(scenario: str, task: str, report: Path) -> None:
             assert env.sim.sim_config.scene_node_capacity == 262144
             env.reset()
             env.step(torch.zeros(env.action_space.shape, device=env.device))
-        report.write_text(
-            json.dumps({"scenario": scenario, "task": task}), encoding="utf-8"
-        )
+    except Exception:
+        errors.append(traceback.format_exc())
     finally:
-        if manager is not None:
-            manager.get_functor_cfg("record").func.finalize()
-        if env is not None:
-            env.close(exit_process=False)
+        try:
+            if manager is not None:
+                manager.get_functor_cfg("record").func.finalize()
+            if env is not None:
+                env.close(exit_process=False)
+        except Exception:
+            cleanup_passed = False
+            errors.append(traceback.format_exc())
         env = runtime = manager = None
         gc.collect()
-        SimulationManager.flush_cleanup_queue()
+        try:
+            SimulationManager.flush_cleanup_queue()
+            teardown_newton_physics()
+            assert (
+                not SimulationManager._instances
+            ), "SimulationManager instances remain."
+            assert dexsim.get_world_num() == 0, "Native Worlds remain after cleanup."
+        except Exception:
+            cleanup_passed = False
+            errors.append(traceback.format_exc())
+    record: dict[str, object] = {
+        "scenario": scenario,
+        "task": task,
+        "status": "failed" if errors else "passed",
+        "cleanup_passed": cleanup_passed,
+    }
+    if errors:
+        record["error"] = "\n".join(errors)
+    return record
+
+
+def _run_batch(scenario: str, tasks: list[str], report: Path) -> int:
+    results = []
+    for task in tasks:
+        row = _run_single_scenario(scenario, task, report.parent)
+        results.append(row)
+        if row["cleanup_passed"] is not True:
+            break
+    report.write_text(
+        json.dumps({"scenario": scenario, "tasks": tasks, "results": results}),
+        encoding="utf-8",
+    )
+    return (
+        0
+        if len(results) == len(tasks)
+        and all(row["cleanup_passed"] is True for row in results)
+        else 1
+    )
 
 
 if __name__ == "__main__":
-    _run_scenario(sys.argv[1], sys.argv[2], Path(sys.argv[3]))
+    raise SystemExit(
+        _run_batch(sys.argv[1], json.loads(sys.argv[2]), Path(sys.argv[3]))
+    )

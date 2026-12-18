@@ -175,7 +175,7 @@ def test_rl_only_config_changes_do_not_select_task_program_context() -> None:
     affected = helper.affected_topics(
         data,
         [
-            "embodichain/extensions/tasks/configs/tasks/"
+            "extensions/src/embodichain/extensions/tasks/configs/tasks/"
             "classic_control/cart_pole/agents/ppo.yaml"
         ],
     )
@@ -187,7 +187,7 @@ def test_rl_only_config_changes_do_not_select_task_program_context() -> None:
 def test_task_program_deployments_and_shared_components_remain_watched() -> None:
     helper = _load_helper()
     data = helper.load_map(_REPOSITORY_ROOT)
-    config_root = "embodichain/extensions/tasks/configs/"
+    config_root = "extensions/src/embodichain/extensions/tasks/configs/"
     paths = [
         "tasks/manipulation/repeated_pick_place/task.ur5.yaml",
         "tasks/manipulation/repeated_pick_place/task_program/integration.yaml",
@@ -198,3 +198,21 @@ def test_task_program_deployments_and_shared_components_remain_watched() -> None
 
     for path in paths:
         assert "task-programs" in helper.affected_topics(data, [config_root + path])
+
+
+def test_core_source_changes_surface_mapped_sphinx_user_docs() -> None:
+    helper = _load_helper()
+    data = helper.load_map(_REPOSITORY_ROOT)
+
+    assert "docs/source/overview/rl/" in helper.affected_user_docs(
+        data, ["embodichain/learning/rl/differentiable_trainer.py"]
+    )
+    assert "docs/source/overview/rl/model_based.md" in helper.affected_user_docs(
+        data, ["embodichain/lab/gym/envs/differentiable_env.py"]
+    )
+    assert "docs/source/overview/task_program/" in helper.affected_user_docs(
+        data, ["embodichain/lab/task_program/semantics/calls.py"]
+    )
+    assert "docs/source/overview/sim/sim_manager.md" in helper.affected_user_docs(
+        data, ["embodichain/lab/sim/sim_manager.py"]
+    )

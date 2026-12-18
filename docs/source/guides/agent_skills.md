@@ -35,5 +35,6 @@ context` should use the `project-dev-context` skill. The routing flow is:
 1. Read `agent_context/MAP.yaml`.
 2. Resolve the topic by exact `id`, then `aliases`, then `keywords`.
 3. Load only the matched Markdown files under `agent_context/`.
-4. Do not read `docs/source/` unless the user explicitly asks for the Sphinx
-   documentation.
+4. Skip `docs/source/` during ordinary code navigation; read and update mapped
+   `user_docs` under `docs/source/` when asked for Sphinx documentation or when
+   a change introduces or materially alters user-facing behavior.

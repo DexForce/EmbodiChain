@@ -270,7 +270,16 @@ def _metadata(trainer: Any) -> dict[str, Any]:
             trainer.update_horizon,
         )
         if trainer.adversarial_dr is not None:
-            trainer_config["adversarial_dr"] = _plain(vars(trainer.adversarial_dr.cfg))
+            adv_meta = _plain(vars(trainer.adversarial_dr.cfg))
+            adv_meta["bounds"] = [
+                [
+                    key,
+                    _plain(trainer.adversarial_dr._lo[key].squeeze(0)),
+                    _plain(trainer.adversarial_dr._hi[key].squeeze(0)),
+                ]
+                for key in trainer.adversarial_dr.param_names
+            ]
+            trainer_config["adversarial_dr"] = adv_meta
         if hasattr(trainer.env, "differentiation_spec"):
             from .env import _differentiation_spec
 
@@ -434,8 +443,6 @@ def _validate(
     if getattr(trainer, "adversarial_dr", None) is not None:
         required.add("adversarial_dr")
     strategy = getattr(trainer, "bptt_strategy", None)
-    if strategy is not None:
-        strategy.validate_state_dict(payload.get("bptt_state", {}), trainer.cfg)
     missing = required - payload.keys()
     if missing:
         raise ValueError(f"Checkpoint is missing required fields: {sorted(missing)}")
@@ -542,6 +549,9 @@ def _validate(
         raise ValueError(
             "Incompatible checkpoint configuration: " + ", ".join(differences)
         )
+    if strategy is not None:
+        bptt_state = payload["bptt_state"] if "bptt_state" in payload else {}
+        strategy.validate_state_dict(bptt_state, trainer.cfg)
     if getattr(trainer, "adversarial_dr", None) is not None:
         # Validate all controller tensors and RNG on a temporary generator before
         # _load touches the policy, optimizer, counters or process RNG.

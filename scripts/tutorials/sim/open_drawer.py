@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 from embodichain.cli.sim import (
+    _demo_device_kwargs,
     add_sim_args_to_parser,
     add_seed_arg_to_parser,
     resolve_seed,
@@ -32,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Use a Franka Panda and MotionGenerator to open a drawer."
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, scope="PyTorch IK seed sampling")
     parser.add_argument(
         "--hold-steps",
@@ -580,7 +582,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             width=RECORD_WIDTH,
             height=RECORD_HEIGHT,
             headless=True,
-            sim_device=args.device,
+            **_demo_device_kwargs(args),
             num_envs=args.num_envs,
             arena_space=args.arena_space,
             physics_dt=1.0 / 100.0,

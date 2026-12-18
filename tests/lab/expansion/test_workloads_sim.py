@@ -21,6 +21,8 @@ import sys
 
 import pytest
 
+_PROBE_TIMEOUT_S = 300
+
 
 def _probe(output: str) -> None:
     import hashlib
@@ -58,7 +60,7 @@ def _probe(output: str) -> None:
     root = Path(__file__).resolve().parents[3]
     path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     discover_task_packages()
     execute_init_hooks()
@@ -173,6 +175,9 @@ def _probe(output: str) -> None:
                         "target_committed_episodes": 4,
                         "max_proposals": 8,
                         "max_rollout_attempts": 8,
+                        # A slow first lane must still allow the queued workload
+                        # to start within the subprocess deadline.
+                        "max_wall_time_s": _PROBE_TIMEOUT_S,
                     },
                     "execution": {"ready_high_watermark": 4, "ready_low_watermark": 0},
                     "persistence": {
@@ -387,7 +392,7 @@ def _facade_probe(output: str) -> None:
     root = Path(__file__).resolve().parents[3]
     task = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     )
     deployment = task / "task.ur5.yaml"
     path = Path(output)
@@ -617,7 +622,7 @@ def _reuse_probe(output: str) -> None:
     root = Path(__file__).resolve().parents[3]
     task = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     )
     path = Path(output)
     path.mkdir(exist_ok=True)
@@ -824,7 +829,7 @@ def _declarative_probe(output: str) -> None:
     root = Path(__file__).resolve().parents[3]
     result = run_task_program_expansion(
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml",
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml",
         Path(__file__).parent / "fixtures/task_program_job.yaml",
         output,
     )
@@ -842,7 +847,7 @@ def _declarative_probe(output: str) -> None:
             assert episode.metadata["expansion"]
 
 
-@pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.parametrize("mode", ["executor", "facade", "declarative", "reuse"])
 def test_rolling_workloads_keep_native_receipts_and_world_boundaries(tmp_path, mode):
     result = subprocess.run(
@@ -851,7 +856,7 @@ def test_rolling_workloads_keep_native_receipts_and_world_boundaries(tmp_path, m
         env={**os.environ, "SDL_VIDEODRIVER": "offscreen", "OMP_NUM_THREADS": "1"},
         capture_output=True,
         text=True,
-        timeout=300,
+        timeout=_PROBE_TIMEOUT_S,
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-5000:]
 

@@ -32,14 +32,14 @@ import pytest
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[4]
 _CONFIG_DIRECTORY = (
     _REPOSITORY_ROOT
-    / "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water"
+    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water"
 )
 # Keep the bottle near its authored pour center while rotating by 60 degrees.
 _MAX_POUR_POSITION_ERROR_M = 0.02
 _MIN_POUR_TILT_DEGREES = 45.0
 
 
-def _run_episode(variant: str, seed: int) -> dict[str, Any]:
+def _run_episode(variant: str, seed: int, renderer: str) -> dict[str, Any]:
     from embodichain.lab.gym.envs.demo import execute_demo_episode
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import discover_task_packages, make
@@ -54,7 +54,7 @@ def _run_episode(variant: str, seed: int) -> dict[str, Any]:
     payload.update(
         num_envs=1,
         headless=True,
-        renderer="no-render" if variant == "cobotmagic.fluid" else "hybrid",
+        renderer=renderer,
         device="cuda:0" if variant == "cobotmagic.fluid" else "cpu",
         enable_sensor=False,
         seed=seed,
@@ -135,7 +135,13 @@ def _run_episode(variant: str, seed: int) -> dict[str, Any]:
         env.step = tracked_step
         result = execute_demo_episode(env)
         episode = result.to_metadata()
-        assert result.all_success, episode["terminal_reason"]
+        assert result.all_success, {
+            "terminal_reason": episode["terminal_reason"],
+            "steps": len(poses),
+            "failed_segments": [
+                item for item in episode["segments"] if not item["success"]
+            ],
+        }
         segment = next(
             item for item in episode["segments"] if item["name"] == "pour_water"
         )
@@ -188,11 +194,11 @@ def _run_episode(variant: str, seed: int) -> dict[str, Any]:
         SimulationManager.flush_cleanup_queue()
 
 
-def _run_child(variant: str, seed: int, destination: str) -> None:
+def _run_child(variant: str, seed: int, renderer: str, destination: str) -> None:
     os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     code = 1
     try:
-        report = _run_episode(variant, seed)
+        report = _run_episode(variant, seed, renderer)
         Path(destination).write_text(json.dumps(report), encoding="utf-8")
         code = 0
     except BaseException:
@@ -208,19 +214,20 @@ def _run_child(variant: str, seed: int, destination: str) -> None:
 @pytest.mark.gpu
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("variant", "seed"),
+    ("variant", "seed", "renderer"),
     [
-        ("cobotmagic", 0),
-        ("cobotmagic.fluid", 0),
-        ("dual_ur5_dh_pgi_140_80", 0),
-        ("tianji_marvin", 0),
-        ("dual_ur5_dh_pgi_140_80", 1),
-        ("dual_ur5_dh_pgi_140_80", 2),
-        ("tianji_marvin", 1),
+        ("cobotmagic", 0, "no-render"),
+        ("cobotmagic", 0, "hybrid"),
+        ("cobotmagic.fluid", 0, "no-render"),
+        ("dual_ur5_dh_pgi_140_80", 0, "hybrid"),
+        ("tianji_marvin", 0, "hybrid"),
+        ("dual_ur5_dh_pgi_140_80", 1, "hybrid"),
+        ("dual_ur5_dh_pgi_140_80", 2, "hybrid"),
+        ("tianji_marvin", 1, "hybrid"),
     ],
 )
 def test_pour_keeps_bottle_grasped_tilts_and_returns(
-    variant: str, seed: int, tmp_path: Path
+    variant: str, seed: int, renderer: str, tmp_path: Path
 ) -> None:
     """Actual bottle motion, retention and all measured segment gates must pass."""
     output = tmp_path / "outcome.json"
@@ -228,10 +235,11 @@ def test_pour_keeps_bottle_grasped_tilts_and_returns(
         [
             sys.executable,
             "-c",
-            "import runpy,sys; runpy.run_path(sys.argv[1])['_run_child'](sys.argv[2],int(sys.argv[3]),sys.argv[4])",
+            "import runpy,sys; runpy.run_path(sys.argv[1])['_run_child'](sys.argv[2],int(sys.argv[3]),sys.argv[4],sys.argv[5])",
             str(Path(__file__).resolve()),
             variant,
             str(seed),
+            renderer,
             str(output),
         ],
         cwd=_REPOSITORY_ROOT,

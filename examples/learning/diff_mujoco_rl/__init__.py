@@ -14,18 +14,16 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Differentiable MuJoCo RL benchmark suite and SHAC/AHAC/CG-SHAC vs PPO configs."""
+"""Differentiable lift and precision assembly experiments."""
 
 from ._registry import (
     ALL_REGISTERED_ENV_NAMES,
     DIFF_MUJOCO_ENV_SPECS,
-    SUPERMIMIC_ENV_SPECS,
     register_all_envs,
 )
 
 __all__ = [
     "ALL_REGISTERED_ENV_NAMES",
     "DIFF_MUJOCO_ENV_SPECS",
-    "SUPERMIMIC_ENV_SPECS",
     "register_all_envs",
 ]

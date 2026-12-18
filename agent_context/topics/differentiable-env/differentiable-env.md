@@ -1,10 +1,11 @@
 # Differentiable environments
 
-[Architecture and examples](../../../docs/architecture/differentiable-env-design.md)
-describe the two environment construction paths. Training consumes
-`DifferentiableEnvProtocol` in `embodichain/learning/rl/env.py`. Keep Tensor
+[User guide and examples](../../../docs/source/overview/rl/model_based.md)
+describe the two environment construction paths. Training consumes `DifferentiableEnvProtocol` and the optional immutable
+`DifferentiationSpec` in `embodichain/learning/rl/env.py`. Keep Tensor
 tasks independent of the Gym hierarchy. `embodichain/lab/differentiation.py`
-owns the optional immutable `DifferentiationSpec` and Gym `DifferentiationCfg`.
+owns the Gym `DifferentiationCfg` and re-exports `DifferentiationSpec` plus
+`DiffPhysicsParamSpec`.
 Transition source, episode lifecycle and temporal gradient strategy are
 independent. Validate capabilities before collection.
 
@@ -13,17 +14,23 @@ independent. Validate capabilities before collection.
 Registered `DifferentiableEnv(EmbodiedEnv)` tasks accept `env.differentiation`
 through `config_to_cfg`. Use `physics: newton`, `requires_grad: true`, headless
 NoRender and an explicit solver. The Gym host owns reset, observation, step
-and close. It calls task hooks `_initial_task_state`, `_map_action`, `_observe`
-and `_evaluate_transition` on functional tensors. Do not run live controller
-writes, ordinary manager terms, native sensors, recording or a second
-`sim.update` in a functional trajectory.
+and close. It calls task hooks `_initial_physical_state` (optional),
+`_initial_task_state`, `_map_action`, `_observe` and `_evaluate_transition` on
+functional tensors, plus `_functional_state_from_mujoco` for MuJoCo-coordinate
+resets. Setting `graph_capture_mode = True` switches `_functional_step` to
+branchless on-device `torch.where` auto-resets and skips host RNG copies so
+CUDA Graph mode (`TruncatedBPTTStrategy(use_cuda_graph=True)` built on
+`embodichain/utils/cuda_graph.py`) can capture full rollouts. Do not run
+live controller writes, ordinary manager terms, native sensors, recording or a
+second `sim.update` in a functional trajectory.
 
 The Scene binding in `lab/sim/diff/_transition.py` selects:
 
 - `kinematics` uses `semi_implicit` for model preparation and owned Warp FK
   for the control step. No native integration runs.
-- `dynamics` requires the CUDA DexUni pure MuJoCo adjoint. Declare the
-  complete target actuator order. Named parameters patch only selected
+- `dynamics` uses the CUDA DexUni `composed` kernel with the pure MuJoCo
+  adjoint. DexUniCHA requires gradients disabled. Declare the complete
+  target actuator order. Named parameters patch only selected
   rows. External body wrenches are explicit step inputs.
 - `ndm` uses a functional effort provider such as NeRD. Match the export
   time step, set `num_substeps=1` and disable the external collision
@@ -32,17 +39,35 @@ The Scene binding in `lab/sim/diff/_transition.py` selects:
 `Scene.functional_step(publish=False)` handles the solver substeps in one
 physics interval. Repeat for `sim_steps_per_control` without advancing the
 Manager clock. Validate Scene and topology identity on every access, plus
-provider identity when the SDK exposes it. The pinned DexSim 0.7.0rc1
-supports NeRD through the Scene step and reset methods. Only DexUni
-adjoint access requires `Scene.functional_dynamics`.
+provider identity when the SDK exposes it. NeRD uses the Scene step and
+reset methods. Only DexUni adjoint access requires `Scene.functional_dynamics`.
 Reset selected rows by Spawn replica name, never by the raw Scene arena
 index. Preserve the full terminal observation before same-step replacement.
 Keep unselected state and gradients intact. New tasks must explicitly
 qualify deterministic checkpoint replay, including RNG and task memory.
 
-See `embodichain/extensions/tasks/classic_control/differentiable_hover.py`
-and its task-local agents. A free-body hover does not qualify an arbitrary
-fixed-root URDF or a mimic-constrained scene for the adjoint.
+See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py`,
+`extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py`,
+`extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py`,
+`extensions/src/embodichain/extensions/tasks/manipulation/diff_peg_insert.py`,
+`extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py`,
+and `extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py`
+and their task-local agents. The CUDA DexUni `pure_mujoco` adjoint currently
+requires dense models (`nv <= 60`), native MuJoCo contacts
+(`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
+`condim` in `{1, 3}`; convex mesh contacts are differentiated by default
+(`mesh_contact_mode="manifold"`; enable `mujoco_options.enable_multiccd=True`
+for non-plane mesh pairs) and `FunctionalSolverState.history` exposes
+substep-aggregated `adjoint_valid` and `adjoint_invalid_reason` (zero-seed
+safe). Floating-base scenes (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`) qualify
+the adjoint on DexSim `0.7.0`, while fixed-root mocap tasks
+(`DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`) rely on
+per-world static mocap root and static body/geom pose support in updated DexSim
+adjoint builds (`dexsim 0.7.0` rejects `nmocap > 0`). Equalities (including
+mimic constraints), tendons, `dof_frictionloss`, passive springs, `gravcomp`,
+elliptic cones, and `condim=4/6` scenes remain rejected. See the
+[DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
+for the complete parameter and coverage boundary.
 
 ## Lightweight path
 
@@ -142,3 +167,8 @@ Newton dynamics.
 - `tests/gym/envs/tasks/test_motion_model.py` and `tests/learning/test_nerd_env.py`
   for learned transitions
 - `tests/learning/test_bptt_advanced_strategies.py` for replay and AHAC
+
+## Related topics
+
+- env-framework
+- rl-learning

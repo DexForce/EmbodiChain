@@ -6,6 +6,16 @@ training orchestration. Shared MLPs and feature normalization remain in
 in the bundled `embodichain.extensions.models` extension. Generic numerical state and geometry
 operations remain in `compute`; source storage belongs to data adapters.
 
+Interactive imitation learning in `embodichain.learning.il` owns DAgger action
+selection, complete historical aggregation and round orchestration around the
+shared supervised learner. Collectors label every visited pre-action state.
+Task qualification and model-specific losses remain adapter-owned. The optional
+ODS transport archives groups before acknowledging reuse; streaming and stage
+allocation are explicit variants. Optional `DaggerPhaseController` activation is
+based on committed learner updates and persists through the same training-state
+participant contract. See [DAgger contracts](dagger.md) for ownership,
+recovery, expert coverage and ACT target boundaries.
+
 ## Entry points
 
 - `SupervisedBatch` and `LossResult` in `learning/sl/types.py` preserve structured
@@ -38,12 +48,15 @@ operations remain in `compute`; source storage belongs to data adapters.
   `embodichain.extensions.models.dynamics.rwm.sl_recipe:build_rwm_trainer`. Its model,
   state codec, objective, predictor and replay belong to that model family.
 - Visual ACT belongs to `embodichain.extensions.models.policy.act` and invokes LeRobot
-  0.6.1's official trainer rather than this SL trainer. `build_act_train_config`
+  0.7.1’s official trainer with Trackio disabled. `build_act_train_config`
   validates ordered data/control contracts; `load_act_policy` loads native
   weights and processors with a portable task/data manifest. The runtime uses
   the official temporal ensemble and resets it per episode. `examples/learning/act/`
   owns collection, training invocation, independent checkpoint selection and
-  physical evaluation. Historical custom ACT checkpoints require retraining.
+  physical evaluation. The native runtime supports synchronously reset batches,
+  optional image area pooling and elapsed control progress. Periodic queries
+  ensemble overlapping action blocks at matching control times.
+  Historical custom ACT checkpoints require retraining.
 
 
 Objectives own loss masks, normalization, integration and multi-step graph

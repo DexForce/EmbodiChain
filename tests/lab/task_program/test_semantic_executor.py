@@ -417,6 +417,10 @@ class _WorkflowEffectAction(AtomicSkill[_WorkflowEffectGoal, SkillOptions]):
                 ),
                 object_to_eef=poses,
                 grasp_xpos=poses,
+                grasp_qpos=torch.linspace(
+                    0.01, 0.02, context.batch_size, device=poses.device
+                )[:, None],
+                grasp_joint_ids=(0,),
                 env_mask=torch.ones(
                     context.batch_size,
                     dtype=torch.bool,
@@ -1536,6 +1540,10 @@ def test_runtime_reconciles_completed_pick_with_observed_attachment_pose() -> No
     assert held is not None
     torch.testing.assert_close(held.object_to_eef, observed_relations)
     torch.testing.assert_close(held.grasp_xpos, endpoint_poses)
+    # The observed joints are blocked. Updating the attachment transform
+    # must leave the row-specific position targets intact.
+    assert held.grasp_joint_ids == (0,)
+    torch.testing.assert_close(held.grasp_qpos, torch.tensor([[0.01], [0.02]]))
     system.engine.robot.compute_fk.assert_called_once()
     call = system.engine.robot.compute_fk.call_args
     assert call.kwargs["name"] == "virtual"

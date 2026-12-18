@@ -64,6 +64,8 @@ def use_recorded_grasps(probe: str) -> Iterator[None]:
             atol=1e-6,
             rtol=0,
         )
+        # These archived trials were executed with the configured fixed grip.
+        cache.closing_mode = "fixed"
         key, _, _, algorithm = cache._label_job(
             vertices, triangles, attrs, pose_adjustment
         )
@@ -71,6 +73,13 @@ def use_recorded_grasps(probe: str) -> Iterator[None]:
             field: torch.tensor(entry[field], dtype=torch.float32)
             for field in ("grasp_pose", "open_length")
         }
+        fixed = cache.hand["joint_commands"]["grasp"]
+        labels.update(
+            joint_names=list(fixed),
+            close_qpos=torch.tensor(list(fixed.values())).repeat(
+                len(labels["grasp_pose"]), 1
+            ),
+        )
         return labels, key, algorithm
 
     with patch.object(ValidatedGraspCache, "_lookup", lookup):

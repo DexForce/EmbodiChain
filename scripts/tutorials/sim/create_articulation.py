@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import argparse
 from typing import Literal
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Load an articulation with its default passive joint drive"
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     parser.add_argument(
         "--asset",
         choices=("urdf", "usd"),
@@ -154,6 +155,8 @@ def apply_drawer_force(
     articulation: Articulation,
     target_qpos: torch.Tensor,
     joint_ids: list[int] | None = None,
+    *,
+    velocity_gain: float | torch.Tensor = DRAWER_VELOCITY_GAIN,
 ) -> None:
     """Apply effort-limited PD control toward a drawer position.
 
@@ -161,13 +164,14 @@ def apply_drawer_force(
         articulation: Drawer articulation receiving the force.
         target_qpos: Target positions for every environment and selected joint.
         joint_ids: Joint indices to control; None selects all joints.
+        velocity_gain: Damping gain for each selected drawer in each environment.
     """
     qpos = articulation.get_qpos()
     qvel = articulation.get_qvel()
     if joint_ids is not None:
         qpos, qvel = qpos[:, joint_ids], qvel[:, joint_ids]
     position_error = target_qpos - qpos
-    joint_forces = DRAWER_POSITION_GAIN * position_error - DRAWER_VELOCITY_GAIN * qvel
+    joint_forces = DRAWER_POSITION_GAIN * position_error - velocity_gain * qvel
     joint_forces = torch.clamp(
         joint_forces,
         min=-DRAWER_JOINT_FORCE_LIMIT,
@@ -182,6 +186,7 @@ def run_simulation(
     max_steps: int | None = None,
     *,
     joint_name: str = "slide_rails",
+    velocity_gain: float | torch.Tensor = DRAWER_VELOCITY_GAIN,
     open_at_lower_limit: bool = False,
 ) -> None:
     """Open and close the drawer with effort-limited position tracking.
@@ -191,6 +196,7 @@ def run_simulation(
         articulation: Drawer articulation whose joints are updated.
         max_steps: Optional number of steps to run before returning.
         joint_name: Drawer joint to move; all other joints remain passive.
+        velocity_gain: Damping gain for the selected drawer in each environment.
         open_at_lower_limit: Whether opening moves toward the lower joint limit.
     """
     joint_ids = [articulation.joint_names.index(joint_name)]
@@ -229,7 +235,10 @@ def run_simulation(
                 )
 
             apply_drawer_force(
-                articulation, target_qpos=target_qpos, joint_ids=joint_ids
+                articulation,
+                target_qpos=target_qpos,
+                joint_ids=joint_ids,
+                velocity_gain=velocity_gain,
             )
             sim.update(step=1)
             step_count += 1
@@ -256,7 +265,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     # requested native window is opened explicitly after create_articulation().
     sim_cfg = SimulationManagerCfg(
         headless=True,
-        sim_device=args.device,
+        **_demo_device_kwargs(args),
         num_envs=args.num_envs,
         arena_space=2.0,
         physics_dt=1.0 / 100.0,
@@ -274,11 +283,18 @@ def main(args: argparse.Namespace | None = None) -> None:
             sim.open_viewer()
 
         print("[INFO]: Running simulation. Press Ctrl+C to stop.", flush=True)
+        velocity_gain: float | torch.Tensor = DRAWER_VELOCITY_GAIN
+        if args.asset == "usd" and sim.is_newton_backend:
+            # The 5.2 kg USD drawer needs more braking than the 0.2 kg URDF
+            # slider. Use critical damping to avoid bouncing off soft limits.
+            mass = articulation.get_mass(link_names=["top_drawer"])
+            velocity_gain = 2.0 * torch.sqrt(DRAWER_POSITION_GAIN * mass)
         run_simulation(
             sim,
             articulation,
             max_steps=args.max_steps,
             joint_name="top_slide" if args.asset == "usd" else "slide_rails",
+            velocity_gain=velocity_gain,
             open_at_lower_limit=args.asset == "usd",
         )
     finally:

@@ -38,8 +38,6 @@ from typing import Any, Callable
 import torch
 import torch.nn as nn
 
-from .arx5_base import ARX5ManipulationEnv
-
 
 @contextmanager
 def _freeze(*modules: nn.Module):
@@ -387,7 +385,7 @@ class SuperMimicTrainCfg:
 
 
 def train_supermimic(
-    env: ARX5ManipulationEnv,
+    env: Any,
     eval_fn: Callable[[nn.Module], dict[str, Any]],
     cfg: SuperMimicTrainCfg,
     log_fn: Callable[[dict[str, Any]], None] | None = None,
@@ -399,7 +397,7 @@ def train_supermimic(
     ) = None,
     loss_weights: torch.Tensor | None = None,
 ) -> tuple[SuperMimicActor, list[dict[str, Any]], dict[str, Any]]:
-    """Train SuperMimic (World-Model + Imagined APG) on an ``ARX5ManipulationEnv``."""
+    """Train SuperMimic (World-Model + Imagined APG) on a manipulation environment."""
     torch.manual_seed(cfg.seed)
     device = env.device
     s_dim = env.wm_state_dim
@@ -476,8 +474,9 @@ def train_supermimic(
     if log_fn is not None:
         log_fn(rec0)
 
-    best_score = -1e18
+    best_score = rec0["eval_return"] + 300.0 * rec0["eval_success"]
     best_snap = copy.deepcopy(actor.state_dict())
+    best_rec = rec0
     torch.cuda.synchronize()
     t0 = time.perf_counter()
     pure_train_sec = 0.0
@@ -686,11 +685,16 @@ def train_supermimic(
             if score > best_score:
                 best_score = score
                 best_snap = copy.deepcopy(actor.state_dict())
+                best_rec = rec
             next_eval += cfg.eval_interval_steps
 
     actor.load_state_dict(best_snap)
     return (
         actor,
         records,
-        {"best_score": best_score, "pure_train_sec": round(pure_train_sec, 3)},
+        {
+            "best_score": best_score,
+            "best_rec": best_rec,
+            "pure_train_sec": round(pure_train_sec, 3),
+        },
     )

@@ -215,6 +215,16 @@ integration must provide exactly one matching lowerer factory and fingerprint
 its call ID, revision, and target Atomic Skill descriptor. Use this extension
 to expose shared Atomic Skills; do not place task-local motion generators in a
 lowerer.
+Mixed-policy expert control additionally requires a fingerprinted feedback
+contract on the exact registered factory and a matching live lowerer. The
+allowlisted observed Cartesian calls bind episode-owned geometry sources through
+`integrations/simulation/observed_cartesian.py`; other registered calls remain
+unqualified by default. The bridge still requires verified effect authority and
+tracking declarations, and advances only after an actual host-step receipt.
+Empty symbolic effects commit no held-object state. Program exhaustion and
+feedback admission do not establish independently measured task success or
+arbitrary-state recovery; unavailable plans must remain visible to collection.
+
 Registered held effects use compiler-owned expectations, monitor grounding,
 acquisition/release gates and retention guards. An attached retention-only
 contract consumes an exact verified input hold for every eligible row, requires

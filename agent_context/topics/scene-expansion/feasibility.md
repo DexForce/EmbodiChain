@@ -84,6 +84,9 @@ success. Region projections must not be recombined into independent ranges.
 
 Use `tests/sim/scene/feasibility`, the geometry planar tests and
 `tests/gym/envs/task_program/test_feasibility.py` for production contracts. The
-UR5 job in `examples/expansion/scene_robot_feasibility` exercises the configured
-path; native qualification and recorded outcomes remain separate from CPU ports.
+[UR5 example](../../../examples/expansion/scene_robot_feasibility/README.md#prepare-the-grasp-labels)
+requires the deployment's physical grasp labels before search. The native
+expansion tests replay recorded labels for their fixed hands and targets while
+running real planning, simulation and acceptance checks. Keep physical
+qualification and recorded outcomes separate from CPU-only contract tests.
 See the [public API guide](../../../docs/source/api_reference/embodichain/embodichain.lab.sim.scene.feasibility.rst).

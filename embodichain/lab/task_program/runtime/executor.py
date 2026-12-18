@@ -2074,8 +2074,8 @@ class SemanticCallExecutor:
                     "environment."
                 )
 
-            observed = HeldObjectState(
-                semantics=held.semantics,
+            observed = replace(
+                held,
                 object_to_eef=torch.bmm(pose_inv(object_pose), endpoint_pose),
                 grasp_xpos=endpoint_pose,
                 env_mask=held.env_mask,

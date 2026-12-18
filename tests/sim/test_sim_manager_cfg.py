@@ -276,11 +276,8 @@ def test_newton_gradient_mode_rejects_default_solver(solver_cfg) -> None:
 
 def test_adjoint_requires_a_capable_sdk(monkeypatch) -> None:
     from dexsim.engine import newton_physics
-    from embodichain.learning.rl import DiffMuJoCoCfg
 
     monkeypatch.delattr(newton_physics, "MuJoCoAdjointCfg", raising=False)
-    with pytest.raises(RuntimeError, match="MuJoCoAdjointCfg"):
-        DiffMuJoCoCfg().to_dexsim_adjoint_cfg()
     with pytest.raises(RuntimeError, match="MuJoCoAdjointCfg"):
         NewtonPhysicsCfg(requires_grad=True, solver_cfg={"adjoint": {}}).to_dexsim_cfg(
             0
@@ -290,18 +287,19 @@ def test_adjoint_requires_a_capable_sdk(monkeypatch) -> None:
 @pytest.mark.parametrize("form", ["native", "mapping", "registered"])
 def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
     from dexsim.engine import newton_physics
-    from embodichain.learning.rl import DiffMuJoCoCfg
 
-    if not hasattr(newton_physics, "MuJoCoAdjointCfg"):
-        pytest.skip("DexSim build lacks the pure MuJoCo adjoint")
     options = {
+        "kernel": "composed",
         "adjoint": {"precision": "mixed", "trainable_params": ["body_mass"]},
         "mujoco_options": {"njmax": 513},
     }
     if form == "native":
-        solver = DiffMuJoCoCfg(
-            backward_precision="mixed", trainable_param_groups=("body_mass",)
-        ).to_dexsim_solver_cfg(mujoco_options=options["mujoco_options"])
+        solver = newton_physics.DexUniSolverCfg(
+            adjoint=newton_physics.MuJoCoAdjointCfg(
+                precision="mixed", trainable_params=("body_mass",)
+            ),
+            mujoco_options=dict(options["mujoco_options"]),
+        )
     elif form == "registered":
         solver = newton_physics.RegisteredNewtonSolverCfg("dexuni", options=options)
     else:
@@ -313,14 +311,18 @@ def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
     assert native.solver_cfg.adjoint.precision == "mixed"
     assert native.solver_cfg.adjoint.trainable_params == ("body_mass",)
     assert native.solver_cfg.mujoco_options["njmax"] == 528
+    restored = NewtonPhysicsCfg(**cfg.to_dict()).to_dexsim_cfg(0)
+    assert restored.solver_cfg.kernel == "composed"
+    assert restored.solver_cfg.adjoint == native.solver_cfg.adjoint
+    assert restored.solver_cfg.mujoco_options["njmax"] == 528
     assert options["mujoco_options"]["njmax"] == 513
 
 
 def test_newton_dexuni_adjoint_requires_matching_gradient_mode() -> None:
-    from dexsim.engine import newton_physics
-
-    if not hasattr(newton_physics, "MuJoCoAdjointCfg"):
-        pytest.skip("DexSim build lacks the pure MuJoCo adjoint")
+    with pytest.raises(ValueError, match="adjoint.*cha"):
+        NewtonPhysicsCfg(
+            requires_grad=True, solver_cfg={"kernel": "cha", "adjoint": {}}
+        ).to_dexsim_cfg(0)
     with pytest.raises(ValueError, match="requires_grad=True"):
         NewtonPhysicsCfg(solver_cfg={"adjoint": {}}).to_dexsim_cfg(0)
     with pytest.raises(ValueError, match="CUDA device"):
@@ -711,6 +713,75 @@ def test_newton_physics_cfg_directly_accepts_dexsim_solver_cfg_object() -> None:
     assert isinstance(dexsim_cfg.solver_cfg, XPBDSolverCfg)
     assert dexsim_cfg.solver_cfg.iterations == 8
     assert dexsim_cfg.solver_cfg.enable_restitution is True
+
+
+def test_full_surface_contact_rejects_quoted_false() -> None:
+    with pytest.raises(TypeError, match="enable_rigid_soft_full_surface_contact"):
+        NewtonPhysicsCfg(
+            collision_cfg={"enable_rigid_soft_full_surface_contact": "false"}
+        )
+
+
+def test_dexuni_cha_config_resolves_for_native_world_and_robot_preset() -> None:
+    from dexsim.engine import newton_physics
+
+    from embodichain.lab.sim.cfg import RobotCfg, RobotPresetCfg
+    from embodichain.utils import configclass
+
+    selection = {"solver_type": "dexuni", "kernel": "cha"}
+    if not hasattr(newton_physics, "DexUniCHASolverCfg"):
+        with pytest.raises(NotImplementedError, match="DexUniCHA"):
+            NewtonPhysicsCfg(solver_cfg=selection).to_dexsim_cfg(gpu_id=0)
+        return
+
+    @configclass
+    class _Preset(RobotPresetCfg):
+        default: RobotCfg = RobotCfg(uid="portable")
+        newton_dexuni: RobotCfg = RobotCfg(uid="composed")
+        newton_dexunicha: RobotCfg = RobotCfg(uid="cha")
+
+    for solver in (
+        {**selection, "cha_options": {"nonlinear_iterations": 3}},
+        newton_physics.RegisteredNewtonSolverCfg(
+            "DexUniSolverCfg", options={"kernel": "cha"}
+        ),
+        newton_physics.DexUniSolverCfg(kernel="cha"),
+        newton_physics.DexUniCHASolverCfg(nonlinear_iterations=7),
+    ):
+        cfg = NewtonPhysicsCfg(
+            solver_cfg=solver,
+            collision_cfg={"enable_rigid_soft_full_surface_contact": True},
+        )
+        backend = NewtonPhysicsBackend(SimpleNamespace())
+        world = SimpleNamespace()
+        backend.configure_world(world, SimulationManagerCfg(physics_cfg=cfg))
+        assert backend.solver_type == "dexunicha"
+        assert (
+            world.newton_cfg.collision_pipeline_cfg.enable_rigid_soft_full_surface_contact
+        )
+        if isinstance(solver, dict):
+            assert world.newton_cfg.solver_cfg.cha_options == {
+                "nonlinear_iterations": 3
+            }
+        assert _Preset().resolve(cfg).uid == "cha"
+        restored = NewtonPhysicsCfg(**cfg.to_dict())
+        assert _Preset().resolve(restored).uid == "cha"
+        native = restored.to_dexsim_cfg(gpu_id=0).solver_cfg
+        assert native.kernel == "cha"
+        if isinstance(solver, newton_physics.DexUniCHASolverCfg):
+            assert native.cha_options["nonlinear_iterations"] == 7
+    assert _Preset().resolve(NewtonPhysicsCfg()).uid == "composed"
+
+    with pytest.raises(ValueError, match="requires a CUDA device"):
+        NewtonPhysicsCfg(device="cpu", solver_cfg=selection).to_dexsim_cfg(gpu_id=0)
+    with pytest.raises(ValueError, match="requires_grad=False"):
+        NewtonPhysicsCfg(requires_grad=True, solver_cfg=selection).to_dexsim_cfg(
+            gpu_id=0
+        )
+    with pytest.raises(ValueError, match="nonlinear_iterations"):
+        NewtonPhysicsCfg(
+            solver_cfg={**selection, "cha_options": {"nonlinear_iterations": 0}}
+        ).to_dexsim_cfg(gpu_id=0)
 
 
 @pytest.mark.no_sim

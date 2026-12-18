@@ -38,7 +38,7 @@ __all__ = ["main"]
 # New evaluation scenes, kept separate from all five rounds of method development.
 HELD_OUT = 810036
 INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
-ABLATIONS = ("no_wrench", "no_force", "no_both", "short")
+ABLATIONS = ("no_wrench", "no_force", "short")
 CAD = ("automate", "disassemble", "nut", "forge_nut")
 RGB = ("soft_camera", "cloth_camera", "cable_camera")
 
@@ -61,7 +61,7 @@ def _run(args, train, ev, folder):
         total_steps=args.steps,
         eval_interval_steps=args.steps // args.intervals,
         horizon=16,
-        segment_length=args.bptt or (4 if method == "short" else 16),
+        segment_length=4 if method == "short" else 16,
         ppo_horizon=16,
         seed=args.seed,
         hidden=(128, 64),
@@ -90,6 +90,12 @@ def _run(args, train, ev, folder):
         update_horizon=16,
         lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
         ordered_contacts=True,
+        action_adjoint_max_norm=(
+            cfg.action_adjoint_max_norm if cfg.algo == "apg" else None
+        ),
+        action_hook_limit=(
+            cfg.action_adjoint_max_norm / args.num_envs if cfg.algo == "apg" else None
+        ),
         source=os.getenv("STUDY_SOURCE"),
         engine=os.getenv("STUDY_ENGINE"),
     )
@@ -308,12 +314,6 @@ def main() -> None:
     parser.add_argument("--eval-envs", type=int, default=256)
     parser.add_argument("--steps", type=int, default=STEPS)
     parser.add_argument("--intervals", type=int, default=8)
-    parser.add_argument(
-        "--bptt",
-        type=int,
-        choices=(4, 16),
-        help="Override the APG segment length for paired derivative controls. The update horizon stays at 16.",
-    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--match", action="store_true")
     parser.add_argument(
@@ -328,13 +328,6 @@ def main() -> None:
         parser.error("Each validation interval must contain whole PPO batches")
     if args.match and args.method != "ppo":
         parser.error("Only plain PPO can be extended")
-    if args.bptt is not None and (
-        args.variant != "revised"
-        or args.method not in ("apg", "no_wrench", "no_force", "no_both")
-    ):
-        parser.error(
-            "--bptt controls revised APG runs. Use --method short by itself for the 4-step reference."
-        )
     if args.screen and (args.variant == "original" or args.intervals % 4 or args.match):
         parser.error(
             "Screening requires a revised study and a quarter-budget validation"
@@ -372,8 +365,8 @@ def main() -> None:
             curriculum_steps=args.steps,
             variant=args.variant,
         )
-        train.wrench_grad = args.method not in ("no_wrench", "no_both")
-        train.force_grad = args.method not in ("no_force", "no_both")
+        train.wrench_grad = args.method != "no_wrench"
+        train.force_grad = args.method != "no_force"
         ev = model(args.task, args.eval_envs, variant=args.variant)
     elif args.task in INSERTIONS:
         train = INSERTIONS[args.task](args.num_envs, seed=args.seed)

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -36,6 +36,7 @@ from .state import (
     _normalize_articulation_joint,
     _normalize_coordinated_held,
     _normalize_held,
+    held_grasp_qpos,
     _normalize_mask,
 )
 
@@ -98,7 +99,9 @@ def _snapshot_semantics(value: ObjectSemantics) -> ObjectSemantics:
 
 def _snapshot_held(value: HeldObjectState) -> HeldObjectState:
     """Return an independently owned held-object effect value."""
-    return HeldObjectState(
+    return replace(
+        value,
+        grasp_qpos=None if value.grasp_qpos is None else value.grasp_qpos.clone(),
         semantics=_snapshot_semantics(value.semantics),
         object_to_eef=value.object_to_eef.clone(),
         grasp_xpos=value.grasp_xpos.clone(),
@@ -135,11 +138,10 @@ def _with_held_mask(
     env_mask: torch.Tensor,
 ) -> HeldObjectState:
     """Copy a held-object relation with a replacement mask."""
-    return HeldObjectState(
-        semantics=value.semantics,
-        object_to_eef=value.object_to_eef,
-        grasp_xpos=value.grasp_xpos,
+    return replace(
+        value,
         env_mask=env_mask,
+        grasp_mask=None if value.grasp_mask is None else value.grasp_mask & env_mask,
     )
 
 
@@ -200,6 +202,32 @@ def _merge_held(
     env_mask = torch.where(update_mask, candidate.env_mask, previous.env_mask)
     if not env_mask.any():
         return None
+    if not previous_retained:
+        return _with_held_mask(candidate, env_mask)
+    if not candidate_applied:
+        return _with_held_mask(previous, env_mask)
+    command = None
+    mask = None
+    ids = previous.grasp_joint_ids or candidate.grasp_joint_ids
+    if ids:
+        # A row can switch between an explicit pose and a labelled grasp.
+        reference = (
+            previous.grasp_qpos
+            if previous.grasp_qpos is not None
+            else candidate.grasp_qpos
+        )
+        empty = torch.zeros_like(reference)
+        command = torch.where(
+            update_mask[:, None],
+            held_grasp_qpos(candidate, ids, empty),
+            held_grasp_qpos(previous, ids, empty),
+        )
+        absent = torch.zeros_like(env_mask)
+        mask = env_mask & torch.where(
+            update_mask,
+            absent if candidate.grasp_mask is None else candidate.grasp_mask,
+            absent if previous.grasp_mask is None else previous.grasp_mask,
+        )
     selector = update_mask[:, None, None]
     return HeldObjectState(
         semantics=(previous.semantics if previous_retained else candidate.semantics),
@@ -207,6 +235,9 @@ def _merge_held(
             selector, candidate.object_to_eef, previous.object_to_eef
         ),
         grasp_xpos=torch.where(selector, candidate.grasp_xpos, previous.grasp_xpos),
+        grasp_qpos=command,
+        grasp_mask=mask,
+        grasp_joint_ids=ids,
         env_mask=env_mask,
     )
 

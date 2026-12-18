@@ -29,20 +29,16 @@ collection logic, policy/model builders, and training entry points.
       AdaptiveTruncatedBPTTStrategy
       AdversarialDRCfg
       BPTTStrategy
+      BPTTStrategyFactory
       CheckpointedBPTTStrategy
       CheckpointedDifferentiableEnvProtocol
-      DIFF_MUJOCO_PARAM_KEYS
-      DIFF_MUJOCO_PRECISIONS
-      DiffMuJoCoCfg
-      DiffMuJoCoEnvMixin
-      DiffMuJoCoParamBinding
-      DiffPhysicsParamSpec
       DifferentiablePhysicsParamsProtocol
       GradAdvDRController
       DifferentiableRolloutChunk
       DifferentiableTrainer
       DifferentiableTrainerCfg
       DifferentiableRolloutSpec
+      DifferentiationSpec
       DifferentiableEnvProtocol
       EpisodeBoundaryMode
       FullBPTTStrategy
@@ -127,15 +123,10 @@ Routing
 Adversarial Domain Randomization
 --------------------------------
 
+See the :doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` for the
+update rule, configuration defaults and a runnable Hover example.
+
 .. automodule:: embodichain.learning.rl.adversarial_dr
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Differentiable MuJoCo Configuration
------------------------------------
-
-.. automodule:: embodichain.learning.rl.diff_mujoco
    :members:
    :undoc-members:
    :show-inheritance:

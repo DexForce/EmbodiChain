@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from numbers import Real
 
 import numpy as np
 
@@ -27,8 +28,25 @@ from embodichain.utils import configclass
 __all__ = ["GraspSamplingCfg"]
 
 DEFAULT_NUM_ENVS = 2400
-VALIDATION_REVISION = 6
+VALIDATION_REVISION = 12
+DEFAULT_PRELOAD_RATIO = 0.1
 DEFAULT_TCP_APPROACH_TOLERANCE_DEG = 20.0
+
+
+def _closing_policy(closing_mode: str, preload_ratio: float) -> dict:
+    """Canonicalize physical trial settings before signing or executing a job."""
+    if closing_mode not in ("open_length", "fixed"):
+        raise ValueError("closing_mode must be 'open_length' or 'fixed'.")
+    if (
+        isinstance(preload_ratio, bool)
+        or not isinstance(preload_ratio, Real)
+        or not 0 <= preload_ratio <= 1
+    ):
+        raise ValueError("preload_ratio must be a finite number between 0 and 1.")
+    return {
+        "closing_mode": closing_mode,
+        "preload_ratio": float(preload_ratio) if closing_mode == "open_length" else 0.0,
+    }
 
 
 def _tcp_approach_min_cosine(tolerance_deg: float | None) -> float:

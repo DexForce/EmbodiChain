@@ -19,15 +19,18 @@ Training Paths
      - :doc:`model_based`
    * - Rollout
      - Sample trajectories with forward environment steps.
-     - Predict trajectories with a differentiable transition and reward.
+     - Roll out trajectories through a differentiable physics, kinematic, or
+       learned transition.
    * - Policy update
      - PPO and GRPO estimate gradients from sampled experience.
-     - APG and APG Actor-Critic backpropagate return through the rollout.
+     - APG and APG Actor-Critic backpropagate return through complete,
+       segmented, checkpointed, or adaptive-horizon rollouts.
    * - Environment
      - A simulator task in ``trainer.gym_config`` or a registered
        ``trainer.learning_env``.
-     - A differentiable ``trainer.learning_env`` with graph-preserving
-       actions, transitions, and rewards.
+     - A differentiable simulator task (:class:`~embodichain.lab.gym.envs.differentiable_env.DifferentiableEnv`
+       in ``trainer.gym_config``) or a registered ``trainer.learning_env``
+       implementing :class:`~embodichain.learning.rl.DifferentiableEnvProtocol`.
 
 .. _example:
 .. _policy-evaluation:
@@ -38,6 +41,8 @@ Train and Evaluate
 ------------------
 
 * :doc:`/tutorial/rl` covers recipe configuration, launch, and checkpoint recovery.
+* :doc:`adversarial_dr` shows how to train against difficult physical conditions
+  and compare policies at fixed parameter values.
 * :doc:`/guides/policy_evaluation` covers evaluating a saved policy in simulation.
 * :doc:`/resources/task/index` lists runnable deployments and task-specific metrics.
 
@@ -50,3 +55,4 @@ for policy, collector, buffer, and trainer interfaces.
 
    model_free
    model_based
+   adversarial_dr

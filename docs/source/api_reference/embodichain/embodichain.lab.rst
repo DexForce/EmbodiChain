@@ -8,7 +8,8 @@ Overview
 
 The ``lab`` package is EmbodiChain's robotics laboratory. It owns the
 provider-independent Task Program language (including its Semantic Call
-contracts), the simulation core (``sim``), the Gymnasium-compatible
+contracts), differentiable environment configuration (``differentiation``),
+the simulation core (``sim``), the Gymnasium-compatible
 environment framework (``gym``), real-device controllers (``devices``), and
 browser visualization (``visualization``).
 
@@ -17,6 +18,7 @@ browser visualization (``visualization``).
 .. autosummary::
 
    devices
+   differentiation
    task_program
    gym
    sim

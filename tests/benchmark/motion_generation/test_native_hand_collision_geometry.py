@@ -32,6 +32,7 @@ from embodichain.robot_registry import resolve_gripper_defaults
 
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -190,6 +191,63 @@ def test_benchmark_mounted_hand_uses_bound_solver_tcp(
     np.testing.assert_allclose(offset[:3, 3], [0, 0, expected_offset], atol=1e-9)
     scenario.grasp_model = lambda: resolve_gripper_defaults("FrankaPandaHand")
     assert scenario.grasp_root_from_tcp() is None  # Native uses its named hand TCP.
+
+
+@pytest.mark.parametrize(
+    "suite_name",
+    ["atomic_franka_robotiq_smoke", "atomic_ur5_pgi_randomized"],
+)
+def test_frozen_grasp_pools_validate_the_replayed_hand_commands(
+    monkeypatch: pytest.MonkeyPatch, suite_name: str
+) -> None:
+    from embodichain.extensions.benchmarks.motion_generation import load_suite
+    from embodichain.extensions.benchmarks.motion_generation.scenarios.atomic_skill import (
+        AtomicSkillScenario,
+    )
+    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+
+    scenario = AtomicSkillScenario()
+    scenario.track = load_suite(suite_name).tracks[0]
+    scenario.robot = SimpleNamespace(device=torch.device("cpu"))
+    scenario.grasp_root_from_tcp = lambda: None
+    gripper = scenario.track.config["gripper"]
+    scenario.end_effector_part = gripper["control_part"]
+    opened = torch.tensor(gripper["open_qpos"])
+    closed = torch.tensor(gripper["grasp_qpos"])
+    if len(closed) == 1:
+        # Exercise non-default commands on the PGI's single mounted leader.
+        opened.fill_(0.002)
+        closed.fill_(0.032)
+    scenario._gripper_states = {scenario.end_effector_part: (opened, closed)}
+    entity = Mock(uid="cube")
+    cube = trimesh.creation.box(extents=[0.05] * 3)
+    entity.get_vertices.return_value = [torch.tensor(cube.vertices).float()]
+    entity.get_triangles.return_value = [torch.tensor(cube.faces)]
+    entity.cfg.attrs.to_dict.return_value = {}
+
+    def check_commands(labels, *_):
+        assert labels.closing_mode == "fixed"
+        commands = labels.hand["joint_commands"]
+        names = labels.hand["control_parts"]["eef"]
+        for key, command in (("open", opened), ("grasp", closed)):
+            assert [commands[key][name] for name in names] == pytest.approx(
+                command.expand(len(names)).tolist()
+            )
+
+    def rank(labels, **kwargs):
+        check_commands(labels)
+        return [(kwargs["obj_poses"], torch.zeros(1))]
+
+    monkeypatch.setattr(ValidatedGraspCache, "precompute", check_commands)
+    monkeypatch.setattr(ValidatedGraspCache, "ranked_world_poses", rank)
+    scenario._ranked_antipodal_grasp_pools(
+        SimpleNamespace(object_id="cube", entity=entity),
+        torch.eye(4)[None],
+        torch.tensor([0.0, 0.0, -1.0]),
+        seed=11,
+        n_sample=32,
+        max_candidates=1,
+    )
 
 
 def test_grasp_depth_moves_contact_toward_hand_and_rebases_collision_surfaces() -> None:

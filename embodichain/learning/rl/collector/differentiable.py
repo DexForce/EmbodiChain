@@ -328,6 +328,10 @@ class DifferentiableCollector:
         self._observation = self.env.detach_state()
         return self._flatten_observation(self._observation)
 
+    def set_observation(self, observation: DifferentiableObservation) -> None:
+        """Replace the collector's cached current observation (e.g. after replay restore)."""
+        self._observation = observation
+
     def _flatten_observation(
         self, observation: DifferentiableObservation | None
     ) -> torch.Tensor:

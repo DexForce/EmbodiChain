@@ -26,6 +26,8 @@ import pytest
 from embodichain.lab.scripts.preview_scene import preview_scene
 from embodichain.lab.scripts._scene_preview import PreviewControls
 
+pytestmark = pytest.mark.no_sim
+
 
 @pytest.fixture
 def preview_world(tmp_path, monkeypatch):

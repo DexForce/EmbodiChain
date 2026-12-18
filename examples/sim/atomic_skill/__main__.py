@@ -32,6 +32,7 @@ from examples.sim.atomic_skill.defaults import (
     ROBOTS,
     SCENES,
     AtomicSkillRunCfg,
+    _add_closing_args,
     _sample_defaults,
     _scene_args,
 )
@@ -42,7 +43,9 @@ def _create_parser() -> argparse.ArgumentParser:
         prog="embodichain run-example sim/atomic_skill", description=__doc__
     )
     add_sim_args_to_parser(parser)
+    _add_closing_args(parser)
     parser.set_defaults(
+        physics=None,
         num_envs=None,
         device=None,
         renderer=None,
@@ -62,6 +65,12 @@ def _create_parser() -> argparse.ArgumentParser:
         help="Sample robot preset (default: ur5).",
     )
     parser.add_argument(
+        "--gripper",
+        choices=("default", "so101"),
+        default="default",
+        help="Mount the SO101 follower jaw for the UR5 PickUp example.",
+    )
+    parser.add_argument(
         "--planner",
         choices=PLANNERS,
         default="trapezoidal",
@@ -70,7 +79,7 @@ def _create_parser() -> argparse.ArgumentParser:
     # The common parser owns --physics; this sample launcher selects it directly.
     for action in parser._actions:
         if action.dest == "physics":
-            action.help = "Physics backend for the sample scene (default: default)."
+            action.help = "Physics backend. MoveJoints defaults to newton, other samples to default."
         elif action.dest == "num_envs":
             action.help = (
                 "Compatibility check: must equal --variants; capacity is automatic."
@@ -124,9 +133,16 @@ def _create_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
+    default_physics = "newton" if args.skill == "move_joint" else "default"
     cfg = _sample_defaults(
-        args.skill, physics=args.physics, robot=args.robot, planner=args.planner
+        args.skill,
+        physics=args.physics if args.physics is not None else default_physics,
+        robot=args.robot,
+        planner=args.planner,
     )
+    cfg.gripper = args.gripper
+    if cfg.gripper == "so101" and (cfg.skill, cfg.robot) != ("pickup", "ur5"):
+        raise ValueError("--gripper so101 requires --skill pickup --robot ur5")
     cfg.variants = args.variants
     cfg.expansion = args.expansion
     if cfg.variants < 1:
@@ -151,10 +167,16 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         "tcp_symmetry",
         "seed",
         "save_video",
+        "force_reannotate",
+        "closing_mode",
+        "preload_ratio",
+        "grasp_export_dir",
     ):
         value = getattr(args, key, None)
         if value is not None:
             setattr(cfg, key, value)
+    if not 0 <= cfg.preload_ratio <= 1:
+        raise ValueError("--preload-ratio must be between 0 and 1")
     if cfg.gpu_id < 0:
         raise ValueError("--gpu-id must be non-negative")
     if cfg.arena_space is not None and (
@@ -255,6 +277,12 @@ def cli(argv: Sequence[str] | None = None) -> None:
         manifest["error"] = f"{type(exc).__name__}: {exc}"
         raise
     finally:
+        if run.replays and all(
+            r.get("measured_task_success") is not None for r in run.replays
+        ):
+            manifest["measured_task_success"] = all(
+                r["measured_task_success"] for r in run.replays
+            )
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
 
 

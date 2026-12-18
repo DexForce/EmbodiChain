@@ -56,6 +56,16 @@ nominal/expanded trajectories and invocation revisions, and retain loaded joint
 targets across internal holds. `PlanningContext.planning_mask` scopes geometric
 reductions and IK to the session's eligible rows before selecting shared timing.
 
+`ObservedCartesianControl` is an opt-in one-row feedback consumer of the same
+continuation lifecycle. `primitives/observed_cartesian.py` owns bounded full-joint
+DLS generation; the engine's weak source registry borrows an episode-owned
+`CartesianFeedbackSource` that resolves geometry and availability only. It does
+not commit symbolic attachment/release state. Sources and task predicates remain
+host-owned; current-state feedback and tracking admission do not certify physical
+success. Its control-grid target generation differs from a per-physics-substep
+ActionManager controller. Offline projection and replay are not replacements for
+this observed execution path.
+
 For a prequalified replay, `MoveJoints` accepts a typed full-robot
 `TimedTrajectory`. Each command occupies one environment control step.
 The motion binding covers all joints, and the selected rows match the planning
@@ -227,7 +237,7 @@ configured minimum cycle up to an advertised clock quantum before sleeping.
 The benchmark extension's `scenarios/_replay_diagnostics.py` and
 `atomic_replay.py` collect optional Atomic replay evidence without changing
 stage scoring or controller commands. The
-[benchmark README](../../../embodichain/extensions/benchmarks/motion_generation/README.md#physical-replay-diagnostics)
+[benchmark README](../../../extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md#physical-replay-diagnostics)
 owns the configuration, recorded fields and timing interpretation.
 
 ## Planning budgets and adoption

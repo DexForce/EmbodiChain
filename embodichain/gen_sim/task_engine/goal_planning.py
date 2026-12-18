@@ -336,17 +336,23 @@ def _deployment_check(result: dict[str, Any], path: Path) -> None:
     checks = result["deployment_preflight"]
     raw = load_config(path)
     base = path.resolve().parent
-    physical = resolve_gym_components(raw, base_dir=base)
-    kwargs = dict(skill_profile=physical.embodiment_skill_profile, base_dir=base)
     try:
+        physical = resolve_gym_components(raw, base_dir=base)
+        selectors = physical.config["task_program"]
+        # The witness replaces the program, never the deployment's rule library.
+        kwargs = dict(
+            skill_profile=physical.embodiment_skill_profile,
+            evaluation=physical.evaluation,
+            base_dir=base,
+        )
         configured = load_configured_task_program_deployment(
-            task_program=raw["task_program"], **kwargs
+            task_program=selectors, **kwargs
         )
         physical.validate_scene_bindings(configured.scene_binding)
         program = build_program_declaration(
             result["semantic_task_graph"], configured.program_id
         )
-        selection = {**raw["task_program"], "program": {"inline": program}}
+        selection = {**selectors, "program": {"inline": program}}
         resolved = load_configured_task_program_deployment(
             task_program=selection, **kwargs
         )

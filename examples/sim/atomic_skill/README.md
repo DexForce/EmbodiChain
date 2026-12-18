@@ -17,7 +17,9 @@ embodichain run-example sim/atomic_skill --skill place --variants 8 --expansion 
 
 The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
-`push_object`. Defaults are `--robot ur5 --physics default --planner trapezoidal`.
+`push_object`. The default robot is `ur5` and the default planner is
+`trapezoidal`. `move_joint` defaults to `--physics newton` (DexUni). The other
+samples default to `--physics default`.
 For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
 either physically validated jaw orientation. `--tcp-symmetry none` selects only
 validated original orientations. Both settings use the same label file.
@@ -32,16 +34,145 @@ same command reuses the labels. Add `--force_reannotate` to regenerate them.
 python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
 ```
 
+### Pick up a cube with the SO101 jaw
+
+The UR5 example can mount the SO101 follower's gripper subtree. Its fixed
+finger is part of `gripper_link` and its moving pad is on
+`moving_jaw_so101_v1_link`. This scene uses a 25 mm, 20 g cube and checks
+that its height is still more than 100 mm above its starting height after the
+final hold. The replay records `cube_lift_m` per environment.
+
+```bash
+python -m examples.sim.atomic_skill --skill pickup --gripper so101 --headless --renderer no-render
+python scripts/tools/gripper_open_length.py --gripper SO101Follower --open-length 0.025 --viser
+```
+
+The preview shows the nominal grasp and the corrected hand. The unloaded
+`contact_qpos` sets the rotation, while `close_qpos` includes preload.
+For a single pivot with a stationary pad the hand turns by half the finger
+angle in the opposite direction about the contact point. The translation
+tracks the pad midpoint and allows for the fixed finger's taper, assuming
+the part is as deep as it is wide. Check the actual object with the validator.
+
+For an uncorrected proposal use
+`object_from_tcp @ tcp_pose_right_offset` to preview the final tool pose.
+Pass the original proposal to `GraspValidator.validate` with `open_length`.
+The validator applies the correction once. Stored `grasp_pose` rows already
+include it. Set `poses_are_corrected=True` when replaying these rows.
+
+### Inspect the closing target
+
+PickUp, AxisAlign, OpenDoor, Slide, HandOver and CoordinatedPickment use
+the command physically tested for the selected grasp. Each hand closes to
+the sampled **total** contact width minus 10% of its measured open gap,
+clamped to the reachable stroke. The gap comes from the two inner collision
+surfaces. Named FK maps the gap to positions in metres or radians, including
+mimic joints. The object blocks the fingers before they reach this unloaded
+target. Preload leaves a position error for the PD drive and does not specify
+a contact force.
+
+Use `--preload-ratio 0` for the unloaded contact position or
+`--closing-mode fixed` for the configured grasp command. An explicit
+per-invocation grasp override also selects fixed validation. Older pose files
+need regeneration. The example prepares matching labels automatically and
+keeps the old files separate. A held object keeps its tested command across
+motion, pouring, placement and handoff until release.
+
+Slide and OpenDoor validate the isolated handle with its own mass and
+contact properties. The handle, plastic tray and AxisAlign cube examples use the
+local up axis to sample stable placements and test downward approaches in
+the validation scene. The live scene still checks the requested TCP direction.
+If the log reports no eligible candidates before IK, check the validation
+placements and approach directions even when the cache contains many grasps.
+
+The upright AxisAlign example admits TCP approaches within 1° of vertical
+to keep the cube from twisting as the pads close. The object has a separate
+success criterion. Its local +X must align with world +Z within 0.1 rad
+(5.73°) at the end of the motion and after settling, as in the motion
+benchmark.
+
+Run from the repository root in the simulation environment. CLI distances are
+in metres and the Viser controls use millimetres.
+
+The first width query prepares just the gripper and saves its physical
+calibration in `~/.cache/embodichain_cache/gripper_opening/`. Later queries
+reuse it without starting physics. Add `--measure` to check the target with
+fresh FK and pad raycasts. The JSON field `residual_mm` is null when this
+check is skipped. The interactive preview (`--viser`) also measures the
+gap. Only `--test-block` and `--label-id` run a trial with an object.
+
+```bash
+python scripts/tools/gripper_open_length.py --gripper DHPGI14080 --open-length 0.050
+python scripts/tools/gripper_open_length.py --gripper RobotiqArg2F140 --open-length 0.050 --measure
+python scripts/tools/gripper_open_length.py --gripper RobotiqArg2F140 --open-length 0.050 --test-block --compare --viser --json /tmp/jaw.json
+```
+
+Keep one calibration for repeated or batched Python queries. Pass widths in
+metres and use only rows marked valid. Columns follow `cal.joint_names`.
+
+```python
+import torch
+from embodichain.lab.sim.utility.gripper_geometry import GripperOpeningCalibration
+
+cal = GripperOpeningCalibration.from_gripper("RobotiqArg2F140")
+close_qpos, target_gap, valid = cal.solve(torch.tensor([0.030, 0.050]), preload_ratio=0.1)
+```
+
+![Robotiq holds the test cube with both pads touching. Viser shows the commanded and measured joint angles.](assets/gripper_open_length.png)
+
+Run the PickUp example with video recording to see the fingers close and
+lift the cube. Use `--renderer no-render` and omit `--save-video` to export
+the trajectory and grasp without rendering.
+
+```bash
+embodichain run-example sim/atomic_skill --skill pickup --robot ur5 \
+  --headless --renderer fast-rt --save-video \
+  --output-dir /tmp/pick --grasp-export-dir /tmp/hands
+```
+
+![The UR5 lifts the cube between the PGI fingers.](assets/pickup_action.png)
+
+For the executed grasp, find `label_keys` and `label_ids` in the selected
+row of `/tmp/pick/expansion_manifest.json`. Use the file-local label ID,
+including the selected jaw orientation. The export references local assets
+and the matching cache file. Supply one exported directory and one ID per hand.
+
+```bash
+python scripts/tools/gripper_open_length.py --hand-config "/tmp/hands/$KEY/hand.json" --label-id "$ID" --viser
+```
+
+The tool accepts a catalog `--variant` and `--physics default|newton`, or a
+hand configuration with the same `gripper` description as the label job and
+a `gripper_urdf` path. Override the replay inputs with `--labels` and
+`--object-mesh` when using a separate matching label file. Full evidence
+restores the recorded support pose. Compact labels use a newly settled
+placement, so success can differ. Each replay runs a fresh validation trial.
+
+Open the local Viser URL printed by the tool. The red line joins measured
+collision-surface intersections. Blue, green and orange show open, contact
+and target pads. Cyan follows the simulated fingers. Scrub the recording
+or step through closure, lift, disturbance, hold and release. Turn off
+**PD recording** to vary the width and preload in unloaded FK. Select
+**Test preload** to rerun physics with the original object width and the
+new preload. The JSON file keeps the original command-line trial. `--compare` repeats
+the same pose with fixed closure and zero preload, reporting peak object
+speed and lateral travel during closure and settling before lift.
+
+### Dual-arm handover
+
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
 variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm
-grasp model. Run it with either planner:
+grasp model. The stick rests with its local +Z face on the table. Its
+pickup accepts approaches within 25° of vertical so the oblique end grasps
+remain eligible. The receiving hand releases 12 mm above the measured
+resting height to limit rolling. Run it with either planner.
 
 ```bash
 embodichain run-example sim/atomic_skill/handover --is_horizontal --planner trapezoidal --headless --auto_play
 embodichain run-example sim/atomic_skill/handover --is_horizontal --planner toppra --headless --auto_play
 ```
 
-PGC uses a 25 mm inward command per finger. Its TCP rotates the grasp-frame
+The PGC fixed command is 25 mm inward per finger. Its TCP rotates the grasp-frame
 opening axis onto the hand's Y axis and places the grasp center at local
 Z = 0.12 m, within the short finger pads. These are coupled to the selected
 asset and grasp model; changing only the mounted mesh leaves the old grasp
@@ -146,10 +277,51 @@ The trajectory file contains executed `positions`, `velocities`, and `dt`, plus
 and final holds are included in the executed clock. Source zero-time joins
 retain their command and callback indices and do not advance physics.
 
-Status `executed` means planning, expansion, and simulation playback completed;
-`measured_task_success` remains null. These demonstrations do not certify
-physical success or produce datasets. Failures and interruptions persist their
+Status `executed` means planning, expansion, and simulation playback completed.
+SO101 PickUp sets `measured_task_success` from the retained cube height.
+Other scenes leave this field null. Failures and interruptions persist their
 reason and release simulation/recording resources.
+
+### Physical regression tests
+
+Each measured scene starts with a fresh label directory.
+The regular GPU cases use a smaller sampling budget for PickUp and the
+upright can. Include the slow cases for full-budget can and stick handoffs.
+
+```bash
+python -m pytest --run-gpu -m gpu -q tests/examples/atomic_skill/test_grasp_outcomes.py
+```
+
+After the last replay, the tests advance physics for one more second without
+issuing commands. Every 100 ms they check the measured object pose or joint
+position. The drawer must stay closed and the door must stay open at 60°.
+Held and handed-off objects must stay within 10 mm and 0.1 rad of their
+end pose as well as meeting each task's target.
+
+Slide lets the fingers load the handle before moving. The Default physics
+fixture uses a stiffer arm to limit sag. The push uses a 0.25 rad/s joint
+speed limit to allow time for the longer return after release. Its test
+reads the drawer joint and checks both pads for positive handle impulses
+at every translation waypoint. Handle validation uses the default VisACD
+decomposition.
+
+CoordinatedPickment angles the tray so both grippers can straddle the rim.
+The test checks all four pads for tray contact at every waypoint from the
+end of closing through the hold. It applies the motion benchmark's 10 mm
+and 0.1 rad target tolerances from the final move waypoint through the hold
+and settling period.
+The handoff tests track the payload through each transfer and at the final target.
+
+CoordinatedPlacement uses explicit grasps and VisACD decomposition for both
+meshes. On the Default backend, two 5 ms physics substeps per 10 ms manager
+step resolve contact as the fingers release the bread onto the pan.
+The default approach height keeps the fingers
+above the pan rim during transfer. The bread release target adds 7 mm to
+the 6 mm floor clearance for the raised collision surface. After release, the
+CPU and CUDA tests check that the left hand opens, the pan stays raised
+and the bread stays flat relative to the pan. The final mesh check requires
+the whole bread footprint to lie inside the pan and the minimum sampled
+floor gap to be between 0 and 12 mm.
 
 ## Fixture TCP calibration
 

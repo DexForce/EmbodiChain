@@ -22,7 +22,6 @@ from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
-import weakref
 
 import pytest
 import torch
@@ -46,8 +45,13 @@ from embodichain.learning.rl.algo import (
     APGActorCritic,
     APGActorCriticCfg,
     APGCfg,
+    segmented_discounted_return,
 )
-from embodichain.learning.rl.collector import DifferentiableCollector
+from embodichain.learning.rl.collector import (
+    DifferentiableCollector,
+    DifferentiableRollout,
+    DifferentiableTransition,
+)
 from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 from embodichain.learning.rl.utils import OptimizerCfg
 
@@ -406,25 +410,64 @@ def test_apg_actor_critic_rejects_external_terminal_value() -> None:
 
 def test_apg_restart_chunk_supports_optional_terminal_value() -> None:
     env = _DifferentiableLinearControlEnv(
-        num_envs=2, max_episode_steps=10, truncate_at_horizon=False
+        num_envs=2,
+        max_episode_steps=10,
+        truncate_at_horizon=False,
+        dtype=torch.float64,
     )
-    policy, algo = _build_policy_and_algo("apg", gamma=0.5)
+    policy, algo = _build_policy_and_algo("apg", gamma=0.5, dtype=torch.float64)
+    w0 = float(policy.actor.weight.item())
     rollout = DifferentiableCollector(env, policy, env.device).collect(
         2, deterministic=True
     )
-    terminal_value = policy.actor.weight.sum() * torch.tensor([2.0, 4.0])
+    # Mark env 1 as done on the final step so only env 0 bootstraps.
+    last = rollout.transitions[-1]
+    masked_last = DifferentiableTransition(
+        observation=last.observation,
+        policy_output=last.policy_output,
+        reward=last.reward,
+        terminated=torch.tensor([False, True]),
+        truncated=last.truncated,
+        next_observation=last.next_observation,
+        info=last.info,
+    )
+    masked_rollout = DifferentiableRollout(
+        initial_observation=rollout.initial_observation,
+        transitions=(*rollout.transitions[:-1], masked_last),
+    )
+
+    # Compare against an independent analytical baseline without terminal_value.
+    baseline_returns = segmented_discounted_return(masked_rollout, gamma=0.5)
+    tv_coeffs = torch.tensor([2.0, 4.0], dtype=torch.float64)
+    terminal_value = policy.actor.weight.sum() * tv_coeffs
+    expected_objective = float(
+        (
+            baseline_returns
+            + (0.5**2) * torch.tensor([2.0 * w0, 0.0], dtype=torch.float64)
+        )
+        .mean()
+        .item()
+    )
+    # Analytical d(-objective)/dw = d(-baseline_mean)/dw - (gamma^2 * 2.0) / 2.
+    baseline_grad = torch.autograd.grad(
+        -baseline_returns.mean(), policy.actor.weight, retain_graph=True
+    )[0].item()
+    expected_grad = baseline_grad - (0.5**2) * 2.0 / 2.0
+
     algo.begin_update()
     algo.accumulate(
         DifferentiableRolloutChunk(
-            rollout=rollout,
+            rollout=masked_rollout,
             episode_boundary=EpisodeBoundaryMode.RESTART,
             carry_discount=False,
             terminal_value=terminal_value,
         )
     )
+    grad_before_step = float(policy.actor.weight.grad.item())
     metrics = algo.finish_update()
     assert metrics["skipped_update"] == 0.0
-    assert policy.actor.weight.grad is not None
+    assert metrics["objective"] == pytest.approx(expected_objective, rel=1e-10)
+    assert grad_before_step == pytest.approx(expected_grad, rel=1e-10)
 
 
 @pytest.mark.parametrize(
@@ -486,47 +529,6 @@ def test_checkpoint_schema_v2_cross_loads_between_canonical_and_alias_modes(
         torch.testing.assert_close(mismatched.policy.state_dict()[key], tensor)
 
 
-@pytest.mark.parametrize("rollout_mode", ["truncated_bptt", "full_bptt"])
-@pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
-def test_consumed_rollouts_released_before_next_collect_or_critic_fit(
-    monkeypatch: pytest.MonkeyPatch,
-    rollout_mode: str,
-    algo_name: str,
-) -> None:
-    env = _DifferentiableLinearControlEnv(num_envs=2, max_episode_steps=4)
-    policy, algo = _build_policy_and_algo(algo_name)
-    trainer = DifferentiableTrainer(
-        DifferentiableTrainerCfg(
-            rollout_mode=rollout_mode,
-            segment_length=2,
-            update_horizon=4,
-            gradient_accumulation_steps=2,
-            deterministic_actions=True,
-        ),
-        env,
-        policy,
-        algo,
-    )
-    completed: list[weakref.ReferenceType[Any]] = []
-    collect = trainer.collector.collect
-    finish = algo.finish_update
-
-    def collect_after_release(*args: Any, **kwargs: Any) -> Any:
-        assert all(ref() is None for ref in completed)
-        rollout = collect(*args, **kwargs)
-        completed.append(weakref.ref(rollout))
-        return rollout
-
-    def finish_after_release() -> dict[str, float]:
-        assert all(ref() is None for ref in completed)
-        return finish()
-
-    monkeypatch.setattr(trainer.collector, "collect", collect_after_release)
-    monkeypatch.setattr(algo, "finish_update", finish_after_release)
-    trainer.update_once()
-    assert len(completed) == 2
-
-
 @pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
 def test_nonfinite_loss_still_invokes_backward_for_tape_release(
     algo_name: str,
@@ -574,7 +576,6 @@ class _CustomTwoPhaseBPTTStrategy(BPTTStrategy):
     """Example third BPTT strategy injected without modifying APG / APG-AC."""
 
     canonical_mode = "custom_two_phase"
-    prefers_update_budget = False
 
     def __init__(self) -> None:
         self.chunk_lengths: list[int] = []

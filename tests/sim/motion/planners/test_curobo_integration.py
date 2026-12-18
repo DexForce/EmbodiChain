@@ -100,15 +100,179 @@ def _make_sim_robot(
     return sim, robot, block
 
 
+def _assert_pose_path_case(
+    sim, robot, mg, *, num_envs: int, frame: str, kind: str
+) -> None:
+    """Verify constrained path geometry and cached backend restoration."""
+    start = robot.get_qpos(name=CONTROL_PART)
+    start_pose = robot.compute_fk(qpos=start, name=CONTROL_PART, to_matrix=True)
+    target = start_pose.clone()
+    direction = start_pose[0, :3, 2]
+    target[:, :3, 3] -= direction * 0.08
+    constraint = CuroboPoseConstraintCfg.linear_motion(
+        frame=frame,
+        direction=(0.0, 0.0, 1.0) if frame == "goal" else tuple(direction.tolist()),
+        position_tolerance=0.005,
+        orientation_tolerance=0.05,
+    )
+    if kind == "offset_tcp":
+        constraint.position_scale = 2.0
+        constraint.rotation_scale = 3.0
+    if kind == "plane":
+        constraint = CuroboPoseConstraintCfg(
+            path_position_projector=(
+                (1.0, 0.0, 0.0),
+                (0.0, 0.0, 0.0),
+                (0.0, 0.0, 0.0),
+            ),
+            frame=frame,
+        )
+    elif kind == "orientation":
+        constraint = CuroboPoseConstraintCfg(
+            path_rotation_projector=(
+                (1.0, 0.0, 0.0),
+                (0.0, 1.0, 0.0),
+                (0.0, 0.0, 1.0),
+            ),
+            frame=frame,
+        )
+    result = mg.generate(
+        [PlanState.from_xpos(target)],
+        MotionGenOptions(
+            start_qpos=start,
+            control_part=CONTROL_PART,
+            plan_opts=CuroboPlanOptions(path_constraints=[constraint]),
+        ),
+    )
+    assert result.success.tolist() == [True] * num_envs
+    tcp = robot.compute_batch_fk(
+        qpos=result.positions, name=CONTROL_PART, to_matrix=True
+    )
+    if kind == "offset_tcp":
+        backend = next(iter(mg.planner._backend_cache.values()))
+        assert backend.tool_frame == "embodichain_tcp"
+        assert backend.profile.tool_frame_to_tcp is None
+        state = mg.planner._to_curobo_joint_state(
+            result.positions.reshape(-1, result.positions.shape[-1]), backend
+        )
+        native_tcp = (
+            backend.planner.compute_kinematics(state)
+            .tool_poses.get_link_pose(backend.tool_frame)
+            .get_matrix()
+        )
+        torch.testing.assert_close(
+            native_tcp.reshape_as(tcp), tcp, atol=3e-5, rtol=1e-4
+        )
+    delta = tcp[:, :, :3, 3] - target[:, None, :3, 3]
+    if kind in ("line", "offset_tcp"):
+        lateral = delta - (delta * direction).sum(-1, keepdim=True) * direction
+        assert (
+            float(torch.linalg.vector_norm(lateral, dim=-1).max())
+            <= constraint.position_tolerance
+        )
+    elif kind == "plane":
+        # The target TCP X axis is the authored plane normal.
+        normal_error = (delta * target[:, None, :3, 0]).sum(-1).abs()
+        assert float(normal_error.max()) <= constraint.position_tolerance
+    rotation_cosine = (
+        (tcp[:, :, :3, :3] * target[:, None, :3, :3]).sum((-2, -1)) - 1
+    ) / 2
+    if kind != "plane":
+        assert float(rotation_cosine.min()) >= math.cos(
+            constraint.orientation_tolerance
+        )
+    if num_envs == 2:
+        # Only row one starts outside its requested line. It must retain
+        # its start hold without invalidating row zero's valid trajectory.
+        invalid = target.clone()
+        perpendicular = torch.linalg.cross(
+            direction, direction.new_tensor([1.0, 0.0, 0.0])
+        )
+        invalid[1, :3, 3] += perpendicular * 0.08
+        rejected = mg.generate(
+            [PlanState.from_xpos(invalid)],
+            MotionGenOptions(
+                start_qpos=start,
+                control_part=CONTROL_PART,
+                plan_opts=CuroboPlanOptions(path_constraints=[constraint]),
+            ),
+        )
+        assert rejected.success.tolist() == [True, False]
+        torch.testing.assert_close(
+            rejected.positions[1], start[1].expand_as(rejected.positions[1])
+        )
+    # A subsequent diagonal move is incompatible with the old line. It must
+    # succeed through the same cached backend with ordinary options.
+    target[:, 1, 3] += 0.08
+    yaw = 0.15
+    target[:, :3, :3] = (
+        target.new_tensor(
+            [
+                [math.cos(yaw), -math.sin(yaw), 0.0],
+                [math.sin(yaw), math.cos(yaw), 0.0],
+                [0.0, 0.0, 1.0],
+            ]
+        )
+        @ target[:, :3, :3]
+    )
+    free = mg.generate(
+        [PlanState.from_xpos(target)],
+        MotionGenOptions(
+            start_qpos=start,
+            control_part=CONTROL_PART,
+        ),
+    )
+    assert free.success.tolist() == [True] * num_envs
+
+
+class TestCuroboSharedFreeWorldConstraints:
+    """Share one non-graph CUDA sim and planner across line/plane/orientation modes."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _shared_planner(cls):
+        sim, robot, _ = _make_sim_robot(num_envs=1, sim_device="cuda")
+        mg = MotionGenerator(
+            MotionGenCfg(
+                planner_cfg=CuroboPlannerCfg(
+                    robot_uid=ROBOT_UID,
+                    world=CuroboWorldCfg(),
+                    preserve_plan_samples=True,
+                    use_cuda_graph=False,
+                    warmup_iterations=0,
+                )
+            )
+        )
+        try:
+            yield sim, robot, mg
+        finally:
+            mg.planner.close()
+            mg = robot = None
+            sim.destroy()
+            sim = None
+            SimulationManager.flush_cleanup_queue()
+
+    @pytest.mark.parametrize(
+        ("frame", "kind"),
+        [
+            ("goal", "line"),
+            ("goal", "plane"),
+            ("base", "orientation"),
+        ],
+    )
+    def test_curobo_pose_path_checks_geometry_and_restores_cached_planner(
+        self, _shared_planner, frame: str, kind: str
+    ) -> None:
+        sim, robot, mg = _shared_planner
+        _assert_pose_path_case(sim, robot, mg, num_envs=1, frame=frame, kind=kind)
+
+
 @pytest.mark.parametrize(
     ("num_envs", "frame", "cuda_graph", "sim_device", "kind"),
     [
-        (1, "goal", False, "cuda", "line"),
         (2, "base", False, "cuda", "line"),
         (1, "goal", True, "cuda", "line"),
         (1, "goal", False, "cpu", "line"),
-        (1, "goal", False, "cuda", "plane"),
-        (1, "base", False, "cuda", "orientation"),
         (1, "goal", True, "cuda", "offset_tcp"),
     ],
 )
@@ -116,7 +280,7 @@ def test_curobo_pose_path_checks_geometry_and_restores_cached_planner(
     num_envs, frame, cuda_graph, sim_device, kind
 ):
     """Native constrained paths meet TCP tolerances without leaking into later calls."""
-    sim, robot, block = _make_sim_robot(num_envs=num_envs, sim_device=sim_device)
+    sim, robot, _ = _make_sim_robot(num_envs=num_envs, sim_device=sim_device)
     mg = None
     try:
         if kind == "offset_tcp":
@@ -138,125 +302,9 @@ def test_curobo_pose_path_checks_geometry_and_restores_cached_planner(
                 )
             )
         )
-        start = robot.get_qpos(name=CONTROL_PART)
-        start_pose = robot.compute_fk(qpos=start, name=CONTROL_PART, to_matrix=True)
-        target = start_pose.clone()
-        direction = start_pose[0, :3, 2]
-        target[:, :3, 3] -= direction * 0.08
-        constraint = CuroboPoseConstraintCfg.linear_motion(
-            frame=frame,
-            direction=(0.0, 0.0, 1.0) if frame == "goal" else tuple(direction.tolist()),
-            position_tolerance=0.005,
-            orientation_tolerance=0.05,
+        _assert_pose_path_case(
+            sim, robot, mg, num_envs=num_envs, frame=frame, kind=kind
         )
-        if kind == "offset_tcp":
-            constraint.position_scale = 2.0
-            constraint.rotation_scale = 3.0
-        if kind == "plane":
-            constraint = CuroboPoseConstraintCfg(
-                path_position_projector=(
-                    (1.0, 0.0, 0.0),
-                    (0.0, 0.0, 0.0),
-                    (0.0, 0.0, 0.0),
-                ),
-                frame=frame,
-            )
-        elif kind == "orientation":
-            constraint = CuroboPoseConstraintCfg(
-                path_rotation_projector=(
-                    (1.0, 0.0, 0.0),
-                    (0.0, 1.0, 0.0),
-                    (0.0, 0.0, 1.0),
-                ),
-                frame=frame,
-            )
-        result = mg.generate(
-            [PlanState.from_xpos(target)],
-            MotionGenOptions(
-                start_qpos=start,
-                control_part=CONTROL_PART,
-                plan_opts=CuroboPlanOptions(path_constraints=[constraint]),
-            ),
-        )
-        assert result.success.tolist() == [True] * num_envs
-        tcp = robot.compute_batch_fk(
-            qpos=result.positions, name=CONTROL_PART, to_matrix=True
-        )
-        if kind == "offset_tcp":
-            backend = next(iter(mg.planner._backend_cache.values()))
-            assert backend.tool_frame == "embodichain_tcp"
-            assert backend.profile.tool_frame_to_tcp is None
-            state = mg.planner._to_curobo_joint_state(
-                result.positions.reshape(-1, result.positions.shape[-1]), backend
-            )
-            native_tcp = (
-                backend.planner.compute_kinematics(state)
-                .tool_poses.get_link_pose(backend.tool_frame)
-                .get_matrix()
-            )
-            torch.testing.assert_close(
-                native_tcp.reshape_as(tcp), tcp, atol=3e-5, rtol=1e-4
-            )
-        delta = tcp[:, :, :3, 3] - target[:, None, :3, 3]
-        if kind in ("line", "offset_tcp"):
-            lateral = delta - (delta * direction).sum(-1, keepdim=True) * direction
-            assert (
-                float(torch.linalg.vector_norm(lateral, dim=-1).max())
-                <= constraint.position_tolerance
-            )
-        elif kind == "plane":
-            # The target TCP X axis is the authored plane normal.
-            normal_error = (delta * target[:, None, :3, 0]).sum(-1).abs()
-            assert float(normal_error.max()) <= constraint.position_tolerance
-        rotation_cosine = (
-            (tcp[:, :, :3, :3] * target[:, None, :3, :3]).sum((-2, -1)) - 1
-        ) / 2
-        if kind != "plane":
-            assert float(rotation_cosine.min()) >= math.cos(
-                constraint.orientation_tolerance
-            )
-        if num_envs == 2:
-            # Only row one starts outside its requested line. It must retain
-            # its start hold without invalidating row zero's valid trajectory.
-            invalid = target.clone()
-            perpendicular = torch.linalg.cross(
-                direction, direction.new_tensor([1.0, 0.0, 0.0])
-            )
-            invalid[1, :3, 3] += perpendicular * 0.08
-            rejected = mg.generate(
-                [PlanState.from_xpos(invalid)],
-                MotionGenOptions(
-                    start_qpos=start,
-                    control_part=CONTROL_PART,
-                    plan_opts=CuroboPlanOptions(path_constraints=[constraint]),
-                ),
-            )
-            assert rejected.success.tolist() == [True, False]
-            torch.testing.assert_close(
-                rejected.positions[1], start[1].expand_as(rejected.positions[1])
-            )
-        # A subsequent diagonal move is incompatible with the old line. It must
-        # succeed through the same cached backend with ordinary options.
-        target[:, 1, 3] += 0.08
-        yaw = 0.15
-        target[:, :3, :3] = (
-            target.new_tensor(
-                [
-                    [math.cos(yaw), -math.sin(yaw), 0.0],
-                    [math.sin(yaw), math.cos(yaw), 0.0],
-                    [0.0, 0.0, 1.0],
-                ]
-            )
-            @ target[:, :3, :3]
-        )
-        free = mg.generate(
-            [PlanState.from_xpos(target)],
-            MotionGenOptions(
-                start_qpos=start,
-                control_part=CONTROL_PART,
-            ),
-        )
-        assert free.success.tolist() == [True] * num_envs
     finally:
         if mg is not None:
             mg.planner.close()
@@ -264,17 +312,33 @@ def test_curobo_pose_path_checks_geometry_and_restores_cached_planner(
         SimulationManager.flush_cleanup_queue()
 
 
-def test_curobo_v2_plans_around_a_static_cuboid_obstacle():
-    sim, robot, block = _make_sim_robot()
-    try:
-        cfg = CuroboPlannerCfg(
-            robot_uid=ROBOT_UID,
-            world=CuroboWorldCfg(rigid_objects=[block]),
-            # Skipping optional non-graph warmup keeps fresh CI runs practical.
-            warmup_iterations=0,
-        )
-        mg = MotionGenerator(MotionGenCfg(planner_cfg=cfg))
+class TestCuroboStaticObstacleWorld:
+    """Share one static-obstacle scene across cuboid EEF, joint-space, and voxel tests."""
 
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _static_scene(cls):
+        sim, robot, block = _make_sim_robot()
+        mg = MotionGenerator(
+            MotionGenCfg(
+                planner_cfg=CuroboPlannerCfg(
+                    robot_uid=ROBOT_UID,
+                    world=CuroboWorldCfg(rigid_objects=[block]),
+                    warmup_iterations=0,
+                )
+            )
+        )
+        try:
+            yield sim, robot, block, mg
+        finally:
+            mg.planner.close()
+            mg = robot = block = None
+            sim.destroy()
+            sim = None
+            SimulationManager.flush_cleanup_queue()
+
+    def test_curobo_v2_plans_around_a_static_cuboid_obstacle(self, _static_scene):
+        _sim, robot, _block, mg = _static_scene
         start_qpos = robot.get_qpos(name=CONTROL_PART)
         start_xpos = robot.compute_fk(
             qpos=start_qpos, name=CONTROL_PART, to_matrix=True
@@ -296,43 +360,24 @@ def test_curobo_v2_plans_around_a_static_cuboid_obstacle():
         assert bool(result.success.item())
         assert result.positions is not None
         assert torch.isfinite(result.positions).all()
-        # Controlled joint count matches the arm (7).
         assert result.positions.shape[-1] == 7
-        # Trajectory starts at the requested start qpos.
         assert torch.allclose(result.positions[0, 0], start_qpos[0], atol=1e-3)
-        # Positive duration.
         assert float(result.duration[0]) > 0.0
 
-        # Final FK position reaches the target within tolerance.
         final_q = result.positions[0, -1:].to(robot.device)
         final_xpos = robot.compute_fk(qpos=final_q, name=CONTROL_PART, to_matrix=True)
         err = torch.norm(final_xpos[0, :3, 3] - target_xpos[0, :3, 3])
         assert float(err) < 0.02
-    finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
 
-
-def test_curobo_v2_plans_around_rigid_object_voxel_world():
-    """Exercise convex-hull preprocessing and voxel ESDF planning end to end."""
-    sim, robot, block = _make_sim_robot()
-    try:
-        cfg = CuroboPlannerCfg(
-            robot_uid=ROBOT_UID,
-            world=CuroboWorldCfg(rigid_objects=[block], representation="voxel"),
-            warmup_iterations=0,
-        )
-        mg = MotionGenerator(MotionGenCfg(planner_cfg=cfg))
-
+    def test_curobo_v2_plans_a_joint_space_move_earth_gravity(self, _static_scene):
+        """Route a ``JOINT_MOVE`` through V2 ``plan_cspace`` under default Earth gravity."""
+        _sim, robot, _block, mg = _static_scene
         start_qpos = robot.get_qpos(name=CONTROL_PART)
-        start_xpos = robot.compute_fk(
-            qpos=start_qpos, name=CONTROL_PART, to_matrix=True
-        )
-        target_xpos = start_xpos.clone()
-        target_xpos[0, :3, 3] = torch.tensor([0.55, 0.30, 0.45], device=robot.device)
+        target_qpos = start_qpos.clone()
+        target_qpos[:, 0] += JOINT_1_TARGET_DELTA_RAD
 
         result = mg.generate(
-            [PlanState.from_xpos(target_xpos)],
+            [PlanState.from_qpos(target_qpos)],
             MotionGenOptions(
                 start_qpos=start_qpos,
                 control_part=CONTROL_PART,
@@ -343,23 +388,66 @@ def test_curobo_v2_plans_around_rigid_object_voxel_world():
         assert result.success.shape == (1,)
         assert bool(result.success.item())
         assert result.positions is not None
-        assert torch.isfinite(result.positions).all()
-        assert result.positions.shape[-1] == 7
+        assert result.positions.shape[-1] == start_qpos.shape[-1]
         assert torch.allclose(result.positions[0, 0], start_qpos[0], atol=1e-3)
+        assert torch.allclose(result.positions[0, -1], target_qpos[0], atol=1e-3)
+        assert float(result.duration[0]) > 0.0
+        backend = next(iter(mg.planner._backend_cache.values()))
+        assert (
+            backend.planner.trajopt_solver._timeopt.optimizer.config.gravity
+            == pytest.approx([0.0, 0.0, -9.81])
+        )
 
-        final_q = result.positions[0, -1:].to(robot.device)
-        final_xpos = robot.compute_fk(qpos=final_q, name=CONTROL_PART, to_matrix=True)
-        err = torch.norm(final_xpos[0, :3, 3] - target_xpos[0, :3, 3])
-        assert float(err) < 0.02
-    finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+    def test_curobo_v2_plans_around_rigid_object_voxel_world(self, _static_scene):
+        """Exercise convex-hull preprocessing and voxel ESDF planning end to end."""
+        _sim, robot, block, _shared_mg = _static_scene
+        cfg = CuroboPlannerCfg(
+            robot_uid=ROBOT_UID,
+            world=CuroboWorldCfg(rigid_objects=[block], representation="voxel"),
+            warmup_iterations=0,
+        )
+        mg = MotionGenerator(MotionGenCfg(planner_cfg=cfg))
+        try:
+            start_qpos = robot.get_qpos(name=CONTROL_PART)
+            start_xpos = robot.compute_fk(
+                qpos=start_qpos, name=CONTROL_PART, to_matrix=True
+            )
+            target_xpos = start_xpos.clone()
+            target_xpos[0, :3, 3] = torch.tensor(
+                [0.55, 0.30, 0.45], device=robot.device
+            )
+
+            result = mg.generate(
+                [PlanState.from_xpos(target_xpos)],
+                MotionGenOptions(
+                    start_qpos=start_qpos,
+                    control_part=CONTROL_PART,
+                    plan_opts=CuroboPlanOptions(control_part=CONTROL_PART),
+                ),
+            )
+
+            assert result.success.shape == (1,)
+            assert bool(result.success.item())
+            assert result.positions is not None
+            assert torch.isfinite(result.positions).all()
+            assert result.positions.shape[-1] == 7
+            assert torch.allclose(result.positions[0, 0], start_qpos[0], atol=1e-3)
+
+            final_q = result.positions[0, -1:].to(robot.device)
+            final_xpos = robot.compute_fk(
+                qpos=final_q, name=CONTROL_PART, to_matrix=True
+            )
+            err = torch.norm(final_xpos[0, :3, 3] - target_xpos[0, :3, 3])
+            assert float(err) < 0.02
+        finally:
+            mg.planner.close()
 
 
-@pytest.mark.parametrize("gravity", [[0.0, 0.0, -9.81], [0.0, 0.0, 0.0]])
-def test_curobo_v2_plans_a_joint_space_move(gravity):
-    """Route a ``JOINT_MOVE`` through V2 ``plan_cspace`` on CUDA."""
+def test_curobo_v2_plans_a_joint_space_move_zero_gravity():
+    """Route a ``JOINT_MOVE`` through V2 ``plan_cspace`` under zero gravity."""
+    gravity = [0.0, 0.0, 0.0]
     sim, robot, block = _make_sim_robot(gravity=gravity)
+    mg = None
     try:
         cfg = CuroboPlannerCfg(
             robot_uid=ROBOT_UID,
@@ -395,6 +483,8 @@ def test_curobo_v2_plans_a_joint_space_move(gravity):
             == pytest.approx(gravity)
         )
     finally:
+        if mg is not None:
+            mg.planner.close()
         sim.destroy()
         SimulationManager.flush_cleanup_queue()
 
@@ -688,7 +778,7 @@ def test_observed_payload_buffers_and_query_lifetimes(
         SimulationManager.flush_cleanup_queue()
 
 
-@pytest.mark.parametrize("batch_size", [2, 4])
+@pytest.mark.parametrize("batch_size", [2, pytest.param(4, marks=pytest.mark.slow)])
 def test_observed_shared_world_native_batch(batch_size: int, monkeypatch) -> None:
     """Exercise native batch planning, explicit row frames and owned results."""
     import gc

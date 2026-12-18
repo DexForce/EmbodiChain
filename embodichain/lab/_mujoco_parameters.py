@@ -19,12 +19,30 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol
 
 import torch
 
 __all__ = ["DIFF_MUJOCO_PARAM_KEYS", "DiffMuJoCoParamBinding", "DiffPhysicsParamSpec"]
+
+
+def _align_mujoco_adjoint_capacity(solver: Any) -> Any:
+    """Keep dense MuJoCo Warp constraint arrays on the same per-world stride."""
+    # DexSim's adjoint uses one stride for all constraints. MuJoCo Warp
+    # pads J, D and state to 16 rows but leaves type and force unpadded.
+    # Mismatched strides silently drop contact gradients after world zero.
+    options = solver.mujoco_options
+    rows = options.get("njmax")
+    if rows is None:
+        # Four pyramidal rows per contact plus space for joint limits.
+        contacts = max(options.get("nconmax") or 64, solver.adjoint.max_contacts or 0)
+        rows = 4 * contacts + 128
+    aligned = (rows + 15) // 16 * 16
+    if options.get("njmax") == aligned:
+        return solver
+    return replace(solver, mujoco_options={**options, "njmax": aligned})
+
 
 DIFF_MUJOCO_PARAM_KEYS: tuple[str, ...] = (
     "body_mass",
@@ -83,6 +101,8 @@ class DiffPhysicsParamSpec:
             raise TypeError(
                 "DiffPhysicsParamSpec.entity must be a non-empty str or int."
             )
+        if isinstance(self.entity, int) and self.entity < 0:
+            raise ValueError("DiffPhysicsParamSpec.entity index must be non-negative.")
         if isinstance(self.entity, str) and not self.entity:
             raise ValueError("DiffPhysicsParamSpec.entity cannot be empty.")
         if not isinstance(self.batched, bool):
@@ -94,6 +114,18 @@ class DiffPhysicsParamSpec:
                 raise ValueError(
                     "DiffPhysicsParamSpec.bounds must be a (lower, upper) 2-tuple."
                 )
+
+            def _has_bool(val: Any) -> bool:
+                if isinstance(val, bool):
+                    return True
+                if isinstance(val, (tuple, list)):
+                    return any(_has_bool(item) for item in val)
+                if isinstance(val, torch.Tensor):
+                    return val.dtype == torch.bool
+                return False
+
+            if _has_bool(self.bounds[0]) or _has_bool(self.bounds[1]):
+                raise TypeError("DiffPhysicsParamSpec.bounds cannot contain booleans.")
             lo_t = torch.as_tensor(self.bounds[0], dtype=torch.float32)
             hi_t = torch.as_tensor(self.bounds[1], dtype=torch.float32)
             allowed = ((), (2,)) if self.group in _PAIR_WIDTH_KEYS else ((),)

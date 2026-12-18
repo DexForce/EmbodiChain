@@ -66,11 +66,29 @@ Environment Classes
 Differentiable Environment
 --------------------------
 
-``DifferentiableEnv`` keeps the standard environment lifecycle while bridging
-task-defined Newton kinematics into PyTorch autograd for analytic
-policy-gradient tasks. Subclasses provide action, kinematics, and output
-kernels; the base class owns tape-aware stepping and deferred resets without
-advancing the Newton solver.
+``DifferentiableEnv`` supports two differentiable Gym execution paths on Newton:
+
+* **Managed functional transitions** (configured via
+  ``EmbodiedEnvCfg.differentiation`` with
+  :class:`~embodichain.lab.differentiation.DifferentiationCfg`): runs isolated,
+  headless ``NoRender`` scenes through owned Newton FK (``kinematics``), the
+  CUDA DexUni ``pure_mujoco`` analytic adjoint with optional named physics
+  parameters (``dynamics``), or a functional effort provider such as NeRD
+  (``ndm``). Subclasses implement ``_initial_task_state``, ``_map_action``,
+  ``_observe``, and ``_evaluate_transition`` on read-only functional tensors
+  (and may override ``_differentiation_signals`` to declare custom
+  per-transition ``info`` signals);
+  the base class owns same-step selective resets, full pre-reset
+  ``terminal_observation`` batches, ``detach_state()``, and opt-in checkpoint
+  replay (``_supports_replay = True``).
+* **Legacy Warp callbacks** (when ``cfg.differentiation`` is omitted, such as
+  ``FrankaReachApgEnv``): preserves task-defined ``_apply_action_kernel``,
+  ``_make_kinematic_step_fn``, and ``_read_outputs`` with tape-aware stepping
+  and deferred resets after backward without advancing the Newton solver.
+
+See :doc:`/overview/rl/model_based` for configuration and BPTT strategies.
+The :doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` explains how to
+randomize bounded physical parameters.
 
 .. currentmodule:: embodichain.lab.gym.envs.differentiable_env
 

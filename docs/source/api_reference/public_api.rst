@@ -4840,8 +4840,8 @@ embodichain.lab.sim.utility.dynamic_pybind
 ----------------------------------------
 
 Install the projective UV helper on DexSim render bodies. The helper projects
-vertices across mesh segments and adapts UV storage to the pinned DexSim
-0.5.1rc1 binding before writing each segment.
+vertices across mesh segments and adapts UV storage to the installed DexSim
+binding before writing each segment.
 
 .. currentmodule:: embodichain.lab.sim.utility.dynamic_pybind
 
@@ -5562,9 +5562,16 @@ Resolve source geometry and project numerical generator inputs at the Sim bounda
 .. autosummary::
    :nosignatures:
 
+   GripperOpeningCalibration
+   calibrate_gripper_opening
    build_gripper_collision_geometry
    build_gripper_closing_geometry
    grasp_generator_parameters
+
+.. autoclass:: GripperOpeningCalibration
+   :members:
+
+.. autofunction:: calibrate_gripper_opening
 
 .. autofunction:: build_gripper_collision_geometry
 
@@ -5748,6 +5755,39 @@ joint-position action variants.
 
 .. autosummary::
 
+
+embodichain.extensions.tasks.manipulation.stack_cube
+----------------------------------------------------
+
+Physical measurements and manager functors for the dual-camera Panda two-cube
+scene. The baseline predicate retains its original height and finger-sign
+conventions; strict stability additionally checks intended layer heights and
+object speeds. Consecutive-control history belongs to ``StackCubeCompletion``.
+``StackCubeReset`` accepts frozen scene requests, including a finite reset queue;
+exhaustion raises instead of silently sampling a replacement scene.
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.stack_cube
+
+.. autosummary::
+
+   stack_cube_metrics
+   StackCubeCompletion
+   StackCubeReset
+   StackCubeReward
+   stack_cube_state
+
+.. autofunction:: stack_cube_metrics
+
+.. autoclass:: StackCubeCompletion
+   :members:
+
+.. autoclass:: StackCubeReset
+   :members:
+
+.. autoclass:: StackCubeReward
+   :members:
+
+.. autofunction:: stack_cube_state
 
 embodichain.extensions.tasks.manipulation.tableware.blocks_ranking_size
 -----------------------------------------------------------------------
@@ -7811,20 +7851,31 @@ Differentiable environment configuration
 
 .. currentmodule:: embodichain.lab.differentiation
 
-Scene tasks select the transition through the Gym configuration. A bound
-environment describes its actual rollout lifecycle separately so that a
-model-only environment can use the same collector without a simulator.
+Scene tasks select the transition and optional named MuJoCo physics parameters
+through the Gym configuration.
+:class:`~embodichain.learning.rl.env.DifferentiationSpec` is re-exported here
+from :mod:`embodichain.learning.rl.env` so simulator and model-only
+environments share one rollout capability contract.
 
 .. autosummary::
 
+   DIFF_MUJOCO_PARAM_KEYS
+   DiffPhysicsParamSpec
    DifferentiationCfg
    DifferentiationSpec
+
+.. autodata:: DIFF_MUJOCO_PARAM_KEYS
+
+.. autoclass:: DiffPhysicsParamSpec
+   :members:
+   :no-index:
 
 .. autoclass:: DifferentiationCfg
    :members:
 
 .. autoclass:: DifferentiationSpec
    :members:
+   :no-index:
 
 Functional hover task
 ---------------------
@@ -7839,4 +7890,83 @@ different velocity and force control laws.
    DifferentiableHoverEnv
 
 .. autoclass:: DifferentiableHoverEnv
+   :members:
+
+Differentiable quadruped velocity tracking task
+-----------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.velocity.diff_quadruped
+
+An 18-DOF floating-base quadruped velocity tracking task on DexUni MuJoCo
+analytic adjoints with 12 actuated leg joints and spherical feet.
+
+.. autosummary::
+
+   DiffQuadrupedTrackEnv
+
+.. autoclass:: DiffQuadrupedTrackEnv
+   :members:
+
+Force-controlled box slide task
+-------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.force_slide
+
+A force-controlled non-prehensile box sliding task that regulates a constant
+normal contact force via differentiable DexUni MuJoCo contact views while
+dragging a free box to randomized 2D goals.
+
+.. autosummary::
+
+   ForceSlideEnv
+
+.. autoclass:: ForceSlideEnv
+   :members:
+
+Differentiable peg-in-hole insertion task
+-----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_peg_insert
+
+A 6-DOF compliant impedance wrist peg-in-hole insertion task on DexUni MuJoCo
+analytic adjoints with tight 4 mm wall clearance and per-world static mocap
+root and socket wall geometry.
+
+.. autosummary::
+
+   DiffPegInsertEnv
+
+.. autoclass:: DiffPegInsertEnv
+   :members:
+
+Differentiable in-hand dexterous cube rotation task
+---------------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_inhand_cube
+
+A 16-DOF palm-up four-finger dexterous hand continuous +Z cube reorientation
+task differentiated through multi-finger rigid contact dynamics on DexUni
+MuJoCo analytic adjoints.
+
+.. autosummary::
+
+   DiffDexInHandCubeEnv
+
+.. autoclass:: DiffDexInHandCubeEnv
+   :members:
+
+Differentiable bimanual parcel flip task
+----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_bimanual_flip
+
+A 14-DOF dual-arm Piper bimanual manipulation task that flips a flat parcel
+by 180 degrees and transports it to a +y outfeed target on DexUni MuJoCo
+analytic adjoints.
+
+.. autosummary::
+
+   DiffBimanualFlipEnv
+
+.. autoclass:: DiffBimanualFlipEnv
    :members:

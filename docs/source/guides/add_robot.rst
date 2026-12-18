@@ -50,15 +50,15 @@ Checklist
 6. **Implement** ``build_pk_serial_chain`` reading from ``_pk_urdf_path``.
 7. **Keep** ``from_dict`` as the 3-line template — do not reimplement.
 8. **Register** the official preset's lazy export in
-   ``embodichain/extensions/robots/__init__.py`` and its ID, class import path, defaults,
-   and control metadata in ``embodichain/extensions/robots/_catalog.py``. External packages
+   ``extensions/src/embodichain/extensions/robots/__init__.py`` and its ID, class import path, defaults,
+   and control metadata in ``extensions/src/embodichain/extensions/robots/_catalog.py``. External packages
    advertise a catalog through an ``embodichain.robots`` entry point.
-9. **Add documentation** — create
-   ``docs/source/resources/robot/<vendor>/<model>.md`` and include it in the
-   owning vendor's ``index.rst`` and the Robots overview. Reuse the
-   source namespace; community projects with an unknown manufacturer use their
-   project namespace. Add an index for a new vendor or project and link it from
-   ``resources/robot/index.rst``. Generic composition remains separate.
+9. **Add documentation** — write the model notes in
+   ``docs/source/resources/robot/<vendor>/<model>.md``. Add a family entry to
+   ``resources/robot/catalog.yaml`` under the same category as the Ecosystem
+   gallery. Supply the portrait, format, stable anchor and exact preset IDs.
+   The build reads configuration classes, variants and DOFs from the registry.
+   Use the category page as the base for relative links in notes.
 10. **Test** — a ``__main__`` smoke test + the DOF drift guard + ``preview-asset`` CLI.
 
 Refresh the editable install after changing package entry-point metadata, then
@@ -75,7 +75,7 @@ Approaches
   Keep ``cfg.py``, ``assets.py``, optional specification/type helpers, and a lazy
   ``__init__.py`` together. Asset imports must not load configuration modules.
 
-Asset classes register through ``embodichain/extensions/robots/_asset_catalog.py`` and the
+Asset classes register through ``extensions/src/embodichain/extensions/robots/_asset_catalog.py`` and the
 ``embodichain.assets`` entry point. Each asset ID declares a ``class_path`` and
 ``category``. Keep source versions, checksums and cache prefixes with the asset;
 the core owns reusable download, locking and extraction machinery.

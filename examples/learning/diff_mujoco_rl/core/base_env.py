@@ -20,10 +20,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+import inspect
 from typing import TYPE_CHECKING, Any
 
 import gymnasium as gym
-from embodichain.lab.differentiation import DifferentiationSpec
+from embodichain.learning.rl.env import DifferentiationSpec
 import mujoco
 import numpy as np
 import torch
@@ -45,9 +46,13 @@ def build_pure_mujoco_solver(
     njmax: int = 128,
     device: str = "cuda:0",
     solver_iterations: int = 60,
-    enable_multiccd: bool | None = None,
-    dense_contacts: bool = False,
     gravity: tuple[float, float, float] = (0.0, 0.0, -9.81),
+    jacobian: str | None = None,
+    cone: str | None = None,
+    enable_multiccd: bool | None = None,
+    update_data_interval: int = 1,
+    deterministic: bool | None = None,
+    extra_mujoco_options: Mapping[str, Any] | None = None,
 ) -> Any:
     """Build a DexUni pure_mujoco GPU solver from an MJCF XML string."""
     import newton
@@ -63,50 +68,105 @@ def build_pure_mujoco_solver(
         batch.replicate(builder, copy_count=worlds)
         builder = batch
     model = builder.finalize(device=device)
+
+    mujoco_options: dict[str, Any] = {
+        "solver": "newton",
+        "integrator": "implicitfast",
+        "iterations": int(solver_iterations),
+        "tolerance": 1e-10,
+        "use_mujoco_contacts": True,
+        "update_data_interval": int(update_data_interval),
+        "nconmax": int(nconmax),
+        "njmax": int(njmax),
+    }
+
+    supported_params = inspect.signature(
+        newton.solvers.SolverMuJoCo.__init__
+    ).parameters
+    optional_options: dict[str, Any] = {}
+    if jacobian is not None:
+        optional_options["jacobian"] = str(jacobian)
+    if cone is not None:
+        optional_options["cone"] = str(cone)
+    if enable_multiccd is not None:
+        optional_options["enable_multiccd"] = bool(enable_multiccd)
+    if deterministic is not None and hasattr(wp, "DeterministicMode"):
+        optional_options["deterministic"] = (
+            wp.DeterministicMode.RUN_TO_RUN
+            if bool(deterministic)
+            else wp.DeterministicMode.NOT_GUARANTEED
+        )
+    if extra_mujoco_options:
+        optional_options.update(extra_mujoco_options)
+
+    for key, val in optional_options.items():
+        if key in supported_params:
+            mujoco_options[key] = val
+
     solver = _build_solver(
         model,
         DexUniSolverCfg(
             mujoco_joints=tuple(range(builder.joint_count)),
             request_body_acceleration=False,
-            mujoco_options={
-                "solver": "newton",
-                "integrator": "implicitfast",
-                "iterations": int(solver_iterations),
-                "tolerance": 1e-10,
-                "use_mujoco_contacts": True,
-                **({"jacobian": "dense"} if dense_contacts else {}),
-                **(
-                    {"enable_multiccd": enable_multiccd}
-                    if enable_multiccd is not None
-                    else {}
-                ),
-                "update_data_interval": 1,
-                "nconmax": int(nconmax),
-                "njmax": int(njmax),
-            },
+            mujoco_options=mujoco_options,
         ),
         builder=builder,
     )
     solver.mujoco_solver.mj_model.opt.timestep = float(dt)
+    mjw_model = getattr(solver.mujoco_solver, "mjw_model", None)
+    if mjw_model is not None and hasattr(getattr(mjw_model, "opt", None), "timestep"):
+        ts = mjw_model.opt.timestep
+        if hasattr(ts, "fill_"):
+            ts.fill_(float(dt))
+        else:
+            mjw_model.opt.timestep = float(dt)
     return solver
 
 
 def make_adjoint_config(
     precision_mode: str = "fp32_refined",
+    *,
+    deterministic: bool | None = None,
+    mesh_contact_mode: str | None = None,
+    hfield_contact_mode: str | None = None,
+    unsupported_pair_policy: str | None = None,
+    max_contacts: int | None = None,
+    use_forward_cuda_graph: bool | None = None,
+    **extra_overrides: Any,
 ) -> PureMuJoCoForestGPUConfig:
-    """Create RL-tuned PureMuJoCoForestGPUConfig."""
+    """Create RL-tuned PureMuJoCoForestGPUConfig compatible with DexSim MR !1815."""
     from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
         PureMuJoCoForestGPUConfig,
     )
 
+    raw_overrides: dict[str, Any] = {
+        "check_residual": False,
+        "deterministic": deterministic,
+        "mesh_contact_mode": mesh_contact_mode,
+        "hfield_contact_mode": hfield_contact_mode,
+        "unsupported_pair_policy": unsupported_pair_policy,
+        "max_contacts": max_contacts,
+        "use_forward_cuda_graph": use_forward_cuda_graph,
+    }
+    raw_overrides.update(extra_overrides)
+
+    supported_fields = set(
+        getattr(PureMuJoCoForestGPUConfig, "__dataclass_fields__", {}).keys()
+    )
+    overrides = {
+        k: v
+        for k, v in raw_overrides.items()
+        if v is not None and (not supported_fields or k in supported_fields)
+    }
+
     if precision_mode == "fp32":
-        return PureMuJoCoForestGPUConfig.nabla_like(check_residual=False)
+        return PureMuJoCoForestGPUConfig.nabla_like(**overrides)
     if precision_mode == "fp32_refined":
-        return PureMuJoCoForestGPUConfig.experimental_refined(check_residual=False)
+        return PureMuJoCoForestGPUConfig.experimental_refined(**overrides)
     if precision_mode == "mixed":
-        return PureMuJoCoForestGPUConfig.experimental_mixed(check_residual=False)
+        return PureMuJoCoForestGPUConfig.experimental_mixed(**overrides)
     if precision_mode == "fp64":
-        return PureMuJoCoForestGPUConfig.high_precision(check_residual=False)
+        return PureMuJoCoForestGPUConfig.high_precision(**overrides)
     raise ValueError(f"Unknown precision_mode: {precision_mode!r}")
 
 
@@ -119,9 +179,9 @@ class DiffMuJoCoBaseEnv(ABC):
     - Same-source no-grad execution for ``SyncCollector`` + ``PPO``
     """
 
-    # Use instantaneous contacts for grasp scoring. Observations keep substep averages.
     use_end_contacts = False
     dense_contacts = False
+    validity_trace: list[torch.Tensor] | None = None
 
     def __init__(
         self,
@@ -138,21 +198,20 @@ class DiffMuJoCoBaseEnv(ABC):
         solver_iterations: int = 60,
         gravity: tuple[float, float, float] = (0.0, 0.0, -9.81),
         seed: int = 0,
+        deterministic: bool | None = None,
         enable_multiccd: bool | None = None,
+        solver_options: Mapping[str, Any] | None = None,
+        adjoint_options: Mapping[str, Any] | None = None,
     ) -> None:
-        from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
-            PureMuJoCoForestGPUAdjoint,
-        )
-
         self.num_envs = int(num_envs)
         self.device = torch.device(device)
         self.dt = float(dt)
         self.control_substeps = int(control_substeps)
         self.max_episode_steps = int(max_episode_steps)
         self.precision_mode = str(precision_mode)
+        self.deterministic = None if deterministic is None else bool(deterministic)
         self._seed = int(seed)
         self.graph_capture_mode: bool = False
-        self.validity_trace: list[torch.Tensor] | None = None
 
         self.solver = build_pure_mujoco_solver(
             xml,
@@ -163,15 +222,25 @@ class DiffMuJoCoBaseEnv(ABC):
             device=str(self.device),
             solver_iterations=solver_iterations,
             gravity=gravity,
+            deterministic=self.deterministic,
+            jacobian="dense" if self.dense_contacts else None,
             enable_multiccd=enable_multiccd,
-            dense_contacts=self.dense_contacts,
+            extra_mujoco_options=solver_options,
         )
         self.mj_model: mujoco.MjModel = self.solver.mujoco_solver.mj_model
         self.nq = int(self.mj_model.nq)
         self.nv = int(self.mj_model.nv)
         self.nu = int(self.mj_model.nu)
         self.nb_mov = int(self.mj_model.nbody - 1)
-        self.adjoint_cfg = make_adjoint_config(precision_mode)
+        self.adjoint_cfg = make_adjoint_config(
+            precision_mode,
+            deterministic=self.deterministic,
+            **(dict(adjoint_options) if adjoint_options else {}),
+        )
+        from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
+            PureMuJoCoForestGPUAdjoint,
+        )
+
         self.adjoint = PureMuJoCoForestGPUAdjoint(
             self.solver, self.dt, config=self.adjoint_cfg
         )
@@ -180,6 +249,7 @@ class DiffMuJoCoBaseEnv(ABC):
         self._phys_state = torch.zeros(
             (self.num_envs, self.nq + self.nv), dtype=torch.float32, device=self.device
         )
+        self._last_terminal_phys_state: torch.Tensor | None = None
         self._step_count = torch.zeros(
             self.num_envs, dtype=torch.int64, device=self.device
         )
@@ -199,6 +269,12 @@ class DiffMuJoCoBaseEnv(ABC):
             low=-1.0, high=1.0, shape=(self.action_dim,), dtype=np.float32
         )
 
+    def sync_model_from_mjwarp(self) -> None:
+        """Refresh adjoint model caches after in-place ``mjw_model`` mutations (MR !1815)."""
+        sync_fn = getattr(self.adjoint, "sync_model_from_mjwarp", None)
+        if callable(sync_fn):
+            sync_fn()
+
     @property
     def differentiation_spec(self) -> DifferentiationSpec:
         """Declare same-step differentiable MuJoCo dynamics semantics for PR #1378."""
@@ -210,6 +286,7 @@ class DiffMuJoCoBaseEnv(ABC):
             terminal_batch=True,
             checkpoint_replay=True,
             physics_params=False,
+            signals=frozenset({"contact_impulse"}),
         )
 
     @property
@@ -292,6 +369,7 @@ class DiffMuJoCoBaseEnv(ABC):
             gen = torch.Generator(device=self.device)
             gen.manual_seed(int(seed))
         self._phys_state = self._sample_initial_state(self.num_envs, gen).detach()
+        self._last_terminal_phys_state = None
         self._step_count.zero_()
         self._prev_action = torch.zeros(
             (self.num_envs, self.action_dim), dtype=torch.float32, device=self.device
@@ -307,6 +385,7 @@ class DiffMuJoCoBaseEnv(ABC):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
         action = action.to(device=self.device, dtype=torch.float32)
         prev_state = self._phys_state
+        old_prev_action = self._prev_action
         ctrl = self._action_to_ctrl(action)
         params = self._step_params()
 
@@ -320,23 +399,27 @@ class DiffMuJoCoBaseEnv(ABC):
             con_accum = con_out if con_accum is None else (con_accum + con_out)
         assert con_accum is not None
         con_avg = con_accum / float(self.control_substeps)
+        self._last_terminal_phys_state = st.detach()
 
         next_step_count = self._step_count + 1
         xpos, xmat = self.fk.forward(st[:, : self.nq])
-        pre_reset_obs = self._compute_obs(st, xpos, xmat, con_avg)
         reward, terminated, truncated, task_metrics = self._compute_reward_and_done(
             prev_state=prev_state,
             next_state=st,
             xpos=xpos,
             xmat=xmat,
             action=action,
-            prev_action=self._prev_action,
-            # Keep the native contact VJP live for force-based rewards.
+            prev_action=old_prev_action,
             con_out=con_out if self.use_end_contacts else con_avg,
             step_count=next_step_count,
         )
         truncated = truncated | (next_step_count >= self.max_episode_steps)
         done = terminated | truncated
+
+        # Align action history before computing pre_reset_obs so step(),
+        # detach_state(), restore_checkpoint_state(), and world-model parity match.
+        self._prev_action = action
+        pre_reset_obs = self._compute_obs(st, xpos, xmat, con_avg)
 
         info: dict[str, Any] = {
             "terminal_observation": pre_reset_obs,
@@ -352,8 +435,9 @@ class DiffMuJoCoBaseEnv(ABC):
         if self.graph_capture_mode or bool(done.any()):
             fresh_st = self._sample_initial_state(self.num_envs).detach()
             done_f = done.unsqueeze(-1)
+            zeros_act = torch.zeros_like(action)
             next_st_live = torch.where(done_f, fresh_st, st)
-            next_prev_act = torch.where(done_f, torch.zeros_like(action), action)
+            next_prev_act = torch.where(done_f, zeros_act, action)
             next_con_live = torch.where(
                 done[:, None, None], torch.zeros_like(con_avg), con_avg
             )
@@ -361,6 +445,7 @@ class DiffMuJoCoBaseEnv(ABC):
                 done, torch.zeros_like(next_step_count), next_step_count
             )
             self._reset_task_buffers(done)
+            self._prev_action = zeros_act
             xpos_r, xmat_r = self.fk.forward(fresh_st[:, : self.nq])
             fresh_obs = self._compute_obs(
                 fresh_st, xpos_r, xmat_r, torch.zeros_like(con_avg)

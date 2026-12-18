@@ -2,10 +2,9 @@
 
 {% block extrahead %}
   {{ super() }}
+  <link rel="icon" href="{{ pathto('_static/favicon.svg', 1) }}" type="image/svg+xml" sizes="any">
   {% if pagename.startswith("resources/robot/") %}
-    <style>
-      table.robot-catalog { min-width: 42rem; }
-    </style>
+    <link rel="stylesheet" href="{{ pathto('_static/robot_catalog.css', 1) }}">
   {% endif %}
 {% endblock %}
 

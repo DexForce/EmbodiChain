@@ -33,8 +33,13 @@ from embodichain.learning.rl import (
     DifferentiableTrainerCfg,
     stratified_rollout_value,
 )
-from embodichain.learning.rl.algo import APG, APGCfg
-from embodichain.learning.rl.policies import ActorOnly
+from embodichain.learning.rl.algo import (
+    APG,
+    APGActorCritic,
+    APGActorCriticCfg,
+    APGCfg,
+)
+from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 from embodichain.learning.rl.utils import LRSchedulerCfg, OptimizerCfg
 
 
@@ -129,6 +134,14 @@ class _EpisodeStatsEnv(_QuadraticActionEnv):
         )
         done = self.steps % self.horizons == 0
         return self._state, reward, done, torch.zeros_like(done), {}
+
+    def capture_checkpoint_state(self):
+        return (self._state,), {"steps": self.steps}
+
+    def restore_checkpoint_state(self, state_tensors, metadata):
+        (self._state,) = state_tensors
+        self.steps = int(metadata["steps"])
+        return self._state
 
 
 def _make_components(
@@ -332,7 +345,9 @@ def test_trainer_updates_policy_and_detaches_each_segment(monkeypatch) -> None:
     ] == [1, 2]
 
 
-@pytest.mark.parametrize("rollout_mode", ["segmented", "complete", "ahac"])
+@pytest.mark.parametrize(
+    "rollout_mode", ["segmented", "complete", "checkpointed_bptt", "ahac"]
+)
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 def test_episode_statistics_preserve_completion_order_and_bounded_history(
     rollout_mode: str,
@@ -342,11 +357,12 @@ def test_episode_statistics_preserve_completion_order_and_bounded_history(
         pytest.skip("CUDA is unavailable")
     env = _EpisodeStatsEnv(device)
     policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
+    is_complete_like = rollout_mode in {"complete", "checkpointed_bptt"}
     trainer = DifferentiableTrainer(
         DifferentiableTrainerCfg(
             rollout_mode=rollout_mode,
-            segment_length=112,
-            update_horizon=112 if rollout_mode == "complete" else 224,
+            segment_length=56 if rollout_mode == "checkpointed_bptt" else 112,
+            update_horizon=112 if is_complete_like else 224,
             gradient_accumulation_steps=2,
             deterministic_actions=True,
         ),
@@ -361,7 +377,7 @@ def test_episode_statistics_preserve_completion_order_and_bounded_history(
     expected = []
     returns, lengths = [0.0] * 3, [0] * 3
     for control in range(1, 225):
-        env_step = (control - 1) % 112 + 1 if rollout_mode == "complete" else control
+        env_step = (control - 1) % 112 + 1 if is_complete_like else control
         for row, (reward, horizon) in enumerate(((1.0, 2), (10.0, 3), (100.0, 5))):
             returns[row] += reward
             lengths[row] += 1
@@ -871,14 +887,24 @@ def test_variable_horizon_requires_update_budget_for_implicit_lr_curve() -> None
 
 
 @pytest.mark.parametrize("rollout_mode", ["segmented", "complete"])
+@pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
 def test_consumed_rollouts_are_released_before_further_collection_or_fitting(
-    monkeypatch, rollout_mode
+    monkeypatch, rollout_mode, algo_name
 ):
     import weakref
 
     env = _QuadraticActionEnv()
-    policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
-    algorithm = APG(APGCfg(device="cpu"), policy)
+    if algo_name == "apg":
+        policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
+        algorithm = APG(APGCfg(device="cpu"), policy)
+    else:
+        policy = ActorCritic(
+            1, 1, env.device, actor=nn.Linear(1, 1), critic=nn.Linear(1, 1)
+        )
+        algorithm = APGActorCritic(
+            APGActorCriticCfg(device="cpu", critic_epochs=1, critic_minibatches=1),
+            policy,
+        )
     trainer = DifferentiableTrainer(
         DifferentiableTrainerCfg(
             rollout_mode=rollout_mode,
@@ -909,3 +935,56 @@ def test_consumed_rollouts_are_released_before_further_collection_or_fitting(
     monkeypatch.setattr(algorithm, "finish_update", finish_after_release)
     trainer.update_once()
     assert len(completed) == 2
+
+
+def test_differentiable_trainer_cfg_roundtrip_and_yaml_null_handling(
+    tmp_path: Path,
+) -> None:
+    from embodichain.learning.rl.adversarial_dr import AdversarialDRCfg
+    from embodichain.learning.rl.train import (
+        _differentiable_config,
+        _train_differentiable,
+    )
+
+    cfg = DifferentiableTrainerCfg(
+        rollout_mode="ahac",
+        adversarial_dr=AdversarialDRCfg(seed=7, adv_warmup_updates=2),
+        bptt_options={"min_segment_length": 2},
+    )
+    restored = DifferentiableTrainerCfg(**cfg.to_dict())
+    assert isinstance(restored.adversarial_dr, AdversarialDRCfg)
+    assert restored.adversarial_dr.seed == 7
+    assert restored.bptt_options == {"min_segment_length": 2}
+
+    with pytest.raises(TypeError, match="adversarial_dr"):
+        DifferentiableTrainerCfg(adversarial_dr=True)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="bptt_options"):
+        DifferentiableTrainerCfg(bptt_options=[1, 2])  # type: ignore[arg-type]
+
+    decoded = _differentiable_config(
+        {"segment_length": 4, "update_horizon": None, "adversarial_dr": None},
+        seed=0,
+        checkpoint_dir=tmp_path,
+        exp_name="exp",
+        eval_freq=0,
+        eval_seed=1,
+        use_wandb=False,
+    )
+    assert decoded.update_horizon == 4
+    with pytest.raises(TypeError, match="adversarial_dr"):
+        _differentiable_config(
+            {"adversarial_dr": True}, 0, tmp_path, "exp", 0, 1, False
+        )
+    with pytest.raises(TypeError, match="bptt_options"):
+        _differentiable_config(
+            {"bptt_options": [1, 2]}, 0, tmp_path, "exp", 0, 1, False
+        )
+
+    calls: list[dict[str, int]] = []
+
+    class _StubTrainer:
+        def train(self, **kwargs):
+            calls.append(kwargs)
+
+    _train_differentiable(_StubTrainer(), {"total_timesteps": None}, 5)  # type: ignore[arg-type]
+    assert calls == [{"total_updates": 5}]
