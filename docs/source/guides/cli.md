@@ -7,6 +7,28 @@ Run ``embodichain --help`` to list commands or
 
 ---
 
+## Run an example
+
+Browse the {doc}`demo gallery </examples/index>` for previews, setup and expected results.
+
+```bash
+embodichain run-example --list --featured
+embodichain run-example --list
+embodichain run-example sim/task_program/recovery push --help
+```
+
+`--featured` requires `--list` and prints the curated paths in gallery order.
+The gallery starts with the four core workflows, including the
+{doc}`Streaming DAgger comparison </examples/streaming>`. To compare locally,
+run `embodichain run-example learning/dagger/streaming --output panda-run --open`.
+The dashboard remains readable after the processes exit.
+
+Plain `--list` scans all public script paths, including supporting modules.
+Neither option imports example code. Select a path with or without `.py`, or a
+directory containing `__main__.py`. Options after the path belong to that example.
+Relative inputs and outputs use your current directory. Some examples require
+the official extensions, additional assets or a rendering GPU.
+
 ## Installation diagnostics
 
 Run `embodichain doctor` to see the active SDK and extension paths and versions.

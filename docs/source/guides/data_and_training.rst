@@ -8,11 +8,12 @@ Data & Training
 3. :doc:`Choose a training framework <training_frameworks>` and
    :doc:`evaluate the resulting policy <policy_evaluation>`.
 
-For live training batches during collection, see :doc:`/features/online_data`.
+For live training batches during collection, see :doc:`/tutorial/advanced/ods` and :doc:`/features/online_data`.
 
 .. toctree::
    :maxdepth: 1
 
+   /tutorial/data_expansion
    expert_task_language
    offline_expert_datasets
    lerobot_export

@@ -38,7 +38,7 @@ embodichain run-example gensim/scripted_pick_place --help
 The worker uses four Torch CPU threads, seed 0, Default physics, no native renderer
 and no camera acquisition. The robot's assets may be downloaded on the first run;
 downloaded assets, assembled URDFs and grasp caches are retained between runs.
-No model credentials are required.
+No model credentials are required. Both interpretation passes use the same frozen response. The workflow prepares physical grasp labels before execution. The first run can take several minutes.
 
 | Input | Value |
 | --- | --- |
@@ -56,6 +56,21 @@ The white image has no visual evidence for the scripted object declarations.
 The image planning report's visual coverage validates those declarations against
 the supplied contract; it does not prove that a model recognized objects in this
 placeholder.
+
+## Record the physical run
+
+Add `--record` to capture the deployed camera using Hybrid rendering on a
+compatible GPU with FFmpeg. The example copies the official embodiment into
+the output folder and adjusts its camera for a side view of the tabletop.
+Physics, task bindings and success checks remain the same.
+
+```bash
+embodichain run-example gensim/scripted_pick_place --record --output outputs/instruction-video
+```
+
+Open `run/recording/cam_high.mp4` alongside `run/recording/states.jsonl`.
+The semantic graph shows the pre-execution plan. Its status is independent
+of the measured outcome in `run/execution_report.json`.
 
 ## Run and repeat
 

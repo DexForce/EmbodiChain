@@ -122,6 +122,9 @@ Core code imports no examples. See the
 [example guide](../../../examples/sim/atomic_skill/README.md) for commands and
 calibrated embodiments, and the
 [switching walkthrough](../../../scripts/tutorials/atomic_skill/README.md).
+`examples/sim/atomic_skill/embodiment_switching.py` owns both executable
+recipes. The source tutorial forwards the original command. Scene and
+calibration helpers stay inside the wheel's example tree.
 
 The shared Atomic plan adapter rebuilds trajectories, velocities and phase
 metadata through Motion expansion. Built-in permissions can only narrow;

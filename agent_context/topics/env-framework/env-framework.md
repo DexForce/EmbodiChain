@@ -48,6 +48,15 @@ Reference-motion task state/snapshots live under
 `extensions/src/embodichain/extensions/tasks/locomotion/tracking/`, with model rollout boundaries in
 [robot world model](../robot-world-model/robot-world-model.md).
 
+## Example discovery
+
+`run-example --list` scans paths without importing scripts. Only
+`--list --featured` reads the ordered `examples/featured.yaml` subset.
+The selection never controls which scripts can launch. Run
+`python docs/scripts/sync_examples.py` after changing cards. The GitHub and
+Sphinx galleries share those records. Tutorial scripts require a checkout,
+so installed examples must not import them.
+
 ## Launcher argument ownership
 
 `run-task` loads existing deployments; `gensim run` creates/binds a deployment

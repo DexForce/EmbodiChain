@@ -1,11 +1,11 @@
 .. _tutorial_simulate_sensor:
 
-Simulating a Camera Sensor
+Attach a camera to the SR5
 ==========================
 
 .. currentmodule:: embodichain.lab.sim
 
-This tutorial demonstrates how to create and simulate a camera sensor attached to a robot using SimulationManager. You will learn how to configure a camera, attach it to the robot's end-effector, and visualize the sensor's output during simulation.
+After :doc:`basics/camera`, compare a fixed camera with a wrist-mounted camera. Capture both runs with the same step budget and compare what moves relative to the image boundary.
 
 Source Code
 ~~~~~~~~~~~
@@ -59,8 +59,7 @@ The simulation loop moves the robot through different arm poses and periodically
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_sensor.py
    :language: python
-   :start-at: def run_simulation
-   :end-at: sim.destroy()
+   :pyobject: run_simulation
 
 - The robot alternates between two arm positions.
 - After each movement, the sensor image is refreshed and visualized.

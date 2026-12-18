@@ -50,6 +50,35 @@ We welcome pull requests for bug fixes, new features, and documentation improvem
 
 To contribute a new robot, please check the documentation on [Adding a New Robot](https://dexforce.github.io/EmbodiChain/main/guides/add_robot.html).
 
+## Tutorials and runnable examples
+
+Teach a single concept in `scripts/tutorials/` with a page under
+`docs/source/tutorial/`. State prerequisites, show a small expected result,
+give the shortest run command, explain the relevant code, and ask the reader
+to change one input and check the outcome. Use Sphinx `literalinclude` with
+`:pyobject:` or stable markers. Include the complete script in a dropdown
+and link a next lesson and a related demonstration.
+
+Put complete workflows in `examples/`. Keep shared helpers private and
+use the SDK for reusable algorithms. Document the setup, smallest reproducible
+run, output files and success criteria in the topic README. Preserve existing
+entry paths when moving code. Put numerical regression checks in
+`scripts/validation/` and timing studies in `scripts/benchmark/`.
+
+Keep four CPU fundamentals and three project tracks on the tutorial page.
+Put online learning, streaming and differentiable labs in Advanced Tutorials.
+Long reference material belongs in guides. For a new gallery workflow include
+a measured result and a short variation in `docs/source/examples/details/`.
+The gallery uses the `workflow` and `highlight` sections in presentation order.
+
+For a featured demo, verify the command, capture a preview from that run and
+add a distinct capability to [featured.yaml](examples/featured.yaml).
+Set `video: true` for a short MP4 beside a poster under `docs/source/_static/`.
+Record hardware, first-run preparation, arguments, measured outcomes and
+a related lesson. Keep large videos and weights out of the wheel. Run
+`python docs/scripts/sync_examples.py`, then repeat with `--check`.
+Ordinary examples are discovered without a gallery entry.
+
 ## Contribute specific environments
 
 To contribute a new environment, please check the documentation on [Embodied Environments](https://dexforce.github.io/EmbodiChain/main/overview/gym/env.html) and see the tutorial below:

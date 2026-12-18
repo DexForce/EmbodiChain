@@ -1,11 +1,12 @@
 .. _tutorial_rl:
 
-Reinforcement Learning Training
-===============================
+Balance CartPole with PPO
+=========================
 
 Install the :ref:`official extensions <official-task-environments>` to get the
-training dependencies and agent recipes used here. Launch ``train-rl``, then
-resume or evaluate from the saved run. See :doc:`/overview/rl/index` to choose a learning route.
+training dependencies and the CartPole recipe. Use a CUDA host for its
+default settings. The goal is to keep the pole upright by moving the cart.
+Read the rollout budget first, then evaluate a saved policy.
 
 .. _rl-training-config:
 .. _overview:
@@ -31,42 +32,9 @@ The YAML or JSON agent recipe defines three blocks:
   See the :doc:`algorithm reference </api_reference/embodichain/embodichain.learning.rl.algo>`
   and :doc:`policy reference </api_reference/embodichain/embodichain.learning.rl.policies>`.
 
-Use ``trainer.gym_config`` for simulator tasks—both standard environments such
-as CartPole and PushCube (PPO/GRPO) and registered differentiable
-:class:`~embodichain.lab.gym.envs.differentiable_env.DifferentiableEnv` tasks
-such as DifferentiableHover (APG/APG Actor-Critic). The referenced Gym
-deployment owns its physics backend, observations, actions, rewards, and
-optional ``env.differentiation`` transition settings. See
-:doc:`/guides/configuration` to customize that file. Use
-``trainer.learning_env`` for registered tensor-only or model environments such
-as PointMass, NeRD, or SuperMimic. Set ``trainer.rollout_mode`` (``segmented``,
-``complete``, ``checkpointed_bptt``, or ``adaptive_truncated_bptt`` / ``ahac``),
-optional ``trainer.bptt_options``, and optional ``trainer.adversarial_dr`` for
-differentiable training; see :doc:`/overview/rl/model_based`.
-
 .. dropdown:: CartPole PPO recipe (YAML)
 
    .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
-      :language: yaml
-
-.. dropdown:: PushCube PPO recipe (JSON)
-
-   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json
-      :language: json
-
-.. dropdown:: PointMass APG recipe (YAML)
-
-   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml
-      :language: yaml
-
-.. dropdown:: DifferentiableHover Dynamics APG + Grad-AdvDR recipe (YAML)
-
-   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/agents/apg.yaml
-      :language: yaml
-
-.. dropdown:: DifferentiableHover Dynamics Gym config (YAML)
-
-   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/env.yaml
       :language: yaml
 
 .. _rl-training-launch:
@@ -85,37 +53,83 @@ Run from the repository root with the training dependencies installed:
    RL_CONFIG=embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
    embodichain train-rl --config "$RL_CONFIG"
 
-To compare policy updates on the same analytic PointMass dynamics, choose one
-of these recipes:
+For a first exercise, inspect the CartPole recipe above. Predict how many
+environment transitions are collected in one iteration from its parallel
+width and rollout length. Compare that with the training log. Save a
+checkpoint and evaluate it using the same deployment before changing the seed.
 
-.. code-block:: bash
+.. dropdown:: Check your calculation
 
-   POINTMASS_AGENTS=embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents
-   embodichain train-rl --config "$POINTMASS_AGENTS/apg.yaml"
-   embodichain train-rl --config "$POINTMASS_AGENTS/apg_actor_critic.yaml"
-   embodichain train-rl --config "$POINTMASS_AGENTS/ppo.yaml"
+   For the shipped recipe, 64 environments each supply 1,024 transitions,
+   giving 65,536 transitions per iteration on one device. Halving the number
+   of environments halves this count at fixed rollout length.
 
-To run a differentiable Newton Gym task through either kinematic FK commands
-or DexUni MuJoCo dynamics with Grad-AdvDR (dynamics requires CUDA and an
-adjoint-capable DexSim build):
+.. dropdown:: Other training modes and example recipes
 
-.. code-block:: bash
+   Use ``trainer.gym_config`` for simulator tasks—both standard environments such
+   as CartPole and PushCube (PPO/GRPO) and registered differentiable
+   :class:`~embodichain.lab.gym.envs.differentiable_env.DifferentiableEnv` tasks
+   such as DifferentiableHover (APG/APG Actor-Critic). The referenced Gym
+   deployment owns its physics backend, observations, actions, rewards, and
+   optional ``env.differentiation`` transition settings. See
+   :doc:`/guides/configuration` to customize that file. Use
+   ``trainer.learning_env`` for registered tensor-only or model environments such
+   as PointMass, NeRD, or SuperMimic. Set ``trainer.rollout_mode`` (``segmented``,
+   ``complete``, ``checkpointed_bptt``, or ``adaptive_truncated_bptt`` / ``ahac``),
+   optional ``trainer.bptt_options``, and optional ``trainer.adversarial_dr`` for
+   differentiable training; see :doc:`/overview/rl/model_based`.
 
-   HOVER_TASK=embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover
-   embodichain train-rl --config "$HOVER_TASK/agents/apg.fk.yaml"
-   embodichain train-rl --config "$HOVER_TASK/agents/apg.yaml"
+   .. dropdown:: PushCube PPO recipe (JSON)
 
-The dynamics recipe (``apg.yaml``) varies body mass. See the
-:doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` to verify the update
-schedule in TensorBoard and compare checkpoints at fixed masses.
+      .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json
+         :language: json
 
-For differentiable routes (both ``trainer.gym_config`` and
-``trainer.learning_env``), ``trainer.iterations`` counts update attempts unless
-``trainer.total_timesteps`` is explicitly set, and headless ``eval-policy``
-inherits the saved Gym renderer (``no-render``) unless overridden. For learned
-dynamics recipes with their own entry points, see
-:doc:`/overview/rl/model_based`. The :doc:`command reference </guides/cli>`
-covers ``train-rl`` options such as simulator profiling.
+   .. dropdown:: PointMass APG recipe (YAML)
+
+      .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml
+         :language: yaml
+
+   .. dropdown:: DifferentiableHover Dynamics APG + Grad-AdvDR recipe (YAML)
+
+      .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/agents/apg.yaml
+         :language: yaml
+
+   .. dropdown:: DifferentiableHover Dynamics Gym config (YAML)
+
+      .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/env.yaml
+         :language: yaml
+
+   To compare policy updates on the same analytic PointMass dynamics, choose one
+   of these recipes:
+
+   .. code-block:: bash
+
+      POINTMASS_AGENTS=embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents
+      embodichain train-rl --config "$POINTMASS_AGENTS/apg.yaml"
+      embodichain train-rl --config "$POINTMASS_AGENTS/apg_actor_critic.yaml"
+      embodichain train-rl --config "$POINTMASS_AGENTS/ppo.yaml"
+
+   To run a differentiable Newton Gym task through either kinematic FK commands
+   or DexUni MuJoCo dynamics with Grad-AdvDR (dynamics requires CUDA and an
+   adjoint-capable DexSim build):
+
+   .. code-block:: bash
+
+      HOVER_TASK=embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover
+      embodichain train-rl --config "$HOVER_TASK/agents/apg.fk.yaml"
+      embodichain train-rl --config "$HOVER_TASK/agents/apg.yaml"
+
+   The dynamics recipe (``apg.yaml``) varies body mass. See the
+   :doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` to verify the update
+   schedule in TensorBoard and compare checkpoints at fixed masses.
+
+   For differentiable routes (both ``trainer.gym_config`` and
+   ``trainer.learning_env``), ``trainer.iterations`` counts update attempts unless
+   ``trainer.total_timesteps`` is explicitly set, and headless ``eval-policy``
+   inherits the saved Gym renderer (``no-render``) unless overridden. For learned
+   dynamics recipes with their own entry points, see
+   :doc:`/overview/rl/model_based`. The :doc:`command reference </guides/cli>`
+   covers ``train-rl`` options such as simulator profiling.
 
 .. _outputs:
 

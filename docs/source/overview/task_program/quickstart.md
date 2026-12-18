@@ -48,6 +48,14 @@ See {doc}`/guides/run_task` for display and replay options.
 
 ## 2. Run the original program
 
+Prepare the installed deployment’s physical grasp labels once. The cache
+depends on the mounted hand and simulated object geometry. Use the same
+environment and asset cache for execution.
+
+```bash
+embodichain affordance precompute-grasp-cache --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+```
+
 ```bash
 embodichain run-task \
   --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \

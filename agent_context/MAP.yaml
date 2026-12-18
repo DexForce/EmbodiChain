@@ -87,6 +87,8 @@ topics:
   - embodichain/cli/run_example.py
   - embodichain/cli/_example_runner.py
   - examples/README.md
+  - examples/featured.yaml
+  - docs/scripts/sync_examples.py
   - embodichain/lab/gym/envs/objectives/
   - embodichain/lab/evaluation/
   - embodichain/lab/scripts/evaluate_task_objective.py
@@ -111,6 +113,9 @@ topics:
   - docs/source/overview/gym/env.md
   - docs/source/guides/configuration.md
   - docs/source/guides/cli.md
+  - docs/source/examples/
+  - docs/source/tutorial/index.rst
+  - docs/source/tutorial/basics/
   - docs/source/guides/run_task.md
   - docs/source/guides/task_catalog.md
   - docs/source/guides/tasks_and_environments.rst
@@ -606,6 +611,7 @@ topics:
   user_docs:
   - docs/source/overview/sim/atomic_skills/
   - docs/source/tutorial/atomic_skills.rst
+  - docs/source/guides/atomic_skill_recipes.rst
   related_topics: [simulation-system, motion-planning, robot-system, ik-solvers, task-programs]
   status: active
 - id: task-programs
@@ -842,6 +848,7 @@ topics:
   watch_paths: [embodichain/data_pipeline/, embodichain/lab/gym/envs/embodied_env.py, tests/data_pipeline/]
   user_docs:
   - docs/source/features/online_data.md
+  - docs/source/tutorial/advanced/ods.rst
   - docs/source/features/ods/
   - docs/source/guides/offline_expert_datasets.md
   - docs/source/guides/lerobot.md
@@ -907,6 +914,9 @@ topics:
   watch_paths: [tests/learning/il/, tests/learning/sl/, tests/models/policy/]
   user_docs:
   - docs/source/overview/learning/supervised_learning.md
+  - docs/source/tutorial/advanced/
+  - docs/source/tutorial/learning/dagger.rst
+  - docs/source/examples/streaming.rst
   - docs/source/resources/models/policy/act.md
   - docs/source/guides/lerobot.md
   - docs/source/guides/data_and_training.rst

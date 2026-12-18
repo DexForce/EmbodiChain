@@ -318,7 +318,10 @@ def create_embodiment(args: argparse.Namespace) -> EmbodimentCfg:
                 "min_opening_width": 0.001,
             }
         }
-        cfg.commands = {"eef": {"open": (0.044, 0.044), "grasp": (0.0, 0.0)}}
+        # The mounted travel limit is stored in float32. A float64 literal
+        # 0.044 slightly exceeds it when constructing the validation fixture.
+        opening = float(np.float32(0.044))
+        cfg.commands = {"eef": {"open": (opening, opening), "grasp": (0.0, 0.0)}}
     elif args.robot == "cobotmagic":
         # Inclined bench mounts keep the downward grasp path inside the
         # V100 wrist's authored range. Both source arm assets remain intact.
@@ -393,7 +396,9 @@ def create_embodiment(args: argparse.Namespace) -> EmbodimentCfg:
             root_link="link6",
             tcp_link="ee_link",
             collision_links=("link6", "link7", "link8"),
-            joint_positions={"joint7": 0.044, "joint8": 0.044},
+            joint_positions=dict(
+                zip(("joint7", "joint8"), cfg.commands["eef"]["open"], strict=True)
+            ),
             link_from_tcp=np.asarray(cfg.robot_cfg.solver_cfg["arm"].tcp),
             grasp_from_tcp=np.eye(4),
             point_spacing=0.012,

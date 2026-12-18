@@ -46,7 +46,8 @@ Explore EmbodiChain's module relationships with the [interactive architecture vi
 
 1. **Set up your environment** with the [Installation Guide](https://dexforce.github.io/EmbodiChain/main/quick_start/install.html), including Docker, local installation, Python compatibility, and optional dependencies.
 2. **Create your first scene or preview an official task** with the [First Run guide](https://dexforce.github.io/EmbodiChain/main/quick_start/first_run.html).
-3. **Explore runnable workflows** in the [examples](examples/README.md), or consult the [API Reference](https://dexforce.github.io/EmbodiChain/main/api_reference/index.html) to build your own.
+3. **Learn by doing** with the [tabletop lessons](https://dexforce.github.io/EmbodiChain/main/tutorial/basics/index.html) or **watch a demo** in the [examples gallery](examples/README.md). Explore the [API Reference](https://dexforce.github.io/EmbodiChain/main/api_reference/index.html) to build your own.
+4. **Learn while simulating** in the [Streaming DAgger replay](https://dexforce.github.io/EmbodiChain/main/examples/streaming.html), or work through the [Advanced Tutorials](https://dexforce.github.io/EmbodiChain/main/tutorial/advanced/index.html) on online data and interactive imitation.
 
 After installing the [official extensions](#official-extensions), discover the
 available tasks, robots, and examples.
@@ -54,6 +55,7 @@ available tasks, robots, and examples.
 ```bash
 embodichain list-task
 embodichain list-robot
+embodichain run-example --list --featured
 embodichain run-example --list
 ```
 

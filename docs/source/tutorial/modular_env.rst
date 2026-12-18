@@ -5,7 +5,14 @@ Creating a Modular Environment
 
 .. currentmodule:: embodichain.lab.gym
 
-This tutorial demonstrates how to create sophisticated robotic environments using EmbodiChain's modular architecture. You'll learn how to use the advanced :class:`envs.EmbodiedEnv` class with configuration-driven setup, event managers, observation managers, and randomization systems.
+Use the official W1 preset, a stereo camera and a fork to compare
+reset events with interval events. Install the official extensions and a
+rendering runtime. The first run may download robot, tableware and texture
+assets. The script performs five resets with 100 zero-action steps each.
+
+.. code-block:: bash
+
+   python scripts/tutorials/gym/modular_env.py --headless --seed 7
 
 The Code
 ~~~~~~~~
@@ -34,11 +41,11 @@ Events define automated behaviors that occur during simulation. There are three 
 - `reset`: triggers every time the environment is reset
 - `interval`: triggers at fixed step intervals during simulation
 
-The :class:`ExampleEventCfg` demonstrates three types of events:
+The :class:`ExampleEventCfg` uses two reset events and one interval event:
 
 .. literalinclude:: ../../../scripts/tutorials/gym/modular_env.py
    :language: python
-   :lines: 36-76
+   :pyobject: ExampleEventCfg
 
 **Asset Replacement Event**
 
@@ -48,20 +55,17 @@ The ``replace_obj`` event demonstrates dynamic asset swapping:
 - **Mode**: ``"reset"`` - triggers at environment reset
 - **Purpose**: Randomly selects different fork models from a folder
 
-**Light Randomization Event**
+**Mass Randomization Event**
 
-The ``randomize_light`` event creates dynamic lighting conditions:
-
-- **Function**: :func:`envs.managers.randomization.rendering.randomize_light`
-- **Mode**: ``"interval"`` - triggers every 5 steps
-- **Parameters**: Randomizes position, color, and intensity within specified ranges
+At reset, ``randomize_fork_mass`` samples a mass in the range 0.1–2.0 kg.
+Keep the seed fixed and narrow that range to isolate the effect of mass.
 
 **Material Randomization Event**
 
 The ``randomize_table_mat`` event varies visual appearance:
 
 - **Function**: :func:`envs.managers.randomization.rendering.randomize_visual_material`
-- **Mode**: ``"interval"`` - triggers every 10 steps
+- **Mode**: ``"interval"`` - triggers every 25 steps
 - **Features**: Random textures from COCO dataset and base color variations
 
 For more randomization events, please refer to :doc:`/overview/gym/event_functors`.
@@ -69,15 +73,12 @@ For more randomization events, please refer to :doc:`/overview/gym/event_functor
 Observation Configuration
 -------------------------
 
-The default observation from :class:`envs.EmbodiedEnv` includes:
-- `robot`: robot proprioceptive data (joint positions, velocities, efforts)
-- `sensor`: all available sensor data (images, depth, segmentation, etc.)
-
-However, users always need to define some custom observation for specified learning tasks. To handle this, the observation manager system allows users to declaratively specify additional observations.
+The observation manager adds a named value to the standard observation dictionary.
+Here the term reads the fork pose on every step.
 
 .. literalinclude:: ../../../scripts/tutorials/gym/modular_env.py
    :language: python
-   :lines: 79-87
+   :pyobject: ObsCfg
 
 This configuration:
 
@@ -111,7 +112,8 @@ Uses the pre-configured :class:`DexforceW1Cfg` with customizations:
 
 .. literalinclude:: ../../../scripts/tutorials/gym/modular_env.py
    :language: python
-   :lines: 104-118
+   :start-at: sensor: List[SensorCfg]
+   :end-before: background: List[RigidObjectCfg]
 
 .. currentmodule:: embodichain.lab.sim.sensors
 
@@ -122,24 +124,12 @@ Configures a stereo camera system using :class:`StereoCameraCfg`:
 - **Stereo Setup**: 6cm baseline between left and right cameras
 - **Mounting**: Attached to robot's "eyes" frame
 
-**Lighting Configuration**
-
-.. literalinclude:: ../../../scripts/tutorials/gym/modular_env.py
-   :language: python
-   :lines: 120-130
-
-Defines scene illumination with configurable lights:
-
-- **Types**: Supports ``"point"``, ``"sun"``, ``"direction"``, ``"spot"``, ``"rect"``, and ``"mesh"``.
-- **Global lights**: ``"sun"`` and ``"direction"`` are global scene lights (single instance, infinite distance).
-- **Properties**: Configurable color, intensity, position, and direction.
-- **UID**: Named reference for event system manipulation.
-
 **Rigid Objects**
 
 .. literalinclude:: ../../../scripts/tutorials/gym/modular_env.py
    :language: python
-   :lines: 132-157
+   :start-at: background: List[RigidObjectCfg]
+   :end-before: articulation_cfg:
 
 Multiple objects demonstrate different physics properties:
 
@@ -159,7 +149,8 @@ Multiple objects demonstrate different physics properties:
 
 .. literalinclude:: ../../../scripts/tutorials/gym/modular_env.py
    :language: python
-   :lines: 159-169
+   :start-at: articulation_cfg:
+   :end-before: events = ExampleEventCfg()
 
 Demonstrates complex mechanisms with moving parts:
 
@@ -169,7 +160,8 @@ Demonstrates complex mechanisms with moving parts:
 Environment Implementation
 --------------------------
 
-The actual environment class is remarkably simple due to the configuration-driven approach:
+The environment preselects the first fork before the base class builds the scene.
+Inspect how the reset event reuses that choice.
 
 .. literalinclude:: ../../../scripts/tutorials/gym/modular_env.py
    :language: python
@@ -183,64 +175,16 @@ The :class:`envs.EmbodiedEnv` base class automatically:
 - Initializes event and observation managers
 - Handles environment lifecycle (reset, step, etc.)
 
-The Code Execution
-~~~~~~~~~~~~~~~~~~
+Try it yourself
+~~~~~~~~~~~~~~~
 
-To run the modular environment:
+Print ``obs["fork_pose"]`` after reset and after the first control step.
+Where is the key name set? Rename it in ``ObsCfg`` and change the readout
+to match. The robot and object identifiers should stay unchanged.
 
-.. code-block:: bash
-
-   cd /path/to/embodichain
-   python scripts/tutorials/gym/modular_env.py
-
-The script demonstrates the complete workflow:
-
-1. **Configuration**: Creates an instance of ``ExampleCfg``
-2. **Registration**: Uses the registered environment ID
-3. **Execution**: Runs episodes with zero actions to observe automatic behaviors
-
-
-Manager System Benefits
-~~~~~~~~~~~~~~~~~~~~~~~
-
-The manager-based architecture provides several key advantages:
-
-**Event Managers**
-
-- **Modularity**: Reusable event functions across environments
-- **Timing Control**: Flexible scheduling (reset, interval, condition-based)
-- **Parameter Binding**: Type-safe configuration with validation
-- **Extensibility**: Easy to add custom event behaviors
-
-**Observation Managers**
-
-- **Flexible Data**: Any simulation data can become an observation
-- **Processing Pipeline**: Built-in normalization and transformation
-- **Dynamic Composition**: Runtime observation space modification
-- **Performance**: Efficient data collection and GPU acceleration
-
-
-Key Features Demonstrated
-~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-This tutorial showcases the most advanced features of EmbodiChain environments:
-
-1. **Configuration-Driven Design**: Declarative environment specification
-2. **Manager Systems**: Modular event and observation handling
-3. **Asset Management**: Dynamic loading and randomization
-4. **Sensor Integration**: Realistic camera systems with stereo vision
-5. **Physics Simulation**: Complex articulated and rigid body dynamics
-6. **Visual Randomization**: Automated domain randomization
-7. **Extensible Architecture**: Easy customization and extension points
-
-
-This tutorial demonstrates the full power of EmbodiChain's modular environment system, providing the foundation for creating sophisticated robotic learning scenarios.
-
-.. tip::
-   **Using an AI coding agent?** These skills can help you build on this tutorial:
-
-   - **/add-task-env** — Scaffold a new task environment with the correct file structure, ``@register_env`` decorator, base class methods, ``__init__.py`` update, and test stub.
-   - **/add-functor** — Add observation, reward, event, or randomization functors with the correct signature and module placement.
+For a second experiment, change the material interval from 25 to 50.
+Predict how often the event runs in 100 steps, then log the event calls.
+Inspect the reset events separately.
 
 Next Steps
 ~~~~~~~~~~

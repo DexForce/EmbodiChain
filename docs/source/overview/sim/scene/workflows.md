@@ -203,7 +203,7 @@ including rows outside this application selection.
 For a complete asset-backed example, run:
 
 ```bash
-python -m scripts.tutorials.scene.grouped_scene_randomization \
+embodichain run-example expansion/grouped_scene_randomization/run \
   --output-root outputs/tabletop_four_bases_demo
 ```
 
@@ -211,7 +211,7 @@ The example downloads the registered `TabletopFourBases` asset, generates and
 reloads layouts, and checks group geometry. Use a fresh output directory.
 Rendering and browser playback are optional `--render` and `--preview` modes;
 their requirements, policies, and outputs are described in the
-{download}`scene example README <../../../../../scripts/tutorials/scene/README.md>`.
+{download}`scene example README <../../../../../examples/expansion/grouped_scene_randomization/README.md>`.
 
 ## Add robot and task checks
 

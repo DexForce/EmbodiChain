@@ -8,17 +8,30 @@ With the official extensions installed, you can also
 (first-run-scene)=
 ## Create your first scene
 
-From the repository root, run the scene tutorial.
+From the repository root, drop a cube onto a table. This first lesson runs
+100 physics steps on CPU without opening a window, recording or downloading
+assets.
 
 ```bash
-python scripts/tutorials/sim/create_scene.py --headless
+python -m scripts.tutorials.basics.scene
 ```
 
-The terminal prints simulation step and FPS logs once the scene is running.
-Press `Ctrl+C` to stop. Omit `--headless` to open the DexSim viewer on a machine
-with a display, or add `--device cuda` to the headless command to select the GPU.
+The cube centre should settle near **0.425 m**. Continue with
+{doc}`/tutorial/basics/index` to add a Panda arm, or open the
+{doc}`gallery </examples/index>` for demos available with an installed SDK.
 
-See {doc}`/tutorial/create_scene` for the code walkthrough.
+### Record a scene with mesh assets
+
+The {doc}`detailed scene walkthrough </tutorial/create_scene>` adds a chair.
+This separate script needs a working renderer and video encoder in headless mode.
+
+```bash
+python scripts/tutorials/sim/create_scene.py --headless --max_steps 1000
+```
+
+The script stops automatically and prints the recording path. If SDL reports
+no available video device on a headless server, try `SDL_VIDEODRIVER=dummy`
+with a compatible offscreen build. Omit `--headless` for the native viewer.
 
 ### Watch with WebRTC
 

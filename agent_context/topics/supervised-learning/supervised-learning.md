@@ -16,6 +16,12 @@ based on committed learner updates and persists through the same training-state
 participant contract. See [DAgger contracts](dagger.md) for ownership,
 recovery, expert coverage and ACT target boundaries.
 
+The [Panda comparison](../../../examples/learning/dagger/streaming/README.md)
+runs the same bounded reaching problem with expert-only BC, standard DAgger
+and `StreamingDaggerTrainer` using `ODSDaggerCollector`. The runnable
+example owns the worker factory, target sampler and held-out evaluation.
+The docs replay uses a frozen run and the same viewer as a live invocation.
+
 ## Entry points
 
 - `SupervisedBatch` and `LossResult` in `learning/sl/types.py` preserve structured
