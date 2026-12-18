@@ -321,6 +321,7 @@ topics:
   - embodichain/lab/sim/motion/planners/base_planner.py
   - embodichain/lab/sim/motion/motion_generator.py
   - embodichain/planning/_neural.py
+  - embodichain/planning/_nmg_onnx.py
   - embodichain/planning/_registry.py
   - embodichain/lab/sim/motion/ik.py
   - embodichain/lab/sim/motion/_cartesian.py

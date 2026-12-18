@@ -322,15 +322,13 @@ python -m pip install "embodichain[policy-deploy]" ${PIP_EXTRA_ARGS}
 
 For an editable checkout, use `-e ".[policy-deploy]" -e ./extensions` in the second command.
 
-## NMG input gradients
+## NMG exported graph deployment
 
-NMG native weights and PT2 bundles load through the separately installed NMG
-package's `nmg.deployment.ModelBundle.load_model()`. They preserve gradients
-through supported Torch operations. Generic exported graph execution uses
-`embodichain.learning.inference.TensorGraphExecutor`; ONNX inference does not
-provide input gradients. Full NMG planning additionally needs the registered
-NMG provider and an explicit model bundle; the former `from_checkpoint()` flat
-observation loader is removed.
+Built-in NMG planning executes verified `manifest.json` + `policy.onnx` or
+`policy.pt2` bundles through `embodichain.learning.inference.TensorGraphExecutor`
+without requiring external model source packages. `format="onnx"` (default) uses
+ONNX Runtime (`embodichain[policy-deploy]` installs GPU ORT); `format="pt2"`
+uses `torch.export` and preserves autograd through supported Torch operations.
 
 See the [NMG integration guide](../resources/models/policy/nmg.md) for bundle
 configuration and [planner guide](../overview/sim/motion/planners/neural_planner.md)

@@ -227,11 +227,12 @@ External providers use the public imports `embodichain.planner_registry` and
 Missing providers fail explicitly. The old flat observation and policy loader
 are removed; no v1 artifact compatibility is promised.
 
-NMG registers `nmg.integrations.embodichain.register_provider()` or its installed
-entry point. Its configuration supplies `bundle_path`, artifact `format`, an
-optional trusted manifest SHA256, `task_config`, `bindings` and `trajectory`.
-The NMG bundle owns control/feature semantics; NeuralMotionGenerator alone owns
-closed-loop progress, rewards/arrival rules, previous actions and termination.
+`planning/_nmg_onnx.py` provides EmbodiChain's built-in pure-ONNX `ModelBundle`
+provider for `nmg` unless explicitly overridden via `register_neural_provider()`. It accepts SHA256-pinned
+Hugging Face `pretrained` identifiers (`franka`, `piper`) or explicit
+`bundle_path` directories (`steps_per_goal=75` default), validating
+`manifest.json` and `policy.onnx` hashes and running the second-order
+braking-box rollout and quadratic trajectory upsampling via `TensorGraphExecutor`.
 EC's facade owns world/reference transforms, TCP transforms and joint/scene-row
 mapping. A position-only target cannot imply orientation for a translated TCP;
 the scene boundary rejects that ambiguity.
@@ -271,8 +272,7 @@ formats. Its preflight constructs/closes a public provider and caches its model
 specification; no private policy or ONNX observation metadata is inspected.
 Complete goal capacity controls support checks, independently of the model
 window. The benchmark owns case identities, scoring and retiming budgets.
-Raw and retimed results remain distinct rows. Examples require a supplied
-bundle and do not invent a released checkpoint. Validate the provider facade in
+Raw and retimed results remain distinct rows. Examples default to SHA256-pinned pretrained ONNX bundles when `--bundle-path` is omitted. Validate the provider facade in
 `tests/sim/motion/planners/test_neural_provider.py`, generic graph execution in
 `tests/learning/inference/test_executor.py`, and the real NMG integration in its
 own repository.

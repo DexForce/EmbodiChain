@@ -335,15 +335,6 @@ soap-film layer; it does not create a simulator World.
 .. autoclass:: DefaultMaterials
    :members: get_material_path
 
-embodichain.data.assets.planner_assets
---------------------------------------
-
-.. currentmodule:: embodichain.data.assets.planner_assets
-
-.. autosummary::
-
-   download_neural_planner_checkpoint
-
 embodichain.data.assets.policy_assets
 -------------------------------------
 
