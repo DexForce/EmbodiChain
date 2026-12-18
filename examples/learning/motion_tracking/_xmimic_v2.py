@@ -88,7 +88,7 @@ def _horizontal_error(
 class _Learner(FastXMimic):
     """Initialize only the G1 learner, without creating a second simulator."""
 
-    def __init__(self, c: Config) -> None:
+    def __init__(self, c: Config, *, xy_feedback: bool = False) -> None:
         self.cfg = c
         self.probes = False
         nets.MM_OUT = jnp.bfloat16
@@ -117,14 +117,16 @@ class _Learner(FastXMimic):
         )
         self.mirror = Mirror(meta["joint_names"], self.layout)
         # Keep obs_dim at 99 for upstream noise, model fitting and the CUDA ABI.
-        self.policy_obs_dim = self.obs_dim + 2
+        self.xy_feedback = xy_feedback
+        self.policy_obs_dim = self.obs_dim + (2 if xy_feedback else 0)
         self.sym = sym.build(self)
-        # Reflection leaves forward error unchanged and negates lateral error.
-        xy = (np.arange(2), np.array([1.0, -1.0], np.float32))
-        self.sym["obs"] = sym.cat(self.sym["obs"], xy)
-        self.sym["pi"]["dec"][0] = sym.cat(
-            sym.swap(c.z_dim), *([self.sym["obs"]] * c.hist)
-        )
+        if xy_feedback:
+            # Reflection leaves forward error unchanged and negates lateral error.
+            xy = (np.arange(2), np.array([1.0, -1.0], np.float32))
+            self.sym["obs"] = sym.cat(self.sym["obs"], xy)
+            self.sym["pi"]["dec"][0] = sym.cat(
+                sym.swap(c.z_dim), *([self.sym["obs"]] * c.hist)
+            )
         self.err_floor = np.concatenate(
             [
                 np.full((n,), v, np.float32)
@@ -145,8 +147,10 @@ class _Learner(FastXMimic):
         xi: jax.Array,
         frame: jax.Array,
     ) -> jax.Array:
-        """Append uncorrupted planar feedback to a frame or replay sequence."""
+        """Build a frame or replay sequence with optional planar feedback."""
         obs = self.mdp.add_noise(key, self.mdp.obs(motion, state, previous, xi, frame))
+        if not self.xy_feedback:
+            return obs
         error = _horizontal_error(state[0], state[1], motion.root_p[frame])
         return jnp.concatenate((obs, error), -1)
 
@@ -177,12 +181,27 @@ class _Learner(FastXMimic):
         taps: tuple | None = None,
         rows: tuple | None = None,
     ) -> tuple[jax.Array, dict]:
-        """Run best1 with a differentiable XY update after each fused transition.
+        """Run best1, adding a differentiable XY update only on explicit opt-in.
 
         The CUDA step normalizes only its original 99 channels. Keep its
         constants and noise packed at that width. Compute the new two channels
         from the predicted successor and the reference at the same time.
         """
+        if not self.xy_feedback:
+            return super().imagine(
+                pi,
+                pi_b,
+                wm,
+                wm_b,
+                critic,
+                critic_b,
+                motion,
+                start,
+                o_hist0,
+                keys,
+                taps=taps,
+                rows=rows,
+            )
         c = self.cfg
         mdp, H, K, J, D = (
             self.mdp,
@@ -416,12 +435,13 @@ def run(config: dict[str, Any], output: Path, motion_dir: Path) -> None:
         physics="newton",
         probe_physics="disabled",
     )
+    xy_feedback = config.get("xy_feedback", False)
     meta = dict(
         asdict(c),
         collector="newton",
         preset="xmimic-v2-best1",
-        obs_dim=101,
-        xy_feedback="robot_heading_v1",
+        obs_dim=101 if xy_feedback else 99,
+        xy_feedback="robot_heading_v1" if xy_feedback else None,
         randomize_com_once=True,
     )
     (output / "args.json").write_text(json.dumps(meta, indent=2))
@@ -436,7 +456,7 @@ def _learn(c: Config, stream: NewtonStream, output: Path, meta: dict[str, Any]) 
     started = time.perf_counter()
     if jax.default_backend() != "gpu" or jax.local_device_count() != 1:
         raise RuntimeError("Expose exactly one CUDA device to both JAX and Newton.")
-    learner = _Learner(c)
+    learner = _Learner(c, xy_feedback=meta["xy_feedback"] is not None)
     mo = learner.motion
     stream.validate(
         learner.meta["joint_names"],
