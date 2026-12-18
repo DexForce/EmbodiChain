@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from typing import Any
@@ -31,6 +32,7 @@ from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
     DexForceH1MotionEnv,
     _state,
 )
+from .config import validate_wm_cuda_graph
 from .world import build_algorithm
 from .loop import run_loop, save_weights, save_json
 from .checkpoint import capture_training, restore_training, validate_training
@@ -115,7 +117,11 @@ class _Run:
         expected = self.identity.copy()
         if not use_reference:
             expected.pop("actor_goal", None)
-        if data["recipe"] != self.recipe or data["h1"] != expected:
+        # Capture is an execution choice. Pre-graph checkpoints omit this key.
+        saved_recipe, current_recipe = deepcopy(data["recipe"]), deepcopy(self.recipe)
+        for recipe in (saved_recipe, current_recipe):
+            recipe["trainer"]["workflow"].pop("wm_cuda_graph", None)
+        if saved_recipe != current_recipe or data["h1"] != expected:
             raise ValueError(
                 "H1 recipe, training batch, motion or physical model mismatch"
             )
@@ -187,6 +193,7 @@ def _validate(cfg: dict) -> None:
     """Check loop bounds before allocating a DexUni world or a replay buffer."""
     trainer = cfg["trainer"]
     w = trainer["workflow"]
+    validate_wm_cuda_graph(w)
     if "recovery" in w:
         raise ValueError(
             "H1 recovery curricula are no longer supported. Use the RWM baseline for a new run."

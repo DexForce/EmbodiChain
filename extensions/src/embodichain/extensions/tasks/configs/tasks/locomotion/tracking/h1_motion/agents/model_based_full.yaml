@@ -16,6 +16,7 @@ trainer:
     buffer_steps: 1000
     prefill_steps: 64
     updates_per_collect: 0.4
+    wm_cuda_graph: true
     wm_batches: 10
     wm_horizon: 8
     wm_batch: 2048

@@ -299,3 +299,70 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     result = json.loads(policy_cli.run(args).read_text())
     assert result["pretrained"] == source
     assert result["cap"] == 251 and not result["full_horizon"]
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
+@pytest.mark.parametrize("context_dim", [0, 3])
+def test_world_graph_gradients_and_restore(context_dim: int) -> None:
+    """Exercise H1's empty context and G1's weighted, contextual loss across replay."""
+    from copy import deepcopy
+
+    from embodichain.extensions.models.dynamics.rwm import (
+        KinematicWorldModel,
+        KinematicWorldModelCfg,
+        RobotWorldModelObjective,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.world import (
+        _GraphWorldLearner,
+    )
+    from embodichain.learning.sl import SupervisedBatch, SupervisedLearner
+
+    torch.manual_seed(7)
+    fixture = Path(__file__).parents[1] / "fixtures/kinematics/seven_dof.urdf"
+    model = KinematicWorldModel(
+        fixture.read_text(),
+        KinematicWorldModelCfg(
+            joint_names=tuple(f"j{i}" for i in range(7)),
+            resting_position=(0.0,) * 7,
+            action_dim=7,
+            context_dim=context_dim,
+            hidden_dims=(32,),
+        ),
+    ).cuda()
+    weights = (1.0,) * 12 + (2.0,) * 14 if context_dim else ()
+    objective = RobotWorldModelObjective(
+        None, temporal_reduction="sum", error_weights=weights
+    )
+    reference = deepcopy(model)
+    eager = SupervisedLearner(
+        reference, objective, torch.optim.Adam(reference.parameters())
+    )
+    graph = _GraphWorldLearner(model, objective, torch.optim.Adam(model.parameters()))
+    state = torch.zeros(16, model.state_dim, device="cuda")
+    state[:, 3:12] = torch.eye(3, device="cuda").flatten()
+    for step in range(8):
+        if step == 4:
+            # The checkpoint contains optimizer moments and normalizers, never graph storage.
+            assert graph._graph.is_captured
+            saved = deepcopy(eager.state_dict())
+            graph.load_state_dict(saved)
+            assert graph._graph is None
+        actions = torch.randn(16, 3, 7, device="cuda")
+        context = torch.randn(16, 3, context_dim, device="cuda")
+        target = state[:, None].repeat(1, 3, 1)
+        target[:, :, 12:] = torch.randn_like(target[:, :, 12:]) * 0.02
+        batch = SupervisedBatch(
+            dict(initial_state=state, actions=actions, contexts=context),
+            target,
+            {"valid": torch.ones(16, 3, device="cuda", dtype=torch.bool)},
+        )
+        for net in (reference, model):
+            net.update_normalization(state, actions[:, 0], target[:, 0], context[:, 0])
+        expected = eager.update(batch)
+        actual = graph.update(batch)
+        assert actual == pytest.approx(expected, rel=2e-4, abs=1e-5)
+        for p, q in zip(model.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(p.grad, q.grad, atol=2e-5, rtol=3e-4)
+            torch.testing.assert_close(p, q)
+    assert graph._graph.is_captured

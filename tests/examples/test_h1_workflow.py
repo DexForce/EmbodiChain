@@ -168,6 +168,7 @@ def test_packaged_recipes(recipe: str) -> None:
     assert cfg["policy"]["cfg"]["action_dim"] == 31
     assert cfg["trainer"]["num_envs"] == 4096
     assert cfg["trainer"]["iterations"] == 10_000
+    assert cfg["trainer"]["workflow"]["wm_cuda_graph"] is True
 
 
 @pytest.mark.parametrize(
@@ -283,7 +284,7 @@ def _train_and_resume(directory: str) -> None:
             wm_horizon=2,
             wm_batch=8,
             wm_hidden=[32],
-            wm_batches=1,
+            wm_batches=4,
             prefill_steps=16,
             buffer_steps=32,
         )
@@ -299,6 +300,7 @@ def _train_and_resume(directory: str) -> None:
             run.initialize()
             before = run.net.actor.decoder[-1].weight.detach().clone()
             first = run.update()
+            assert run.world.learner._graph.is_captured
             assert not torch.equal(before, run.net.actor.decoder[-1].weight)
             assert first["physical_steps"] == 19 * 8
             assert first["imagined_steps"] == 4 * 8
@@ -314,7 +316,10 @@ def _train_and_resume(directory: str) -> None:
             )
             assert resumed.world.schedule.policy_updates == 1
             assert resumed.world.replay.size == run.world.replay.size
+            assert resumed.world.learner.num_updates == 4
             second = resumed.update()
+            assert resumed.world.learner.num_updates == 8
+            assert resumed.world.learner._graph.is_captured
             assert (
                 resumed.index == 2
                 and second["physical_steps"] > first["physical_steps"]
@@ -324,6 +329,7 @@ def _train_and_resume(directory: str) -> None:
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )
             del legacy["h1"]["actor_goal"]
+            del legacy["recipe"]["trainer"]["workflow"]["wm_cuda_graph"]
             torch.save(legacy, root / "legacy.pt")
             resumed.restore(root / "legacy.pt")
             assert not e.task.reference_displacement

@@ -12,7 +12,9 @@ without training, follow the [H1 inference and replay example](https://github.co
 Use `download_pretrained.py --robot h1` to select the H1 bundle.
 
 The `model_based_full` recipe uses 4,096 environments and 10,000 policy
-updates. The actor learns through a frozen world model during policy updates.
+updates. It replays the world-model loss and backward pass with CUDA Graphs.
+Set `trainer.workflow.wm_cuda_graph: false` to disable replay, including on
+resume. The actor learns through a frozen world model during policy updates.
 
 ```bash
 AGENTS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/h1_motion/agents

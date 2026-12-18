@@ -82,8 +82,15 @@ def normalize_recipe(config: dict[str, Any]) -> dict[str, Any]:
     return dict(trainer=trainer, policy=policy, algorithm=algorithm, workflow=workflow)
 
 
+def validate_wm_cuda_graph(workflow: dict[str, Any]) -> None:
+    """Reject ambiguous graph switches before allocating the physical scene."""
+    if not isinstance(workflow.get("wm_cuda_graph", False), bool):
+        raise ValueError("wm_cuda_graph must be a boolean")
+
+
 def validate_recipe(config: dict[str, Any]) -> None:
     """Check the G1/SuperMimic composition before allocating its environment."""
+    validate_wm_cuda_graph(config["workflow"])
     for path, block, expected in (
         (
             "trainer.learning_env",
@@ -111,6 +118,7 @@ def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
         "save_every",
         "log_every",
         "compile_mode",
+        "wm_cuda_graph",
         "episode_context_in_info",
         "wm_checkpoint",
         "collection_env",

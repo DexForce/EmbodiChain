@@ -98,7 +98,13 @@ and `eval-policy`. See
 `workflow.py` resolves recipes and budgets. `world.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
 `DifferentiableTrainer.update_once()`. The robot adapters own measured
-transitions and imagination. `loop.py` and `checkpoint.py` share logging,
+transitions and imagination. For CUDA fitting, `wm_cuda_graph` selects
+`_GraphWorldLearner` in `world.py`. It captures the complete-window loss
+and parameter gradients with `CUDAGraphCallable`. The supervised learner
+still owns clipping, finite checks and optimizer steps. Graph buffers are
+process-local and reset on restore. See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
+
+`loop.py` and `checkpoint.py` share logging,
 policy snapshots, trainer state and run manifests across G1 and H1 RWM.
 Commit `latest.pt` and the manifest before online evaluation. Trim interrupted
 metrics before any new phase records. G1 refills measured replay. H1 restores

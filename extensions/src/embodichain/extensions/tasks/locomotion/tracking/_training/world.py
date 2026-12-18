@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from copy import deepcopy
 import math
 import time
@@ -41,7 +42,8 @@ from embodichain.learning.rl.differentiable_trainer import (
     DifferentiableTrainer,
     DifferentiableTrainerCfg,
 )
-from embodichain.learning.sl import SupervisedLearner
+from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
+from embodichain.utils.cuda_graph import CUDAGraphCallable
 
 __all__: list[str] = []
 
@@ -58,6 +60,77 @@ def build_algorithm(block: dict, policy: Any, device: torch.device) -> Any:
     return build_algo(block["name"], cfg, policy, device)
 
 
+class _GraphWorldLearner(SupervisedLearner):
+    """Replay only complete RWM windows. Adam and all update checks stay eager."""
+
+    _graph: CUDAGraphCallable | None = None
+
+    def __getstate__(self) -> dict[str, Any]:
+        # G1 validates checkpoints on a deep copy. Streams and graphs belong
+        # to the live model and must never follow a copy or a checkpoint.
+        return {**vars(self), "_graph": None}
+
+    def load_state_dict(self, state: Mapping[str, Any]) -> None:
+        """Rebuild static buffers lazily after restoring the model and optimizer."""
+        super().load_state_dict(state)
+        self._graph = None
+
+    def _make_graph(self, device: torch.device) -> CUDAGraphCallable:
+        model, objective = self.model, self.objective
+        parameters = tuple(model.parameters())
+        weights = (
+            torch.tensor(objective.error_weights, dtype=torch.float32, device=device)
+            if objective.error_weights
+            else None
+        )
+
+        def gradients(
+            state: torch.Tensor,
+            actions: torch.Tensor,
+            contexts: torch.Tensor,
+            targets: torch.Tensor,
+        ) -> tuple[
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            tuple[torch.Tensor, ...],
+        ]:
+            loss, first, last, position = objective._complete_loss(
+                model, state, actions, contexts, targets, weights=weights
+            )
+            # Return the gradients as graph outputs. The learner clears .grad
+            # before each update, including on replay when Python does not run.
+            return (
+                loss.detach(),
+                first.detach(),
+                last.detach(),
+                position.detach(),
+                torch.autograd.grad(loss, parameters),
+            )
+
+        return CUDAGraphCallable(gradients, device=device, use_capture_guards=False)
+
+    def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
+        state = batch.inputs["initial_state"]
+        if not bool(batch.masks["valid"].all()):
+            return super()._loss_and_backward(batch)
+        if self._graph is None:
+            self._graph = self._make_graph(state.device)
+        loss, first, last, position, grads = self._graph(
+            state, batch.inputs["actions"], batch.inputs["contexts"], batch.targets
+        )
+        for parameter, grad in zip(self.model.parameters(), grads, strict=True):
+            parameter.grad = grad
+        return LossResult(
+            loss,
+            metrics=dict(
+                first_step_mse=first, last_step_mse=last, position_error_m=position
+            ),
+            weight=float(state.shape[0]),
+        )
+
+
 class OnlineWorld(ABC):
     """Shared online RWM cycle. Each robot supplies measured transitions and imagination."""
 
@@ -72,6 +145,8 @@ class OnlineWorld(ABC):
     ) -> None:
         """Bind the supervised learner, replay and fractional collection schedule."""
         self.world_config = flow
+        device = self.env.device
+        use_graph = flow.get("wm_cuda_graph", False) and device.type == "cuda"
         self.compile_mode = flow.get("compile_mode")
         self.phase_times = dict.fromkeys(
             (
@@ -86,14 +161,14 @@ class OnlineWorld(ABC):
             0.0,
         )
         self.first_call_seconds: dict[str, float] = {}
-        device = self.env.device
-        self.learner = SupervisedLearner(
+        learner = _GraphWorldLearner if use_graph else SupervisedLearner
+        self.learner = learner(
             self.model,
             RobotWorldModelObjective(
                 None,
                 temporal_reduction="sum",
                 error_weights=error_weights,
-                compile_mode=self.compile_mode,
+                compile_mode=None if use_graph else self.compile_mode,
             ),
             torch.optim.Adam(
                 self.model.parameters(),

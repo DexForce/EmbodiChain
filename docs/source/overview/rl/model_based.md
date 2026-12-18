@@ -77,6 +77,27 @@ count and retains each robot's task metrics. Compare evaluation reports by
 completion, coverage and mean normalized return within one task. The reward
 definitions and contact models differ across robots.
 
+### CUDA Graph replay for online world-model fitting
+
+The H1 `model_based_full` preset enables `trainer.workflow.wm_cuda_graph`.
+Set it to `false` to run the ordinary supervised update. G1 keeps its
+existing compilation settings by default. To opt in for G1, set
+`workflow.wm_cuda_graph` to `true`. With graph replay enabled on CUDA,
+the world-model loss bypasses `compile_mode`. Other compiled stages keep
+their settings. Recipes without the flag retain their previous behavior.
+
+The first two world-model updates warm up the model. The third captures
+and replays the forward loss and parameter gradients for complete windows
+of fixed batch size and horizon. Each call still advances the optimizer
+once. Sampling, normalization, gradient clipping, finite checks and Adam
+run outside the graph. Policy updates still differentiate through the
+frozen model. CPU fitting and incomplete windows use the ordinary path.
+
+The flag can change on resume. A checkpoint stores model parameters,
+normalization statistics and optimizer state. The next training process
+warms up and captures its own graph. When comparing throughput, exclude
+the initial warmup and capture after each launch or resume.
+
 G1 and H1 save `latest.pt` and the run manifest before evaluating an online
 update, even when periodic saves are disabled. If evaluation fails, the
 error propagates and the previous best policy stays available. To continue
