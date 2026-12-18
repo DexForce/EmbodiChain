@@ -19,7 +19,10 @@
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 import torch
@@ -130,12 +133,38 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
 
 
 @pytest.mark.gpu
+@pytest.mark.subprocess_sim
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
 @pytest.mark.parametrize(("env_id", "task_dir", "_agents"), TASK_CONFIGS)
 def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     env_id: str,
     task_dir: Path,
     _agents: tuple[str, ...],
+    tmp_path: Path,
+) -> None:
+    """Run GPU FD/CG-SHAC/PPO checks in a fresh process so NoRender never clashes with a shard's native renderer."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            env_id,
+            str(task_dir),
+            str(tmp_path),
+        ],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+    )
+    assert (
+        result.returncode == 0
+        and "standard diff mujoco gpu checks passed" in result.stdout
+    ), (result.stdout + result.stderr)
+
+
+def _exercise_standard_diff_mujoco_task_gpu(
+    env_id: str,
+    task_dir: Path,
     tmp_path: Path,
 ) -> None:
     """Verify multi-step FD gradients, CG-SHAC vs eager SHAC parity, and PPO rollout on GPU."""
@@ -284,3 +313,12 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     finally:
         env.close(exit_process=False)
         SimulationManager.flush_cleanup_queue()
+
+
+if __name__ == "__main__":
+    _exercise_standard_diff_mujoco_task_gpu(
+        sys.argv[1],
+        Path(sys.argv[2]),
+        Path(sys.argv[3]),
+    )
+    print("standard diff mujoco gpu checks passed")
