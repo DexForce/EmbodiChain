@@ -126,8 +126,13 @@ def test_proximal_contact_and_midpath_self_overlap_block_closure(
     args = (sheet, np.eye(4), [0, 0], [0.09, -0.09])
     with pytest.raises(GraspRejected, match="blocked:guard"):
         _sliders(tmp_path, proximal=True).solve(*args)
+    hand = _sliders(tmp_path, crossing=True)
+    postures = np.array([[0.0, 0.0], [0.027, -0.027], [0.04, -0.04]])
+    np.testing.assert_array_equal(
+        hand.self_collision_mask(postures), [False, True, False]
+    )
     with pytest.raises(GraspRejected, match="self:"):
-        _sliders(tmp_path, crossing=True).solve(*args)
+        hand.solve(*args)
 
 
 def test_concave_target_pregrasp_containment(

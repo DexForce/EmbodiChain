@@ -195,6 +195,9 @@ def _show(
             result = trial.get("reason") or statuses[i]
             if statuses[i] == "Failed":
                 result = f"Failed at {trial['failure_stage']}"
+            if "top_down" in data:
+                approach = "Top" if data["top_down"][i] else "Side"
+                result += f" · {approach} · preshape {data['preshape_id'][i]}"
             details.content = (
                 f"**{result}**  \n"
                 f"{len(points)} geometric contacts · cost {data['costs'][i]:.3f}"

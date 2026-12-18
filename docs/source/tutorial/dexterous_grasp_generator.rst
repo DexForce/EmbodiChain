@@ -24,8 +24,25 @@ The script locates the right hand through the BrainCo preset. Use
 ``--urdf PATH`` for a local copy of the same hand with its collision assets.
 The built-in cylinder is 44 mm in diameter and 140 mm tall. Choose
 ``--object box`` for a 40 × 35 × 140 mm box. Pass ``--mesh PATH`` for a
-closed, outward-oriented mesh in metres with its long axis along Z. The
-example preshape targets widths of 30–55 mm. Adapt it to other size ranges.
+closed, outward-oriented mesh in metres. Use Z up and orient the mesh as
+it should rest on the table. The same preset samples side and top grasps
+for all meshes. It targets antipodal spans of 30–55 mm.
+
+For example, generate a cube and run the full validation and arm sequence.
+
+.. code-block:: bash
+
+   python -c 'import trimesh; trimesh.creation.box(extents=[0.044]*3).export("cube.obj")'
+   python -m scripts.tutorials.grasp.dexterous_grasp_generator \
+       --headless --mesh cube.obj --open-preshapes 8 --count 96 --seed 19 \
+       --num-envs 144 --out outputs/revo1/cube
+   embodichain run-example sim/atomic_skill --skill place --gripper revo1 \
+       --grasps outputs/revo1/cube/validated.npz --headless --renderer no-render
+
+A mesh balanced on an edge or a vertex may roll before the hand arrives.
+The validator waits up to five simulated seconds for every arena to settle.
+If that times out, ``--geometry-only`` still lets you inspect the proposed
+poses and postures. They remain unverified.
 
 After validation, open the local Viser address printed by the script. Select
 a candidate frame or ID. **Geometry** displays the corresponding pregrasp
@@ -63,14 +80,15 @@ Generate paired poses and postures
    )
 
    mesh = trimesh.creation.cylinder(radius=0.022, height=0.14, sections=32)
-   hand = revo1_right_hand_cfg()
+   hand = revo1_right_hand_cfg(open_preshapes=8)
    urdf = BrainCoRevo1Cfg.from_dict({"side": "right"}).fpath
    generator = DexterousGraspPoseGenerator(
        hand_urdf=urdf,
        hand_cfg=hand,
        algorithm_cfg=DexterousGraspPoseGeneratorCfg(
            seed=19, proposal_count=96, max_candidates=96,
-           side_axis=(0., 0., 1.), approach_tolerance_deg=180.,
+           side_axis=(0., 0., 1.), include_top_down=True,
+           approach_tolerance_deg=180.,
            center_radius_m=0.018, approach_distance_m=0.08,
            support_plane=(0., 0., 1., -float(mesh.bounds[0, 2]) - 0.002),
        ),
@@ -92,10 +110,15 @@ Each entry in the returned list corresponds to one world-from-object input
 transform. The candidate dimension can be empty. Results are double-precision
 tensors on the object pose device. The CPU search caches the last mesh and
 the prepared hand. In the example, the world and object frames coincide.
-The tutorial samples above the midpoint of the upright object and within
-18 mm of its center. It checks an 8 cm approach and reserves 2 mm above
+The tutorial samples the upper half of the mesh within 18 mm of the
+bounds center. The side and top samplers each get half the proposal budget.
+Both cycle through the same resolved templates before joint ranking and
+deduplication. The generator checks an 8 cm approach and reserves 2 mm above
 the table at the mesh minimum for settling.
 
+* ``preshape_id`` is the zero-based template index. The Boolean ``top_down``
+  flags proposals from the top branch of the mixed sampler. The viewer
+  shows the sampling mode, template and geometric contact count.
 * ``poses`` contains world TCPs. Pass ``object_from_tcp`` directly to the
   validator after it settles the object. The runtime TCP transform is already
   applied. The independent Revo1 TCP coincides with the fixed palm.
@@ -109,6 +132,33 @@ the table at the mesh minimum for settling.
   and costs for each object. ``get_best_grasp_poses()`` returns a success
   mask, best world TCPs and contact qpos. Use only successful rows.
 
+Sample open hand postures
+-------------------------
+
+Use ``--open-preshapes N`` to request up to N distinct thumb angles (default
+8). Generation runs once per hand, before reading the object point pairs.
+
+#. The signed closing stroke determines the open limit of each moving joint.
+   The URDF mimic constraints tighten these limits. On Revo1 the four finger
+   flexion joints and thumb flexion start at zero. The independent thumb
+   base rotation is ``RIGHT_HAND_THUMB2``, the second actuator in command order.
+#. Evaluate at least 181 evenly spaced rotations across that joint's limits.
+   FK and link collision checks remove overlapping postures. Select N evenly
+   spaced indices from the valid samples, or all of them if fewer remain.
+   A single sample uses the middle valid index. The thumb base remains
+   fixed during closure and preload.
+#. Each posture uses the calibrated palm contact frame. With one opposing
+   tip group containing a single tip, a second group and calibrated pad
+   normals, the generator also estimates a fingertip frame. It traces the
+   closure with FK and selects an opposed pad span near the midpoint of the
+   hand's span range. This alignment shares the same joint positions. The
+   geometry solver still searches for actual contact on each mesh.
+
+Inspect ``generator.preshapes[rows.preshape_id[i].item()]`` to recover a
+candidate's starting joint values and alignment. For Revo1 eight angles
+usually give sixteen alignments. Allow at least twice as many proposals
+as alignments to visit each one in both branches when pairs are available.
+
 Adapt the hand
 --------------
 
@@ -116,16 +166,35 @@ Build a :class:`~embodichain.toolkits.graspkit.dex_grasp.DexterousHandCfg`
 with a fixed URDF palm root, named active joints and the palm-local TCP and
 contact frames. The contact frame origin locates the midpoint of an antipodal
 pair. X spans opposing surfaces and Z points in the approach direction.
-For side sampling set ``side_axis`` in the object frame. Other queries project
-the world approach direction perpendicular to the contact pair.
+For side sampling set ``side_axis`` in the object frame. Enable
+``include_top_down`` to also project its negative onto the plane perpendicular
+to each pair. The top branch skips pairs more than 45 degrees from horizontal
+relative to this axis. The supplied world approach direction ranks the side
+branch. Without a side axis, the sampler projects the world approach direction
+perpendicular to each pair.
 
-Each ``DexterousPreshapeCfg`` maps every active joint to a pregrasp value
-and signed closing direction. The stroke equals direction times group
-travel. Zero holds a joint fixed, as for thumb opposition in this preset.
-Use separate ``DexterousFingerCfg`` groups for independently moving fingers.
-Include all moving collision links and identify the required tip and its
-local pad region. The first obstruction stops a shared drive. A non-tip
+Give each ``DexterousPreshapeCfg`` a signed ``closing_direction`` for all
+active joints. The stroke equals direction times group travel. For automatic
+sampling, set ``sample_joint`` to a bounded zero-stroke coordinate and
+``sample_count`` to the desired number of values. Supply only the remaining
+zero-stroke coordinates in ``pregrasp_qpos``, using an empty dict if none
+remain. The hand must specify which joint controls opposition.
+
+For an explicit posture leave ``sample_joint`` unset, give every active
+joint a pregrasp value and optionally set ``jitter``, ``offset_m`` and
+``rotation_rad`` to adjust its joints, midpoint and palm angles.
+
+Use separate ``DexterousFingerCfg`` groups for
+independently moving fingers. Include all moving collision links and identify
+the tip and its local pad region. The first obstruction stops a shared drive. A non-tip
 obstruction that prevents tip contact rejects the proposal.
+
+The default empty ``required_tip_groups`` requires every fingertip to make
+contact. For Revo1 the preset requires the thumb tip and at least one of
+the other four tips. A finger that exhausts its stroke without touching stays
+at its pregrasp position with zero preload. Its links still participate in
+approach, clearance and self-collision checks. The separate ``contact_groups``
+setting governs physical validation.
 
 The solver keeps existing convex components. For a nonconvex collision mesh
 it decomposes the concave portion into ``hull_count`` pieces, four by default.
@@ -189,8 +258,8 @@ batching, replay and export workflow.
 
 .. _revo1-cylinder-pickup:
 
-Pick up the cylinder with a UR5
---------------------------------
+Pick up a validated mesh with a UR5
+------------------------------------
 
 The Atomic Skill example includes the pose and finger commands for
 validated cylinder grasp 57. You can run it directly with the right
@@ -208,17 +277,19 @@ to disable the viewer and rendering. From a source checkout,
 ``python -m scripts.tutorials.grasp.revo1_pick_place`` remains a shortcut
 for the full task.
 
-To try a grasp from your own cylinder validation, pass ``--grasps``.
-The example uses the first successful row unless you specify the original
-candidate ID. If your archive contains ID 57, run
+Pass ``--grasps`` to load the mesh and commands from a Revo1 validation.
+The scene centers the mesh over the support and computes the initial height
+from the mesh minimum. The object must fit the table and the arm workspace.
+The example uses the first successful row unless you specify an original
+candidate ID with ``--candidate-id``. IDs are local to a generation run.
 
 .. code-block:: bash
 
    embodichain run-example sim/atomic_skill --skill pickup --gripper revo1 \
-       --grasps outputs/revo1/cylinder/validated.npz --candidate-id 57
+       --grasps outputs/revo1/cylinder/validated.npz
 
 In ``examples/sim/atomic_skill/revo1.py``, ``GraspGoal`` identifies the
-settled cylinder. ``PickUpOptions.fixed_object_to_eef`` takes the selected
+settled object. ``PickUpOptions.fixed_object_to_eef`` takes the selected
 ``object_from_tcp`` transform. The IK tool frame is the palm root.
 ``revo1_gripper.py`` maps the six active joints by name to the ``eef``
 control part. The four mimic joints follow passively.
@@ -244,7 +315,7 @@ The hand approaches from 8 cm away. At a 10 ms control period, ``PickUp``
 closes over 40 steps, holds the final command for 20 steps and lifts 10 cm.
 For ``place``, the target lies 12 cm along world +Y. The example uses
 ``measured_object_from_tcp`` from the same validated row to account for
-how the cylinder settled in the hand. Multiplying the desired cylinder pose
+how the object settled in the hand. Multiplying the desired object pose
 by this transform gives the palm target at release. After opening,
 ``MoveEndEffector`` withdraws the hand while clearing the table.
 
@@ -259,6 +330,6 @@ Look in ``/tmp/atomic-skill/pickup`` or ``/tmp/atomic-skill/place``, or set
 ``--output-dir``. Alongside the standard example files, ``result.json``
 reports the physical checks. ``trajectory.npz`` stores per-step poses,
 joint measurements, commands and contacts. Check for opposing finger
-contact during lift and a stable, supported cylinder after release.
+contact during lift and a stable, supported object after release.
 A successful hand-only trial can still fail on the arm if the TCP is out
 of reach or the robot touches the table.

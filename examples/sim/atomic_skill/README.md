@@ -39,8 +39,9 @@ python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-
 Start with `pickup` to lift the cylinder and hold it for 1.2 seconds. Use
 `place` to pick it up, move it 12 cm, release it and watch it settle for
 1.2 seconds. Both commands use a single environment with a UR5, the right
-Revo1 hand and Default physics on CUDA. The example includes the validated
-pose and finger commands for cylinder grasp 57.
+Revo1 hand and Default physics on CUDA. The default [sample archive](revo1_sample.npz) contains the mesh and
+execution fields of all 36 validated grasps from the original side-grasp run.
+It starts at candidate 57. Passing `--grasps` replaces the entire archive.
 
 ```bash
 embodichain run-example sim/atomic_skill --skill pickup --gripper revo1
@@ -48,8 +49,11 @@ embodichain run-example sim/atomic_skill --skill place --gripper revo1
 ```
 
 Add `--headless --renderer no-render` to run without a viewer. To replay
-your own cylinder validation, add `--grasps path/to/validated.npz`. This
-selects the first row unless you supply an original ID such as `--candidate-id 57`.
+a [Revo1 mesh validation](../../../docs/source/tutorial/dexterous_grasp_generator.rst),
+add `--grasps path/to/validated.npz`. The example takes the mesh and the
+first successful row from that file. Use `--candidate-id ID` to select
+another row by its original proposal ID. The scene places the mesh at
+the support height using its lower bound.
 
 Read [revo1.py](revo1.py) for the `engine.make_invocation("pick_up", ...)`
 call. [revo1_gripper.py](revo1_gripper.py) configures the mount, palm TCP
@@ -58,7 +62,7 @@ from the same row as `PickUpOptions.fixed_object_to_eef`. Place uses that
 row's `measured_object_from_tcp` from the held grasp to plan release.
 
 The example compiles the complete motion before playback. Commands run
-at 100 Hz with four physics substeps per command. The cylinder is a free
+at 100 Hz with four physics substeps per command. The object is a free
 rigid body. The example checks contact, lift and release during simulation.
 Add `--save-video` with a renderer to record the motion at 50 fps.
 

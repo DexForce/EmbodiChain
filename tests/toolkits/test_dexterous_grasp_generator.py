@@ -167,3 +167,108 @@ def test_invalid_finger_direction_and_region(
     hand.preshapes[0].closing_direction["b"] = 0.0
     with pytest.raises(ValueError, match="nonzero travel"):
         _generator(sliders)
+
+
+def test_mixed_approaches_share_budget_across_preshapes(
+    sliders: tuple[Path, DexterousHandCfg],
+) -> None:
+    hand = sliders[1]
+    # A 2 mm move of the pair midpoint along the closing axis increases
+    # left travel and decreases right travel by the same distance.
+    hand.preshapes[1].offset_m = (0.002, 0.0, 0.0)
+    generator = _generator(
+        sliders,
+        side_axis=(0.0, 0.0, 1.0),
+        include_top_down=True,
+        approach_tolerance_deg=180.0,
+    )
+    rows = generator.get_grasp_candidates(**_query())[0]
+    assert rows.diagnostics["proposed"] == 6
+    assert len(rows.candidate_ids.unique()) == 6
+    for top in (True, False):
+        mask = rows.top_down == top
+        assert set(rows.preshape_id[mask].tolist()) == {0, 1}
+        np.testing.assert_allclose(
+            rows.object_from_palm[mask, 2, 2], -float(top), atol=1e-6
+        )
+    shifted = rows.qpos[rows.preshape_id == 1]
+    np.testing.assert_allclose(
+        shifted, np.tile([-0.017, 0.031], (len(shifted), 1)), atol=1e-6
+    )
+
+
+def test_optional_tip_stays_open_without_preload(
+    sliders: tuple[Path, DexterousHandCfg],
+) -> None:
+    hand = sliders[1]
+    for template in hand.preshapes:
+        template.closing_direction["a"] = 0.005
+    # The left tip cannot reach. Its pad restriction must not be applied
+    # to the right contact when the witnesses are packed.
+    hand.fingers[0].pad_normal = (0.0, 0.0, 1.0)
+    hand.required_tip_groups = (("left",), ("right",))
+    rejected = _generator(sliders).get_grasp_candidates(**_query())[0]
+    assert not len(rejected.qpos) and rejected.diagnostics["unreachable:left"] == 6
+    hand.required_tip_groups = (("left", "right"),)
+    generator = _generator(sliders)
+    rows = generator.get_grasp_candidates(**_query())[0]
+    assert len(rows.qpos) == 6
+    assert (rows.contact_mask.sum(dim=1) == 1).all()
+    assert (
+        rows.contact_link_ids[rows.contact_mask] == rows.link_names.index("right")
+    ).all()
+    torch.testing.assert_close(rows.qpos[:, 1], rows.pregrasp_qpos[:, 1])
+    targets = generator.preload_targets(rows)
+    torch.testing.assert_close(targets[:, 1], rows.pregrasp_qpos[:, 1])
+    assert (targets[:, 0] < rows.qpos[:, 0]).all()
+
+
+def test_sample_joint_opens_by_sign_and_stays_fixed(
+    sliders: tuple[Path, DexterousHandCfg],
+) -> None:
+    path, hand = sliders
+    # A bounded base rotation for the left slider. Both prismatic
+    # coordinates must start at zero despite opposite closing directions.
+    path.write_text(
+        path.read_text().replace(
+            '<joint name="a" type="prismatic"><parent link="root"/>',
+            """<link name="pivot"/>
+            <joint name="spread" type="revolute"><parent link="root"/><child link="pivot"/>
+                <axis xyz="1 0 0"/><limit lower="-.5" upper=".5"/></joint>
+            <joint name="a" type="prismatic"><parent link="pivot"/>""",
+        )
+    )
+    hand.joint_names = ("b", "a", "spread")
+    recipe = DexterousPreshapeCfg(
+        pregrasp_qpos={},
+        closing_direction={"a": 0.04, "b": -0.04, "spread": 0.0},
+        sample_joint="spread",
+        sample_count=3,
+    )
+    hand.preshapes = (recipe,)
+    hand.required_tip_groups = (("left",), ("right",))
+    hand.fingers[0].pad_normal = (1.0, 0.0, 0.0)
+    hand.fingers[1].pad_normal = (-1.0, 0.0, 0.0)
+    generator = _generator(sliders)
+    templates = generator.preshapes
+    assert len(templates) == 6
+    assert recipe.pregrasp_qpos == {}
+    for i, angle in enumerate((-0.5, 0.0, 0.5)):
+        palm, pads = templates[2 * i : 2 * i + 2]
+        assert (
+            palm.pregrasp_qpos
+            == pads.pregrasp_qpos
+            == {"a": 0.0, "b": 0.0, "spread": angle}
+        )
+        # Midpoint between asymmetric sliders is at X = -5 mm.
+        assert pads.offset_m[0] == pytest.approx(-0.005)
+    rows = generator.get_grasp_candidates(**_query())[0]
+    assert set(rows.preshape_id.tolist()) == set(range(6))
+    assert (rows.pregrasp_qpos[:, :2] == 0).all()
+    targets = generator.preload_targets(rows)
+    torch.testing.assert_close(rows.qpos[:, 2], rows.pregrasp_qpos[:, 2])
+    torch.testing.assert_close(targets[:, 2], rows.pregrasp_qpos[:, 2])
+
+    recipe.closing_direction["spread"] = 0.1
+    with pytest.raises(ValueError, match="zero-stroke"):
+        _generator(sliders)

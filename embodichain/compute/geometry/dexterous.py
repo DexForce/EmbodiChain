@@ -47,7 +47,7 @@ class GraspFinger:
     Args:
         joints: Independent coordinates commanded together.
         links: Collision links swept by the group, including mimic followers.
-        tip: Link required to reach the object at first contact.
+        tip: Link allowed to make first contact with the object.
     """
 
     joints: tuple[str, ...]
@@ -328,6 +328,15 @@ class DexterousHand:
                         return key
         return None
 
+    def self_collision_mask(self, qpos: np.ndarray) -> np.ndarray:
+        """Return a self-collision flag per independent posture in a (N, D) batch."""
+        if np.ndim(qpos) != 2:
+            raise ValueError("Expected a batch of independent joint positions")
+        poses = self.kin.fk(qpos)
+        return np.array(
+            [self._self_overlap(t[None]) is not None for t in poses], dtype=bool
+        )
+
     def _check_plane(self, path: np.ndarray, plane: np.ndarray) -> None:
         # Rotate the plane into each link frame instead of broadcasting many
         # link vertices into an array of transformed 3D points.
@@ -372,11 +381,15 @@ class DexterousHand:
         raise GraspRejected("approach_budget")
 
     def _recheck(
-        self, target: GraspTarget, final: np.ndarray, extra: tuple[str, ...], tol: float
+        self,
+        target: GraspTarget,
+        final: np.ndarray,
+        tips: tuple[str, ...],
+        extra: tuple[str, ...],
+        tol: float,
     ) -> list[ContactHit]:
         import coal
 
-        tips = tuple(f.tip for f in self.fingers)
         contacts = {}
         for name in self.parts:
             proxy = self._nearest(target, final, (name,))
@@ -416,6 +429,7 @@ class DexterousHand:
         support_plane: np.ndarray | None = None,
         approach: np.ndarray | None = None,
         additional_contacts: tuple[str, ...] = (),
+        required_tip_groups: tuple[tuple[str, ...], ...] = (),
     ) -> tuple[np.ndarray, list[ContactHit]]:
         """Advance each closing group to a strictly positive gap at most tol.
 
@@ -435,6 +449,9 @@ class DexterousHand:
             additional_contacts: Other links allowed within contact tolerance
                 at the final posture, including a static palm. Earlier
                 obstruction of a moving finger still disqualifies the grasp.
+            required_tip_groups: At least one tip per group must reach the target.
+                Empty requires every tip. Fingers that finish their stroke
+                without touching stay at their pregrasp positions.
 
         Returns:
             Active positions and object-frame witnesses in finger order, then
@@ -446,12 +463,18 @@ class DexterousHand:
             ValueError: Invalid pose, limits, group or query settings.
         """
         extra = tuple(additional_contacts)
-        if len(set(extra)) != len(extra) or not set(extra) <= self.parts.keys() - {
-            f.tip for f in self.fingers
-        }:
+        tips = tuple(f.tip for f in self.fingers)
+        tip_names = set(tips)
+        if (
+            len(set(extra)) != len(extra)
+            or not set(extra) <= self.parts.keys() - tip_names
+        ):
             raise ValueError(
                 "Additional contacts must be distinct non-tip collision links"
             )
+        required = required_tip_groups or tuple((tip,) for tip in tips)
+        if any(not group or not set(group) <= tip_names for group in required):
+            raise ValueError("Required tip groups must contain known fingertips")
         pre, end = np.asarray(q_pre, float), np.asarray(q_close, float)
         if pre.shape != (len(self.kin.active_names),) or end.shape != pre.shape:
             raise ValueError("Expected two independent joint vectors")
@@ -500,6 +523,7 @@ class DexterousHand:
         if approach is not None:
             self._check_approach(target, poses, np.asarray(approach, float), plane)
         alpha = np.zeros(len(self.fingers))
+        missed = set()
         live = set(range(len(self.fingers)))
         for step in range(192):
             for i in sorted(live):
@@ -516,7 +540,12 @@ class DexterousHand:
                             raise GraspRejected("blocked:" + hit.link)
                     live.remove(i)
                 elif alpha[i] >= 1:
-                    raise GraspRejected("unreachable:" + finger.tip)
+                    missed.add(finger.tip)
+                    if any(missed.issuperset(group) for group in required):
+                        raise GraspRejected("unreachable:" + finger.tip)
+                    g = self.groups[i]
+                    q[g] = pre[g]
+                    live.remove(i)
                 else:
                     alpha[i] = min(1.0, alpha[i] + 0.90 * hit.gap / speeds[i])
                     g = self.groups[i]
@@ -536,4 +565,5 @@ class DexterousHand:
             raise GraspRejected("self:" + str(overlap))
         if plane is not None:
             self._check_plane(T @ path, plane)
-        return q, self._recheck(target, T @ path[-1], extra, tol)
+        reached = tuple(tip for tip in tips if tip not in missed)
+        return q, self._recheck(target, T @ path[-1], reached, extra, tol)

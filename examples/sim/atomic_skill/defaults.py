@@ -147,10 +147,10 @@ def _add_gripper_args(
         "--gripper",
         choices=("default", "so101", "revo1") if allow_so101 else ("default", "revo1"),
         default="default",
-        help="UR5 hand preset. Revo1 uses a cylinder for pickup and place.",
+        help="UR5 hand preset. Revo1 accepts a validated grasp for pickup and place.",
     )
     parser.add_argument(
-        "--grasps", help="Revo1 cylinder validated.npz (default: built-in grasp 57)."
+        "--grasps", help="Revo1 validated.npz (defaults to the packaged sample)."
     )
     parser.add_argument(
         "--candidate-id", type=int, help="Revo1 candidate ID in the validation archive."
@@ -158,7 +158,7 @@ def _add_gripper_args(
 
 
 def _validate_gripper(args: argparse.Namespace | AtomicSkillRunCfg) -> None:
-    """Keep the calibrated cylinder separate from parallel-jaw sampling."""
+    """Keep validated Revo1 grasps separate from parallel-jaw sampling."""
     if args.gripper != "revo1":
         if args.grasps is not None or args.candidate_id is not None:
             raise ValueError("--grasps and --candidate-id require --gripper revo1")
@@ -170,7 +170,7 @@ def _validate_gripper(args: argparse.Namespace | AtomicSkillRunCfg) -> None:
     count = args.variants if isinstance(args, AtomicSkillRunCfg) else args.num_envs
     if args.physics != "default" or count != 1:
         raise ValueError(
-            "Revo1 runs one calibrated cylinder. Use --physics default and --variants 1."
+            "Revo1 runs one validated grasp. Use --physics default and --variants 1."
         )
     if args.device is None:
         args.device = f"cuda:{args.gpu_id}"

@@ -296,10 +296,16 @@ not establish physical grasp success or read a hidden reference trajectory.
 ## Dexterous hands
 
 Use `embodichain.toolkits.graspkit.dex_grasp.DexterousGraspPoseGenerator` with
-an explicit URDF and `DexterousHandCfg`. Each named preshape gives the starting
-positions and signed stroke of the active joints. The solver advances each
-independent group to contact, expands mimic joints and checks the
-original collision surfaces. Candidate IDs bind the TCP,
+an explicit URDF and `DexterousHandCfg`. Explicit preshapes give starting
+positions, signed stroke and optional palm offsets. For automatic preshapes
+specify a bounded, non-closing `sample_joint`, a `sample_count` and the signed
+strokes. Moving joints start at their open limits. FK rejects self-collisions
+and can estimate a second alignment from opposing finger pads. Revo1 samples
+eight thumb-base angles by default. Set `side_axis` and
+`include_top_down=True` to split the proposal budget across side and top
+approaches. The solver expands mimic joints and checks the original collision
+surfaces. An empty `required_tip_groups` requires all tips. Otherwise one
+tip per group must reach the target. Unreached fingers remain open. Candidate IDs bind the TCP,
 contact posture and contact witnesses through ranking and deduplication.
 
 Use `object_from_tcp` and the same row's pregrasp, contact and preloaded

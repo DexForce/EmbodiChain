@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Cylinder scene, playback and physical checks shared by Revo1 pickup and place."""
+"""Mesh scene, playback and physical checks shared by Revo1 pickup and place."""
 
 from __future__ import annotations
 
@@ -46,16 +46,29 @@ from examples.sim.atomic_skill.support import (
     replay_trajectory,
 )
 
-__all__ = ["CylinderScene"]
+__all__ = ["Revo1Scene"]
 
-_START = (0.55, 0.0, 0.25)
+_SUPPORT = (0.55, 0.0, 0.18)
 _CAMERA = ((1.02, -0.75, 0.72), (0.34, 0.02, 0.27), (0.0, 0.0, 1.0))
 
 
 def _scene(sim: SimulationManager, gripper: Revo1Gripper):
+    import trimesh
+
     robot = sim.add_robot(gripper.robot_cfg)
-    x, y, center_z = _START
-    z = center_z - 0.070
+
+    x, y, z = _SUPPORT
+    mesh = trimesh.Trimesh(gripper.mesh_vertices, gripper.mesh_triangles, process=False)
+    # Position the mesh origin so its bounds rest on the support, even when
+    # the mesh is exported in a frame away from its geometric center.
+    origin = np.array([x, y, z]) - np.r_[mesh.bounds.mean(0)[:2], mesh.bounds[0, 2]]
+    collision = (
+        MeshCollisionCfg()
+        if mesh.is_convex
+        else MeshCollisionCfg(
+            approximation="convex_decomposition", max_hulls=16, acd_method="coacd"
+        )
+    )
     table_size = [0.16, 0.44, 0.05]
     table_center = [x, y + 0.06, z - 0.025]
     support = sim.add_rigid_object(
@@ -68,22 +81,22 @@ def _scene(sim: SimulationManager, gripper: Revo1Gripper):
     )
     obj = sim.add_rigid_object(
         RigidObjectCfg(
-            uid="cylinder",
+            uid="object",
             shape=MeshCfg(
                 vertices=gripper.mesh_vertices,
                 triangles=gripper.mesh_triangles,
-                collision=MeshCollisionCfg(),
+                collision=collision,
                 visual_material=VisualMaterialCfg(
-                    uid="cylinder_orange",
+                    uid="object_orange",
                     base_color=[1.0, 0.32, 0.035, 1.0],
                     roughness=0.55,
                 ),
             ),
-            init_pos=[x, y, center_z + 0.001],
+            init_pos=(origin + [0.0, 0.0, 0.001]).tolist(),
             attrs=RigidBodyPhysicsCfg.from_dict(
                 {
                     "mass_props": {"mass": 0.1},
-                    # Keep small rolling contacts on the base of the cylinder resolved after release.
+                    # Resolve small rolling contacts after release.
                     "rigid_props": {
                         "min_position_iters": 16,
                         "min_velocity_iters": 4,
@@ -113,12 +126,13 @@ def _scene(sim: SimulationManager, gripper: Revo1Gripper):
         robot,
         obj,
         sensor,
+        origin,
         dict(table_z=z, table_center=table_center, table_size=table_size),
     )
 
 
-class CylinderScene:
-    """Set up a supported cylinder and verify the motion during playback."""
+class Revo1Scene:
+    """Set up a supported mesh and verify the motion during playback."""
 
     def __init__(
         self,
@@ -132,11 +146,9 @@ class CylinderScene:
         self.out.mkdir(parents=True, exist_ok=True)
         self.sim = create_tutorial_simulation(args, default_num_substeps=4)
         self.gripper = gripper
-        robot, obj, sensor, self.table = _scene(self.sim, gripper)
-        self.robot, self.cylinder, self.sensor = robot, obj, sensor
-        self.cylinder_semantics = ObjectSemantics(
-            Affordance(), {}, obj.uid, label="cylinder"
-        )
+        robot, obj, sensor, origin, self.table = _scene(self.sim, gripper)
+        self.robot, self.obj, self.sensor = robot, obj, sensor
+        self.obj_semantics = ObjectSemantics(Affordance(), {}, obj.uid, label="object")
         arm_ids = robot.get_joint_ids("arm")
         self.driven = arm_ids + robot.get_joint_ids("eef")
         hand = revo1_right_hand_cfg()
@@ -147,11 +159,11 @@ class CylinderScene:
         ]
         self.trace = []
         self.phases = []
-        self.place_target = np.array(_START)
+        self.place_target = origin.copy()
         # The robot preset already contains the pregrasp, including mimic joints.
         q = robot.get_qpos().clone()
         pre = q.new_tensor(gripper.object_from_tcp)
-        pre[:3, 3] += q.new_tensor(_START) - pre_grasp_distance * pre[:3, 2]
+        pre[:3, 3] += q.new_tensor(origin) - pre_grasp_distance * pre[:3, 2]
         ok, start = robot.compute_ik(pre[None], joint_seed=q[:, arm_ids], name="arm")
         if not bool(ok.all()):
             raise RuntimeError("Pregrasp is outside the arm workspace")
@@ -164,8 +176,8 @@ class CylinderScene:
         self.sim.disable_gizmo(robot.uid)
 
     def release_pose(self, offset_y: float) -> torch.Tensor:
-        """Map the desired cylinder position to the paired palm pose."""
-        self.place_target[1] = _START[1] + offset_y
+        """Map the desired object position to the paired palm pose."""
+        self.place_target[1] = float(self.start[1, 3]) + offset_y
         release = self.start.new_tensor(self.gripper.measured_object_from_tcp)
         release[:3, 3] += release.new_tensor(self.place_target)
         release[2, 3] += 0.002
@@ -244,14 +256,14 @@ class CylinderScene:
                     or bool(contacts[3:].any())
                 ):
                     raise RuntimeError(
-                        "Cylinder did not lift with opposing finger contact"
+                        "Object did not lift with opposing finger contact"
                     )
             elif i == released:
                 if not bool(contacts[3]) or bool(contacts[[2, 4, 5]].any()):
-                    raise RuntimeError("The cylinder was not released onto the support")
+                    raise RuntimeError("The object was not released onto the support")
 
         wait = prepare_tutorial_scene(
-            self.sim, self.args, "Press Enter to grasp the cylinder..."
+            self.sim, self.args, "Press Enter to grasp the object..."
         )
         if self.sim.viewer is not None:
             self.sim.viewer.set_look_at(
@@ -311,7 +323,7 @@ class CylinderScene:
         self.trace.append(
             (
                 self.robot.body_data.body_link_pose[0].clone(),
-                self.cylinder.get_local_pose(to_matrix=True)[0].clone(),
+                self.obj.get_local_pose(to_matrix=True)[0].clone(),
                 self.robot.get_qpos()[0].clone(),
                 q[0, self.driven].clone(),
                 evidence[0],

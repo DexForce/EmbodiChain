@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Generate, validate and browse upright side grasps with a Revo1 right hand.
+"""Generate, validate and browse side and top grasps with a Revo1 right hand.
 
 Run with --geometry-only for an FK preview, --headless for batch export, or
 --replay DIR to inspect a previously exported run without simulating again.
@@ -52,6 +52,12 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--seed", type=int, default=19)
     parser.add_argument(
+        "--open-preshapes",
+        type=int,
+        default=8,
+        help="Maximum number of thumb-base angles to sample with open fingers",
+    )
+    parser.add_argument(
         "--mu", type=float, default=0.8, help="Hand and object friction in simulation"
     )
     parser.add_argument("--mass", type=float, default=0.1, help="Object mass in kg")
@@ -76,6 +82,8 @@ def _parse_args() -> argparse.Namespace:
         parser.error(
             "--replay opens an existing run in Viser and takes no generation options"
         )
+    if args.open_preshapes < 1 or args.count < 1:
+        parser.error("Require positive --open-preshapes and --count")
     if (
         args.num_envs < 1
         or not 0 <= args.mu < np.inf
@@ -140,6 +148,13 @@ def _validate(
         attrs=RigidBodyPhysicsCfg.from_dict(
             {
                 "mass_props": {"mass": args.mass},
+                # Match the freely moving body in the mounted-arm example.
+                "rigid_props": {
+                    "min_position_iters": 16,
+                    "min_velocity_iters": 4,
+                    "angular_damping": 0.2,
+                    "linear_damping": 0.2,
+                },
                 "material_props": {
                     "static_friction": args.mu,
                     "dynamic_friction": args.mu,
@@ -275,12 +290,13 @@ def _generate(args: argparse.Namespace) -> None:
 
         urdf = Path(BrainCoRevo1Cfg.from_dict({"side": "right"}).fpath)
     urdf = urdf.resolve()
-    hand = revo1_right_hand_cfg()
+    hand = revo1_right_hand_cfg(open_preshapes=args.open_preshapes)
     algorithm = DexterousGraspPoseGeneratorCfg(
         proposal_count=args.count,
         max_candidates=args.count,
         seed=args.seed,
         side_axis=(0.0, 0.0, 1.0),
+        include_top_down=True,
         approach_tolerance_deg=180.0,
         center_radius_m=0.018,
         # Match the validator's straight approach. In object coordinates
@@ -293,6 +309,8 @@ def _generate(args: argparse.Namespace) -> None:
     generator = DexterousGraspPoseGenerator(
         hand_urdf=urdf, hand_cfg=hand, algorithm_cfg=algorithm
     )
+    # Persist the resolved posture for each preshape_id, including FK anchors.
+    hand.preshapes = generator.preshapes
     # World and object coordinates coincide during synthesis. Simulation places
     # the target on its support and takes the object-relative TCP transform.
     # Sample above the midpoint to leave space below the palm.
@@ -323,6 +341,7 @@ def _generate(args: argparse.Namespace) -> None:
             "pregrasp_qpos",
             "qpos_full",
             "preshape_id",
+            "top_down",
             "costs",
             "contact_points",
             "contact_hand_points",

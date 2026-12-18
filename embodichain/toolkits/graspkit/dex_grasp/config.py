@@ -36,7 +36,7 @@ _IDENTITY = tuple(tuple(row) for row in np.eye(4).tolist())
 
 @configclass
 class DexterousFingerCfg:
-    """One independently stopping closing group with a required contact link.
+    """One independently stopping closing group with a designated contact link.
 
     All moving collision links of this group must be included in ``links``.
     To restrict contact to part of the tip, set an axis and lower projection
@@ -60,7 +60,7 @@ class DexterousFingerCfg:
 class DexterousPreshapeCfg:
     """Named independent-joint start positions and signed relative motion.
 
-    Both mappings cover every active joint. Zero direction holds a joint
+    For explicit postures both mappings cover every active joint. Zero direction holds a joint
     fixed. Optional symmetric jitter moves both start and end by the same
     amount. All positions use native SI joint units (radians or metres).
     """
@@ -68,6 +68,17 @@ class DexterousPreshapeCfg:
     pregrasp_qpos: dict[str, float] = MISSING
     closing_direction: dict[str, float] = MISSING
     jitter: dict[str, float] = {}
+    offset_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    """Shift the expected pair midpoint in palm coordinates for this preshape."""
+    rotation_rad: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    """Add to the hand's XYZ rotation bounds before applying the YXZ rotation."""
+    sample_joint: str | None = None
+    """Sweep this non-closing coordinate over its coupled URDF limits.
+    In this mode pregrasp_qpos gives only the other fixed joint values.
+    Moving joints start at their open limit, opposite the closing direction.
+    """
+    sample_count: int = 8
+    """Maximum collision-free joint values retained per sweep."""
 
 
 @configclass
@@ -97,6 +108,8 @@ class DexterousHandCfg:
     """Extra links eligible for simultaneous contact, e.g. the palm."""
     contact_groups: tuple[tuple[str, ...], ...] = ()
     """Link groups for physical validation, independent of fingertip regions."""
+    required_tip_groups: tuple[tuple[str, ...], ...] = ()
+    """Require one geometric contact per group of tips. Empty requires all tips."""
 
 
 @configclass
@@ -123,6 +136,8 @@ class DexterousGraspPoseGeneratorCfg:
     nms_distance_m: float = 0.003
     nms_angle_rad: float = 0.08
     nms_joint_tolerance: float = 0.02
+    include_top_down: bool = False
+    """Share the proposal budget between side approaches and negative side_axis."""
 
     def __post_init__(self) -> None:
         for name in (
@@ -151,6 +166,8 @@ class DexterousGraspPoseGeneratorCfg:
             value = getattr(self, name)
             if not np.isfinite(value) or value < 0:
                 raise ValueError(f"Expected finite nonnegative {name}")
+        if self.include_top_down and self.side_axis is None:
+            raise ValueError("include_top_down requires side_axis")
         if (
             self.approach_tolerance_deg > 180
             or self.ray_deviation_angle > np.pi

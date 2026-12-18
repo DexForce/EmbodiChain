@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""A UR5 with a Revo1 right hand and one validated cylinder grasp."""
+"""A UR5 with a Revo1 right hand and a validated mesh grasp."""
 
 from __future__ import annotations
 
@@ -35,65 +35,6 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
 
 __all__ = ["Revo1Gripper", "load_revo1_gripper"]
-
-
-# Cylinder candidate 57 from the Revo1 validation tutorial. Keep the original
-# precision so the packaged example and a validated.npz replay start identically.
-_OBJECT_FROM_TCP = [
-    [
-        -0.21669557911626608,
-        0.9465278799071561,
-        -0.23901464086940435,
-        -0.11225303153795108,
-    ],
-    [
-        -0.12491241828679335,
-        0.21593665950211477,
-        0.9683843487173949,
-        -0.08506492761563954,
-    ],
-    [
-        0.9682148076481847,
-        0.23970050404939075,
-        0.07144056697183165,
-        -0.03173107794904616,
-    ],
-    [0.0, 0.0, 0.0, 1.0],
-]
-# Measured after the same candidate passed lift, shake and hold.
-_HELD_OBJECT_FROM_TCP = [
-    [
-        -0.3316963016986847,
-        0.8839726448059082,
-        -0.3294994533061981,
-        -0.09550190716981888,
-    ],
-    [
-        -0.13511107861995697,
-        0.30115896463394165,
-        0.9439534544944763,
-        -0.09359224140644073,
-    ],
-    [0.9336608648300171, 0.357624888420105, 0.019541174173355103, -0.04067598283290863],
-    [0.0, 0.0, 0.0, 1.0],
-]
-_PREGRASP = [0.04, 1.0836748745026454, 0.025, 0.025, 0.025, 0.025]
-_CONTACT = [
-    0.24615161585170722,
-    1.0836748745026454,
-    0.3555536783411748,
-    0.46361497668627594,
-    0.5337411514232259,
-    0.468662317304463,
-]
-_GRASP = [
-    0.3661516158517072,
-    1.0836748745026454,
-    0.4605536783411748,
-    0.49361497668627596,
-    0.5337411514232259,
-    0.468662317304463,
-]
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +68,7 @@ class Revo1Gripper:
 
 def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray) -> RobotCfg:
     hand = HandFK(source.fpath, active_names=source.control_parts["eef"])
-    # UR5 IK seed 8 cm behind candidate 57 along the palm Z axis.
+    # One IK seed shared by all candidate pregrasps.
     arm = [-0.200686, -1.685317, -2.089106, 4.039072, -1.982624, 1.752506]
     # Align the hand's +Y finger direction with the flange's +Z. Use the same
     # mounting offset in the physical assembly and in the analytic solver.
@@ -181,56 +122,56 @@ def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray) -> RobotCfg:
 def load_revo1_gripper(
     grasps: str | Path | None = None, candidate_id: int | None = None
 ) -> Revo1Gripper:
-    """Use the built-in cylinder grasp or select a row from a validation archive.
+    """Load a mesh and its paired commands from a validation archive.
 
     Args:
-        grasps: Path to a right-hand cylinder validated.npz. Defaults to the
-            built-in sample, or the tutorial output if a different ID is given.
+        grasps: Right-hand validated.npz. Defaults to the packaged sample archive.
         candidate_id: Original generator ID. Defaults to the first validated row.
     """
     source = BrainCoRevo1Cfg.from_dict({"side": "right"})
     joints = tuple(source.control_parts["eef"])
-    if grasps is None and candidate_id in (None, 57):
-        import trimesh
-
-        cylinder = trimesh.creation.cylinder(radius=0.022, height=0.14, sections=32)
-        vertices, triangles = np.asarray(cylinder.vertices), np.asarray(cylinder.faces)
-        candidate_id = 57
-        pose = np.array(_OBJECT_FROM_TCP)
-        held = np.array(_HELD_OBJECT_FROM_TCP)
-        pregrasp, contact, target = np.array([_PREGRASP, _CONTACT, _GRASP])
-    else:
-        path = Path(
-            grasps or "outputs/dexterous_grasps/revo1_validation/cylinder/validated.npz"
-        )
-        with np.load(path, allow_pickle=False) as data:
-            if "measured_object_from_tcp" not in data:
-                raise ValueError("Expected a validated Revo1 grasp archive")
-            ids = data["candidate_ids"]
-            if not len(ids):
-                raise ValueError("No successful grasps in the validation archive")
-            if candidate_id is None:
-                candidate_id = int(ids[0])
-            matches = np.flatnonzero(ids == candidate_id)
-            if len(matches) != 1:
-                raise ValueError(
-                    f"Expected one validated grasp with ID {candidate_id}, found {len(matches)}"
-                )
-            row = matches[0]
-            vertices, triangles = data["mesh_vertices"], data["mesh_triangles"]
-            if not np.allclose(
-                np.ptp(vertices, axis=0), [0.044, 0.044, 0.14], atol=1e-6
-            ):
-                raise ValueError("Expected the Revo1 tutorial cylinder in metres")
-            names = data["joint_names"].tolist()
-            if sorted(names) != sorted(joints):
-                raise ValueError("Expected a Revo1 right-hand validation archive")
-            order = [names.index(name) for name in joints]
-            pose = data["object_from_tcp"][row]
-            held = data["measured_object_from_tcp"][row]
-            pregrasp = data["pregrasp_qpos"][row, order]
-            contact = data["contact_qpos"][row, order]
-            target = data["target_qpos"][row, order]
+    path = (
+        Path(grasps)
+        if grasps is not None
+        else Path(__file__).with_name("revo1_sample.npz")
+    )
+    with np.load(path, allow_pickle=False) as data:
+        if "measured_object_from_tcp" not in data:
+            raise ValueError("Expected a validated Revo1 grasp archive")
+        ids = data["candidate_ids"]
+        if not len(ids):
+            raise ValueError("No successful grasps in the validation archive")
+        if candidate_id is None:
+            candidate_id = int(ids[0])
+        matches = np.flatnonzero(ids == candidate_id)
+        if len(matches) != 1:
+            raise ValueError(
+                f"Expected one validated grasp with ID {candidate_id}, found {len(matches)}"
+            )
+        row = matches[0]
+        vertices, triangles = data["mesh_vertices"], data["mesh_triangles"]
+        if (
+            vertices.ndim != 2
+            or vertices.shape[1] != 3
+            or not len(vertices)
+            or not np.isfinite(vertices).all()
+            or triangles.ndim != 2
+            or triangles.shape[1] != 3
+            or not len(triangles)
+            or triangles.dtype.kind not in "iu"
+            or triangles.min() < 0
+            or triangles.max() >= len(vertices)
+        ):
+            raise ValueError("Expected a valid triangle mesh in metres")
+        names = data["joint_names"].tolist()
+        if sorted(names) != sorted(joints):
+            raise ValueError("Expected a Revo1 right-hand validation archive")
+        order = [names.index(name) for name in joints]
+        pose = data["object_from_tcp"][row]
+        held = data["measured_object_from_tcp"][row]
+        pregrasp = data["pregrasp_qpos"][row, order]
+        contact = data["contact_qpos"][row, order]
+        target = data["target_qpos"][row, order]
 
     return Revo1Gripper(
         robot_cfg=_robot_cfg(source, pregrasp),

@@ -32,7 +32,12 @@ from embodichain.compute.geometry.dexterous import (
     GraspRejected,
     GraspTarget,
 )
-from .config import DexterousHandCfg, DexterousGraspPoseGeneratorCfg
+from .config import (
+    DexterousHandCfg,
+    DexterousGraspPoseGeneratorCfg,
+    DexterousPreshapeCfg,
+)
+from ._preshape import _expand_preshapes
 from ._proposals import _pose, _proposals, _templates, _unit
 
 __all__ = ["DexterousGraspPoseGenerator", "DexterousGraspCandidates"]
@@ -45,7 +50,9 @@ class DexterousGraspCandidates:
     All tensors share a leading candidate dimension. Positions and normals
     are in the object frame except ``poses``, which contains world TCPs.
     Only masked contact entries are valid. Link indices refer to ``link_names``.
-    ``qpos`` is first contact, in ``joint_names`` order, without preload.
+    ``preshape_id`` is the template index and ``top_down`` marks the top branch
+    of a mixed search. ``qpos`` is the first-contact posture in ``joint_names``
+    order, without preload. Unreached fingers stay at ``pregrasp_qpos``.
     """
 
     poses: torch.Tensor
@@ -53,6 +60,7 @@ class DexterousGraspCandidates:
     object_from_palm: torch.Tensor
     candidate_ids: torch.Tensor
     preshape_id: torch.Tensor
+    top_down: torch.Tensor
     pregrasp_qpos: torch.Tensor
     qpos: torch.Tensor
     qpos_full: torch.Tensor
@@ -73,6 +81,7 @@ class DexterousGraspCandidates:
 class _Solution:
     index: int
     template: int
+    top_down: bool
     pose: np.ndarray
     pre: np.ndarray
     q: np.ndarray
@@ -133,8 +142,20 @@ class DexterousGraspPoseGenerator:
             ignored_pairs=hand_cfg.ignored_pairs,
             active_names=hand_cfg.joint_names,
         )
+        self._tips = {f.tip: f for f in self._calibration.fingers}
+        if any(
+            not group or not set(group) <= self._tips.keys()
+            for group in self._calibration.required_tip_groups
+        ):
+            raise ValueError("Required tip groups must contain known fingertips")
+        self._calibration.preshapes = _expand_preshapes(self._hand, self._calibration)
         self._templates = _templates(self._hand, self._calibration)
         self._prepared: tuple[GraspTarget, np.ndarray] | None = None
+
+    @property
+    def preshapes(self) -> tuple[DexterousPreshapeCfg, ...]:
+        """Resolved hand postures and alignments indexed by candidate preshape_id."""
+        return tuple(t.copy() for t in self._calibration.preshapes)
 
     @property
     def link_names(self) -> tuple[str, ...]:
@@ -181,9 +202,11 @@ class DexterousGraspPoseGenerator:
             scale[group] = finger.preload_scale
         end = rows.pregrasp_qpos + stroke
         command = rows.qpos + ratio * rows.qpos.new_tensor(scale) * stroke
-        return torch.where(
+        clamped = torch.where(
             stroke >= 0, torch.minimum(command, end), torch.maximum(command, end)
         )
+        # Unreached groups have zero displacement and must remain open.
+        return torch.where(rows.qpos == rows.pregrasp_qpos, rows.qpos, clamped)
 
     def _prepare(
         self, vertices: torch.Tensor | np.ndarray, faces: torch.Tensor | np.ndarray
@@ -258,9 +281,13 @@ class DexterousGraspPoseGenerator:
                 approach * cfg.approach_distance_m if cfg.approach_distance_m else None
             ),
             additional_contacts=self._calibration.additional_contacts,
+            required_tip_groups=self._calibration.required_tip_groups,
         )
         transforms = pose @ self._hand.kin.fk(q)
-        for f, hit in zip(self._calibration.fingers, hits):
+        for hit in hits:
+            f = self._tips.get(hit.link)
+            if f is None:
+                continue
             t = transforms[self._hand.idx[hit.link]]
             local = t[:3, :3].T @ (hit.hand_point - t[:3, 3])
             normal = t[:3, :3].T @ hit.inward
@@ -301,26 +328,36 @@ class DexterousGraspPoseGenerator:
             else None
         )
         rng = np.random.default_rng([cfg.seed, 1])
-        options = _proposals(target, pairs, self._calibration, cfg, direction, region)
         counts = Counter()
         solutions = []
-        for index, (pose, approach, cost) in enumerate(options):
-            counts["proposed"] += 1
-            if approach @ direction < threshold - 1.0e-8:
-                counts["approach_direction"] += 1
-                continue
-            template_id = index % len(self._templates)
-            t = self._templates[template_id]
-            pre = t.start + rng.uniform(-t.jitter, t.jitter)
-            try:
-                q, hits = self._contacts(
-                    target, pose, pre, pre + t.change, plane, approach
+        modes = [(False, direction)]
+        if cfg.include_top_down:
+            modes.append((True, -_unit(cfg.side_axis)))
+        for top_down, axis in modes:
+            options = _proposals(
+                target, pairs, self._calibration, cfg, axis, region, top_down=top_down
+            )
+            for template_id, pose, approach, cost in options:
+                index = counts["proposed"]
+                counts["proposed"] += 1
+                if top_down:
+                    counts["proposed_top_down"] += 1
+                if approach @ axis < threshold - 1.0e-8:
+                    counts["approach_direction"] += 1
+                    continue
+                t = self._templates[template_id]
+                pre = t.start + rng.uniform(-t.jitter, t.jitter)
+                try:
+                    q, hits = self._contacts(
+                        target, pose, pre, pre + t.change, plane, approach
+                    )
+                except GraspRejected as exc:
+                    counts[str(exc)] += 1
+                    continue
+                counts["geometric"] += 1
+                solutions.append(
+                    _Solution(index, template_id, top_down, pose, pre, q, hits, cost)
                 )
-            except GraspRejected as exc:
-                counts[str(exc)] += 1
-                continue
-            counts["geometric"] += 1
-            solutions.append(_Solution(index, template_id, pose, pre, q, hits, cost))
         selected = []
         for row in sorted(solutions, key=lambda r: r.cost):
             if any(self._redundant(row, other) for other in selected):
@@ -367,6 +404,7 @@ class DexterousGraspPoseGenerator:
             qpos_full=tensor(kin.expand(q)),
             candidate_ids=tensor([r.index for r in rows], torch.long),
             preshape_id=tensor([r.template for r in rows], torch.long),
+            top_down=tensor([r.top_down for r in rows], torch.bool),
             joint_names=kin.active_names,
             full_joint_names=kin.full_names,
             link_names=kin.link_names,

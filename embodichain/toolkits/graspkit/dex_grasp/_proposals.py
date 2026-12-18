@@ -94,6 +94,9 @@ def _templates(hand: DexterousHand, cfg: DexterousHandCfg) -> list[_Template]:
         travel[g] = f.travel
     result = []
     for template in cfg.preshapes:
+        adjustments = np.asarray([template.offset_m, template.rotation_rad], float)
+        if adjustments.shape != (2, 3) or not np.isfinite(adjustments).all():
+            raise ValueError("Expected finite XYZ preshape offsets and rotations")
         if (
             set(template.pregrasp_qpos) != set(names)
             or set(template.closing_direction) != set(names)
@@ -128,19 +131,24 @@ def _proposals(
     cfg: DexterousGraspPoseGeneratorCfg,
     direction: np.ndarray,
     region: np.ndarray | None,
-) -> Iterator[tuple[np.ndarray, np.ndarray, float]]:
-    """Yield palm transform, approach axis and ranking cost in the object frame."""
+    *,
+    top_down: bool = False,
+) -> Iterator[tuple[int, np.ndarray, np.ndarray, float]]:
+    """Yield preshape, palm transform, approach axis and object-frame cost."""
     center = target.bounds.mean(0)
     mids = pairs.mean(1)
     axes = pairs[:, 1] - pairs[:, 0]
     axes /= np.linalg.norm(axes, axis=1, keepdims=True)
-    if cfg.side_axis is None:
+    if cfg.side_axis is None or top_down:
         z = direction - (axes @ direction)[:, None] * axes
     else:
         z = np.cross(_unit(cfg.side_axis), axes)
     dist = np.linalg.norm(mids - center, axis=1)
     lengths = np.linalg.norm(z, axis=1)
     eligible = lengths > 1.0e-8
+    if top_down:
+        # Near-vertical pairs would project a top approach onto the side.
+        eligible &= lengths >= np.cos(np.pi / 4)
     if region is not None:
         projection = target.mesh.vertices @ region
         eligible &= mids @ region > 0.5 * (projection.min() + projection.max())
@@ -149,24 +157,30 @@ def _proposals(
     valid = np.flatnonzero(eligible)
     if not len(valid):
         return
-    rng = np.random.default_rng(cfg.seed)
-    selected = rng.choice(
-        valid, cfg.proposal_count, replace=len(valid) < cfg.proposal_count
-    )
+    rng = np.random.default_rng([cfg.seed, int(top_down)])
+    count = cfg.proposal_count
+    if cfg.include_top_down:
+        count = (count + int(not top_down)) // 2
+    selected = rng.choice(valid, count, replace=len(valid) < count)
     calibration = np.asarray(hand.palm_from_contact_frame)
     jitter = np.asarray(hand.offset_jitter_m)
     scale = np.linalg.norm(np.ptp(target.bounds, axis=0)) * 0.5
-    for index in selected:
+    for i, index in enumerate(selected):
+        template_id = i % len(hand.preshapes)
+        template = hand.preshapes[template_id]
         x = axes[index]
         normal = z[index] / lengths[index]
         base = np.column_stack([x, np.cross(normal, x), normal]) @ calibration[:3, :3].T
-        angles = rng.uniform(hand.rotation_min_rad, hand.rotation_max_rad)
+        angles = (
+            rng.uniform(hand.rotation_min_rad, hand.rotation_max_rad)
+            + template.rotation_rad
+        )
         rotation = base @ Rotation.from_euler("yxz", angles[[1, 0, 2]]).as_matrix()
-        offset = calibration[:3, 3] + rng.uniform(-jitter, jitter)
+        offset = calibration[:3, 3] + template.offset_m + rng.uniform(-jitter, jitter)
         pose = np.eye(4)
         pose[:3, :3] = rotation
         pose[:3, 3] = mids[index] - rotation @ offset
         approach = rotation @ calibration[:3, 2]
         alignment = np.clip(approach @ direction, -1.0, 1.0)
         cost = 0.5 * (1 - alignment) + dist[index] / scale
-        yield pose, approach, float(cost)
+        yield template_id, pose, approach, float(cost)

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Side-grasp calibration for the standalone BrainCo Revo1 right hand."""
+"""Open-hand sampling and contact calibration for the standalone BrainCo Revo1 right hand."""
 
 from __future__ import annotations
 
@@ -29,14 +29,20 @@ from ._specs import get_side_spec
 __all__ = ["revo1_right_hand_cfg"]
 
 
-def revo1_right_hand_cfg() -> DexterousHandCfg:
-    """Build a right-hand power preshape for upright, narrow objects.
+def revo1_right_hand_cfg(*, open_preshapes: int = 8) -> DexterousHandCfg:
+    """Build a right-hand thumb opposition sweep.
+
+    Args:
+        open_preshapes: Maximum number of thumb-base angles to sample with
+            all five flexion joints at their open limits.
 
     Returns:
         A fresh hand configuration. The TCP coincides with the fixed palm.
         Thumb opposition varies per proposal and stays fixed during closure.
         Finger region limits are calibrated against the supplied collision OBJs.
     """
+    if type(open_preshapes) is not int or open_preshapes < 1:
+        raise ValueError("open_preshapes must be a positive integer")
     spec = get_side_spec("right")
     joints = spec.joint_names
     fingers = []
@@ -60,14 +66,13 @@ def revo1_right_hand_cfg() -> DexterousHandCfg:
                 pad_normal=(-1.0, 0.0, 0.0) if name == "thumb" else (0.0, 0.0, 1.0),
             )
         )
+    stroke = dict(zip(joints, (0.73, 0.0, 1.005, 1.005, 1.005, 1.005), strict=True))
+    # The second actuator in command order is proximal in the URDF.
     template = DexterousPreshapeCfg(
-        pregrasp_qpos=dict(
-            zip(joints, (0.04, 1.0875, 0.025, 0.025, 0.025, 0.025), strict=True)
-        ),
-        closing_direction=dict(
-            zip(joints, (0.73, 0.0, 1.005, 1.005, 1.005, 1.005), strict=True)
-        ),
-        jitter={joints[1]: 0.0275},
+        pregrasp_qpos={},
+        closing_direction=stroke,
+        sample_joint=joints[1],
+        sample_count=open_preshapes,
     )
     # Four authored housing hull pairs overlap at the thumb pivot. Never
     # suppress their contacts with the target, the ground or another finger.
@@ -81,6 +86,7 @@ def revo1_right_hand_cfg() -> DexterousHandCfg:
         joint_names=joints,
         fingers=tuple(fingers),
         preshapes=(template,),
+        required_tip_groups=((fingers[0].tip,), tuple(f.tip for f in fingers[1:])),
         palm_from_contact_frame=(
             (0.0, -1.0, 0.0, 0.0),
             (1.0, 0.0, 0.0, 0.131),

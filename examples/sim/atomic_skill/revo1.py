@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Pick up a cylinder with a configured Revo1, optionally place it 12 cm away."""
+"""Pick up a mesh with a configured Revo1, optionally place it 12 cm away."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from embodichain.lab.sim.atomic_skills import (
     PlaceOptions,
     create_simulation_atomic_skill_engine,
 )
-from examples.sim.atomic_skill._revo1_scene import CylinderScene
+from examples.sim.atomic_skill._revo1_scene import Revo1Scene
 from examples.sim.atomic_skill.revo1_gripper import load_revo1_gripper
 from examples.sim.atomic_skill.support import create_tutorial_motion_generator
 
@@ -52,16 +52,16 @@ def run(args: argparse.Namespace) -> None:
     # -- PickUp --
     gripper = load_revo1_gripper(args.grasps, args.candidate_id)
     pre_grasp_distance = 0.08
-    scene = CylinderScene(args, gripper, pre_grasp_distance=pre_grasp_distance)
+    scene = Revo1Scene(args, gripper, pre_grasp_distance=pre_grasp_distance)
     engine = create_simulation_atomic_skill_engine(
         motion_generator=create_tutorial_motion_generator(scene.robot, args.planner),
-        scene_entities=(scene.cylinder,),
+        scene_entities=(scene.obj,),
         control_profiles={"eef": gripper.profile(scene.robot)},
     )
     binding = {"primary": {"motion": "arm", "grasp": "eef"}}
     pick = engine.make_invocation(
         "pick_up",
-        GraspGoal(scene.cylinder_semantics),
+        GraspGoal(scene.obj_semantics),
         control_parts=binding,
         motion_policy=_motion(240),
         skill_options=PickUpOptions(
@@ -96,7 +96,7 @@ def run(args: argparse.Namespace) -> None:
         ),
     )
 
-    # Back away from the side of the cylinder with the fingers open.
+    # Retreat along the grasp approach with the fingers open.
     retreat = engine.make_invocation(
         "move_end_effector",
         EndEffectorPoseGoal(scene.retreat_pose(release)),

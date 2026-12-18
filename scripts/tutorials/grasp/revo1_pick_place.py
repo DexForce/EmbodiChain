@@ -36,7 +36,7 @@ __all__ = ["main"]
 def main() -> None:
     """Keep the original validation archive and output arguments available."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--grasps", help="Optional Revo1 cylinder validated.npz")
+    parser.add_argument("--grasps", help="Optional Revo1 validated.npz")
     parser.add_argument("--candidate-id", type=int)
     parser.add_argument("--out", default="outputs/dexterous_grasps/revo1_pick_place")
     args = parser.parse_args()
