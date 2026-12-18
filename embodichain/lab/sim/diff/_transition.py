@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -272,12 +272,10 @@ class _SceneTransition:
             physical=dict(joint_q=q, joint_qd=qd, body_q=body, body_qd=velocity)
         )
 
-    def advance(
-        self, state: FunctionalSolverState, control: Mapping[str, torch.Tensor]
-    ) -> tuple[FunctionalSolverState, dict[str, torch.Tensor]]:
-        self.check_current()
-        if self.mode == "kinematics":
-            return self._fk(state, control), {}
+    def _checked_control(
+        self, control: Mapping[str, torch.Tensor]
+    ) -> Mapping[str, torch.Tensor]:
+        """Validate one interval control and reorder targets onto native actuators."""
         if self.mode == "ndm" and set(control) != {"joint_f"}:
             raise ValueError("Neural dynamics expects model-order joint_f.")
         if self.mode == "dynamics" and not set(control) <= {"target", "wrench"}:
@@ -309,14 +307,48 @@ class _SceneTransition:
             control = dict(
                 control, target=target.index_select(-1, self._target_indices)
             )
+        return control
+
+    def advance(
+        self,
+        state: FunctionalSolverState,
+        control: (
+            Mapping[str, torch.Tensor]
+            | Callable[[FunctionalSolverState, int], Mapping[str, torch.Tensor]]
+        ),
+    ) -> tuple[FunctionalSolverState, dict[str, torch.Tensor]]:
+        """Advance one control step of ``intervals`` physics intervals.
+
+        Args:
+            state: Functional state at the start of the control step.
+            control: Either one control held for every interval, or a callable
+                ``(interval_state, interval_index)`` evaluated at the start of
+                each interval for controls that change inside a control step.
+
+        Returns:
+            The successor state and the per-transition signals.
+        """
+        self.check_current()
+        per_interval = callable(control)
+        if self.mode == "kinematics":
+            if per_interval:
+                raise ValueError("Kinematics has no intervals inside a control step.")
+            return self._fk(state, control), {}
+        if not per_interval:
+            control = self._checked_control(control)
         parameters = (
             self.binding.build_step_params() if self.binding is not None else None
         )
         impulse = None
-        for _ in range(self.intervals):
+        for interval in range(self.intervals):
+            step_control = (
+                self._checked_control(control(state, interval))
+                if per_interval
+                else control
+            )
             # The provider already advances all configured solver substeps.
             state = self.scene.functional_step(
-                state, control, parameters=parameters, dt=self.dt, publish=False
+                state, step_control, parameters=parameters, dt=self.dt, publish=False
             )
             if self._compute_impulse:
                 from dexsim.engine.newton_physics import DifferentiableContactView
