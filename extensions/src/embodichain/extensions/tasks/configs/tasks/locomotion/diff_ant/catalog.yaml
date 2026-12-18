@@ -1,0 +1,12 @@
+task_key: diff_ant
+title: Differentiable Ant Run
+summary: Run forward with an eight-joint ant on differentiable DexUni MuJoCo, following the Isaac Lab ant task.
+tags:
+  - locomotion
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.
