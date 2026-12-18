@@ -52,6 +52,7 @@ class _Options:
     adaptive_sampling: bool = True
     observation_noise: bool = True
     reset_noise: bool = True
+    reference_displacement: bool = True
 
 
 def _state(x: Tensor) -> dict[str, Tensor]:
@@ -196,6 +197,7 @@ class DexForceH1MotionEnv(BaseEnv):
             torch.ones_like(self.rest),
             profile.TRACKED_LINKS,
             MotionTrackingCfg(),
+            reference_displacement=self.options.reference_displacement,
         )
         self.ids = torch.arange(self.num_envs, device=self.device)
         frames = torch.arange(self.motion.num_frames, device=self.device)
@@ -222,13 +224,25 @@ class DexForceH1MotionEnv(BaseEnv):
         *,
         actor_only: bool = False,
         links: Any = None,
+        features: Tensor | None = None,
+        reference: dict[str, Tensor] | None = None,
     ) -> TensorDict | Tensor:
-        """Encode oldest-first history and the next ten clip-local goals."""
-        goal = self.task.goal(state, self.motion.future(f, self.task.future_offsets))
-        actor = torch.cat((history.flatten(1), goal), -1)
+        """Build the same actor and privileged critic inputs in both rollout paths."""
+        future = self.motion.future(f, self.task.future_offsets)
+        if reference is None:
+            reference = self.motion.frame(f)
         if actor_only:
-            return actor
-        critic = torch.cat((self.task.features(state, links), goal), -1)
+            goal = self.task.goal(
+                state,
+                future,
+                position_frame=reference if self.task.reference_displacement else None,
+            )
+            return torch.cat((history.flatten(1), goal), -1)
+        goal, critic_goal = self.task.goals(state, reference, future)
+        actor = torch.cat((history.flatten(1), goal), -1)
+        if features is None:
+            features = self.task.features(state, links)
+        critic = torch.cat((features, critic_goal), -1)
         return TensorDict(
             dict(policy=actor, critic=critic), batch_size=[len(f)], device=self.device
         )
@@ -361,7 +375,7 @@ class DexForceH1MotionEnv(BaseEnv):
         if self.options.observation_noise:
             obs = obs + self._noise(obs) * self.task.noise_scale
         h = torch.cat((self.history[:, 1:], obs[:, None]), 1)
-        before = self.observe(s, f, h, links=links)
+        before = self.observe(s, f, h, links=links, reference=target)
         self.x, self.prev, self.frame, self.history = x, action, f, h
         info = dict(
             terminal_observation=before,

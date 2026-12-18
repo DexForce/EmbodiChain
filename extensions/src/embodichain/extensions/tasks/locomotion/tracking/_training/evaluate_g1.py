@@ -97,6 +97,9 @@ def evaluate(
     gym = deepcopy(state.get("evaluation_gym_config", state["gym_config"]))
     gym["num_envs"] = 1
     options = gym["env"]["extensions"]["motion_tracking"]
+    options["reference_displacement"] = state["gym_config"]["env"]["extensions"][
+        "motion_tracking"
+    ].get("reference_displacement", False)
     if motion_path is not None:
         options["motion_path"] = str(motion_path)
     if clips is not None:

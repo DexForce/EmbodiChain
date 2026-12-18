@@ -108,6 +108,13 @@ def _exercise(motion: str) -> None:
         obs, _ = e.reset(options={"reset_ids": [1, 0], "motion_frames": [8, 6]})
         assert e.frame.tolist() == [6, 8]
         assert obs["policy"].shape == (2, 1760) and obs["critic"].shape == (2, 1031)
+        state = _state(e.x)
+        state["pos"] = state["pos"] + e.x.new_tensor([0.3, -0.4, 0.2])
+        moved = e.observe(state, e.frame, e.history)
+        actor = e.observe({"rot": state["rot"]}, e.frame, e.history, actor_only=True)
+        torch.testing.assert_close(actor, obs["policy"])
+        torch.testing.assert_close(moved["policy"], actor)
+        assert not torch.equal(moved["critic"], obs["critic"])
         assert e.targets(e.frame)[0, 0].item() == pytest.approx(0.01)
         torch.testing.assert_close(e.targets(e.frame)[1], torch.zeros_like(e.rest))
         a = torch.zeros((2, 31), device=e.device, requires_grad=True)

@@ -36,7 +36,7 @@ from .loop import run_loop, save_weights, save_json
 from .checkpoint import capture_training, restore_training, validate_training
 from embodichain.utils.utility import load_config
 
-from .h1_runtime import CONFIG, identity, make_env
+from .h1_runtime import CONFIG, identity, make_env, reference_displacement
 from .h1_world import WorldTraining
 from .evaluate_h1 import evaluate
 
@@ -109,13 +109,21 @@ class _Run:
             raise ValueError(
                 "Expected an H1 training checkpoint, not a policy snapshot"
             )
-        if data["recipe"] != self.recipe or data["h1"] != self.identity:
+        # A resume must retain the observation contract used to fit the
+        # normalizers, including for runs saved before goals were versioned.
+        use_reference = reference_displacement(data["h1"])
+        expected = self.identity.copy()
+        if not use_reference:
+            expected.pop("actor_goal", None)
+        if data["recipe"] != self.recipe or data["h1"] != expected:
             raise ValueError(
                 "H1 recipe, training batch, motion or physical model mismatch"
             )
         validate_training(self, data)
         e.sampler.validate_state_dict(data["sampler"])
         restore_training(self, data)
+        e.options.reference_displacement = e.task.reference_displacement = use_reference
+        self.identity = expected
         self.index = data["num_updates"]
         for name in _CURSORS:
             setattr(e, name, data["rows"][name].to(e.device))

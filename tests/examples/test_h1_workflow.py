@@ -303,6 +303,7 @@ def _train_and_resume(directory: str) -> None:
             assert first["physical_steps"] == 19 * 8
             assert first["imagined_steps"] == 4 * 8
             cursor = e.frame.clone()
+            assert run.snapshot()["h1"]["actor_goal"] == "reference_displacement_v1"
             run.checkpoint(root / "latest.pt")
             e.reset()
             resumed = train_h1._Run(e, cfg)
@@ -319,5 +320,13 @@ def _train_and_resume(directory: str) -> None:
                 and second["physical_steps"] > first["physical_steps"]
             )
             assert all(np.isfinite(v) for v in second.values())
+            legacy = torch.load(
+                root / "latest.pt", weights_only=True, map_location="cpu"
+            )
+            del legacy["h1"]["actor_goal"]
+            torch.save(legacy, root / "legacy.pt")
+            resumed.restore(root / "legacy.pt")
+            assert not e.task.reference_displacement
+            assert "actor_goal" not in resumed.snapshot()["h1"]
         finally:
             e.close()

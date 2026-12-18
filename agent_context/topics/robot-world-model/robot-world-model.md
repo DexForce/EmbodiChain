@@ -73,6 +73,14 @@ restores the same reference window, history, noisy actor and critic inputs
 and private RNG. It never resamples Replay inside a reverse block.
 See [differentiable environments](../differentiable-env/differentiable-env.md).
 
+G1 and H1 use `MotionTrackingTask.goals` during collection and imagination.
+With `env.extensions.motion_tracking.reference_displacement` enabled (default),
+the actor sees future displacements in the current reference frame and
+orientations relative to the robot. Only the critic goal uses measured XYZ.
+For RWM evaluation and resume, G1 reads the saved Gym option and H1 reads
+`h1.actor_goal` (`reference_displacement_v1`). Missing markers select the
+original robot-relative position input, including for published policies.
+
 The G1/SuperMimic composition keeps `trainer / policy / algorithm` blocks and a task-owned
 `workflow` block. `trainer.learning_env` resolves `MotionTrackingModelRL` through
 `build_learning_policy_runtime(resources=...)`; `resources` shares the live WM,

@@ -65,18 +65,12 @@ class _Imagined:
     def prepare_differentiable_rollout(self, index: int) -> DifferentiableRolloutSpec:
         return DifferentiableRolloutSpec(self.horizon)
 
-    def _observe(self, state: dict, links: Any) -> TensorDict:
+    def _observe(
+        self, state: dict, links: Any, reference: dict | None = None
+    ) -> TensorDict:
         self.features = self.env.task.features(state, links)
-        goal = self.env.task.goal(
-            state, self.env.motion.future(self.frame, self.env.task.future_offsets)
-        )
-        self.obs = TensorDict(
-            dict(
-                policy=torch.cat((self.history.flatten(1), goal), -1),
-                critic=torch.cat((self.features, goal), -1),
-            ),
-            batch_size=[self.num_envs],
-            device=self.device,
+        self.obs = self.env.observe(
+            state, self.frame, self.history, features=self.features, reference=reference
         )
         return self.obs
 
@@ -132,7 +126,7 @@ class _Imagined:
         self.history = torch.cat((self.history[:, 1:], obs[:, None]), 1)
         done = torch.zeros_like(fail)
         return (
-            self._observe(s, links),
+            self._observe(s, links, target),
             reward,
             done,
             done,

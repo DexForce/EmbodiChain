@@ -26,6 +26,7 @@ import torch
 from embodichain.extensions.models.policy.motion_tracking import MotionTrackingPolicy
 from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
     DexForceH1MotionEnv,
+    _state,
 )
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
@@ -78,6 +79,17 @@ def anchors(e: DexForceH1MotionEnv) -> list[tuple[int, int]]:
     ]
 
 
+_REFERENCE_GOAL = "reference_displacement_v1"
+
+
+def reference_displacement(saved: dict) -> bool:
+    """Untagged H1 checkpoints used the measured torso position."""
+    mode = saved.get("actor_goal")
+    if mode not in (None, _REFERENCE_GOAL):
+        raise ValueError(f"Unknown H1 actor goal: {mode!r}")
+    return mode == _REFERENCE_GOAL
+
+
 def identity(e: DexForceH1MotionEnv) -> dict:
     """Bind artifacts to motion content, ordered joints, actuator and geometry arrays."""
     digest = hashlib.sha256()
@@ -113,6 +125,7 @@ def identity(e: DexForceH1MotionEnv) -> dict:
     ):
         digest.update(getattr(e.model, field).tobytes())
     return dict(
+        **({"actor_goal": _REFERENCE_GOAL} if e.task.reference_displacement else {}),
         physics=digest.hexdigest(),
         motion=e.motion.content_digest,
         joints=e.names,
@@ -134,7 +147,9 @@ def load_policy(e: DexForceH1MotionEnv, path: Path) -> MotionTrackingPolicy:
         action_space=e.single_action_space,
         device=e.device,
     )
+    use_reference = reference_displacement(ck.get("h1", {}))
     current = identity(e)
+    current.pop("actor_goal", None)
     # Evaluation may intentionally select a subset or a new reference archive.
     if "h1" in ck:
         if any(ck["h1"][key] != v for key, v in current.items() if key != "motion"):
@@ -144,5 +159,8 @@ def load_policy(e: DexForceH1MotionEnv, path: Path) -> MotionTrackingPolicy:
         if legacy.get("sha256") != current["physics"]:
             raise ValueError("Missing or incompatible H1 physical model identity")
     net.load_state_dict(state, strict=True)
+    if e.task.reference_displacement != use_reference:
+        e.options.reference_displacement = e.task.reference_displacement = use_reference
+        e.obs = e.observe(_state(e.x), e.frame, e.history)
     net.actor.cfg.amp_bfloat16 = False
     return net.eval()

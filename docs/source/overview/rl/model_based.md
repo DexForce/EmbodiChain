@@ -473,6 +473,14 @@ Mode-specific input contracts:
 | **NeRD CartPole** | Lightweight `learning_env` or Scene `ndm` provider (`NeRDTransition`). | Set the recipe checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |
 | **G1 + RWM** | Lightweight `learning_env` (`MotionModelEnv` + online RWM, `fixed_horizon`). | [SuperMimic on Unitree G1](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md) walks through replay collection, world-model fitting, APG Actor-Critic updates, and physical evaluation. |
 
+The G1 and H1 tracking presets enable
+`env.extensions.motion_tracking.reference_displacement`. Physical and
+predicted rollouts both express future reference positions in the current
+reference frame for the actor. The critic uses the robot frame. Orientation
+targets remain relative to the robot in both paths. Set the option to
+`false` for the original actor input that requires robot XYZ. RWM evaluation
+and resume preserve that input for checkpoints saved before this option.
+
 (rl-apg-evaluation)=
 
 - **Model prediction.** Replay recorded controls open loop from the same

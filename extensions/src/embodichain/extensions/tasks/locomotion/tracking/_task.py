@@ -103,7 +103,10 @@ class MotionTrackingTask:
         reference_weight: torch.Tensor,
         tracked_links: Sequence[str],
         cfg: MotionTrackingCfg | None = None,
+        *,
+        reference_displacement: bool = True,
     ) -> None:
+        self.reference_displacement = reference_displacement
         self.cfg = cfg or MotionTrackingCfg()
         self.kinematics = kinematics
         self.resting_position = resting_position
@@ -212,22 +215,46 @@ class MotionTrackingTask:
         target = self.resting_position + self.action_scale * setpoint - encoder_bias
         return setpoint, target
 
-    def goal(self, state: State, future: State) -> torch.Tensor:
-        """Encode future root pose relative to the robot, joints and local velocities."""
+    def _goal_terms(self, state: State, future: State) -> tuple[torch.Tensor, ...]:
         rotation = state["rot"].unsqueeze(-3)
-        position = self._local(rotation, future["pos"] - state["pos"].unsqueeze(-2))
         relative = matrix_product(rotation.transpose(-1, -2), future["rot"])
+        return (
+            self._orientation(relative),
+            future["q"],
+            future["qd"],
+            self._local(future["rot"], future["v"]),
+            self._local(future["rot"], future["w"]),
+        )
+
+    def _displacement(self, origin: State, future: State) -> torch.Tensor:
+        return self._local(
+            origin["rot"].unsqueeze(-3), future["pos"] - origin["pos"].unsqueeze(-2)
+        )
+
+    def goal(
+        self, state: State, future: State, *, position_frame: State | None = None
+    ) -> torch.Tensor:
+        """Encode a preview relative to the robot or a supplied position frame.
+
+        With a position frame, only orientation is required from the robot.
+        """
+        origin = state if position_frame is None else position_frame
         return torch.cat(
-            (
-                position,
-                self._orientation(relative),
-                future["q"],
-                future["qd"],
-                self._local(future["rot"], future["v"]),
-                self._local(future["rot"], future["w"]),
-            ),
-            -1,
+            (self._displacement(origin, future), *self._goal_terms(state, future)), -1
         ).flatten(-2)
+
+    def goals(
+        self, state: State, reference: State, future: State
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Share orientation, joint and velocity targets across actor and critic."""
+        terms = self._goal_terms(state, future)
+        critic = torch.cat((self._displacement(state, future), *terms), -1).flatten(-2)
+        if not self.reference_displacement:
+            return critic, critic
+        actor = torch.cat((self._displacement(reference, future), *terms), -1).flatten(
+            -2
+        )
+        return actor, critic
 
     def features(
         self, state: State, links: LinkKinematics | None = None
@@ -348,13 +375,15 @@ class MotionTrackingTask:
             reference_links=self.links(reference),
         )
         failed, continuation = self.termination(state, reference)
+        goal, critic_goal = self.goals(state, reference, future)
         return {
             "reward": reward,
             "reward_terms": terms,
             "failed": failed,
             "continuation": continuation,
             "observation": self.observation(state, action, encoder_bias),
-            "goal": self.goal(state, future),
+            "goal": goal,
+            "critic_goal": critic_goal,
             "features": self.features(state, links),
         }
 

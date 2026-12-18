@@ -185,6 +185,15 @@ class MotionTraining(OnlineWorld):
             "motion_tracking"
         ]
         collection_options = gym["env"]["extensions"]["motion_tracking"]
+        # The two goal layouts have identical widths but different normalizers.
+        if saved_gym is not None:
+            saved_options = saved_gym["env"]["extensions"]["motion_tracking"]
+            collection_options["reference_displacement"] = saved_options.get(
+                "reference_displacement", False
+            )
+        evaluation_options["reference_displacement"] = collection_options.setdefault(
+            "reference_displacement", True
+        )
         if (
             resolve_config_path(config["evaluation_env"]).resolve()
             == resolve_config_path(config["collection_env"]).resolve()
@@ -432,6 +441,11 @@ class MotionTraining(OnlineWorld):
         saved_identity, current_identity = deepcopy(state["identity"]), deepcopy(
             self.identity
         )
+        if "gym" in saved_identity:
+            saved_identity["gym"]["env"]["extensions"]["motion_tracking"].setdefault(
+                "reference_displacement", False
+            )
+            saved_identity["task"].setdefault("reference_displacement", False)
         # Normalize saved recipe fields while preserving the resolved task identity.
         saved_identity["training"] = recipe_identity(state["config"])
         current_identity["training"] = recipe_identity(self.config)

@@ -230,6 +230,22 @@ current clip. The ONNX graph takes a `reference` tensor of shape
 feedforward and residual scaling and may exceed mechanical limits. Use them
 only in simulation.
 
+## Actor observations for G1 and H1
+
+New runs set `env.extensions.motion_tracking.reference_displacement: true`.
+For each future frame the actor receives the displacement from the current
+reference root to the future reference root, in the current reference frame.
+It still compares the future reference orientation with the robot orientation.
+The actor needs no measured robot XYZ. Each of the ten targets keeps its
+three displacement values, so G1 and H1 retain 1,660 and 1,760 actor inputs.
+The critic receives the future position relative to the robot. World-model
+training, rewards and evaluation continue to use the full state.
+
+The RWM evaluation and resume commands read the saved observation mode.
+Older checkpoints without this setting and the published H1 ONNX policy
+require robot position. Use `reference_displacement: false` to reproduce that
+input for a new run. Matching tensor sizes alone cannot identify the mode.
+
 ## Train and evaluate DexForce H1
 
 The H1 workflow uses `DexForceH1MotionRL-v1` and the local
@@ -574,9 +590,9 @@ detached for value regression. This recipe uses APG pathwise gradients; `ppo.yam
 provides the separate PPO task recipe.
 
 Control uses unclamped PD position targets with physical joint and effort limits.
-The legs use absolute setpoints; the upper body uses reference residuals. The
-policy receives robot-relative root position and orientation goals, and adaptive
-sampling caps individual difficult-bin probabilities.
+The legs use absolute setpoints and the upper body uses reference residuals.
+The actor uses the [shared reference preview](#actor-observations-for-g1-and-h1).
+Adaptive sampling caps individual difficult-bin probabilities.
 
 ### Training configuration
 
