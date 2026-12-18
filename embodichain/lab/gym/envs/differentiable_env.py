@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from typing import Any, Callable, TYPE_CHECKING
+from typing import Any, Callable, ClassVar, TYPE_CHECKING
 
 import torch
 from tensordict import TensorDict
@@ -44,7 +44,15 @@ class DifferentiableEnv(EmbodiedEnv):
     dynamics. Implement _map_action, _observe and _evaluate_transition on
     read-only functional tensors. Tasks that omit this field retain the
     original Warp callback and deferred-reset contract.
+
+    A task whose control changes inside one control step, for example through
+    actuator dynamics, sets ``_interval_control`` and implements
+    :meth:`_map_interval_action` instead of :meth:`_map_action`.
     """
+
+    #: Evaluate the control at every physics interval instead of holding one
+    #: control for the whole control step.
+    _interval_control: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -271,6 +279,34 @@ class DifferentiableEnv(EmbodiedEnv):
         """Encode one control as full Newton coordinates, targets/wrenches or joint_f."""
         raise NotImplementedError
 
+    def _map_interval_action(
+        self,
+        state: FunctionalSolverState,
+        action: torch.Tensor,
+        task: dict[str, torch.Tensor],
+        interval: int,
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+        """Encode the control of one physics interval and carry task memory.
+
+        Used instead of :meth:`_map_action` when ``_interval_control`` is set.
+        The hook runs once per ``sim_steps_per_control`` interval, in order.
+        ``state`` is the functional state at the start of that interval and
+        ``task`` is the memory returned for the previous interval, starting
+        from the current task memory. The memory returned for the last
+        interval is the ``task`` passed to :meth:`_evaluate_transition`.
+
+        Args:
+            state: Functional state at the start of the interval.
+            action: Policy action of the enclosing control step.
+            task: Task memory carried from the previous interval.
+            interval: Zero-based interval index inside the control step.
+
+        Returns:
+            The interval control, in the same format as :meth:`_map_action`,
+            and the task memory carried to the next interval.
+        """
+        raise NotImplementedError
+
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor | TensorDict:
@@ -411,10 +447,25 @@ class DifferentiableEnv(EmbodiedEnv):
         action = torch.as_tensor(action, device=self.device, dtype=torch.float32)
         if action.shape != (self.num_envs, *self.single_action_space.shape):
             raise ValueError(f"Incorrect action shape {action.shape}.")
-        control = self._map_action(self._state, action)
-        successor, signals = self._executor.advance(self._state, control)
+        task_state = self._task_state
+        if self._interval_control:
+            memory = [task_state]
+
+            def interval_control(
+                interval_state: FunctionalSolverState, interval: int
+            ) -> Mapping[str, torch.Tensor]:
+                control, memory[0] = self._map_interval_action(
+                    interval_state, action, memory[0], interval
+                )
+                return control
+
+            successor, signals = self._executor.advance(self._state, interval_control)
+            task_state = memory[0]
+        else:
+            control = self._map_action(self._state, action)
+            successor, signals = self._executor.advance(self._state, control)
         reward, terminated, truncated, task, info = self._evaluate_transition(
-            self._state, action, successor, self._task_state
+            self._state, action, successor, task_state
         )
         if (
             any(
