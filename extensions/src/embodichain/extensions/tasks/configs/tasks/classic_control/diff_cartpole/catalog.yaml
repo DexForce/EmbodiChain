@@ -1,0 +1,12 @@
+task_key: diff_cartpole
+title: Differentiable CartPole Balance
+summary: Balance a passive pole with a single cart force on differentiable DexUni MuJoCo using Isaac Lab v3 task equations.
+tags:
+  - classic_control
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
