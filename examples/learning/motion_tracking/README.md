@@ -171,13 +171,31 @@ The main learner uses MuonAdam for the actor and structured world model,
 Policy updates alternate after 2 and 3 collection steps. Use a multiple of
 5 collection steps. A full run gives 24,000 policy and 120,000 model updates.
 The branch saves `ckpt_024000.pt` and earlier EMA policies every 100 updates.
-Load `pi` with BlinkMimic's `Policy` and `policy_kwargs` using the stored
-`args` and the G1 robot spec.
+Load `pi` with BlinkMimic's `Policy` using `args["obs_dim"]` for its
+observation width and `policy_kwargs` with the saved settings and G1 spec.
 
 Both the 64-step replay prefill and online steps count toward `sim_steps`
 in `train_log.csv`. The exported checkpoints contain the actor and running
 statistics for separate evaluation. This mode does not support resuming or
 loading a fitted world model. The APG commands below use their own format.
+
+### Horizontal feedback and initialization
+
+The Newton integration uses a separate seeded stream to sample a torso COM
+offset once per environment during simulator initialization. With domain
+randomization enabled, resets still resample floor friction and encoder bias.
+The default APG workflow retains its original reset behavior.
+
+Check `args.xy_feedback` on the saved actor before deployment. For
+`robot_heading_v1`, append two channels to **each** 99-channel observation
+before updating the ten-frame history. Use `horizontal_error` in
+`_newton_stream.py` with the current robot position, rotation and current
+reference root position. This is reference minus robot XY in metres, rotated
+into the robot's heading frame. The decoder receives 101 channels per frame,
+including during imagined rollouts. Reset history with the first observation.
+The 730-channel reference goal and action mapping are unchanged. Earlier
+99-channel checkpoints use the original input. Evaluators that hard-code
+99 channels need to be adapted before using the new checkpoints.
 
 ## Evaluate a trained run
 

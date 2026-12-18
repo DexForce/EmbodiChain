@@ -30,7 +30,7 @@ import time
 from typing import Any, Callable
 
 from embodichain.utils import configclass
-from _newton_stream import NewtonStream
+from _newton_stream import NewtonStream, horizontal_error
 from blinkmimic.optim import MuonAdam
 import torch
 import torch.nn as nn
@@ -153,7 +153,13 @@ def run(config: dict[str, Any], output: Path, motion_dir: Path) -> None:
         seed=config["seed"],
     )
     meta = dict(
-        vars(args), motion_dir=str(motion_dir), collector="newton", learner="blinkmimic"
+        vars(args),
+        motion_dir=str(motion_dir),
+        collector="newton",
+        learner="blinkmimic",
+        obs_dim=101,
+        xy_feedback="robot_heading_v1",
+        randomize_com_once=True,
     )
     (output / "args.json").write_text(json.dumps(meta, indent=2))
     stream = NewtonStream(config)
@@ -186,6 +192,18 @@ def _learn(
         robot.sensing,
     )
     K, Hh, HZ = args.goal_frames, args.hist, args.horizon
+
+    def observe(
+        state: tuple[torch.Tensor, ...],
+        previous: torch.Tensor,
+        xi: torch.Tensor,
+        frame: torch.Tensor,
+    ) -> torch.Tensor:
+        # Keep the original sensor noise model. XY is a measured tracking error.
+        o = mdp.add_noise(mdp.obs(state, previous, xi, frame))
+        xy = horizontal_error(state[0], state[1], motion.root_p[frame])
+        return torch.cat((o, xy), -1)
+
     GOAL_DIM = motion.goal_dim(K)
     CRITIC_IN = inv_dim(J) + mdp.critic_extra + GOAL_DIM
 
@@ -196,7 +214,7 @@ def _learn(
     wm = WorldModel(J, layout.dim, use_prev_action=robot.has_action_delay, hidden=widths(args.wm_hidden),
                     structured=args.wm_structured, dt=CONTROL_DT).to(dev)  # fmt: skip
     pi = Policy(
-        mdp.obs_dim,
+        mdp.obs_dim + 2,
         GOAL_DIM,
         J,
         hist=Hh,
@@ -282,7 +300,7 @@ def _learn(
         a = pi(o_hist, g)
         S1 = wm.step(S, a, a_prev, xi_n)
         f1 = f + 1
-        o1 = mdp.add_noise(mdp.obs(S1, a, xi, f1))
+        o1 = observe(S1, a, xi, f1)
         o_hist = torch.cat((o_hist[:, 1:], o1.unsqueeze(1)), 1)
         return S1, a, o_hist, f1, motion.goal(f1, K)
 
@@ -391,8 +409,7 @@ def _learn(
         xi, f, a_prev = s["xi"], s["f"], s["a_prev"]
         xi_n = normalize_xi(xi)
         with torch.no_grad():
-            o_hist = mdp.obs(unflatten_state(h["s"]), h["a_prev"], h["xi"], h["f"])
-        o_hist = mdp.add_noise(o_hist)
+            o_hist = observe(unflatten_state(h["s"]), h["a_prev"], h["xi"], h["f"])
         set_requires_grad(wm, False)
         set_requires_grad(critic, False)
         B = args.pi_batch
@@ -477,7 +494,7 @@ def _learn(
 
     update_model = Graphed(wm_update, lambda: True)
     update_policy = Graphed(policy_update, lambda: int(pi_avg.n_averaged) > 0)
-    obs_hist = torch.zeros(args.num_envs, Hh, mdp.obs_dim, device=dev)
+    obs_hist = torch.zeros(args.num_envs, Hh, mdp.obs_dim + 2, device=dev)
     prev = torch.zeros(args.num_envs, J, device=dev)
     age = torch.zeros(args.num_envs, dtype=torch.int32, device=dev)
     returns = []
@@ -487,7 +504,7 @@ def _learn(
         nonlocal obs_hist, prev, age
         for _ in range(n):
             S0, f, xi = stream.start()
-            o = mdp.add_noise(mdp.obs(S0, prev, xi, f))
+            o = observe(S0, prev, xi, f)
             obs_hist = torch.where(
                 (age == 0)[:, None, None],
                 o[:, None],
