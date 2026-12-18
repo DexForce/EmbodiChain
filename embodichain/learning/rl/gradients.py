@@ -32,6 +32,10 @@ class BatchedGradientNormStats:
 
     def __init__(self, device: torch.device | str) -> None:
         self.device = torch.device(device)
+        # Set from the actual scalar loss before backward. A collector may be
+        # used directly with a sum, so no reduction is assumed at collection.
+        # Norm counters retain the original hook units for comparability.
+        self.loss_scale = 1.0
         self.norm_sum = torch.zeros((), device=self.device)
         self.norm_max = torch.zeros((), device=self.device)
         self.finite_rows = torch.zeros((), device=self.device)

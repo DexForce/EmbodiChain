@@ -72,6 +72,8 @@ class DifferentiableTrainerCfg:
     gradient_accumulation_steps: int = 1
     deterministic_actions: bool = False
     clip_actions_to_space: bool = False
+    # Per-environment bound before batch mean, return normalization and
+    # accumulation averaging. Zero disables the hook.
     action_adjoint_max_norm: float = 0.0
     normalize_observations: bool = False
     rollout_seed: int | None = None

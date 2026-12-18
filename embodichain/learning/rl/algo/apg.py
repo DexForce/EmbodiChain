@@ -267,6 +267,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self._accumulate_loss(
             rollout,
             loss=backward_loss,
+            action_loss_scale=chunk.accumulation_scale / returns.numel(),
             objective=logged_objective,
             entropy=logged_entropy,
             logged_loss=loss,
@@ -351,6 +352,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         loss: torch.Tensor,
         objective: torch.Tensor,
         entropy: torch.Tensor,
+        action_loss_scale: float,
         logged_loss: torch.Tensor | None = None,
         boundary_adjoints: tuple[tuple[torch.Tensor, torch.Tensor], ...] = (),
     ) -> None:
@@ -373,6 +375,9 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self._entropy_total += entropy_value
         self._num_accumulated_steps += rollout.num_steps
         if rollout.action_gradient_stats is not None:
+            # The hook sees d(loss)/da. Undo only uniform loss reductions in
+            # its limit, preserving task weights and the optimizer's loss.
+            rollout.action_gradient_stats.loss_scale = action_loss_scale
             self._action_gradient_stats.append(rollout.action_gradient_stats)
 
         loss_is_finite = math.isfinite(loss_value)

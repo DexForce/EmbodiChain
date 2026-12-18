@@ -417,6 +417,7 @@ class APGActorCritic(APG):
             self._accumulate_loss(
                 rollout,
                 loss=backward_loss,
+                action_loss_scale=accumulation_scale / (returns.numel() * divisor),
                 objective=logged_objective,
                 entropy=logged_entropy,
                 logged_loss=logged_loss,

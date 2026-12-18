@@ -266,7 +266,7 @@ class DifferentiableCollector:
                 action.register_hook(
                     lambda gradient, stats=gradient_stats: clip_batched_gradient_norm(
                         gradient,
-                        self.action_adjoint_max_norm,
+                        self.action_adjoint_max_norm * stats.loss_scale,
                         stats,
                     )
                 )

@@ -538,7 +538,7 @@ class _TruncatedBPTTCUDAGraphRunner:
             if adjoint_max_norm > 0.0 and action.requires_grad:
                 action.register_hook(
                     lambda grad, max_n=adjoint_max_norm, st=stats: clip_batched_gradient_norm(
-                        grad, max_n, st
+                        grad, max_n * st.loss_scale, st
                     )
                 )
 
@@ -631,6 +631,9 @@ class _TruncatedBPTTCUDAGraphRunner:
                 discount = torch.where(done_list[t], ones, discount * gamma)
 
         divisor = float(horizon) if (is_ac and bool(algo.cfg.normalize_return)) else 1.0
+        if stats is not None:
+            # Match eager APG, including the optional actor-critic divisor.
+            stats.loss_scale = 1.0 / (returns.numel() * divisor)
         objective = returns.mean() / divisor
         entropy_mean = entropy_accum.mean() / divisor
         if ent_coef != 0.0:
