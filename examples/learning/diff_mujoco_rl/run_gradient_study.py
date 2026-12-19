@@ -54,9 +54,9 @@ def _fingerprint(module: torch.nn.Module) -> str:
 def _run(args, train, ev, folder):
     method = args.method
     revised = args.variant != "original"
-    horizon = 64 if args.variant == "r11" else 16
+    horizon = 64 if args.variant in ("r11", "r12") else 16
     segment = 4 if method in ("short", "state_short") else horizon
-    if args.variant == "r11" and method == "short":
+    if args.variant in ("r11", "r12") and method == "short":
         segment = 16
     cfg = runner.BenchConfig(
         task_name=args.task,
@@ -67,7 +67,7 @@ def _run(args, train, ev, folder):
         eval_interval_steps=args.steps // args.intervals,
         horizon=horizon,
         segment_length=segment,
-        freeze_update_norm=args.variant in ("r9", "r10", "r10_control", "r11"),
+        freeze_update_norm=args.variant in ("r9", "r10", "r10_control", "r11", "r12"),
         ppo_horizon=horizon,
         seed=args.seed,
         hidden=(128, 64),
@@ -96,7 +96,8 @@ def _run(args, train, ev, folder):
         object_transfer=method not in ("ppo", "no_transfer"),
         normalization_window=(
             horizon
-            if args.variant in ("r9", "r10", "r10_control", "r11") and cfg.algo == "apg"
+            if args.variant in ("r9", "r10", "r10_control", "r11", "r12")
+            and cfg.algo == "apg"
             else None
         ),
         bptt=cfg.segment_length if cfg.algo == "apg" else None,
@@ -210,7 +211,7 @@ def _run(args, train, ev, folder):
         resume()
         return r
 
-    if args.variant in ("r9", "r10", "r10_control", "r11") and cfg.algo == "apg":
+    if args.variant in ("r9", "r10", "r10_control", "r11", "r12") and cfg.algo == "apg":
         train.study_trace = _AdjointTrace(folder, horizon)
 
     def after_update(policy, norm):
@@ -327,6 +328,7 @@ def main() -> None:
             "r10",
             "r10_control",
             "r11",
+            "r12",
             "baseline",
             "control",
             "reward",
@@ -347,7 +349,7 @@ def main() -> None:
         help="Stop at the quarter-budget validation without testing the actor",
     )
     args = parser.parse_args()
-    if args.variant == "r11":
+    if args.variant in ("r11", "r12"):
         if args.task not in ("nut", "forge_nut") or args.method not in (
             "apg",
             "ppo",
@@ -357,9 +359,9 @@ def main() -> None:
             "short",
         ):
             parser.error(
-                "R11 requires threaded assembly with APG, PPO, or a supported ablation"
+                "R11/R12 require threaded assembly with APG, PPO, or a supported ablation"
             )
-    horizon = 64 if args.variant == "r11" else 16
+    horizon = 64 if args.variant in ("r11", "r12") else 16
     if min(
         args.steps, args.num_envs, args.eval_envs, args.intervals
     ) <= 0 or args.steps % (horizon * args.num_envs * args.intervals):
@@ -370,7 +372,7 @@ def main() -> None:
         parser.error(
             "Screening requires a revised study and a quarter-budget validation"
         )
-    if args.variant in ("r9", "r10", "r10_control", "r11") and args.task not in (
+    if args.variant in ("r9", "r10", "r10_control", "r11", "r12") and args.task not in (
         "nut",
         "forge_nut",
         "cable",
@@ -383,7 +385,7 @@ def main() -> None:
             allowed += ("nut", "forge_nut")
         if args.task not in allowed:
             parser.error("R10 covers cable control and threaded assembly only")
-    if args.method == "no_transfer" and args.variant not in ("r10", "r11"):
+    if args.method == "no_transfer" and args.variant not in ("r10", "r11", "r12"):
         parser.error("The object-transfer ablation requires the R10 engine")
     if args.method == "state_short" and args.variant != "r9":
         parser.error("state_short requires r9")
@@ -393,6 +395,7 @@ def main() -> None:
         "r10",
         "r10_control",
         "r11",
+        "r12",
     ):
         parser.error("Gradient ablations require the complete revised task")
     if args.variant != "original":
@@ -455,7 +458,7 @@ def main() -> None:
     try:
         for env in (train, ev):
             _order_contacts(env)
-        if args.variant in ("r9", "r10", "r10_control", "r11") and isinstance(
+        if args.variant in ("r9", "r10", "r10_control", "r11", "r12") and isinstance(
             train, MaterialLift
         ):
             bank_dir = os.getenv("STUDY_BANKS")

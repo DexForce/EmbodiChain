@@ -85,7 +85,7 @@ def _replay(folder: Path, reference: Path) -> None:
         raise FileExistsError("Paired evaluation already exists")
     ck = torch.load(folder / "final.pt", weights_only=True, map_location="cpu")
     if (
-        ck["variant"] not in ("r9", "r10", "r10_control", "r11")
+        ck["variant"] not in ("r9", "r10", "r10_control", "r11", "r12")
         or ck["at_step"] != ck["steps"]
     ):
         raise ValueError("A final paired study checkpoint is required")

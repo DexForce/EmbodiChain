@@ -108,6 +108,63 @@ def _settling_score(
     return seat * (4.0 + 4.0 * future - 3.0 * strain)
 
 
+def _seating_rates(
+    z: torch.Tensor,
+    rotation: torch.Tensor,
+    axial_rate: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Slow the incremental drive as the workpiece approaches its seat.
+
+    The servo can lead the engaged angle by tens of degrees. Use measured
+    motion for braking. Both gains remain positive even after overtravel,
+    so either direction is still available and zero input holds the target.
+    """
+    axial = torch.sigmoid((z - 0.00010) / 0.000045)
+    angular = torch.sigmoid((2 * pi - rotation - 0.68) / 0.115)
+    dz = 0.00000024 + (axial_rate - 0.00000024) * axial
+    da = 0.00030 + 0.04470 * angular
+    return dz, da
+
+
+def _retention_score(
+    z: torch.Tensor,
+    angle: torch.Tensor,
+    dz: torch.Tensor,
+    turn: torch.Tensor,
+    axial_gap: torch.Tensor,
+    drive_z: torch.Tensor,
+    drive_angle: torch.Tensor,
+    centered: torch.Tensor,
+    phase: torch.Tensor,
+) -> torch.Tensor:
+    """Score the current seat and short-term drift in units of test tolerances.
+
+    The late weight makes losing a good seat expensive even after early
+    progress. Charge continued servo travel in both directions, including
+    when compliance initially hides the motion from the workpiece.
+    """
+
+    def margin(h: torch.Tensor, a: torch.Tensor) -> torch.Tensor:
+        return torch.sigmoid(5 * (1 - (h / 0.00035).square())) * torch.sigmoid(
+            5 * (1 - (a / (0.2 * pi)).square())
+        )
+
+    seated = centered * margin(z, angle)
+    forecast = margin(z + 32 * dz, angle + 32 * turn)
+    # A tiny persistent drive can still cross the boundary over the hold.
+    # Only charge travel away from the center, leaving corrections available.
+    axial = (z / 0.00035 * (150 * drive_z / 0.00035)).relu()
+    rotary = (angle / (0.2 * pi) * (150 * drive_angle / (0.2 * pi))).relu()
+    strain = torch.log1p((axial_gap / 0.00085).square())
+    late = phase.pow(6)
+    risk = torch.log1p(axial + rotary)
+    return (
+        (6 + 36 * late) * seated * (0.6 + 0.4 * forecast)
+        - (2 + 6 * late) * centered * margin(z / 2, angle / 2) * risk
+        - 1.5 * strain
+    )
+
+
 class CADAssembly(DiffMuJoCoBaseEnv):
     """Train on assembly or removal from a pregrasp, with no imposed workpiece motion."""
 
@@ -128,12 +185,20 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         device: str = "cuda:0",
         variant: str = "original",
     ) -> None:
-        self.settling = variant == "r11"
+        self.retention = variant == "r12"
+        self.settling = variant in ("r11", "r12")
         if self.settling and task not in ("nut", "forge_nut"):
-            raise ValueError("R11 requires a threaded assembly task")
-        self.r9 = variant in ("r9", "r10", "r11")
-        self.revised_ctrl = variant in ("control", "revised", "r9", "r10", "r11")
-        self.revised_reward = variant in ("reward", "revised", "r9", "r10", "r11")
+            raise ValueError("R11/R12 require a threaded assembly task")
+        self.r9 = variant in ("r9", "r10", "r11", "r12")
+        self.revised_ctrl = variant in ("control", "revised", "r9", "r10", "r11", "r12")
+        self.revised_reward = variant in (
+            "reward",
+            "revised",
+            "r9",
+            "r10",
+            "r11",
+            "r12",
+        )
         self.task = task
         self.sensed = task.startswith("forge_")
         self.rotary = task.endswith("nut") or task == "nist"
@@ -162,7 +227,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             self.j,
         ) or "carrier" not in self.mj_model.joint(self.j).name:
             raise RuntimeError("Unexpected workpiece joint order")
-        if variant in ("r10", "r11"):
+        if variant in ("r10", "r11", "r12"):
             self._use_box_manifold()
         self.parts = PartBatch(
             ASSETS / "contact", task, num_envs, self.device, smooth=self.settling
@@ -298,8 +363,18 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             entry = torch.sigmoid((z0 - p.travel - 0.00018) / 0.00007)
             dz = 0.0000015 + 0.0000145 * slow_z + 0.000044 * entry
             da = 0.003 + 0.042 * slow_yaw
-            z = (z0 - dz * action[:, 2]).clamp(-0.0006, 0.077)
-            angle = (angle0 + da * action[:, 3]).clamp(-0.25, 7.8)
+            if self.retention:
+                measured_z = self._phys_state[:, self.j + 2] - self.goal[2]
+                dz, da = _seating_rates(measured_z, self.turn, dz)
+            drive_z = dz * action[:, 2]
+            drive_angle = da * action[:, 3]
+            if self.retention:
+                # Preserve requests even at actuator saturation. These are
+                # recomputed on each step, including checkpoint replays.
+                self._drive_z = -drive_z
+                self._drive_angle = drive_angle
+            z = (z0 - drive_z).clamp(-0.0006, 0.077)
+            angle = (angle0 + drive_angle).clamp(-0.25, 7.8)
         elif self.revised_ctrl:
             z, angle = _bounded_command(
                 self.command, action, p.travel, self.rotary, self.removal
@@ -513,7 +588,19 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                     - violation
                     - 2 * (self.peak >= 0.0008).float()
                 )
-                if self.settling:
+                if self.retention:
+                    reward = reward + _retention_score(
+                        z,
+                        rot_err,
+                        dz,
+                        turn,
+                        self.command[:, 0] - z,
+                        self._drive_z,
+                        self._drive_angle,
+                        centered,
+                        step_count / self.max_episode_steps,
+                    )
+                elif self.settling:
                     reward = reward + _settling_score(
                         z, rot_err, dz, turn, self.command[:, 0] - z, centered
                     )

@@ -56,6 +56,8 @@ from examples.learning.diff_mujoco_rl.tasks.cad_assembly import (
     _bounded_command,
     _thread_score,
     _settling_score,
+    _seating_rates,
+    _retention_score,
 )
 
 pytestmark = pytest.mark.no_sim
@@ -178,6 +180,33 @@ def test_seating_reward_distinguishes_drift_and_stored_strain() -> None:
     assert r[0] > r[1:].max() and r[1] == r[2]
     grad = torch.autograd.grad(r.sum(), gap)[0]
     assert grad[1] < 0 < grad[2] and grad[0] == 0
+
+
+def test_measured_seat_slows_both_drives_without_locking() -> None:
+    z = torch.tensor([0.002, 0.0, -0.00035], requires_grad=True)
+    angle = torch.tensor([4.5, 2 * np.pi, 2.2 * np.pi], requires_grad=True)
+    dz, da = _seating_rates(z, angle, torch.full_like(z, 0.000016))
+    assert dz[0] > dz[1] > dz[2] > 0
+    assert da[0] > da[1] > da[2] > 0
+    gz, ga = torch.autograd.grad((dz + da).sum(), (z, angle))
+    assert gz[1] > 0 and ga[1] < 0
+
+
+def test_retention_charges_outward_drive_even_before_measured_motion() -> None:
+    sign = torch.tensor([-1.0, 1.0, -1.0, 1.0])
+    z, angle = 0.00027 * sign, 0.52 * sign
+    zero, late = torch.zeros_like(sign), torch.ones_like(sign)
+    request = torch.tensor([-1.0, 1.0, 1.0, -1.0])
+    axial = (request * 0.000001).requires_grad_()
+    angular = (request * 0.001).requires_grad_()
+    args = (z, angle, zero, zero, zero, axial, angular, late)
+    early = _retention_score(*args, zero)
+    final = _retention_score(*args, late)
+    assert torch.all(final[2:] - final[:2] > early[2:] - early[:2])
+    assert torch.all(early[2:] > early[:2])
+    for grad in torch.autograd.grad(final.sum(), (axial, angular)):
+        assert grad[0] > 0 > grad[1]
+        assert not grad[2:].any()
 
 
 def test_compressed_material_pushes_outward_with_no_net_force() -> None:

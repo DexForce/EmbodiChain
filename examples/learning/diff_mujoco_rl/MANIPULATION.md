@@ -626,3 +626,49 @@ Compare deterministic final actors on the same test states. Keep continuation
 stress tests separate from the official result. To measure uninterrupted
 holding, retain the terminal physical state and action history, freeze the
 policy clock at 449/450, and require every extra step to remain valid.
+
+## Measured braking and retention
+
+The opt-in `r12` threaded study uses the R11 contact field and the same
+success test. The axial and rotary command increments slow down with
+measured height and unwrapped engagement. Both directions remain available.
+The retention term uses current and projected margins, axial tracking strain,
+and outward increments requested before saturation. Its weight increases
+toward the end of the episode. All three runs use the same controller and
+reward, including PPO. The gain schedule is a control prior.
+
+For the external adjoint build, keep the runtime local orientations, SAT
+contact features and nearly parallel edge guard. In the forward kinematics
+reconstruction in `adjoint_vjp.cu`, normalize each composed non-free body
+quaternion before storing its world pose and passing it to descendants.
+This follows the normalization in the forward simulator.
+
+```diff
++            Q = quat_normalize(Q);
+         }
+         store_quat_soa(body_buf, worlds, w, bo + kBQ, Q);
+```
+
+Use the same build throughout the comparison. Record the binary hash in
+the run metadata. Verify that the intended library is mapped before the
+study. The external binary is built separately from EmbodiChain.
+
+```bash
+for task in nut forge_nut; do
+    for method in short apg ppo; do
+        python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+            --variant r12 --task "$task" --method "$method" --seed 11 \
+            --steps 4194304 --num-envs 256 --intervals 8 --eval-envs 256 \
+            --out runs/r12
+        python -m examples.learning.diff_mujoco_rl.study_states replay \
+            --run "runs/r12/${task}_${method}_11" \
+            --reference "runs/paired/${task}_apg_11/test.npz"
+    done
+done
+```
+
+APG uses four 16-step segments (`short`) or a single 64-step segment
+(`apg`) per update. PPO uses one 64-step rollout without dynamics
+backpropagation. Report the official result, uninterrupted holding and
+the final eight-step pass rate at step 600 separately. A recovered episode
+can pass the last check after failing the uninterrupted one.
