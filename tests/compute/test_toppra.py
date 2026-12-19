@@ -24,6 +24,10 @@ import torch
 
 from embodichain.compute.trajectory._toppra import _NumpyToppra
 from embodichain.compute.trajectory._toppra_warp import _retime_toppra_warp
+from embodichain.compute.trajectory import (
+    retime_joint_paths_at_arrivals,
+    retime_synchronized_joint_paths,
+)
 
 
 @pytest.mark.parametrize("samples", [128, 600])
@@ -93,6 +97,136 @@ def test_straight_path_matches_analytic_trapezoid(backend: str) -> None:
         assert result["success"].all()
         duration = result["dt"].sum().item()
     assert duration == pytest.approx(2.5, rel=1e-5)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_public_arrival_retiming_keeps_visits_padding_and_failed_rows(device):
+    paths = torch.tensor(
+        [
+            [[0.0], [0.2], [0.4], [0.4], [0.1]],
+            [[0.5], [0.6], [0.6], [float("nan")], [float("nan")]],
+            [[0.0], [float("nan")], [0.1], [0.2], [0.3]],
+        ],
+        dtype=torch.float64,
+        device=device,
+    )
+    source_arrivals = torch.tensor([[2, 3, 4], [1, 2, -1], [2, 4, -1]], device=device)
+    q, qd, qdd, dt, success, lengths, arrivals = retime_joint_paths_at_arrivals(
+        paths,
+        0.8,
+        1.6,
+        source_arrivals,
+        path_lengths=torch.tensor([5, 3, 5], device=device),
+        sample_dt=0.04,
+        grid_size=31,
+    )
+    assert success.tolist() == [True, True, False]
+    assert lengths[2] == 0 and (arrivals[2] == -1).all()
+    for row, source in ((0, [2, 3, 4]), (1, [1, 2])):
+        output = arrivals[row, : len(source)]
+        torch.testing.assert_close(q[row, output], paths[row, source])
+        torch.testing.assert_close(
+            qd[row, output], torch.zeros_like(qd[row, output]), atol=1e-7, rtol=0
+        )
+        assert (output.diff() > 0).all()
+        # The two equal configurations are distinct visits one positive slot apart.
+        assert output[1] == output[0] + 1
+        torch.testing.assert_close(dt[row, output[1]], dt.new_tensor(0.04))
+        count = int(lengths[row])
+        torch.testing.assert_close(
+            q[row, count:], q[row, count - 1].expand_as(q[row, count:])
+        )
+        assert (
+            qd[row, count:].count_nonzero()
+            == qdd[row, count:].count_nonzero()
+            == dt[row, count:].count_nonzero()
+            == 0
+        )
+    for value in (q, qd, qdd, dt):
+        assert value[2].count_nonzero() == 0
+    assert qd.abs().max() <= 0.8 + 1e-6
+    assert qdd.abs().max() <= 1.6 + 1e-5
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_public_synchronized_retiming_one_clock_unequal_parts_and_gradient(device):
+    left = torch.tensor(
+        [[[0.0], [0.4], [1.0]]], dtype=torch.float64, device=device, requires_grad=True
+    )
+    right = torch.tensor(
+        [[[0.0, 0.0], [0.1, 0.2], [0.2, 0.4]]], dtype=torch.float64, device=device
+    )
+
+    def solve(left_path):
+        return retime_synchronized_joint_paths(
+            {"left": left_path, "right": right},
+            {"left": 0.2, "right": [[-0.3, 0.4], [-0.4, 0.5]]},
+            {"left": 0.4, "right": [1.0, 1.5]},
+            torch.tensor([[1, 2]], device=device),
+            sample_dt=0.04,
+            grid_size=101,
+        )
+
+    result = solve(left)
+    lq, lv, la, dt, success, lengths, arrivals = result["left"]
+    rq, rv, ra, right_dt, right_success, right_lengths, right_arrivals = result["right"]
+    assert success.tolist() == [True]
+    assert (
+        right_dt is dt
+        and right_success is success
+        and right_lengths is lengths
+        and right_arrivals is arrivals
+    )
+    assert lq.shape[-1] == 1 and rq.shape[-1] == 2
+    torch.testing.assert_close(lq[0, arrivals[0]], left[0, 1:])
+    torch.testing.assert_close(rq[0, arrivals[0]], right[0, 1:])
+    assert lv.abs().max() <= 0.2 + 1e-6 and la.abs().max() <= 0.4 + 1e-6
+    assert (rv <= rv.new_tensor([0.4, 0.5]) + 1e-6).all()
+    assert (ra.abs() <= ra.new_tensor([1.0, 1.5]) + 1e-6).all()
+    # Left limits dominate: each stopped straight segment takes d/v + v/a.
+    torch.testing.assert_close(
+        dt.cumsum(1)[0, arrivals[0]], dt.new_tensor([2.5, 6.0]), atol=2e-3, rtol=0
+    )
+    (gradient,) = torch.autograd.grad(dt.sum(), left)
+    direction = left.new_tensor([[[0.2], [-0.3], [0.4]]])
+    epsilon = 1e-6
+    numerical = (
+        solve(left.detach() + epsilon * direction)["left"][3].sum()
+        - solve(left.detach() - epsilon * direction)["left"][3].sum()
+    ) / (2 * epsilon)
+    torch.testing.assert_close(
+        (gradient * direction).sum(), numerical, atol=2e-5, rtol=2e-3
+    )
+
+
+def test_public_arrival_and_synchronized_retiming_validation_and_static_paths():
+    paths = torch.zeros(1, 3, 1, dtype=torch.float64)
+    empty_arrivals = torch.empty(1, 0, dtype=torch.int64)
+    result = retime_joint_paths_at_arrivals(
+        paths, 1.0, 2.0, empty_arrivals, sample_dt=0.1
+    )
+    assert result[0].shape == (1, 2, 1) and result[4].tolist() == [True]
+    assert result[5].tolist() == [2] and result[6].shape == (1, 0)
+    with pytest.raises(ValueError, match="strictly ordered"):
+        retime_joint_paths_at_arrivals(
+            paths, 1.0, 2.0, torch.tensor([[2, 1]]), sample_dt=0.1
+        )
+    with pytest.raises(ValueError, match="source sample grid"):
+        retime_synchronized_joint_paths(
+            {"left": paths, "right": paths[:, :2]},
+            {"left": 1.0, "right": 1.0},
+            {"left": 2.0, "right": 2.0},
+            empty_arrivals,
+            sample_dt=0.1,
+        )
+    with pytest.raises(ValueError, match="matching"):
+        retime_synchronized_joint_paths(
+            {"left": paths},
+            {"wrong": 1.0},
+            {"left": 2.0},
+            empty_arrivals,
+            sample_dt=0.1,
+        )
 
 
 @pytest.mark.parametrize("seed", [3, 12, 421])

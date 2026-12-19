@@ -169,12 +169,23 @@ def build_optimizer(
         raise ValueError(
             f"Unsupported optimizer '{opt_cfg.name}'. Available: {available}"
         )
+    params_list = list(parameters)
     opt_kwargs = dict(opt_cfg.kwargs)
     if "lr" in opt_kwargs:
         raise ValueError(
             "Pass learning rate via OptimizerCfg.learning_rate, not kwargs['lr']."
         )
-    return _OPTIMIZER_REGISTRY[key](parameters, lr=opt_cfg.learning_rate, **opt_kwargs)
+    if (
+        key in {"adam", "adamw"}
+        and params_list
+        and "fused" not in opt_kwargs
+        and "foreach" not in opt_kwargs
+        and "differentiable" not in opt_kwargs
+        and all(p.is_cuda and p.is_floating_point() for p in params_list)
+        and len({p.device for p in params_list}) == 1
+    ):
+        opt_kwargs["fused"] = True
+    return _OPTIMIZER_REGISTRY[key](params_list, lr=opt_cfg.learning_rate, **opt_kwargs)
 
 
 def build_lr_scheduler(

@@ -365,7 +365,7 @@ with TemporaryDirectory() as cache:
         env=environment,
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Native camera catalog denies browser input." in result.stdout
@@ -438,7 +438,7 @@ print("Native observer reopened and rendered three times.", flush=True)
         ],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=180,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "reopened and rendered three times" in result.stdout

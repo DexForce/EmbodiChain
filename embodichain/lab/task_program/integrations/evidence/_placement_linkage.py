@@ -149,7 +149,7 @@ def qualify_linkage(
         _, _, _, terminal, proof = transport_proof(
             value["operation"], runtime, program, timeline
         )
-        from embodichain._json_contract import canonical_hash
+        from embodichain.data._json_contract import canonical_hash
 
         if canonical_hash(terminal) != canonical_hash(receipt):
             raise ValueError(

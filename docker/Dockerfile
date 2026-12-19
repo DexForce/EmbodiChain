@@ -52,6 +52,7 @@ FROM dependencies AS wheel-builder
 WORKDIR /src
 COPY . /src
 RUN uv build --wheel --out-dir /wheels
+RUN uv build --wheel --out-dir /wheels ./extensions
 
 FROM dependencies AS public
 ARG SOURCE_REVISION=unknown

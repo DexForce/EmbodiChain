@@ -631,8 +631,9 @@ def test_recursive_plugin_import_reports_error_and_allows_retry(
 def test_concurrent_plugin_dependency_cycle_fails_without_hanging(
     tmp_path: Path,
 ) -> None:
-    """Keep a broken loader's threads inside a bounded subprocess."""
+    """Bound the cycle and retry separately from native imports and teardown."""
     script = textwrap.dedent("""
+        import faulthandler
         from threading import Barrier, Thread
         from types import SimpleNamespace
         from embodichain.lab.sim.sensors import SensorCfg, SensorRegistration, get_sensor_registration
@@ -647,6 +648,9 @@ def test_concurrent_plugin_dependency_cycle_fails_without_hanging(
         class SecondCfg(SensorCfg):
             sensor_type: str = 'SecondCycleSensor'
 
+        # Start after importing the simulation stack. Include the retry so a
+        # leaked pending registration also produces the blocked thread stacks.
+        faulthandler.dump_traceback_later(15, exit=True)
         ready = Barrier(2)
         errors = []
 
@@ -680,6 +684,7 @@ def test_concurrent_plugin_dependency_cycle_fails_without_hanging(
         for entry, registration in zip(entries, expected):
             entry.load = lambda registration=registration: registration
             assert get_sensor_registration(entry.name) is registration
+        faulthandler.cancel_dump_traceback_later()
     """)
     environment = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
     result = subprocess.run(
@@ -688,7 +693,9 @@ def test_concurrent_plugin_dependency_cycle_fails_without_hanging(
         env=environment,
         capture_output=True,
         text=True,
-        timeout=25,
+        # The outer bound also covers interpreter startup and native shutdown
+        # while other workers import the same libraries.
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 

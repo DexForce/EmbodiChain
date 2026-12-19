@@ -48,6 +48,7 @@ __all__ = [
     "AlohaMini",
     "TianjiMarvin",
     "FlexivRizon4S",
+    "SO101FollowerVis",
 ]
 
 
@@ -223,10 +224,10 @@ class KUKA(EmbodiChainDataset):
 
     def __init__(self, data_root: str = None):
         data_descriptor = o3d.data.DataDescriptor(
-            os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "KUKA.zip"),
-            "da7a2dfd0db3f486e407f038d25c7537",
+            os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "KUKA_v2.zip"),
+            "7397efc7afcbe4fc888700ec2ec70207",
         )
-        prefix = type(self).__name__
+        prefix = f"{type(self).__name__}V2"
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
         super().__init__(prefix, data_descriptor, path)
@@ -345,10 +346,10 @@ class Hans(EmbodiChainDataset):
 
     def __init__(self, data_root: str = None):
         data_descriptor = o3d.data.DataDescriptor(
-            os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "Hans.zip"),
-            "c867c406e3dffd6982fd0a15e7dc7e29",
+            os.path.join(EMBODICHAIN_DOWNLOAD_PREFIX, robot_assets, "Hans_v2.zip"),
+            "8b2a30baaf46c5b0aee0ba2850a136ac",
         )
-        prefix = type(self).__name__
+        prefix = f"{type(self).__name__}V2"
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
         super().__init__(prefix, data_descriptor, path)
@@ -452,6 +453,7 @@ _ASSET_EXPORTS = {
     "AlohaMini": "embodichain.extensions.robots.alohamini.aloha_mini.assets",
     "TianjiMarvin": "embodichain.extensions.robots.tianji.marvin.assets",
     "FlexivRizon4S": "embodichain.extensions.robots.flexiv.rizon4s.assets",
+    "SO101FollowerVis": "embodichain.extensions.robots.the_robot_studio.so101.assets",
     "Franka": "embodichain.extensions.robots.franka.assets",
     "FrankaPandaArm": "embodichain.extensions.robots.franka.assets",
     "UniversalRobots": "embodichain.extensions.robots.universal_robots.assets",

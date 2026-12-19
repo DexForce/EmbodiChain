@@ -1,25 +1,17 @@
-# YAM dual arms
-
 `embodichain.extensions.robots.YamI2rtCfg` configures the converted I2RT YAM dual-arm
 assembly. Its implementation and asset definition live together in
 `embodichain.extensions.robots.i2rt.yam`; the robot catalog ID is `YamI2rt`.
 Catalog listing reads metadata without loading the model or downloading assets.
 
-:::{figure} ../../../_static/robots/yam_i2rt.png
-:alt: Both YAM arms and their parallel grippers in the default joint pose
-:align: center
-:height: 440px
-
-YAM dual-arm assembly captured in DexSim OfflineRT.
-:::
+<a href="../../_static/robots/yam_i2rt.png">Reference render · YAM dual-arm assembly captured in DexSim OfflineRT.</a>
 
 The captures use the default joint pose and source materials, with the bases
 placed at ground level and a soft rectangular key light.
-See the [right gripper close-up](../../../_static/robots/yam_i2rt_gripper.png)
-and the render records for the [assembly](../../../_static/robots/yam_i2rt.render.json)
-and [gripper](../../../_static/robots/yam_i2rt_gripper.render.json).
+See the <a href="../../_static/robots/yam_i2rt_gripper.png">right gripper close-up</a>
+and the render records for the [assembly](../../_static/robots/yam_i2rt.render.json)
+and [gripper](../../_static/robots/yam_i2rt_gripper.render.json).
 
-## Construction and control
+**Construction and control**
 
 ```python
 from embodichain.robot_registry import resolve_robot_cfg
@@ -51,7 +43,7 @@ calibration. Override them through ordinary `RobotCfg` fields for another scene.
 The preset uses the shared backend defaults; task-specific Newton gravity
 compensation and high-friction contact settings belong to consuming deployments.
 
-## Published assets and offline use
+**Published assets and offline use**
 
 ```bash
 embodichain data download --name YamI2rt
@@ -85,7 +77,7 @@ python scripts/tools/prepare_yam_i2rt_assets.py \
 selects the prepared asset directory. Model files and ZIP archives are
 distributed separately from the source repository and Python wheel.
 
-## Source and license
+**Source and license**
 
 The source is `assets/embodiments/yam_i2rt/` at RoboSimStudio commit
 [`73739abe212f963e8a9f5862b27bca370df091a7`](https://github.com/robosimstudio/robosimstudio/tree/73739abe212f963e8a9f5862b27bca370df091a7/assets/embodiments/yam_i2rt).

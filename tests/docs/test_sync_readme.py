@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Verify link targets in the README-derived Sphinx introduction."""
+"""Verify links and images in the README-derived Sphinx introduction."""
 
 from __future__ import annotations
 
@@ -25,6 +25,38 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/scripts"))
 from sync_readme import convert_readme_to_rst, postprocess_rst
+
+
+def test_introduction_preserves_html_artwork_alongside_badges() -> None:
+    pytest.importorskip("pypandoc")
+    readme = """\
+# <img src="assets/mark.svg" alt="" height="25"> EmbodiChain
+
+<img src="assets/animated.svg" width="100%" alt="Simulation &amp; learning">
+
+[![License](https://example.com/badge.svg)](LICENSE)
+---
+
+Introduction text.
+
+<p align="center">
+  <img src="assets/other.png">
+</p>
+"""
+    rst = postprocess_rst(convert_readme_to_rst(readme), readme)
+
+    assert ".. _embodichain:" in rst
+    assert "|readme-logo| EmbodiChain" in rst
+    assert ".. |readme-logo| image:: ../../assets/mark.svg" in rst
+    assert ":height: 25px" in rst
+    assert rst.index(".. image:: ../../assets/animated.svg") < rst.index(
+        "Introduction text."
+    )
+    assert ":alt: Simulation & learning" in rst
+    assert ":width: 100%" in rst
+    assert "badge.svg" not in rst and "|License|" not in rst
+    assert rst.count("image::") == 3
+    assert ".. image:: ../../assets/other.png\n   :align: center" in rst
 
 
 def test_introduction_resolves_links_for_documentation_site() -> None:

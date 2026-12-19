@@ -14,13 +14,12 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Shared download, planning and fixed-cadence playback for NMG examples."""
+"""Shared bundle loading, planning and fixed-cadence playback for NMG examples."""
 
 from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -28,7 +27,6 @@ import time
 from typing import TYPE_CHECKING
 
 from embodichain.cli.sim import add_sim_args_to_parser
-from embodichain.data.assets import download_neural_planner_checkpoint
 
 if TYPE_CHECKING:
     import torch
@@ -37,12 +35,6 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
-# Pin immutable model bytes; a moving main branch must not change a demo.
-_REVISION = "47b67542bb20dc612acb78a6ac329b3b4fdd088f"
-_SHA256 = {
-    "franka": "59efcf225381d04ca511519207c634370fd75564e07ae6b332b4f54a66e2b90a",
-    "piper": "88e7559799829cfcc15efc2efa3a14b2eb8ca19be2da0d4f89be925260b2bf2b",
-}
 _FPS = 25
 _PHASE_HOLD_SECONDS = 0.5
 
@@ -50,7 +42,7 @@ _PHASE_HOLD_SECONDS = 0.5
 def _demo_parser(description: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=description)
     add_sim_args_to_parser(parser)
-    parser.set_defaults(arena_space=2.0)
+    parser.set_defaults(arena_space=2.0, physics="newton")
     parser.add_argument(
         "--velocity-limit",
         type=float,
@@ -68,17 +60,22 @@ def _demo_parser(description: str) -> argparse.ArgumentParser:
         help="Planned joint acceleration limit, one value or one per arm joint (default 1.5).",
     )
     parser.add_argument(
-        "--model-path",
+        "--bundle-path",
         type=Path,
-        help="Use a local copy of the published v1 ONNX file.",
+        default=None,
+        help="Optional local NMG ONNX bundle directory or manifest.",
     )
     parser.add_argument(
-        "--offline", action="store_true", help="Use only the Hugging Face cache."
+        "--pretrained",
+        default=None,
+        help="Pretrained NMG bundle on Hugging Face (defaults to robot name).",
     )
+    parser.add_argument("--format", choices=("onnx", "pt2"), default="onnx")
+    parser.add_argument("--expected-manifest-sha256", default=None)
     parser.add_argument(
-        "--download-only",
+        "--check-only",
         action="store_true",
-        help="Download and verify weights without starting simulation.",
+        help="Validate the supplied bundle without starting simulation.",
     )
     parser.add_argument(
         "--no-playback",
@@ -102,7 +99,7 @@ def _demo_parser(description: str) -> argparse.ArgumentParser:
 
 
 def _configure_renderer(args: argparse.Namespace) -> None:
-    if args.video and not args.download_only:
+    if args.video and not args.check_only:
         if args.video.suffix.lower() != ".mp4":
             raise ValueError("--video must end in .mp4.")
         args.video = args.video.with_suffix(".mp4")
@@ -126,22 +123,29 @@ def _requested_joint_limits(args: argparse.Namespace) -> dict[str, float | list[
     }
 
 
-def _model_path(robot_name: str, args: argparse.Namespace) -> Path:
-    path = args.model_path or Path(
-        download_neural_planner_checkpoint(
-            filename=f"v1/{robot_name}.onnx",
-            revision=_REVISION,
-            local_files_only=args.offline,
+def _load_bundle(robot_name: str, args: argparse.Namespace):
+    from embodichain.planning._nmg_onnx import OnnxModelBundle
+
+    if args.bundle_path is not None and args.pretrained is not None:
+        raise ValueError("Pass at most one of --bundle-path or --pretrained.")
+    if args.bundle_path is not None:
+        bundle = OnnxModelBundle.load(
+            args.bundle_path, expected_manifest_sha256=args.expected_manifest_sha256
         )
+        bundle.resolve_format(args.format)
+    else:
+        bundle = OnnxModelBundle.from_pretrained(
+            args.pretrained or robot_name, format=args.format
+        )
+        if (
+            args.expected_manifest_sha256 is not None
+            and bundle.manifest_sha256 != args.expected_manifest_sha256.lower()
+        ):
+            raise ValueError("Manifest SHA256 mismatch")
+    print(
+        f"NMG {robot_name} bundle: {bundle.root} (manifest SHA256 {bundle.manifest_sha256})"
     )
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if digest != _SHA256[robot_name]:
-        raise ValueError(
-            f"The model at {path} is not the pinned NMG v1 {robot_name} release (SHA256 mismatch)."
-        )
-    print(f"NMG v1 {robot_name}: {path} (SHA256 {digest})")
-    return path
+    return bundle
 
 
 def _make_sim(args: argparse.Namespace) -> tuple[SimulationManager, torch.device]:
@@ -327,8 +331,8 @@ def run(
     modalities: list[str],
     look_at: tuple[tuple[float, float, float], ...],
 ) -> None:
-    """Download the release and run one free-space robot demonstration."""
-    parser = _demo_parser(f"NMG v1 {robot_name} example")
+    """Load an explicit bundle and run one free-space robot demonstration."""
+    parser = _demo_parser(f"NMG {robot_name} example")
     parser.add_argument(
         "--scenario",
         choices=["free-motion", "closed-loop-perturbation"],
@@ -337,8 +341,8 @@ def run(
     )
     args = parser.parse_args()
     _configure_renderer(args)
-    model_path = _model_path(robot_name, args)
-    if args.download_only:
+    bundle = _load_bundle(robot_name, args)
+    if args.check_only:
         return
     if args.num_envs != 1:
         raise ValueError("These demonstrations use one robot; pass --num-envs 1.")
@@ -363,6 +367,7 @@ def run(
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
     sim, device = _make_sim(args)
+    generator = None
     try:
         cfg = make_robot_cfg(robot_name)
         robot = sim.add_robot(cfg=cfg)
@@ -377,7 +382,9 @@ def run(
             else [f"joint{i}" for i in range(1, 7)]
         )
         if joint_names != expected_names:
-            raise ValueError("Robot joint order differs from the published NMG policy.")
+            raise ValueError(
+                "Robot joint order differs from the authored demonstration."
+            )
         start = torch.tensor(
             cfg.init_qpos[: len(joints)], device=robot.device, dtype=torch.float32
         ).unsqueeze(0)
@@ -413,24 +420,26 @@ def run(
             )
             for i, kind in enumerate(modalities)
         ]
-        control_dt = 4 * sim.sim_config.physics_dt
+        control_dt = (
+            max(1, round(bundle.control_dt_s / sim.sim_config.physics_dt))
+            * sim.sim_config.physics_dt
+        )
         generator = MotionGenerator(
             MotionGenCfg(
                 planner_cfg=NeuralPlannerCfg(
                     robot_uid=robot.uid,
                     sim_instance_id=sim.instance_id,
-                    control_part="arm",
-                    onnx_model_path=str(model_path),
-                    max_steps=30 * len(modalities),
-                    action_scale=0.2,
-                    dt=control_dt,
-                    onnx_providers=(
-                        ["CPUExecutionProvider"]
-                        if device.type == "cpu"
-                        else ["CUDAExecutionProvider", "CPUExecutionProvider"]
-                    ),
-                    onnx_cuda_use_tf32=False,
-                    preserve_waypoint_arrivals=True,
+                    provider="nmg",
+                    provider_config={
+                        "bundle_path": str(bundle.root),
+                        "format": args.format,
+                        "expected_manifest_sha256": args.expected_manifest_sha256,
+                        "task_config": {
+                            "goal_capacity": max(12, len(modalities)),
+                            "steps_per_goal": 75,
+                        },
+                        "trajectory": {"dt": control_dt},
+                    },
                 )
             )
         )
@@ -449,8 +458,7 @@ def run(
         report = {
             "robot": robot_name,
             "scenario": args.scenario,
-            "revision": _REVISION,
-            "sha256": _SHA256[robot_name],
+            "manifest_sha256": generator.planner.model_spec.identity,
             "modalities": modalities,
             "geometric_success": result.success.cpu().tolist(),
             "requested_joint_limits": constraints,
@@ -535,7 +543,9 @@ def run(
             if feedback:
                 playback = play_closed_loop(
                     sim,
-                    generator.planner,
+                    robot,
+                    bundle.root,
+                    args.format,
                     targets,
                     modalities,
                     joints,
@@ -566,6 +576,8 @@ def run(
                 sim.update()
                 time.sleep(0.02)
     finally:
+        if generator is not None:
+            generator.planner.close()
         if sim.is_window_recording():
             sim.stop_window_record()
         sim.wait_window_record_saves()

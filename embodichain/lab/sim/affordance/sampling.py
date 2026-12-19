@@ -354,6 +354,27 @@ def _sample_pose_candidates(
     reference_poses: torch.Tensor | None = None,
     preferred_match_poses: torch.Tensor | None = None,
 ) -> AffordanceSample:
+    """Select poses for consumers that do not need the original tensor indices."""
+    sample, _, _ = _sample_pose_candidates_with_ids(
+        candidates,
+        sampling,
+        env_ids=env_ids,
+        key=key,
+        reference_poses=reference_poses,
+        preferred_match_poses=preferred_match_poses,
+    )
+    return sample
+
+
+def _sample_pose_candidates_with_ids(
+    candidates: AffordancePoseCandidates,
+    sampling: AffordanceSamplingContext | None,
+    *,
+    env_ids: torch.Tensor,
+    key: str,
+    reference_poses: torch.Tensor | None = None,
+    preferred_match_poses: torch.Tensor | None = None,
+) -> tuple[AffordanceSample, torch.Tensor, torch.Tensor | None]:
     """Select quality-ranked, geometrically distinct candidates by branch.
 
     A grouped candidate can supply a second representative for matching a
@@ -476,13 +497,13 @@ def _sample_pose_candidates(
 
     rows = torch.arange(len(env_ids), device=candidates.poses.device)
     output = candidates.poses[rows, selected].clone()
+    mask = torch.tensor(matched, device=rows.device) if matched else None
     if preferred_match_poses is not None and any(matched):
-        mask = torch.tensor(matched, device=rows.device)
         output[mask] = preferred_match_poses[rows[mask], selected[mask]]
     output[~success] = torch.eye(
         4, dtype=candidates.poses.dtype, device=candidates.poses.device
     )
-    return AffordanceSample(
+    sample = AffordanceSample(
         success=success,
         poses=output,
         metadata={
@@ -500,6 +521,7 @@ def _sample_pose_candidates(
             ),
         },
     )
+    return sample, selected, mask
 
 
 def _pose_sampling_metadata(

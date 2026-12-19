@@ -1,29 +1,21 @@
-# BrainCo Revo 1
-
 `embodichain.extensions.robots.BrainCoRevo1Cfg` configures a standalone left or right
 BrainCo Revo 1 hand. The catalog ID is `BrainCoRevo1`; `left` and `right`
 variants select the native hand asset, with right as the default.
 
-<figure style="text-align: center; margin: 20px auto; max-width: 960px;">
-  <img src="../../../_static/robots/eef/brainco_revo1_left.png" alt="BrainCo Revo 1 left source hand at a zero-coordinate display pose" width="1600" height="1080" style="display: block; width: 100%; height: auto;"/>
-  <figcaption><b>BrainCo Revo 1 · left hand · 6 independent commands</b></figcaption>
-</figure>
+<a href="../../_static/robots/eef/brainco_revo1_left.png">Reference render · BrainCo Revo 1 · left hand · 6 independent commands</a>
 
-[Render manifest](../../../_static/robots/eef/brainco_revo1_left.json).
+[Render manifest](../../_static/robots/eef/brainco_revo1_left.json).
 
-<figure style="text-align: center; margin: 20px auto; max-width: 960px;">
-  <img src="../../../_static/robots/eef/brainco_revo1_right.png" alt="BrainCo Revo 1 right source hand at a zero-coordinate display pose" width="1600" height="1080" style="display: block; width: 100%; height: auto;"/>
-  <figcaption><b>BrainCo Revo 1 · right hand · 6 independent commands</b></figcaption>
-</figure>
+<a href="../../_static/robots/eef/brainco_revo1_right.png">Reference render · BrainCo Revo 1 · right hand · 6 independent commands</a>
 
-[Render manifest](../../../_static/robots/eef/brainco_revo1_right.json).
+[Render manifest](../../_static/robots/eef/brainco_revo1_right.json).
 
 The illustrations use the archive's visual geometry and authored materials,
 a presentation root rotation and native OfflineRT without stepping physics.
 They show a zero-coordinate display pose, not a calibrated grasp. See
 [EEF rendering conventions](../end_effectors.md#rendered-illustrations).
 
-## Construct, discover and preview
+**Construct, discover and preview**
 
 Given an existing `SimulationManager` instance named `sim`:
 
@@ -50,7 +42,7 @@ applying isolated caller overrides. A local `fpath` can select an existing URDF
 without downloading the bundled archive. The single fixed-base articulation
 preserves the native joint and link identifiers.
 
-## Control contract
+**Control contract**
 
 | Group | Independent source joints | Units |
 | --- | --- | --- |
@@ -75,7 +67,7 @@ No single tool TCP, finger IK, grasp command or retargeting service is implied
 by the `eef` name. The branched hand is not represented as one serial chain.
 The catalog advertises zero arms and no generic dual-arm base compatibility.
 
-## Physical defaults
+**Physical defaults**
 
 The default root position is `(0, 0, 0.3)` metres. This presentation height
 keeps the standalone source geometry clear of the global ground; it is not a
@@ -89,7 +81,7 @@ motor specifications or hardware calibration. The default native solver uses
 these iteration counts apply to the Default backend. Caller overrides can
 replace these simulation settings.
 
-## Shared model and W1 mounting
+**Shared model and W1 mounting**
 
 The asset class is
 `embodichain.extensions.robots.brainco.revo1.assets.BrainCoHandRevo1`. Its shared archive
@@ -106,14 +98,14 @@ right_urdf = get_data_path("BrainCoHandRevo1/BrainCoRightHand/BrainCoRightHand.u
 The same model-owned native specifications are consumed by the W1 adapter.
 W1 owns its mounting transforms, revision offsets, assembled naming and
 `left_eef` / `right_eef` groups. Independent-hand drives do not override W1's
-existing calibration. See [W1](../dexforce/w1.md) for its assembly interface.
+existing calibration. See {ref}`W1 <robot-dexforce-w1>` for its assembly interface.
 A hand can be an independent `Robot` or a mounted EEF without duplicating its
 model definition.
 
-## Provenance
+**Provenance**
 
 The [BrainCo product documentation](https://www.brainco-hz.com/docs/revolimb-hand/revo1/parameters.html)
 confirms product affiliation. The exact packaged CAD release, original author,
 upstream revision and asset license remain unverified. See the
-[archive-specific source record](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/robots/brainco/revo1/README.md)
+[archive-specific source record](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/robots/brainco/revo1/README.md)
 for the download digest, inspection evidence and pending questions.

@@ -26,10 +26,27 @@ collection logic, policy/model builders, and training entry points.
 
    .. autosummary::
 
+      AdaptiveTruncatedBPTTStrategy
+      AdversarialDRCfg
+      BPTTStrategy
+      BPTTStrategyFactory
+      CheckpointedBPTTStrategy
+      CheckpointedDifferentiableEnvProtocol
+      DifferentiablePhysicsParamsProtocol
+      GradAdvDRController
+      DifferentiableRolloutChunk
       DifferentiableTrainer
       DifferentiableTrainerCfg
       DifferentiableRolloutSpec
+      DifferentiationSpec
       DifferentiableEnvProtocol
+      EpisodeBoundaryMode
+      FullBPTTStrategy
+      TruncatedBPTTStrategy
+      build_bptt_strategy
+      get_registered_bptt_strategy_names
+      normalize_rollout_mode
+      register_bptt_strategy
       LearningEnvProtocol
       ScheduledDifferentiableEnvProtocol
       RunningObservationNormalizer
@@ -99,6 +116,25 @@ Routing
 -------
 
 .. automodule:: embodichain.learning.rl.routing
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Adversarial Domain Randomization
+--------------------------------
+
+See the :doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` for the
+update rule, configuration defaults and a runnable Hover example.
+
+.. automodule:: embodichain.learning.rl.adversarial_dr
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+BPTT Strategies
+---------------
+
+.. automodule:: embodichain.learning.rl.bptt
    :members:
    :undoc-members:
    :show-inheritance:

@@ -26,9 +26,15 @@ from __future__ import annotations
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
+import gc
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sphinx.application import Sphinx
+    from sphinx.builders import Builder
 
 os.environ.setdefault(
     "AZURE_OPENAI_ENDPOINT", "https://mock-endpoint.openai.azure.com/"
@@ -56,6 +62,7 @@ with open(os.path.join(os.path.dirname(__file__), "..", "..", "VERSION")) as f:
 extensions = [
     "architecture_sphinx",
     "task_catalog_sphinx",
+    "robot_catalog_sphinx",
     "autodocsumm",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
@@ -89,7 +96,8 @@ myst_fence_as_directive = ["mermaid"]
 
 
 templates_path = ["_templates"]
-exclude_patterns = []
+# The homepage and robot categories already include these source files.
+exclude_patterns = ["introduction.rst", "resources/robot/*/*.md"]
 
 
 # -- Version selector sidebar ---------------------------------------------------
@@ -107,11 +115,13 @@ html_sidebars = {
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
 html_theme = "sphinx_book_theme"
+html_logo = "../../assets/imgs/embodichain-mark.svg"
+html_favicon = "_static/favicon.ico"
 html_static_path = ["_static"]
+html_css_files = ["sidebar.css"]
 html_extra_path = ["labs"]
 # Don't include version-redirect.js automatically - we add it manually to root
 html_js_files = []
-# html_logo = "_static/logo_e.png"
 
 # Configure HTML base URL for better local previewing
 # Use empty string to use relative paths from the build directory
@@ -119,6 +129,7 @@ html_baseurl = ""
 
 # Keep published URLs working after documentation reorganizations.
 doc_redirects = {
+    "introduction": "index",
     "features/neural_dynamics": "resources/models/neural_dynamics/index",
     "resources/models/policy_models": "resources/models/policy/index",
     "resources/models/nmg": "resources/models/policy/nmg",
@@ -139,6 +150,7 @@ doc_redirects = {
     "resources/robot/unitree_g1": "resources/robot/unitree/g1",
     "resources/robot/unitree_go1": "resources/robot/unitree/go1",
     "resources/robot/unitree_go2": "resources/robot/unitree/go2",
+    "resources/robot/unitree/h1": "resources/robot/unitree/h1_2",
     "resources/robot/unitree_h1_2": "resources/robot/unitree/h1_2",
     "resources/robot/cobotmagic": "resources/robot/agilex/cobotmagic",
     "resources/robot/arx5": "resources/robot/arx/arx5",
@@ -185,6 +197,20 @@ doc_redirect_anchors = {
         "locomotion-rl-tasks": "resources/task/locomotion/velocity",
     },
 }
+# Resolve older short URLs in one hop, including model pages now inside a category.
+from robot_catalog_sphinx import robot_redirects
+
+_robot_targets = robot_redirects()
+doc_redirects = {
+    name: _robot_targets.get(target, target) for name, target in doc_redirects.items()
+}
+doc_redirects.update(_robot_targets)
+doc_redirect_anchors["resources/robot/agilex/piper_x"] = {
+    "agx-two-finger-gripper": "resources/robot/end-effectors#robot-agilex-agx-gripper",
+}
+doc_redirect_anchors["resources/robot/agilex/cobotmagic_gripper"] = {
+    "v70": "resources/robot/end-effectors#robot-cobotmagic-v70",
+}
 html_additional_pages = {
     old_docname: "doc_redirect.html" for old_docname in doc_redirects
 }
@@ -200,8 +226,30 @@ html_context = {
 }
 
 html_theme_options = {
+    "logo": {"text": f"{project} Docs"},
     "show_toc_level": 2,
     "show_navbar_depth": 1,
     "max_navbar_depth": 4,
     "collapse_navbar": False,
 }
+
+
+def _freeze_build_inputs(app: Sphinx, builder: Builder) -> None:
+    # Autodoc imports and the parsed environment live until the build ends.
+    # Keep them out of repeated full collections while rendering hundreds of
+    # source pages. Newly allocated per-page cycles still get collected.
+    if builder.format != "html":
+        return
+    gc.collect()
+    gc.freeze()
+    app.connect("build-finished", lambda app, error: gc.unfreeze())
+
+
+def setup(app: Sphinx) -> None:
+    """Limit garbage collection overhead during CI HTML builds.
+
+    Args:
+        app: Sphinx application for this build.
+    """
+    if "ci" in app.tags:
+        app.connect("write-started", _freeze_build_inputs)

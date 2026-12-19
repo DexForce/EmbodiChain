@@ -172,7 +172,7 @@ remain separate, preserving their existing samples and provenance.
 ## Versioned geometry sources
 
 The source archives are the official assets selected by
-the asset registry and `embodichain/extensions/robots/`, pinned here to dataset revision
+the asset registry and `extensions/src/embodichain/extensions/robots/`, pinned here to dataset revision
 `48317bd8733182f36d306cc2a7a60ae5e47ed2c9`. Their MD5 checksums were verified
 against the download registry. These presets
 describe those simulation assets; the CobotMagic V70 variant needs its own ID.

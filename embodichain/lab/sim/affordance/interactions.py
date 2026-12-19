@@ -37,6 +37,7 @@ from .sampling import (
 )
 
 if TYPE_CHECKING:
+    from embodichain.lab.sim.objects import Articulation
     from embodichain.toolkits.graspkit.pose_generator import GraspPoseGenerator
 
 from ._articulation_geometry_keys import (

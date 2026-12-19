@@ -139,7 +139,7 @@ def test_humanoid_deployment_preserves_effort_contract(monkeypatch, config_name)
 
     monkeypatch.setattr(sim_cfg, "get_data_path", lambda value: value)
     path = Path(
-        f"embodichain/extensions/tasks/configs/tasks/classic_control/humanoid/{config_name}"
+        f"extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/humanoid/{config_name}"
     )
     cfg = config_to_cfg(load_config(str(path)), source_path=path)
     assert cfg.sim_cfg.physics_dt == pytest.approx(1 / 120)

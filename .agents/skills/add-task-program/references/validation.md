@@ -6,7 +6,7 @@ completed level and do not imply that a lower level proves physical success.
 ## Read-only static inspector
 
 ```bash
-python .agents/skills/add-task-program/scripts/inspect_deployment.py \
+embodichain task-program inspect \
   <task config>/task.<embodiment>.yaml
 ```
 
@@ -28,7 +28,7 @@ It never constructs a live simulator or registers a Gym environment.
 
 ### Resolved values and owners
 
-Use `--explain` for a readable backend/component summary and composed
+Use `--explain` for the compiled sequence or parallel branches and composed
 integration/policy parameters with their authored owners. Add `--json` for
 `resolved_configuration`, typed runtime preset defaults, and machine-readable
 source paths. The view distinguishes component values, inline/derived values,

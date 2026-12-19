@@ -15,6 +15,10 @@ simulation, reusable task execution, and Real2Sim/Gen2Sim workflows so you can
 build interactive worlds, scale robot experience, and learn both policies and
 dynamics models in simulation.
 
+**DexSim** is EmbodiChain's GPU-accelerated simulation engine. It provides
+multiphysics and batched sensor rendering for parallel robot environments.
+See the [EmbodiChain Technical Report (PDF)](https://dexforce.github.io/embodichain-site/downloads/2026-12-11/EmbodiChain-Technical-Report.pdf).
+
 ## Key Features
 
 - 🚀 **GPU-parallel multiphysics** in DexSim uses DexUni to simulate rigid
@@ -44,7 +48,8 @@ Explore EmbodiChain's module relationships with the [interactive architecture vi
 2. **Create your first scene or preview an official task** with the [First Run guide](https://dexforce.github.io/EmbodiChain/main/quick_start/first_run.html).
 3. **Explore runnable workflows** in the [examples](examples/README.md), or consult the [API Reference](https://dexforce.github.io/EmbodiChain/main/api_reference/index.html) to build your own.
 
-After installation, discover the available tasks, robots, and examples:
+After installing the [official extensions](#official-extensions), discover the
+available tasks, robots, and examples.
 
 ```bash
 embodichain list-task
@@ -75,24 +80,44 @@ for dependency profiles, ownership and compatibility boundaries.
 
 ## Official Extensions
 
-EmbodiChain bundles six official extensions under `embodichain.extensions`
-in the main `embodichain` distribution.
+The default installation contains the SDK. To keep the official tasks,
+robots, models, solvers, sensors, and benchmarks when upgrading from a
+bundled release, install both matching distributions together.
+
+```bash
+pip install --upgrade 'embodichain[extensions]'
+```
+
+The extra installs the matching `embodichain-extensions` distribution, which
+provides the `embodichain.extensions` Python packages. Run `embodichain doctor`
+to check the active versions and paths. Use `pip uninstall embodichain-extensions`
+to return to the SDK alone after upgrading.
+
+For training and LeRobot without official tasks, install `embodichain[learning]`.
+The official package already selects this profile for its learning workflows.
+Add `[gensim]` for scene generation, `[dev]` for Black and pytest, or `[all]` for
+all runtime profiles. The SDK includes the simulation engine and Torch.
+
+From a checkout, install the two editable projects using
+`python -m pip install -e . -e ./extensions` or
+`uv sync --locked --all-packages --python 3.12` on Linux x86-64.
+See the [workspace guide](extensions/README.md) for build and installation details.
 
 | Module | What it provides | Explore |
 | --- | --- | --- |
-| `embodichain.extensions.tasks` | Official task environments, runnable deployments, and reusable scene and embodiment components for manipulation, locomotion, and classic control. | [Task configurations and authoring](embodichain/extensions/tasks/README.md) |
-| `embodichain.extensions.robots` | Concrete robot presets, model assets, and calibrated defaults, organized by vendor and model. | [Robot catalog and configuration](embodichain/extensions/robots/README.md) |
-| `embodichain.extensions.models` | Policy models for action prediction, and world models / neural dynamics models for predicting future states and environment dynamics. | [Model families and workflows](embodichain/extensions/models/README.md) |
-| `embodichain.extensions.solvers` | Native physics deployment adapters. | [Solver adapters](embodichain/extensions/solvers/README.md) |
+| `embodichain.extensions.tasks` | Official task environments, runnable deployments, and reusable scene and embodiment components for manipulation, locomotion, and classic control. | [Task configurations and authoring](extensions/src/embodichain/extensions/tasks/README.md) |
+| `embodichain.extensions.robots` | Concrete robot presets, model assets, and calibrated defaults, organized by vendor and model. | [Robot catalog and configuration](extensions/src/embodichain/extensions/robots/README.md) |
+| `embodichain.extensions.models` | Policy models for action prediction, and world models / neural dynamics models for predicting future states and environment dynamics. | [Model families and workflows](extensions/src/embodichain/extensions/models/README.md) |
+| `embodichain.extensions.solvers` | Native physics deployment adapters. | [Solver adapters](extensions/src/embodichain/extensions/solvers/README.md) |
 | `embodichain.extensions.sensors` | Official sensor presets, including the nominal VLP-16 lidar. | [Sensor backend support](docs/source/overview/sim/sensors/backend_support.md) |
-| `embodichain.extensions.benchmarks` | Motion planning and Atomic Skill evaluation suites with scenarios, planner adapters, scoring, and reports. | [Benchmark suites and usage](embodichain/extensions/benchmarks/motion_generation/README.md) |
+| `embodichain.extensions.benchmarks` | Motion planning and Atomic Skill evaluation suites with scenarios, planner adapters, scoring, and reports. | [Benchmark suites and usage](extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md) |
 
 The core provides shared simulation, data, and learning infrastructure.
 Extensions build on those APIs for specific workflows. See each workflow's
 guide for model weights, datasets, and optional runtime dependencies.
 
-See the [extension development guide](embodichain/extensions/README.md) for package layout
-and how to add a bundled extension.
+See the [extension development guide](extensions/README.md) for
+installation from a checkout and package layout.
 
 ## Contribution Guide
 
@@ -100,19 +125,19 @@ We welcome contributions! Please see the [contribution guide](CONTRIBUTING.md) f
 
 ## Publications
 
-See [Academic Publications](https://dexforce.github.io/EmbodiChain/main/resources/publications/README.html) for a complete list of academic papers related to EmbodiChain.
+See [Academic Publications](https://dexforce.github.io/embodichain-site/en/research/) for a complete list of academic papers related to EmbodiChain.
 
 ## Citation
 
 If you find EmbodiChain helpful for your research, please consider citing our work:
 
 ```bibtex
-@misc{EmbodiChain,
-  author = {EmbodiChain Developers},
-  title = {EmbodiChain: An end-to-end, GPU-accelerated, and modular platform for building generalized Embodied Intelligence},
-  month = {November},
-  year = {2025},
-  url = {https://github.com/DexForce/EmbodiChain}
+@article{deng2026embodichaingenerativesimulationmodel,
+  title={{EmbodiChain}: Generative Simulation and Model Learning for {Physical AI}},
+  author={Yueci Deng and Junhui Chen and Yulong Wu and Menghong Xie and Yang Ju and Tao Wang and Siyuan Chen and Chen Ma and Keqi Ye and Zihao Yang and LiZhe Chen and Jian Chen and Jietao Chen and Lihao Zheng and Yunxin Tai and Yanjun Wei and Sheng Xu and Muzi Wang and Jiadong Lin and Wenda Shi and Xudong Han and Chen Yang and Chunhui Wen and Ruiyi Zhao and Ruixiang Wang and Zhen Yang and Ruixin Wu and Fengkai Liu and Chengkun Li and Kecheng Li and Ruixin Jin and Guiliang Liu and Kui Jia},
+  journal={arXiv preprint arXiv:2612.18550},
+  year={2026},
+  url={https://arxiv.org/abs/2612.18550}
 }
 ```
 

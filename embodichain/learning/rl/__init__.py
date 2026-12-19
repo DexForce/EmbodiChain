@@ -14,9 +14,9 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""On-policy reinforcement learning pipeline.
+"""Standard and differentiable reinforcement-learning pipelines.
 
-Algorithms (PPO/GRPO), rollout buffers, collectors, and the training entry point; rollout data flows as ``TensorDict`` objects.
+PPO/GRPO use TensorDict buffers; APG variants use graph-connected rollouts.
 """
 
 from __future__ import annotations
@@ -30,15 +30,42 @@ _LAZY_EXPORTS = {
     "policies": ("policies", None),
     "buffer": ("buffer", None),
     "utils": ("utils", None),
+    "AdversarialDRCfg": ("adversarial_dr", "AdversarialDRCfg"),
+    "GradAdvDRController": ("adversarial_dr", "GradAdvDRController"),
+    "DifferentiablePhysicsParamsProtocol": (
+        "env",
+        "DifferentiablePhysicsParamsProtocol",
+    ),
+    "AdaptiveTruncatedBPTTStrategy": ("bptt", "AdaptiveTruncatedBPTTStrategy"),
+    "BPTTStrategy": ("bptt", "BPTTStrategy"),
+    "CheckpointedBPTTStrategy": ("bptt", "CheckpointedBPTTStrategy"),
+    "CheckpointedDifferentiableEnvProtocol": (
+        "env",
+        "CheckpointedDifferentiableEnvProtocol",
+    ),
+    "BPTTStrategyFactory": ("bptt", "BPTTStrategyFactory"),
+    "DifferentiableRolloutChunk": ("bptt", "DifferentiableRolloutChunk"),
+    "EpisodeBoundaryMode": ("bptt", "EpisodeBoundaryMode"),
+    "FullBPTTStrategy": ("bptt", "FullBPTTStrategy"),
+    "TruncatedBPTTStrategy": ("bptt", "TruncatedBPTTStrategy"),
+    "build_bptt_strategy": ("bptt", "build_bptt_strategy"),
+    "get_registered_bptt_strategy_names": (
+        "bptt",
+        "get_registered_bptt_strategy_names",
+    ),
+    "normalize_rollout_mode": ("bptt", "normalize_rollout_mode"),
+    "register_bptt_strategy": ("bptt", "register_bptt_strategy"),
     "DifferentiableTrainer": ("differentiable_trainer", "DifferentiableTrainer"),
     "DifferentiableTrainerCfg": ("differentiable_trainer", "DifferentiableTrainerCfg"),
     "DifferentiableObservation": ("env", "DifferentiableObservation"),
     "DifferentiableRolloutSpec": ("env", "DifferentiableRolloutSpec"),
+    "DifferentiationSpec": ("env", "DifferentiationSpec"),
     "DifferentiableVecEnv": ("env", "DifferentiableVecEnv"),
     "DifferentiableEnvProtocol": ("env", "DifferentiableEnvProtocol"),
     "LearningVecEnv": ("env", "LearningVecEnv"),
     "LearningEnvProtocol": ("env", "LearningEnvProtocol"),
     "build_learning_env": ("env", "build_learning_env"),
+    "check_learning_env": ("env_checker", "check_learning_env"),
     "get_registered_learning_env_names": ("env", "get_registered_learning_env_names"),
     "register_learning_env": ("env", "register_learning_env"),
     "ScheduledDifferentiableVecEnv": ("env", "ScheduledDifferentiableVecEnv"),
@@ -63,10 +90,27 @@ def __getattr__(name: str) -> Any:
 
 
 __all__ = [
+    "AdversarialDRCfg",
+    "GradAdvDRController",
+    "DifferentiablePhysicsParamsProtocol",
+    "AdaptiveTruncatedBPTTStrategy",
+    "BPTTStrategy",
+    "CheckpointedBPTTStrategy",
+    "CheckpointedDifferentiableEnvProtocol",
+    "BPTTStrategyFactory",
+    "DifferentiableRolloutChunk",
+    "EpisodeBoundaryMode",
+    "FullBPTTStrategy",
+    "TruncatedBPTTStrategy",
+    "build_bptt_strategy",
+    "get_registered_bptt_strategy_names",
+    "normalize_rollout_mode",
+    "register_bptt_strategy",
     "DifferentiableObservation",
     "DifferentiableTrainer",
     "DifferentiableTrainerCfg",
     "DifferentiableRolloutSpec",
+    "DifferentiationSpec",
     "DifferentiableVecEnv",
     "DifferentiableEnvProtocol",
     "BatchedGradientNormStats",
@@ -76,6 +120,7 @@ __all__ = [
     "ScheduledDifferentiableVecEnv",
     "ScheduledDifferentiableEnvProtocol",
     "build_learning_env",
+    "check_learning_env",
     "clip_batched_gradient_norm",
     "evaluate_episodes",
     "get_registered_learning_env_names",

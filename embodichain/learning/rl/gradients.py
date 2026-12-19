@@ -38,6 +38,8 @@ class BatchedGradientNormStats:
         self.rows = torch.zeros((), device=self.device)
         self.clipped_rows = torch.zeros((), device=self.device)
         self.nonfinite_rows = torch.zeros((), device=self.device)
+        # A finite vector can have an overflowing norm and still clip correctly.
+        self.dropped_rows = torch.zeros((), device=self.device)
 
     def metrics(self) -> dict[str, float]:
         """Return statistics after backward has invoked registered hooks.
@@ -112,6 +114,7 @@ def clip_batched_gradient_norm(
             stats.rows.add_(detached_norm.numel())
             stats.clipped_rows.add_((finite & (detached_norm > max_norm)).sum())
             stats.nonfinite_rows.add_((~finite).sum())
+            stats.dropped_rows.add_((~finite_rows).sum())
             stats.norm_max.copy_(torch.maximum(stats.norm_max, finite_norm.max()))
 
     scale = ((float(max_norm) / safe_max_abs) / scaled_norm.clamp_min(1.0)).clamp(

@@ -117,6 +117,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     except FileNotFoundError as exc:
         parser.error(str(exc))
     if args.list:
+        from importlib.util import find_spec
+
+        if find_spec("embodichain.extensions") is None:
+            print(
+                "Some examples need official extensions. Run pip install 'embodichain[extensions]'.",
+                file=sys.stderr,
+            )
         for name in _example_names(root):
             print(name)
         return

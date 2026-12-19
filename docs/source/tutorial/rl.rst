@@ -3,8 +3,9 @@
 Reinforcement Learning Training
 ===============================
 
-Start with a bundled agent recipe, launch ``train-rl``, then resume or evaluate
-from the saved run. See :doc:`/overview/rl/index` to choose a learning route.
+Install the :ref:`official extensions <official-task-environments>` to get the
+training dependencies and agent recipes used here. Launch ``train-rl``, then
+resume or evaluate from the saved run. See :doc:`/overview/rl/index` to choose a learning route.
 
 .. _rl-training-config:
 .. _overview:
@@ -30,25 +31,42 @@ The YAML or JSON agent recipe defines three blocks:
   See the :doc:`algorithm reference </api_reference/embodichain/embodichain.learning.rl.algo>`
   and :doc:`policy reference </api_reference/embodichain/embodichain.learning.rl.policies>`.
 
-Use ``trainer.gym_config`` for simulator tasks such as CartPole and PushCube.
-The referenced Gym deployment owns its physics backend, observations, actions,
-rewards, and episode rules. See :doc:`/guides/configuration` to customize that
-file. Use ``trainer.learning_env`` for a registered learning environment such as
-PointMass. APG and APG Actor-Critic require the differentiable learning route.
+Use ``trainer.gym_config`` for simulator tasks—both standard environments such
+as CartPole and PushCube (PPO/GRPO) and registered differentiable
+:class:`~embodichain.lab.gym.envs.differentiable_env.DifferentiableEnv` tasks
+such as DifferentiableHover (APG/APG Actor-Critic). The referenced Gym
+deployment owns its physics backend, observations, actions, rewards, and
+optional ``env.differentiation`` transition settings. See
+:doc:`/guides/configuration` to customize that file. Use
+``trainer.learning_env`` for registered tensor-only or model environments such
+as PointMass, NeRD, or SuperMimic. Set ``trainer.rollout_mode`` (``segmented``,
+``complete``, ``checkpointed_bptt``, or ``adaptive_truncated_bptt`` / ``ahac``),
+optional ``trainer.bptt_options``, and optional ``trainer.adversarial_dr`` for
+differentiable training; see :doc:`/overview/rl/model_based`.
 
 .. dropdown:: CartPole PPO recipe (YAML)
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/cart_pole/agents/ppo.yaml
       :language: yaml
 
 .. dropdown:: PushCube PPO recipe (JSON)
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json
       :language: json
 
 .. dropdown:: PointMass APG recipe (YAML)
 
-   .. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/point_mass/agents/apg.yaml
+      :language: yaml
+
+.. dropdown:: DifferentiableHover Dynamics APG + Grad-AdvDR recipe (YAML)
+
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/agents/apg.yaml
+      :language: yaml
+
+.. dropdown:: DifferentiableHover Dynamics Gym config (YAML)
+
+   .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/env.yaml
       :language: yaml
 
 .. _rl-training-launch:
@@ -77,7 +95,25 @@ of these recipes:
    embodichain train-rl --config "$POINTMASS_AGENTS/apg_actor_critic.yaml"
    embodichain train-rl --config "$POINTMASS_AGENTS/ppo.yaml"
 
-For learned dynamics recipes with their own entry points, see
+To run a differentiable Newton Gym task through either kinematic FK commands
+or DexUni MuJoCo dynamics with Grad-AdvDR (dynamics requires CUDA and an
+adjoint-capable DexSim build):
+
+.. code-block:: bash
+
+   HOVER_TASK=embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover
+   embodichain train-rl --config "$HOVER_TASK/agents/apg.fk.yaml"
+   embodichain train-rl --config "$HOVER_TASK/agents/apg.yaml"
+
+The dynamics recipe (``apg.yaml``) varies body mass. See the
+:doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` to verify the update
+schedule in TensorBoard and compare checkpoints at fixed masses.
+
+For differentiable routes (both ``trainer.gym_config`` and
+``trainer.learning_env``), ``trainer.iterations`` counts update attempts unless
+``trainer.total_timesteps`` is explicitly set, and headless ``eval-policy``
+inherits the saved Gym renderer (``no-render``) unless overridden. For learned
+dynamics recipes with their own entry points, see
 :doc:`/overview/rl/model_based`. The :doc:`command reference </guides/cli>`
 covers ``train-rl`` options such as simulator profiling.
 
@@ -109,7 +145,9 @@ a new learning-rate schedule from the loaded optimizer state.
 
 For Gym runs, ``trainer.save_frequency_updates`` schedules saves by optimizer
 updates. An explicit ``trainer.save_freq`` also enables saves by environment
-steps. Checkpoints store the update count and environment step count.
+steps on standard PPO/GRPO runs. Checkpoints store update and step counters
+alongside differentiable strategy state (such as AHAC's adaptive segment cap)
+and Grad-AdvDR parameter/RNG state when enabled.
 
 .. _rl-training-multi-gpu:
 

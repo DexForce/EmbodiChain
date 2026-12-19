@@ -8,7 +8,7 @@ learned dynamics. It does not require a simulator or an RL environment.
 A model recipe defines the network, data encoding and loss. The SL layer runs
 that recipe without assuming an observation layout, action representation or
 sequence length. Shared networks live in `learning.models`; concrete models and
-their recipes live in the bundled `embodichain.extensions.models` extension.
+their recipes live in the optional `embodichain.extensions.models` extension.
 See [Integrated models](#integrated-models) to choose a model and find its data
 preparation and training workflow.
 
@@ -54,9 +54,9 @@ complete signatures and configuration fields.
 
 ## Integrated models
 
-Three model families provide installable factories for the shared trainer. They
-ship in the main `embodichain` wheel; datasets, pretrained weights and optional
-runtime dependencies are prepared through each model's workflow.
+Install the {ref}`official extensions <official-task-environments>` for model
+factories that use the shared trainer. Follow each model's workflow to prepare
+datasets, pretrained weights and optional runtime dependencies.
 
 | Model | Use case | Prediction inputs | Prediction output |
 | --- | --- | --- | --- |

@@ -63,7 +63,7 @@ from embodichain.lab.sim.atomic_skills.requirements import (
     FORWARD_KINEMATICS_CAPABILITY,
     SkillBindingContract,
 )
-from embodichain.lab.sim.atomic_skills.state import PlanningContext
+from embodichain.lab.sim.atomic_skills.state import PlanningContext, held_grasp_qpos
 from embodichain.lab.sim.atomic_skills.trajectory_ops import (
     build_pose_plan_states,
     resolve_pose_target,
@@ -319,6 +319,15 @@ class Pour(AtomicSkill[PourGoal, PourOptions]):
         )
         current_object_pose = torch.bmm(current_eef_pose, pose_inv(object_to_eef))
 
+        # A contact-blocked finger measurement is not a holding command.
+        # Retain closing effort while rotating, dwelling and returning.
+        hold_hand_qpos = grasp_endpoint.joint_positions(
+            GRASP_COMMAND,
+            num_envs=context.batch_size,
+            device=self.device,
+            dtype=context.robot.qpos.dtype,
+        )
+        hold_hand_qpos = held_grasp_qpos(held_object, hand_joint_ids, hold_hand_qpos)
         if goal.target is not None:
             if getattr(affordance, "mesh_scope", "object") != "object":
                 raise ValueError("Targeted Pour requires whole-object source geometry.")
@@ -332,6 +341,7 @@ class Pour(AtomicSkill[PourGoal, PourOptions]):
                 eligible,
                 arm_joint_ids,
                 hand_joint_ids,
+                hold_hand_qpos,
                 getattr(affordance, "mesh_vertices", None),
             )
 
@@ -410,14 +420,6 @@ class Pour(AtomicSkill[PourGoal, PourOptions]):
             .clone()
         )
         full[:, :, arm_joint_ids] = arm_trajectory
-        # A contact-blocked finger measurement is not a holding command.
-        # Retain closing effort while rotating, dwelling and returning.
-        hold_hand_qpos = grasp_endpoint.joint_positions(
-            GRASP_COMMAND,
-            num_envs=context.batch_size,
-            device=self.device,
-            dtype=context.robot.qpos.dtype,
-        )
         full[:, :, hand_joint_ids] = hold_hand_qpos.unsqueeze(1)
         timed = TimedTrajectory.from_uniform_step(
             full,
@@ -588,6 +590,7 @@ class Pour(AtomicSkill[PourGoal, PourOptions]):
         eligible: torch.Tensor,
         arm_ids: list[int],
         hand_ids: list[int],
+        hand: torch.Tensor,
         vertices: torch.Tensor | None,
     ) -> SkillPlan:
         """Try bounded heights while keeping accepted rows independently."""
@@ -720,12 +723,6 @@ class Pour(AtomicSkill[PourGoal, PourOptions]):
         arm_path = torch.cat(parts, dim=1)
         full = context.last_qpos[:, None].expand(-1, arm_path.shape[1], -1).clone()
         full[:, :, arm_ids] = arm_path
-        hand = request.binding.endpoint("primary", "grasp").joint_positions(
-            GRASP_COMMAND,
-            num_envs=context.batch_size,
-            device=self.device,
-            dtype=context.robot.qpos.dtype,
-        )
         full[:, :, hand_ids] = hand[:, None]
         return self.build_plan(
             request,

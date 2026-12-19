@@ -281,10 +281,53 @@
       </geometry>
       <material name="3d_printed"/>
     </visual>
+    <!-- Modified by EmbodiChain: eight VisACD hulls for the fixed jaw and housing. -->
     <collision>
       <origin xyz="8.32667e-17 -0.000218214 0.000949706" rpy="-3.14159 -5.55112e-17 0"/>
       <geometry>
-        <mesh filename="assets/wrist_roll_follower_so101_v1.stl"/>
+        <mesh filename="assets/wrist_roll_follower_so101_v1_visacd_0.stl"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="8.32667e-17 -0.000218214 0.000949706" rpy="-3.14159 -5.55112e-17 0"/>
+      <geometry>
+        <mesh filename="assets/wrist_roll_follower_so101_v1_visacd_1.stl"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="8.32667e-17 -0.000218214 0.000949706" rpy="-3.14159 -5.55112e-17 0"/>
+      <geometry>
+        <mesh filename="assets/wrist_roll_follower_so101_v1_visacd_2.stl"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="8.32667e-17 -0.000218214 0.000949706" rpy="-3.14159 -5.55112e-17 0"/>
+      <geometry>
+        <mesh filename="assets/wrist_roll_follower_so101_v1_visacd_3.stl"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="8.32667e-17 -0.000218214 0.000949706" rpy="-3.14159 -5.55112e-17 0"/>
+      <geometry>
+        <mesh filename="assets/wrist_roll_follower_so101_v1_visacd_4.stl"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="8.32667e-17 -0.000218214 0.000949706" rpy="-3.14159 -5.55112e-17 0"/>
+      <geometry>
+        <mesh filename="assets/wrist_roll_follower_so101_v1_visacd_5.stl"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="8.32667e-17 -0.000218214 0.000949706" rpy="-3.14159 -5.55112e-17 0"/>
+      <geometry>
+        <mesh filename="assets/wrist_roll_follower_so101_v1_visacd_6.stl"/>
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="8.32667e-17 -0.000218214 0.000949706" rpy="-3.14159 -5.55112e-17 0"/>
+      <geometry>
+        <mesh filename="assets/wrist_roll_follower_so101_v1_visacd_7.stl"/>
       </geometry>
     </collision>
   </link>

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Mapping
+from unittest.mock import MagicMock
 
 import pytest
 import torch
@@ -32,8 +33,13 @@ from embodichain.learning.rl import (
     DifferentiableTrainerCfg,
     stratified_rollout_value,
 )
-from embodichain.learning.rl.algo import APG, APGCfg
-from embodichain.learning.rl.policies import ActorOnly
+from embodichain.learning.rl.algo import (
+    APG,
+    APGActorCritic,
+    APGActorCriticCfg,
+    APGCfg,
+)
+from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 from embodichain.learning.rl.utils import LRSchedulerCfg, OptimizerCfg
 
 
@@ -103,6 +109,39 @@ class _ScheduledCompleteRolloutEnv(_QuadraticActionEnv):
     ) -> tuple[torch.Tensor, dict[str, Any]]:
         self.reset_calls += 1
         return super().reset(seed=seed, options=options)
+
+
+class _EpisodeStatsEnv(_QuadraticActionEnv):
+    def __init__(self, device: str = "cpu") -> None:
+        super().__init__(num_envs=3)
+        self.device = torch.device(device)
+        self.horizons = torch.tensor([2, 3, 5], device=self.device)
+        self.steps = 0
+        self.fail_at = None
+
+    def reset(self, *, seed=None, options=None):
+        self.steps = 0
+        super().reset(seed=seed, options=options)
+        self._state = self._state.to(self.device)
+        return self._state, {}
+
+    def step(self, action):
+        if self.steps + 1 == self.fail_at:
+            raise RuntimeError("collection interrupted")
+        self.steps += 1
+        reward = (
+            torch.tensor([1.0, 10.0, 100.0], device=self.device) + action.sum(-1) * 0.0
+        )
+        done = self.steps % self.horizons == 0
+        return self._state, reward, done, torch.zeros_like(done), {}
+
+    def capture_checkpoint_state(self):
+        return (self._state,), {"steps": self.steps}
+
+    def restore_checkpoint_state(self, state_tensors, metadata):
+        (self._state,) = state_tensors
+        self.steps = int(metadata["steps"])
+        return self._state
 
 
 def _make_components(
@@ -266,7 +305,7 @@ def test_resume_rejects_missing_apg_configuration(tmp_path: Path) -> None:
     assert trainer.num_updates == 2
 
 
-def test_trainer_updates_policy_and_detaches_each_segment() -> None:
+def test_trainer_updates_policy_and_detaches_each_segment(monkeypatch) -> None:
     env, policy, algorithm = _make_components()
     trainer = DifferentiableTrainer(
         DifferentiableTrainerCfg(
@@ -276,6 +315,12 @@ def test_trainer_updates_policy_and_detaches_each_segment() -> None:
         env,
         policy,
         algorithm,
+        writer=MagicMock(),
+    )
+    # History and output sinks must use one throughput snapshot per update.
+    ticks = iter(range(100, 200))
+    monkeypatch.setattr(
+        "embodichain.learning.rl.differentiable_trainer.time.time", lambda: next(ticks)
     )
     initial_weight = policy.actor.weight.detach().abs().item()
     policy.eval()
@@ -287,6 +332,131 @@ def test_trainer_updates_policy_and_detaches_each_segment() -> None:
     assert summary["global_step"] == 8
     assert summary["num_updates"] == 2
     assert env.detach_calls == 2
+    logged_sps = [
+        call.args[1]
+        for call in trainer.writer.add_scalar.call_args_list
+        if call.args[0] == "charts/SPS"
+    ]
+    assert logged_sps == [entry["charts/SPS"] for entry in summary["train_history"]]
+    assert [
+        call.args[1]
+        for call in trainer.writer.add_scalar.call_args_list
+        if call.args[0] == "train/num_successful_updates"
+    ] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    "rollout_mode", ["segmented", "complete", "checkpointed_bptt", "ahac"]
+)
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_episode_statistics_preserve_completion_order_and_bounded_history(
+    rollout_mode: str,
+    device: str,
+) -> None:
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    env = _EpisodeStatsEnv(device)
+    policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
+    is_complete_like = rollout_mode in {"complete", "checkpointed_bptt"}
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode=rollout_mode,
+            segment_length=56 if rollout_mode == "checkpointed_bptt" else 112,
+            update_horizon=112 if is_complete_like else 224,
+            gradient_accumulation_steps=2,
+            deterministic_actions=True,
+        ),
+        env,
+        policy,
+        APG(APGCfg(device=device), policy),
+    )
+    trainer.update_once()
+
+    # Complete-mode microbatches reset the environment at control 112. Statistics
+    # retain their existing unfinished totals across that explicit reset.
+    expected = []
+    returns, lengths = [0.0] * 3, [0] * 3
+    for control in range(1, 225):
+        env_step = (control - 1) % 112 + 1 if is_complete_like else control
+        for row, (reward, horizon) in enumerate(((1.0, 2), (10.0, 3), (100.0, 5))):
+            returns[row] += reward
+            lengths[row] += 1
+            if env_step % horizon == 0:
+                expected.append((returns[row], float(lengths[row])))
+                returns[row], lengths[row] = 0.0, 0
+    assert len(expected) > 100
+    assert list(zip(trainer.ret_window, trainer.len_window)) == expected[-100:]
+    torch.testing.assert_close(
+        trainer._episode_return, torch.tensor(returns, device=device)
+    )
+    torch.testing.assert_close(
+        trainer._episode_length, torch.tensor(lengths, device=device)
+    )
+    assert not trainer._episode_return.requires_grad
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_episode_statistics_survive_collection_failure_without_replaying_records(
+    device,
+) -> None:
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    env = _EpisodeStatsEnv(device)
+    policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
+    algorithm = APG(APGCfg(device=device), policy)
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(segment_length=8, deterministic_actions=True),
+        env,
+        policy,
+        algorithm,
+    )
+    trainer.collector.reset()
+    # Packing int64 lengths with FP32 returns must not round through FP32.
+    initial_length = 2**24 + 3
+    trainer._episode_length.fill_(initial_length)
+    env.fail_at = 4
+    with pytest.raises(RuntimeError, match="collection interrupted"):
+        trainer.update_once()
+    assert list(trainer.ret_window) == [2.0, 30.0]
+    assert list(trainer.len_window) == [
+        float(initial_length + 2),
+        float(initial_length + 3),
+    ]
+    assert all(parameter.grad is None for parameter in policy.parameters())
+
+    env.fail_at = None
+    trainer.update_once(num_steps=2)
+    assert list(trainer.ret_window) == [2.0, 30.0, 2.0, 500.0]
+    assert list(trainer.len_window) == [
+        float(initial_length + 2),
+        float(initial_length + 3),
+        2.0,
+        float(initial_length + 5),
+    ]
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_episode_statistics_keep_custom_step_callback_observable(
+    monkeypatch, device: str
+) -> None:
+    env = _EpisodeStatsEnv(device)
+    policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(segment_length=3, deterministic_actions=True),
+        env,
+        policy,
+        APG(APGCfg(device=device), policy),
+    )
+    callback = trainer._on_step
+    observed = []
+
+    def on_step(transition):
+        callback(transition)
+        observed.append(list(trainer.ret_window))
+
+    monkeypatch.setattr(trainer, "_on_step", on_step)
+    trainer.update_once()
+    assert observed == [[], [2.0], [2.0, 30.0]]
 
 
 def test_complete_rollout_mode_resets_each_scheduled_microbatch() -> None:
@@ -443,6 +613,42 @@ def test_apg_training_converges_on_quadratic_action_objective() -> None:
     )
 
 
+def test_seeded_evaluation_does_not_rewind_training_rng(tmp_path: Path) -> None:
+    import random
+    import numpy as np
+
+    class EvalEnv(_EpisodeStatsEnv):
+        def reset(self, *, seed=None, options=None):
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.manual_seed(seed)
+            return super().reset(seed=seed, options=options)
+
+    def train(evaluate):
+        random.seed(316)
+        np.random.seed(316)
+        torch.manual_seed(316)
+        env, policy, algorithm = _make_components()
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                segment_length=2,
+                eval_frequency_steps=4,
+                eval_seed=11,
+                num_eval_episodes=1,
+                checkpoint_dir=str(tmp_path),
+            ),
+            env,
+            policy,
+            algorithm,
+            eval_env=EvalEnv() if evaluate else None,
+        )
+        result = trainer.train(total_updates=3)
+        assert bool(result["eval_history"]) == evaluate
+        return policy.state_dict(), random.random(), np.random.rand(), torch.rand(4)
+
+    torch.testing.assert_close(train(True), train(False), rtol=0, atol=0)
+
+
 def test_checkpoint_restores_policy_optimizer_and_counters(tmp_path: Path) -> None:
     env, policy, algorithm = _make_components()
     trainer = DifferentiableTrainer(
@@ -530,7 +736,7 @@ def test_checkpoint_restores_lr_scheduler_state(tmp_path: Path) -> None:
     )
 
 
-def test_checkpoint_load_falls_back_for_older_torch(
+def test_checkpoint_load_requires_weights_only_support(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -681,14 +887,24 @@ def test_variable_horizon_requires_update_budget_for_implicit_lr_curve() -> None
 
 
 @pytest.mark.parametrize("rollout_mode", ["segmented", "complete"])
+@pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
 def test_consumed_rollouts_are_released_before_further_collection_or_fitting(
-    monkeypatch, rollout_mode
+    monkeypatch, rollout_mode, algo_name
 ):
     import weakref
 
     env = _QuadraticActionEnv()
-    policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
-    algorithm = APG(APGCfg(device="cpu"), policy)
+    if algo_name == "apg":
+        policy = ActorOnly(1, 1, env.device, actor=nn.Linear(1, 1))
+        algorithm = APG(APGCfg(device="cpu"), policy)
+    else:
+        policy = ActorCritic(
+            1, 1, env.device, actor=nn.Linear(1, 1), critic=nn.Linear(1, 1)
+        )
+        algorithm = APGActorCritic(
+            APGActorCriticCfg(device="cpu", critic_epochs=1, critic_minibatches=1),
+            policy,
+        )
     trainer = DifferentiableTrainer(
         DifferentiableTrainerCfg(
             rollout_mode=rollout_mode,
@@ -719,3 +935,56 @@ def test_consumed_rollouts_are_released_before_further_collection_or_fitting(
     monkeypatch.setattr(algorithm, "finish_update", finish_after_release)
     trainer.update_once()
     assert len(completed) == 2
+
+
+def test_differentiable_trainer_cfg_roundtrip_and_yaml_null_handling(
+    tmp_path: Path,
+) -> None:
+    from embodichain.learning.rl.adversarial_dr import AdversarialDRCfg
+    from embodichain.learning.rl.train import (
+        _differentiable_config,
+        _train_differentiable,
+    )
+
+    cfg = DifferentiableTrainerCfg(
+        rollout_mode="ahac",
+        adversarial_dr=AdversarialDRCfg(seed=7, adv_warmup_updates=2),
+        bptt_options={"min_segment_length": 2},
+    )
+    restored = DifferentiableTrainerCfg(**cfg.to_dict())
+    assert isinstance(restored.adversarial_dr, AdversarialDRCfg)
+    assert restored.adversarial_dr.seed == 7
+    assert restored.bptt_options == {"min_segment_length": 2}
+
+    with pytest.raises(TypeError, match="adversarial_dr"):
+        DifferentiableTrainerCfg(adversarial_dr=True)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="bptt_options"):
+        DifferentiableTrainerCfg(bptt_options=[1, 2])  # type: ignore[arg-type]
+
+    decoded = _differentiable_config(
+        {"segment_length": 4, "update_horizon": None, "adversarial_dr": None},
+        seed=0,
+        checkpoint_dir=tmp_path,
+        exp_name="exp",
+        eval_freq=0,
+        eval_seed=1,
+        use_wandb=False,
+    )
+    assert decoded.update_horizon == 4
+    with pytest.raises(TypeError, match="adversarial_dr"):
+        _differentiable_config(
+            {"adversarial_dr": True}, 0, tmp_path, "exp", 0, 1, False
+        )
+    with pytest.raises(TypeError, match="bptt_options"):
+        _differentiable_config(
+            {"bptt_options": [1, 2]}, 0, tmp_path, "exp", 0, 1, False
+        )
+
+    calls: list[dict[str, int]] = []
+
+    class _StubTrainer:
+        def train(self, **kwargs):
+            calls.append(kwargs)
+
+    _train_differentiable(_StubTrainer(), {"total_timesteps": None}, 5)  # type: ignore[arg-type]
+    assert calls == [{"total_updates": 5}]

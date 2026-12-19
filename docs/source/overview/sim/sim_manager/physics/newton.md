@@ -14,13 +14,15 @@ start with **DexUni**. It is the DexSim coupled solver configuration for this
 mixed scene class and is the main Newton path documented by EmbodiChain.
 ```
 
-## DexSim Unified Coupled Solver For Embodied AI
+## DexUni kernels
 
 DexUni is the default Newton solver configuration. It supports rigid scenes
 and scenes that combine articulated robots with cloth, tetrahedral soft bodies,
 or material points.
-Leave `solver_cfg` unset to retain its defaults, or select
-`solver_type="dexuni"` explicitly.
+Leave `solver_cfg` unset for the scene-selected `composed` kernel. Select
+{ref}`DexUniCHA <dexunicha>` with `solver_type="dexuni"` and `kernel="cha"`
+for sewn cloth with explicit panel materials. Both use the Newton backend.
+The following example selects the composed kernel.
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
@@ -38,7 +40,7 @@ sim_config = SimulationManagerCfg(
 ```
 
 (dexuni-automatic-dispatch)=
-## Configure a DexUni scene
+## Configure a composed DexUni scene
 
 Declare every initial robot and object before {meth}`SimulationManager.prepare`.
 DexUni resolves body ownership and contact handling from the complete scene
@@ -61,8 +63,12 @@ fixed. EmbodiChain mapping configs recognize `dexuni`, `mujoco_warp`
 (or `mjwarp`), `xpbd`, `semi_implicit`, `featherstone`, and `vbd`. A DexSim
 `NewtonSolverCfg` object can also be assigned directly.
 
-DexUni's default dispatch does not select a differentiable solver. `requires_grad=True`
-therefore requires an explicit `semi_implicit` configuration. See
+DexUni's default dispatch does not enable gradients on its own. Setting
+`requires_grad=True` requires one of the supported differentiable configurations:
+CUDA DexUni's `composed` kernel with an enabled `solver_cfg.adjoint`
+({ref}`DexUni MuJoCo adjoint <dexuni-mujoco-adjoint>`), explicit
+`semi_implicit` for functional kinematics / legacy Warp callbacks, or a
+gradient-capable functional dynamics provider (such as NeRD). See
 {doc}`newton/runtime_qualification` before treating a successfully decoded
 configuration as a supported runtime path.
 
@@ -79,8 +85,8 @@ such as `gpu_memory`, `bounce_threshold`, and `enable_ccd` do not belong here.
 | `gravity` | `[0.0, 0.0, -9.81]` | World-frame acceleration in m/s². |
 | `num_substeps` | `10` | Solver substeps per physics step; interval is `physics_dt / num_substeps`. |
 | `solver_cfg` | `None` | Preserve native DexUni defaults; mappings or native configs select a solver family and its options. |
-| `collision_cfg` | `NewtonCollisionPipelineCfg()` | External Newton collision pipeline. Set `None` when the selected path owns collision generation, including DexUni. |
-| `requires_grad` | `False` | Enable the current differentiable integration; requires explicit `semi_implicit`. |
+| `collision_cfg` | `NewtonCollisionPipelineCfg()` | External Newton collision pipeline. Keep it for DexUniCHA. Composed DexUni manages its own contacts and can use `None`. |
+| `requires_grad` | `False` | Enable differentiable execution; requires CUDA DexUni with `solver_cfg.adjoint` enabled, explicit `semi_implicit`, or a gradient-capable provider. Disables Newton step CUDA Graph capture (the MuJoCo adjoint manages its own forward graph). |
 | `use_cuda_graph` | `True` | Request graph capture when supported; unavailable on CPU and disabled in gradient mode. |
 | `sync_to_renderer` | `None` | Preserve DexSim's automatic render-sync policy; cameras still synchronize on demand. |
 | `debug_mode` | `False` | Enable additional runtime diagnostics. |

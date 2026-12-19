@@ -22,6 +22,36 @@ import sys
 import pytest
 
 
+@pytest.mark.parametrize("first", ["legacy", "canonical"])
+def test_planning_import_aliases_share_modules(first: str) -> None:
+    script = """
+import importlib
+import sys
+
+def import_both(legacy, canonical):
+    names = (legacy, canonical) if sys.argv[1] == "legacy" else (canonical, legacy)
+    module = importlib.import_module(names[0])
+    assert module is importlib.import_module(names[1])
+    return module
+
+registry = import_both("embodichain.planner_registry", "embodichain.planning._registry")
+assert "neural" in registry.planner_type_names()
+assert "torch" not in sys.modules
+import_both("embodichain.neural_planning", "embodichain.planning._neural")
+assert not any(
+    name.startswith(("embodichain.lab", "dexsim", "nmg", "onnxruntime", "warp", "newton"))
+    for name in sys.modules
+)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, first],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize(
     "first_module",
     [

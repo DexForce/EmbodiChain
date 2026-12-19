@@ -32,13 +32,14 @@ from collections import deque
 import math
 import time
 
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
 def main() -> None:
     """Run a fixed-orientation TCP circle with the previous solution as seed."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     parser.add_argument(
         "--max-steps", type=int, default=None, help="Stop after this many IK targets."
     )
@@ -76,7 +77,7 @@ def main() -> None:
     sim = SimulationManager(
         SimulationManagerCfg(
             headless=True,
-            device=args.device,
+            **_demo_device_kwargs(args),
             num_envs=args.num_envs,
             arena_space=args.arena_space,
             physics_dt=0.01,

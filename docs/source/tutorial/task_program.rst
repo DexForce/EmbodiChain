@@ -113,13 +113,13 @@ The reusable environment owns physical simulation entities and ordinary
 environment values, including its explicit physics backend. Here is the complete
 Default environment used by the Quickstart:
 
-.. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml
+.. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml
    :language: yaml
 
 The complete Franka deployment selects environment variants, Task Program
 components and an embodiment. It does not enable expansion:
 
-.. literalinclude:: ../../../embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+.. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
    :language: yaml
 
 During ``config_to_cfg()``, the component resolver expands these selections,

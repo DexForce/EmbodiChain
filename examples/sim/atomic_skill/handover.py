@@ -81,7 +81,11 @@ SUPPORT_SURFACE_CENTER = (
 # the nearer arm for pickup and computes the middle handover position itself.
 OBJECT_INIT_XY = (0.0, 0.02)
 OBJECT_ROT_VERTICAL = (90.0, 0.0, 0.0)
-OBJECT_ROT_HORIZONTAL = (90.0, 0.0, 0.0)
+# Align the pencil's long axis (local Y) with the two arms. Its +Z face
+# rests on the table, 33.75 mm from the mesh origin at this scale.
+OBJECT_ROT_HORIZONTAL = (0.0, 180.0, 0.0)
+HORIZONTAL_START_HEIGHT = 0.038
+HORIZONTAL_RELEASE_CLEARANCE = 0.012
 FINAL_OBJECT_XYZ = (0.0, -0.2, 0.6)
 # ---------------------------------------------------------------------------
 
@@ -171,6 +175,7 @@ def create_handover_object(
         HORIZONTAL_OBJECT_MESH_PATH if is_horizontal else VERTICAL_OBJECT_MESH_PATH
     )
     body_scale = HORIZONTAL_OBJECT_SCALE if is_horizontal else VERTICAL_OBJECT_SCALE
+    start_height = HORIZONTAL_START_HEIGHT if is_horizontal else 0.12
     return sim.add_rigid_object(
         cfg=RigidObjectCfg(
             uid="handover_object",
@@ -196,7 +201,7 @@ def create_handover_object(
                 max_depenetration_velocity=2.0,
                 newton_contact=sim.is_newton_backend,
             ),
-            init_pos=[OBJECT_INIT_XY[0], OBJECT_INIT_XY[1], SUPPORT_SURFACE_Z + 0.12],
+            init_pos=[*OBJECT_INIT_XY, SUPPORT_SURFACE_Z + start_height],
             init_rot=(OBJECT_ROT_HORIZONTAL if is_horizontal else OBJECT_ROT_VERTICAL),
             body_scale=body_scale,
         )
@@ -231,13 +236,12 @@ def run_handover_demo(
         robot, hand_control_part="right_eef", close_qpos=close_qpos
     )
 
-    final_pose = torch.eye(4, dtype=torch.float32)
-    final_pose[:3, 3] = torch.as_tensor(FINAL_OBJECT_XYZ)
-
     handover_options = HandOverOptions(
         pre_grasp_distance=HANDOVER_PRE_GRASP_DISTANCE,
         lift_height=HANDOVER_LIFT_HEIGHT,
         hand_interp_steps=HANDOVER_HAND_INTERP_STEPS,
+        # On this resting face the validated end grasps approach obliquely.
+        pickup_approach_tolerance_deg=25.0 if is_horizontal else None,
     )
     generators = {
         side
@@ -276,9 +280,15 @@ def run_handover_demo(
     wait_for_user = prepare_tutorial_scene(
         sim, args, "Inspect the scene, then press Enter to plan the handover..."
     )
-    # wait for object to drop
+    # Let the object settle before measuring its support height.
     for _ in range(50):
         sim.update(step=10)
+    final_pose = torch.eye(4, dtype=torch.float32)
+    final_pose[:3, 3] = torch.as_tensor(FINAL_OBJECT_XYZ)
+    if is_horizontal:
+        # Release close to the table to limit rolling as the fingers open.
+        settled_z = obj.get_local_pose(to_matrix=True)[0, 2, 3].item()
+        final_pose[2, 3] = settled_z + HORIZONTAL_RELEASE_CLEARANCE
     compiled = _compile_demo(
         engine,
         args,
@@ -313,10 +323,7 @@ def run_handover_demo(
     traj = compiled.trajectory.positions
 
     if not success.all():
-        if getattr(args, "run", None) is not None:
-            raise RuntimeError(f"Atomic planning failed: {success.tolist()}")
-        logger.log_warning("Failed to plan the unified HandOver trajectory.")
-        return
+        raise RuntimeError(f"HandOver planning failed: {success.tolist()}")
 
     if args.diagnose_plan:
         logger.log_info(f"Planned full trajectory with {traj.shape[1]} waypoints.")

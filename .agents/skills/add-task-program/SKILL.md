@@ -45,7 +45,8 @@ Inspect the selected:
 - nearest official Task Program example; and
 - tests covering the changed configuration boundary.
 
-Do not read the human-facing Sphinx docs unless the user asks for them.
+Skip the human-facing Sphinx docs during ordinary authoring unless updating
+user-facing documentation or asked for Sphinx docs.
 
 ## Preserve ownership boundaries
 
@@ -118,7 +119,7 @@ Run the bundled read-only inspector for complete configured deployments:
 
 ```bash
 python .agents/skills/add-task-program/scripts/inspect_deployment.py \
-  embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/task.<embodiment>.yaml
+  extensions/src/embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/task.<embodiment>.yaml
 ```
 
 This command performs levels 1-4 without constructing a simulator. It does not

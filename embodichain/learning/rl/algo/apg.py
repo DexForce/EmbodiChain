@@ -18,11 +18,16 @@
 
 from __future__ import annotations
 
+import math
 from typing import Dict
 from contextlib import AbstractContextManager, nullcontext
 
 import torch
 
+from embodichain.learning.rl.bptt import (
+    DifferentiableRolloutChunk,
+    EpisodeBoundaryMode,
+)
 from embodichain.learning.rl.collector import DifferentiableRollout
 from embodichain.learning.rl.gradients import BatchedGradientNormStats
 from embodichain.learning.rl.utils import AlgorithmCfg
@@ -68,14 +73,16 @@ def complete_discounted_return(
 
     Unlike segmented TBPTT returns, complete-rollout discounting never restarts
     after ``done``. This excludes rewards emitted by any automatic reset during
-    the fixed full horizon.
+    the fixed full horizon. A false ``valid`` masks only the current reward,
+    so later valid steps still contribute until the first ``done``.
 
     Args:
         rollout: Complete graph-preserving trajectory.
         gamma: Per-step discount factor.
         terminal_value: Optional value at the final next state, shaped like
             one reward row. It retains gradients and contributes with discount
-            ``gamma**num_steps`` only for rows with no termination or truncation.
+            ``gamma**num_steps`` only for valid final rows without a prior or
+            current termination or truncation.
             Callers own value estimation and any differentiable soft survival.
 
     Returns:
@@ -108,7 +115,8 @@ def complete_discounted_return(
 class APGCfg(AlgorithmCfg):
     """Analytic policy-gradient config.
 
-    ``gamma`` applies within each TBPTT segment and restarts after done.
+    ``gamma`` carries across TBPTT segments within an update and restarts after
+    done. Complete rollouts stop accumulating rewards after the first done.
     """
 
     ent_coef: float = 0.0
@@ -120,6 +128,9 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
     """Optimize policy parameters through differentiable rollout rewards."""
 
     rollout_kind = RolloutKind.DIFFERENTIABLE
+
+    supports_transition_weights = False
+    bootstraps_chunks = False
 
     def __init__(self, cfg: APGCfg, policy: torch.nn.Module) -> None:
         if cfg.max_grad_norm_before_clip < 0.0:
@@ -150,7 +161,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         try:
             self.accumulate_segment(rollout)
             return self.finish_update()
-        except Exception:
+        except BaseException:
             self.cancel_update()
             raise
 
@@ -167,25 +178,135 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self._num_accumulated_steps = 0
         self._action_gradient_stats = []
 
-    def accumulate_segment(self, rollout: DifferentiableRollout) -> None:
-        """Accumulate gradients from one TBPTT segment without stepping the optimizer."""
+    def accumulate(self, chunk: DifferentiableRolloutChunk) -> None:
+        """Accumulate pathwise gradients from one rollout chunk without stepping.
+
+        This is the unified algorithm accumulation entrypoint decoupled from
+        the temporal BPTT strategy.  Episode boundary handling, discount carry,
+        return scaling, and gradient accumulation are described by ``chunk``.
+        """
         if not self._update_active:
-            raise RuntimeError("Call begin_update() before accumulating a segment.")
+            raise RuntimeError("Call begin_update() before accumulating a rollout.")
+        rollout = chunk.rollout
         if rollout.num_steps == 0:
             raise ValueError("APG requires a non-empty differentiable rollout.")
+        if chunk.accumulation_scale <= 0.0:
+            raise ValueError("accumulation_scale must be positive.")
 
-        returns, entropy_returns, self._discount = self._discounted_terms(
-            rollout,
-            initial_discount=self._discount,
+        if chunk.episode_boundary is EpisodeBoundaryMode.STOP:
+            returns = complete_discounted_return(
+                rollout, self.cfg.gamma, terminal_value=chunk.terminal_value
+            )
+            entropy_returns = torch.zeros_like(returns)
+            discount = torch.ones_like(returns)
+            alive = torch.ones_like(returns, dtype=torch.bool)
+            for transition in rollout.transitions:
+                if "entropy" in transition.policy_output.keys():
+                    entropy_returns = entropy_returns + (
+                        discount
+                        * transition.policy_output["entropy"]
+                        * alive.to(discount.dtype)
+                    )
+                alive = alive & ~transition.done
+                discount = discount * self.cfg.gamma
+
+            # A replay block has the same local objective as a full rollout.
+            # Only the discount and survival through prior blocks carry over.
+            for prefix in (chunk.initial_discount, chunk.initial_weight):
+                if prefix is not None:
+                    factor = prefix.to(returns)
+                    returns = returns * factor
+                    entropy_returns = entropy_returns * factor
+        elif chunk.episode_boundary is EpisodeBoundaryMode.RESTART:
+            initial_discount = (
+                chunk.initial_discount
+                if chunk.initial_discount is not None
+                else (self._discount if chunk.carry_discount else None)
+            )
+            returns, entropy_returns, next_discount = self._discounted_terms(
+                rollout,
+                initial_discount=initial_discount,
+            )
+            if chunk.terminal_value is not None:
+                if chunk.terminal_value.shape != returns.shape:
+                    raise ValueError(
+                        "terminal_value must have one value per environment."
+                    )
+                survives = ~rollout.transitions[-1].done
+                returns = returns + next_discount * torch.where(
+                    survives,
+                    chunk.terminal_value,
+                    torch.zeros_like(chunk.terminal_value),
+                )
+            if chunk.carry_discount:
+                self._discount = next_discount
+        else:
+            raise ValueError(
+                f"Unsupported episode boundary mode: {chunk.episode_boundary!r}."
+            )
+
+        scale = self._validate_objective_scale(chunk.objective_scale, returns)
+        objective = (returns * scale).mean() if scale is not None else returns.mean()
+        entropy = (
+            (entropy_returns * scale).mean()
+            if scale is not None
+            else entropy_returns.mean()
         )
-        objective = returns.mean()
-        entropy = entropy_returns.mean()
-        loss = -objective - self.cfg.ent_coef * entropy
+        base_loss = -objective - self.cfg.ent_coef * entropy
+        if chunk.accumulation_scale == 1.0:
+            loss = base_loss
+            logged_objective = objective
+            logged_entropy = entropy
+        else:
+            loss = base_loss * chunk.accumulation_scale
+            logged_objective = objective * chunk.accumulation_scale
+            logged_entropy = entropy * chunk.accumulation_scale
+        backward_loss = (
+            loss if chunk.boundary_loss is None else loss + chunk.boundary_loss
+        )
         self._accumulate_loss(
             rollout,
-            loss=loss,
-            objective=objective,
-            entropy=entropy,
+            loss=backward_loss,
+            objective=logged_objective,
+            entropy=logged_entropy,
+            logged_loss=loss,
+            boundary_adjoints=chunk.boundary_adjoints,
+        )
+
+    @staticmethod
+    def _validate_objective_scale(
+        objective_scale: float | torch.Tensor,
+        returns: torch.Tensor,
+    ) -> torch.Tensor | None:
+        if (
+            isinstance(objective_scale, (int, float))
+            and not isinstance(objective_scale, bool)
+            and float(objective_scale) == 1.0
+        ):
+            return None
+        scale = torch.as_tensor(
+            objective_scale,
+            dtype=returns.dtype,
+            device=returns.device,
+        ).detach()
+        if scale.ndim > 1 or (scale.ndim == 1 and scale.shape != returns.shape):
+            raise ValueError(
+                "objective_scale must be scalar or have one value per environment."
+            )
+        if not bool(torch.isfinite(scale).all()):
+            raise ValueError("objective_scale must contain only finite values.")
+        return scale
+
+    def accumulate_segment(self, rollout: DifferentiableRollout) -> None:
+        """Accumulate gradients from one TBPTT segment without stepping the optimizer."""
+        self.accumulate(
+            DifferentiableRolloutChunk(
+                rollout=rollout,
+                episode_boundary=EpisodeBoundaryMode.RESTART,
+                carry_discount=True,
+                objective_scale=1.0,
+                accumulation_scale=1.0,
+            )
         )
 
     def accumulate_complete_rollout(
@@ -212,49 +333,15 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             RuntimeError: If no APG update is active.
             ValueError: If the rollout, scaling, or accumulation factor is invalid.
         """
-        if not self._update_active:
-            raise RuntimeError("Call begin_update() before accumulating a rollout.")
-        if rollout.num_steps == 0:
-            raise ValueError("APG requires a non-empty differentiable rollout.")
-        if accumulation_scale <= 0.0:
-            raise ValueError("accumulation_scale must be positive.")
-
-        returns = complete_discounted_return(
-            rollout, self.cfg.gamma, terminal_value=terminal_value
-        )
-        scale = torch.as_tensor(
-            objective_scale,
-            dtype=returns.dtype,
-            device=returns.device,
-        ).detach()
-        if scale.ndim > 1 or (scale.ndim == 1 and scale.shape != returns.shape):
-            raise ValueError(
-                "objective_scale must be scalar or have one value per environment."
+        self.accumulate(
+            DifferentiableRolloutChunk(
+                rollout=rollout,
+                episode_boundary=EpisodeBoundaryMode.STOP,
+                carry_discount=False,
+                objective_scale=objective_scale,
+                accumulation_scale=accumulation_scale,
+                terminal_value=terminal_value,
             )
-        if not bool(torch.isfinite(scale).all()):
-            raise ValueError("objective_scale must contain only finite values.")
-
-        entropy_returns = torch.zeros_like(returns)
-        discount = torch.ones_like(returns)
-        alive = torch.ones_like(returns, dtype=torch.bool)
-        for transition in rollout.transitions:
-            if "entropy" in transition.policy_output.keys():
-                entropy_returns = entropy_returns + (
-                    discount
-                    * transition.policy_output["entropy"]
-                    * alive.to(discount.dtype)
-                )
-            alive = alive & ~transition.done
-            discount = discount * self.cfg.gamma
-
-        objective = (returns * scale).mean()
-        entropy = (entropy_returns * scale).mean()
-        loss = (-objective - self.cfg.ent_coef * entropy) * accumulation_scale
-        self._accumulate_loss(
-            rollout,
-            loss=loss,
-            objective=objective * accumulation_scale,
-            entropy=entropy * accumulation_scale,
         )
 
     def _accumulate_loss(
@@ -264,28 +351,78 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         loss: torch.Tensor,
         objective: torch.Tensor,
         entropy: torch.Tensor,
+        logged_loss: torch.Tensor | None = None,
+        boundary_adjoints: tuple[tuple[torch.Tensor, torch.Tensor], ...] = (),
     ) -> None:
         """Validate and backpropagate one contribution to the active update."""
-        self._loss_total += float(loss.detach())
-        self._objective_total += float(objective.detach())
-        self._entropy_total += float(entropy.detach())
+        scalars = (
+            loss.detach(),
+            objective.detach(),
+            entropy.detach(),
+            (logged_loss if logged_loss is not None else loss).detach(),
+        )
+        if loss.is_cuda and all(value.device == loss.device for value in scalars):
+            # Read reporting scalars at the existing pre-backward safety boundary.
+            loss_value, objective_value, entropy_value, reported = (
+                torch.stack(scalars).cpu().tolist()
+            )
+        else:
+            loss_value, objective_value, entropy_value, reported = map(float, scalars)
+        self._loss_total += reported
+        self._objective_total += objective_value
+        self._entropy_total += entropy_value
         self._num_accumulated_steps += rollout.num_steps
         if rollout.action_gradient_stats is not None:
             self._action_gradient_stats.append(rollout.action_gradient_stats)
 
-        loss_is_finite = bool(torch.isfinite(loss))
+        loss_is_finite = math.isfinite(loss_value)
         if not loss_is_finite and not self.cfg.skip_nonfinite_updates:
             raise FloatingPointError("APG produced a non-finite loss.")
 
         # Backward is also the lifecycle boundary for custom differentiable
         # simulator steps. Invoke it even when this accumulation window is
         # already invalid so every rollout can release its retained graph/tape.
-        loss.backward()
-        parameters = self._optimization_parameters()
-        gradients_are_finite = all(
-            parameter.grad is None or bool(torch.isfinite(parameter.grad).all())
-            for parameter in parameters
-        )
+        if boundary_adjoints:
+            outputs: list[torch.Tensor] = []
+            grad_outputs: list[torch.Tensor] = []
+            if loss.requires_grad:
+                outputs.append(loss)
+                grad_outputs.append(torch.ones_like(loss))
+            for out, grad in boundary_adjoints:
+                if out.requires_grad:
+                    outputs.append(out)
+                    grad_outputs.append(
+                        grad.detach().to(dtype=out.dtype, device=out.device)
+                    )
+            if outputs:
+                torch.autograd.backward(outputs, grad_outputs)
+        else:
+            loss.backward()
+        gradients = [
+            parameter.grad
+            for parameter in self._optimization_parameters()
+            if parameter.grad is not None
+        ]
+        if (
+            len(gradients) > 1
+            and gradients[0].is_cuda
+            and all(
+                type(gradient) is torch.Tensor
+                and gradient.layout == torch.strided
+                and gradient.device == gradients[0].device
+                for gradient in gradients
+            )
+        ):
+            # Every segment must reject non-finite gradients before the next one.
+            gradients_are_finite = bool(
+                torch.stack(
+                    [torch.isfinite(gradient).all() for gradient in gradients]
+                ).all()
+            )
+        else:
+            gradients_are_finite = all(
+                bool(torch.isfinite(gradient).all()) for gradient in gradients
+            )
         if not loss_is_finite or not gradients_are_finite or not self._update_valid:
             if not self.cfg.skip_nonfinite_updates:
                 raise FloatingPointError("APG produced a non-finite policy gradient.")
@@ -309,20 +446,34 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             )
             self._update_active = False
             return metrics
-        grad_norm = torch.nn.utils.clip_grad_norm_(
-            parameters,
-            self.cfg.max_grad_norm,
+        grad_norm = float(
+            torch.nn.utils.clip_grad_norm_(
+                parameters,
+                self.cfg.max_grad_norm,
+            ).detach()
         )
-        excessive_gradient = not bool(torch.isfinite(grad_norm)) or (
+        excessive_gradient = not math.isfinite(grad_norm) or (
             self.cfg.max_grad_norm_before_clip > 0.0
-            and float(grad_norm) > self.cfg.max_grad_norm_before_clip
+            and grad_norm > self.cfg.max_grad_norm_before_clip
         )
-        if excessive_gradient:
+        # A zero gradient still moves Adam's momentum. Only suppress it if
+        # clipping discarded every action adjoint and there is no other signal
+        # (e.g. entropy). Keep ordinary zero gradients and mixed batches valid.
+        dropped_all = False
+        if grad_norm == 0.0 and self._action_gradient_stats:
+            rows = sum(s.rows for s in self._action_gradient_stats)
+            dropped = sum(s.dropped_rows for s in self._action_gradient_stats)
+            dropped_all = bool((rows > 0) & (dropped == rows))
+        if excessive_gradient or dropped_all:
             self.optimizer.zero_grad(set_to_none=True)
+            if dropped_all and not self.cfg.skip_nonfinite_updates:
+                raise FloatingPointError(
+                    "APG discarded all non-finite action adjoints."
+                )
             metrics = self._accumulated_metrics(
-                grad_norm=float(grad_norm.detach()),
+                grad_norm=grad_norm,
                 skipped_update=1.0,
-                skipped_excessive_gradient=1.0,
+                skipped_excessive_gradient=float(excessive_gradient),
             )
             self._update_active = False
             return metrics
@@ -330,7 +481,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self.optimizer.step()
         self._step_scheduler()
         metrics = self._accumulated_metrics(
-            grad_norm=float(grad_norm.detach()),
+            grad_norm=grad_norm,
             skipped_update=0.0,
             skipped_excessive_gradient=0.0,
         )
@@ -387,39 +538,48 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             "learning_rate": self.current_learning_rate(),
         }
         if self._action_gradient_stats:
-            rows = sum(float(stats.rows) for stats in self._action_gradient_stats)
-            finite_rows = sum(
-                float(stats.finite_rows) for stats in self._action_gradient_stats
-            )
+            fields = [
+                (
+                    stats.rows,
+                    stats.finite_rows,
+                    stats.norm_sum,
+                    stats.norm_max,
+                    stats.clipped_rows,
+                    stats.nonfinite_rows,
+                )
+                for stats in self._action_gradient_stats
+            ]
+            scalars = [value for values in fields for value in values]
+            if scalars[0].is_cuda and all(
+                value.device == scalars[0].device for value in scalars
+            ):
+                # Hooks have finished. Transfer once, retaining the original
+                # Python sum/max order and precision across rollout segments.
+                values = torch.stack(scalars).cpu().tolist()
+                snapshots = [
+                    values[index : index + 6] for index in range(0, len(values), 6)
+                ]
+            else:
+                snapshots = [list(map(float, values)) for values in fields]
+            rows = sum(values[0] for values in snapshots)
+            finite_rows = sum(values[1] for values in snapshots)
             metrics.update(
                 {
                     "action_adjoint_preclip_mean_norm": (
-                        sum(
-                            float(stats.norm_sum)
-                            for stats in self._action_gradient_stats
-                        )
-                        / finite_rows
+                        sum(values[2] for values in snapshots) / finite_rows
                         if finite_rows > 0.0
                         else 0.0
                     ),
                     "action_adjoint_preclip_max_norm": max(
-                        float(stats.norm_max) for stats in self._action_gradient_stats
+                        values[3] for values in snapshots
                     ),
                     "action_adjoint_clipped_fraction": (
-                        sum(
-                            float(stats.clipped_rows)
-                            for stats in self._action_gradient_stats
-                        )
-                        / rows
+                        sum(values[4] for values in snapshots) / rows
                         if rows > 0.0
                         else 0.0
                     ),
                     "action_adjoint_nonfinite_fraction": (
-                        sum(
-                            float(stats.nonfinite_rows)
-                            for stats in self._action_gradient_stats
-                        )
-                        / rows
+                        sum(values[5] for values in snapshots) / rows
                         if rows > 0.0
                         else 0.0
                     ),

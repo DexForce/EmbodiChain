@@ -25,7 +25,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from embodichain.lab.sim.motion.planners.neural_planner import NeuralPlanner
+from embodichain.compute.trajectory import differentiate_positions
 from embodichain.lab.sim.motion.planners.toppra_planner import retime_joint_paths
 from embodichain.lab.sim.motion.planners.utils import PlanResult
 from embodichain.extensions.benchmarks.motion_generation import run_benchmark
@@ -92,9 +92,8 @@ def test_raw_split_restores_endpoint_stencils_and_owns_its_output() -> None:
     )
     dt = torch.full((2, 5), 0.1)
     dt[:, 0] = 0
-    velocities, accelerations = NeuralPlanner._compute_vel_acc_via_finite_diff(
-        trace, dt
-    )
+    velocities = differentiate_positions(trace, dt)
+    accelerations = differentiate_positions(trace, dt, order=2)
     result = PlanResult(
         success=torch.tensor([True, False]),
         positions=trace,
@@ -103,8 +102,16 @@ def test_raw_split_restores_endpoint_stencils_and_owns_its_output() -> None:
         accelerations=accelerations,
         policy_rollout_positions=trace,
         policy_rollout_lengths=torch.tensor([3, 5]),
+        policy_waypoint_indices=torch.tensor([[1], [3]]),
+        policy_completion_indices=torch.tensor([[2], [4]]),
+        waypoint_indices=torch.tensor([[2], [4]]),
     )
     row = split_result(result, 0, retimed=False)
+    assert row.policy_waypoint_indices.tolist() == [[1]]
+    assert row.policy_completion_indices.tolist() == [[2]]
+    assert row.waypoint_indices.tolist() == [[2]]
+    result.policy_completion_indices.fill_(-1)
+    assert row.policy_completion_indices.tolist() == [[2]]
     torch.testing.assert_close(row.velocities.flatten(), torch.tensor([1.0, 1.5, 2.0]))
     torch.testing.assert_close(
         row.accelerations.flatten(), torch.tensor([10.0, 10.0, 10.0])
@@ -115,6 +122,26 @@ def test_raw_split_restores_endpoint_stencils_and_owns_its_output() -> None:
     result.positions.zero_()
     assert row.positions[0, -1, 0].item() == pytest.approx(0.3)
     assert row.policy_rollout_positions[0, -1, 0].item() == pytest.approx(0.3)
+
+
+def test_raw_split_uses_nonuniform_physical_derivatives() -> None:
+    times = torch.tensor([[0.0, 0.1, 0.4, 1.0]], dtype=torch.float64)
+    trace = times.square()[..., None]
+    row = split_result(
+        PlanResult(
+            success=True,
+            positions=trace,
+            dt=torch.cat((times[:, :1], times.diff(dim=1)), 1),
+            policy_rollout_positions=trace,
+            policy_rollout_lengths=torch.tensor([3]),
+        ),
+        0,
+        retimed=False,
+    )
+    torch.testing.assert_close(
+        row.velocities[..., 0], times.new_tensor([[0.1, 0.2, 0.5]])
+    )
+    torch.testing.assert_close(row.accelerations, torch.full_like(row.positions, 2.0))
 
 
 def test_retimed_split_matches_independent_singleton_time_grids() -> None:
@@ -257,7 +284,7 @@ def test_public_batch_replay_preserves_original_records_and_scores(
         "MotionGenerator",
         lambda cfg: SimpleNamespace(
             planner=SimpleNamespace(
-                _policy=SimpleNamespace(fixed_batch_size=fixed_batch_size),
+                model_spec=SimpleNamespace(fixed_batch_size=fixed_batch_size),
                 close=lambda: closed_adapters.append(True),
             )
         ),
@@ -273,6 +300,17 @@ def test_public_batch_replay_preserves_original_records_and_scores(
                 "empty_world",
             }
         )
+
+        @property
+        def _provider_preflight(self):
+            return (
+                SimpleNamespace(
+                    identity="fixture",
+                    goal_capacity=12,
+                    modalities=("joint", "position", "orientation", "pose"),
+                ),
+                None,
+            )
 
         def availability(self):
             return True, None
@@ -293,7 +331,8 @@ def test_public_batch_replay_preserves_original_records_and_scores(
             q[:, :, 0] = torch.tensor([paths[i][:n] for i in indices])
             dt = torch.full(q.shape[:2], 0.1)
             dt[:, 0] = 0
-            v, a = NeuralPlanner._compute_vel_acc_via_finite_diff(q, dt)
+            v = differentiate_positions(q, dt)
+            a = differentiate_positions(q, dt, order=2)
             if retimed:
                 for row, length in enumerate(lengths.tolist()):
                     dt[row, length:] = 0
@@ -316,7 +355,7 @@ def test_public_batch_replay_preserves_original_records_and_scores(
                 enabled=True,
                 config={
                     "model_revision": "fixture",
-                    "onnx_model_path": "fixture.onnx",
+                    "provider_config": {"bundle_path": "/fixture/bundle"},
                     "retime": retimed,
                 },
             )

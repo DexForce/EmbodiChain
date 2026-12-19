@@ -707,3 +707,154 @@ def test_baseline_commands_report_invalid_revision(
 
     assert helper.main([command, "--base", "does-not-exist"], root=root) == 2
     assert "failed to inspect Git" in capsys.readouterr().err
+
+
+def test_validate_map_validates_user_docs_boundaries(tmp_path: Path) -> None:
+    helper = _load_helper()
+    valid_topic = _topic(
+        "valid-docs",
+        user_docs=["docs/source/guides/sample.md", "docs/source/overview/sample/"],
+    )
+    broken_topic = _topic(
+        "broken-docs",
+        user_docs=[
+            "docs/source",
+            "docs/architecture/design.md",
+            "docs/source/api_reference/mod.rst",
+            "docs/source/guides/missing.md",
+            "docs/source/guides/escape_link.md",
+            "docs/source/guides/api_link.rst",
+        ],
+    )
+    bad_type = _topic("bad-user-docs-type", user_docs="docs/source/guides/sample.md")
+    root, data = _make_repository(tmp_path, [valid_topic, broken_topic, bad_type])
+
+    (root / "docs/source/guides").mkdir(parents=True)
+    (root / "docs/source/guides/sample.md").write_text("# Sample\n", encoding="utf-8")
+    (root / "docs/source/overview/sample").mkdir(parents=True)
+    (root / "docs/architecture").mkdir(parents=True)
+    outside_doc = root / "docs/architecture/design.md"
+    outside_doc.write_text("# Design\n", encoding="utf-8")
+    (root / "docs/source/api_reference").mkdir(parents=True)
+    api_doc = root / "docs/source/api_reference/mod.rst"
+    api_doc.write_text("API\n===\n", encoding="utf-8")
+    (root / "docs/source/guides/escape_link.md").symlink_to(outside_doc)
+    (root / "docs/source/guides/api_link.rst").symlink_to(api_doc)
+
+    errors = helper.validate_map(root, data)
+
+    assert not any("valid-docs" in error for error in errors)
+    assert any(
+        "broken-docs.user_docs" in error
+        and "'docs/source'" in error
+        and "subdirectory" in error
+        for error in errors
+    )
+    assert any(
+        "docs/architecture/design.md" in error and "must live under" in error
+        for error in errors
+    )
+    assert any(
+        "docs/source/api_reference/mod.rst" in error and "must not reference" in error
+        for error in errors
+    )
+    assert any(
+        "docs/source/guides/missing.md" in error and "does not exist" in error
+        for error in errors
+    )
+    assert any("escape_link.md" in error and "escapes" in error for error in errors)
+    assert any(
+        "api_link.rst" in error and "must not reference" in error for error in errors
+    )
+    assert any(
+        "bad-user-docs-type.user_docs" in error and "list of strings" in error
+        for error in errors
+    )
+
+
+def test_affected_tracks_user_docs_and_collects_deduplicated_targets() -> None:
+    helper = _load_helper()
+    previous = {
+        "topics": [
+            _topic(
+                "rl",
+                source_of_truth=["src/rl.py"],
+                user_docs=["docs/source/overview/rl/old.md"],
+            ),
+            _topic(
+                "env",
+                source_of_truth=["src/env.py"],
+                user_docs=[
+                    "docs/source/overview/rl/",
+                    "docs/source/overview/gym/env.md",
+                ],
+            ),
+        ]
+    }
+    current = {
+        "topics": [
+            _topic(
+                "rl",
+                source_of_truth=["src/rl.py"],
+                user_docs=["docs/source/overview/rl/"],
+            ),
+            _topic(
+                "env",
+                source_of_truth=["src/env.py"],
+                user_docs=[
+                    "docs/source/overview/rl/",
+                    "docs/source/overview/gym/env.md",
+                ],
+            ),
+        ]
+    }
+
+    assert helper.affected_topics(
+        current, ["docs/source/overview/rl/model_based.md"]
+    ) == ["rl", "env"]
+    assert helper.affected_topics(
+        current, ["docs/source/overview/rl/old.md"], previous_data=previous
+    ) == ["rl", "env"]
+    assert helper.affected_user_docs(current, ["src/rl.py", "src/env.py"]) == [
+        "docs/source/overview/rl/",
+        "docs/source/overview/gym/env.md",
+    ]
+
+
+def test_affected_cli_surfaces_user_docs_only_with_explain(
+    tmp_path: Path, capsys
+) -> None:
+    helper = _load_helper()
+    root, _ = _make_repository(
+        tmp_path,
+        [
+            _topic(
+                "rl",
+                source_of_truth=["src/rl.py"],
+                user_docs=["docs/source/overview/rl/"],
+            ),
+            _topic("no-docs", source_of_truth=["src/no_docs.py"]),
+        ],
+    )
+    (root / "docs/source/overview/rl").mkdir(parents=True)
+
+    assert helper.main(["affected", "src/rl.py"], root=root) == 0
+    assert capsys.readouterr().out.splitlines() == ["rl"]
+
+    assert helper.main(["affected", "src/rl.py", "--explain"], root=root) == 0
+    explain_output = capsys.readouterr().out
+    assert "rl" in explain_output
+    assert "  - user_docs: docs/source/overview/rl/" in explain_output
+
+    assert (
+        helper.main(
+            ["affected", "agent_context/conventions/writing.md", "--explain"],
+            root=root,
+        )
+        == 0
+    )
+    shared_output = capsys.readouterr().out
+    shared_section, _, topics_section = shared_output.partition("\nrl\n")
+    assert "user_docs" not in shared_section
+    assert "  - user_docs: docs/source/overview/rl/" in topics_section
+    assert "no-docs" in topics_section

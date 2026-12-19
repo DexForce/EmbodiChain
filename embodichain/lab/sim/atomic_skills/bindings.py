@@ -264,6 +264,8 @@ class EndpointBinding:
     commands: Mapping[str, ControlCommand] = field(default_factory=dict)
     claim_tokens: frozenset[str] = frozenset()
     joint_ids: tuple[int, ...] = ()
+    overridden_commands: frozenset[str] = frozenset()
+    """Semantic commands explicitly supplied for this invocation."""
 
     def __post_init__(self) -> None:
         _validate_identifier(self.slot_id, field_name="EndpointBinding.slot_id")
@@ -328,6 +330,12 @@ class EndpointBinding:
             ),
         )
         object.__setattr__(self, "commands", _snapshot_commands(self.commands))
+        overrides = _normalize_identifiers(
+            self.overridden_commands, field_name="EndpointBinding.overridden_commands"
+        )
+        if not overrides.issubset(self.commands):
+            raise ValueError("Overridden commands must be present in the endpoint.")
+        object.__setattr__(self, "overridden_commands", overrides)
         object.__setattr__(
             self,
             "claim_tokens",
@@ -444,6 +452,7 @@ class EndpointBinding:
             tracking_channels=self.tracking_channels,
             capabilities=self.capabilities,
             commands=merged,
+            overridden_commands=self.overridden_commands.union(overrides),
             claim_tokens=self.claim_tokens,
             joint_ids=self.joint_ids,
         )
@@ -460,6 +469,7 @@ class EndpointBinding:
             tracking_channels=self.tracking_channels,
             capabilities=self.capabilities,
             commands=self.commands,
+            overridden_commands=self.overridden_commands,
             claim_tokens=self.claim_tokens,
             joint_ids=self.joint_ids,
         )

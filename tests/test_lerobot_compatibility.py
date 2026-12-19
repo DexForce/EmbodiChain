@@ -27,13 +27,13 @@ import torch
 
 
 def test_python_selects_supported_lerobot_stack() -> None:
-    expected = "0.4.4" if sys.version_info < (3, 12) else "0.6.1"
+    expected = "0.4.4" if sys.version_info < (3, 12) else "0.7.1"
     assert version("lerobot") == expected
     hub = Version(version("huggingface-hub"))
     if expected == "0.4.4":
-        assert Version(version("torch")).release[:2] == (2, 7)
-        assert Version(version("torchvision")).release[:2] == (0, 22)
-        assert Version(version("torchcodec")).release[:2] == (0, 5)
+        assert Version(version("torch")).release[:2] == (2, 10)
+        assert Version(version("torchvision")).release[:2] == (0, 25)
+        assert Version(version("torchcodec")).release[:2] == (0, 10)
         assert Version("0.13") <= Version(version("tensordict")) < Version("0.15")
         assert Version("0.35.3") <= hub < Version("0.36")
     else:

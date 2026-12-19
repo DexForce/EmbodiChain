@@ -1,0 +1,525 @@
+# Use the 384 px WebP portraits from the EmbodiChain Ecosystem gallery.
+# Paths under notes are relative to this file.
+humanoid:
+  title: Humanoid Robots
+  cover: dexforce-w1
+  nav: Humanoid
+  models:
+  - name: AgiBot G1
+    brand: AgiBot
+    anchor: agibot-g1
+    image: ecosystem/agibot-g1-384w.webp
+    format: USD
+    presets:
+    - AgibotG1
+    notes: agibot/g1
+  - name: AgiBot G2
+    brand: AgiBot
+    anchor: agibot-g2
+    image: ecosystem/agibot-g2-384w.webp
+    format: URDF
+    presets:
+    - AgibotG2
+    notes: agibot/g2
+  - name: DexForce H1
+    brand: DexForce
+    anchor: dexforce-h1
+    image: ecosystem/dexforce-h1-384w.webp
+    format: URDF
+    presets:
+    - DexforceH1
+    notes: dexforce/h1
+  - name: DexForce W1
+    brand: DexForce
+    anchor: dexforce-w1
+    image: ecosystem/dexforce-w1-384w.webp
+    format: URDF
+    presets:
+    - DexforceW1
+    notes: dexforce/w1
+  - name: RB-Y1
+    brand: Rainbow Robotics
+    anchor: rainbow-y1
+    image: ecosystem/rainbow-y1-384w.webp
+    format: URDF
+    presets:
+    - RainbowY1
+    notes: rainbow_robotics/y1
+  - name: Roboto Origin
+    brand: RoboParty
+    anchor: roboto-origin
+    image: ecosystem/roboto-origin-384w.webp
+    format: URDF
+    presets:
+    - RoboPartyRPO
+    notes: roboparty/rpo
+  - name: RP1
+    brand: RoboParty
+    anchor: roboparty-rp1
+    image: ecosystem/roboparty-rp1-384w.webp
+    format: URDF
+    presets:
+    - RoboPartyRP1
+    notes: roboparty/rp1
+  - name: Unitree G1
+    brand: Unitree Robotics
+    anchor: unitree-g1
+    image: ecosystem/unitree-g1-384w.webp
+    format: USD
+    presets:
+    - UnitreeG1
+    notes: unitree/g1
+  - name: Unitree H1 / H1_2
+    brand: Unitree Robotics
+    anchor: unitree-h1
+    label_aliases: [robot-unitree-h1-2, unitree-h1, unitree-h1-2]
+    image: ecosystem/unitree-h1-2-384w.webp
+    format: USD
+    presets:
+    - UnitreeH1
+    - UnitreeH1_2
+    notes: unitree/h1_2
+  - name: Tiangong 3.0 V3
+    brand: X-Humanoid
+    anchor: tiangong3
+    image: ecosystem/tiangong3-384w.webp
+    format: URDF
+    presets:
+    - XHumanoidTiangong3
+    notes: x_humanoid/tiangong3
+  - name: Tianyi 2.0 Pro
+    brand: X-Humanoid
+    anchor: tianyi2-pro
+    image: ecosystem/tianyi2-pro-384w.webp
+    format: URDF
+    presets:
+    - XHumanoidTianyi2Pro
+    notes: x_humanoid/tianyi2_pro
+industrial:
+  title: Industrial Robots
+  cover: abb-irb-1200
+  nav: Industrial
+  models:
+  - name: IRB 1200-5/0.9
+    brand: ABB Robotics
+    anchor: abb-irb-1200
+    image: ecosystem/abb-irb-1200-384w.webp
+    format: URDF
+    presets:
+    - ABBIRB1200
+    notes: abb/irb
+  - name: IRB 2600-12/1.65
+    brand: ABB Robotics
+    anchor: abb-irb-2600
+    image: ecosystem/abb-irb-2600-384w.webp
+    format: URDF
+    presets:
+    - ABBIRB2600
+    notes: abb/irb
+  - name: M-20iA
+    brand: FANUC
+    anchor: fanuc-m20ia
+    image: ecosystem/fanuc-m20ia-384w.webp
+    format: URDF
+    presets:
+    - FanucM20iA
+    notes: fanuc/arms
+  - name: R-2000iC/165F
+    brand: FANUC
+    anchor: fanuc-r2000ic
+    image: ecosystem/fanuc-r2000ic-384w.webp
+    format: URDF
+    presets:
+    - FanucR2000iC
+    notes: fanuc/arms
+  - name: KR 6 R700 / R900 sixx
+    brand: KUKA
+    anchor: kuka-kr6
+    image: ecosystem/kuka-kr6-r700-384w.webp
+    format: URDF
+    presets:
+    - KukaKR6R700
+    - KukaKR6R900
+    notes: kuka/kr6
+  - name: Motoman GP7 / GP12
+    brand: Yaskawa Motoman
+    anchor: motoman-gp
+    image: ecosystem/yaskawa-gp7-384w.webp
+    format: URDF
+    presets:
+    - MotomanGP7
+    - MotomanGP12
+    notes: yaskawa_motoman/gp
+collaborative:
+  title: Collaborative Robots
+  cover: franka
+  nav: Collaborative
+  models:
+  - name: Diana 7
+    brand: Agile Robots
+    anchor: agile-diana-7
+    image: ecosystem/agile-diana-7-384w.webp
+    format: URDF
+    presets:
+    - Diana7
+    notes: agile_robots/diana7
+  - name: AUBO i5
+    brand: AUBO Robotics
+    anchor: aubo-i5
+    image: ecosystem/aubo-i5-384w.webp
+    format: URDF
+    presets:
+    - AuboI5
+    notes: aubo/i5
+  - name: Flexiv Rizon 4S
+    brand: Flexiv
+    anchor: flexiv-rizon4s
+    image: ecosystem/flexiv-rizon4s-384w.webp
+    format: URDF
+    presets:
+    - FlexivRizon4S
+    notes: flexiv/rizon4s
+  - name: Franka FR3 / Panda
+    brand: Franka Robotics
+    anchor: franka
+    image: ecosystem/franka-fr3-384w.webp
+    format: URDF
+    presets:
+    - Franka
+    - FrankaPanda
+    notes: franka/cfg
+    compatibility: franka/panda
+  - name: Elfin E05 / E10
+    brand: Han’s Robot
+    anchor: elfin
+    image: ecosystem/hans-e05-384w.webp
+    format: URDF
+    presets:
+    - HansE05
+    - HansE10
+    notes: hans_robot/elfin
+  - name: SR3 / SR5
+    brand: ROKAE Robotics
+    anchor: rokae-sr
+    image: ecosystem/rokae-sr3-384w.webp
+    format: URDF
+    presets:
+    - RokaeSR3
+    - RokaeSR5
+    notes: rokae/sr
+  - name: UR series
+    brand: Universal Robots
+    anchor: ur-series
+    image: ecosystem/ur10-384w.webp
+    format: URDF
+    presets:
+    - URRobot
+    notes: universal_robots/ur_robot
+research:
+  title: Research Manipulators
+  cover: i2rt-yam
+  nav: Research
+  models:
+  - name: AgileX CobotMagic
+    brand: AgileX Robotics
+    anchor: cobotmagic
+    image: ecosystem/cobotmagic-384w.webp
+    format: URDF
+    presets:
+    - CobotMagic
+    notes: agilex/cobotmagic
+  - name: AgileX Nero
+    brand: AgileX Robotics
+    anchor: agilex-nero
+    image: ecosystem/agilex-nero-384w.webp
+    format: URDF
+    presets:
+    - AgilexNero
+    notes: agilex/nero
+  - name: AgileX PiPER-X
+    brand: AgileX Robotics
+    anchor: piper-x
+    image: ecosystem/piper-x-384w.webp
+    format: URDF
+    presets:
+    - AgilexPiperX
+    notes: agilex/piper_x
+  - name: Aloha Mini 2 Pro
+    brand: AlohaMini
+    anchor: aloha-mini
+    image: ecosystem/aloha-mini-384w.webp
+    format: URDF
+    presets:
+    - AlohaMini
+    notes: alohamini/aloha_mini
+  - name: ARX5 X5A
+    brand: ARX Robotics
+    anchor: arx5
+    image: ecosystem/arx5-384w.webp
+    format: URDF
+    presets:
+    - ARX5
+    notes: arx/arx5
+  - name: Tianji Marvin
+    brand: Gento Robotics
+    anchor: tianji-marvin
+    image: ecosystem/tianji-marvin-384w.webp
+    format: URDF
+    presets:
+    - TianjiMarvin
+    notes: tianji/marvin
+  - name: I2RT YAM
+    brand: I2RT Robotics
+    anchor: i2rt-yam
+    image: ecosystem/i2rt-yam-384w.webp
+    format: URDF
+    presets:
+    - YamI2rt
+    notes: i2rt/yam
+  - name: SO101 Follower
+    brand: The Robot Studio
+    anchor: so101
+    image: ecosystem/so101-384w.webp
+    format: URDF
+    presets:
+    - SO101Follower
+    notes: the_robot_studio/so101
+mobile:
+  title: Mobile Robots
+  cover: unitree-go2
+  nav: Mobile
+  models:
+  - name: ANYmal-C
+    brand: ANYbotics
+    anchor: anymal-c
+    image: ecosystem/anymal-c-384w.webp
+    format: USD
+    presets:
+    - ANYmalC
+    notes: anybotics/anymal_c
+  - name: Ridgeback
+    brand: Clearpath Robotics
+    anchor: ridgeback
+    image: ecosystem/ridgeback-384w.webp
+    format: URDF
+    presets:
+    - RidgeBack
+    notes: clearpath/ridgeback
+  - name: MicroDuck
+    brand: Pollen Robotics
+    anchor: microduck
+    image: ecosystem/microduck-384w.webp
+    format: URDF
+    presets:
+    - MicroDuck
+    notes: pollen_robotics/microduck
+  - name: Unitree Go1
+    brand: Unitree Robotics
+    anchor: unitree-go1
+    image: ecosystem/unitree-go1-384w.webp
+    format: USD
+    presets:
+    - UnitreeGo1
+    notes: unitree/go1
+  - name: Unitree Go2
+    brand: Unitree Robotics
+    anchor: unitree-go2
+    image: ecosystem/unitree-go2-384w.webp
+    format: USD
+    presets:
+    - UnitreeGo2
+    notes: unitree/go2
+end-effectors:
+  title: End Effectors
+  cover: inspire-hand
+  nav: End effectors
+  models:
+  - name: Revo 1
+    brand: BrainCo
+    anchor: brainco-revo-1
+    image: ecosystem/brainco-revo-1-384w.webp
+    format: URDF
+    presets:
+    - BrainCoRevo1
+    notes: brainco/revo1
+    group: Dexterous hands
+  - name: Inspire Hand
+    brand: INSPIRE ROBOTS
+    anchor: inspire-hand
+    image: ecosystem/inspire-hand-384w.webp
+    format: URDF
+    presets:
+    - InspireHand
+    notes: inspire/hand
+    group: Dexterous hands
+  - name: LEAP Hand
+    brand: LEAP Hand Project
+    anchor: leap-hand
+    image: ecosystem/leap-hand-384w.webp
+    format: USD
+    presets:
+    - LeapHand
+    notes: leap_hand/hand
+    group: Dexterous hands
+  - name: RP Hand
+    brand: RoboParty
+    anchor: roboparty-rp-hand
+    image: ecosystem/roboparty-rp-hand-384w.webp
+    format: URDF
+    presets:
+    - RoboPartyRPHand
+    notes: roboparty/rp_hand
+    group: Dexterous hands
+  - name: Shadow Hand
+    brand: Shadow Robot
+    anchor: shadow-hand
+    image: ecosystem/shadow-hand-384w.webp
+    format: USD
+    presets:
+    - ShadowHand
+    notes: shadow_robot/hand
+    group: Dexterous hands
+  - name: Wave 01
+    brand: Sharpa Robotics
+    anchor: sharpa-wave-01
+    image: ecosystem/sharpa-wave-01-384w.webp
+    format: URDF
+    presets:
+    - SharpaWave
+    notes: sharpa/wave
+    group: Dexterous hands
+  - name: Wuji Hand
+    brand: Wuji Technology
+    anchor: wuji-hand
+    image: ecosystem/wuji-hand-384w.webp
+    format: URDF
+    presets:
+    - WujiHand
+    notes: wuji/hand
+    group: Dexterous hands
+  - name: AGX Gripper
+    brand: AgileX Robotics
+    anchor: agilex-agx-gripper
+    image: ecosystem/agilex-agx-gripper-384w.webp
+    format: URDF
+    presets:
+    - AgxGripper
+    notes: agilex/agx_gripper
+    group: Parallel-jaw grippers
+  - name: CobotMagic V100
+    brand: AgileX Robotics
+    anchor: cobotmagic-v100
+    image: ecosystem/cobotmagic-v100-384w.webp
+    format: URDF
+    presets:
+    - CobotMagicV100Gripper
+    notes: agilex/cobotmagic_gripper
+    group: Parallel-jaw grippers
+  - name: CobotMagic V70
+    brand: AgileX Robotics
+    anchor: cobotmagic-v70
+    image: ecosystem/cobotmagic-v70-384w.webp
+    format: URDF
+    presets:
+    - CobotMagicV70
+    notes: agilex/cobotmagic_v70
+    group: Parallel-jaw grippers
+  - name: Pika Gripper
+    brand: AgileX Robotics
+    anchor: agilex-pika-gripper
+    image: ecosystem/agilex-pika-gripper-384w.webp
+    format: URDF
+    presets:
+    - PikaGripper
+    notes: agilex/pika
+    group: Parallel-jaw grippers
+  - name: CTM2F110
+    brand: ChangingTek
+    anchor: changingtek-ctm2f110
+    image: ecosystem/changingtek-ctm2f110-384w.webp
+    format: URDF
+    presets:
+    - ZH_CTM2F110
+    notes: changingtek/ctm2f110
+    group: Parallel-jaw grippers
+  - name: AG95
+    brand: DH-Robotics
+    anchor: dh-ag95
+    image: ecosystem/dh-ag95-384w.webp
+    format: URDF
+    presets:
+    - DH_AG95
+    notes: dh_robotics/ag95
+    group: Parallel-jaw grippers
+  - name: PGC-140-50
+    brand: DH-Robotics
+    anchor: dh-pgc-140-50
+    image: ecosystem/dh-pgc-140-50-384w.webp
+    format: URDF
+    presets:
+    - DH_PGC_140_50
+    notes: dh_robotics/pgc_140_50
+    group: Parallel-jaw grippers
+  - name: PGC-140-50 · DexForce
+    brand: DH-Robotics
+    anchor: dh-pgc-140-50-m
+    image: ecosystem/dh-pgc-140-50-m-384w.webp
+    format: URDF
+    presets:
+    - DH_PGC_140_50_M
+    notes: dh_robotics/pgc_140_50_m
+    group: Parallel-jaw grippers
+  - name: PGI-140-80
+    brand: DH-Robotics
+    anchor: dh-pgi-140-80
+    image: ecosystem/dh-pgi-140-80-384w.webp
+    format: URDF
+    presets:
+    - DHPGI14080
+    notes: dh_robotics/pgi_140_80
+    group: Parallel-jaw grippers
+  - name: Franka Hand
+    brand: Franka Robotics
+    anchor: franka-hand
+    image: ecosystem/franka-hand-384w.webp
+    format: URDF
+    presets:
+    - FrankaPandaHand
+    notes: franka/hand
+    group: Parallel-jaw grippers
+  - name: Marvin Gripper
+    brand: Gento Robotics
+    anchor: marvin-gripper
+    image: ecosystem/marvin-gripper-384w.webp
+    format: URDF
+    presets:
+    - TianjiMarvinGripper
+    notes: tianji/marvin_gripper
+    group: Parallel-jaw grippers
+  - name: Robotiq 2F-140
+    brand: Robotiq
+    anchor: robotiq-2f-140
+    image: ecosystem/robotiq-2f-140-384w.webp
+    format: URDF
+    presets:
+    - RobotiqArg2F140
+    notes: robotiq/arg2f140
+    group: Parallel-jaw grippers
+  - name: Robotiq 2F-85
+    brand: Robotiq
+    anchor: robotiq-2f-85
+    image: ecosystem/robotiq-2f-85-384w.webp
+    format: URDF
+    presets:
+    - RobotiqArg2F85
+    notes: robotiq/arg2f85
+    group: Parallel-jaw grippers
+  - name: FA2F
+    brand: WHEELTEC
+    anchor: wheeltec-fa2f
+    image: ecosystem/wheeltec-fa2f-384w.webp
+    format: URDF
+    presets:
+    - WheelTecFA2F
+    notes: wheeltec/fa2f
+    group: Parallel-jaw grippers

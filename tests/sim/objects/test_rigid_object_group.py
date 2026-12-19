@@ -130,10 +130,17 @@ def test_group_reset_preserves_prepared_variant_poses_and_selection(env_ids):
     group.clear_dynamics.assert_called_once_with(env_ids=ids)
 
 
+@pytest.mark.requires_sim
 class BaseRigidObjectGroupTest:
     """Shared test logic for CPU and CUDA."""
 
-    def setup_simulation(self, device: str, physics: str = "default") -> None:
+    DEVICE: str = "cpu"
+    PHYSICS: str = "default"
+
+    @staticmethod
+    def _build_simulation(
+        device: str, physics: str = "default"
+    ) -> tuple[SimulationManager, RigidObjectGroup]:
         config = SimulationManagerCfg(
             headless=True,
             device=device,
@@ -143,8 +150,7 @@ class BaseRigidObjectGroupTest:
             width=TEST_VIEWPORT_SIZE,
             height=TEST_VIEWPORT_SIZE,
         )
-        self.sim = SimulationManager(config)
-        self.physics = physics
+        sim = SimulationManager(config)
 
         duck_path = get_data_path(DUCK_PATH)
         assert os.path.isfile(duck_path)
@@ -168,13 +174,41 @@ class BaseRigidObjectGroupTest:
                 },
             },
         }
-        self.obj_group: RigidObjectGroup = self.sim.add_rigid_object_group(
+        obj_group: RigidObjectGroup = sim.add_rigid_object_group(
             cfg=RigidObjectGroupCfg.from_dict(cfg_dict)
         )
 
-        self.sim.prepare()
+        sim.prepare()
+        sim.enable_physics(True)
+        return sim, obj_group
 
-        self.sim.enable_physics(True)
+    @staticmethod
+    def _destroy_simulation(sim: SimulationManager, physics: str) -> None:
+        sim.destroy(exit_process=False)
+        SimulationManager.flush_cleanup_queue()
+        if physics == "newton":
+            _teardown_newton_physics()
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _class_sim(cls):
+        sim, obj_group = cls._build_simulation(cls.DEVICE, cls.PHYSICS)
+        try:
+            yield sim, obj_group
+        finally:
+            obj_group = None
+            cls._destroy_simulation(sim, cls.PHYSICS)
+            sim = None
+
+    @pytest.fixture(autouse=True)
+    def _bind_and_reset(self, _class_sim):
+        self.sim, self.obj_group = _class_sim
+        self.physics = self.PHYSICS
+        self.obj_group.reset()
+        yield
+        if self.obj_group.uid in self.sim.asset_uids:
+            self.obj_group.reset()
+        self.__dict__.clear()
 
     def test_local_pose_behavior(self):
 
@@ -331,13 +365,6 @@ class BaseRigidObjectGroupTest:
         assert triangles.ndim == 3 and triangles.shape[0] == 1
         assert int(triangles.max()) < vertices.shape[1]
 
-    def test_remove(self):
-        self.sim.remove_asset(self.obj_group.uid)
-
-        assert (
-            self.obj_group.uid not in self.sim.asset_uids
-        ), "Object group UID still present after removal"
-
     def test_visibility_controls(self):
         """Collision debug and render visibility accept both toggle states."""
         self.obj_group.set_visible(visible=True)
@@ -347,34 +374,46 @@ class BaseRigidObjectGroupTest:
         self.obj_group.set_physical_visible(visible=True)
         self.obj_group.set_physical_visible(visible=False)
 
-    def teardown_method(self):
-        """Clean up resources after each test method."""
-        self.sim.destroy(exit_process=False)
-        self.__dict__.clear()
-        SimulationManager.flush_cleanup_queue()
-
 
 class TestRigidObjectGroupCPU(BaseRigidObjectGroupTest):
-    def setup_method(self):
-        self.setup_simulation("cpu")
+    DEVICE = "cpu"
+    PHYSICS = "default"
 
 
 class TestRigidObjectGroupCUDA(BaseRigidObjectGroupTest):
-    def setup_method(self):
-        self.setup_simulation("cuda")
+    DEVICE = "cuda"
+    PHYSICS = "default"
 
 
+@pytest.mark.gpu
 class TestRigidObjectGroupNewton(BaseRigidObjectGroupTest):
-    def setup_method(self):
-        self.setup_simulation("cuda", physics="newton")
+    DEVICE = "cuda"
+    PHYSICS = "newton"
 
-    def teardown_method(self):
-        super().teardown_method()
-        _teardown_newton_physics()
+
+@pytest.mark.requires_sim
+@pytest.mark.parametrize(
+    ("device", "physics"),
+    [
+        pytest.param("cpu", "default", id="cpu"),
+        pytest.param("cuda", "default", marks=pytest.mark.gpu, id="cuda"),
+        pytest.param("cuda", "newton", marks=pytest.mark.gpu, id="newton"),
+    ],
+)
+def test_remove_rigid_object_group(device: str, physics: str) -> None:
+    """Removing a rigid object group removes its UID cleanly across backends."""
+    sim, obj_group = BaseRigidObjectGroupTest._build_simulation(device, physics)
+    try:
+        sim.remove_asset(obj_group.uid)
+
+        assert (
+            obj_group.uid not in sim.asset_uids
+        ), "Object group UID still present after removal"
+    finally:
+        obj_group = None
+        BaseRigidObjectGroupTest._destroy_simulation(sim, physics)
+        sim = None
 
 
 if __name__ == "__main__":
-    # pytest.main(["-s", __file__])
-    test = TestRigidObjectGroupCPU()
-    test.setup_method()
-    test.test_local_pose_behavior()
+    pytest.main(["-s", __file__])

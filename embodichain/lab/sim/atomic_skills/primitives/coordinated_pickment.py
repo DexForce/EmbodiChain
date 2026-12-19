@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 from typing import ClassVar
 
@@ -37,6 +37,8 @@ from embodichain.lab.sim.affordance.sampling import (
 )
 from embodichain.lab.sim.atomic_skills._grasp_selection import (
     alternate_grasp_sample,
+    grasp_close_qpos,
+    sampled_close_qpos,
     external_label_direction,
     validated_alternate_rows,
     grasp_commands,
@@ -575,6 +577,8 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         *,
         left_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
         right_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
+        left_fixed_grasp: bool = False,
+        right_fixed_grasp: bool = False,
         sampling: AffordanceSamplingContext | None = None,
     ) -> tuple[
         torch.Tensor,
@@ -644,10 +648,16 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             )
         providers = (
             validated_label_provider(
-                left_generator, left_commands, group_variants=True
+                left_generator,
+                left_commands,
+                group_variants=True,
+                fixed_grasp=left_fixed_grasp,
             ),
             validated_label_provider(
-                right_generator, right_commands, group_variants=True
+                right_generator,
+                right_commands,
+                group_variants=True,
+                fixed_grasp=right_fixed_grasp,
             ),
         )
         if (
@@ -1633,6 +1643,10 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                     resources.right_hand_open_qpos,
                     resources.right_hand_close_qpos,
                 ),
+                left_fixed_grasp=GRASP_COMMAND
+                in request.binding.endpoint("left", "grasp").overridden_commands,
+                right_fixed_grasp=GRASP_COMMAND
+                in request.binding.endpoint("right", "grasp").overridden_commands,
                 sampling=context.affordance_sampling,
             )
         )
@@ -1647,13 +1661,46 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             request.motion_policy.sample_count, options
         )
 
+        # Different rows can resolve on different approach/partition trials.
+        # Keep the hand targets aligned with exactly the adopted rows.
+        targets: dict[str, torch.Tensor] = {}
+        configured = {
+            "left": resources.left_hand_close_qpos,
+            "right": resources.right_hand_close_qpos,
+        }
+
+        def adopt_targets(
+            samples: dict[str, AffordanceSample], mask: torch.Tensor
+        ) -> None:
+            for role, sample in samples.items():
+                if sampled_close_qpos(sample) is not None:
+                    previous = targets.get(role, configured[role])
+                    targets[role] = torch.where(
+                        mask[:, None], grasp_close_qpos(sample, previous), previous
+                    )
+
+        for selected, samples in selections:
+            adopt_targets(samples, selected)
+
         def plan_pair(
-            left: torch.Tensor, right: torch.Tensor, active: torch.Tensor
+            left: torch.Tensor,
+            right: torch.Tensor,
+            active: torch.Tensor,
+            trial: dict[str, AffordanceSample],
         ) -> tuple[torch.Tensor, torch.Tensor]:
+            def command(role: str) -> torch.Tensor:
+                return grasp_close_qpos(
+                    trial.get(role), targets.get(role, configured[role])
+                )
+
             return self._plan_grasp_trajectory(
                 request,
                 context,
-                resources,
+                replace(
+                    resources,
+                    left_hand_close_qpos=command("left"),
+                    right_hand_close_qpos=command("right"),
+                ),
                 segments,
                 left_start_qpos,
                 right_start_qpos,
@@ -1664,7 +1711,9 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 active,
             )
 
-        success_mask, full = plan_pair(left_grasp_xpos, right_grasp_xpos, grasp_success)
+        success_mask, full = plan_pair(
+            left_grasp_xpos, right_grasp_xpos, grasp_success, {}
+        )
         grasp_metadata = {}
 
         def record(
@@ -1684,6 +1733,11 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                     ("candidate_ids", -1),
                     ("candidate_ranks", -1),
                     ("candidate_sides", -1),
+                    ("label_ids", None),
+                    ("label_keys", None),
+                    ("open_length", None),
+                    ("target_gap", None),
+                    ("close_qpos", None),
                     ("unique_candidate_counts", 0),
                     ("valid_candidate_counts", 0),
                     ("matched_preferred_local_pose", False),
@@ -1722,7 +1776,8 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                     trial[role] = alternate
                 left = trial["left"].poses if "left" in trial else left_grasp_xpos
                 right = trial["right"].poses if "right" in trial else right_grasp_xpos
-                restored, retry_trajectory = plan_pair(left, right, pending)
+                restored, retry_trajectory = plan_pair(left, right, pending, trial)
+                adopt_targets(trial, restored)
                 full[restored] = retry_trajectory[restored]
                 left_grasp_xpos[restored] = left[restored]
                 right_grasp_xpos[restored] = right[restored]
@@ -1747,11 +1802,17 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
             semantics=target.semantics,
             object_to_eef=left_object_to_eef,
             grasp_xpos=left_target_xpos,
+            grasp_qpos=targets.get("left"),
+            grasp_joint_ids=resources.left_hand.joint_ids if "left" in targets else (),
         )
         right_held_object = HeldObjectState(
             semantics=target.semantics,
             object_to_eef=right_object_to_eef,
             grasp_xpos=right_target_xpos,
+            grasp_qpos=targets.get("right"),
+            grasp_joint_ids=(
+                resources.right_hand.joint_ids if "right" in targets else ()
+            ),
         )
         return self.build_plan(
             request,

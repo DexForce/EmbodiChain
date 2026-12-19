@@ -1,11 +1,34 @@
 # Joint scene and robot installation search
 
+## Prepare the grasp labels
+
+From a checkout, install the SDK and official extensions together. Before the
+first preview or search, prepare the physical grasp labels for the deployment
+you will use. The search reads these labels during planning. It never launches
+a labeling worker for a missing cache entry.
+
+```bash
+python scripts/install_dev.py
+
+# UR5 cube preview and search
+embodichain affordance precompute-grasp-cache \
+  --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml
+
+# Dual UR5 bar handover
+embodichain affordance precompute-grasp-cache \
+  --gym-config examples/expansion/scene_robot_feasibility/hand_over/task.dual_ur5.yaml
+```
+
+Run preparation and search in the same environment and user account. Repeat
+preparation if the hand, object, physical settings or engine version changes.
+If a search ends with no successful episodes, check `diagnostics/attempts.jsonl`
+for the underlying failure before increasing the candidate budget.
+
 ## Preview the effect in 3D
 
 ![Original installation and measured successful search result](assets/showcase.png)
 
 ```bash
-pip install -e .
 embodichain run-example expansion/scene_robot_feasibility/preview --output outputs/scene_feasibility_preview --open
 ```
 
@@ -55,7 +78,6 @@ must be new, or explicitly reopened with `--reuse`.
 Run from the repository root with the installed simulation runtime:
 
 ```bash
-pip install -e .
 embodichain search-scene-feasibility --config examples/expansion/scene_robot_feasibility/search.ur5.yaml --output outputs/scene_feasibility
 ```
 
@@ -93,7 +115,7 @@ uniform exploration, and every proposed layout still runs fresh IK/path/physical
 checks. The report records prior identity and guided/fallback counts.
 
 `search.dual_ur5.yaml` reuses the existing
-[`hand_over` task](../../../embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/README.md)
+[`hand_over` task](../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/README.md)
 for rigid-bar grasp, handover and placement. The example-local `hand_over/`
 directory contains an inline physical deployment, scene binding and a
 specialization of `hand_over/task_program/program.bar.yaml` for this table's target poses and

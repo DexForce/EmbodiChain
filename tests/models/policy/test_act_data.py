@@ -30,8 +30,8 @@ from embodichain.extensions.models.policy.act import (
 )
 
 pytestmark = pytest.mark.skipif(
-    version("lerobot") != "0.6.1",
-    reason="Official ACT integration requires LeRobot 0.6.1",
+    version("lerobot") != "0.7.1",
+    reason="Official ACT integration requires LeRobot 0.7.1",
 )
 
 
@@ -48,6 +48,7 @@ def test_config_uses_native_training_and_declared_features(act_data, tmp_path: P
         smoke=True,
         num_workers=0,
     )
+    assert not cfg.trackio.enable
     assert cfg.dataset.eval_split == 0
     assert cfg.env_eval_freq == 0
     assert cfg.policy.chunk_size == 30

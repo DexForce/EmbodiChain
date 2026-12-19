@@ -49,8 +49,9 @@ class UsdImportResult(
     logical Spawn UIDs, not native handles or builder indices. A unique source
     keeps its prim path as the resource key. When a source prim produces several
     resources, each uses ``<prim_path>#<ordinal>`` in parser order, starting at
-    zero. Keys are independent of namespace and runtime UID changes;
-    :attr:`resource_source_paths` retains the exact prim path for every key.
+    zero. Prim-based keys are independent of namespace and runtime UID changes;
+    :attr:`resource_source_paths` retains the exact prim path for those keys.
+    Relationships without prim provenance use the names supplied by DexSim.
     """
 
     def __init__(
@@ -77,8 +78,8 @@ class UsdImportResult(
             resource_uids: Source resource keys mapped to logical Spawn identifiers.
             resource_types: Logical scene resource kinds for the same resource keys.
             constraint_uids: Source constraint resource keys mapped to identifiers.
-            resource_source_paths: Resource keys mapped to their exact source prim
-                paths. Defaults to identity mapping for singleton resources.
+            resource_source_paths: Resource keys mapped to source prim paths or
+                SDK relationship names. Defaults to the identity mapping.
         """
         self._assets = MappingProxyType(dict(assets))
         self.resource_source_paths: Mapping[str, str] = MappingProxyType(

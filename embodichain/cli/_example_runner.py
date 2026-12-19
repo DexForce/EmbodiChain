@@ -55,8 +55,7 @@ def _run(root: Path, script: Path, arguments: list[str]) -> None:
         str(root.parent),
         str(Path(__file__).resolve().parents[2]),
     ]
-    # Bare sibling imports remain available without shadowing installed SDKs
-    # with helpers such as ods/simple_bc_demo/lerobot.py.
+    # Resolve installed SDKs before bare sibling helpers with the same name.
     sys.path.append(str(script.parent))
     initializer = root / "__init__.py"
     if initializer.is_file():
@@ -84,4 +83,11 @@ def _run(root: Path, script: Path, arguments: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    _run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:])
+    try:
+        _run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:])
+    except ModuleNotFoundError as error:
+        if error.name != "embodichain.extensions":
+            raise
+        raise SystemExit(
+            "This example needs the official extensions. Run pip install 'embodichain[extensions]'."
+        ) from None

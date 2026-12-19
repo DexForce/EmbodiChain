@@ -1,14 +1,9 @@
-# Unitree Go2
-
 `UnitreeGo2Cfg` configures the bundled 12-joint Unitree Go2 quadruped,
 including its floating base, standing pose and simulation PD drive defaults.
 
-<div style="text-align: center;">
-  <img src="../../../_static/robots/unitree_go2.png" alt="Unitree Go2 robot" style="height: 400px; width: auto;"/>
-  <p><b>Unitree Go2 in the default joint pose</b></p>
-</div>
+<a href="../../_static/robots/unitree_go2.png">Reference render · Unitree Go2 in the default joint pose</a>
 
-## Usage
+**Usage**
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -25,7 +20,7 @@ The catalog ID is also accepted by the shared preview command:
 embodichain preview-robot --robot UnitreeGo2
 ```
 
-## Robot Configuration
+**Robot Configuration**
 
 | Item | Default |
 | --- | --- |
@@ -45,7 +40,7 @@ embodichain preview-robot --robot UnitreeGo2
 Standard `RobotCfg` overrides, including `joint_drive_props`, are accepted
 by `from_dict`. Locomotion tasks preserve these explicit overrides.
 
-## See Also
+**See Also**
 
-- {doc}`Shared locomotion defaults and render settings </resources/robot/locomotion>`
+- {doc}`Shared locomotion defaults and render settings </guides/locomotion>`
 - {doc}`Locomotion robot API reference </api_reference/locomotion_robots>`

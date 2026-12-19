@@ -21,8 +21,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
-from dataclasses import replace
-
 import pytest
 import torch
 from dexsim.types import DriveType

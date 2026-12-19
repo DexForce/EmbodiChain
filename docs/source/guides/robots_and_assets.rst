@@ -10,6 +10,9 @@ materials.
 
    robot_catalog
    preview_robot
+   dual_arm
+   locomotion
+   parallel_jaw_grippers
    preview_asset
    preview_material
    add_robot

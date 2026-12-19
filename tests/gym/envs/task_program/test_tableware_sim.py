@@ -115,6 +115,48 @@ def _tianji_stand_clearance(env: Any) -> float:
     return float(tabletop.bounds[0, 0] - column.bounds[1, 0])
 
 
+def _write_handover_labels(env: Any, output_dir: Path) -> None:
+    """Export recorded can grasps under the keys used by the mounted hands."""
+    import torch
+    import yaml
+
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _program_grasp_inputs,
+    )
+    from embodichain.lab.sim.affordance.grasp.cache import _cache_key, _target_digest
+
+    fixture = Path(__file__).parent / "data" / "handover_grasps.yaml"
+    recorded = yaml.safe_load(fixture.read_text(encoding="utf-8"))
+    adapter = env.task_program_adapter
+    program = adapter.compile(env.cfg.task_program)
+    assembly = adapter.assemble_runtime(program.integration)
+    for source in _program_grasp_inputs(assembly, program):
+        target = source.affordance
+        vertices, triangles = target.mesh_vertices, target.mesh_triangles
+        for commands in source.commands:
+            cache = source.cache.with_commands(commands)
+            key, urdf, signature, _ = cache._label_job(
+                vertices, triangles, target.validation_attrs, source.pose_adjustment
+            )
+            # Match every physical input with the recording, including the scaled
+            # mesh, collision shape, hand commands and TCP. The installed engine
+            # version can differ from the one used to validate the fixture.
+            recorded_key = _cache_key(
+                urdf, vertices, triangles, signature | {"engine": recorded["engine"]}
+            )
+            labels = recorded["labels"][recorded_key].copy()
+            for field in ("grasp_pose", "open_length", "target_gap", "close_qpos"):
+                labels[field] = torch.tensor(labels[field], dtype=torch.float32)
+            labels["variant_pairs"] = torch.tensor(
+                labels["variant_pairs"], dtype=torch.long
+            )
+            labels["saturated"] = torch.tensor(labels["saturated"], dtype=torch.bool)
+            # Verify the archived commands before rebinding to the installed engine.
+            assert labels["target_digest"] == _target_digest(recorded_key, labels)
+            labels["target_digest"] = _target_digest(key, labels)
+            torch.save(labels, output_dir / f"{key}.pt")
+
+
 def _run_real_sim_episode(
     task_name: str, seed: int, output_dir: Path, variant: str = "cobotmagic"
 ) -> dict[str, Any]:
@@ -131,7 +173,7 @@ def _run_real_sim_episode(
     discover_task_packages()
     source = (
         _REPOSITORY_ROOT
-        / "embodichain/extensions/tasks/configs/tasks/manipulation"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
         / (
             task_name
             if task_name in {"hand_over", "repeated_pick_place", "carton_stocking"}
@@ -163,7 +205,16 @@ def _run_real_sim_episode(
         if variant == "tianji_marvin" and task_name == "stack_blocks_two":
             stand_clearance = _tianji_stand_clearance(env)
             assert stand_clearance >= _MIN_STAND_CLEARANCE_M
-        result = execute_demo_episode(env)
+        if task_name == "hand_over":
+            from embodichain.lab.sim.affordance.grasp.cache import (
+                _external_grasp_label_files,
+            )
+
+            _write_handover_labels(env, output_dir)
+            with _external_grasp_label_files([output_dir]):
+                result = execute_demo_episode(env)
+        else:
+            result = execute_demo_episode(env)
         report = {
             "episode": result.to_metadata(),
             "expert_final": _physical_state(env, task_name),
@@ -282,9 +333,9 @@ def _assert_physical_goal(
 @pytest.mark.subprocess_sim
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("task_name", "variant"),
+    ("task_name", "variant", "seed"),
     [
-        (task, variant)
+        (task, variant, 0)
         for task in ("stack_blocks_two", "blocks_ranking_rgb")
         for variant in (
             "cobotmagic",
@@ -293,18 +344,19 @@ def _assert_physical_goal(
         )
     ]
     + [
-        ("hand_over", "tianji_marvin"),
-        ("hand_over", "dual_franka_robotiq_arg2f_140"),
-        ("repeated_pick_place", "dexforce_w1_030_pika"),
-        ("repeated_pick_place", "dual_franka_robotiq_arg2f_140"),
-        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140"),
-        ("repeated_pick_place", "dual_franka_robotiq_arg2f_140_gensim"),
-        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140_gensim"),
-        ("carton_stocking", "panda.rgbd"),
+        ("stack_blocks_two", "cobotmagic", 2),
+        ("hand_over", "tianji_marvin", 0),
+        ("hand_over", "dual_franka_robotiq_arg2f_140", 0),
+        ("repeated_pick_place", "dexforce_w1_030_pika", 0),
+        ("repeated_pick_place", "dual_franka_robotiq_arg2f_140", 0),
+        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140", 0),
+        ("repeated_pick_place", "dual_franka_robotiq_arg2f_140_gensim", 0),
+        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140_gensim", 0),
+        ("carton_stocking", "panda.rgbd", 0),
     ],
 )
 def test_production_expert_and_dynamic_replay_satisfy_physical_goal(
-    task_name: str, variant: str, tmp_path: Path
+    task_name: str, variant: str, seed: int, tmp_path: Path
 ) -> None:
     """The shared Task Program expert and action replay reach the same physical goal."""
     completed = subprocess.run(
@@ -314,7 +366,7 @@ def test_production_expert_and_dynamic_replay_satisfy_physical_goal(
             _RUN_EPISODE,
             str(Path(__file__).resolve()),
             task_name,
-            "0",
+            str(seed),
             str(tmp_path),
             variant,
         ],

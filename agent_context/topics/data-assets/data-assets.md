@@ -1,8 +1,9 @@
 # Data assets and path resolution
 
 This topic owns asset paths, dataset-class discovery and download coordination.
-The data package exposes its asset namespace lazily so extension assets can
-import the shared dataset base before their own classes finish initialization.
+The data package loads its dataset exports on demand so metadata readers can use
+the material catalog independently of Open3D. It also loads the asset namespace
+on demand so extension assets can import the dataset base during initialization.
 Online sampling and demonstration persistence belong to
 [data-pipeline](../data-pipeline/data-pipeline.md).
 
@@ -11,14 +12,16 @@ Online sampling and demonstration persistence belong to
 | Request | Owner |
 |---|---|
 | Prepared URDF resource snapshots | `embodichain/data/resources.py`: `snapshot_urdf_resources()` |
+| XML-only robot assembly and frozen joint derivatives | `embodichain/data/robot_asset.py`: `RobotAssetSpec`, `FixedAttachment`, `load_robot_asset()`, `freeze_robot_asset()` |
 | Asset path lookup | `embodichain/data/dataset.py`: `get_data_path()`, `get_data_class()` |
 | Cache roots / mirror prefix | `embodichain/data/constants.py` |
 | Locked download and ZIP integrity | `embodichain/data/dataset.py`: `EmbodiChainDataset`, `_dataset_download_lock()` |
 | Shared class discovery | `embodichain/data/_asset_registry.py`: core modules and `embodichain.assets` catalogs |
-| Robot-owned asset definitions | `embodichain/extensions/robots/_asset_catalog.py` → vendor/model `assets.py` |
+| Robot-owned asset definitions | `extensions/src/embodichain/extensions/robots/_asset_catalog.py` → vendor/model `assets.py` |
 | YAM source conversion and reproducible archive | `scripts/tools/prepare_yam_i2rt_assets.py` → [source and published assets](../../../docs/source/resources/robot/i2rt/yam.md#published-assets-and-offline-use) |
+| DexTrove tabletop candidates, original tags and exclusive analysis categories | `scripts/tools/configs/dextrove/catalog.json` is the pinned inventory. `scripts/tools/prepare_dextrove_subset.py` downloads from it and uses Codex only for an explicit refresh. See the [download and refresh commands](../../../scripts/tools/README.md). |
 | CLI list/download | `embodichain/data/download.py`: `get_registry()`, `download_asset()` |
-| Default material catalog / provenance | `embodichain/_material_catalog.py` → `embodichain/data/default_materials.py`; `embodichain/data/default_materials.json` |
+| Default material catalog / provenance | `embodichain/data/default_materials.py`; `embodichain/data/default_materials.json` |
 | Default material archive | `embodichain/data/assets/materials.py`: `DefaultMaterials` |
 | Dataset class visibility | `embodichain/data/__init__.py`, `embodichain/data/assets/__init__.py` |
 | Pretrained policy bundles | `embodichain/data/assets/policy_assets.py`: `download_pretrained_policy()` |
@@ -52,6 +55,30 @@ rejected before copying. Task adapters own configuration path rewriting and
 assembly-specific fidelity; the shared filesystem helper does not import Gym,
 simulation or task packages.
 
+## Robot asset geometry
+
+`data.robot_asset` assembles complete URDF trees without simulation or mesh
+loading. Ordered `FixedAttachment` values mount source roots with explicit
+metre/radian transforms. Native names remain unchanged; colliding link, joint
+or incompatible material names are rejected. Source URDFs are never rewritten.
+Relative mesh/texture URIs resolve against their own source directory; the
+record keeps original and resolved references, source byte hashes and joint
+identities alongside the derivative XML hash.
+
+`load_robot_asset()` preserves original mimic relations when no fixed-coordinate
+mapping is given. `freeze_robot_asset()` bakes explicit coordinates into joint
+origins and derives mimic followers from fixed leaders, preserving all links and
+geometry. Dynamic/cyclic mimic dependencies, inconsistent follower coordinates
+and invalid limits fail; removing mimic tags without resolving their geometry
+is not supported. Construct records through these helpers.
+
+Asset geometry does not own control order, TCP selection, action scales or
+scene placement. Consumers can pass derivative XML to the
+[pose-only FK](../ik-solvers/pose-fk.md) builder after resolving unsupported
+couplings. Existing physical robot assembly remains runtime-owned; this helper
+does not instantiate a Robot. Production tests belong to
+`tests/data/test_robot_asset.py`.
+
 ## Download and registry boundaries
 
 `EmbodiChainDataset` locks `<data_root>/download/.locks/<prefix>.lock` around
@@ -74,6 +101,10 @@ class-prefixed paths. The RJ45 bundle pins a Hub revision and uses the
 `Rj45FixtureV1` cache for the `Rj45Fixture` asset ID.
 `GenSimRoboTwinAssets` holds the generated meshes of the
 `gensim/robotwin` tasks (`room/`, `lighting/`, `<task>/<object uid>/`).
+`LeapHandCubeFaceTurn` and `ShadowHandPen` contain task USD scenes and reset
+states. Their existing asset IDs and caches are shared by the task runtimes
+and standalone hand presets. They prefer `task_assets/` and fall back to
+`robot_assets/` for existing Hub revisions and mirrors.
 
 The CLI honors an asset class's optional `cache_prefix` when checking readiness
 and ensuring extraction; otherwise the class name is the cache entry.
@@ -89,7 +120,10 @@ after changing entry points.
 Migrated robot assets live in `embodichain.extensions.robots`, alongside each model or at
 vendor level for shared archives. The legacy `robot_assets`, `w1_assets`,
 `so101_assets` and migrated `locomotion_assets` names forward to the same class objects.
-Discovery excludes these imported aliases so IDs register once. Keep class names,
+The aggregate asset module exposes those aliases in an installation with official
+extensions. Core-only installations expose core assets such as `SimResources`.
+Registry discovery reads concrete classes from the core modules and gets model-owned
+assets from their installed catalog. Keep class names,
 asset IDs, URLs, digests and cache prefixes stable across ownership moves.
 EEF asset classes live in vendor/model `assets.py` modules
 in `embodichain.extensions.robots`, registered once under category `eef` by the same
@@ -117,6 +151,12 @@ category. It resolves a pinned official URDF and individual STL/reference files,
 verifies every SHA256, and repairs dependencies under the shared dataset lock.
 Keep its source revision and complete file checksums together when updating it.
 
+The `SO101Follower` arm and standalone jaw default to `SO101FollowerVis`.
+Its `robot_assets/SO101FollowerVisACD8.zip` archive contains eight VisACD
+hulls for the fixed jaw and housing plus a separate servo collider.
+Keep this cache separate from `SO101FollowerAssets`. When updating
+the archive, verify its MD5, the jaw's source SHA256 and the offline URDF fixture.
+
 ZIP bundles must include directory entries before nested files for Open3D
 extraction. Validate new bundles through `get_data_path()` with an empty cache.
 
@@ -130,7 +170,7 @@ evidence. These are visual-only scenes and supply no enclosing collision box.
 normal runtime consumers download the completed archive. Package admission and
 native RGB evidence do not certify metric Gaussian depth or industrial readiness.
 Official Task Program deployments live under
-`embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/`.
+`extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/gaussian_pick_place/`.
 `examples/gym/gaussian_pick_place/` consumes those definitions for RGB recording,
 video export and offline acceptance; it does not own another task configuration.
 
@@ -144,7 +184,7 @@ explicitly. Source and derived digests are recorded together.
 The original-Panda derivative normalizes only authored rounded right angles,
 checks the upstream URDF digest and writes derivation evidence under the shared
 dataset lock. Its identity must stay distinct from the FR3 archive; see the
-[vendor provenance](../../../embodichain/extensions/robots/franka/README.md).
+[vendor provenance](../../../extensions/src/embodichain/extensions/robots/franka/README.md).
 
 `UniversalRobots` selects the V4 archive with corrected UR3/UR3e material
 colors. Its versioned `UniversalRobotsV4` cache directory changes source paths
@@ -254,7 +294,7 @@ visibility and failure exit behavior. Use fake download backends for these
 contracts; separately validate actual network downloads when asset content changes.
 
 `FlexivRizon4SMenagerie` is a source-file bundle rather than an archive:
-`embodichain/extensions/robots/flexiv/rizon4s/rizon4s_sources.json` pins individual Git blob identities and
+`extensions/src/embodichain/extensions/robots/flexiv/rizon4s/rizon4s_sources.json` pins individual Git blob identities and
 licenses. The owning asset class verifies each downloaded file before publishing
 the source cache, preserving prepared model directories during automatic repair
 under the same lock used by preparation. Historical URDF preparation and

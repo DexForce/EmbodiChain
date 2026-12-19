@@ -10,10 +10,13 @@ decision is which environment boundary the prompt requires.
 |---|---|---|
 | Physics simulator, robot, sensors, manager functors | Simulator Gym | `trainer.gym_config` |
 | Tensor-only/vectorized dynamics | Lightweight learning env | `trainer.learning_env` |
-| Differentiable dynamics or APG | Differentiable lightweight env | `trainer.learning_env` |
+| APG on a prepared Newton scene | Functional Gym task | `trainer.gym_config` |
+| APG on tensor dynamics | Differentiable lightweight env | `trainer.learning_env` |
 
-Do not use a simulator Gym config for APG. Differentiable algorithms require a
-`DifferentiableEnvProtocol` and are rejected on the simulator path.
+APG consumes `DifferentiableEnvProtocol`. Use `trainer.gym_config` when a
+registered `DifferentiableEnv` task owns a Spawn scene and declares
+`env.differentiation`. Use `trainer.learning_env` when the environment
+owns tensor state directly. See the [transition and lifecycle contract](../../../../agent_context/topics/differentiable-env/differentiable-env.md).
 
 ## Simulator Gym RL
 
@@ -59,7 +62,7 @@ trainer:
   gym_config: embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/<deployment>.yaml
 ```
 
-Simulator environments use standard rollouts. PPO and GRPO are current
+Ordinary simulator environments use standard rollouts. PPO and GRPO are current
 standard examples.
 
 ## Lightweight learning RL
@@ -67,7 +70,7 @@ standard examples.
 Keep the task entry point flat:
 
 ```text
-embodichain/extensions/tasks/<category_path>/<task_name>.py
+extensions/src/embodichain/extensions/tasks/<category_path>/<task_name>.py
 ```
 
 Register the factory with `@register_learning_env` and implement the
