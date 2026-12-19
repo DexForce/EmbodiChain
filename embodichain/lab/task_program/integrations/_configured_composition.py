@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
 from embodichain.lab.task_program.language.schema import TaskProgramIntegrationCfg
 from embodichain.utils.config_paths import resolve_config_path
-from embodichain.planning._registry import planner_type_names
+from embodichain.planner_registry import planner_type_names
 from embodichain.utils.utility import load_config
 
 from .composition import (

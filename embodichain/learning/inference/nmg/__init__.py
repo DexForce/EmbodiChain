@@ -14,12 +14,17 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Compatibility import for the planner and provider registry."""
+"""Load and evaluate verified physical-input NMG bundles without a simulator."""
 
 from __future__ import annotations
 
-import sys
+from ._bundle import ModelBundle
+from ._model import NMGCommand, NMGState, NeuralMotionGenerator, TaskConfig
 
-from embodichain.planning import _registry
-
-sys.modules[__name__] = _registry
+__all__ = [
+    "ModelBundle",
+    "NeuralMotionGenerator",
+    "NMGCommand",
+    "NMGState",
+    "TaskConfig",
+]

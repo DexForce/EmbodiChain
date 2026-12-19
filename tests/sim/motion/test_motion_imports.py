@@ -22,29 +22,23 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("first", ["legacy", "canonical"])
-def test_planning_import_aliases_share_modules(first: str) -> None:
+def test_planning_contracts_import_without_simulator() -> None:
     script = """
-import importlib
 import sys
-
-def import_both(legacy, canonical):
-    names = (legacy, canonical) if sys.argv[1] == "legacy" else (canonical, legacy)
-    module = importlib.import_module(names[0])
-    assert module is importlib.import_module(names[1])
-    return module
-
-registry = import_both("embodichain.planner_registry", "embodichain.planning._registry")
-assert "neural" in registry.planner_type_names()
+from embodichain import planner_registry
+assert "neural" in planner_registry.planner_type_names()
+assert "nmg" in planner_registry.neural_provider_names()
 assert "torch" not in sys.modules
-import_both("embodichain.neural_planning", "embodichain.planning._neural")
+from embodichain import neural_planning
+assert "embodichain.learning.inference.nmg" not in sys.modules
+from embodichain.learning.inference.nmg import ModelBundle, NeuralMotionGenerator
 assert not any(
-    name.startswith(("embodichain.lab", "dexsim", "nmg", "onnxruntime", "warp", "newton"))
+    name.startswith(("embodichain.lab", "embodichain.extensions", "dexsim", "nmg", "onnxruntime", "warp", "newton"))
     for name in sys.modules
 )
 """
     result = subprocess.run(
-        [sys.executable, "-c", script, first],
+        [sys.executable, "-c", script],
         capture_output=True,
         text=True,
         timeout=60,

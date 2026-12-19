@@ -32,8 +32,6 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 STALE_WHEEL_MODULES = (
     "embodichain/_json_contract.py",
     "embodichain/_material_catalog.py",
-    "embodichain/neural_planning.py",
-    "embodichain/planner_registry.py",
 )
 
 _ROOT_BUILD_FILES = (
@@ -92,7 +90,11 @@ def build_shared_wheel(
 
                 # Reused SDK staging must not ship retired modules or extensions.
                 staging = source / "build" / "lib"
-                for name in ("embodichain_tasks", "embodichain/extensions"):
+                for name in (
+                    "embodichain_tasks",
+                    "embodichain/extensions",
+                    "embodichain/planning",
+                ):
                     stale = staging / name
                     stale.mkdir(parents=True)
                     (stale / "__init__.py").touch()
