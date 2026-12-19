@@ -48,6 +48,9 @@ _PLANNERS: dict[str, tuple[Any, Any]] = {
     )
 }
 _PROVIDERS: dict[str, Callable[..., Any]] = {}
+_BUILTIN_PROVIDERS: dict[str, str] = {
+    "nmg": "embodichain.planning._nmg_onnx:create_onnx_provider",
+}
 
 
 def _same_factory(existing: Callable[..., Any], candidate: Callable[..., Any]) -> bool:
@@ -56,6 +59,13 @@ def _same_factory(existing: Callable[..., Any], candidate: Callable[..., Any]) -
     if inspect.ismethod(existing) and inspect.ismethod(candidate):
         return existing == candidate
     return False
+
+
+def _resolve_target(value: Any) -> Any:
+    if isinstance(value, str):
+        module, attr = value.split(":")
+        return getattr(import_module(module), attr)
+    return value
 
 
 def register_planner_type(
@@ -87,14 +97,7 @@ def resolve_planner_type(name: str) -> tuple[type, type]:
                 f"Unknown planner {name!r}; supported: {planner_type_names()}"
             )
         entry = _PLANNERS[name]
-
-    def resolve(value: Any) -> type:
-        if isinstance(value, str):
-            module, attr = value.split(":")
-            return getattr(import_module(module), attr)
-        return value
-
-    return (resolve(entry[0]), resolve(entry[1]))
+    return (_resolve_target(entry[0]), _resolve_target(entry[1]))
 
 
 def register_neural_provider(name: str, factory: Callable[..., Any]) -> None:
@@ -108,26 +111,28 @@ def register_neural_provider(name: str, factory: Callable[..., Any]) -> None:
 
 
 def neural_provider_names() -> tuple[str, ...]:
-    """List installed entry-point and explicitly registered provider names."""
+    """List built-in, entry-point, and explicitly registered provider names."""
     with _REGISTRY_LOCK:
         registered = set(_PROVIDERS)
     discovered = {
         entry.name
         for entry in metadata.entry_points(group="embodichain.neural_providers")
     }
-    return tuple(sorted(registered | discovered))
+    return tuple(sorted(registered | discovered | set(_BUILTIN_PROVIDERS)))
 
 
 def create_neural_provider(
     name: str, config: Mapping[str, object], *, device: Any
 ) -> Any:
-    """Construct an optional provider, importing its package only when requested."""
+    """Construct a neural provider from explicit registrations, built-ins, or entry points."""
     if not isinstance(name, str) or not name:
         raise ValueError("Neural provider name must be a nonempty string")
     if not isinstance(config, Mapping):
         raise TypeError("provider_config must be a mapping")
     with _REGISTRY_LOCK:
         factory = _PROVIDERS.get(name)
+    if factory is None and name in _BUILTIN_PROVIDERS:
+        factory = _resolve_target(_BUILTIN_PROVIDERS[name])
     if factory is None:
         candidates = [
             entry

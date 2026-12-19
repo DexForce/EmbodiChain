@@ -102,9 +102,11 @@ class NmgOnnxAdapter(PlannerAdapter):
                 f"Unsupported NMG benchmark configuration: {sorted(unknown)}"
             )
         values = self.spec.config.get("provider_config")
-        if not isinstance(values, dict) or not values.get("bundle_path"):
+        if not isinstance(values, dict) or not (
+            values.get("bundle_path") or values.get("pretrained")
+        ):
             raise ValueError(
-                "NMG requires provider_config.bundle_path or --nmg-bundle-path."
+                "NMG requires provider_config.bundle_path, provider_config.pretrained, or --nmg-bundle-path."
             )
         values = deepcopy(values)
         trajectory = values.setdefault("trajectory", {})
