@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 
+from math import isfinite
+
 import torch
 from .panda_pin import PandaPin
 from .table_lift import TableLift
@@ -120,10 +122,78 @@ def _pin_forces(c: torch.Tensor, st: torch.Tensor) -> torch.Tensor:
     return f / (f + f.new_tensor([1.0, 1.0, 3.0]))
 
 
+def _pin_tip_mm(st: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    """Lateral offset at the bottom of the 50 mm shaft using its wxyz attitude."""
+    w, x, y, z = st[:, 12:16].unbind(1)
+    axis_xy = 2 * torch.stack((x * z + w * y, y * z - w * x), 1)
+    return (st[:, 9:11] - target[:2]) * 1000 - 25 * axis_xy
+
+
+def _sliding_rows(
+    native: torch.Tensor, worlds: int, scales: tuple[float, ...]
+) -> torch.Tensor:
+    """Assign fixed friction strata without consuming the reset generator."""
+    if not scales or any(not isfinite(s) or s <= 0 for s in scales):
+        raise ValueError("Sliding friction scales must be finite and positive")
+    rows = native.expand(worlds, -1, -1).clone(memory_format=torch.contiguous_format)
+    factors = native.new_tensor(scales)
+    index = torch.arange(worlds, device=native.device) % len(scales)
+    rows[:, :, 0] *= factors[index, None]
+    return rows
+
+
 class StudyPin(PandaPin):
     """Include terminal-substep grip and bore forces in the insertion objective."""
 
     force_grad = True
+    robust = False
+
+    def __init__(
+        self,
+        num_envs: int = 256,
+        precision_mode: str = "fp32_refined",
+        seed: int = 0,
+        device: str = "cuda:0",
+        *,
+        cylinder: bool = False,
+        variant: str = "original",
+        friction_scales: tuple[float, ...] = (1.0,),
+    ) -> None:
+        if variant not in ("original", "r13"):
+            raise ValueError("Expected original or r13 for the ordinary pin")
+        self.robust = variant == "r13"
+        if self.robust:
+            self.obs_dim = PandaPin.obs_dim + 4
+        super().__init__(num_envs, precision_mode, seed, device, cylinder=cylinder)
+        self.friction_scales = friction_scales
+        if friction_scales != (1.0,):
+            import warp as wp
+
+            model = self.adjoint._mw
+            field = model.geom_friction
+            rows = _sliding_rows(wp.to_torch(field), num_envs, friction_scales)
+            model.geom_friction = wp.from_torch(rows, dtype=field.dtype)
+            self.sync_model_from_mjwarp()
+
+    def _cmd(self, a):
+        if not self.robust:
+            return super()._cmd(a)
+        # Slow entry until the free pin has actually passed the chamfer.
+        # Keep a signed command and the original stroke and cruising speed.
+        depth = (0.05 - self._phys_state[:, 11]) * 1000
+        rate = 0.13 + 0.32 * torch.sigmoid((depth - 0.6) / 0.16)
+        return (self.feed + rate * a[:, 2]).clamp(0, 26.6)
+
+    def _obs(self, x, feed, t, prev):
+        base = super()._obs(x, feed, t, prev)
+        if not self.robust:
+            return base
+        depth = (0.05 - x[:, 11]) * 1000
+        # The tip starts 2 mm above the opening. Distinguish a stalled pin
+        # from a stationary hand without revealing the friction coefficient.
+        lag = feed - (depth + 2)
+        extra = torch.stack((torch.tanh(depth), lag), 1)
+        return torch.cat((base, _pin_tip_mm(x, self.target), extra), 1)
 
     def reset(self, **kwargs: object) -> tuple[torch.Tensor, dict]:
         """Use the same initial batch in seeded APG and implicit PPO resets."""
@@ -141,11 +211,28 @@ class StudyPin(PandaPin):
         # Preserve the base depth, alignment, tilt and holding terms. A small
         # contact cost distinguishes hard lateral loading from free advancement.
         seat = torch.exp(-2 * lateral) * torch.exp(-(depth - 25.0).abs())
-        return (
+        reward = (
             self._reward(x, st, a, prev)
             + (0.35 + 1.5 * seat) * grip
             - 0.40 * support[:, 2]
         )
+        if self.robust:
+            # Center the measured tip before entry. The straight shaft has
+            # 57 micrometers of radial clearance and a 0.2 mm chamfer.
+            tip = _pin_tip_mm(st, self.target)
+            entry = torch.sigmoid((0.6 - depth) / 0.25)
+            eccentricity = torch.log1p((tip / 0.257).square().sum(1))
+            lag = self._cmd(a) - (depth + 2)
+            stall = torch.nn.functional.softplus((lag - 2.5) / 0.4)
+            advance = (x[:, 11] - st[:, 11]) * 1000
+            reward = (
+                reward
+                - 2.5 * entry * eccentricity
+                - 0.8 * torch.log1p(stall.square())
+                + 1.5 * torch.tanh(advance / 0.25)
+                + 2.0 * depth / 25
+            )
+        return reward
 
 
 def _fixture_load(z: torch.Tensor, normal: torch.Tensor) -> torch.Tensor:

@@ -53,6 +53,8 @@ from examples.learning.diff_mujoco_rl.tasks.assembly_contact import (
     _spline_distance_normal,
 )
 from examples.learning.diff_mujoco_rl.tasks.cad_assembly import (
+    CADAssembly,
+    _insertion_rates,
     _bounded_command,
     _thread_score,
     _settling_score,
@@ -209,6 +211,84 @@ def test_retention_charges_outward_drive_even_before_measured_motion() -> None:
         assert not grad[2:].any()
 
 
+def test_insertion_rates_brake_before_contact_and_distinguish_thread_pitch() -> None:
+    gear_z = torch.tensor([0.021, 0.011, 0.0])
+    gear, _ = _insertion_rates(
+        gear_z, gear_z, gear_z * 0, gear_z * 0 + 0.020, gear_z * 0, True
+    )
+    assert 0 < gear[2] < gear[0] < gear[1]
+
+    travel = torch.tensor([0.009, 0.009, 0.0007, 0.002])
+    pitch = torch.tensor([0.0, 0.0, 0.0007, 0.002])
+    z = torch.tensor([0.010, 0.004, 0.0005, 0.0015], requires_grad=True)
+    feed, spin = _insertion_rates(z, z, torch.zeros_like(z), travel, pitch, False)
+    assert 0 < feed[0] < feed[1]
+    assert 0 < feed[2] < feed[3] < feed[0]
+    assert 0 < spin[0] == spin[1] < spin[2] == spin[3]
+    assert torch.isfinite(torch.autograd.grad(feed.sum(), z)[0]).all()
+
+
+@pytest.mark.parametrize("task", ["forge_gear", "nist"])
+def test_mixed_cad_reward_preserves_hold_and_detects_transient_load(task: str) -> None:
+    """Use the real reward and gates with two pad contacts, without a simulator."""
+    env = CADAssembly.__new__(CADAssembly)
+    env.task = task
+    env.rotary = task == "nist"
+    env.sensed = task == "forge_gear"
+    env.j = 10 if env.rotary else 9
+    env.nq = env.j + 7
+    env.max_episode_steps = 350 if env.rotary else 150
+    env.goal = torch.zeros(3)
+    env.profiled = env.revised_reward = True
+    env.r9 = env.removal = env.retention = False
+    pitch = torch.tensor([0.0, 0.0, 0.0007, 0.002]) if env.rotary else torch.zeros(4)
+    env.parts = SimpleNamespace(
+        pitch=pitch,
+        thread=pitch > 0,
+        travel=torch.where(pitch > 0, pitch, 0.009 if env.rotary else 0.020),
+    )
+    env.turn = (pitch > 0).float() * (2 * np.pi)
+    env.command = torch.zeros(4, 2)
+    env._drive_z = env._drive_angle = torch.zeros(4)
+    env.features = torch.zeros(4, 4)
+    env.held = torch.tensor([7, 7, 7, 7])
+    env.limit = torch.tensor([5.0, 10.0, 5.0, 10.0])
+    env.peak = torch.tensor([0.0, 0.0, 0.0, 0.0008])
+    env.pen = [torch.zeros(4)]
+    impact = torch.full((4,), 8.0, requires_grad=True)
+    env.loads = [impact, torch.zeros_like(impact)]
+    # At 0.6 mm the pegs pass the axial gate but a threaded row cannot.
+    state = torch.zeros(4, 2 * env.nq - 1)
+    state[:, env.j + 2] = torch.tensor([0.0006, 0.0006, 0.0006, 0.0])
+    state[:, env.j + 3] = 1
+    state.requires_grad_()
+    contacts = torch.zeros(4, 2, 17)
+    contacts[:, :, 2] = torch.tensor([-0.008, 0.008])
+    contacts[:, :, 16] = 1
+    action = torch.zeros(4, 5)
+    reward, _, _, info = env._compute_reward_and_done(
+        state.detach(),
+        state,
+        None,
+        None,
+        action,
+        action,
+        contacts,
+        torch.full((4,), env.max_episode_steps),
+    )
+    assert info["success"].tolist() == [True, True, env.sensed, False]
+    assert torch.isfinite(reward).all()
+    assert torch.isfinite(
+        torch.autograd.grad(reward.sum(), state, retain_graph=True)[0]
+    ).all()
+    if env.sensed:
+        # Equal pose, same peak, both ended unloaded. Only the tighter limit broke.
+        assert reward[0] < reward[1]
+        assert info["load_n"][0] == 8
+        grad = torch.autograd.grad(reward.sum(), impact)[0]
+        assert grad[0] < grad[1] < 0
+
+
 def test_compressed_material_pushes_outward_with_no_net_force() -> None:
     x = torch.eye(3, dtype=torch.double)
     vertices = torch.cat((torch.zeros_like(x[:1]), x), 0)[None]
@@ -307,6 +387,8 @@ def test_lowest_particle_and_slip_control_transport_credit() -> None:
         ("forge_pin", "original"),
         ("ur10e_85", "original"),
         ("nist", "original"),
+        ("nist", "r13"),
+        ("forge_gear", "r13"),
         ("forge_nut", "revised"),
         ("forge_nut", "r9"),
         ("cloth_camera", "r9"),
@@ -315,11 +397,12 @@ def test_lowest_particle_and_slip_control_transport_credit() -> None:
 def test_extended_task_reset_and_timeout(task: str, variant: str) -> None:
     """Exercise dense particle contacts, force history and heterogeneous workpiece resets."""
     from examples.learning.diff_mujoco_rl.tasks.lift_models import ASSETS
-    from examples.learning.diff_mujoco_rl.tasks.cad_assembly import CADAssembly
     from examples.learning.diff_mujoco_rl.tasks.material_lift import MaterialLift
     from examples.learning.diff_mujoco_rl.tasks.gradient_study import ForcePin
 
     required = ["ur10e.xml", "contact/gear.npz"] if task == "ur10e_85" else []
+    if task == "forge_gear":
+        required.append("contact/gear.npz")
     if task == "forge_nut":
         required.append("contact/nut16.npz")
     if task == "nist":
@@ -589,6 +672,92 @@ def test_pin_rejects_prior_penetration_tilt_or_shallow_insertion() -> None:
     peak = torch.tensor([57.0, 58.0, 0.0, 0.0, 0.0])
     *_, held = _pin_status(st, contacts, target, peak, torch.full((5,), 7))
     assert held.tolist() == [8, 0, 0, 0, 0]
+
+
+def test_pin_friction_strata_only_scale_sliding_and_leave_the_template_intact() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.gradient_study import _sliding_rows
+
+    native = torch.tensor([[[1.5, 0.005, 0.0001], [0.3, 0.005, 0.0001]]])
+    rows = _sliding_rows(native, 3, (0.8, 1.0))
+    torch.testing.assert_close(rows[0, :, 0], torch.tensor([1.2, 0.24]))
+    torch.testing.assert_close(rows[2], rows[0])
+    torch.testing.assert_close(rows[1], native[0])
+    torch.testing.assert_close(rows[:, :, 1:], native[:, :, 1:].expand(3, -1, -1))
+
+
+def test_pin_entry_scores_the_actual_tip_and_preserves_signed_control() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.gradient_study import (
+        StudyPin,
+        _pin_tip_mm,
+    )
+
+    env = StudyPin.__new__(StudyPin)
+    env.robust = True
+    env.target = torch.tensor([0.47, 0.0, 0.025])
+    st = torch.zeros(2, 31)
+    st[:, 9] = 0.47025
+    st[:, 11] = 0.05
+    # Same center and tilt magnitude. Only a positive rotation about Y
+    # brings the 25 mm lever arm back to the hole axis.
+    half = 0.5 * np.arcsin(0.01)
+    st[:, 12] = np.cos(half)
+    st[:, 14] = torch.tensor([1.0, -1.0]) * np.sin(half)
+    st.requires_grad_()
+    torch.testing.assert_close(
+        _pin_tip_mm(st, env.target)[:, 0], torch.tensor([0.0, 0.5]), atol=2e-5, rtol=0
+    )
+    env._phys_state = st
+    env.feed = torch.full((2,), 2.0)
+    a = torch.zeros(2, 4)
+    contacts = torch.zeros(2, 1, 17)
+    r = env._control_reward(st.detach(), st, a, a, contacts)
+    assert r[0] > r[1]
+    grad = torch.autograd.grad(r.sum(), st)[0]
+    assert torch.isfinite(grad).all() and grad[1, 14] > 0
+    torch.testing.assert_close(env._cmd(a), env.feed)
+    a[:, 2] = torch.tensor([1.0, -1.0])
+    entry = env._cmd(a) - env.feed
+    env._phys_state = st.detach().clone()
+    env._phys_state[:, 11] = 0.045
+    inside = env._cmd(a) - env.feed
+    assert inside[1] < entry[1] < 0 < entry[0] < inside[0]
+
+
+def test_pin_applied_action_history_and_smoothing_agree_on_saturated_samples() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.gradient_study import StudyPin
+
+    # Two identical states with equal physical controls. The PPO samples
+    # remain distinct for log probabilities, even after a timeout.
+    env = StudyPin.__new__(StudyPin)
+    env.robust = True
+    env.num_envs = 2
+    env.interactions = 0
+    env.max_episode_steps = 150
+    env.control_substeps = 1
+    env._step_count = torch.tensor([0, 149])
+    env.held = torch.zeros(2, dtype=torch.long)
+    env.peak = torch.zeros(2)
+    env.feed = torch.zeros(2)
+    env._phys_state = torch.zeros(2, 31)
+    env._phys_state[:, 9:12] = torch.tensor([0.47, 0.0, 0.052])
+    env._phys_state[:, 12] = 1
+    env._prev_action = torch.zeros(2, 4)
+    env.target = torch.tensor([0.47, 0.0, 0.025])
+    env.scale = torch.ones(3)
+    env._action_to_ctrl = lambda a: a
+    env._sample_initial_state = lambda n: env._phys_state.clone()
+    env.adjoint = SimpleNamespace(step=lambda x, ctrl: (x, torch.zeros(2, 1, 17)))
+    raw = torch.tensor([[2.0, -2.0, 1.5, -1.5], [1.0, -1.0, 1.0, -1.0]])
+    samples = raw.clone()
+    obs, reward, _, _, info = env.step(raw)
+    torch.testing.assert_close(raw, samples)
+    torch.testing.assert_close(reward[0], reward[1])
+    torch.testing.assert_close(
+        info["terminal_observation"][:, 32:36], samples.clamp(-1, 1)
+    )
+    torch.testing.assert_close(obs[:, 32:36], env._prev_action)
+    torch.testing.assert_close(env._prev_action[0], samples[1])
+    assert not env._prev_action[1].any() and not env.feed[1]
 
 
 def test_apg_actor_honors_initial_std() -> None:
@@ -920,3 +1089,47 @@ def test_cable_reward_separates_support_from_contact_and_respects_ablation() -> 
     assert sc is None
     torch.testing.assert_close(stopped, reward, rtol=0, atol=0)
     torch.testing.assert_close(gx, sx)
+
+
+def test_r13_load_plan_is_paired_independent_and_balanced() -> None:
+    """A reset or action draw cannot leak into the exogenous disturbance plan."""
+    from examples.learning.diff_mujoco_rl.tasks.perturbed_assembly import _schedule
+
+    dev = torch.device("cpu")
+    rng = torch.random.get_rng_state()
+    plan = _schedule(256, 11, 0, dev, "mixed")
+    assert torch.equal(torch.random.get_rng_state(), rng)
+    assert (plan[:, 0] == 0).sum() == 128
+    assert set(plan[:, 0].tolist()) == {0, 1, 2, 3}
+    assert torch.equal(plan, _schedule(256, 11, 0, dev, "mixed"))
+    assert not torch.equal(plan, _schedule(256, 11, 1, dev, "mixed"))
+    axial = _schedule(256, 910013, 0, dev, "axial")
+    twist = _schedule(256, 910013, 0, dev, "twist")
+    assert torch.equal(axial[:, 1:], twist[:, 1:])
+    t = axial[:, 1]
+    assert (((t >= 120) & (t <= 200)) | ((t >= 300) & (t <= 390))).all()
+
+
+def test_transport_state_ignores_node_spin_but_tracks_translation() -> None:
+    """Spinning symmetric nodes cannot move the measured cable toward the goal."""
+    from examples.learning.diff_mujoco_rl.tasks.material_lift import MaterialLift
+
+    env = MaterialLift.__new__(MaterialLift)
+    env.nodes, env.nq, env.hz = 7, 58, 30
+    env.transport_state = True
+    env.max_episode_steps = 150
+    env.goal = torch.tensor([0.0, 0.0, 0.155])
+    state = torch.zeros(2, 109)
+    state[:, 12:58:7] = 1.0
+
+    def obs():
+        c = env._positions(state).mean(1)
+        return env._observe(state, (c, c, c), torch.zeros(2, 8), torch.zeros(2))
+
+    first = obs()
+    assert first.shape == (2, 60)
+    state[0, 12:58:7] = -1.0
+    state[0, 70::6] = 5.0
+    assert torch.equal(first, obs())
+    state[0, 9:58:7] += 0.01
+    assert not torch.equal(first, obs())

@@ -174,6 +174,7 @@ class MaterialLift(StudyLift):
     """Use solver contact for pad, table and interparticle interactions."""
 
     dense_contacts = True
+    transport_state = False
     wrench_grad = True
     feature_count = 58
 
@@ -187,8 +188,11 @@ class MaterialLift(StudyLift):
         variant: str = "original",
     ) -> None:
         self.camera = kind.endswith("_camera")
-        self.r10_control = variant in ("r10", "r10_control")
-        self.r10_reward = variant == "r10"
+        self.transport_state = variant == "r13"
+        if self.transport_state and kind != "cable":
+            raise ValueError("R13 state transport requires a cable")
+        self.r10_control = variant in ("r10", "r10_control", "r13")
+        self.r10_reward = variant in ("r10", "r13")
         self.r9 = variant == "r9" or self.r10_control
         self._collecting_bank = False
         self.bank = None
@@ -214,6 +218,10 @@ class MaterialLift(StudyLift):
         self.panda_substeps = 12 if self.nodes > 1 else 8
         self.contacts = 64 if self.nodes > 1 else 32
         self.obs_dim = StudyLift.obs_dim + 13 * (self.nodes - 1)
+        if self.transport_state:
+            # Arm state, shape, center velocity, relative pad positions,
+            # measured goal residual, previous action and clock.
+            self.obs_dim = 18 + 3 * self.nodes + 12 + 9
         if self.camera:
             self.obs_dim = 18 + 3 + 9 + 20 * 20 * 3
             if self.revised:
@@ -506,6 +514,25 @@ class MaterialLift(StudyLift):
         return torch.cat((self.lead, f if self.wrench_grad else f.detach()), 1)
 
     def _observe(self, st, parts, history, tick):
+        if self.transport_state:
+            a, b, center = parts
+            # Do not expose quaternion sign flips or independently spinning
+            # nodes to the policy. Physics still evolves the full state.
+            velocity = st[:, self.nq + 9 :].reshape(len(st), self.nodes, 6)[..., :3]
+            return torch.cat(
+                (
+                    st[:, :9],
+                    st[:, self.nq : self.nq + 9],
+                    ((self._positions(st) - center[:, None]) * 25).flatten(1),
+                    velocity.mean(1).tanh(),
+                    (a - center) * 25,
+                    (b - center) * 25,
+                    (self.goal - center) * 10,
+                    history,
+                    tick[:, None] / self.max_episode_steps,
+                ),
+                1,
+            )
         if not self.camera:
             return super()._observe(st, parts, history, tick)
         # Orthographic RGB crop. Ray hits on the finger proxies occlude the
@@ -668,6 +695,24 @@ class MaterialLift(StudyLift):
             + 6.0 * torch.exp(-12 * error)
             + 10.0 * stable * torch.exp(-(error / 0.043).square())
         )
+        if self.transport_state:
+            # Distinguish coherent travel from sliding past the goal. Use
+            # absolute object motion, not just relative gripper slip.
+            speed = (center - old_center) * self.hz
+            local_error = (center - self.goal) / 0.05
+            predicted = local_error + speed * (0.10 / 0.05)
+            settle = torch.exp(-speed.square().sum(1) / 0.10**2)
+            inside = torch.sigmoid((0.05 - error) / 0.006)
+            horizontal = torch.exp(-0.5 * local_error[:, :2].square().sum(1))
+            hold = clear * (
+                1
+                + 3 * horizontal
+                + 4 * torch.exp(-0.5 * predicted.square().sum(1))
+                + inside * (5 + 5 * stable + 4 * settle)
+            )
+            carry = 3 * torch.tanh(advance * 60) + 2 * torch.tanh(
+                (center[:, 2] - self.start_z) / 0.06
+            )
         return (
             approach
             - 0.9 * table

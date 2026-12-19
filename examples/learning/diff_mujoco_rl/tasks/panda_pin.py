@@ -230,13 +230,22 @@ class PandaPin(DiffMuJoCoBaseEnv):
     def step(self, action: torch.Tensor) -> tuple:
         """Track wall penetration at 2 kHz, score contact at control boundaries before reset."""
         self.interactions += self.num_envs
+        # Preserve the sampled action for PPO. Record the applied action in
+        # the observation, temporal penalty, checkpoint and gradient replay.
         a = action.clamp(-1, 1)
+        audit = getattr(self, "study_trace", None)
+        if audit is not None:
+            audit.start(self, a)
         ctrl = self._action_to_ctrl(a)
+        if audit is not None:
+            audit.watch("ctrl", ctrl)
         x = self._phys_state
         st = x
         forces = []
         for _ in range(self.control_substeps):
             st, c = self.adjoint.step(st, ctrl)
+            if audit is not None:
+                audit.observe(self.adjoint, st, c, None)
             if self.validity_trace is not None:
                 self.validity_trace.append(self.adjoint.last_adjoint_valid)
             forces.append(

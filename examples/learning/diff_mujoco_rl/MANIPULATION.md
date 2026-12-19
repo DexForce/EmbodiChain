@@ -672,3 +672,55 @@ APG uses four 16-step segments (`short`) or a single 64-step segment
 backpropagation. Report the official result, uninterrupted holding and
 the final eight-step pass rate at step 600 separately. A recovered episode
 can pass the last check after failing the uninterrupted one.
+
+## R13 controlled trials
+
+The threaded experiment keeps the R12 simulator settings and scoring. Use the
+paired DexSim box-feature overlay and the rebuilt native module on every lane.
+The runtime must expose packed SAT features, contact geometry diagnostics,
+the state mask and per-body quaternion normalization. Use an ordered private
+MuJoCo Warp copy as in R12. All four policies train from seed 11. Use one
+directory per trial. For each of nut and forge_nut, run apg first.
+
+```bash
+for task in nut forge_nut; do
+    for method in apg no_transfer direct ppo; do
+        extra=()
+        if [ "$method" = ppo ]; then extra+=(--match); fi
+        python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+            --task "$task" --variant r13 --method "$method" \
+            --seed 11 --num-envs 256 --eval-envs 256 --steps 4194304 \
+            --intervals 8 --out results/r13 "${extra[@]}"
+    done
+done
+```
+
+Use the same GPU and source manifest per task. Every batch spans 64 control
+steps. Mixed training uses half unchanged resets, with entry, axial and
+torsional perturbations assigned to the other half by an independent stream.
+The clock and physical episode length remain 450 steps. The entry offset is
+0.2 or 0.5 mm with lateral offsets up to 0.45 mm per axis. Axial pulses of
+either sign have magnitude 1.5 or 3 N. Reverse torque is 0.018 or 0.036 N m.
+Pulses last eight control steps and start at steps 120–200 or 300–390.
+The schedule depends only on split and episode, with synchronous timeouts.
+
+The direct arm detaches every physical state and contact output. CAD loads,
+penetration and measured controller feedback then depend only on detached
+states. Action costs and command integration still carry gradients. The
+no_transfer arm retains external force, contact and object self paths. Record
+the APG optimizer, normalizer, reset generator, physics and controller state
+before updates 1, 32, 64, 96, 128, 192 and 240 for separate replay.
+The PPO extension keeps its optimizer and adaptive schedule, retaining the
+last checkpoint within the reference net training time as equal_time.pt.
+The first over-budget batch is discarded from the comparison. final.pt
+always denotes the fixed sampling budget. Validation uses nominal scenes.
+
+In the separate repair studies use r13, 512 training worlds and APG or PPO
+without --match for cable, pin, forge_gear and nist. The cable curriculum
+uses the same seed-11 state bank. Its observation includes node translations
+and centroid velocity instead of the raw node rotations and spins. Pin
+training interleaves sliding friction scales 1, 0.8, 0.9 and 1.1. Evaluation
+uses nominal friction and separate matched 0.8 and 1.2 replays. Gear safety
+requires no overload. NIST reports each of the twelve parts separately.
+These trials change controls or rewards, so only compare algorithms within
+the same task version when interpreting gradient benefits.

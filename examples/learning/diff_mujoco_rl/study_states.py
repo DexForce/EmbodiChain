@@ -85,7 +85,7 @@ def _replay(folder: Path, reference: Path) -> None:
         raise FileExistsError("Paired evaluation already exists")
     ck = torch.load(folder / "final.pt", weights_only=True, map_location="cpu")
     if (
-        ck["variant"] not in ("r9", "r10", "r10_control", "r11", "r12")
+        ck["variant"] not in ("r9", "r10", "r10_control", "r11", "r12", "r13")
         or ck["at_step"] != ck["steps"]
     ):
         raise ValueError("A final paired study checkpoint is required")
@@ -96,8 +96,15 @@ def _replay(folder: Path, reference: Path) -> None:
         target, native = ref["initial"], test["initial"]
     error = _reset_difference(target, native)
     task = ck["task"]
-    model = CADAssembly if task.endswith("nut") else MaterialLift
-    env = model(task, len(target), variant=ck["variant"])
+    model = (
+        CADAssembly
+        if task.endswith("nut") or task in ("forge_gear", "nist")
+        else MaterialLift
+    )
+    variant = (
+        "r12" if task.endswith("nut") and ck["variant"] == "r13" else ck["variant"]
+    )
+    env = model(task, len(target), variant=variant)
     try:
         _order_contacts(env)
         generate = env._sample_initial_state

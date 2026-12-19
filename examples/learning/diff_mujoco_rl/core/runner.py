@@ -371,6 +371,7 @@ def run_benchmark(
     checkpoint_callback: Callable[[nn.Module, Any], None] | None = None,
     ppo_continue: Callable[[int, nn.Module], bool] | None = None,
     gradient_callback: Callable[[dict[str, float]], None] | None = None,
+    before_update: Callable[[int, DifferentiableTrainer], None] | None = None,
     stop_at_steps: int | None = None,
 ) -> dict[str, Any]:
     """Run one algorithm and record its learning curve.
@@ -669,6 +670,8 @@ def run_benchmark(
                 trainer.cfg.deterministic_actions = upd >= est_total_upds * (
                     1 - cfg.shac_deterministic_fraction
                 )
+            if before_update is not None:
+                before_update(upd + 1, trainer)
             collected, train_m = trainer.bptt_strategy.run_update(trainer)
             if batch_norm is not None:
                 batch_norm.flush()

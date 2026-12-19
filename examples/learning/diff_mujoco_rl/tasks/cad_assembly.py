@@ -67,6 +67,46 @@ def _bounded_command(command, action, travel, rotary, removal):
     return z, torch.lerp(yaw, 0.095 * action[:, 3], 0.1)
 
 
+def _insertion_rates(
+    z: torch.Tensor,
+    measured_z: torch.Tensor,
+    rotation: torch.Tensor,
+    travel: torch.Tensor,
+    pitch: torch.Tensor,
+    gear: bool,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Limit incremental travel at the mouth and seat without steering the part."""
+    # The servo lags its command. Brake before the commanded bottom and avoid
+    # building up a large following error on first entry into a tight bore.
+    entry = torch.sigmoid((travel - z - 0.0022) / 0.0004)
+    stroke = torch.sigmoid((z - 0.0026) / 0.0005)
+    approach, feed = (0.00018, 0.00044) if gear else (0.00008, 0.00024)
+    creep = 0.000008 if gear else 0.000003
+    dz = creep + stroke * (approach - creep + (feed - approach) * entry)
+    da = torch.full_like(z, 0.002)
+    if gear:
+        return dz, da
+
+    # NIST mixes straight pegs and four thread pitches in every rollout.
+    # Scale the R12 feed per revolution, keeping both actuators independent.
+    thread = pitch > 0
+    scale = torch.where(thread, pitch / 0.002, 1.0)
+    feed_in = 0.0000015 + 0.0000145 * torch.tanh(z / (0.00045 * scale)).square()
+    free = torch.sigmoid((z - travel - 0.00018) / 0.00007)
+    feed_z, spin = _seating_rates(
+        measured_z, rotation, scale * feed_in + 0.000044 * free
+    )
+    return torch.where(thread, feed_z, dz), torch.where(thread, spin, da)
+
+
+def _load_cost(peak: torch.Tensor, limit: torch.Tensor) -> torch.Tensor:
+    """Charge a transient impact even if the final substep is unloaded."""
+    # Reserve headroom below the per-episode limit. Log growth bounds the
+    # derivative of the penalty on exceptionally large contact impulses.
+    excess = torch.nn.functional.softplus(8 * (peak / limit - 0.75)) / 8
+    return 12 * torch.log1p((2 * excess).square())
+
+
 def _thread_score(z, turn, travel, pitch):
     """Measure the free body's rotation inside the thread and pitch lag."""
     turns = turn / (2 * pi)
@@ -185,12 +225,23 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         device: str = "cuda:0",
         variant: str = "original",
     ) -> None:
+        self.profiled = variant == "r13"
+        if self.profiled and task not in ("forge_gear", "nist"):
+            raise ValueError("R13 assembly requires forge_gear or nist")
         self.retention = variant == "r12"
         self.settling = variant in ("r11", "r12")
         if self.settling and task not in ("nut", "forge_nut"):
             raise ValueError("R11/R12 require a threaded assembly task")
         self.r9 = variant in ("r9", "r10", "r11", "r12")
-        self.revised_ctrl = variant in ("control", "revised", "r9", "r10", "r11", "r12")
+        self.revised_ctrl = variant in (
+            "control",
+            "revised",
+            "r9",
+            "r10",
+            "r11",
+            "r12",
+            "r13",
+        )
         self.revised_reward = variant in (
             "reward",
             "revised",
@@ -198,6 +249,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             "r10",
             "r11",
             "r12",
+            "r13",
         )
         self.task = task
         self.sensed = task.startswith("forge_")
@@ -207,7 +259,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         self.arm_dof = 6 if arm.startswith("ur10e") else 7
         self.j = self.arm_dof + int(self.rotary) + 2
         self.obs_dim = 2 * self.j + 13 + 3 + 3 + 5 + 1 + 4 + int(self.sensed) * 2
-        if self.r9:
+        if self.r9 or self.profiled:
             self.obs_dim += 6
         super().__init__(
             xml=assembly_scene(arm, self.rotary),
@@ -227,10 +279,14 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             self.j,
         ) or "carrier" not in self.mj_model.joint(self.j).name:
             raise RuntimeError("Unexpected workpiece joint order")
-        if variant in ("r10", "r11", "r12"):
+        if variant in ("r10", "r11", "r12", "r13"):
             self._use_box_manifold()
         self.parts = PartBatch(
-            ASSETS / "contact", task, num_envs, self.device, smooth=self.settling
+            ASSETS / "contact",
+            task,
+            num_envs,
+            self.device,
+            smooth=self.settling or (self.profiled and self.rotary),
         )
         self.knots, self.refs, self.correction = [
             self._phys_state.new_tensor(a) for a in assembly_reference(arm, self.rotary)
@@ -262,7 +318,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         m = self.mj_model
         expected = ("palm", "left_finger_pad", "right_finger_pad", "handle")
         if (
-            self.task not in ("nut", "forge_nut")
+            (not self.profiled and self.task not in ("nut", "forge_nut"))
             or m.ngeom != 5
             or m.npair
             or m.geom_type[0] != mujoco.mjtGeom.mjGEOM_PLANE
@@ -272,7 +328,9 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                 for i, name in enumerate(expected, 1)
             )
         ):
-            raise ValueError("R10 SAT is scoped to the threaded gripper scene")
+            raise ValueError(
+                "SAT requires the validated Panda gripper and carrier scene"
+            )
         if not getattr(self.adjoint, "box_features", False):
             raise RuntimeError(
                 "Install the paired SAT overlay and DexSim box-feature VJP"
@@ -354,7 +412,18 @@ class CADAssembly(DiffMuJoCoBaseEnv):
 
     def _action_to_ctrl(self, action):
         p = self.parts
-        if self.r9:
+        if self.profiled:
+            z0, angle0 = self.command.unbind(1)
+            measured_z = self._phys_state[:, self.j + 2] - self.goal[2]
+            dz, da = _insertion_rates(
+                z0, measured_z, self.turn, p.travel, p.pitch, self.task == "forge_gear"
+            )
+            self._drive_z = -dz * action[:, 2]
+            self._drive_angle = da * action[:, 3]
+            z = (z0 + self._drive_z).clamp(-0.001, 0.077)
+            yaw = angle0 + self._drive_angle
+            angle = torch.where(p.thread, yaw.clamp(-0.25, 7.8), yaw.clamp(-0.14, 0.14))
+        elif self.r9:
             # Scale incremental control close to the target. Both signs remain
             # available, with no automatic alignment or target command.
             z0, angle0 = self.command.unbind(1)
@@ -388,7 +457,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             angle = torch.where(
                 p.thread, angle.clamp(-0.25, 7.8), angle.clamp(-0.14, 0.14)
             )
-        lateral = 0.0012 * action[:, :2]
+        lateral = (0.0006 if self.profiled else 0.0012) * action[:, :2]
         yaw = torch.zeros_like(angle) if self.rotary else -angle
         xyz = torch.cat((lateral, yaw[:, None]), 1)
         q = self._interpolate(self.refs, z) + (
@@ -397,7 +466,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         if self.rotary:
             q = torch.cat((q, angle[:, None]), 1)
         finger = 0.005 + 0.0015 * action[:, 4:5]
-        if self.r9:
+        if self.r9 or self.profiled:
             # Ease into the normal grip force without opening the initial grasp.
             ramp = (self._step_count / 8.0).clamp(0, 1)[:, None]
             finger = torch.lerp(torch.full_like(finger, 0.0067), finger, ramp)
@@ -438,12 +507,17 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             clock[:, None] / self.max_episode_steps,
             self.features,
         ]
-        if self.r9:
+        if self.r9 or self.profiled:
+            yaw_error = self.turn - 2 * pi
+            if self.profiled:
+                yaw_error = torch.where(
+                    self.parts.thread, yaw_error, 10 * _wrap(self.turn)
+                )
             cols.append(
                 torch.stack(
                     (
                         delta[:, 2] * 1000,
-                        (self.turn - 2 * pi) / 0.5,
+                        yaw_error / 0.5,
                         phys_state[:, -4] * 500,
                         phys_state[:, -1] / 4,
                         (self.command[:, 0] - delta[:, 2]) * 1000,
@@ -514,8 +588,12 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         if self.revised_reward:
             # Smooth margins on *measured* motion. Retain the original hard
             # terminal test, including the all-time peak penetration veto.
-            distance = axial / (0.00035 if self.rotary else 0.0008)
-            orientation = angle / (0.10 if self.rotary else 0.05)
+            if self.profiled:
+                distance = axial / torch.where(p.thread, 0.00035, 0.0008)
+                orientation = angle / torch.where(p.thread, 0.10, 0.05)
+            else:
+                distance = axial / (0.00035 if self.rotary else 0.0008)
+                orientation = angle / (0.10 if self.rotary else 0.05)
             centered = torch.exp(
                 -0.5 * ((lateral / 0.00065).square() + (tilt / 0.045).square())
             )
@@ -531,7 +609,16 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             # the final configuration has already separated.
             margin = torch.nn.functional.softplus((depths - 0.00054) / 0.00009)
             violation = 6 * torch.tanh(margin / 3).square().mean(0)
-            if self.rotary:
+            if self.profiled:
+                # Progress is measured on the workpiece, including straight
+                # pegs sharing a spindle with nuts. Penalize even brief impacts.
+                progress_score = (
+                    6 * (1 - axial / p.travel) - 1.5 * torch.tanh(orientation).square()
+                )
+                violation = violation + 6 * torch.nn.functional.softplus(
+                    (depths.amax(0) - 0.00060) / 0.00008
+                )
+            elif self.rotary:
                 progress_score = _thread_score(z, self.turn, p.travel, p.pitch)
             else:
                 progress_score = (
@@ -552,7 +639,13 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                 - violation
                 - 2 * (self.peak >= 0.0008).float()
             )
-            if self.r9:
+            if self.r9 or (self.profiled and self.rotary):
+                straight_reward = reward
+                # Inactive torch.where branches still participate in backward.
+                # A straight peg has zero pitch, so use a finite denominator.
+                if self.profiled:
+                    pitch = torch.where(p.thread, p.pitch, p.travel)
+                    progress_score = _thread_score(z, self.turn, p.travel, pitch)
                 # Reward motion of the part, including signed velocity at the
                 # working surface. The strict terminal guard stays independent.
                 dz = z - (old[:, 2] - self.goal[2])
@@ -588,7 +681,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                     - violation
                     - 2 * (self.peak >= 0.0008).float()
                 )
-                if self.retention:
+                if self.retention or self.profiled:
                     reward = reward + _retention_score(
                         z,
                         rot_err,
@@ -604,8 +697,15 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                     reward = reward + _settling_score(
                         z, rot_err, dz, turn, self.command[:, 0] - z, centered
                     )
+                if self.profiled:
+                    reward = torch.where(p.thread, reward, straight_reward)
             if self.sensed:
-                reward = reward - 0.25 * (peak_load - self.limit).relu()
+                penalty = (
+                    _load_cost(peak_load, self.limit)
+                    if self.profiled
+                    else 0.25 * (peak_load - self.limit).relu()
+                )
+                reward = reward - penalty
         else:
             progress = (old[:, 2] - pose[:, 2]) * 1000
             if self.removal:
@@ -659,7 +759,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             turn_rad=self.turn.detach(),
             axial_mm=axial * 1000,
         )
-        if self.r9:
+        if self.r9 or self.profiled:
             info["raw_turn_delta"] = turn.detach()
         if self.sensed:
             info.update(load_n=self.load, limit_n=self.limit)

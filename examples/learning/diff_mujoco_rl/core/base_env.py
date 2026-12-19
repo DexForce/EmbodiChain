@@ -182,6 +182,7 @@ class DiffMuJoCoBaseEnv(ABC):
     use_end_contacts = False
     dense_contacts = False
     validity_trace: list[torch.Tensor] | None = None
+    direct_only: bool = False
 
     def __init__(
         self,
@@ -399,6 +400,11 @@ class DiffMuJoCoBaseEnv(ABC):
         for _ in range(self.control_substeps):
             wrench = self._step_wrench(st)
             st, con_out = self.adjoint.step(st, ctrl, wrench, params=params)
+            if self.direct_only:
+                # Cut both outputs at every substep. Future CAD loads, depth,
+                # FK, and measured feedback are then functions of constants.
+                # Controller integration and action costs stay differentiable.
+                st, con_out = st.detach(), con_out.detach()
             if audit is not None:
                 audit.observe(self.adjoint, st, con_out, wrench)
             if self.validity_trace is not None:

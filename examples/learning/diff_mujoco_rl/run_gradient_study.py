@@ -28,6 +28,7 @@ import torch
 import numpy as np
 
 from .core import runner
+from .tasks.perturbed_assembly import PerturbedAssembly
 from .core.study_adjoint import _AdjointTrace
 from .physical_update import PhysicalUpdate
 from .run_manipulation import STEPS, VAL, _evaluate, _order_contacts, _put
@@ -39,9 +40,13 @@ __all__ = ["main"]
 # New evaluation scenes, kept separate from all five rounds of method development.
 HELD_OUT = 810036
 INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
-ABLATIONS = ("no_transfer", "no_wrench", "no_force", "short", "state_short")
+ABLATIONS = ("direct", "no_transfer", "no_wrench", "no_force", "short", "state_short")
 CAD = ("automate", "disassemble", "nut", "forge_nut")
 RGB = ("soft_camera", "cloth_camera", "cable_camera")
+
+
+def _threaded(args):
+    return args.variant in ("r11", "r12", "r13") and args.task in ("nut", "forge_nut")
 
 
 def _fingerprint(module: torch.nn.Module) -> str:
@@ -54,7 +59,7 @@ def _fingerprint(module: torch.nn.Module) -> str:
 def _run(args, train, ev, folder):
     method = args.method
     revised = args.variant != "original"
-    horizon = 64 if args.variant in ("r11", "r12") else 16
+    horizon = 64 if _threaded(args) else 16
     segment = 4 if method in ("short", "state_short") else horizon
     if args.variant in ("r11", "r12") and method == "short":
         segment = 16
@@ -67,11 +72,14 @@ def _run(args, train, ev, folder):
         eval_interval_steps=args.steps // args.intervals,
         horizon=horizon,
         segment_length=segment,
-        freeze_update_norm=args.variant in ("r9", "r10", "r10_control", "r11", "r12"),
+        freeze_update_norm=args.variant
+        in ("r9", "r10", "r10_control", "r11", "r12", "r13"),
         ppo_horizon=horizon,
         seed=args.seed,
         hidden=(128, 64),
-        actor_lr=0.0006 if revised and args.task in CAD else 0.002,
+        actor_lr=(
+            0.0006 if revised and args.task in (*CAD, "forge_gear", "nist") else 0.002
+        ),
         cosine_lr=revised or args.task not in (*INSERTIONS, *ASSEMBLY_TASKS),
         ppo_initial_std=0.6 if args.task in (*INSERTIONS, *ASSEMBLY_TASKS) else 0.32,
         ppo_ent_coef=0.005 if args.task in (*INSERTIONS, *ASSEMBLY_TASKS) else 0.0,
@@ -93,10 +101,13 @@ def _run(args, train, ev, folder):
         force_grad=method in ("apg", "force", "short", "no_wrench", "no_transfer"),
         wrench_grad=method
         in ("apg", "short", "no_force", "state_short", "no_transfer"),
-        object_transfer=method not in ("ppo", "no_transfer"),
+        object_transfer=method not in ("ppo", "no_transfer", "direct"),
+        direct_only=method == "direct",
+        friction_scales=getattr(train, "friction_scales", None),
+        perturbations=isinstance(train, PerturbedAssembly),
         normalization_window=(
             horizon
-            if args.variant in ("r9", "r10", "r10_control", "r11", "r12")
+            if args.variant in ("r9", "r10", "r10_control", "r11", "r12", "r13")
             and cfg.algo == "apg"
             else None
         ),
@@ -122,7 +133,28 @@ def _run(args, train, ev, folder):
     rows = []
     comparisons = {}
     pending = {}
-    if args.match:
+    time_limit = None
+    last_under = None
+    if args.variant == "r13" and args.match:
+        ref = json.loads(
+            (args.out / f"{args.task}_apg_{args.seed}" / "complete.json").read_text()
+        )
+        if any(
+            ref[key] != meta[key]
+            for key in (
+                "task",
+                "steps",
+                "worlds",
+                "seed",
+                "variant",
+                "source",
+                "engine",
+                "update_horizon",
+            )
+        ):
+            raise ValueError("APG run differs from PPO configuration")
+        time_limit = ref["validations"][-1]["train_seconds"]
+    elif args.match:
         for other in ("state", "force"):
             ref = json.loads(
                 (
@@ -187,6 +219,10 @@ def _run(args, train, ev, folder):
         if step != i * cfg.eval_interval_steps:
             raise RuntimeError(f"Schedule mismatch {step} {i}")
         if not i:
+            if isinstance(train, PerturbedAssembly):
+                meta["schedule"] = hashlib.sha256(
+                    train.plan.cpu().numpy().tobytes()
+                ).hexdigest()
             meta["initial_actor"] = _fingerprint(policy.actor)
             meta["initial_env"] = hashlib.sha256(
                 train._phys_state.cpu().numpy().tobytes()
@@ -198,6 +234,7 @@ def _run(args, train, ev, folder):
             peak_mib=torch.cuda.max_memory_allocated() / 2**20,
             **(helper.metrics() if helper else {"extra_steps": 0}),
         )
+        r["elapsed_with_eval"] = time.perf_counter() - started
         save(policy, obs_normalizer, f"val{i}", step)
         rows.append(r)
         _put(folder / f"val{i}.json", r)
@@ -227,7 +264,49 @@ def _run(args, train, ev, folder):
                 ),
             )
 
+    def before_update(index, trainer):
+        if index not in (1, 32, 64, 96, 128, 192, 240):
+            return
+        pause()
+        # Save exactly the state before collecting this batch. The observation
+        # normalizer is flushed at the preceding update boundary.
+        torch.save(
+            dict(
+                index=index,
+                actor=trainer.policy.state_dict(),
+                optimizer=trainer.algorithm.optimizer.state_dict(),
+                norm=trainer.observation_normalizer.state_dict(),
+                state=train.capture_checkpoint_state(),
+                cpu_rng=torch.random.get_rng_state(),
+                cuda_rng=torch.cuda.get_rng_state(),
+                numpy_rng=np.random.get_state(),
+            ),
+            folder / f"before{index}.pt",
+        )
+        resume()
+
     def extend(steps, policy):
+        nonlocal last_under
+        if time_limit is not None:
+            pause()
+            if duration <= time_limit:
+                # Persist the last in-budget policy including its PPO normalizer.
+                # The optimizer, adaptive LR and collector are never reset.
+                save(policy, None, "equal_time", steps)
+                last_under = (steps, duration)
+                resume()
+                return True
+            if last_under is None:
+                raise RuntimeError("PPO sample budget already exceeded reference time")
+            comparisons["equal_time"] = dict(
+                steps=last_under[0],
+                train_seconds=last_under[1],
+                target=time_limit,
+                first_over=duration,
+            )
+            _put(folder / "equal_time.json", comparisons["equal_time"])
+            resume()
+            return False
         if not pending:
             return False
         pause()
@@ -273,6 +352,11 @@ def _run(args, train, ev, folder):
         evaluation_callback=evaluate,
         auxiliary_update=after_update,
         gradient_callback=record_gradients if revised else None,
+        before_update=(
+            before_update
+            if args.variant == "r13" and method == "apg" and _threaded(args)
+            else None
+        ),
         stop_at_steps=args.steps // 4 if args.screen else None,
         ppo_continue=extend if args.match else None,
     )
@@ -329,6 +413,7 @@ def main() -> None:
             "r10_control",
             "r11",
             "r12",
+            "r13",
             "baseline",
             "control",
             "reward",
@@ -349,6 +434,19 @@ def main() -> None:
         help="Stop at the quarter-budget validation without testing the actor",
     )
     args = parser.parse_args()
+    if args.method == "direct" and args.variant != "r13":
+        parser.error("Direct gradients require the R13 threaded setup")
+    if args.variant == "r13":
+        if args.task not in ("nut", "forge_nut", "cable", "forge_gear", "nist", "pin"):
+            parser.error("No R13 setup for this task")
+        if args.method not in ("apg", "ppo", "direct", "no_transfer") or (
+            not _threaded(args) and (args.method not in ("apg", "ppo") or args.match)
+        ):
+            parser.error(
+                "R13 ablations and time matching are defined for threaded tasks only"
+            )
+        if _threaded(args) and args.num_envs % 2:
+            parser.error("Matched perturbations require an even training batch")
     if args.variant in ("r11", "r12"):
         if args.task not in ("nut", "forge_nut") or args.method not in (
             "apg",
@@ -361,7 +459,7 @@ def main() -> None:
             parser.error(
                 "R11/R12 require threaded assembly with APG, PPO, or a supported ablation"
             )
-    horizon = 64 if args.variant in ("r11", "r12") else 16
+    horizon = 64 if _threaded(args) else 16
     if min(
         args.steps, args.num_envs, args.eval_envs, args.intervals
     ) <= 0 or args.steps % (horizon * args.num_envs * args.intervals):
@@ -385,7 +483,12 @@ def main() -> None:
             allowed += ("nut", "forge_nut")
         if args.task not in allowed:
             parser.error("R10 covers cable control and threaded assembly only")
-    if args.method == "no_transfer" and args.variant not in ("r10", "r11", "r12"):
+    if args.method == "no_transfer" and args.variant not in (
+        "r10",
+        "r11",
+        "r12",
+        "r13",
+    ):
         parser.error("The object-transfer ablation requires the R10 engine")
     if args.method == "state_short" and args.variant != "r9":
         parser.error("state_short requires r9")
@@ -396,9 +499,10 @@ def main() -> None:
         "r10_control",
         "r11",
         "r12",
+        "r13",
     ):
         parser.error("Gradient ablations require the complete revised task")
-    if args.variant != "original":
+    if args.variant not in ("original", "r13"):
         if (
             args.task not in (*CAD, *RGB, "cable")
             or args.method in ("state", "force")
@@ -409,8 +513,10 @@ def main() -> None:
             parser.error("Image comparisons require RGB tasks")
         if args.variant in ("baseline", "control", "reward") and args.task not in CAD:
             parser.error("Control comparisons require assembly tasks")
-    elif args.task in (*LIFT_VARIANTS, *ASSEMBLY_TASKS, "forge_pin") and (
-        args.match or args.method not in {"apg", "ppo"}
+    elif (
+        args.variant == "original"
+        and args.task in (*LIFT_VARIANTS, *ASSEMBLY_TASKS, "forge_pin")
+        and (args.match or args.method not in {"apg", "ppo"})
     ):
         parser.error("Extended tasks support paired APG and PPO only")
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
@@ -422,13 +528,19 @@ def main() -> None:
     folder.mkdir(exist_ok=False, parents=True)
     if args.task in (*ASSEMBLY_TASKS, *LIFT_VARIANTS):
         model = CADAssembly if args.task in ASSEMBLY_TASKS else MaterialLift
-        train = model(
-            args.task,
-            args.num_envs,
-            seed=args.seed,
-            curriculum_steps=args.steps,
-            variant=args.variant,
-        )
+        if args.variant == "r13" and _threaded(args):
+            train = PerturbedAssembly(
+                args.task, args.num_envs, seed=args.seed, curriculum_steps=args.steps
+            )
+        else:
+            train = model(
+                args.task,
+                args.num_envs,
+                seed=args.seed,
+                curriculum_steps=args.steps,
+                variant=args.variant,
+            )
+        train.direct_only = args.method == "direct"
         if args.method == "no_transfer":
             if not hasattr(train.adjoint, "robot_state_mask"):
                 raise RuntimeError("Missing block-selective state VJP")
@@ -446,7 +558,19 @@ def main() -> None:
             )
         train.wrench_grad = args.method != "no_wrench"
         train.force_grad = args.method not in ("no_force", "state_short")
-        ev = model(args.task, args.eval_envs, variant=args.variant)
+        ev = model(
+            args.task,
+            args.eval_envs,
+            variant="r12" if isinstance(train, PerturbedAssembly) else args.variant,
+        )
+    elif args.variant == "r13" and args.task == "pin":
+        train = StudyPin(
+            args.num_envs,
+            seed=args.seed,
+            variant="r13",
+            friction_scales=(1.0, 0.8, 0.9, 1.1),
+        )
+        ev = StudyPin(args.eval_envs, variant="r13")
     elif args.task in INSERTIONS:
         train = INSERTIONS[args.task](args.num_envs, seed=args.seed)
         ev = INSERTIONS[args.task](args.eval_envs)
@@ -458,9 +582,14 @@ def main() -> None:
     try:
         for env in (train, ev):
             _order_contacts(env)
-        if args.variant in ("r9", "r10", "r10_control", "r11", "r12") and isinstance(
-            train, MaterialLift
-        ):
+        if args.variant in (
+            "r9",
+            "r10",
+            "r10_control",
+            "r11",
+            "r12",
+            "r13",
+        ) and isinstance(train, MaterialLift):
             bank_dir = os.getenv("STUDY_BANKS")
             if bank_dir:
                 train._load_curriculum(Path(bank_dir), args.seed)
