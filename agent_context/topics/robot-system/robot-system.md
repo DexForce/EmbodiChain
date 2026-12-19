@@ -20,7 +20,10 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | RoboParty RPO, RP1 variants and standalone RP Hand | `extensions/src/embodichain/extensions/robots/roboparty/` owns source archives and URDF-backed joint defaults |
 | X-Humanoid Tianyi 2.0 Pro and Tiangong 3.0 V3 | `extensions/src/embodichain/extensions/robots/x_humanoid/` owns model defaults and [published PBR robot archives](../../../docs/source/resources/robot/x_humanoid/tiangong3.md) |
 | Shared Gym/CLI/dual-arm selection | `embodichain/robot_registry.py` → `list_robot_cfgs`, `resolve_robot_cfg` |
-| Robot listing CLI | `embodichain/cli/list_robot.py` → `embodichain list-robot` |
+| Lightweight policy discovery & robot compatibility | `embodichain/policy_registry.py` → `list_policy_specs`, `find_policies_for_robot`, `check_robot_policy_compatibility`; official catalog in `extensions/src/embodichain/extensions/models/policy/_catalog.py` (`embodichain.policies` entry point) |
+| Robot-policy composition, controller facade, declarative YAML & Playground | `embodichain/lab/policy/` → `compose_robot_policy`, `RobotPolicyController`, `RobotPolicyCfg`, `run_playground`; CLI in `embodichain/cli/playground.py` (`embodichain playground`, `embodichain list-policy`) |
+| Shared DexSim session adapters for flat-velocity RL & MicroDuck | `extensions/src/embodichain/extensions/models/policy/flat_velocity_rl.py` (`FlatVelocityRLSessionAdapter`), `microduck.py` (`MicroDuckSessionAdapter`) |
+| Robot listing CLI (with policy counts & `--with-policies`) | `embodichain/cli/list_robot.py` → `embodichain list-robot` |
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
 | Bare Franka arm selection and explicit tool assembly | `extensions/src/embodichain/extensions/robots/franka/cfg.py`, `panda.py` → [catalog contracts](catalogs.md) |
 | W1 variants and serialization | `extensions/src/embodichain/extensions/robots/dexforce/w1/` → `cfg.py`, `specs.py`, `hand_specs.py` |
@@ -78,6 +81,37 @@ adapter lives in `extensions/models/policy/anymal_c.py`. Guide:
 `examples/learning/partymimic/export_clip.py`; task-specific step-up generation
 stays in the example and only mirroring (`_partymimic_mirror.py`) and windowing
 run in the adapter. See `examples/learning/partymimic/README.md`.
+
+## Robot-policy composition, Playground, and DexPilot MCP discovery
+
+`embodichain/policy_registry.py` mirrors `robot_registry.py`: pure-metadata
+`PolicySpec` records come from `embodichain.policies` entry points (official
+built-ins in `extensions/src/embodichain/extensions/models/policy/_catalog.py`)
+or local `schema_version: 1` YAML manifests without importing PyTorch, ONNX
+Runtime, DexSim, or `embodichain.lab`. `embodichain list-robot` joins
+`robot_policy_index()` at zero runtime cost to render the `Policies` column and
+support `--with-policies`.
+
+`embodichain/lab/policy/` turns validated `(RobotCfg, PolicySpec)` pairs into
+executable sessions or embedded controllers: `compose_robot_policy` resolves
+variants and `ControlTiming`, `PolicyProvider` owns lazy artifact caching
+(`EMBODICHAIN_POLICY_CACHE` / `~/.cache/embodichain/policies`) and session
+capability export, `RobotPolicyController` provides a uniform application step
+interface, `RobotPolicyCfg` loads standalone declarative YAML compositions
+without altering strict Gym task configs, and `run_playground` backs
+`embodichain playground {list,info,prepare,run}` (`embodichain list-policy` is
+the `list` alias).
+
+`embodichain/mcp/capabilities.py` reads both explicit capability YAMLs and
+session-attachable policies from `embodichain.policy_registry`. `prepare_capability`
+materializes registry policies via `python -m embodichain.lab.policy._prepare_capability`
+into `--data-directory`, and `execute_capability` dispatches `episodic`
+capabilities with `until="controllers_idle"` versus `continuous` policies over a
+finite `duration_s` / `steps` horizon. `FlatVelocityRLSessionAdapter` enables
+official flat-velocity RL checkpoints (`g1_flat`, `go1_flat`, `go2_flat`,
+`h1_2_flat`, `anymal_c_flat`, `microduck_flat`) to run directly inside DexSim
+`ControlHub` sessions without constructing an `EmbodiedEnv`. Guide:
+`docs/source/guides/policy_playground.md`.
 
 ## Configuration resolution
 
@@ -211,6 +245,7 @@ first access or attach explicitly on the Robot device; see
 | Boundary | Coverage |
 |---|---|
 | Catalog metadata, pure lookup and packaging | `tests/test_robot_registry.py`, `tests/test_robot_package.py`, `tests/cli/test_list_robot.py` |
+| Policy catalog, composition, adapters, Playground CLI & MCP capabilities | `tests/test_policy_registry.py`, `tests/lab/policy/`, `tests/cli/test_playground_cli.py`, `tests/mcp/test_capabilities.py` |
 | Config/serialization and model defaults | `tests/sim/objects/test_robot_cfg.py`, `tests/sim/robots/` |
 | Composition, runtime and Spawn ordering | `tests/sim/objects/test_dual_arm.py`, `test_robot.py`, `tests/sim/spawn/test_create_robot_integration.py` |
 | Hand geometry and provider lifetime | `tests/sim/utility/test_grasp_geometry.py` |
