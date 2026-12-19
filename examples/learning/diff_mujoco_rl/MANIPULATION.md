@@ -724,3 +724,57 @@ uses nominal friction and separate matched 0.8 and 1.2 replays. Gear safety
 requires no overload. NIST reports each of the twelve parts separately.
 These trials change controls or rewards, so only compare algorithms within
 the same task version when interpreting gradient benefits.
+
+## R14 controller and load study
+
+Begin with the three FORGE gear runs. Keep the ordered contact overlay, the
+SAT engine, the training source checksum and the GPU model fixed. Run the
+full APG before starting PPO. The two APG branches can run concurrently.
+
+```bash
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+for method in apg no_load ppo; do
+    flags=()
+    if [[ "$method" == ppo ]]; then flags+=(--match); fi
+    python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+        --variant r14 --controller c0 --task forge_gear --method "$method" \
+        --num-envs 512 --eval-envs 256 --intervals 8 --steps 4194304 \
+        --seed 11 --out results/c0 "${flags[@]}"
+done
+```
+
+C0 holds the initial lateral offset at zero lateral input. It maps unit
+actions to 0.20 mm axial and 0.002 rad angular increments. C1 uses the R13
+speed profile. Both use the same additional peak-load penalty of
+`0.65 * log1p(peak_N ** 2)`. The `no_load` experiment stops differentiation
+through both explicit load penalties. It preserves the CAD wrench,
+penetration and gripper support paths. The trial varies the three linear CAD
+coefficients independently within 20% during training.
+
+Compare `safe_hits` at the original 150-step deadline. Keep the absolute
+angle test. Report any overload and assess the additional 100-step hold
+on the same initial states separately. The equal-sample policies are
+`final.pt`. PPO keeps its optimizer and stores the last complete in-budget
+policy in `equal_time.pt`. Evaluate that policy separately. The held-out
+scene stream is 1400119. Keep individual validation and training times
+alongside the outcome since other GPU jobs can affect wall-clock matching.
+
+The other configurations are gated on pilot review. Use separate C0 and C1
+output directories. For `pin` and `forge_nut` use `no_transfer` in place
+of `no_load`. Pin uses 512 worlds and 16-step updates. Evaluate each of
+`nominal`, `pads`, `fixture`, `all08` and `all12` in a freshly constructed
+`PrecisionPin`. The nut uses 256 worlds and 64-step updates. Prepare its
+initialization with a development-only, time-averaged control tape.
+
+```bash
+export STUDY_BANKS="$PWD/recovery_banks"
+python -m examples.learning.diff_mujoco_rl.prepare_recovery_bank \
+    --tape "$DEV_TAPE" --out "$STUDY_BANKS"
+```
+
+The tape initializes the physical system before learning and supplies no
+supervision targets. The generator rejects any unsafe or unsettled initial
+state. Training mixes one quarter full insertions with seated trials.
+The built-in nut evaluation measures full insertions. Recovery comparisons
+require separate paired replays using the common release states. Calibrate
+the pulse scales exclusively on the development bank before those runs.

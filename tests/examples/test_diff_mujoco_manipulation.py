@@ -1133,3 +1133,67 @@ def test_transport_state_ignores_node_spin_but_tracks_translation() -> None:
     assert torch.equal(first, obs())
     state[0, 9:58:7] += 0.01
     assert not torch.equal(first, obs())
+
+
+def test_gear_load_ablation_preserves_forward_and_other_force_gradients() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import PrecisionGear
+
+    env = PrecisionGear.__new__(PrecisionGear)
+    env.limit = torch.tensor([5.0, 10.0])
+    force = torch.tensor([0.5, 12.0], requires_grad=True)
+    full = force - env._contact_cost(force)
+    env.load_gradient = False
+    cut = force - env._contact_cost(force)
+    assert torch.equal(full, cut)
+    gf = torch.autograd.grad(full.sum(), force)[0]
+    gc = torch.autograd.grad(cut.sum(), force)[0]
+    assert torch.equal(gc, torch.ones_like(force))
+    assert (gf < gc).all()
+    assert gf[0] < 0.9
+
+
+def test_fixed_gear_controller_holds_eccentric_start_and_reverses() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import PrecisionGear
+
+    env = PrecisionGear.__new__(PrecisionGear)
+    env.controller = "c0"
+    env.command = torch.tensor([[0.020, 0.0], [0.001, 0.0]])
+    env.origin = torch.tensor([[2e-4, 0.0], [0.0, -2e-4]])
+    env.profiled = True
+    env.r9 = False
+    env.rotary = False
+    env._step_count = torch.tensor([10, 100])
+    env._interpolate = lambda field, z: field.expand(len(z), *field.shape)
+    env.refs = torch.zeros(3)
+    env.correction = torch.eye(3)
+    env.ctrl_range = torch.tensor([[-1.0, 1.0]] * 5)
+    action = torch.zeros(2, 5)
+    z0 = env.command.clone()
+    zero = env._action_to_ctrl(action)
+    torch.testing.assert_close(zero[:, :2], env.origin)
+    assert torch.equal(env.command, z0)
+    action[:, 2:4] = 1.0
+    env._action_to_ctrl(action)
+    torch.testing.assert_close(
+        env.command - z0, torch.tensor([[-0.0002, 0.002]] * 2), atol=1e-9, rtol=1e-5
+    )
+    env._action_to_ctrl(-action)
+    torch.testing.assert_close(env.command, z0)
+
+
+def test_recovery_schedule_separates_entry_and_balances_both_directions() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_nut import recovery_plan
+
+    device = torch.device("cpu")
+    rng = torch.get_rng_state().clone()
+    current = recovery_plan(256, 11, 0, device)
+    assert torch.equal(rng, torch.get_rng_state())
+    assert torch.equal(current, recovery_plan(256, 11, 0, device))
+    assert not torch.equal(current, recovery_plan(256, 11, 1, device))
+    axis, sign, onset, duration, scale, _ = current.unbind(1)
+    assert (axis == -1).sum() == 64
+    assert (axis == 0).any()
+    for kind in (1, 2, 3):
+        assert set(sign[axis == kind].tolist()) == {-1.0, 1.0}
+    assert (onset >= 24).all() and (onset + duration + 150 <= 450).all()
+    assert (scale > 0).all()

@@ -457,7 +457,18 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             angle = torch.where(
                 p.thread, angle.clamp(-0.25, 7.8), angle.clamp(-0.14, 0.14)
             )
+        return self._joint_targets(action, z, angle)
+
+    def _grip_ramp(self):
+        return (self._step_count / 8.0).clamp(0, 1)[:, None]
+
+    def _retention_motion(self, dz, turn):
+        return self._drive_z, self._drive_angle
+
+    def _joint_targets(self, action, z, angle, origin=None):
         lateral = (0.0006 if self.profiled else 0.0012) * action[:, :2]
+        if origin is not None:
+            lateral = lateral + origin
         yaw = torch.zeros_like(angle) if self.rotary else -angle
         xyz = torch.cat((lateral, yaw[:, None]), 1)
         q = self._interpolate(self.refs, z) + (
@@ -468,7 +479,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         finger = 0.005 + 0.0015 * action[:, 4:5]
         if self.r9 or self.profiled:
             # Ease into the normal grip force without opening the initial grasp.
-            ramp = (self._step_count / 8.0).clamp(0, 1)[:, None]
+            ramp = self._grip_ramp()
             finger = torch.lerp(torch.full_like(finger, 0.0067), finger, ramp)
         self.command = torch.stack((z, angle), 1)
         return torch.cat((q, finger, finger), 1).clamp(
@@ -529,6 +540,11 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         if self.sensed:
             cols.append(torch.stack((self.load, self.limit), 1) * 0.1)
         return torch.cat(cols, 1)
+
+    def _contact_cost(self, peak_load: torch.Tensor) -> torch.Tensor:
+        if self.profiled:
+            return _load_cost(peak_load, self.limit)
+        return 0.25 * (peak_load - self.limit).relu()
 
     def _compute_reward_and_done(
         self,
@@ -688,8 +704,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                         dz,
                         turn,
                         self.command[:, 0] - z,
-                        self._drive_z,
-                        self._drive_angle,
+                        *self._retention_motion(dz, turn),
                         centered,
                         step_count / self.max_episode_steps,
                     )
@@ -700,12 +715,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
                 if self.profiled:
                     reward = torch.where(p.thread, reward, straight_reward)
             if self.sensed:
-                penalty = (
-                    _load_cost(peak_load, self.limit)
-                    if self.profiled
-                    else 0.25 * (peak_load - self.limit).relu()
-                )
-                reward = reward - penalty
+                reward = reward - self._contact_cost(peak_load)
         else:
             progress = (old[:, 2] - pose[:, 2]) * 1000
             if self.removal:

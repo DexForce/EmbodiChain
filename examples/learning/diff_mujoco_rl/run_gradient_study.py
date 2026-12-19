@@ -40,13 +40,24 @@ __all__ = ["main"]
 # New evaluation scenes, kept separate from all five rounds of method development.
 HELD_OUT = 810036
 INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
-ABLATIONS = ("direct", "no_transfer", "no_wrench", "no_force", "short", "state_short")
+ABLATIONS = (
+    "no_load",
+    "direct",
+    "no_transfer",
+    "no_wrench",
+    "no_force",
+    "short",
+    "state_short",
+)
 CAD = ("automate", "disassemble", "nut", "forge_nut")
 RGB = ("soft_camera", "cloth_camera", "cable_camera")
 
 
 def _threaded(args):
-    return args.variant in ("r11", "r12", "r13") and args.task in ("nut", "forge_nut")
+    return args.variant in ("r11", "r12", "r13", "r14") and args.task in (
+        "nut",
+        "forge_nut",
+    )
 
 
 def _fingerprint(module: torch.nn.Module) -> str:
@@ -58,6 +69,7 @@ def _fingerprint(module: torch.nn.Module) -> str:
 
 def _run(args, train, ev, folder):
     method = args.method
+    holdout = 1400119 if args.variant == "r14" else HELD_OUT
     revised = args.variant != "original"
     horizon = 64 if _threaded(args) else 16
     segment = 4 if method in ("short", "state_short") else horizon
@@ -73,7 +85,7 @@ def _run(args, train, ev, folder):
         horizon=horizon,
         segment_length=segment,
         freeze_update_norm=args.variant
-        in ("r9", "r10", "r10_control", "r11", "r12", "r13"),
+        in ("r9", "r10", "r10_control", "r11", "r12", "r13", "r14"),
         ppo_horizon=horizon,
         seed=args.seed,
         hidden=(128, 64),
@@ -96,18 +108,25 @@ def _run(args, train, ev, folder):
         steps=args.steps,
         seed=args.seed,
         worlds=args.num_envs,
-        holdout=HELD_OUT,
+        holdout=holdout,
+        controller=getattr(args, "controller", None),
+        load_gradient=(
+            method == "apg"
+            if args.variant == "r14" and args.task == "forge_gear"
+            else None
+        ),
         variant=args.variant,
-        force_grad=method in ("apg", "force", "short", "no_wrench", "no_transfer"),
+        force_grad=method
+        in ("apg", "no_load", "force", "short", "no_wrench", "no_transfer"),
         wrench_grad=method
-        in ("apg", "short", "no_force", "state_short", "no_transfer"),
+        in ("apg", "no_load", "short", "no_force", "state_short", "no_transfer"),
         object_transfer=method not in ("ppo", "no_transfer", "direct"),
         direct_only=method == "direct",
         friction_scales=getattr(train, "friction_scales", None),
         perturbations=isinstance(train, PerturbedAssembly),
         normalization_window=(
             horizon
-            if args.variant in ("r9", "r10", "r10_control", "r11", "r12", "r13")
+            if args.variant in ("r9", "r10", "r10_control", "r11", "r12", "r13", "r14")
             and cfg.algo == "apg"
             else None
         ),
@@ -135,7 +154,7 @@ def _run(args, train, ev, folder):
     pending = {}
     time_limit = None
     last_under = None
-    if args.variant == "r13" and args.match:
+    if args.variant in ("r13", "r14") and args.match:
         ref = json.loads(
             (args.out / f"{args.task}_apg_{args.seed}" / "complete.json").read_text()
         )
@@ -153,6 +172,8 @@ def _run(args, train, ev, folder):
             )
         ):
             raise ValueError("APG run differs from PPO configuration")
+        if args.variant == "r14" and ref["controller"] != args.controller:
+            raise ValueError("Different controller in time reference")
         time_limit = ref["validations"][-1]["train_seconds"]
     elif args.match:
         for other in ("state", "force"):
@@ -240,7 +261,7 @@ def _run(args, train, ev, folder):
         _put(folder / f"val{i}.json", r)
         if step == args.steps:
             save(policy, obs_normalizer, "final", step)
-            meta["test"] = assess(policy, obs_normalizer, "test", HELD_OUT)
+            meta["test"] = assess(policy, obs_normalizer, "test", holdout)
             _put(folder / "test.json", meta["test"])
         print(
             "STUDY", step, r["strict"], round(duration, 2), r["extra_steps"], flush=True
@@ -252,6 +273,15 @@ def _run(args, train, ev, folder):
         train.study_trace = _AdjointTrace(folder, horizon)
 
     def after_update(policy, norm):
+        nonlocal last_under
+        # Some PPO batches are slower than APG. Preserve the last affordable
+        # policy even if the budget expires before equal sample count.
+        if args.variant == "r14" and time_limit is not None and duration < time_limit:
+            pause()
+            if duration <= time_limit:
+                save(policy, None, "equal_time", train.interactions)
+                last_under = (train.interactions, duration)
+            resume()
         if helper:
             helper.update(policy, norm)
         if train.interactions % (8 * horizon * args.num_envs) == 0:
@@ -414,6 +444,7 @@ def main() -> None:
             "r11",
             "r12",
             "r13",
+            "r14",
             "baseline",
             "control",
             "reward",
@@ -433,7 +464,24 @@ def main() -> None:
         action="store_true",
         help="Stop at the quarter-budget validation without testing the actor",
     )
+    parser.add_argument("--controller", choices=["c0", "c1"])
     args = parser.parse_args()
+    if args.variant == "r14":
+        cut = {
+            "forge_gear": "no_load",
+            "forge_nut": "no_transfer",
+            "pin": "no_transfer",
+        }
+        if (
+            args.controller is None
+            or args.task not in cut
+            or args.method not in ("apg", "ppo", cut[args.task])
+        ):
+            parser.error(
+                "R14 needs a controller, a supported task and its matching method"
+            )
+    elif args.controller is not None or args.method == "no_load":
+        parser.error("Controller selection and load-only ablation require R14")
     if args.method == "direct" and args.variant != "r13":
         parser.error("Direct gradients require the R13 threaded setup")
     if args.variant == "r13":
@@ -488,6 +536,7 @@ def main() -> None:
         "r11",
         "r12",
         "r13",
+        "r14",
     ):
         parser.error("The object-transfer ablation requires the R10 engine")
     if args.method == "state_short" and args.variant != "r9":
@@ -500,9 +549,10 @@ def main() -> None:
         "r11",
         "r12",
         "r13",
+        "r14",
     ):
         parser.error("Gradient ablations require the complete revised task")
-    if args.variant not in ("original", "r13"):
+    if args.variant not in ("original", "r13", "r14"):
         if (
             args.task not in (*CAD, *RGB, "cable")
             or args.method in ("state", "force")
@@ -526,7 +576,15 @@ def main() -> None:
     np.random.seed(args.seed)
     folder = args.out / f"{args.task}_{args.method}_{args.seed}"
     folder.mkdir(exist_ok=False, parents=True)
-    if args.task in (*ASSEMBLY_TASKS, *LIFT_VARIANTS):
+    if args.variant == "r14":
+        from .tasks.precision_assembly import precision_pair
+
+        train, ev = precision_pair(
+            args.task, args.num_envs, args.eval_envs, args.seed, args.controller
+        )
+        if args.method == "no_load":
+            train.load_gradient = False
+    elif args.task in (*ASSEMBLY_TASKS, *LIFT_VARIANTS):
         model = CADAssembly if args.task in ASSEMBLY_TASKS else MaterialLift
         if args.variant == "r13" and _threaded(args):
             train = PerturbedAssembly(
@@ -541,21 +599,6 @@ def main() -> None:
                 variant=args.variant,
             )
         train.direct_only = args.method == "direct"
-        if args.method == "no_transfer":
-            if not hasattr(train.adjoint, "robot_state_mask"):
-                raise RuntimeError("Missing block-selective state VJP")
-            # The actuated coordinates are a prefix, followed by free objects.
-            if (
-                train.nq - train.nu != 7 * (train.nv - train.nu) // 6
-                or (train.nv - train.nu) % 6
-            ):
-                raise ValueError("Expected one or more unactuated free bodies")
-            train.adjoint.robot_state_mask = torch.cat(
-                (
-                    torch.arange(train.nq, device=train.device) < train.nu,
-                    torch.arange(train.nv, device=train.device) < train.nu,
-                )
-            )
         train.wrench_grad = args.method != "no_wrench"
         train.force_grad = args.method not in ("no_force", "state_short")
         ev = model(
@@ -580,6 +623,21 @@ def main() -> None:
         )
         ev = StudyLift(args.task, args.eval_envs)
     try:
+        if args.method == "no_transfer":
+            if not hasattr(train.adjoint, "robot_state_mask"):
+                raise RuntimeError("Missing block-selective state VJP")
+            # The actuated coordinates are a prefix, followed by free objects.
+            if (
+                train.nq - train.nu != 7 * (train.nv - train.nu) // 6
+                or (train.nv - train.nu) % 6
+            ):
+                raise ValueError("Expected one or more unactuated free bodies")
+            train.adjoint.robot_state_mask = torch.cat(
+                (
+                    torch.arange(train.nq, device=train.device) < train.nu,
+                    torch.arange(train.nv, device=train.device) < train.nu,
+                )
+            )
         for env in (train, ev):
             _order_contacts(env)
         if args.variant in (

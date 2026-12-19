@@ -195,6 +195,12 @@ class PartBatch:
         self.offset = self.points.new_tensor([0.0, 0.0, 0.068])
         self.local = self.points - self.offset
 
+    # Scalar defaults preserve the original sampling model. Sensitivity
+    # studies on the linear CAD model may use one coefficient per environment.
+    stiffness: float | torch.Tensor = 9500.0
+    damping: float | torch.Tensor = 9.0
+    friction: float | torch.Tensor = 0.24
+
     def contact(
         self, pose: torch.Tensor, velocity: torch.Tensor, goal: torch.Tensor
     ) -> tuple[torch.Tensor, ...]:
@@ -216,11 +222,17 @@ class PartBatch:
         else:
             active = (depth > 0).sum(1, keepdim=True).clamp_min(1)
             load = (
-                torch.where(depth > 0, (9500 * depth - 9 * vn).clamp(0, 24), 0.0)
+                torch.where(
+                    depth > 0,
+                    (self.stiffness * depth - self.damping * vn).clamp(0, 24),
+                    0.0,
+                )
                 / active.sqrt()
             )
         friction = (
-            0.24 * tangent / (tangent.square().sum(-1, keepdim=True) + 0.005**2).sqrt()
+            self.friction
+            * tangent
+            / (tangent.square().sum(-1, keepdim=True) + 0.005**2).sqrt()
         )
         force = load[..., None] * (normal - friction)
         moment = torch.linalg.cross(arm, force)
