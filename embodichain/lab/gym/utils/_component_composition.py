@@ -455,7 +455,7 @@ def _resolve_embodiment_component(
         value,
         path="embodiment",
         required=frozenset({"component"}),
-        optional=frozenset({"overrides", "camera_overrides"}),
+        optional=frozenset({"variant", "overrides", "camera_overrides"}),
     )
     component_path = _component_path(
         declaration["component"],
@@ -469,9 +469,32 @@ def _resolve_embodiment_component(
         ),
         path="embodiment component",
         required=frozenset({"embodiment_id", "simulation", "sensor"}),
-        optional=frozenset({"skill_profile", "grippers"}),
+        optional=frozenset({"skill_profile", "grippers", "variants"}),
     )
     _identifier(component["embodiment_id"], path="embodiment component.embodiment_id")
+    if "variants" in component or "variant" in declaration:
+        variants = _owned_mapping(
+            component.get("variants", {}), path="embodiment component.variants"
+        )
+        for name, sections in variants.items():
+            _identifier(name, path="embodiment variant name")
+            path = f"embodiment component.variants.{name}"
+            checked = _mapping(
+                sections,
+                path=path,
+                required=frozenset(),
+                optional=frozenset({"simulation", "skill_profile"}),
+            )
+            if not checked or not all(
+                isinstance(v, Mapping) and v for v in checked.values()
+            ):
+                raise ValueError(f"{path} must specify non-empty section overrides.")
+        if "variant" in declaration:
+            selected = _identifier(declaration["variant"], path="embodiment.variant")
+            if selected not in variants:
+                raise ValueError(f"Unknown embodiment variant {selected!r}.")
+            # Replace whole component-owned sections before bounded deployment overrides.
+            component = {**component, **variants[selected]}
     simulation = _owned_mapping(
         component["simulation"],
         path="embodiment component.simulation",
