@@ -207,8 +207,10 @@ class NmgOnnxAdapter(PlannerAdapter):
             raise RuntimeError(reason)
         self.resolve_motion_limits(require_timing=self.retime)
         values = self._provider_values()
-        if self.retime:
-            values["trajectory"]["constraints"] = self._retiming_constraints()
+        # Explicit None preserves the nominal row even when NMG retimes by default.
+        values["trajectory"]["constraints"] = (
+            self._retiming_constraints() if self.retime else None
+        )
         self.motion_generator = MotionGenerator(
             MotionGenCfg(
                 planner_cfg=NeuralPlannerCfg(

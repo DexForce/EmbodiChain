@@ -19,7 +19,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import wraps
 import hashlib
 import json
 import math
@@ -28,11 +29,12 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 from types import MappingProxyType
-from typing import Any, cast
+from typing import Any, Concatenate, ParamSpec, TypeVar, cast
 
 from huggingface_hub import hf_hub_download
 import torch
 
+from embodichain.data.constants import _NMG_REPO_ID
 from embodichain.learning.inference import (
     TensorGraphExecutor,
     TensorSignature,
@@ -58,14 +60,14 @@ __all__ = [
 ]
 
 _HF_ENDPOINT = "https://huggingface.co"
-_REPO_ID = "DexForceAI/neural_motion_generator"
-_REVISION = "e1b652e6e17ac744961c2a4105a276f78af24727"
+_REVISION = "a6849fe3bbfc788242ad9a827916a6b6a6dfc3c5"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _EXPORT_FORMATS = {"onnx": ".onnx", "pt2": ".pt2"}
 _MODALITIES = ("joint", "position", "orientation", "pose")
 _ALLOWED_PROVIDER_FIELDS = frozenset(
     {
         "bundle_path",
+        "enable_grad",
         "pretrained",
         "format",
         "expected_manifest_sha256",
@@ -194,7 +196,7 @@ def download_pretrained_onnx_bundle(
             continue
         cached = Path(
             hf_hub_download(
-                repo_id=_REPO_ID,
+                repo_id=_NMG_REPO_ID,
                 filename=f"{prefix}/{filename}",
                 revision=_REVISION,
                 token=resolved_token,
@@ -254,6 +256,7 @@ class OnnxModelBundle:
     window_capacity: int
     batch_size_range: tuple[int, int]
     artifacts: Mapping[str, tuple[str, str]]
+    preferred_format: str | None = None
 
     @property
     def num_joints(self) -> int:
@@ -270,6 +273,7 @@ class OnnxModelBundle:
         token: str | None = None,
         local_files_only: bool = False,
     ) -> OnnxModelBundle:
+        """Verify a pinned export and retain the selected format for later loads."""
         directory = download_pretrained_onnx_bundle(
             name,
             format=format,
@@ -278,14 +282,16 @@ class OnnxModelBundle:
             token=token,
             local_files_only=local_files_only,
         )
-        return cls.load(
+        bundle = cls.load(
             directory, expected_manifest_sha256=PRETRAINED_ONNX_BUNDLES[name][1]
         )
+        return replace(bundle, preferred_format=format)
 
     @classmethod
     def load(
         cls, path: str | Path, *, expected_manifest_sha256: str | None = None
     ) -> OnnxModelBundle:
+        """Verify a local manifest and its available exports before use."""
         manifest = Path(path)
         if manifest.is_dir():
             manifest = manifest / "manifest.json"
@@ -399,9 +405,14 @@ class OnnxModelBundle:
             window_capacity=self.window_capacity,
             goal_capacity=goal_capacity,
             batch_size_range=self.batch_size_range,
+            velocity_limit_rad_s=self.velocity_limit_rad_s,
+            acceleration_limit_rad_s2=self.acceleration_limit_rad_s2,
         )
 
     def resolve_format(self, format: str | None = None) -> str:
+        """Prefer the requested export even if another format shares the cache."""
+        if format is None:
+            format = self.preferred_format
         if format is None:
             for candidate in ("onnx", "pt2"):
                 if (
@@ -416,6 +427,10 @@ class OnnxModelBundle:
             )
         if format not in self.artifacts:
             raise ValueError(f"Bundle does not declare {format!r} artifact")
+        if not (self.root / self.artifacts[format][0]).is_file():
+            raise FileNotFoundError(
+                f"NMG bundle is missing the selected {format!r} file"
+            )
         return format
 
     def load_executor(
@@ -425,6 +440,7 @@ class OnnxModelBundle:
         device: str | torch.device = "cpu",
         stream: torch.cuda.Stream | None = None,
     ) -> TensorGraphExecutor:
+        """Open the verified policy. PT2 freezes weights and respects the caller's grad mode."""
         selected = self.resolve_format(format)
         filename, expected_sha = self.artifacts[selected]
         path = _safe_bundle_file(self.root, filename, must_exist=True)
@@ -619,8 +635,40 @@ def _upsample_positions(
     )
 
 
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _runtime_grad(
+    method: Callable[Concatenate[OnnxMotionRuntime, _P], _R],
+) -> Callable[Concatenate[OnnxMotionRuntime, _P], _R]:
+    """Never turn autograd back on inside a caller's no_grad context."""
+
+    @wraps(method)
+    def call(self: OnnxMotionRuntime, /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
+        with torch.set_grad_enabled(self.enable_grad and torch.is_grad_enabled()):
+            return method(self, *args, **kwargs)
+
+    return call
+
+
+def _runtime_format(format: str | None, enable_grad: bool) -> str | None:
+    if type(enable_grad) is not bool:
+        raise TypeError("enable_grad must be a bool")
+    if enable_grad:
+        if format not in (None, "pt2"):
+            raise ValueError("NMG input gradients require format='pt2'")
+        return "pt2"
+    return format
+
+
 class OnnxMotionRuntime:
-    """Lightweight second-order graph runner supporting online step and offline rollout."""
+    """Second-order graph runner for online steps and offline rollouts.
+
+    By default execution is inference-only. With ``enable_grad=True`` the PT2
+    graph preserves first-order input gradients through continuous steps.
+    Discrete decisions (goal selection, arrival, termination) are held fixed.
+    """
 
     def __init__(
         self,
@@ -629,6 +677,7 @@ class OnnxMotionRuntime:
         format: str | None = None,
         device: str | torch.device = "cpu",
         task_config: OnnxTaskConfig | None = None,
+        enable_grad: bool = False,
         stream: torch.cuda.Stream | None = None,
     ) -> None:
         cfg = OnnxTaskConfig() if task_config is None else task_config
@@ -636,7 +685,10 @@ class OnnxMotionRuntime:
             raise ValueError("model window_capacity exceeds task goal_capacity")
         self.bundle = bundle
         self.task_config = cfg
-        self.executor = bundle.load_executor(format, device=device, stream=stream)
+        self.executor = bundle.load_executor(
+            _runtime_format(format, enable_grad), device=device, stream=stream
+        )
+        self.enable_grad = enable_grad
         self._closed = False
         self._has_stepped = False
 
@@ -648,8 +700,10 @@ class OnnxMotionRuntime:
         format: str | None = None,
         device: str | torch.device = "cpu",
         task_config: OnnxTaskConfig | None = None,
+        enable_grad: bool = False,
         stream: torch.cuda.Stream | None = None,
     ) -> OnnxMotionRuntime:
+        """Load a verified bundle, selecting PT2 when input gradients are requested."""
         resolved = (
             bundle
             if isinstance(bundle, OnnxModelBundle)
@@ -660,6 +714,7 @@ class OnnxMotionRuntime:
             format=format,
             device=device,
             task_config=task_config,
+            enable_grad=enable_grad,
             stream=stream,
         )
 
@@ -698,7 +753,7 @@ class OnnxMotionRuntime:
             "stop_required": valid,
         }
 
-    @torch.no_grad()
+    @_runtime_grad
     def reset(
         self,
         joint_position: torch.Tensor,
@@ -713,6 +768,7 @@ class OnnxMotionRuntime:
         joint_velocity: torch.Tensor | None = None,
         groups: Sequence[Sequence[int]] | None = None,
     ) -> None:
+        """Start a new request with physical inputs and reset recurrent state."""
         if self._closed:
             raise RuntimeError("Motion runtime is closed")
         batch, cap = int(goal_count.shape[0]), int(goal_position.shape[1])
@@ -811,7 +867,7 @@ class OnnxMotionRuntime:
         self._pending_velocity: torch.Tensor | None = None
         self._has_stepped = False
 
-    @torch.no_grad()
+    @_runtime_grad
     def step(
         self,
         joint_position: torch.Tensor,
@@ -821,6 +877,7 @@ class OnnxMotionRuntime:
         *,
         hold_only: bool = False,
     ) -> OnnxStepResult:
+        """Update progress from an observation, then issue the next joint targets."""
         if self._closed:
             raise RuntimeError("Motion runtime is closed")
         alive = self.alive
@@ -934,7 +991,7 @@ class OnnxMotionRuntime:
             alive=self.alive,
         )
 
-    @torch.no_grad()
+    @_runtime_grad
     def rollout(
         self,
         initial_q: torch.Tensor,
@@ -948,6 +1005,7 @@ class OnnxMotionRuntime:
         sample_dt: float,
         groups: Sequence[Sequence[int]] | None = None,
     ) -> NeuralPlanOutput:
+        """Roll out a packed request on the policy clock, before trajectory retiming."""
         q0 = initial_q.clone()
         pose0 = forward_kinematics(q0)
         self.reset(
@@ -962,19 +1020,17 @@ class OnnxMotionRuntime:
             groups=groups,
         )
         horizon = int(self.deadline.max().item())
-        batch, capacity, joints = (
-            q0.shape[0],
-            int(goal_position.shape[1]),
-            self.bundle.num_joints,
-        )
+        batch, capacity = goal_position.shape[:2]
         goal_indices = torch.arange(capacity, device=q0.device)[None, :]
         arrivals = torch.full(
             (batch, capacity), -1, dtype=torch.int64, device=q0.device
         )
         completions = arrivals.clone()
-        positions = q0.new_empty((batch, horizon + 1, joints))
-        velocities = q0.new_zeros((batch, horizon + 1, joints))
-        positions[:, 0].copy_(self._q)
+        # Stack once for autograd. Repeated slice writes into a full trajectory
+        # otherwise copy its entire gradient once per tick during backward.
+        samples = [self._q]
+        upsample = sample_dt < self.bundle.control_dt_s - 1e-9
+        speeds = [self._v] if upsample else []
 
         cmd = self.step(self._q, self._tcp_pos, self._tcp_quat, self._v)
         forward_calls = 1
@@ -990,17 +1046,22 @@ class OnnxMotionRuntime:
             )
             if not all_done_next:
                 forward_calls += 1
-            positions[:, idx].copy_(self._q)
-            velocities[:, idx].copy_(self._v)
+            samples.append(self._q)
+            if upsample:
+                speeds.append(self._v)
             match = goal_indices == cmd.goal_index_before[:, None]
             arrivals = torch.where(match & cmd.arrived[:, None], idx, arrivals)
             completions = torch.where(match & cmd.reached[:, None], idx, completions)
             if not bool(cmd.alive.any()) and idx < horizon:
-                positions[:, idx + 1 :].copy_(self._q[:, None])
+                samples.extend([self._q] * (horizon - idx))
+                if upsample:
+                    speeds.extend([torch.zeros_like(self._v)] * (horizon - idx))
                 break
 
+        positions = torch.stack(samples, dim=1)
         lengths = self.steps + 1
-        if sample_dt < self.bundle.control_dt_s - 1e-9:
+        if upsample:
+            velocities = torch.stack(speeds, dim=1)
             positions, lengths, arrivals, completions = _upsample_positions(
                 positions,
                 velocities,
@@ -1047,7 +1108,8 @@ class _OnnxNmgProvider:
             raise ValueError(
                 f"Built-in NMG provider supports format='onnx' or 'pt2' (received {fmt!r})"
             )
-        selected_fmt = cast(str | None, fmt)
+        enable_grad = cast(bool, config.get("enable_grad", False))
+        selected_fmt = _runtime_format(cast(str | None, fmt), enable_grad)
         digest = config.get("expected_manifest_sha256")
         if digest is not None and not isinstance(digest, str):
             raise TypeError("expected_manifest_sha256 must be a string")
@@ -1090,10 +1152,17 @@ class _OnnxNmgProvider:
             raise TypeError("trajectory must be a mapping")
         traj_dict = dict(cast(Mapping[str, Any], raw_traj))
         traj_dict.setdefault("dt", bundle.control_dt_s)
+        # Empty constraints select model defaults in the scene planner.
+        # An explicit None requests nominal policy timing instead.
+        traj_dict.setdefault("constraints", {})
         self.trajectory_options = NeuralTrajectoryOptions(**traj_dict)
         self.model_spec = bundle.to_model_spec(goal_capacity=task.goal_capacity)
         self.runtime = OnnxMotionRuntime(
-            bundle, format=selected_fmt, device=device, task_config=task
+            bundle,
+            format=selected_fmt,
+            device=device,
+            task_config=task,
+            enable_grad=enable_grad,
         )
 
     def plan(self, request: NeuralPlanRequest) -> NeuralPlanOutput:

@@ -191,6 +191,38 @@ def test_selected_physical_rows_joint_order_and_synchronized_groups(scene):
     assert result["right"].positions.max() < 1
 
 
+def test_retiming_defaults_follow_scene_order_and_partial_requests(scene):
+    """The left arm exposes the model joints (a,b) in scene order (b,a)."""
+    planner, _, provider = scene
+    provider.model_spec = replace(
+        provider.model_spec,
+        velocity_limit_rad_s=(0.05, 0.5),
+        acceleration_limit_rad_s2=(0.3, 2.0),
+    )
+    provider.trajectory_options = NeuralTrajectoryOptions(constraints={})
+    base_plan = provider.plan
+
+    def move_a_only(request):
+        output = base_plan(request)
+        output.positions[:, 1, 1] = output.positions[:, 0, 1]
+        return output
+
+    provider.plan = move_a_only
+    target = [PlanState.from_qpos(torch.tensor([[0.0, 0.1]]).repeat(2, 1))]
+
+    def plan(limits):
+        return planner.plan(
+            target, NeuralPlanOptions(control_part="left", constraints=limits)
+        )
+
+    # A speed-only override must leave the acceleration default for a in column 1.
+    partial = plan({"velocity": [0.4, 0.4]})
+    explicit = plan({"velocity": [0.4, 0.4], "acceleration": [2.0, 0.3]})
+    assert partial.is_all_success()
+    torch.testing.assert_close(partial.duration, explicit.duration)
+    assert (plan(None).duration > partial.duration).all()
+
+
 def test_reference_and_tcp_offsets_preserve_model_physical_semantics(scene):
     planner, robot, provider = scene
     provider.model_spec = replace(

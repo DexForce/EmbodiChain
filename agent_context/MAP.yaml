@@ -301,7 +301,7 @@ topics:
     trajectory expansion, trajectory augmentation, expansion profile, configured trajectory expansion,
     fixed scene trajectory augmentation, trajectory variants, trajectory variant expansion,
     轨迹播放, 轨迹扩增, 轨迹扩增配置, 运动规划, 轨迹规划, 轨迹变体, kinematic trajectory refinement, 轨迹修正]
-  keywords: [BasePlanner, PlanState, PlanResult, MotionGenerator, ToppraPlanner, TrapezoidalPlanner, CuroboPlanner, CuroboPoseConstraintCfg, NeuralPlanner, NeuralMotionGenerator, NeuralModelSpec, NeuralPlanRequest, NeuralSceneBinding, NeuralTrajectoryOptions, register_neural_provider, create_neural_provider,
+  keywords: [BasePlanner, PlanState, PlanResult, MotionGenerator, ToppraPlanner, TrapezoidalPlanner, CuroboPlanner, CuroboPoseConstraintCfg, NeuralPlanner, NeuralMotionGenerator, NMG, OnnxModelBundle, NeuralModelSpec, NeuralPlanRequest, NeuralSceneBinding, NeuralTrajectoryOptions, register_neural_provider, create_neural_provider,
     CuroboPayload, CuroboQuerySnapshot, curobo_motion_generator,
     interpolation_mode, ik_seed_mode, resolve_continuous_ik_path, search_cost_scope, RejectedMotionCandidate, MotionRecoveryTrace,
     expansion, TrajectorySessionCoverage, TrajectoryAugmentationCfg, TrajectoryExpansionJobCfg,
@@ -321,7 +321,9 @@ topics:
   - embodichain/lab/sim/motion/planners/base_planner.py
   - embodichain/lab/sim/motion/motion_generator.py
   - embodichain/planning/_neural.py
+  - embodichain/planning/nmg.py
   - embodichain/planning/_nmg_onnx.py
+  - examples/sim/motion/planners/nmg/
   - embodichain/planning/_registry.py
   - embodichain/lab/sim/motion/ik.py
   - embodichain/lab/sim/motion/_cartesian.py

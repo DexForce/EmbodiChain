@@ -19,17 +19,17 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
 
-from embodichain.utils.math import matrix_from_quat, quat_from_matrix
+from embodichain.utils.math import quat_from_matrix
 
 if TYPE_CHECKING:
     from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.objects import Robot
-    from embodichain.lab.sim.motion.planners import PlanState
+    from embodichain.lab.sim.motion.planners import NeuralPlanner, PlanState
+    from embodichain.planning.nmg import ModelBundle
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
 MAX_STEPS_PER_TARGET = 120
@@ -43,7 +43,8 @@ _PERTURBATION_RAD = -0.55
 def play_closed_loop(
     sim: SimulationManager,
     robot: Robot,
-    bundle_path: Path,
+    planner: NeuralPlanner,
+    bundle: ModelBundle,
     format: str,
     target_states: list[PlanState],
     modalities: list[str],
@@ -52,35 +53,19 @@ def play_closed_loop(
     markers: TrajectoryMarkers | None,
 ) -> dict[str, object]:
     """Step the exported policy online against live simulator measurements."""
-    from embodichain.planning._nmg_onnx import (
-        OnnxModelBundle,
-        OnnxMotionRuntime,
-        OnnxTaskConfig,
+    from embodichain.planning.nmg import (
+        MotionRuntime,
+        TaskConfig,
     )
 
-    bundle = OnnxModelBundle.load(bundle_path)
     scene_names = tuple(robot.joint_names[index] for index in joint_ids)
-    solver = robot.get_solver("arm")
-    if scene_names != bundle.joint_names or solver.end_link_name != bundle.tcp_link:
+    if scene_names != bundle.joint_names:
         raise ValueError(
-            "Online demo requires bundle joint order and TCP link to match this arm."
+            "Online demo requires the bundle joint order to match this arm."
         )
     device = robot.device
-
-    def offset_pose(values):
-        value = torch.tensor(values, device=device, dtype=torch.float32)
-        matrix = torch.eye(4, device=device)
-        matrix[:3, :3] = matrix_from_quat(value[3:])
-        matrix[:3, 3] = value[:3]
-        return matrix
-
-    reference_from_world = torch.linalg.inv(
-        robot.get_link_pose(bundle.policy_reference_link, to_matrix=True)
-        @ offset_pose(bundle.policy_reference_offset)
-    )
-    runtime_from_policy = torch.linalg.inv(
-        torch.as_tensor(solver.get_tcp(), device=device, dtype=torch.float32)
-    ) @ offset_pose(bundle.tcp_offset)
+    # PiPER's solver ends at link6, fixed to the model's gripper_base.
+    reference_from_world, runtime_from_policy = planner.scene_transforms("arm")
     if "position" in modalities and bool(
         (runtime_from_policy[:3, 3].abs() > 1e-8).any()
     ):
@@ -120,11 +105,11 @@ def play_closed_loop(
     lower, upper = robot.get_qpos_limits(name="arm").unbind(-1)
     arrivals, disturbance = [], None
     feedback_steps, injected_after_step = 0, 0
-    with OnnxMotionRuntime.from_bundle(
+    with MotionRuntime.from_bundle(
         bundle,
         format=format,
         device=device,
-        task_config=OnnxTaskConfig(
+        task_config=TaskConfig(
             goal_capacity=max(12, count), steps_per_goal=MAX_STEPS_PER_TARGET
         ),
     ) as runtime:

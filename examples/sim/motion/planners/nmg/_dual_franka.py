@@ -261,7 +261,7 @@ def run_dual_franka(
     from examples.sim.motion.planners.nmg._robots import make_dual_franka_cfg
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
-    sim, device = _make_sim(args)
+    sim, device = _make_sim(args, dual_arm=True)
     planner = None
     try:
         robot = sim.add_robot(cfg=make_dual_franka_cfg())
@@ -315,7 +315,7 @@ def run_dual_franka(
                 provider_config={
                     "bundle_path": str(bundle.root),
                     "format": args.format,
-                    "expected_manifest_sha256": args.expected_manifest_sha256,
+                    "expected_manifest_sha256": bundle.manifest_sha256,
                     "bindings": bindings,
                     "task_config": {
                         "goal_capacity": max(12, count),

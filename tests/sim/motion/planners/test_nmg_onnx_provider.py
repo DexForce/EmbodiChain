@@ -36,6 +36,7 @@ from embodichain.lab.sim.motion.motion_generator import (
 )
 from embodichain.lab.sim.motion.planners import (
     NeuralPlanOptions,
+    NeuralPlanner,
     NeuralPlannerCfg,
     PlanState,
 )
@@ -51,6 +52,30 @@ from embodichain.planning._nmg_onnx import (
 )
 
 pytestmark = pytest.mark.no_sim
+
+
+def test_pretrained_download_rejects_corrupt_public_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mismatched Hub response must never populate the verified cache."""
+    from embodichain.planning import _nmg_onnx
+
+    corrupt = tmp_path / "corrupt.json"
+    corrupt.write_bytes(b"{}")
+
+    def download(
+        *, repo_id: str, revision: str, filename: str, **kwargs: object
+    ) -> str:
+        assert repo_id == "GS-World/nmg"
+        assert len(revision) == 40
+        assert filename == "v2/piper/manifest.json"
+        return str(corrupt)
+
+    monkeypatch.setattr(_nmg_onnx, "hf_hub_download", download)
+    cache = tmp_path / "cache"
+    with pytest.raises(ValueError, match="SHA256 mismatch"):
+        OnnxModelBundle.from_pretrained("piper", format="pt2", cache_dir=cache)
+    assert not list(cache.rglob("manifest.json"))
 
 
 class _Pt2ProportionalController(torch.nn.Module):
@@ -416,7 +441,19 @@ def test_builtin_provider_plans_single_and_synchronized_arms(
         # 50 ms rollout upsampled by 5x onto dt=0.01 s.
         upsampled_len = int(result.policy_rollout_lengths[0].item())
         assert (upsampled_len - 1) % 5 == 0 and upsampled_len < 601
-        assert result.positions.shape[1] == 2 * 60 * 5 + 1
+        assert result.policy_rollout_positions.shape[1] == 2 * 60 * 5 + 1
+        # Model defaults apply only to the solved trajectory. Waypoint visits
+        # remain exact rest boundaries even after policy upsampling.
+        assert result.velocities.abs().max() <= 2.0 + 1e-6
+        assert result.accelerations.abs().max() <= 4.0 + 1e-6
+        visits = result.waypoint_indices[0]
+        torch.testing.assert_close(
+            result.positions[0, visits].float(),
+            result.policy_rollout_positions[0, result.policy_waypoint_indices[0]],
+        )
+        torch.testing.assert_close(
+            result.velocities[0, visits], torch.zeros_like(result.velocities[0, visits])
+        )
         torch.testing.assert_close(
             result.positions[0, -1].float(),
             torch.tensor([0.15, 0.25]),
@@ -516,9 +553,7 @@ finally:
     assert res.returncode == 0, res.stdout + res.stderr
 
 
-def test_online_runtime_step_acknowledgement_and_validation(
-    bundle_fixture, monkeypatch, tmp_path
-):
+def test_online_runtime_step_and_validation(bundle_fixture, monkeypatch, tmp_path):
     import embodichain.planner_registry as registry
 
     bundle_dir, manifest_sha, fmt = bundle_fixture
@@ -596,3 +631,119 @@ def test_online_runtime_step_acknowledgement_and_validation(
     (tampered_dir / f"policy.{fmt}").write_bytes(b"corrupted")
     with pytest.raises(ValueError, match="Artifact SHA256 mismatch"):
         OnnxModelBundle.load(tampered_dir)
+
+
+def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
+    """A cached ONNX sibling must not replace an explicitly requested PT2 graph."""
+    from embodichain.planning import _nmg_onnx, nmg
+
+    root, _ = _write_proportional_bundle(tmp_path / "both", fmt="pt2")
+    manifest = root / "manifest.json"
+    data = json.loads(manifest.read_bytes())
+    onnx = root / "policy.onnx"
+    onnx.write_bytes(b"unused ONNX sibling")
+    data["artifacts"]["onnx"] = {
+        "file": onnx.name,
+        "sha256": hashlib.sha256(onnx.read_bytes()).hexdigest(),
+        "supports_autograd": False,
+        "batch_size_range": [1, 32],
+    }
+    manifest.write_text(json.dumps(data))
+    digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    monkeypatch.setattr(
+        _nmg_onnx, "download_pretrained_onnx_bundle", lambda *args, **kw: root
+    )
+    monkeypatch.setattr(
+        _nmg_onnx, "PRETRAINED_ONNX_BUNDLES", {"fixture": ("fixture", digest, {})}
+    )
+
+    bundle = nmg.ModelBundle.from_pretrained("fixture", format="pt2")
+    with bundle.load_executor() as policy:
+        assert policy.capabilities.supports_autograd
+        inputs = {
+            name: torch.zeros(2, *spec.shape[1:], dtype=spec.dtype)
+            for name, spec in policy.signature.inputs.items()
+        }
+        inputs["valid"].fill_(True)
+        inputs["joint_required"].fill_(True)
+        q = inputs["joint_position"].requires_grad_()
+        target = inputs["target_joint_position"].requires_grad_()
+        action = policy(inputs)["normalized_action"]
+        with torch.no_grad():
+            assert not policy(inputs)["normalized_action"].requires_grad
+        dq, dtarget = torch.autograd.grad(action.sum(), (q, target))
+        torch.testing.assert_close(dq, torch.full_like(q, -4.0))
+        torch.testing.assert_close(dtarget, torch.full_like(target, 4.0))
+
+
+def test_nmg_pt2_grad_mode_and_nominal_timing(bundle_fixture, monkeypatch):
+    """Differentiate an unsaturated controller through the default time law."""
+    bundle_dir, _, fmt = bundle_fixture
+    config = {"bundle_path": str(bundle_dir), "enable_grad": True}
+    if fmt == "onnx":
+        with pytest.raises(ValueError, match="pt2"):
+            create_neural_provider("nmg", {**config, "format": fmt}, device="cpu")
+        return
+
+    robot = _FakeDualRobot()
+    monkeypatch.setattr(
+        SimulationManager,
+        "get_instance",
+        lambda *_: SimpleNamespace(get_robot=lambda uid: robot),
+    )
+    config["bindings"] = {
+        "left": {
+            "joint_names": robot.joint_names[:2],
+            "reference_link": "left_base",
+            "tcp_link": "left_tool",
+        }
+    }
+    target = torch.tensor([[0.16, -0.12]], requires_grad=True)
+
+    def plan(planner, q):
+        return planner.plan(
+            [PlanState.from_qpos(q)], NeuralPlanOptions(control_part="left")
+        )
+
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(robot_uid="robot", provider="nmg", provider_config=config)
+    )
+    try:
+        result = plan(planner, target)
+        assert result.is_all_success()
+        assert result.policy_rollout_positions.requires_grad
+        assert result.positions.requires_grad
+        loss = result.positions[0, result.waypoint_indices[0, 0], 0]
+        (grad,) = torch.autograd.grad(loss, target)
+        assert torch.isfinite(grad).all() and grad[0, 0].abs() > 0.1
+        with torch.no_grad():
+            eps = 1e-4
+            offset = target.new_tensor([[eps, 0.0]])
+            plus = plan(planner, target + offset)
+            minus = plan(planner, target - offset)
+            assert not plus.positions.requires_grad
+            assert torch.equal(
+                plus.policy_waypoint_indices, minus.policy_waypoint_indices
+            )
+            expected = (plus.positions[0, -1, 0] - minus.positions[0, -1, 0]) / (
+                2 * eps
+            )
+            torch.testing.assert_close(
+                grad[0, 0].double(), expected, rtol=0.01, atol=0.001
+            )
+    finally:
+        planner.close()
+
+    config.update(format=fmt, enable_grad=False, trajectory={"constraints": None})
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(robot_uid="robot", provider="nmg", provider_config=config)
+    )
+    try:
+        raw = plan(planner, target)
+        assert not raw.positions.requires_grad
+        torch.testing.assert_close(raw.positions, raw.policy_rollout_positions)
+        torch.testing.assert_close(
+            raw.positions, result.policy_rollout_positions.detach()
+        )
+    finally:
+        planner.close()

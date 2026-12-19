@@ -328,7 +328,9 @@ Built-in NMG planning executes verified `manifest.json` + `policy.onnx` or
 `policy.pt2` bundles through `embodichain.learning.inference.TensorGraphExecutor`
 without requiring external model source packages. `format="onnx"` (default) uses
 ONNX Runtime (`embodichain[policy-deploy]` installs GPU ORT); `format="pt2"`
-uses `torch.export` and preserves autograd through supported Torch operations.
+uses `torch.export`. For PT2 input gradients through the planning runtime,
+set `enable_grad=True` in `provider_config`. The standalone PT2 executor
+follows the caller's PyTorch gradient mode.
 
 See the [NMG integration guide](../resources/models/policy/nmg.md) for bundle
 configuration and [planner guide](../overview/sim/motion/planners/neural_planner.md)

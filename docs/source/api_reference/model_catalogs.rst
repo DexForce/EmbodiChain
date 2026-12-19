@@ -17,16 +17,29 @@ generation and original-repository comparison runners belong to the
 Neural Motion Generator
 -----------------------
 
-Complete NMG planning is provided by the optional NMG package through
-``embodichain.planner_registry``. NMG owns its verified model bundles, physical
-input preprocessing and online/offline task runtime. EmbodiChain's
-``NeuralPlanner`` routes scene requests to that provider; the generic
-``embodichain.learning.inference.TensorGraphExecutor`` executes named-tensor
-ONNX/PT2 graphs without NMG task semantics. The former model-library NMG loader
-and flat observation contract are removed.
+The built-in ``nmg`` provider runs verified NMG v2 graphs without the external
+training package. Use :mod:`embodichain.planning.nmg` to load a policy without
+a scene. The :doc:`NMG integration guide </resources/models/policy/nmg>`
+covers retiming, input gradients and the optional simulation examples.
 
-See the :doc:`NMG integration guide </resources/models/policy/nmg>` for explicit
-bundle requirements and the :doc:`public provider APIs <public_api>`.
+.. currentmodule:: embodichain.planning.nmg
+
+.. autosummary::
+
+   ModelBundle
+   MotionRuntime
+   TaskConfig
+   StepResult
+
+.. autoclass:: ModelBundle
+   :members: from_pretrained, load, load_executor, resolve_format
+
+.. autoclass:: MotionRuntime
+   :members: from_bundle, reset, step, rollout
+
+.. autoclass:: TaskConfig
+
+.. autoclass:: StepResult
 
 NeRD public entry points
 -------------------------

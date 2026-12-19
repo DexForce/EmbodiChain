@@ -228,10 +228,10 @@ capsules in the browser:
 python -m embodichain run-example sim/demo/cable_viser --num-envs 2 --port 8080 --duration 12
 ```
 
-The [NMG examples](sim/motion/planners/nmg/README.md) use pinned ONNX/PT2 policies
-to follow eight joint and Cartesian goals on Franka and PiPER. They record
-retimed free motion and live recovery from a simulated joint disturbance. Two
-dual Franka examples show synchronized free-space motion and a proximity
+The [NMG examples](sim/motion/planners/nmg/README.md) use ONNX/PT2 policies
+from [GS-World/nmg](https://huggingface.co/GS-World/nmg) to follow eight joint and
+Cartesian goals on Franka and PiPER. They record retimed free motion and
+live recovery from a simulated joint disturbance. Two dual Franka examples show synchronized free-space motion and a proximity
 interlock using paired NMG waypoints.
 
 ### DexUni material points

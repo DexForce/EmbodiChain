@@ -227,12 +227,18 @@ External providers use the public imports `embodichain.planner_registry` and
 Missing providers fail explicitly. The old flat observation and policy loader
 are removed; no v1 artifact compatibility is promised.
 
-`planning/_nmg_onnx.py` provides EmbodiChain's built-in pure-ONNX `ModelBundle`
-provider for `nmg` unless explicitly overridden via `register_neural_provider()`. It accepts SHA256-pinned
-Hugging Face `pretrained` identifiers (`franka`, `piper`) or explicit
-`bundle_path` directories (`steps_per_goal=75` default), validating
-`manifest.json` and `policy.onnx` hashes and running the second-order
-braking-box rollout and quadratic trajectory upsampling via `TensorGraphExecutor`.
+`planning/_nmg_onnx.py` provides the built-in `nmg` provider unless explicitly
+overridden via `register_neural_provider()`. It accepts `pretrained` identifiers
+(`franka`, `piper`) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
+or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
+via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
+Use `embodichain.planning.nmg.ModelBundle` and `MotionRuntime` for direct
+deployment. A standalone PT2 executor follows PyTorch grad mode with frozen
+weights. Runtime and provider rollouts require `enable_grad=True` for input
+gradients and still respect `torch.no_grad()`. Goal switches, active constraints
+and sample counts remain discrete. See the [NMG guide](../../../docs/source/resources/models/policy/nmg.md).
+The single-file `download_neural_planner_checkpoint()` API remains in
+`embodichain/data/assets/planner_assets.py`.
 EC's facade owns world/reference transforms, TCP transforms and joint/scene-row
 mapping. A position-only target cannot imply orientation for a translated TCP;
 the scene boundary rejects that ambiguity.
@@ -255,9 +261,13 @@ counts, and independent per-part retiming, falling back to sequential calls if
 one shared time law through `compute.trajectory`. Collision and payload
 constraints remain task-owned.
 
-`NeuralPlanOptions.constraints` or provider trajectory constraints opt into
-retiming; otherwise the output uses a nominal policy-step interval. Limits
-remain in controlled-joint order and intersect valid Robot speed caps.
+The built-in NMG provider defaults to retiming. It uses an empty trajectory
+constraints mapping to select per-joint model defaults for unspecified limits.
+The planner reorders those defaults into scene order. Request and provider
+limits already use scene order and intersect valid Robot speed caps. These
+bounds apply after rollout. Explicit `trajectory.constraints=None` without
+request constraints selects nominal timing, including raw benchmark rows.
+Other providers retain their own defaults.
 `policy_rollout_positions`/`policy_rollout_lengths` retain initial point and
 valid raw prefixes. `policy_waypoint_indices` identifies individual first
 arrivals, `policy_completion_indices` identifies shared raw completion, and
@@ -272,10 +282,11 @@ formats. Its preflight constructs/closes a public provider and caches its model
 specification; no private policy or ONNX observation metadata is inspected.
 Complete goal capacity controls support checks, independently of the model
 window. The benchmark owns case identities, scoring and retiming budgets.
-Raw and retimed results remain distinct rows. Examples default to SHA256-pinned pretrained ONNX bundles when `--bundle-path` is omitted. Validate the provider facade in
-`tests/sim/motion/planners/test_neural_provider.py`, generic graph execution in
-`tests/learning/inference/test_executor.py`, and the real NMG integration in its
-own repository.
+Raw and retimed results remain distinct rows. The [NMG examples](../../../examples/sim/motion/planners/nmg/README.md)
+use the built-in provider and the planner's scene transforms for feedback.
+Check the provider facade in `tests/sim/motion/planners/test_neural_provider.py`,
+the runtime in `tests/sim/motion/planners/test_nmg_onnx_provider.py` and graph
+execution in `tests/learning/inference/test_executor.py`.
 
 ### cuRobo backend and import isolation
 

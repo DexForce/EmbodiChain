@@ -3,8 +3,8 @@
 `NeuralPlanner` is a scene facade for explicitly registered neural planning
 providers. It routes named control parts, physical target poses and joint order,
 then converts provider output to `PlanResult`. A provider owns model loading,
-features and closed-loop task progression. The optional NMG provider uses the
-same runtime for deployment and differentiable training task semantics.
+features and closed-loop task progression. The built-in NMG provider runs
+verified ONNX or PT2 bundles for planning and closed-loop feedback.
 
 ## Configure an explicit provider
 
@@ -62,11 +62,19 @@ fixed joints in the assembled robot URDF; a moving relative link is rejected.
 
 ## Timing and synchronized parts
 
-Without constraints, policy-step timestamps are nominal. Add velocity and
-acceleration limits to `NeuralPlanOptions.constraints` or the provider's
-`trajectory.constraints` to select arrival-preserving retiming. Robot speed
-caps remain authoritative. Durations and padding retain their ordinary
-`PlanResult` contracts.
+The built-in `nmg` provider defaults to arrival-preserving retiming. The model
+rolls out with its published physical limits. The planner uses the bundle
+limits as timing defaults, reordered to match the scene joints. Set
+`NeuralPlanOptions.constraints` or `provider_config["trajectory"]["constraints"]`
+to override velocity or acceleration. If both specify the same quantity, the
+stricter bounds apply. Robot speed caps remain authoritative.
+
+For nominal policy timing, set `provider_config["trajectory"] = {"constraints": None}`
+and omit request constraints. The benchmark uses this explicitly for its raw
+rows. Other providers still opt into retiming by supplying constraints.
+The original policy path remains available as `result.policy_rollout_positions`.
+See the [PT2 gradient example](../../../../resources/models/policy/nmg.md#pt2-input-gradients)
+for differentiation through a rollout.
 
 `MotionGenerator.generate_multi_part()` routes independent named parts through
 the facade's packed multi-part capability with singleton groups, independent
