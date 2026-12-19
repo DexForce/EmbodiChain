@@ -107,6 +107,46 @@ def make_env(noise=False, compile_mode=None):
     return env, wm
 
 
+def test_actor_tracks_reference_displacement_without_robot_position() -> None:
+    env, _ = make_env()
+    task = env.task
+    reference = env.motion.frame(env._start.frame)
+    future = env.motion.future(env._start.frame, task.future_offsets)
+    state = {k: v.clone() for k, v in reference.items()}
+    reference["rot"][:] = torch.tensor(
+        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    )
+    future["pos"][:, :, 1] += 0.5
+    actor, critic = task.goals(state, reference, future)
+    torch.testing.assert_close(
+        actor[:, :3], torch.tensor([[0.5, 0.0, 0.0]]).expand(2, -1)
+    )
+    torch.testing.assert_close(
+        critic[:, :3], torch.tensor([[0.0, 0.5, 0.0]]).expand(2, -1)
+    )
+    torch.testing.assert_close(
+        actor, task.goal({"rot": state["rot"]}, future, position_frame=reference)
+    )
+    torch.testing.assert_close(
+        actor.view(2, 2, -1)[..., 3:], critic.view(2, 2, -1)[..., 3:]
+    )
+
+    # Horizontal translation preserves dynamics, including the predicted step.
+    action = torch.zeros(2, 1)
+    before, _ = env.reset()
+    step = env.step(action)[0]
+    env._start.state[:, :2] += torch.tensor([0.25, -0.125])
+    moved, _ = env.reset()
+    moved_step = env.step(action)[0]
+    for a, b in ((before, moved), (step, moved_step)):
+        torch.testing.assert_close(a["policy"], b["policy"])
+        assert not torch.equal(a["critic"], b["critic"])
+    task.reference_displacement = False
+    legacy, _ = env.reset()
+    assert not torch.equal(legacy["policy"], moved["policy"])
+    torch.testing.assert_close(legacy["critic"], moved["critic"])
+
+
 def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
     torch.manual_seed(14)
     env, wm = make_env()
@@ -231,7 +271,8 @@ def test_task_analytics_preserves_values_and_state_gradients(compiled):
         "failed": expected_failed,
         "continuation": expected_continuation,
         "observation": task.observation(state, action, bias),
-        "goal": task.goal(state, future),
+        "goal": task.goal(state, future, position_frame=reference),
+        "critic_goal": task.goal(state, future),
         "features": task.features(state),
     }
     evaluate = task.analytics
@@ -277,7 +318,7 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     assert result["failed"][1]
     assert result["reward"][1] == 0
     assert result["continuation"][1] == 0
-    for key in ("observation", "goal", "features"):
+    for key in ("observation", "goal", "critic_goal", "features"):
         assert torch.isfinite(result[key]).all()
     for key, value in reference.items():
         torch.testing.assert_close(result["state"][key][1], value[1])

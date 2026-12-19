@@ -266,6 +266,12 @@ embodichain.extensions.robots.dexforce.h1
    Resolve the H1 URDF and its GLB dependencies through the registered asset cache.
    Set ``data_root`` to place the download and extracted files in a custom cache.
 
+.. autofunction:: embodichain.extensions.robots.dexforce.h1.motion.h1_motion_robot_cfg
+
+.. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library
+
+.. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.signed_turn_windows
+
 
 embodichain.extensions.robots.dexforce.w1
 -----------------------------------------

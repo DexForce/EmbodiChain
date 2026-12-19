@@ -135,6 +135,23 @@ reset defaults. Newton/MJWarp requires all articulations in each affected
 solver world when clearing solver history. Use
 `sim.reset_objects_state(env_ids=...)` for an episode reset across the scene.
 
+### Newton articulation resets
+
+With MuJoCo Warp and the pure MuJoCo path in DexUni,
+`update_data_interval=1` synchronizes solver inputs every substep. At
+`0` the solver keeps its integration state between steps. Ordinary current
+position or velocity writes can then be rejected. Drive targets still work.
+
+For a world with one articulation, use `set_state(..., clear_dynamics=True)`
+to supply an explicit reset. In a scene with multiple robots, use
+`sim.reset_objects_state(env_ids=[2, 0])` to restore every articulation in
+environments 2 and 0 together. The manager writes the selected rigid bodies
+and groups before synchronizing those worlds, so the next step starts from
+their reset poses and velocities. Environment 1 and the simulation clock
+remain unchanged by the reset. Excluding a single robot from a shared solver
+world is unsupported. The backend must support complete-world articulation
+resets.
+
 ### Root velocity writes
 
 `set_root_velocity(velocity, env_ids=...)` accepts world-frame root-link

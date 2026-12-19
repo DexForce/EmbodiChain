@@ -5715,6 +5715,15 @@ reference-state resets and terminal snapshots before automatic row resets.
 .. automodule:: embodichain.extensions.tasks.locomotion.tracking.g1_motion
    :members:
 
+embodichain.extensions.tasks.locomotion.tracking.h1_motion
+----------------------------------------------------------
+
+The floating-base DexForce H1 task owns the measured functional state, clip-local
+resets and history for both direct and model-based motion tracking.
+
+.. automodule:: embodichain.extensions.tasks.locomotion.tracking.h1_motion
+   :members:
+
 embodichain.extensions.tasks.manipulation.drawer_storage
 ---------------------------------------------------------
 

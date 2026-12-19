@@ -85,6 +85,9 @@ class G1MotionCfg:
 
     motion_path: str = "LAFAN1G1/motion.npz"
     quaternion_order: str = "xyzw"
+    # Untagged Gym snapshots (including PPO) used the measured robot root.
+    # Both packaged presets explicitly enable reference displacements.
+    reference_displacement: bool = False
     clips: list[str] | None = None
     observation_noise: bool = True
     random_start: bool = True
@@ -97,14 +100,26 @@ class G1MotionCfg:
     gamma: float = 0.99
     task: MotionTrackingCfg = MotionTrackingCfg()
 
+    @classmethod
+    def _from_options(cls, options: dict[str, Any]) -> G1MotionCfg:
+        """Accept the shared Gym switches alongside G1's existing nested task."""
+        options = options.copy()
+        task = options.pop("task", {})
+        settings = task.to_dict() if isinstance(task, MotionTrackingCfg) else dict(task)
+        for key in ("future_offsets", "align_body_velocity_heading"):
+            if key in options:
+                settings[key] = options.pop(key)
+        return cls(**options, task=MotionTrackingCfg(**settings))
+
 
 @register_env("UnitreeG1MotionRL-v1", max_episode_steps=500, supports_rl=True)
 class UnitreeG1MotionEnv(EmbodiedEnv):
     """Track reference clips with absolute leg commands and upper-body residuals.
 
-    ``policy`` contains the ten-frame proprioceptive history followed by future
-    goals. ``critic`` contains state features, the same goal, physical parameters and
-    remaining time capped and normalized by 100 reference frames. Terminal observations and state are saved
+    ``policy`` combines ten proprioceptive frames with future goals that use
+    reference displacements in the packaged presets. ``critic`` contains state features,
+    robot-relative goals, physical parameters and remaining time capped and
+    normalized by 100 reference frames. Terminal observations and state are saved
     before automatic resets in ``info['final_observation']`` and
     ``info['transition']``. Their tensors own storage.
     """
@@ -112,9 +127,7 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
     def __init__(self, cfg: EmbodiedEnvCfg, **kwargs: Any) -> None:
         cfg = copy.deepcopy(cfg)
         options = (cfg.extensions or {}).get("motion_tracking", {})
-        self.motion_cfg = G1MotionCfg(**options)
-        if isinstance(self.motion_cfg.task, dict):
-            self.motion_cfg.task = MotionTrackingCfg(**self.motion_cfg.task)
+        self.motion_cfg = G1MotionCfg._from_options(options)
         if isinstance(self.motion_cfg.sampler, dict):
             self.motion_cfg.sampler = MotionStartSamplerCfg(**self.motion_cfg.sampler)
         if not 0 < self.motion_cfg.gamma < 1:
@@ -241,6 +254,7 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
             tensor(self._reference_weights),
             _TRACKED_LINKS,
             c.task,
+            reference_displacement=c.reference_displacement,
         )
         self._task_features = self.task.features
         self._task_analytics = self._compute_transition
@@ -272,6 +286,7 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
             device=self.device,
         )
         self._goal = torch.zeros(self.num_envs, self.task.goal_dim, device=self.device)
+        self._critic_goal = torch.zeros_like(self._goal)
         self._features = torch.zeros(self.num_envs, 245, device=self.device)
         self._reward = torch.zeros(self.num_envs, device=self.device)
         self._failed = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
@@ -464,14 +479,16 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
             self._history[rows] = torch.cat(
                 (self._history[rows, 1:], obs.unsqueeze(1)), 1
             )
-        self._goal[rows] = (
-            self.task.goal(
+        if analytics is None:
+            frame = self.motion_frame[rows]
+            self._goal[rows], self._critic_goal[rows] = self.task.goals(
                 state,
-                self.motion.future(self.motion_frame[rows], self.task.future_offsets),
+                self.motion.frame(frame),
+                self.motion.future(frame, self.task.future_offsets),
             )
-            if analytics is None
-            else analytics["goal"][rows]
-        )
+        else:
+            self._goal[rows] = analytics["goal"][rows]
+            self._critic_goal[rows] = analytics["critic_goal"][rows]
         self._features[rows] = (
             self._task_features(state)
             if analytics is None
@@ -561,7 +578,7 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
             {
                 "policy": torch.cat((self._history.flatten(1), self._goal), -1),
                 "critic": torch.cat(
-                    (self._features, self._goal, parameters, remaining), -1
+                    (self._features, self._critic_goal, parameters, remaining), -1
                 ),
             },
             batch_size=[self.num_envs],

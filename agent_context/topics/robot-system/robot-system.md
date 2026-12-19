@@ -23,6 +23,7 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Robot listing CLI | `embodichain/cli/list_robot.py` → `embodichain list-robot` |
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
 | Bare Franka arm selection and explicit tool assembly | `extensions/src/embodichain/extensions/robots/franka/cfg.py`, `panda.py` → [catalog contracts](catalogs.md) |
+| DexForce H1 motion contacts and G1 retargeting | `extensions/src/embodichain/extensions/robots/dexforce/h1/` → `motion.py` and `retargeting/` → [reference conversion](../../../docs/source/resources/robot/dexforce/h1.md) |
 | W1 variants and serialization | `extensions/src/embodichain/extensions/robots/dexforce/w1/` → `cfg.py`, `specs.py`, `hand_specs.py` |
 | Independent Revo1 hand or shared hand asset names | `extensions/src/embodichain/extensions/robots/brainco/revo1/` → `cfg.py`, `_specs.py` |
 | AgiBot G1 preset and pinned GenieSim USD | `extensions/src/embodichain/extensions/robots/agibot/g1/` → `cfg.py`, `assets.py` |
