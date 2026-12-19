@@ -19,6 +19,15 @@
 from __future__ import annotations
 
 from ._bundle import ModelBundle
-from ._runtime import MotionRuntime, StepResult, TaskConfig
+from ._model import NMGCommand, NMGState, NeuralMotionGenerator, TaskConfig
+from ._runtime import MotionRuntime, StepResult
 
-__all__ = ["ModelBundle", "MotionRuntime", "StepResult", "TaskConfig"]
+__all__ = [
+    "ModelBundle",
+    "NeuralMotionGenerator",
+    "NMGCommand",
+    "NMGState",
+    "MotionRuntime",
+    "StepResult",
+    "TaskConfig",
+]

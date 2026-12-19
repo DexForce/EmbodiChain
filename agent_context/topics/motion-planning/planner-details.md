@@ -232,8 +232,12 @@ overridden via `register_neural_provider()`. It accepts `pretrained` identifiers
 (`franka`, `piper`) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
-Use `embodichain.learning.inference.nmg.ModelBundle` and `MotionRuntime` for direct
-deployment. A standalone PT2 executor follows PyTorch grad mode with frozen
+The built-in provider is `NeuralMotionGenerator`. Dynamic `step()` accepts one
+target per row at each tick and carries explicit `NMGState` across calls.
+`plan()` delegates to `rollout()` for fixed sequences. A `MotionRuntime` session
+owns progress, paired waits and deadlines. Borrow via `model.session()` for
+feedback against a fixed sequence. Both paths reuse the same graph and
+integration. A standalone PT2 executor follows PyTorch grad mode with frozen
 weights. Runtime and provider rollouts require `enable_grad=True` for input
 gradients and still respect `torch.no_grad()`. Goal switches, active constraints
 and sample counts remain discrete. See the [NMG guide](../../../docs/source/resources/models/policy/nmg.md).

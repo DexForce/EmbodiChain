@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.objects import Robot
     from embodichain.lab.sim.motion.planners import NeuralPlanner, PlanState
-    from embodichain.learning.inference.nmg import ModelBundle
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
 MAX_STEPS_PER_TARGET = 120
@@ -44,8 +43,6 @@ def play_closed_loop(
     sim: SimulationManager,
     robot: Robot,
     planner: NeuralPlanner,
-    bundle: ModelBundle,
-    format: str,
     target_states: list[PlanState],
     modalities: list[str],
     joint_ids: Sequence[int],
@@ -54,10 +51,14 @@ def play_closed_loop(
 ) -> dict[str, object]:
     """Step the exported policy online against live simulator measurements."""
     from embodichain.learning.inference.nmg import (
-        MotionRuntime,
+        NeuralMotionGenerator,
         TaskConfig,
     )
 
+    model = planner.provider
+    if not isinstance(model, NeuralMotionGenerator):
+        raise TypeError("The feedback example requires the built-in NMG provider")
+    bundle = model.bundle
     scene_names = tuple(robot.joint_names[index] for index in joint_ids)
     if scene_names != bundle.joint_names:
         raise ValueError(
@@ -105,10 +106,7 @@ def play_closed_loop(
     lower, upper = robot.get_qpos_limits(name="arm").unbind(-1)
     arrivals, disturbance = [], None
     feedback_steps, injected_after_step = 0, 0
-    with MotionRuntime.from_bundle(
-        bundle,
-        format=format,
-        device=device,
+    with model.session(
         task_config=TaskConfig(
             goal_capacity=max(12, count), steps_per_goal=MAX_STEPS_PER_TARGET
         ),

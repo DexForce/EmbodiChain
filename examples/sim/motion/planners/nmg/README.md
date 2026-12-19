@@ -21,6 +21,26 @@ embodichain run-example sim/motion/planners/nmg/dual_franka_interlock --headless
 embodichain run-example sim/motion/planners/neural_planner --headless
 ```
 
+## Moving targets with one shared model
+
+```bash
+embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot franka --format pt2 --output tracking.json
+embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot piper --format onnx --modality joint
+```
+
+`NeuralMotionGenerator.step()` takes a new pose or joint target every 50 ms.
+Two identical arms share one graph and have a 0.5 s phase difference.
+The example uses differentiable FK and ideal command following without a
+simulator. Use `--urdf` for a local robot description. The JSON compares
+the moving-phase TCP position error, peak speed and acceleration for both
+values of `stop_required`. Each run requests settling for the final 2 s.
+PT2 also reports gradients of the difference in TCP y positions with respect
+to the reference amplitude and both arm delays after eight ticks.
+
+See the [tracking guide](../../../../../docs/source/resources/models/policy/nmg.md#track-moving-targets)
+for the named inputs and measurements. The fixed-goal simulation demos use
+the same model through `rollout()` or a borrowed `model.session()`.
+
 ## Joint limits and PT2 gradients
 
 Free-motion plans use arrival-preserving retiming. Compare the default demo
@@ -37,7 +57,7 @@ scalar or one number per arm joint. These bounds affect offline timing.
 The feedback scenario uses the model's own control limits for live commands.
 
 For PT2 input gradients, see the [NMG integration guide](../../../../../docs/source/resources/models/policy/nmg.md#pt2-input-gradients).
-The demos use inference mode by default.
+The simulation demos use inference mode by default.
 
 Tests live in `tests/learning/inference/test_executor.py`,
 `tests/sim/motion/planners/test_neural_provider.py`, and

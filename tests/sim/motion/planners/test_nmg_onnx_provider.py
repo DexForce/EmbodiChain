@@ -41,7 +41,12 @@ from embodichain.lab.sim.motion.planners import (
     PlanState,
 )
 from embodichain.lab.sim.sim_manager import SimulationManager
-from embodichain.learning.inference.nmg import ModelBundle, MotionRuntime, TaskConfig
+from embodichain.learning.inference.nmg import (
+    ModelBundle,
+    MotionRuntime,
+    NeuralMotionGenerator,
+    TaskConfig,
+)
 from embodichain.planner_registry import (
     create_neural_provider,
     register_neural_provider,
@@ -627,6 +632,111 @@ def test_online_runtime_step_and_validation(bundle_fixture, monkeypatch, tmp_pat
     (tampered_dir / f"policy.{fmt}").write_bytes(b"corrupted")
     with pytest.raises(ValueError, match="Artifact SHA256 mismatch"):
         ModelBundle.load(tampered_dir)
+
+
+def test_tracking_uses_new_targets_and_explicit_history(bundle_fixture) -> None:
+    """Mixed targets share a forward call, with independent per-row feedback."""
+    bundle_dir, _, fmt = bundle_fixture
+    q = torch.zeros(2, 2)
+    observation = {
+        "joint_position": q,
+        "tcp_position": torch.zeros(2, 3),
+        "tcp_quaternion": torch.tensor([[0.0, 0.0, 0.0, 1.0]] * 2),
+    }
+    target = torch.full_like(q, 0.1, requires_grad=True)
+    with NeuralMotionGenerator.from_bundle(
+        bundle_dir, format=fmt, enable_grad=fmt == "pt2"
+    ) as model:
+        inputs = []
+        model.register_forward_pre_hook(lambda _, args: inputs.append(args[0]))
+        first, history = model.step(observation, {"target_joint_position": target})
+        assert not inputs[0]["stop_required"].any()
+        assert first.normalized_action.requires_grad == (fmt == "pt2")
+        # Hold the measured configuration fixed. The first target can influence
+        # the second command only through the returned state.
+        updated = {
+            "target_joint_position": -target.detach()[:, None],
+            "target_position": torch.tensor([[0.0, 0.0, 0.0], [0.1, 0.0, 0.0]]),
+            "joint_required": torch.tensor([True, False]),
+            "position_required": torch.tensor([[False], [True]]),
+            "stop_required": torch.tensor([False, True]),
+        }
+        second, _ = model.step(observation, updated, history)
+        assert len(inputs) == 2
+        assert inputs[1]["stop_required"].tolist() == [[False], [True]]
+        torch.testing.assert_close(
+            inputs[1]["previous_action"], first.normalized_action
+        )
+        torch.testing.assert_close(
+            inputs[1]["joint_velocity"], first.joint_velocity_target
+        )
+        assert second.normalized_action[0, 0] < 0 < second.normalized_action[1, 1]
+        if fmt == "pt2":
+            (gradient,) = torch.autograd.grad(second.joint_target[0].sum(), target)
+            assert torch.isfinite(gradient).all() and (gradient[0] != 0).all()
+            assert torch.count_nonzero(gradient[1]) == 0
+
+        # Branch from the same history with measured velocity. An invalid
+        # reference brakes just that row, without applying policy acceleration.
+        measured = torch.full_like(q, 0.4)
+        with torch.no_grad():
+            cmd, paused = model.step(
+                {**observation, "joint_velocity": measured},
+                {**updated, "valid": torch.tensor([False, True])},
+                history,
+            )
+        assert not cmd.joint_target.requires_grad
+        torch.testing.assert_close(inputs[-1]["joint_velocity"], measured)
+        torch.testing.assert_close(
+            inputs[-1]["previous_action"], first.normalized_action
+        )
+        assert (cmd.joint_velocity_target[0] < measured[0]).all()
+        assert (cmd.joint_velocity_target[0] > 0).all()
+        assert not paused.previous_action[0].any() and paused.previous_action[1].any()
+        with pytest.raises(ValueError, match="target_position"):
+            model.step(observation, {"target_position": torch.zeros(2, 2, 3)})
+        with pytest.raises(ValueError, match="stop_required"):
+            model.step(observation, {**updated, "stop_required": torch.ones(2)})
+
+
+def test_tracking_and_waypoints_share_the_provider_graph(
+    bundle_fixture, monkeypatch
+) -> None:
+    """A waypoint session may finish without ending an independent stream."""
+    path, _, fmt = bundle_fixture
+    provider = create_neural_provider(
+        "nmg", {"bundle_path": str(path), "format": fmt}, device="cpu"
+    )
+    assert isinstance(provider, NeuralMotionGenerator)
+    with provider as model:
+        monkeypatch.setattr(
+            ModelBundle, "load_executor", lambda *a, **kw: pytest.fail("reloaded graph")
+        )
+        q = torch.zeros(1, 2)
+        xyz = torch.zeros(1, 3)
+        quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+        observation = dict(joint_position=q, tcp_position=xyz, tcp_quaternion=quat)
+        _, state = model.step(
+            observation, {"target_joint_position": q, "stop_required": True}
+        )
+        goal = torch.tensor([[0.16, -0.12]])
+        rollout = model.rollout(
+            q,
+            xyz[:, None],
+            quat[:, None],
+            goal[:, None],
+            torch.tensor([[[False, False, True]]]),
+            torch.ones(1, dtype=torch.long),
+            lambda joints: torch.eye(4).unsqueeze(0),
+        )
+        assert rollout.success.all()
+        cmd, _ = model.step(
+            observation, {"target_joint_position": goal, "stop_required": True}, state
+        )
+        torch.testing.assert_close(cmd.joint_target, rollout.positions[:, 1])
+        assert cmd.joint_target.abs().sum() > 0
+    with pytest.raises(RuntimeError, match="closed"):
+        model.step(observation, {"target_joint_position": goal}, state)
 
 
 def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):

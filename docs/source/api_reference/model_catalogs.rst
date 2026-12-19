@@ -26,10 +26,20 @@ covers retiming, input gradients and the optional simulation examples.
 
 .. autosummary::
 
+   NeuralMotionGenerator
+   NMGState
+   NMGCommand
    ModelBundle
    MotionRuntime
    TaskConfig
    StepResult
+
+.. autoclass:: NeuralMotionGenerator
+   :members: from_pretrained, from_bundle, init_state, step, forward, rollout, session, plan, close
+
+.. autoclass:: NMGState
+
+.. autoclass:: NMGCommand
 
 .. autoclass:: ModelBundle
    :members: from_pretrained, load, load_executor, resolve_format

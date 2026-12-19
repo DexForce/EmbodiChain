@@ -232,7 +232,9 @@ The [NMG examples](sim/motion/planners/nmg/README.md) use ONNX/PT2 policies
 from [GS-World/nmg](https://huggingface.co/GS-World/nmg) to follow eight joint and
 Cartesian goals on Franka and PiPER. They record retimed free motion and
 live recovery from a simulated joint disturbance. Two dual Franka examples show synchronized free-space motion and a proximity
-interlock using paired NMG waypoints.
+interlock using paired NMG waypoints. The [dynamic tracking example](sim/motion/planners/nmg/dynamic_tracking.py)
+updates both references at each tick and differentiates their relative motion
+through the PT2 graph and forward kinematics.
 
 ### DexUni material points
 

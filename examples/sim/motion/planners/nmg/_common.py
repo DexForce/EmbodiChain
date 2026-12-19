@@ -555,8 +555,6 @@ def run(
                     sim,
                     robot,
                     generator.planner,
-                    bundle,
-                    args.format,
                     targets,
                     modalities,
                     joints,

@@ -38,13 +38,18 @@ finally:
     generator.planner.close()
 ```
 
-EmbodiChain includes a built-in exported-graph (`ONNX` / `PT2`) `ModelBundle` provider
-for `provider="nmg"` with no external `nmg` package dependency (`format="onnx"` uses
-ONNX Runtime; `format="pt2"` uses `torch.export`). Pass `pretrained`
-(`"franka"` or `"piper"`) to download and SHA256-verify official Hugging Face
-bundles, or `bundle_path` for an explicit local bundle. See the
-[NMG guide](../../../../resources/models/policy/nmg.md). Missing providers and
-invalid bundles fail rather than invoking another planner.
+The built-in `provider="nmg"` creates a `NeuralMotionGenerator` from the core SDK.
+It uses ONNX Runtime for `format="onnx"` and PyTorch for `format="pt2"`.
+The external `nmg` package is unnecessary. Select a pinned `pretrained` bundle
+(`"franka"` or `"piper"`) or provide a local `bundle_path`. Missing providers
+and invalid bundles raise errors.
+
+The planner uses `rollout()` for fixed sequences. To refresh a target every
+control tick, use the same built-in model via `planner.provider.step()` in
+model coordinates. Carry the returned state between observations.
+See [moving targets](../../../../resources/models/policy/nmg.md#track-moving-targets)
+for the coordinate and timing requirements. A fixed sequence with live
+feedback can borrow the loaded graph via `planner.provider.session()`.
 
 `planner.model_spec` exposes complete goal capacity, visible window capacity,
 modalities, joint names and batch limits. Complete target sequences are never

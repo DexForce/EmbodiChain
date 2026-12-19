@@ -14,37 +14,20 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Online steps and batched rollouts for NMG physical-input policies."""
+"""Waypoint progress and synchronized groups for fixed NMG goal sequences."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import wraps
 from pathlib import Path
-from typing import Concatenate, ParamSpec, TypeVar
 
 import torch
 
 from embodichain.neural_planning import NeuralPlanOutput
 from embodichain.utils.math import quat_from_matrix
 from ._bundle import ModelBundle
-
-_VEL_FD_GUARD = 0.9995
-_ACC_FD_GUARD = 0.994
-
-
-@dataclass(frozen=True)
-class TaskConfig:
-    """Waypoint tolerances and step budget for second-order closed-loop rollouts."""
-
-    goal_capacity: int = 12
-    steps_per_goal: int = 75
-    terminal_settle_steps: int = 0
-    position_tolerance_m: float = 0.01
-    orientation_tolerance_rad: float = 0.1
-    joint_tolerance_rad: float = 0.01
-    stop_velocity_tolerance_rad_s: float = 0.05
+from ._model import NeuralMotionGenerator, TaskConfig, _runtime_grad
 
 
 @dataclass(frozen=True)
@@ -57,67 +40,6 @@ class StepResult:
     reached: torch.Tensor
     goal_index_before: torch.Tensor
     alive: torch.Tensor
-
-
-def _max_safe_speed(
-    dist: torch.Tensor, approach_v: torch.Tensor, a_max: torch.Tensor, dt: float
-) -> torch.Tensor:
-    room = (dist - 0.5 * dt * approach_v).clamp_min(0.0)
-    denom = (a_max * (dt * dt)).clamp_min(1e-12)
-    steps_k = ((torch.sqrt(1.0 + 8.0 * room / denom) - 1.0) * 0.5).floor().detach()
-    return room / ((steps_k + 1.0) * dt) + 0.5 * steps_k * a_max * dt
-
-
-def _integrate_joints(
-    q: torch.Tensor,
-    v: torch.Tensor,
-    action: torch.Tensor,
-    *,
-    alive: torch.Tensor,
-    waiting: torch.Tensor,
-    steps: torch.Tensor,
-    deadline: torch.Tensor,
-    v_limit: torch.Tensor,
-    a_limit: torch.Tensor,
-    lower: torch.Tensor,
-    upper: torch.Tensor,
-    dt: float,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    v_eff = v_limit * _VEL_FD_GUARD
-    a_eff = a_limit * _ACC_FD_GUARD
-    v_high = torch.minimum(
-        torch.minimum(v + a_eff * dt, torch.maximum(v_eff, v - a_eff * dt)),
-        _max_safe_speed(upper - q, v, a_eff, dt),
-    )
-    v_low = torch.maximum(
-        torch.maximum(v - a_eff * dt, torch.minimum(-v_eff, v + a_eff * dt)),
-        -_max_safe_speed(q - lower, -v, a_eff, dt),
-    )
-    mid = 0.5 * (v_low + v_high)
-    crossed = v_low > v_high
-    v_low = torch.where(crossed, mid, v_low)
-    v_high = torch.where(crossed, mid, v_high)
-
-    rem_steps = (deadline - 1 - steps).clamp_min(0).to(q.dtype)[:, None]
-    v_horizon = a_eff * (rem_steps * dt)
-    cone = (deadline >= 15)[:, None]
-    v_low = torch.where(cone, torch.maximum(v_low, -v_horizon), v_low)
-    v_high = torch.where(cone, torch.minimum(v_high, v_horizon), v_high)
-    v_mid = 0.5 * (v_low + v_high)
-    v_low, v_high = torch.minimum(v_low, v_mid), torch.maximum(v_high, v_mid)
-
-    alive_col = alive[:, None]
-    policy_v = 0.5 * (v_low + v_high) + 0.5 * (v_high - v_low) * action
-    rest_v = torch.zeros_like(v).clamp(min=v_low, max=v_high)
-    next_v = torch.where(
-        alive_col,
-        torch.where(waiting[:, None], rest_v, policy_v),
-        torch.zeros_like(v),
-    )
-    next_q = torch.where(
-        alive_col, (q + 0.5 * dt * (v + next_v)).clamp(min=lower, max=upper), q
-    )
-    return next_q, next_v
 
 
 def _goal_reached(
@@ -215,60 +137,47 @@ def _upsample_positions(
     )
 
 
-_P = ParamSpec("_P")
-_R = TypeVar("_R")
-
-
-def _runtime_grad(
-    method: Callable[Concatenate[MotionRuntime, _P], _R],
-) -> Callable[Concatenate[MotionRuntime, _P], _R]:
-    """Never turn autograd back on inside a caller's no_grad context."""
-
-    @wraps(method)
-    def call(self: MotionRuntime, /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
-        with torch.set_grad_enabled(self.enable_grad and torch.is_grad_enabled()):
-            return method(self, *args, **kwargs)
-
-    return call
-
-
-def _runtime_format(format: str | None, enable_grad: bool) -> str | None:
-    if type(enable_grad) is not bool:
-        raise TypeError("enable_grad must be a bool")
-    if enable_grad:
-        if format not in (None, "pt2"):
-            raise ValueError("NMG input gradients require format='pt2'")
-        return "pt2"
-    return format
-
-
 class MotionRuntime:
-    """Second-order graph runner for online steps and offline rollouts.
+    """Mutable progress for one fixed sequence, including grouped arrivals.
 
-    By default execution is inference-only. With ``enable_grad=True`` the PT2
-    graph preserves first-order input gradients through continuous steps.
-    Discrete decisions (goal selection, arrival, termination) are held fixed.
+    Use :meth:`NeuralMotionGenerator.session` to share an existing graph.
+    Constructing a runtime from a bundle instead gives it ownership of the
+    graph. PT2 input gradients follow the model and the caller's grad mode.
     """
 
     def __init__(
         self,
-        bundle: ModelBundle,
+        bundle: ModelBundle | NeuralMotionGenerator,
         *,
         format: str | None = None,
-        device: str | torch.device = "cpu",
+        device: str | torch.device | None = None,
         task_config: TaskConfig | None = None,
-        enable_grad: bool = False,
+        enable_grad: bool | None = None,
         stream: torch.cuda.Stream | None = None,
     ) -> None:
-        cfg = TaskConfig() if task_config is None else task_config
-        if bundle.window_capacity > cfg.goal_capacity:
+        if isinstance(bundle, NeuralMotionGenerator):
+            if any(arg is not None for arg in (format, device, enable_grad, stream)):
+                raise ValueError(
+                    "Configure the device, format and gradients on the shared model"
+                )
+            self.model = bundle
+            self._owns_model = False
+        else:
+            self.model = NeuralMotionGenerator(
+                bundle,
+                format=format,
+                device="cpu" if device is None else device,
+                task_config=task_config,
+                enable_grad=False if enable_grad is None else enable_grad,
+                stream=stream,
+            )
+            self._owns_model = True
+        self.bundle = self.model.bundle
+        self.task_config = task_config or self.model.task_config
+        if self.bundle.window_capacity > self.task_config.goal_capacity:
             raise ValueError("model window_capacity exceeds task goal_capacity")
-        self.bundle = bundle
-        self.task_config = cfg
-        self.executor = bundle.load_executor(
-            _runtime_format(format, enable_grad), device=device, stream=stream
-        )
-        self.enable_grad = enable_grad
+        self.executor = self.model.executor
+        self.enable_grad = self.model.enable_grad
         self._closed = False
         self._has_stepped = False
 
@@ -383,24 +292,14 @@ class MotionRuntime:
         self._goal_q = goal_joint_position
         self._goal_mask = goal_mask
         self._goal_count = goal_count.clone()
-        self._v_lim = (
-            torch.tensor(
-                self.bundle.velocity_limit_rad_s, device=dev, dtype=torch.float32
-            )
-            .expand(batch, -1)
-            .clone()
-        )
-        self._a_lim = (
-            torch.tensor(
-                self.bundle.acceleration_limit_rad_s2, device=dev, dtype=torch.float32
-            )
-            .expand(batch, -1)
-            .clone()
-        )
-        self._lower = torch.tensor(self.bundle.lower, device=dev, dtype=torch.float32)
-        self._upper = torch.tensor(self.bundle.upper, device=dev, dtype=torch.float32)
 
         if groups is not None:
+            if any(not group for group in groups) or sorted(
+                row for group in groups for row in group
+            ) != list(range(batch)):
+                raise ValueError(
+                    "Waypoint groups must partition the batch into nonempty groups"
+                )
             width = max(len(g) for g in groups)
             members, valid, row_to_group = [], [], [0] * batch
             for gid, g in enumerate(groups):
@@ -430,19 +329,11 @@ class MotionRuntime:
         )
         self.termination_reason = torch.zeros(batch, dtype=torch.int64, device=dev)
         self.waiting = torch.zeros(batch, dtype=torch.bool, device=dev)
-        self._prev_action = torch.zeros(
-            (batch, self.bundle.num_joints), dtype=torch.float32, device=dev
-        )
+        self._history = self.model.init_state(joint_position, joint_velocity)
         self._q = joint_position.clone()
-        self._v = (
-            joint_velocity.clone()
-            if joint_velocity is not None
-            else torch.zeros_like(joint_position)
-        )
+        self._v = self._history.joint_velocity
         self._tcp_pos = tcp_position.clone()
         self._tcp_quat = tcp_quaternion.clone()
-        self._pending_action: torch.Tensor | None = None
-        self._pending_velocity: torch.Tensor | None = None
         self._has_stepped = False
 
     @_runtime_grad
@@ -461,13 +352,7 @@ class MotionRuntime:
         alive = self.alive
         alive_col = alive[:, None]
         obs_vel = (
-            joint_velocity
-            if joint_velocity is not None
-            else (
-                self._pending_velocity
-                if self._pending_velocity is not None
-                else torch.zeros_like(joint_position)
-            )
+            self._history.joint_velocity if joint_velocity is None else joint_velocity
         )
         self._q = torch.where(alive_col, joint_position, self._q)
         self._tcp_pos = torch.where(alive_col, tcp_position, self._tcp_pos)
@@ -478,7 +363,6 @@ class MotionRuntime:
         arrived = torch.zeros_like(self.steps, dtype=torch.bool)
         advanced = arrived
         if self._has_stepped:
-            assert self._pending_action is not None
             reached_now = _goal_reached(
                 self._q,
                 self._v,
@@ -520,49 +404,25 @@ class MotionRuntime:
             self.active_goal_index = torch.where(
                 ended, -1, self.active_goal_index + advanced.to(torch.int64)
             )
-            self._prev_action = torch.where(
-                alive_col, self._pending_action, self._prev_action
-            )
             self.waiting = latched & ~advanced & ~ended
 
         self._has_stepped = True
-        payload = {
-            "joint_position": self._q,
-            "joint_velocity": self._v,
-            "tcp_position": self._tcp_pos,
-            "tcp_quaternion": self._tcp_quat,
-            "previous_action": self._prev_action,
-            "velocity_limit": self._v_lim,
-            "acceleration_limit": self._a_lim,
-            **self._goal_window(self.bundle.window_capacity),
-        }
-        raw_out = (
-            torch.zeros_like(self._q)
-            if hold_only
-            else self.executor(payload)["normalized_action"]
-        )
-        action = torch.where((self.alive & ~self.waiting)[:, None], raw_out, 0.0).clamp(
-            -1.0, 1.0
-        )
-        target_q, target_v = _integrate_joints(
+        command, self._history = self.model._command(
             self._q,
             self._v,
-            action,
+            self._tcp_pos,
+            self._tcp_quat,
+            self._history.previous_action,
+            self._goal_window(self.bundle.window_capacity),
             alive=self.alive,
             waiting=self.waiting,
             steps=self.steps,
             deadline=self.deadline,
-            v_limit=self._v_lim,
-            a_limit=self._a_lim,
-            lower=self._lower,
-            upper=self._upper,
-            dt=self.bundle.control_dt_s,
+            hold_only=hold_only,
         )
-        self._pending_action = action.clone()
-        self._pending_velocity = target_v.clone()
         return StepResult(
-            joint_target=target_q,
-            joint_velocity_target=target_v,
+            joint_target=command.joint_target,
+            joint_velocity_target=command.joint_velocity_target,
             arrived=arrived,
             reached=advanced,
             goal_index_before=goal_index_before,
@@ -662,4 +522,5 @@ class MotionRuntime:
     def close(self) -> None:
         if not self._closed:
             self._closed = True
-            self.executor.close()
+            if self._owns_model:
+                self.model.close()
