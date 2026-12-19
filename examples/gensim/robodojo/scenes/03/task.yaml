@@ -71,3 +71,4 @@ task_program:
       motion: {sample_count: 26, velocity_limit: 2.4, acceleration_limit: 14.0}
       tracking: {in_flight_max_abs_error: 0.18}
 collection: {max_attempts: 1}
+evaluation: {component: evaluation.yaml}

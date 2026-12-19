@@ -95,3 +95,4 @@ task_program:
       tracking: {in_flight_max_abs_error: 0.1808769941329956}
       recovery: {max_replans: 2}
 collection: {max_attempts: 1}
+evaluation: {component: evaluation.yaml}

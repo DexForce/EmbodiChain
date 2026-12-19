@@ -21,11 +21,23 @@ scenes use Default.
   `park` resolves from the robot's initial joint positions. Tasks with native
   evaluation components include an `evaluation.yaml`.
 
+## Interpreting a successful run
+
+Check the final rules in each deployment before using completion as a label
+for a demonstration. [Scene 03](scenes/03/evaluation.yaml) checks both T blocks
+after the swap. [Scene 05](scenes/05/evaluation.yaml) checks the base position,
+the horizontal offsets and the support heights of the ordered stack.
+[Scene 17](scenes/17/evaluation.yaml) checks the headset bridge, the laptop in
+its slot and the lid as well as both arms.
+
+A completed program alone cannot establish every physical goal. Deployments
+without an evaluation component need independent verification of the final
+state. The reference replay also checks task-specific events during motion.
+
 ## Replay from an empty directory
 
-Install EmbodiChain from this checkout with its simulation dependencies. The
-reference validation used DexSim Engine 0.7.0rc1. Install the Hugging Face CLI
-for asset download.
+Install EmbodiChain from this checkout with its simulation dependencies. This
+revision uses DexSim Engine 0.7.0. Install the Hugging Face CLI for downloads.
 
 Run from the repository root with any scene number from `01` through `50`.
 
