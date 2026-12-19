@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.objects import Robot
     from embodichain.lab.sim.motion.planners import NeuralPlanner, PlanState
-    from embodichain.planning.nmg import ModelBundle
+    from embodichain.learning.inference.nmg import ModelBundle
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
 MAX_STEPS_PER_TARGET = 120
@@ -53,7 +53,7 @@ def play_closed_loop(
     markers: TrajectoryMarkers | None,
 ) -> dict[str, object]:
     """Step the exported policy online against live simulator measurements."""
-    from embodichain.planning.nmg import (
+    from embodichain.learning.inference.nmg import (
         MotionRuntime,
         TaskConfig,
     )

@@ -1,8 +1,12 @@
 # Neural Motion Generator integration
 
 The built-in `provider="nmg"` runs the public Franka FR3 and PiPER V100 policies
-without installing the external `nmg` package. Set `pretrained` to `"franka"`
-or `"piper"` to download a pinned v2 bundle from
+without installing an external `nmg` package. The core SDK includes
+`embodichain.learning.inference.nmg`. Standalone PT2 inference uses PyTorch.
+For ONNX, install ONNX Runtime. The simulation demos also use the official
+robot presets from `embodichain-extensions`.
+
+Set `pretrained` to `"franka"` or `"piper"` to download a pinned v2 bundle from
 [GS-World/nmg](https://huggingface.co/GS-World/nmg). The provider verifies
 SHA-256 digests for the manifest and selected export. ONNX is the default.
 Use `format="pt2"` for a PyTorch export.
@@ -16,7 +20,7 @@ revisions and offline cache lookups.
 
 ## Responsibilities
 
-The public `embodichain.planning.nmg.ModelBundle` verifies the manifest and
+The public `embodichain.learning.inference.nmg.ModelBundle` verifies the manifest and
 export digests. `TensorGraphExecutor` runs one policy step on named physical
 tensors. `MotionRuntime` integrates joint commands, advances goals and optionally
 upsamples the trajectory. `NeuralPlanner` maps the scene frames and retimes the
@@ -78,7 +82,7 @@ The same loaded executor can serve gradient and inference calls.
 
 ```python
 import torch
-from embodichain.planning.nmg import ModelBundle
+from embodichain.learning.inference.nmg import ModelBundle
 
 bundle = ModelBundle.from_pretrained("franka", format="pt2")
 with bundle.load_executor(device="cpu") as policy:

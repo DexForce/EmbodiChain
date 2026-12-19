@@ -1,7 +1,9 @@
 # NMG bundle examples
 
 These examples use EmbodiChain's built-in `provider="nmg"` without the
-external `nmg` package. By default each example downloads a pinned Franka FR3
+external `nmg` package. The core SDK provides `embodichain.learning.inference.nmg`.
+The simulation examples use robot presets from `embodichain-extensions`.
+By default each example downloads a pinned Franka FR3
 or PiPER V100 v2 bundle from [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 and checks the SHA-256 digests. Install ONNX Runtime for the default ONNX
 backend or select `--format pt2` with PyTorch 2.11. To use a local bundle,

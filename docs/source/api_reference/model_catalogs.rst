@@ -18,11 +18,11 @@ Neural Motion Generator
 -----------------------
 
 The built-in ``nmg`` provider runs verified NMG v2 graphs without the external
-training package. Use :mod:`embodichain.planning.nmg` to load a policy without
+training package. Use :mod:`embodichain.learning.inference.nmg` to load a policy without
 a scene. The :doc:`NMG integration guide </resources/models/policy/nmg>`
 covers retiming, input gradients and the optional simulation examples.
 
-.. currentmodule:: embodichain.planning.nmg
+.. currentmodule:: embodichain.learning.inference.nmg
 
 .. autosummary::
 

@@ -41,14 +41,10 @@ from embodichain.lab.sim.motion.planners import (
     PlanState,
 )
 from embodichain.lab.sim.sim_manager import SimulationManager
+from embodichain.learning.inference.nmg import ModelBundle, MotionRuntime, TaskConfig
 from embodichain.planner_registry import (
     create_neural_provider,
     register_neural_provider,
-)
-from embodichain.planning._nmg_onnx import (
-    OnnxModelBundle,
-    OnnxMotionRuntime,
-    OnnxTaskConfig,
 )
 
 pytestmark = pytest.mark.no_sim
@@ -58,7 +54,7 @@ def test_pretrained_download_rejects_corrupt_public_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A mismatched Hub response must never populate the verified cache."""
-    from embodichain.planning import _nmg_onnx
+    from embodichain.learning.inference.nmg import _bundle
 
     corrupt = tmp_path / "corrupt.json"
     corrupt.write_bytes(b"{}")
@@ -71,10 +67,10 @@ def test_pretrained_download_rejects_corrupt_public_manifest(
         assert filename == "v2/piper/manifest.json"
         return str(corrupt)
 
-    monkeypatch.setattr(_nmg_onnx, "hf_hub_download", download)
+    monkeypatch.setattr(_bundle, "hf_hub_download", download)
     cache = tmp_path / "cache"
     with pytest.raises(ValueError, match="SHA256 mismatch"):
-        OnnxModelBundle.from_pretrained("piper", format="pt2", cache_dir=cache)
+        ModelBundle.from_pretrained("piper", format="pt2", cache_dir=cache)
     assert not list(cache.rglob("manifest.json"))
 
 
@@ -573,11 +569,11 @@ def test_online_runtime_step_and_validation(bundle_fixture, monkeypatch, tmp_pat
             )
         ],
     )
-    bundle = OnnxModelBundle.load(bundle_dir, expected_manifest_sha256=manifest_sha)
+    bundle = ModelBundle.load(bundle_dir, expected_manifest_sha256=manifest_sha)
     assert bundle.resolve_format() == fmt
 
     with pytest.raises(ValueError, match="Manifest SHA256 mismatch"):
-        OnnxModelBundle.load(bundle_dir, expected_manifest_sha256="0" * 64)
+        ModelBundle.load(bundle_dir, expected_manifest_sha256="0" * 64)
     with pytest.raises(ValueError, match="format='onnx' or 'pt2'"):
         create_neural_provider(
             "nmg",
@@ -600,11 +596,11 @@ def test_online_runtime_step_and_validation(bundle_fixture, monkeypatch, tmp_pat
     q = torch.zeros(1, 2)
     tcp_pos = torch.zeros(1, 3)
     tcp_quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
-    with OnnxMotionRuntime.from_bundle(
+    with MotionRuntime.from_bundle(
         bundle,
         format=fmt,
         device="cpu",
-        task_config=OnnxTaskConfig(steps_per_goal=60),
+        task_config=TaskConfig(steps_per_goal=60),
     ) as runtime:
         runtime.reset(
             q,
@@ -630,12 +626,12 @@ def test_online_runtime_step_and_validation(bundle_fixture, monkeypatch, tmp_pat
     shutil.copytree(bundle_dir, tampered_dir)
     (tampered_dir / f"policy.{fmt}").write_bytes(b"corrupted")
     with pytest.raises(ValueError, match="Artifact SHA256 mismatch"):
-        OnnxModelBundle.load(tampered_dir)
+        ModelBundle.load(tampered_dir)
 
 
 def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
     """A cached ONNX sibling must not replace an explicitly requested PT2 graph."""
-    from embodichain.planning import _nmg_onnx, nmg
+    from embodichain.learning.inference.nmg import _bundle
 
     root, _ = _write_proportional_bundle(tmp_path / "both", fmt="pt2")
     manifest = root / "manifest.json"
@@ -650,14 +646,12 @@ def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
     }
     manifest.write_text(json.dumps(data))
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    monkeypatch.setattr(_bundle, "download_pretrained_bundle", lambda *args, **kw: root)
     monkeypatch.setattr(
-        _nmg_onnx, "download_pretrained_onnx_bundle", lambda *args, **kw: root
-    )
-    monkeypatch.setattr(
-        _nmg_onnx, "PRETRAINED_ONNX_BUNDLES", {"fixture": ("fixture", digest, {})}
+        _bundle, "PRETRAINED_BUNDLES", {"fixture": ("fixture", digest, {})}
     )
 
-    bundle = nmg.ModelBundle.from_pretrained("fixture", format="pt2")
+    bundle = ModelBundle.from_pretrained("fixture", format="pt2")
     with bundle.load_executor() as policy:
         assert policy.capabilities.supports_autograd
         inputs = {

@@ -14,448 +14,28 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Built-in exported-graph (ONNX / PT2) neural planning bundle runtime."""
+"""Online steps and batched rollouts for NMG physical-input policies."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from functools import wraps
-import hashlib
-import json
-import math
-import os
-from pathlib import Path, PurePosixPath
-import re
-import shutil
-from types import MappingProxyType
-from typing import Any, Concatenate, ParamSpec, TypeVar, cast
+from pathlib import Path
+from typing import Concatenate, ParamSpec, TypeVar
 
-from huggingface_hub import hf_hub_download
 import torch
 
-from embodichain.data.constants import _NMG_REPO_ID
-from embodichain.learning.inference import (
-    TensorGraphExecutor,
-    TensorSignature,
-    TensorSpec,
-)
-from embodichain.planning._neural import (
-    NeuralModelSpec,
-    NeuralPlanOutput,
-    NeuralPlanRequest,
-    NeuralSceneBinding,
-    NeuralTrajectoryOptions,
-)
+from embodichain.neural_planning import NeuralPlanOutput
 from embodichain.utils.math import quat_from_matrix
+from ._bundle import ModelBundle
 
-__all__ = [
-    "PRETRAINED_ONNX_BUNDLES",
-    "OnnxModelBundle",
-    "OnnxTaskConfig",
-    "OnnxStepResult",
-    "OnnxMotionRuntime",
-    "create_onnx_provider",
-    "download_pretrained_onnx_bundle",
-]
-
-_HF_ENDPOINT = "https://huggingface.co"
-_REVISION = "a6849fe3bbfc788242ad9a827916a6b6a6dfc3c5"
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
-_EXPORT_FORMATS = {"onnx": ".onnx", "pt2": ".pt2"}
-_MODALITIES = ("joint", "position", "orientation", "pose")
-_ALLOWED_PROVIDER_FIELDS = frozenset(
-    {
-        "bundle_path",
-        "enable_grad",
-        "pretrained",
-        "format",
-        "expected_manifest_sha256",
-        "task_config",
-        "bindings",
-        "trajectory",
-        "cache_dir",
-        "endpoint",
-        "token",
-        "local_files_only",
-    }
-)
 _VEL_FD_GUARD = 0.9995
 _ACC_FD_GUARD = 0.994
 
-PRETRAINED_ONNX_BUNDLES: Mapping[
-    str, tuple[str, str, Mapping[str, tuple[str, str]]]
-] = MappingProxyType(
-    {
-        "franka": (
-            "v2/franka",
-            "e6072df1d2e9a5917841fc9c2769bb38c9347c8d3c0427dd562e3c0ef9a588ff",
-            MappingProxyType(
-                {
-                    "onnx": (
-                        "policy.onnx",
-                        "91fa39ecfd9bace9911e14b9c5bd792d5d55d0d69059dcb291024b152e993b93",
-                    ),
-                    "pt2": (
-                        "policy.pt2",
-                        "013d716a2edb6ace5f6a9ac6e0d419142d120bb14be936224053b22266ce428a",
-                    ),
-                }
-            ),
-        ),
-        "piper": (
-            "v2/piper",
-            "a5d415d4ebb30ffc57068fa845c24138ac435a0e6b859c4e4c46efb8c1d26393",
-            MappingProxyType(
-                {
-                    "onnx": (
-                        "policy.onnx",
-                        "61f65ff3284f15bfd31c628267f7e162f98447502a52269bd7208584542059a9",
-                    ),
-                    "pt2": (
-                        "policy.pt2",
-                        "5679cfa6db6d27638954cc850248fdfdc62acd17cad368e1533062d26ed1de1a",
-                    ),
-                }
-            ),
-        ),
-    }
-)
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _check_digest(value: Any, name: str) -> str:
-    if not isinstance(value, str) or not _HEX64.match(value):
-        raise ValueError(f"{name} must be a 64-character lowercase SHA256 digest")
-    return value
-
-
-def _safe_bundle_file(root: Path, name: Any, *, must_exist: bool) -> Path:
-    if not isinstance(name, str) or not name or "\\" in name:
-        raise ValueError("Bundle artifact path must be a relative POSIX filename")
-    rel = PurePosixPath(name)
-    if rel.is_absolute() or any(part in ("", ".", "..") for part in rel.parts):
-        raise ValueError("Bundle artifact path cannot escape bundle directory")
-    candidate = root.joinpath(*rel.parts)
-    if must_exist:
-        resolved = candidate.resolve(strict=True)
-        if not resolved.is_relative_to(root) or not resolved.is_file():
-            raise ValueError("Bundle artifact file must exist inside the bundle")
-        return resolved
-    return candidate
-
-
-def download_pretrained_onnx_bundle(
-    name: str,
-    *,
-    format: str = "onnx",
-    cache_dir: str | Path | None = None,
-    endpoint: str | None = None,
-    token: str | None = None,
-    local_files_only: bool = False,
-) -> Path:
-    """Download and SHA256-verify an official pretrained ONNX/PT2 bundle."""
-    if name not in PRETRAINED_ONNX_BUNDLES:
-        raise ValueError(
-            f"Unknown pretrained bundle {name!r}; available: {sorted(PRETRAINED_ONNX_BUNDLES)}"
-        )
-    if format not in _EXPORT_FORMATS:
-        raise ValueError("format must be 'onnx' or 'pt2'")
-    prefix, manifest_sha, format_files = PRETRAINED_ONNX_BUNDLES[name]
-    art_file, art_sha = format_files[format]
-    base = (
-        Path(cache_dir).expanduser()
-        if cache_dir is not None
-        else Path(
-            os.environ.get("EMBODICHAIN_NMG_CACHE_DIR")
-            or (
-                Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-                / "embodichain"
-                / "nmg"
-            )
-        ).expanduser()
-    )
-    target_dir = base / "pretrained" / name / _REVISION[:12]
-    target_dir.mkdir(parents=True, exist_ok=True)
-    resolved_endpoint = (
-        endpoint or os.environ.get("HF_ENDPOINT") or _HF_ENDPOINT
-    ).rstrip("/")
-    resolved_token = (
-        token if token is not None else (os.environ.get("HF_TOKEN") or None)
-    )
-
-    for filename, expected_sha in (
-        ("manifest.json", manifest_sha),
-        (art_file, art_sha),
-    ):
-        dest = target_dir / filename
-        if dest.is_file() and _sha256(dest) == expected_sha:
-            continue
-        cached = Path(
-            hf_hub_download(
-                repo_id=_NMG_REPO_ID,
-                filename=f"{prefix}/{filename}",
-                revision=_REVISION,
-                token=resolved_token,
-                endpoint=resolved_endpoint,
-                cache_dir=base / ".hub",
-                local_files_only=local_files_only,
-            )
-        )
-        if _sha256(cached) != expected_sha:
-            raise ValueError(f"SHA256 mismatch for downloaded {prefix}/{filename}")
-        tmp = target_dir / f".{filename}.{os.getpid()}.part"
-        shutil.copyfile(cached, tmp)
-        os.replace(tmp, dest)
-    return target_dir
-
-
-def _policy_signature(dof: int, window_capacity: int) -> TensorSignature:
-    f32, boolean = torch.float32, torch.bool
-    return TensorSignature(
-        inputs={
-            "joint_position": TensorSpec(f32, ("batch", dof)),
-            "joint_velocity": TensorSpec(f32, ("batch", dof)),
-            "tcp_position": TensorSpec(f32, ("batch", 3)),
-            "tcp_quaternion": TensorSpec(f32, ("batch", 4)),
-            "previous_action": TensorSpec(f32, ("batch", dof)),
-            "velocity_limit": TensorSpec(f32, ("batch", dof)),
-            "acceleration_limit": TensorSpec(f32, ("batch", dof)),
-            "target_position": TensorSpec(f32, ("batch", window_capacity, 3)),
-            "target_quaternion": TensorSpec(f32, ("batch", window_capacity, 4)),
-            "target_joint_position": TensorSpec(f32, ("batch", window_capacity, dof)),
-            "valid": TensorSpec(boolean, ("batch", window_capacity)),
-            "position_required": TensorSpec(boolean, ("batch", window_capacity)),
-            "orientation_required": TensorSpec(boolean, ("batch", window_capacity)),
-            "joint_required": TensorSpec(boolean, ("batch", window_capacity)),
-            "stop_required": TensorSpec(boolean, ("batch", window_capacity)),
-        },
-        outputs={"normalized_action": TensorSpec(f32, ("batch", dof))},
-    )
-
 
 @dataclass(frozen=True)
-class OnnxModelBundle:
-    """Verified ``manifest.json`` + exported ``policy.onnx`` / ``policy.pt2`` bundle."""
-
-    root: Path
-    manifest_sha256: str
-    joint_names: tuple[str, ...]
-    lower: tuple[float, ...]
-    upper: tuple[float, ...]
-    velocity_limit_rad_s: tuple[float, ...]
-    acceleration_limit_rad_s2: tuple[float, ...]
-    control_dt_s: float
-    tcp_link: str
-    policy_reference_link: str
-    tcp_offset: tuple[float, ...]
-    policy_reference_offset: tuple[float, ...]
-    window_capacity: int
-    batch_size_range: tuple[int, int]
-    artifacts: Mapping[str, tuple[str, str]]
-    preferred_format: str | None = None
-
-    @property
-    def num_joints(self) -> int:
-        return len(self.joint_names)
-
-    @classmethod
-    def from_pretrained(
-        cls,
-        name: str,
-        *,
-        format: str = "onnx",
-        cache_dir: str | Path | None = None,
-        endpoint: str | None = None,
-        token: str | None = None,
-        local_files_only: bool = False,
-    ) -> OnnxModelBundle:
-        """Verify a pinned export and retain the selected format for later loads."""
-        directory = download_pretrained_onnx_bundle(
-            name,
-            format=format,
-            cache_dir=cache_dir,
-            endpoint=endpoint,
-            token=token,
-            local_files_only=local_files_only,
-        )
-        bundle = cls.load(
-            directory, expected_manifest_sha256=PRETRAINED_ONNX_BUNDLES[name][1]
-        )
-        return replace(bundle, preferred_format=format)
-
-    @classmethod
-    def load(
-        cls, path: str | Path, *, expected_manifest_sha256: str | None = None
-    ) -> OnnxModelBundle:
-        """Verify a local manifest and its available exports before use."""
-        manifest = Path(path)
-        if manifest.is_dir():
-            manifest = manifest / "manifest.json"
-        expected_root = manifest.parent.resolve(strict=True)
-        manifest = manifest.resolve(strict=True)
-        if manifest.parent != expected_root:
-            raise ValueError("Manifest symlink cannot escape the bundle directory")
-        raw = manifest.read_bytes()
-        fingerprint = hashlib.sha256(raw).hexdigest()
-        if expected_manifest_sha256 is not None and fingerprint != _check_digest(
-            expected_manifest_sha256.lower(), "expected_manifest_sha256"
-        ):
-            raise ValueError("Manifest SHA256 mismatch")
-
-        data = json.loads(raw)
-        if (
-            not isinstance(data, dict)
-            or data.get("schema_version") != 1
-            or data.get("input_contract") != "nmg-physical-inputs"
-        ):
-            raise ValueError("Unsupported model bundle manifest contract")
-
-        window_capacity = (
-            data.get("model", {}).get("parameters", {}).get("window_capacity")
-        )
-        if type(window_capacity) is not int or window_capacity < 1:
-            raise ValueError("window_capacity must be a positive integer")
-        ctrl = data.get("control", {})
-        joint_names = tuple(ctrl["joint_names"])
-        dof = len(joint_names)
-        control_dt_s = float(ctrl["control_dt_s"])
-        v_lim = tuple(float(v) for v in ctrl["velocity_limit_rad_s"])
-        a_lim = tuple(float(a) for a in ctrl["acceleration_limit_rad_s2"])
-        if (
-            control_dt_s <= 0
-            or len(v_lim) != dof
-            or len(a_lim) != dof
-            or any(v <= 0 or not math.isfinite(v) for v in v_lim)
-            or any(a <= 0 or not math.isfinite(a) for a in a_lim)
-        ):
-            raise ValueError("Invalid control limits or control_dt_s in manifest")
-
-        artifacts = data.get("artifacts", {})
-        if not isinstance(artifacts, dict) or not (
-            set(artifacts) & set(_EXPORT_FORMATS)
-        ):
-            raise ValueError("Bundle must declare an onnx or pt2 artifact")
-        parsed_artifacts: dict[str, tuple[str, str]] = {}
-        max_batch: int | None = None
-        present_export = False
-        for fmt, entry in artifacts.items():
-            if fmt not in (*_EXPORT_FORMATS, "weights") or not isinstance(entry, dict):
-                raise ValueError(f"Unsupported bundle artifact format {fmt!r}")
-            rel_path = _safe_bundle_file(
-                manifest.parent, entry.get("file"), must_exist=False
-            )
-            art_sha = _check_digest(entry.get("sha256"), f"artifacts.{fmt}.sha256")
-            if rel_path.is_file():
-                if _sha256(rel_path) != art_sha:
-                    raise ValueError(f"Artifact SHA256 mismatch: {entry['file']}")
-                if fmt in _EXPORT_FORMATS:
-                    present_export = True
-            b_range = entry.get("batch_size_range")
-            if (
-                not isinstance(b_range, list)
-                or len(b_range) != 2
-                or b_range[0] != 1
-                or type(b_range[1]) is not int
-                or b_range[1] < 2
-            ):
-                raise ValueError("batch_size_range must be [1, maximum]")
-            max_batch = b_range[1] if max_batch is None else min(max_batch, b_range[1])
-            if fmt in _EXPORT_FORMATS:
-                parsed_artifacts[fmt] = (entry["file"], art_sha)
-        if not present_export or max_batch is None:
-            raise ValueError("Exported artifact file must exist inside the bundle")
-
-        bundle = cls(
-            root=manifest.parent,
-            manifest_sha256=fingerprint,
-            joint_names=joint_names,
-            lower=tuple(float(v) for v in ctrl["lower"]),
-            upper=tuple(float(v) for v in ctrl["upper"]),
-            velocity_limit_rad_s=v_lim,
-            acceleration_limit_rad_s2=a_lim,
-            control_dt_s=control_dt_s,
-            tcp_link=ctrl["tcp_link"],
-            policy_reference_link=ctrl["policy_reference_link"],
-            tcp_offset=tuple(float(v) for v in ctrl["tcp_offset"]),
-            policy_reference_offset=tuple(
-                float(v) for v in ctrl["policy_reference_offset"]
-            ),
-            window_capacity=window_capacity,
-            batch_size_range=(1, max_batch),
-            artifacts=MappingProxyType(parsed_artifacts),
-        )
-        bundle.to_model_spec(goal_capacity=max(12, window_capacity))
-        return bundle
-
-    def to_model_spec(self, *, goal_capacity: int) -> NeuralModelSpec:
-        return NeuralModelSpec(
-            identity=self.manifest_sha256,
-            joint_names=self.joint_names,
-            lower=self.lower,
-            upper=self.upper,
-            reference_link=self.policy_reference_link,
-            reference_offset=self.policy_reference_offset,
-            tcp_link=self.tcp_link,
-            tcp_offset=self.tcp_offset,
-            modalities=_MODALITIES,
-            window_capacity=self.window_capacity,
-            goal_capacity=goal_capacity,
-            batch_size_range=self.batch_size_range,
-            velocity_limit_rad_s=self.velocity_limit_rad_s,
-            acceleration_limit_rad_s2=self.acceleration_limit_rad_s2,
-        )
-
-    def resolve_format(self, format: str | None = None) -> str:
-        """Prefer the requested export even if another format shares the cache."""
-        if format is None:
-            format = self.preferred_format
-        if format is None:
-            for candidate in ("onnx", "pt2"):
-                if (
-                    candidate in self.artifacts
-                    and (self.root / self.artifacts[candidate][0]).is_file()
-                ):
-                    return candidate
-            raise ValueError("Bundle has no local onnx or pt2 artifact")
-        if format not in _EXPORT_FORMATS:
-            raise ValueError(
-                f"Built-in NMG provider supports format='onnx' or 'pt2' (received {format!r})"
-            )
-        if format not in self.artifacts:
-            raise ValueError(f"Bundle does not declare {format!r} artifact")
-        if not (self.root / self.artifacts[format][0]).is_file():
-            raise FileNotFoundError(
-                f"NMG bundle is missing the selected {format!r} file"
-            )
-        return format
-
-    def load_executor(
-        self,
-        format: str | None = None,
-        *,
-        device: str | torch.device = "cpu",
-        stream: torch.cuda.Stream | None = None,
-    ) -> TensorGraphExecutor:
-        """Open the verified policy. PT2 freezes weights and respects the caller's grad mode."""
-        selected = self.resolve_format(format)
-        filename, expected_sha = self.artifacts[selected]
-        path = _safe_bundle_file(self.root, filename, must_exist=True)
-        return TensorGraphExecutor(
-            path,
-            _policy_signature(self.num_joints, self.window_capacity),
-            format=cast(Any, selected),
-            device=device,
-            stream=stream,
-            expected_sha256=expected_sha,
-        )
-
-
-@dataclass(frozen=True)
-class OnnxTaskConfig:
+class TaskConfig:
     """Waypoint tolerances and step budget for second-order closed-loop rollouts."""
 
     goal_capacity: int = 12
@@ -468,7 +48,7 @@ class OnnxTaskConfig:
 
 
 @dataclass(frozen=True)
-class OnnxStepResult:
+class StepResult:
     """Single-step second-order command and goal progression flags."""
 
     joint_target: torch.Tensor
@@ -546,7 +126,7 @@ def _goal_reached(
     tcp_pos: torch.Tensor,
     tcp_quat: torch.Tensor,
     win: dict[str, torch.Tensor],
-    cfg: OnnxTaskConfig,
+    cfg: TaskConfig,
 ) -> torch.Tensor:
     valid = win["valid"][:, 0]
     pos_req = win["position_required"][:, 0] & valid
@@ -640,12 +220,12 @@ _R = TypeVar("_R")
 
 
 def _runtime_grad(
-    method: Callable[Concatenate[OnnxMotionRuntime, _P], _R],
-) -> Callable[Concatenate[OnnxMotionRuntime, _P], _R]:
+    method: Callable[Concatenate[MotionRuntime, _P], _R],
+) -> Callable[Concatenate[MotionRuntime, _P], _R]:
     """Never turn autograd back on inside a caller's no_grad context."""
 
     @wraps(method)
-    def call(self: OnnxMotionRuntime, /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
+    def call(self: MotionRuntime, /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         with torch.set_grad_enabled(self.enable_grad and torch.is_grad_enabled()):
             return method(self, *args, **kwargs)
 
@@ -662,7 +242,7 @@ def _runtime_format(format: str | None, enable_grad: bool) -> str | None:
     return format
 
 
-class OnnxMotionRuntime:
+class MotionRuntime:
     """Second-order graph runner for online steps and offline rollouts.
 
     By default execution is inference-only. With ``enable_grad=True`` the PT2
@@ -672,15 +252,15 @@ class OnnxMotionRuntime:
 
     def __init__(
         self,
-        bundle: OnnxModelBundle,
+        bundle: ModelBundle,
         *,
         format: str | None = None,
         device: str | torch.device = "cpu",
-        task_config: OnnxTaskConfig | None = None,
+        task_config: TaskConfig | None = None,
         enable_grad: bool = False,
         stream: torch.cuda.Stream | None = None,
     ) -> None:
-        cfg = OnnxTaskConfig() if task_config is None else task_config
+        cfg = TaskConfig() if task_config is None else task_config
         if bundle.window_capacity > cfg.goal_capacity:
             raise ValueError("model window_capacity exceeds task goal_capacity")
         self.bundle = bundle
@@ -695,19 +275,17 @@ class OnnxMotionRuntime:
     @classmethod
     def from_bundle(
         cls,
-        bundle: OnnxModelBundle | str | Path,
+        bundle: ModelBundle | str | Path,
         *,
         format: str | None = None,
         device: str | torch.device = "cpu",
-        task_config: OnnxTaskConfig | None = None,
+        task_config: TaskConfig | None = None,
         enable_grad: bool = False,
         stream: torch.cuda.Stream | None = None,
-    ) -> OnnxMotionRuntime:
+    ) -> MotionRuntime:
         """Load a verified bundle, selecting PT2 when input gradients are requested."""
         resolved = (
-            bundle
-            if isinstance(bundle, OnnxModelBundle)
-            else OnnxModelBundle.load(bundle)
+            bundle if isinstance(bundle, ModelBundle) else ModelBundle.load(bundle)
         )
         return cls(
             resolved,
@@ -718,7 +296,7 @@ class OnnxMotionRuntime:
             stream=stream,
         )
 
-    def __enter__(self) -> OnnxMotionRuntime:
+    def __enter__(self) -> MotionRuntime:
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -876,7 +454,7 @@ class OnnxMotionRuntime:
         joint_velocity: torch.Tensor | None = None,
         *,
         hold_only: bool = False,
-    ) -> OnnxStepResult:
+    ) -> StepResult:
         """Update progress from an observation, then issue the next joint targets."""
         if self._closed:
             raise RuntimeError("Motion runtime is closed")
@@ -982,7 +560,7 @@ class OnnxMotionRuntime:
         )
         self._pending_action = action.clone()
         self._pending_velocity = target_v.clone()
-        return OnnxStepResult(
+        return StepResult(
             joint_target=target_q,
             joint_velocity_target=target_v,
             arrived=arrived,
@@ -1085,104 +663,3 @@ class OnnxMotionRuntime:
         if not self._closed:
             self._closed = True
             self.executor.close()
-
-
-class _OnnxNmgProvider:
-    """Built-in ``NeuralPlanner`` provider backed by ``OnnxMotionRuntime``."""
-
-    def __init__(
-        self, config: Mapping[str, object], *, device: str | torch.device
-    ) -> None:
-        if not isinstance(config, Mapping) or set(config) - _ALLOWED_PROVIDER_FIELDS:
-            raise ValueError(
-                f"NMG provider fields must be within {sorted(_ALLOWED_PROVIDER_FIELDS)}"
-            )
-        has_path = config.get("bundle_path") is not None
-        has_pretrained = config.get("pretrained") is not None
-        if has_path == has_pretrained:
-            raise ValueError(
-                "NMG provider requires exactly one of 'bundle_path' or 'pretrained'"
-            )
-        fmt = config.get("format")
-        if fmt not in (None, "onnx", "pt2"):
-            raise ValueError(
-                f"Built-in NMG provider supports format='onnx' or 'pt2' (received {fmt!r})"
-            )
-        enable_grad = cast(bool, config.get("enable_grad", False))
-        selected_fmt = _runtime_format(cast(str | None, fmt), enable_grad)
-        digest = config.get("expected_manifest_sha256")
-        if digest is not None and not isinstance(digest, str):
-            raise TypeError("expected_manifest_sha256 must be a string")
-
-        if has_path:
-            path = config["bundle_path"]
-            if not isinstance(path, (str, Path)):
-                raise TypeError("bundle_path must be a path")
-            bundle = OnnxModelBundle.load(path, expected_manifest_sha256=digest)
-        else:
-            name = config["pretrained"]
-            if not isinstance(name, str) or not name:
-                raise TypeError("pretrained must be a nonempty bundle identifier")
-            bundle = OnnxModelBundle.from_pretrained(
-                name,
-                format=selected_fmt or "onnx",
-                cache_dir=cast(str | Path | None, config.get("cache_dir")),
-                endpoint=cast(str | None, config.get("endpoint")),
-                token=cast(str | None, config.get("token")),
-                local_files_only=bool(config.get("local_files_only", False)),
-            )
-            if digest is not None and bundle.manifest_sha256 != digest.lower():
-                raise ValueError("Manifest SHA256 mismatch")
-
-        task_values = config.get("task_config", {})
-        if not isinstance(task_values, Mapping):
-            raise TypeError("task_config must be a mapping")
-        task = OnnxTaskConfig(**cast(Mapping[str, Any], task_values))
-
-        bindings = config.get("bindings", {})
-        if not isinstance(bindings, Mapping):
-            raise TypeError("bindings must map control part names to scene bindings")
-        self.scene_bindings = {
-            part: NeuralSceneBinding(**cast(Mapping[str, Any], val))
-            for part, val in bindings.items()
-        }
-
-        raw_traj = config.get("trajectory", {})
-        if not isinstance(raw_traj, Mapping):
-            raise TypeError("trajectory must be a mapping")
-        traj_dict = dict(cast(Mapping[str, Any], raw_traj))
-        traj_dict.setdefault("dt", bundle.control_dt_s)
-        # Empty constraints select model defaults in the scene planner.
-        # An explicit None requests nominal policy timing instead.
-        traj_dict.setdefault("constraints", {})
-        self.trajectory_options = NeuralTrajectoryOptions(**traj_dict)
-        self.model_spec = bundle.to_model_spec(goal_capacity=task.goal_capacity)
-        self.runtime = OnnxMotionRuntime(
-            bundle,
-            format=selected_fmt,
-            device=device,
-            task_config=task,
-            enable_grad=enable_grad,
-        )
-
-    def plan(self, request: NeuralPlanRequest) -> NeuralPlanOutput:
-        return self.runtime.rollout(
-            request.initial_q,
-            request.goal_position,
-            request.goal_quaternion,
-            request.goal_joint_position,
-            request.goal_mask,
-            request.goal_count,
-            request.forward_kinematics,
-            sample_dt=float(self.trajectory_options.dt),
-            groups=request.groups,
-        )
-
-    def close(self) -> None:
-        self.runtime.close()
-
-
-def create_onnx_provider(
-    config: Mapping[str, object], *, device: Any
-) -> _OnnxNmgProvider:
-    return _OnnxNmgProvider(config, device=device)

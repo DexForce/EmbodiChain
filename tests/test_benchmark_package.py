@@ -101,6 +101,7 @@ def _install_benchmark(workspace: Path, wheel: Path, extension_wheel: Path) -> P
             if req.marker is None or req.marker.evaluate({"extra": ""})
         )
         assert not any(name.startswith("embodichain/extensions/") for name in entries)
+        assert not any(name.startswith("embodichain/planning/") for name in entries)
         assert "embodichain/cli/benchmark.py" in entries
         assert "embodichain/toolkits/assembly/native.py" in entries
         assert not any(
@@ -202,6 +203,9 @@ sys.path.insert(0, sys.argv[1])
 from embodichain.robot_registry import list_robot_cfgs
 assert list_robot_cfgs() == ("DualArmRobot",)
 assert find_spec("embodichain.extensions") is None
+from embodichain import planner_registry
+assert "nmg" in planner_registry.neural_provider_names()
+assert "torch" not in sys.modules
 assert not metadata.entry_points(group="embodichain.tasks")
 assert not metadata.entry_points(group="dexsim.newton_solvers")
 from embodichain.cli.benchmark import main
@@ -292,8 +296,7 @@ from embodichain.cli.benchmark import main as benchmark_cli
 benchmark_cli(["--help"])
 assert not any(name == "embodichain.extensions.benchmarks" or name.startswith("embodichain.extensions.benchmarks.") for name in sys.modules)
 from embodichain import planner_registry
-from embodichain.planning import _registry
-assert planner_registry is _registry
+assert Path(planner_registry.__file__).is_relative_to(target)
 assert "neural" in planner_registry.planner_type_names()
 assert "torch" not in sys.modules
 import embodichain.extensions.benchmarks.motion_generation as benchmark
@@ -324,8 +327,7 @@ assert parallel_jaw_sampler(2)
 from embodichain.extensions.benchmarks.motion_generation.scenarios._placement_geometry import build_support_object_target_pose
 import torch
 from embodichain import neural_planning
-from embodichain.planning import _neural
-assert neural_planning is _neural
+assert Path(neural_planning.__file__).is_relative_to(target)
 assert build_support_object_target_pose(torch.eye(4), torch.device("cpu")).shape == (4, 4)
 from embodichain.extensions.benchmarks.motion_generation.artifacts import environment_metadata
 assert environment_metadata()["git_commit"] is None
@@ -487,11 +489,12 @@ class NoSimulation(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, NoSimulation())
 import torch
 from tensordict import TensorDict
+from embodichain.learning.inference.nmg import ModelBundle, MotionRuntime
 from embodichain.learning.rl.policies import ActorCritic, ContactPrediction, TemporalActor, build_policy
 from embodichain.compute.geometry import signed_distance_to_polygon
 from embodichain.compute.kinematics import URDFGravityCompensation
 from embodichain.data.resources import snapshot_urdf_resources
-for cls in (ActorCritic, ContactPrediction, TemporalActor, signed_distance_to_polygon, URDFGravityCompensation, snapshot_urdf_resources):
+for cls in (ModelBundle, MotionRuntime, ActorCritic, ContactPrediction, TemporalActor, signed_distance_to_polygon, URDFGravityCompensation, snapshot_urdf_resources):
     assert Path(inspect.getfile(cls)).is_relative_to(target)
 policy = build_policy({
     'name': 'actor_critic',

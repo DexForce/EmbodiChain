@@ -686,10 +686,16 @@ risk = "medium"
 
 [[rules]]
 id = "planning-contracts"
-paths = ["embodichain/planning/**"]
+paths = [
+  "embodichain/planner_registry.py",
+  "embodichain/neural_planning.py",
+  "embodichain/learning/inference/nmg/**",
+]
 tests = [
   "tests/sim/motion/test_motion_imports.py",
   "tests/sim/motion/planners/test_neural_provider.py",
+  "tests/sim/motion/planners/test_nmg_onnx_provider.py",
+  "tests/test_benchmark_package.py",
 ]
 risk = "medium"
 

@@ -48,9 +48,6 @@ def _extension_path() -> str | None:
 if _extensions := _extension_path():
     __path__.append(_extensions)
 
-# Keep public planner imports available from the package root on demand.
-__path__.append(os.path.join(embodichain_dir, "planning", "_compat"))
-
 
 # Read version from VERSION file
 def _get_version() -> str:

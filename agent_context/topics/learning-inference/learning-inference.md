@@ -7,6 +7,11 @@ while `_onnx.py` and `_torch_export.py` own backend adaptation. The executor acc
 resolved graph file and a generic tensor signature. Callers own manifest parsing,
 model factories, input preprocessing and robot/task state.
 
+The opt-in submodule `embodichain.learning.inference.nmg` owns NMG deployment
+without importing the simulator or official extensions. Its bundle reader,
+runtime and provider use the generic executor. See [neural provider routing](../motion-planning/planner-details.md#neural-provider-adapter)
+for scene binding and retiming.
+
 Inputs and outputs are flat named tensor mappings. Signature validation checks
 exact names, supported dtypes, ranks, fixed dimensions and shared symbolic axes;
 it does not silently cast. Tuple PT2 outputs follow declared signature order;

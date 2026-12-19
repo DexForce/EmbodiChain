@@ -324,6 +324,7 @@ For an editable checkout, use `-e ".[policy-deploy]" -e ./extensions` in the sec
 
 ## NMG exported graph deployment
 
+The core SDK includes `embodichain.learning.inference.nmg` for standalone deployment.
 Built-in NMG planning executes verified `manifest.json` + `policy.onnx` or
 `policy.pt2` bundles through `embodichain.learning.inference.TensorGraphExecutor`
 without requiring external model source packages. `format="onnx"` (default) uses

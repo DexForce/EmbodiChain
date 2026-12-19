@@ -29,12 +29,12 @@ from embodichain.compute.trajectory import (
     retime_joint_paths_at_arrivals,
     retime_synchronized_joint_paths,
 )
-from embodichain.planning._neural import (
+from embodichain.neural_planning import (
     NeuralModelSpec,
     NeuralPlanRequest,
     NeuralSceneBinding,
 )
-from embodichain.planning._registry import create_neural_provider
+from embodichain.planner_registry import create_neural_provider
 from embodichain.utils import configclass
 from embodichain.utils.math import matrix_from_quat, quat_from_matrix
 

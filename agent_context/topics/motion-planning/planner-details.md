@@ -219,20 +219,20 @@ heterogeneous limits. Validate reports, geometry and padding together in
 ### Neural provider adapter
 
 `NeuralPlannerCfg` contains an explicit provider name and `provider_config`.
-MotionGenerator and Task Program share the registry in `planning/_registry.py`.
-Provider contracts in `planning/_neural.py` define physical tensor requests,
+MotionGenerator and Task Program share the registry in `embodichain/planner_registry.py`.
+Provider contracts in `embodichain/neural_planning.py` define physical tensor requests,
 owned outputs, model capabilities, named scene bindings and trajectory settings.
 External providers use the public imports `embodichain.planner_registry` and
 `embodichain.neural_planning`.
 Missing providers fail explicitly. The old flat observation and policy loader
 are removed; no v1 artifact compatibility is promised.
 
-`planning/_nmg_onnx.py` provides the built-in `nmg` provider unless explicitly
+`learning/inference/nmg/` provides the built-in `nmg` provider unless explicitly
 overridden via `register_neural_provider()`. It accepts `pretrained` identifiers
 (`franka`, `piper`) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
-Use `embodichain.planning.nmg.ModelBundle` and `MotionRuntime` for direct
+Use `embodichain.learning.inference.nmg.ModelBundle` and `MotionRuntime` for direct
 deployment. A standalone PT2 executor follows PyTorch grad mode with frozen
 weights. Runtime and provider rollouts require `enable_grad=True` for input
 gradients and still respect `torch.no_grad()`. Goal switches, active constraints
@@ -454,7 +454,7 @@ positions. The decorator validates option type and waypoint batch consistency;
 inspect it for supported single-row behavior rather than hand-validating a
 second contract in the backend.
 
-Update `embodichain/planning/_registry.py` (`_PLANNERS` / `register_planner_type`)
+Update `embodichain/planner_registry.py` (`_PLANNERS` / `register_planner_type`)
 and the public planner exports.
 Choose sparse-waypoint, sample-preservation and failure-preservation capabilities
 explicitly and test normalization through the facade. A dynamic-world backend

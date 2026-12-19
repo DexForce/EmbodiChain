@@ -49,7 +49,7 @@ _PLANNERS: dict[str, tuple[Any, Any]] = {
 }
 _PROVIDERS: dict[str, Callable[..., Any]] = {}
 _BUILTIN_PROVIDERS: dict[str, str] = {
-    "nmg": "embodichain.planning._nmg_onnx:create_onnx_provider",
+    "nmg": "embodichain.learning.inference.nmg._provider:NmgProvider",
 }
 
 
