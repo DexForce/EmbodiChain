@@ -79,7 +79,13 @@ the actor sees future displacements in the current reference frame and
 orientations relative to the robot. Only the critic goal uses measured XYZ.
 For RWM evaluation and resume, G1 reads the saved Gym option and H1 reads
 `h1.actor_goal` (`reference_displacement_v1`). Missing markers select the
-original robot-relative position input, including for published policies.
+original robot-relative position input, including for published policies
+and untagged G1 PPO Gym snapshots. Shared task options `future_offsets` and
+`align_body_velocity_heading` control preview timing and the reward frame.
+The H1 checkpoint binds nondefault settings to its identity. At the last
+clip frame H1 imagination retains reward and clears continuation.
+`_training/drift.py` owns the [drift metrics](../../../docs/source/overview/rl/model_based.md#measuring-drift)
+used by both physical RWM evaluators.
 
 The G1/SuperMimic composition keeps `trainer / policy / algorithm` blocks and a task-owned
 `workflow` block. `trainer.learning_env` resolves `MotionTrackingModelRL` through

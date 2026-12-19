@@ -446,6 +446,9 @@ class MotionTraining(OnlineWorld):
                 "reference_displacement", False
             )
             saved_identity["task"].setdefault("reference_displacement", False)
+            saved_identity["task"]["task"].setdefault(
+                "align_body_velocity_heading", False
+            )
         # Normalize saved recipe fields while preserving the resolved task identity.
         saved_identity["training"] = recipe_identity(state["config"])
         current_identity["training"] = recipe_identity(self.config)

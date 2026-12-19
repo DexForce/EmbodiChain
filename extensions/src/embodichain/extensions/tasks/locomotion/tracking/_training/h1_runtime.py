@@ -24,6 +24,7 @@ from pathlib import Path
 
 import torch
 from embodichain.extensions.models.policy.motion_tracking import MotionTrackingPolicy
+from embodichain.extensions.tasks.locomotion.tracking._task import MotionTrackingCfg
 from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
     DexForceH1MotionEnv,
     _state,
@@ -80,6 +81,7 @@ def anchors(e: DexForceH1MotionEnv) -> list[tuple[int, int]]:
 
 
 _REFERENCE_GOAL = "reference_displacement_v1"
+_DEFAULT_OFFSETS = MotionTrackingCfg().future_offsets
 
 
 def reference_displacement(saved: dict) -> bool:
@@ -124,8 +126,7 @@ def identity(e: DexForceH1MotionEnv) -> dict:
         "jnt_actfrcrange",
     ):
         digest.update(getattr(e.model, field).tobytes())
-    return dict(
-        **({"actor_goal": _REFERENCE_GOAL} if e.task.reference_displacement else {}),
+    result = dict(
         physics=digest.hexdigest(),
         motion=e.motion.content_digest,
         joints=e.names,
@@ -133,6 +134,14 @@ def identity(e: DexForceH1MotionEnv) -> dict:
         scale=e.scale.tolist(),
         step_dt=e.step_dt,
     )
+    # Preserve existing identities when the new switches are at their defaults.
+    if e.task.reference_displacement:
+        result["actor_goal"] = _REFERENCE_GOAL
+    if e.task.cfg.future_offsets != _DEFAULT_OFFSETS:
+        result["future_offsets"] = e.task.cfg.future_offsets
+    if e.task.cfg.align_body_velocity_heading:
+        result["align_body_velocity_heading"] = True
+    return result
 
 
 def load_policy(e: DexForceH1MotionEnv, path: Path) -> MotionTrackingPolicy:
@@ -147,9 +156,13 @@ def load_policy(e: DexForceH1MotionEnv, path: Path) -> MotionTrackingPolicy:
         action_space=e.single_action_space,
         device=e.device,
     )
-    use_reference = reference_displacement(ck.get("h1", {}))
+    saved = ck.get("h1", {})
+    use_reference = reference_displacement(saved)
+    offsets = tuple(saved.get("future_offsets", _DEFAULT_OFFSETS))
+    align = saved.get("align_body_velocity_heading", False)
     current = identity(e)
-    current.pop("actor_goal", None)
+    for field in ("actor_goal", "future_offsets", "align_body_velocity_heading"):
+        current.pop(field, None)
     # Evaluation may intentionally select a subset or a new reference archive.
     if "h1" in ck:
         if any(ck["h1"][key] != v for key, v in current.items() if key != "motion"):
@@ -159,8 +172,23 @@ def load_policy(e: DexForceH1MotionEnv, path: Path) -> MotionTrackingPolicy:
         if legacy.get("sha256") != current["physics"]:
             raise ValueError("Missing or incompatible H1 physical model identity")
     net.load_state_dict(state, strict=True)
-    if e.task.reference_displacement != use_reference:
-        e.options.reference_displacement = e.task.reference_displacement = use_reference
+    if (
+        e.task.reference_displacement,
+        e.task.cfg.future_offsets,
+        e.task.cfg.align_body_velocity_heading,
+    ) != (use_reference, offsets, align):
+        options = e.options.replace(
+            reference_displacement=use_reference,
+            future_offsets=offsets,
+            align_body_velocity_heading=align,
+        )
+        cfg = options.tracking_cfg()
+        e.options = options
+        e.task.reference_displacement = use_reference
+        e._tracking_cfg = e.task.cfg = cfg
+        e.task.future_offsets = torch.tensor(
+            cfg.future_offsets, dtype=torch.long, device=e.device
+        )
         e.obs = e.observe(_state(e.x), e.frame, e.history)
     net.actor.cfg.amp_bfloat16 = False
     return net.eval()

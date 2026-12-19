@@ -246,6 +246,20 @@ Older checkpoints without this setting and the published H1 ONNX policy
 require robot position. Use `reference_displacement: false` to reproduce that
 input for a new run. Matching tensor sizes alone cannot identify the mode.
 
+Both robots accept `future_offsets` and `align_body_velocity_heading` in the
+same Gym options. By default, the actor previews steps 1–10 and body
+velocity rewards use world coordinates. For a 0.9 s preview at 50 Hz, use
+`future_offsets: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]`. Use
+`align_body_velocity_heading: true` to rotate reference body velocities
+by the heading difference. Neither option changes next-frame PD control.
+Keep these settings fixed on resume. An untagged G1 PPO Gym snapshot retains
+the original robot-relative input.
+
+The G1 and H1 RWM evaluators report horizontal and vertical root RMSE,
+horizontal error at 30, 60 and 120 seconds, and relative displacement
+RMSE at lags of 0.5, 2 and 5 seconds. Check each metric's count before
+comparing runs. See the [drift metric definitions](../../../docs/source/overview/rl/model_based.md#measuring-drift).
+
 ## Train and evaluate DexForce H1
 
 The H1 workflow uses `DexForceH1MotionRL-v1` and the local
@@ -324,8 +338,8 @@ accounts for angular velocity, joint tracking, head clearance and action
 magnitude. The G1-style score uses the task's six tracking terms and two
 regularizers. Scores refer to H1 dynamics even when using G1-style weights.
 
-Full qualification requires all 40 clips and 95 turn windows (signed yaw
-error below 90 degrees), finite transitions, zero head penetration frames,
+Full qualification requires completing all clips in a 40-clip library and
+passing all 95 turn windows (signed yaw error below 90 degrees), finite transitions, zero head penetration frames,
 H1 return at least 0.75, mean joint RMSE at most 0.15 rad, root position
 RMSE at most 0.20 m on average and 0.50 m per clip, mean root rotation RMSE
 at most 10 degrees and mean near-ground foot slip at most 0.12 m/s.
@@ -409,7 +423,8 @@ to reference completion or physical failure. Normalized return divides cumulativ
 reward by the full reference length times the maximum step reward; the macro score
 weights clips equally. Six tracking RMSE values cover usable successor frames,
 including the terminal frame. Body pose errors align reference heading and
-horizontal root position; root pose and body velocity errors use world coordinates.
+horizontal root position. Root pose uses world coordinates. Body velocities
+use world coordinates unless heading alignment is enabled.
 `measured_steps` gives each error's denominator. Short evaluations record
 `full_horizon: false`. `--mode physics-regression` enables deterministic Warp
 execution for physical regression checks.

@@ -53,6 +53,18 @@ class _Options:
     observation_noise: bool = True
     reset_noise: bool = True
     reference_displacement: bool = True
+    future_offsets: tuple[int, ...] = MotionTrackingCfg().future_offsets
+    align_body_velocity_heading: bool = False
+
+    def tracking_cfg(self) -> MotionTrackingCfg:
+        """Validate the fixed-width H1 actor against the selected preview."""
+        cfg = MotionTrackingCfg(
+            future_offsets=self.future_offsets,
+            align_body_velocity_heading=self.align_body_velocity_heading,
+        )
+        if len(cfg.future_offsets) != 10:
+            raise ValueError("H1 requires exactly ten future_offsets")
+        return cfg
 
 
 def _state(x: Tensor) -> dict[str, Tensor]:
@@ -93,6 +105,7 @@ class DexForceH1MotionEnv(BaseEnv):
         cfg = deepcopy(cfg)
         self.options = _Options(**(cfg.extensions or {}).get("motion_tracking", {}))
         self.options.validate()
+        self._tracking_cfg = self.options.tracking_cfg()
         if (
             not cfg.sim_cfg.headless
             or cfg.sim_cfg.render_cfg.renderer not in ("auto", "no-render")
@@ -196,7 +209,7 @@ class DexForceH1MotionEnv(BaseEnv):
             torch.stack((mid - half, mid + half), -1),
             torch.ones_like(self.rest),
             profile.TRACKED_LINKS,
-            MotionTrackingCfg(),
+            self._tracking_cfg,
             reference_displacement=self.options.reference_displacement,
         )
         self.ids = torch.arange(self.num_envs, device=self.device)
@@ -380,7 +393,7 @@ class DexForceH1MotionEnv(BaseEnv):
         info = dict(
             terminal_observation=before,
             terminal_observation_mask=timeout,
-            continuation=continuation * (~failed).float(),
+            continuation=continuation * (~term).float(),
             successor=x,
         )
         with torch.no_grad():

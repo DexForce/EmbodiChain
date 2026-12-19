@@ -37,6 +37,7 @@ from embodichain.lab.gym.utils.registration import build_env
 from embodichain.extensions.tasks.locomotion.tracking import (
     g1_motion,
 )  # Register physical task.
+from .drift import root_drift, summarize_drift
 from .metadata import write_run_metadata
 from .config import normalize_recipe
 
@@ -97,9 +98,12 @@ def evaluate(
     gym = deepcopy(state.get("evaluation_gym_config", state["gym_config"]))
     gym["num_envs"] = 1
     options = gym["env"]["extensions"]["motion_tracking"]
-    options["reference_displacement"] = state["gym_config"]["env"]["extensions"][
-        "motion_tracking"
-    ].get("reference_displacement", False)
+    saved = state["gym_config"]["env"]["extensions"]["motion_tracking"]
+    options["reference_displacement"] = saved.get("reference_displacement", False)
+    # Evaluation may select different clips but must preserve the training preview.
+    task = g1_motion.G1MotionCfg._from_options(saved).task
+    options["future_offsets"] = task.future_offsets
+    options["align_body_velocity_heading"] = task.align_body_velocity_heading
     if motion_path is not None:
         options["motion_path"] = str(motion_path)
     if clips is not None:
@@ -180,7 +184,12 @@ def evaluate(
         start = time.perf_counter()
         full_steps = int(env.motion.lengths.max()) - 1
         horizon = min(full_steps, max_steps) if max_steps else full_steps
-        for _ in range(horizon):
+        # Only store the signed XYZ error for drift. Transfer once after the rollout.
+        position_error = total.new_empty((horizon + 1, env.num_envs, 3))
+        position_error[0] = (
+            env.read_state()["pos"] - env.motion.frame(env.motion.starts)["pos"]
+        )
+        for step in range(1, horizon + 1):
             if not bool(active.any()):
                 break
             action = policy.actor(obs["policy"])
@@ -191,6 +200,7 @@ def evaluate(
             reference = env.motion.frame(transition["frame"])
             measured = active & transition["usable"]
             measured_steps += measured
+            position_error[step] = transition["state"]["pos"] - reference["pos"]
             for name, error in tracking_errors(transition["state"], reference).items():
                 error_sums[name] += torch.where(measured, error, 0)
             for name, mask in env.task.failure_reasons(
@@ -208,6 +218,8 @@ def evaluate(
                 alive.append(active.cpu().numpy())
             failed |= terminated & active
             active &= ~(terminated | truncated)
+        errors = position_error.cpu().numpy()
+        counts = measured_steps.tolist()
         result = {
             "checkpoint": str(checkpoint),
             "iteration": state["schedule"]["iterations"],
@@ -236,7 +248,9 @@ def evaluate(
                 "matmul_tf32": torch.backends.cuda.matmul.allow_tf32,
                 "cudnn_tf32": torch.backends.cudnn.allow_tf32,
             },
-            "tracking_error_definition": "RMSE over usable physical successor frames, including the terminal frame; body pose errors average tracked links after heading/horizontal-root alignment; root pose and body velocities use world coordinates; position in m, angle in rad, linear velocity in m/s, angular velocity in rad/s",
+            "tracking_error_definition": "RMSE over usable physical successor frames, including the terminal frame; body pose errors average tracked links after heading/horizontal-root alignment; root pose uses world coordinates; the velocity alignment option is recorded separately; position in m, angle in rad, linear velocity in m/s, angular velocity in rad/s",
+            "future_offsets": env.task.cfg.future_offsets,
+            "align_body_velocity_heading": env.task.cfg.align_body_velocity_heading,
             "seconds": time.perf_counter() - start,
             "clips": [
                 {
@@ -255,12 +269,13 @@ def evaluate(
                             "evaluation_limit" if bool(active[i]) else "reference_end"
                         ]
                     ),
-                    "measured_steps": int(measured_steps[i]),
+                    "measured_steps": counts[i],
+                    **root_drift(
+                        errors[: counts[i] + 1, i], env.step_dt, include_start=False
+                    ),
                     "tracking_rmse": {
                         name: (
-                            float((value[i] / measured_steps[i]).sqrt())
-                            if int(measured_steps[i])
-                            else None
+                            float((value[i] / counts[i]).sqrt()) if counts[i] else None
                         )
                         for name, value in error_sums.items()
                     },
@@ -283,6 +298,13 @@ def evaluate(
                 not x["failed"] and x["steps"] >= x["reference_steps"]
                 for x in result["clips"]
             ),
+            complete_under_50cm=sum(
+                not x["failed"]
+                and x["steps"] >= x["reference_steps"]
+                and x["tracking_rmse"]["root_pos"] is not None
+                and x["tracking_rmse"]["root_pos"] <= 0.5
+                for x in result["clips"]
+            ),
             coverage=float(
                 np.mean(
                     [
@@ -292,6 +314,7 @@ def evaluate(
                 )
             ),
             reward=result["macro_normalized_return"],
+            **summarize_drift(result["clips"]),
             invalid=sum("non_finite" in x["end_reasons"] for x in result["clips"]),
         )
         output.parent.mkdir(parents=True, exist_ok=True)

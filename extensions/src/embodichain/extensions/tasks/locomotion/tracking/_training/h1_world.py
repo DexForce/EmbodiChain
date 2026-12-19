@@ -124,13 +124,16 @@ class _Imagined:
         if e.options.observation_noise:
             obs = obs + (2 * torch.rand_like(obs) - 1) * e.task.noise_scale
         self.history = torch.cat((self.history[:, 1:], obs[:, None]), 1)
+        # Fixed-horizon rows never auto-reset. Preserve the last reward but
+        # suppress APG's terminal value when the clip has no successor.
+        continuation = continuation * (~fail & (self.frame < e.hi[self.frame])).float()
         done = torch.zeros_like(fail)
         return (
             self._observe(s, links, target),
             reward,
             done,
             done,
-            dict(continuation=continuation * (~fail).float()),
+            dict(continuation=continuation),
         )
 
     def detach_state(self) -> TensorDict:

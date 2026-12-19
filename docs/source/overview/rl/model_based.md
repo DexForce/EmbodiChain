@@ -77,6 +77,55 @@ count and retains each robot's task metrics. Compare evaluation reports by
 completion, coverage and mean normalized return within one task. The reward
 definitions and contact models differ across robots.
 
+### Reference preview and body velocity rewards
+
+For G1 and H1, edit a copy of the Gym YAML selected by the recipe. Set
+these options under `env.extensions.motion_tracking`. Each is independent.
+The packaged defaults use offsets 1 through 10 (20–200 ms at 50 Hz) and
+`align_body_velocity_heading: false`. The following optional settings
+include the current frame and extend the preview to 900 ms.
+
+```yaml
+future_offsets: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]
+align_body_velocity_heading: true
+```
+
+Use strictly increasing nonnegative integer offsets. Each clip holds its
+last frame when an offset extends past the end. H1 requires ten entries
+to match its fixed observation width. Control still targets the next frame.
+G1 also accepts these options under `workflow.task_options` in the RWM
+recipe. Direct options override G1's nested `task` settings.
+
+Heading alignment rotates reference body linear and angular velocities by
+the difference between the robot and reference headings before computing
+the tracking reward. It leaves the world-space root errors and actor inputs
+unchanged. The H1 benchmark return keeps its original world-space velocity
+terms for comparability. The task return (`g1_style_return`) follows the
+configured reward. Evaluation restores the checkpoint's preview and reward
+frame. Keep these settings unchanged when resuming training. Legacy G1 PPO
+Gym snapshots without `reference_displacement` retain robot-relative goals.
+
+### Measuring drift
+
+RWM evaluations report world-space errors in metres, including for actors
+that do not observe measured XYZ. Compare the same clips and sampling times.
+
+| Per-clip field | Meaning | Aggregate over available clips |
+|---|---|---|
+| `root_xy_rmse_m`, `root_z_rmse_m` | Horizontal and vertical root RMSE | Mean |
+| `xy_drift_30s_m`, `xy_drift_60s_m`, `xy_drift_120s_m` | Horizontal distance from the reference at that instant | Median |
+| `xy_disp_rmse_500ms_m`, `xy_disp_rmse_2s_m`, `xy_disp_rmse_5s_m` | RMSE of actual minus reference horizontal displacement over each sliding window | Mean |
+
+H1 includes frame zero in pose RMSE. G1 scores usable successor frames.
+Both use frame zero as the time origin and the start of the first displacement
+window. Missing measurements are `null`. Each aggregate has a `_count` suffix
+on a companion field reporting its sample count. Always inspect the count
+and coverage, since early failure can hide late drift.
+`complete_under_50cm` counts complete clips with 3D root RMSE at most 0.50 m.
+H1 repeated evaluations also report `stable_complete_under_50cm` across all
+runs and `pooled_drift` across all available clip/run pairs. Completion alone
+does not imply accurate tracking.
+
 ### CUDA Graph replay for online world-model fitting
 
 The H1 `model_based_full` preset enables `trainer.workflow.wm_cuda_graph`.

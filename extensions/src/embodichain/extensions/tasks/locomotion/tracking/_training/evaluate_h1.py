@@ -43,6 +43,7 @@ from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
     _state,
 )
 
+from .drift import root_drift, summarize_drift
 from .h1_runtime import anchors, identity, load_policy, make_env
 
 __all__: list[str] = []
@@ -191,6 +192,7 @@ def _metrics(
         score = float(
             total.sum() / ((len(ref) - 1) * (original.max_step_reward + e.step_dt))
         )
+    actual, expected = x.cpu().numpy(), ref.cpu().numpy()
     return dict(
         frames=len(ref),
         alive_frames=len(x),
@@ -205,7 +207,8 @@ def _metrics(
         slip_mps=slip,
         head_contact_frames=int((gap < 0).sum()),
         min_head_gap_m=float(gap.min()),
-        turns=_turn_scores(x.cpu().numpy(), ref.cpu().numpy()),
+        turns=_turn_scores(actual, expected),
+        **root_drift(actual[:, :3] - expected[: len(x), :3], e.step_dt),
     )
 
 
@@ -215,6 +218,10 @@ def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
     s = dict(
         clips=len(rows),
         complete=sum(r["complete"] for r in rows),
+        complete_under_50cm=sum(
+            r["complete"] and r["root_rmse_m"] <= 0.5 for r in rows
+        ),
+        **summarize_drift(rows),
         coverage=avg("coverage"),
         worst_clip=min(rows, key=lambda r: (r["coverage"], -r["root_rmse_m"]))["name"],
         turns=len(events),
@@ -234,7 +241,7 @@ def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
     )
     s["qualified"] = bool(
         full
-        and s["complete"] == 40
+        and s["complete"] == s["clips"] == 40
         and s["turns"] == s["passed"] == 95
         and s["head"] == 0
         and s["reward"] >= 0.75
@@ -353,6 +360,7 @@ def main() -> None:
         sha = hashlib.file_digest(stream, "sha256").hexdigest()
     if args.runs > 1:
         runs = []
+        clips_by_run = []
         reference_id = None
         for i in range(args.runs):
             folder = out / f"run-{i+1}"
@@ -386,16 +394,22 @@ def main() -> None:
                 )
             reference_id = report["identity"]
             runs.append(report["metrics"])
+            clips_by_run.append(report["clips"])
         result = dict(
             checkpoint_sha256=sha,
             identity=reference_id,
             cap=args.cap,
             runs=runs,
             minimum_complete=min(r["complete"] for r in runs),
+            stable_complete_under_50cm=sum(
+                all(c["complete"] and c["root_rmse_m"] <= 0.5 for c in group)
+                for group in zip(*clips_by_run, strict=True)
+            ),
+            pooled_drift=summarize_drift([c for clips in clips_by_run for c in clips]),
             means={
                 k: float(np.mean([r[k] for r in runs]))
                 for k, v in runs[0].items()
-                if type(v) in (int, float)
+                if type(v) in (int, float) and all(r[k] is not None for r in runs)
             },
             qualified=all(r["qualified"] for r in runs),
         )

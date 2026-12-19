@@ -50,6 +50,7 @@ class MotionTrackingCfg:
     height_temperature: float = 0.02
     tilt_temperature: float = 0.04
     observation_noise: tuple[float, ...] = (0.01, 0.5, 0.2, 0.05)
+    align_body_velocity_heading: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -60,10 +61,15 @@ class MotionTrackingCfg:
             raise ValueError("Control interval and history length must be positive")
         if (
             not self.future_offsets
+            or any(type(frame) is not int or frame < 0 for frame in self.future_offsets)
             or tuple(sorted(set(self.future_offsets))) != tuple(self.future_offsets)
-            or self.future_offsets[0] < 1
         ):
-            raise ValueError("Future offsets must be positive and strictly increasing")
+            raise ValueError(
+                "Future offsets must be nonnegative, strictly increasing integers"
+            )
+        self.future_offsets = tuple(self.future_offsets)
+        if not isinstance(self.align_body_velocity_heading, bool):
+            raise ValueError("align_body_velocity_heading must be a boolean")
         if (
             len(self.reward_weights) != 8
             or len(self.reward_scales) != 6
@@ -283,8 +289,9 @@ class MotionTrackingTask:
         """Return six squared errors before reward scaling.
 
         Body pose errors average over tracked links after aligning reference
-        heading and horizontal root position. Root pose and body velocities
-        use world coordinates. Position and velocity errors sum over axes;
+        heading and horizontal root position. The optional heading alignment
+        rotates both reference velocities by the same yaw difference. Root
+        pose always uses world coordinates. Vector errors sum over axes and
         orientation uses the squared rotation angle in radians.
         """
         links = links or self.links(state)
@@ -303,17 +310,22 @@ class MotionTrackingTask:
         aligned = anchor + matrix_vector_product(
             alignment, rp - reference["pos"].unsqueeze(-2)
         )
+        linear = reference_links.linear_velocity
+        angular = reference_links.angular_velocity
+        if self.cfg.align_body_velocity_heading:
+            linear = matrix_vector_product(alignment, linear)
+            angular = matrix_vector_product(alignment, angular)
         errors = (
             (p - aligned).square().sum(-1).mean(-1),
             self._angle_squared(
                 matrix_product(matrix_product(alignment, rr), r.transpose(-1, -2))
             ).mean(-1),
-            (links.linear_velocity - reference_links.linear_velocity)
+            (links.linear_velocity - linear)
             .index_select(-2, self.tracked)
             .square()
             .sum(-1)
             .mean(-1),
-            (links.angular_velocity - reference_links.angular_velocity)
+            (links.angular_velocity - angular)
             .index_select(-2, self.tracked)
             .square()
             .sum(-1)

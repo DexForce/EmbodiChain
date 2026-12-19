@@ -192,6 +192,32 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
     assert anchors(e) == [(0, 5360), (0, 5806)]
 
 
+def test_drift_uses_vector_differences_and_reached_frames() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.drift import (
+        root_drift,
+        summarize_drift,
+    )
+
+    t = np.arange(6001) * 0.02
+    error = np.stack((3 + t * 0.03, 4 + t * 0.04, np.full_like(t, -0.25)), axis=-1)
+    full = root_drift(error, 0.02)
+    assert full["root_z_rmse_m"] == pytest.approx(0.25)
+    assert full["root_xy_rmse_m"] == pytest.approx(
+        np.linalg.norm(5 + 0.05 * t) / np.sqrt(len(t))
+    )
+    assert full["xy_drift_120s_m"] == pytest.approx(11.0)
+    for label, seconds in (("500ms", 0.5), ("2s", 2), ("5s", 5)):
+        assert full[f"xy_disp_rmse_{label}_m"] == pytest.approx(seconds * 0.05)
+    short = root_drift(error[:1500], 0.02)
+    assert short["xy_drift_30s_m"] is None
+    summary = summarize_drift([short, full])
+    assert summary["xy_drift_30s_m_count"] == 1
+    assert summary["xy_drift_30s_m"] == pytest.approx(6.5)
+    assert root_drift(error[:1], 0.02, include_start=False)["root_xy_rmse_m"] is None
+    opposite = np.array([[1.0, 0.0, 0.0]] * 25 + [[-1.0, 0.0, 0.0]])
+    assert root_drift(opposite, 0.02)["xy_disp_rmse_500ms_m"] == 2.0
+
+
 def test_signed_turn_and_strict_gate() -> None:
     x = np.zeros((111, 75))
     x[:, 3:7] = Rotation.from_euler(
@@ -217,6 +243,8 @@ def test_signed_turn_and_strict_gate() -> None:
     rows[0]["turns"] = [dict(actual=-360.0, passed=True)] * 95
     assert evaluate_h1._summary(rows, [8] * 51, full=True)["qualified"]
     assert not evaluate_h1._summary(rows, [8] * 51, full=False)["qualified"]
+    extra = dict(row, complete=False, coverage=0.01, normalized_return=0.0)
+    assert not evaluate_h1._summary(rows + [extra], [8] * 51, full=True)["qualified"]
     rows[0]["head_contact_frames"] = 1
     assert not evaluate_h1._summary(rows, [8] * 51, full=True)["qualified"]
 
@@ -272,7 +300,7 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
-    from examples.learning.motion_tracking._h1_runtime import make_env
+    from examples.learning.motion_tracking._h1_runtime import make_env, load_policy
 
     root = Path(directory)
     for name in train_h1._RECIPES:
@@ -294,7 +322,17 @@ def _train_and_resume(directory: str) -> None:
             critic_hidden=[32],
             amp_bfloat16=False,
         )
-        e = make_env(8, motion=root / "motion.npz", evaluation=True)
+        gym = load_config(cfg["trainer"]["gym_config"])
+        offsets = list(range(0, 50, 5))
+        gym["env"]["extensions"]["motion_tracking"].update(
+            future_offsets=offsets, align_body_velocity_heading=True
+        )
+        path = root / "preview.json"
+        path.write_text(json.dumps(gym))
+        cfg["trainer"]["gym_config"] = str(path)
+        e = make_env(
+            8, motion=root / "motion.npz", evaluation=True, gym_config=str(path)
+        )
         try:
             run = train_h1._Run(e, cfg)
             run.initialize()
@@ -334,5 +372,20 @@ def _train_and_resume(directory: str) -> None:
             resumed.restore(root / "legacy.pt")
             assert not e.task.reference_displacement
             assert "actor_goal" not in resumed.snapshot()["h1"]
+            # Same tensor width, different preview. Standalone evaluation
+            # must recover the original policy inputs even in a reused scene.
+            del (
+                legacy["h1"]["future_offsets"],
+                legacy["h1"]["align_body_velocity_heading"],
+            )
+            torch.save(legacy, root / "original.pt")
+            load_policy(e, root / "original.pt")
+            assert e.task.future_offsets.tolist() == list(range(1, 11))
+            assert not e.task.cfg.align_body_velocity_heading
+            load_policy(e, root / "latest.pt")
+            assert e.task.future_offsets.tolist() == offsets
+            assert (
+                e.task.cfg.align_body_velocity_heading and e.task.reference_displacement
+            )
         finally:
             e.close()

@@ -117,9 +117,29 @@ def _exercise(motion: str) -> None:
         assert not torch.equal(moved["critic"], obs["critic"])
         assert e.targets(e.frame)[0, 0].item() == pytest.approx(0.01)
         torch.testing.assert_close(e.targets(e.frame)[1], torch.zeros_like(e.rest))
+        # A perfect model reaches clip end in row zero only. Preserve that
+        # row's last reward while suppressing the terminal value bootstrap.
+        from embodichain.extensions.tasks.locomotion.tracking._training.h1_world import (
+            _Imagined,
+        )
+        from embodichain.extensions.models.dynamics.rwm.robot_state import (
+            pack_robot_state,
+        )
+
+        def predict(state, control, *, features):
+            return pack_robot_state(_state(e.reference[e.frame + 1]))
+
+        sim = _Imagined(e, predict, None, 1)
+        sim.frame, sim.prev, sim.bias, sim.history = e.frame, e.prev, e.bias, e.history
+        sim.state = pack_robot_state(_state(e.x))
+        sim.features = None
+        _, reward, _, _, signals = sim.step(torch.zeros_like(e.prev))
+        assert reward[0] > 0
+        assert signals["continuation"][0] == 0 and signals["continuation"][1] > 0
         a = torch.zeros((2, 31), device=e.device, requires_grad=True)
         obs, r, term, timeout, info = e.step(a)
         assert term.tolist() == [True, False] and not timeout.any()
+        assert info["continuation"][0] == 0 and info["continuation"][1] > 0
         assert e.frame[1] == 9 and e.elapsed_steps.tolist() == [0, 1]
         assert info["terminal_observation"]["policy"].shape == (2, 1760)
         assert not torch.equal(

@@ -85,7 +85,9 @@ class G1MotionCfg:
 
     motion_path: str = "LAFAN1G1/motion.npz"
     quaternion_order: str = "xyzw"
-    reference_displacement: bool = True
+    # Untagged Gym snapshots (including PPO) used the measured robot root.
+    # Both packaged presets explicitly enable reference displacements.
+    reference_displacement: bool = False
     clips: list[str] | None = None
     observation_noise: bool = True
     random_start: bool = True
@@ -98,13 +100,24 @@ class G1MotionCfg:
     gamma: float = 0.99
     task: MotionTrackingCfg = MotionTrackingCfg()
 
+    @classmethod
+    def _from_options(cls, options: dict[str, Any]) -> G1MotionCfg:
+        """Accept the shared Gym switches alongside G1's existing nested task."""
+        options = options.copy()
+        task = options.pop("task", {})
+        settings = task.to_dict() if isinstance(task, MotionTrackingCfg) else dict(task)
+        for key in ("future_offsets", "align_body_velocity_heading"):
+            if key in options:
+                settings[key] = options.pop(key)
+        return cls(**options, task=MotionTrackingCfg(**settings))
+
 
 @register_env("UnitreeG1MotionRL-v1", max_episode_steps=500, supports_rl=True)
 class UnitreeG1MotionEnv(EmbodiedEnv):
     """Track reference clips with absolute leg commands and upper-body residuals.
 
     ``policy`` combines ten proprioceptive frames with future goals that use
-    reference displacements by default. ``critic`` contains state features,
+    reference displacements in the packaged presets. ``critic`` contains state features,
     robot-relative goals, physical parameters and remaining time capped and
     normalized by 100 reference frames. Terminal observations and state are saved
     before automatic resets in ``info['final_observation']`` and
@@ -114,9 +127,7 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
     def __init__(self, cfg: EmbodiedEnvCfg, **kwargs: Any) -> None:
         cfg = copy.deepcopy(cfg)
         options = (cfg.extensions or {}).get("motion_tracking", {})
-        self.motion_cfg = G1MotionCfg(**options)
-        if isinstance(self.motion_cfg.task, dict):
-            self.motion_cfg.task = MotionTrackingCfg(**self.motion_cfg.task)
+        self.motion_cfg = G1MotionCfg._from_options(options)
         if isinstance(self.motion_cfg.sampler, dict):
             self.motion_cfg.sampler = MotionStartSamplerCfg(**self.motion_cfg.sampler)
         if not 0 < self.motion_cfg.gamma < 1:
