@@ -434,7 +434,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_loss = torch.zeros((), dtype=torch.float32, device=device)
         self._g_obj = torch.zeros((), dtype=torch.float32, device=device)
         self._g_ent = torch.zeros((), dtype=torch.float32, device=device)
-        self._g_metrics_pack = torch.zeros(10, dtype=torch.float32, device=device)
+        self._g_metrics_pack = torch.zeros(11, dtype=torch.float32, device=device)
         self._g_critic_metrics_pack = torch.zeros(5, dtype=torch.float32, device=device)
 
         self._grad_stats = (
@@ -458,6 +458,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         stats.rows.zero_()
         stats.clipped_rows.zero_()
         stats.nonfinite_rows.zero_()
+        stats.dropped_rows.zero_()
 
     def _rollout_and_backward(
         self,
@@ -1240,6 +1241,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                     self._g_metrics_pack[7].copy_(self._grad_stats.rows)
                     self._g_metrics_pack[8].copy_(self._grad_stats.clipped_rows)
                     self._g_metrics_pack[9].copy_(self._grad_stats.nonfinite_rows)
+                    self._g_metrics_pack[10].copy_(self._grad_stats.dropped_rows)
                     packed_vals = self._g_metrics_pack.tolist()
                     loss_val, obj_val, ent_val, grad_norm_val = packed_vals[:4]
                     (
@@ -1249,7 +1251,8 @@ class _TruncatedBPTTCUDAGraphRunner:
                         gs_rows,
                         gs_clipped_rows,
                         gs_nonfinite_rows,
-                    ) = packed_vals[4:10]
+                        gs_dropped_rows,
+                    ) = packed_vals[4:11]
                 else:
                     loss_val, obj_val, ent_val, grad_norm_val = self._g_metrics_pack[
                         :4
@@ -1319,6 +1322,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                             "action_adjoint_clipped_fraction": (
                                 gs_clipped_rows / gs_rows if gs_rows > 0.0 else 0.0
                             ),
+                            "action_adjoint_dropped_rows": gs_dropped_rows,
                             "action_adjoint_nonfinite_fraction": (
                                 gs_nonfinite_rows / gs_rows if gs_rows > 0.0 else 0.0
                             ),
