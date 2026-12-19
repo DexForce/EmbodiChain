@@ -77,6 +77,7 @@ count and retains each robot's task metrics. Compare evaluation reports by
 completion, coverage and mean normalized return within one task. The reward
 definitions and contact models differ across robots.
 
+(rl-motion-preview)=
 ### Reference preview and body velocity rewards
 
 For G1 and H1, edit a copy of the Gym YAML selected by the recipe. Set
