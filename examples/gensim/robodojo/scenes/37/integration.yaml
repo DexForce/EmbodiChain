@@ -1,0 +1,76 @@
+integration_id: gensim_solve_equation_episode0
+program_id: gensim_solve_equation_episode0
+requires: {scene_contract: gensim_solve_equation_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_solve_equation_episode0
+  registry_id: gensim_solve_equation_episode0
+  rigid_objects:
+    - {simulation_uid: table, entity_id: table, dynamics: kinematic, semantic_type: object, collision_role: none}
+    - &static_object {simulation_uid: room_floor, entity_id: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, simulation_uid: mat_0, entity_id: mat_0}
+    - simulation_uid: mat_1
+      entity_id: blank_pad
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: on_blank_pad
+          native_name: on_blank_pad
+          object_target_pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.00835, 0, 0, 0, 1]
+          object_target_frame: parent
+    - {<<: *static_object, simulation_uid: mat_2, entity_id: mat_2}
+    - {<<: *static_object, simulation_uid: mat_3, entity_id: mat_3}
+    - {<<: *static_object, simulation_uid: mat_4, entity_id: mat_4}
+    - {<<: *static_object, simulation_uid: first_five, entity_id: first_five}
+    - {<<: *static_object, simulation_uid: second_five, entity_id: second_five}
+    - {<<: *static_object, simulation_uid: equals, entity_id: equals}
+    - {<<: *static_object, simulation_uid: result_zero, entity_id: result_zero}
+    - {<<: *static_object, simulation_uid: plus, entity_id: plus}
+    - {<<: *static_object, simulation_uid: multiplication, entity_id: multiplication}
+    - {<<: *static_object, simulation_uid: division, entity_id: division}
+    - {<<: *static_object, simulation_uid: source_digit_0, entity_id: source_digit_0}
+    - {<<: *static_object, simulation_uid: source_digit_1, entity_id: source_digit_1}
+    - {<<: *static_object, simulation_uid: source_digit_2, entity_id: source_digit_2}
+    - {<<: *static_object, simulation_uid: source_digit_3, entity_id: source_digit_3}
+    - {<<: *static_object, simulation_uid: source_digit_4, entity_id: source_digit_4}
+    - {<<: *static_object, simulation_uid: source_digit_5, entity_id: source_digit_5}
+    - {<<: *static_object, simulation_uid: source_digit_6, entity_id: source_digit_6}
+    - {<<: *static_object, simulation_uid: source_digit_7, entity_id: source_digit_7}
+    - {<<: *static_object, simulation_uid: source_digit_8, entity_id: source_digit_8}
+    - {<<: *static_object, simulation_uid: source_digit_9, entity_id: source_digit_9}
+    - simulation_uid: minus
+      entity_id: minus_tile
+      dynamics: dynamic
+      semantic_type: tile
+      collision_role: none
+      affordances: [{entity_id: grasp_minus_tile, kind: antipodal_grasp}]
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params: {detached_translation_threshold: 0.017, attached_translation_threshold: 0.01}
+  skill_presets: {pick_up: safe, place: safe, move_joints: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.048
+      lift_height: 0.065
+      fixed_object_to_eef: [1.0, 0.0, 0, 0, 0.0, -1.0, 0, 0, 0, 0, -1, 0.0115, 0, 0, 0, 1]
+      approach_along_grasp_axis: true
+      grasp_settle_steps: 7
+      hand_interp_steps: 8
+      prefer_least_joint_motion: true
+    place:
+      kind: place
+      lift_height: 0.023
+      release_settle_duration: 0.2
+      cartesian_approach: true
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.01
+    simulation.park: {kind: move_joints}
+runtime_services: {registered_semantic_lowerers: [{kind: park}]}

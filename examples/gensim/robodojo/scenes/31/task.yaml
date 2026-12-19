@@ -1,0 +1,156 @@
+environment: {component: ../../components/env_default_250hz_ccd.yaml}
+enable_sensor: true
+seed: 0
+max_episode_steps: 3750
+background:
+  - uid: table
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.05], [0.0, 0.0, 1.0, 0.74], [0.0, 0.0, 0.0, 1.0]]
+    body_type: kinematic
+    attrs: {mass_props: {mass: 10.0}, material_props: {static_friction: 0.95, dynamic_friction: 0.9, restitution: 0.01}}
+    shape: {shape_type: Compound, parts: [{shape: {shape_type: Cube, size: [1.4, 1.1, 0.05]}, position: [0.0, 0.0, 0.0]}]}
+    visuals: [{id: table_surface, representation: &mesh1 {shape_type: Mesh, fpath: ./assets/resolved/94a114f92d2d/table.obj, compute_uv: false}}]
+  - uid: room_floor
+    shape: {shape_type: Cube, size: [4.615295386, 4.225078796, 0.04594568829]}
+    init_pos: [-3.929900605e-08, 0.3640560551, -0.02297284414]
+    init_rot: [0.0, 0.0, 0.0]
+    body_type: static
+  - uid: checkerboard
+    init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.075], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: static
+    shape:
+      shape_type: Compound
+      parts:
+        - shape: {shape_type: Cube, size: [0.223360016, 0.223360016, 0.01600000039011614]}
+          position: [0.0, 0.0, 0.007999998704941929]
+          quaternion: [0.0, 0.0, 0.0, 1.0]
+    visuals: [{id: checkerboard_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/checkerboard/nine-square-board.obj}}]
+rigid_object:
+  - uid: player_piece0
+    init_local_pose: [[1.0, 0.0, 0.0, -0.2], [0.0, 1.0, 0.0, -0.25], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape:
+      shape_type: Compound
+      parts:
+        - {shape: &hull1 {shape_type: Mesh, fpath: ./assets/generated/player_ring_collision/sector00.obj, collision: &collision {approximation: convex_hull}}}
+        - {shape: &shape {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector01.obj}}
+        - {shape: &shape_2 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector02.obj}}
+        - {shape: &shape_3 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector03.obj}}
+        - {shape: &shape_4 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector04.obj}}
+        - {shape: &shape_5 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector05.obj}}
+        - {shape: &shape_6 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector06.obj}}
+        - {shape: &shape_7 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector07.obj}}
+        - {shape: &shape_8 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector08.obj}}
+        - {shape: &shape_9 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector09.obj}}
+        - {shape: &shape_10 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector10.obj}}
+        - {shape: &shape_11 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector11.obj}}
+        - {shape: &shape_12 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector12.obj}}
+        - {shape: &shape_13 {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector13.obj}}
+    attrs: &attrs
+      mass_props: {mass: 0.033}
+      material_props: {static_friction: 1.17, dynamic_friction: 0.98, restitution: 0.01}
+      collision_props: &collision_props {contact_offset: 0.00065, rest_offset: 8.0e-05, torsional_patch_radius: 0.004, min_torsional_patch_radius: 0.002}
+    visuals: [{id: player_piece0_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/player_piece0/game_piece_008.obj}}]
+  - uid: player_piece1
+    init_local_pose: [[1.0, 0.0, 0.0, -0.1], [0.0, 1.0, 0.0, -0.25], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape: &shape_14
+      shape_type: Compound
+      parts:
+        - {shape: {<<: *hull1, fpath: ./assets/generated/player_ring_collision/sector00.obj}}
+        - {shape: *shape}
+        - {shape: *shape_2}
+        - {shape: *shape_3}
+        - {shape: *shape_4}
+        - {shape: *shape_5}
+        - {shape: *shape_6}
+        - {shape: *shape_7}
+        - {shape: *shape_8}
+        - {shape: *shape_9}
+        - {shape: *shape_10}
+        - {shape: *shape_11}
+        - {shape: *shape_12}
+        - {shape: *shape_13}
+    attrs: *attrs
+    visuals: [{id: player_piece1_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/player_piece1/game_piece_008.obj}}]
+  - uid: player_piece2
+    init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.25], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape: *shape_14
+    attrs: *attrs
+    visuals: [{id: player_piece2_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/player_piece2/game_piece_008.obj}}]
+  - uid: player_piece3
+    init_local_pose: [[1.0, 0.0, 0.0, 0.1], [0.0, 1.0, 0.0, -0.25], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape: *shape_14
+    attrs: *attrs
+    visuals: [{id: player_piece3_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/player_piece3/game_piece_008.obj}}]
+  - uid: player_piece4
+    init_local_pose: [[1.0, 0.0, 0.0, 0.2], [0.0, 1.0, 0.0, -0.25], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape: *shape_14
+    attrs: *attrs
+    visuals: [{id: player_piece4_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/player_piece4/game_piece_008.obj}}]
+  - uid: opponent_piece0
+    init_local_pose: [[1.0, 0.0, 0.0, -0.14977745839067783], [0.0, 1.0, 0.0, 0.2046299488778492], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape: &hull2 {shape_type: Mesh, fpath: ./assets/generated/opponent_piece0/game_piece_002.obj, compute_uv: false, collision: *collision}
+    attrs: &attrs_2 {mass_props: {mass: 0.1}, material_props: {static_friction: 0.72, dynamic_friction: 0.6, restitution: 0.01}, collision_props: *collision_props}
+    visuals: [{id: opponent_piece0_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/opponent_piece0/game_piece_002.obj}}]
+  - uid: opponent_piece1
+    init_local_pose: [[1.0, 0.0, 0.0, -0.05081735195397998], [0.0, 1.0, 0.0, 0.2046299488778492], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape: {<<: *hull2, fpath: ./assets/generated/opponent_piece1/game_piece_002.obj}
+    attrs: *attrs_2
+    visuals: [{id: opponent_piece1_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/opponent_piece1/game_piece_002.obj}}]
+  - uid: opponent_piece2
+    init_local_pose: [[1.0, 0.0, 0.0, 0.048142754482717875], [0.0, 1.0, 0.0, 0.2046299488778492], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape: {<<: *hull2, fpath: ./assets/generated/opponent_piece2/game_piece_002.obj}
+    attrs: *attrs_2
+    visuals: [{id: opponent_piece2_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/opponent_piece2/game_piece_002.obj}}]
+  - uid: opponent_piece3
+    init_local_pose: [[1.0, 0.0, 0.0, 0.14977745839067783], [0.0, 1.0, 0.0, 0.2046299488778492], [0.0, 0.0, 1.0, 0.765], [0.0, 0.0, 0.0, 1.0]]
+    body_scale: [1.0, 1.0, 1.0]
+    body_type: dynamic
+    shape: {<<: *hull2, fpath: ./assets/generated/opponent_piece3/game_piece_002.obj}
+    attrs: *attrs_2
+    visuals: [{id: opponent_piece3_gensim, representation: {<<: *mesh1, fpath: ./assets/generated/opponent_piece3/game_piece_002.obj}}]
+articulation: []
+visual_object:
+  - uid: room
+    shape: {shape_type: Mesh, fpath: ./assets/resolved/10c7dd002732/room.obj}
+    init_pos: [0.0, 0.0, 0.0]
+    init_rot: [0.0, 0.0, 0.0]
+ground_plane_visible: false
+id: robodojo_play_tic_tac_toe_0_0_qualified-v1-generated-r30-board-official-moves
+embodiment:
+  component: ../../components/dual_arx5.yaml
+  variant: opposing_player
+  overrides:
+    init_qpos: [
+      0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.04, 0.04, 0.04, 0.04, 0.0, 0.1963600069284439, 0.0, -2.6178998947143555,
+      0.0, 2.941499948501587, 0.7853699922561646, 0.04, 0.04]
+    init_qpos_joint_names: [
+      left_joint1, left_joint2, left_joint3, left_joint4, left_joint5, left_joint6, right_joint1, right_joint2, right_joint3, right_joint4,
+      right_joint5, right_joint6, left_joint7, left_joint8, right_joint7, right_joint8, panda_joint1, panda_joint2, panda_joint3,
+      panda_joint4, panda_joint5, panda_joint6, panda_joint7, panda_finger_joint1, panda_finger_joint2]
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy:
+    component: ../../components/policy_standard.yaml
+    overrides:
+      motion: {sample_count: 20, velocity_limit: 2.85, acceleration_limit: 21.0, ik_seed_mode: sequential}
+      tracking: {in_flight_max_abs_error: 0.205}
+      recovery: {max_replans: 2}
+collection: {max_attempts: 1}

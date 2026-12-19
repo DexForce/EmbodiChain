@@ -1,0 +1,81 @@
+integration_id: gensim_insert_key_episode0
+program_id: gensim_insert_key_episode0
+requires: {scene_contract: gensim_insert_key_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_insert_key_episode0
+  registry_id: gensim_insert_key_episode0
+  rigid_objects:
+    - entity_id: key
+      simulation_uid: key
+      dynamics: dynamic
+      semantic_type: key
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: key_grasp
+          receive_object_to_eef: [
+            -0.0, -0.7660444431189781, 0.6427876096865394, 0.0, -1.0, 0.0, 0.0, 0.0, -0.0, -0.6427876096865394, -0.7660444431189781, 0.005,
+            0.0, 0.0, 0.0, 1.0]
+    - {entity_id: lock, simulation_uid: slot, dynamics: static, semantic_type: lock, collision_role: none}
+    - &static_object {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    hand_over: {monitor_id: builtin.composite_effect, revision: '1', params: {detached_translation_threshold: 0.043}}
+    simulation.move_held_object: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {hand_over: safe, move_joints: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.043
+      lift_height: 0.09
+      approach_along_grasp_axis: true
+      fixed_object_to_eef: [-1, 0, 0, 0, 0, 0, -1, 0.0085, 0, -1, 0, -0.019, 0, 0, 0, 1]
+      hand_interp_steps: 4
+      grasp_settle_steps: 3
+    simulation.move_held_object: {kind: move_held_object}
+    simulation.park: {kind: move_joints}
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: top
+      pre_grasp_distance: 0.037
+      hold_steps: 3
+      hand_interp_steps: 4
+      retreat_distance: 0.042
+      retreat_steps: 6
+      grasp_retract_distance: 0.0
+      lift_height: 0.026
+      receive_prefer_least_joint_motion: true
+      use_target_as_exchange: true
+      maintain_source_grasp_command: true
+runtime_services:
+  registered_semantic_lowerers:
+    - kind: move_held_object
+      routes:
+        - object_id: key
+          target_id: keyhole_seated
+          pose:
+            kind: scene_entity
+            entity_id: lock
+            relative_pose: [1.0, 0.0, 0.0, 0.0003993, 0.0, 1.0, 0.0, -0.0009972, 0.0, 0.0, 1.0, 0.0721, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.078
+        - object_id: key
+          target_id: keyhole_turned
+          pose:
+            kind: scene_entity
+            entity_id: lock
+            relative_pose: [
+              0.615661475, 0.788010754, 0.0, -0.000539971, -0.788010754, 0.615661475, 0.0, -0.00092859, 0.0, 0.0, 1.0, 0.0721, 0.0, 0.0, 0.0,
+              1.0]
+    - {kind: park}
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [0.0, -0.16599999999999998, 1.0070000000000001]
+      final_quaternion_xyzw: [0.6718974691118795, 0.3308904089024409, -0.5960597261804986, 0.28944452166702944]
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 48, sample_count: 8000}}

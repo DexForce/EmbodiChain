@@ -1,0 +1,137 @@
+integration_id: gensim_put_bottles_into_dustbin_episode0
+program_id: gensim_put_bottles_into_dustbin_episode0
+requires: {scene_contract: gensim_put_bottles_into_dustbin_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_put_bottles_into_dustbin_episode0
+  registry_id: gensim_put_bottles_into_dustbin_episode0
+  rigid_objects:
+    - entity_id: bottle_green
+      simulation_uid: green_bottle
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_green_bottle
+          pick_object_to_eef: [
+            -0.4429717051766054, -0.3257385973606399, -0.8352666847195893, 0.0, -0.8965355878092129, 0.16103919474901618, 0.4126624741191981,
+            0.0, 9.057880496409778e-05, 0.9316441079855072, -0.36337205155510893, 0.087, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: bottle_yellow
+      simulation_uid: yellow_bottle
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_yellow_bottle
+          pick_object_to_eef: [
+            -0.9396926207859083, 0.3420201433256689, 0.0, 0.0, 0.3420201433256689, 0.9396926207859083, 0.0, 0.0, 0.0, 0.0, -1.0, 0.076, 0.0,
+            0.0, 0.0, 1.0]
+    - entity_id: bottle_white
+      simulation_uid: white_bottle
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_white_bottle
+          pick_object_to_eef: [
+            -0.09412824550371542, 0.3791334461913294, 0.9205420704006297, -0.002, -0.9954432909837458, -0.021679412155807903,
+            -0.09285826578193107, 0.0, -0.015248863362277909, -0.9250880136871651, 0.3794464904284841, -0.027, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: bottle_pink
+      simulation_uid: pink_bottle
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_pink_bottle
+          pick_object_to_eef: [
+            -0.7298013245010678, -0.38219620691669476, 0.5668474981641693, 0.0, -0.6611396656130676, 0.6056076951102659, -0.4428698027369584,
+            0.0, -0.17402404807821287, -0.6979723340088217, -0.6946583704589973, 0.055, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: dustbin
+      simulation_uid: dustbin
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: container
+          entity_id: bin_release_green
+          native_name: bin_release_green
+          object_target_frame: parent
+          object_target_pose: [
+            0.09653319487319631, 0.9953297493863135, -0.00017965008328867834, -0.01100000000000001, -0.9953297454851762, 0.0965331550638976,
+            -0.0002184624095225027, 0.017000000000000005, -0.00020009994597301465, 0.00019989994602701464, 0.999999960000011,
+            0.46399999999999997, 0.0, 0.0, 0.0, 1.0]
+        - kind: container
+          entity_id: bin_release_yellow
+          native_name: bin_release_yellow
+          object_target_frame: parent
+          object_target_pose: [
+            0.7628616034464131, -0.542827793074286, 0.3512551224584031, 0.039, 0.6459216222284143, 0.6640039159402802, -0.37667500256027975,
+            -0.044, -0.028765116460414686, 0.5142341749456889, 0.8571673007021123, 0.53, 0.0, 0.0, 0.0, 1.0]
+        - kind: container
+          entity_id: bin_release_white
+          native_name: bin_release_white
+          object_target_frame: parent
+          object_target_pose: [
+            -0.26137200124269383, -0.4248897645396691, -0.8666910435419379, 0.055, 0.22092733121072544, -0.9004018164552992,
+            0.3747901856347147, -0.033, -0.9396147036368124, -0.09351607836849292, 0.32920958642798087, 0.536, 0.0, 0.0, 0.0, 1.0]
+        - kind: container
+          entity_id: bin_release_pink
+          native_name: bin_release_pink
+          object_target_frame: parent
+          object_target_pose: [
+            0.29589455152576827, 0.049810162167276045, 0.9539210460631602, 0.051, 0.7962898413227447, 0.5387264735916859,
+            -0.2751295608575431, -0.072, -0.5276067692738241, 0.841006976425485, 0.11974290217003009, 0.542, 0.0, 0.0, 0.0, 1.0]
+    - &static_object {entity_id: source_table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: source_room_floor, simulation_uid: room_floor}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.045
+      lift_height: 0.115
+      hand_interp_steps: 7
+      grasp_settle_steps: 6
+      prefer_least_joint_motion: true
+      joint_motion_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 3.0]
+      grasp_commit_fraction: 0.7
+      cartesian_lift: true
+      initial_lift_height: 0.038
+      approach_along_grasp_axis: true
+      approach_direction: [0.11, 0.24, -0.9645]
+    place:
+      kind: place
+      preserve_current_object_orientation: false
+      release_settle_duration: 0.13
+      lift_height: 0.032
+      max_approach_retract_z: 1.1
+      approach_lift_height: 0.033
+      cartesian_approach: true
+      hand_interp_steps: 5
+    simulation.park: {kind: move_joints}
+runtime_services:
+  registered_semantic_lowerers: [{kind: park}]
+  settle_presets:
+    bin_drop_settle:
+      linear_velocity_threshold: 0.015
+      angular_velocity_threshold: 0.04
+      min_steps: 7
+      max_steps: 130
+      required_stable_checks: 3
+      check_interval_steps: 1
+    landing_in_bin:
+      linear_velocity_threshold: 0.011
+      angular_velocity_threshold: 0.085
+      min_steps: 12
+      max_steps: 120
+      check_interval_steps: 2
+      required_stable_checks: 5
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 7, sample_count: 4000}}

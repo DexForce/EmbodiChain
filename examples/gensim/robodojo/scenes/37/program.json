@@ -1,0 +1,10 @@
+{
+  "program_id": "gensim_solve_equation_episode0",
+  "instruction": "Put the minus sign on the blank pad between the two fives to solve 5 − 5 = 0. Return the left arm to its starting pose.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_minus_tile", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "minus_tile", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_minus_tile", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "minus_tile", "on": "on_blank_pad", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "minus_tile"}]},
+    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+  ]}
+}

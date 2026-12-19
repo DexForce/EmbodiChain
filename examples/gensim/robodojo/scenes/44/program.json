@@ -1,0 +1,11 @@
+{
+  "program_id": "gensim_e768da0c74c77068",
+  "instruction": "Push the T-shaped block to align it precisely with the gray T-shaped pad.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_push_object_blue_t_block", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "blue_t_block", "target": "gray_t_pad"}, "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "blue_t_block", "preset": "planar_push"}]},
+    {"kind": "segment", "name": "right_push_object_blue_t_block_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "blue_t_block", "target": "gray_t_pad"}, "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "blue_t_block", "preset": "planar_push"}]},
+    {"kind": "segment", "name": "right_arm_finishing_contact_push_object_blue_t_block", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "blue_t_block", "target": "gray_t_pad"}, "resources": {"primary": "right_arm_finishing_contact"}}}, "post": [{"kind": "wait_stable", "entity": "blue_t_block", "preset": "planar_push"}], "validators": [{"kind": "condition", "ref": "geometry_0"}]},
+    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+  ]}
+}

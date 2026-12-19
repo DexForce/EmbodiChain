@@ -1,0 +1,120 @@
+environment: {component: ../../components/env_default_250hz_ccd.yaml}
+enable_sensor: true
+seed: 0
+max_episode_steps: 900
+background:
+  - uid: table
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.05], [0.0, 0.0, 1.0, 0.74], [0.0, 0.0, 0.0, 1.0]]
+    body_type: kinematic
+    attrs: {mass_props: {mass: 10.0}, material_props: {static_friction: 0.95, dynamic_friction: 0.9, restitution: 0.01}}
+    shape: {shape_type: Compound, parts: [{shape: {shape_type: Cube, size: [1.4, 1.1, 0.05]}, position: [0.0, 0.0, 0.0]}]}
+    visuals: [{id: table_surface, representation: &mesh1 {shape_type: Mesh, fpath: ./assets/table/table.obj, compute_uv: false}}]
+  - uid: room_floor
+    shape: {shape_type: Cube, size: [4.615295386, 4.225078796, 0.04594568829]}
+    init_pos: [-3.929900605e-08, 0.3640560551, -0.02297284414]
+    init_rot: [0.0, 0.0, 0.0]
+    body_type: static
+rigid_object:
+  - uid: green
+    init_local_pose: [[1.0, 0.0, 0.0, -0.2], [0.0, 1.0, 0.0, -0.13], [0.0, 0.0, 1.0, 0.7775], [0.0, 0.0, 0.0, 1.0]]
+    visuals: [{id: green_dexgen, representation: {<<: *mesh1, fpath: ./assets/green/block_001.obj}}]
+    shape: &shape
+      shape_type: Compound
+      parts:
+        - {shape: {shape_type: Cube, size: [0.025, 0.025, 0.025]}, position: [0.0, 0.0, 0.0], quaternion: [0.0, 0.0, 0.0, 1.0]}
+    attrs: &attrs
+      mass_props: {mass: 0.015}
+      material_props: &material_props {static_friction: 0.73, dynamic_friction: 0.61, restitution: 0.001}
+      collision_props: &collision_props {contact_offset: 0.00085, rest_offset: 0.0}
+  - uid: blue
+    init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.13], [0.0, 0.0, 1.0, 0.7775], [0.0, 0.0, 0.0, 1.0]]
+    visuals: [{id: blue_dexgen, representation: {<<: *mesh1, fpath: ./assets/blue/block_002.obj}}]
+    shape: *shape
+    attrs: *attrs
+  - uid: red
+    init_local_pose: [[1.0, 0.0, 0.0, 0.2], [0.0, 1.0, 0.0, -0.13], [0.0, 0.0, 1.0, 0.7775], [0.0, 0.0, 0.0, 1.0]]
+    visuals: [{id: red_dexgen, representation: {<<: *mesh1, fpath: ./assets/red/block_003.obj}}]
+    shape: *shape
+    attrs: *attrs
+  - uid: cup0
+    init_local_pose: [[1.0, 0.0, 0.0, -0.2], [0.0, -1.0, 0.0, -0.23], [0.0, 0.0, -1.0, 0.799], [0.0, 0.0, 0.0, 1.0]]
+    visuals: [{id: cup0_dexgen, representation: {<<: *mesh1, fpath: ./assets/cup0/cover_001.obj}}]
+    shape:
+      shape_type: Compound
+      parts:
+        - {shape: {shape_type: Cylinder, radius: 0.028045893939413626, half_height: 0.0014, axis: Z}, position: [0.0, 0.0, -0.0364]}
+        - {shape: &hull1 {shape_type: Mesh, fpath: ./assets/cup0/native_taper_sectors/shell_segment_0.obj, collision: {approximation: convex_hull}}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_1.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_2.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_3.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_4.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_5.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_6.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_7.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_8.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_9.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_10.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_11.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_12.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup0/native_taper_sectors/shell_segment_13.obj}}
+    attrs: &attrs_2 {mass_props: {mass: 0.024}, material_props: *material_props, collision_props: *collision_props}
+  - uid: cup1
+    init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, -0.23], [0.0, 0.0, -1.0, 0.799], [0.0, 0.0, 0.0, 1.0]]
+    visuals: [{id: cup1_dexgen, representation: {<<: *mesh1, fpath: ./assets/cup1/cover_002.obj}}]
+    shape:
+      shape_type: Compound
+      parts:
+        - {shape: {shape_type: Cylinder, radius: 0.029333672630164193, half_height: 0.0014, axis: Z}, position: [0.0, 0.0, -0.0364]}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_0.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_1.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_2.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_3.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_4.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_5.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_6.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_7.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_8.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_9.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_10.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_11.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_12.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup1/native_taper_sectors/shell_segment_13.obj}}
+    attrs: *attrs_2
+  - uid: cup2
+    init_local_pose: [[1.0, 0.0, 0.0, 0.2], [0.0, -1.0, 0.0, -0.23], [0.0, 0.0, -1.0, 0.799], [0.0, 0.0, 0.0, 1.0]]
+    visuals: [{id: cup2_dexgen, representation: {<<: *mesh1, fpath: ./assets/cup2/cover_003.obj}}]
+    shape:
+      shape_type: Compound
+      parts:
+        - {shape: {shape_type: Cylinder, radius: 0.029302824486624555, half_height: 0.0014, axis: Z}, position: [0.0, 0.0, -0.0364]}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_0.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_1.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_2.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_3.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_4.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_5.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_6.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_7.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_8.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_9.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_10.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_11.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_12.obj}}
+        - {shape: {<<: *hull1, fpath: ./assets/cup2/native_taper_sectors/shell_segment_13.obj}}
+    attrs: *attrs_2
+articulation: []
+visual_object:
+  - {uid: room, shape: {shape_type: Mesh, fpath: ./assets/room/room.obj}, init_pos: [0.0, 0.0, 0.0], init_rot: [0.0, 0.0, 0.0]}
+ground_plane_visible: false
+id: robodojo_cover_blocks_stock_scene_qualified-v1
+embodiment:
+  component: ../../components/dual_arx5.yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy:
+    component: ../../components/policy_standard.yaml
+    overrides:
+      motion: {sample_count: 23, velocity_limit: 2.1, acceleration_limit: 14.0}
+collection: {max_attempts: 1}

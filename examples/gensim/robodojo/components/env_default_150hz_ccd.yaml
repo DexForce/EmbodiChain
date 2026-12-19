@@ -1,0 +1,16 @@
+environment_id: robodojo_default_150hz_ccd
+physics: default
+physics_config: {physics_dt: 0.006666666666666667, num_substeps: 1, enable_ccd: true, device: 'cuda:0'}
+env:
+  sim_steps_per_control: 6
+  expert_trajectory: {joint_command_mode: position_velocity}
+  events: {apply_robodojo_hdr_after_reset: {func: randomize_emission_light, mode: reset, params: {intensity_range: [480.0, 480.0]}}}
+num_envs: 1
+arena_space: 5.0
+render_cfg: {renderer: rt, spp: 2, tone_mapping_enabled: true, tone_mapping_type: aces, tone_mapping_exposure: 0.87}
+simulation:
+  light:
+    direct: []
+    indirect:
+      env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
+      emission_light: {color: [1.0, 1.0, 1.0], intensity: 480.0}

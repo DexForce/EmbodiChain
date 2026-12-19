@@ -1,0 +1,58 @@
+graph:
+  roots: [
+    ball_1_inside_vase, ball_2_inside_vase, ball_3_inside_vase, ball_4_inside_vase, ball_5_inside_vase, ball_6_inside_vase,
+    ball_7_inside_vase, cup_upright]
+  rules:
+    ball_1_inside_vase:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/gensim_payload_001/frame, frame: rigid_objects/vase/frame}
+      params:
+        corners: [[0.0, 0.0, 0.0]]
+        lower: [-0.025776, -0.026251, 0.003]
+        upper: [0.029186, 0.028711, 0.11230636176029914]
+    ball_2_inside_vase:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/gensim_payload_002/frame, frame: rigid_objects/vase/frame}
+      params:
+        corners: [[0.0, 0.0, 0.0]]
+        lower: [-0.025776, -0.026251, 0.003]
+        upper: [0.029186, 0.028711, 0.11230636176029914]
+    ball_3_inside_vase:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/gensim_payload_003/frame, frame: rigid_objects/vase/frame}
+      params:
+        corners: [[0.0, 0.0, 0.0]]
+        lower: [-0.025776, -0.026251, 0.003]
+        upper: [0.029186, 0.028711, 0.11230636176029914]
+    ball_4_inside_vase:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/gensim_payload_004/frame, frame: rigid_objects/vase/frame}
+      params:
+        corners: [[0.0, 0.0, 0.0]]
+        lower: [-0.025776, -0.026251, 0.003]
+        upper: [0.029186, 0.028711, 0.11230636176029914]
+    ball_5_inside_vase:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/gensim_payload_005/frame, frame: rigid_objects/vase/frame}
+      params:
+        corners: [[0.0, 0.0, 0.0]]
+        lower: [-0.025776, -0.026251, 0.003]
+        upper: [0.029186, 0.028711, 0.11230636176029914]
+    ball_6_inside_vase:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/gensim_payload_006/frame, frame: rigid_objects/vase/frame}
+      params:
+        corners: [[0.0, 0.0, 0.0]]
+        lower: [-0.025776, -0.026251, 0.003]
+        upper: [0.029186, 0.028711, 0.11230636176029914]
+    ball_7_inside_vase:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/gensim_payload_007/frame, frame: rigid_objects/vase/frame}
+      params:
+        corners: [[0.0, 0.0, 0.0]]
+        lower: [-0.025776, -0.026251, 0.003]
+        upper: [0.029186, 0.028711, 0.11230636176029914]
+    cup_upright: {kind: upright, bindings: {pose: rigid_objects/cup/frame}, params: {maximum_tilt_degrees: 13.0}}
+final_acceptance: [
+  ball_1_inside_vase, ball_2_inside_vase, ball_3_inside_vase, ball_4_inside_vase, ball_5_inside_vase, ball_6_inside_vase, ball_7_inside_vase,
+  cup_upright]

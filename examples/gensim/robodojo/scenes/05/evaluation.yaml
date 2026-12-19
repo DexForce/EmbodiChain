@@ -1,0 +1,38 @@
+graph:
+  roots: &goals [base_centered, base_on_table, yellow_centered, yellow_on_purple, wood_centered, wood_on_yellow, left_home, right_home]
+  rules:
+    base_centered:
+      kind: near_relative_target
+      bindings: {position: rigid_objects/purple_block/pose, reference: rigid_objects/tabletop/pose}
+      params: {displacement: [0, -0.155, 0], axes: [0, 1], tolerance: 0.035}
+    base_on_table:
+      kind: relative_position
+      bindings: {pose: rigid_objects/purple_block/frame, reference: rigid_objects/tabletop/frame}
+      params: {offset: [0, 0, 0.025], tolerances: [null, null, 0.005]}
+    # Each object's origin is at its bottom face. Check the support height
+    # as well as radial offset so a collapsed or reordered stack fails.
+    yellow_centered:
+      kind: near_relative_target
+      bindings: {position: rigid_objects/pale_yellow_block/pose, reference: rigid_objects/purple_block/pose}
+      params: &centered {displacement: [0, 0, 0], axes: [0, 1], tolerance: 0.015}
+    yellow_on_purple:
+      kind: relative_position
+      bindings: {pose: rigid_objects/pale_yellow_block/frame, reference: rigid_objects/purple_block/frame}
+      params: {offset: [0, 0, 0.030003], tolerances: [null, null, 0.005]}
+    wood_centered:
+      kind: near_relative_target
+      bindings: {position: rigid_objects/wood_grain_block/pose, reference: rigid_objects/pale_yellow_block/pose}
+      params: *centered
+    wood_on_yellow:
+      kind: relative_position
+      bindings: {pose: rigid_objects/wood_grain_block/frame, reference: rigid_objects/pale_yellow_block/frame}
+      params: {offset: [0, 0, 0.032583], tolerances: [null, null, 0.005]}
+    left_home:
+      kind: command_preset_match
+      bindings: {position: robot/left/motion/qpos}
+      params: &home {preset: park, tolerance: 0.04}
+    right_home:
+      kind: command_preset_match
+      bindings: {position: robot/right/motion/qpos}
+      params: *home
+final_acceptance: *goals

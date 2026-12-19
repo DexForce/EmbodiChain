@@ -1,0 +1,156 @@
+integration_id: gensim_sweep_blocks_dexuni
+program_id: gensim_sweep_blocks_dexuni
+requires: {scene_contract: gensim_sweep_blocks_dexuni, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_sweep_blocks_dexuni
+  registry_id: gensim_sweep_blocks_dexuni
+  articulations: []
+  rigid_objects:
+    - entity_id: dustpan
+      simulation_uid: dustpan_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: dustpan_handle
+          pick_object_to_eef: [
+            -0.9964175059281433, -0.04365149810609084, 0.07243411208148019, -0.0037777629859335198, -0.0018790660212397899,
+            0.8677106811408872, 0.49706603479306977, 0.07637205118886461, -0.08454952980842832, 0.4951491901913113, -0.8646841368164806,
+            0.0166397143163418, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: brush
+      simulation_uid: broom_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: brush_handle
+          pick_object_to_eef: [
+            0.11120159924030304, 0.7805773019790649, -0.6150881052017212, -0.0029413215816020966, -0.9911009669303894, 0.04154011607170105,
+            -0.12646429240703583, 0.0024282652884721756, -0.07316426932811737, 0.6236774921417236, 0.7782501578330994,
+            -0.0004124864935874939, 0.0, 0.0, 0.0, 1.0]
+          receive_object_to_eef: [
+            0.35954011200113856, -0.4746200680457154, 0.8034095319184809, -0.0034875815510749817, 0.9164323210716248, 0.34174928069114685,
+            -0.2082289755344391, 0.002256660722196102, -0.17573492563395182, 0.81113707135566, 0.5578296609273166, 0.10948467534780501, 0.0,
+            0.0, 0.0, 1.0]
+    - &dynamic_object {entity_id: debris_one, simulation_uid: block_001, dynamics: dynamic, semantic_type: object, collision_role: none}
+    - {<<: *dynamic_object, entity_id: debris_two, simulation_uid: block_002}
+    - {<<: *dynamic_object, entity_id: debris_three, simulation_uid: block_003}
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: pan_rest
+          native_name: pan_rest
+          object_target_frame: parent
+          object_target_pose: [
+            -0.023752927024855208, -0.9997178594272244, 6.938893903907228e-18, -0.010243398, 0.9966360629055785, -0.02367970467797631,
+            -0.07845909572784493, -0.018316330999999998, 0.07843695923363683, -0.0018636331752596227, 0.9969173337331279,
+            0.051374423043192737, 0.0, 0.0, 0.0, 1.0]
+        - kind: support_surface
+          entity_id: brush_rest
+          native_name: brush_rest
+          object_target_frame: parent
+          object_target_pose: [-1.0, 0.0, 0.0, 0.218, 0.0, 0.0, 1.0, -0.12, 0.0, 1.0, 0.0, 0.05, 0.0, 0.0, 0.0, 1.0]
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+profile:
+  defaults: {}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1', params: {attached_rotation_threshold: 0.243}}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+    hand_over: {monitor_id: builtin.composite_effect, revision: '1'}
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.493
+        attached_translation_threshold: 0.012
+        detached_rotation_threshold: 0.528
+        consecutive_samples: 4
+    simulation.place_relative: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {hand_over: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.034
+      pre_grasp_distance: 0.047
+      hand_interp_steps: 8
+      grasp_settle_steps: 7
+      prefer_least_joint_motion: true
+      least_motion_candidates: 24
+      approach_alignment_max_angle: 0.9424777961
+      joint_motion_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 3.5]
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      pre_grasp_distance: 0.032
+      hand_interp_steps: 8
+      hold_steps: 12
+      retreat_steps: 10
+      retreat_distance: 0.041
+      lift_height: 0.032
+      receive_pick_object_part: top
+      receive_prefer_least_joint_motion: true
+      use_target_as_exchange: true
+      maintain_source_grasp_command: true
+    simulation.move_held_object: {kind: move_held_object}
+    place: {kind: place, release_settle_duration: 0.29, lift_height: 0.057, approach_lift_height: 0.009}
+    simulation.park: {kind: move_joints, preserve_uncontrolled_joint_commands: true}
+    simulation.place_relative:
+      kind: place
+      approach_lift_height: 0.016
+      lift_height: 0.033
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      preserve_current_object_orientation: true
+      release_settle_duration: 0.28
+      hand_interp_steps: 7
+runtime_services:
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [0.0, -0.205, 0.967]
+      final_quaternion_xyzw: [0.021124564569876207, 0.7983560801298084, 0.6001534549395166, 0.044689513486520775]
+  registered_semantic_lowerers:
+    - {kind: park}
+    - kind: move_held_object
+      routes:
+        - object_id: dustpan
+          target_id: pan_braced
+          pose:
+            kind: scene_entity
+            entity_id: table
+            relative_pose: [
+              0.008235196898256377, -0.9985186851249539, 0.053783061125477094, -0.010243398, 0.997634105, 0.004533034, -0.068597704,
+              -0.018316330999999998, 0.06825228953473084, 0.05422073202007541, 0.996193624587282, 0.051000000000000004, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.04
+        - object_id: brush
+          target_id: gather_debris
+          pose:
+            kind: scene_entity
+            entity_id: table
+            relative_pose: [
+              -0.919944106766926, -0.3904931056429999, 0.03489949670250097, 0.355, 0.09948685121164755, -0.14641483694265198,
+              0.9842078347376879, -0.095, -0.3792165698658148, 0.9088882384365756, 0.17354239588891238, 0.05, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.08
+        - object_id: brush
+          target_id: sweep_remaining_debris
+          pose:
+            kind: scene_entity
+            entity_id: dustpan
+            relative_pose: [
+              0.06424276385628866, -0.08816427509601926, 0.9940321568454087, -0.07400000000000001, 0.8869454928911222, 0.4615834805747173,
+              -0.01638242419054586, -0.07600000000000001, -0.4573844775325018, 0.8827047930139399, 0.10785030565085571, 0.018000000000000002,
+              0.0, 0.0, 0.0, 1.0]
+    - kind: place_relative
+      routes:
+        - object_id: brush
+          reference_entity_id: table
+          relation: 'on'
+          world_displacement: [0.218, -0.11999999999999998, 0.11751414763958909]
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 48, sample_count: 8000}}

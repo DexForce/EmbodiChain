@@ -1,0 +1,11 @@
+{
+  "program_id": "gensim_pour_liquid_into_cup_episode0",
+  "instruction": "Pour the liquid from the bottle into the cup.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_bottle", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "bottle", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_pour_bottle", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.pour", "arguments": {"object": "bottle"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_bottle", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "bottle", "on": "original_support_bottle", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "bottle"}], "validators": [{"kind": "object_upright", "object": "bottle", "maximum_tilt_degrees": 15.0}]},
+    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+  ]}
+}

@@ -1,0 +1,38 @@
+graph:
+  roots: &goals [red_at_blue, blue_at_red, red_height, blue_height, red_heading, blue_heading, left_home, right_home]
+  rules:
+    red_at_blue:
+      kind: near_relative_target
+      bindings: {position: rigid_objects/red_t_block/pose, reference: rigid_objects/evidence_003/pose}
+      params: {displacement: [0.073869425, -0.140018706, 0], axes: [0, 1], tolerance: 0.028, inclusive: false}
+    blue_at_red:
+      kind: near_relative_target
+      bindings: {position: rigid_objects/blue_t_block/pose, reference: rigid_objects/evidence_003/pose}
+      params: {displacement: [-0.032608778, -0.136331316, 0], axes: [0, 1], tolerance: 0.028, inclusive: false}
+    red_height:
+      kind: relative_position
+      bindings: {pose: rigid_objects/red_t_block/frame, reference: rigid_objects/evidence_003/frame}
+      params: &on_table {offset: [0, 0, 0.026], tolerances: [null, null, 0.013]}
+    blue_height:
+      kind: relative_position
+      bindings: {pose: rigid_objects/blue_t_block/frame, reference: rigid_objects/evidence_003/frame}
+      params: *on_table
+    # The vector from each destination to the table origin is expressed in
+    # the other T's initial frame. Check it against the measured block frame.
+    red_heading:
+      kind: near_frame_target
+      bindings: {position: rigid_objects/evidence_003/pose, reference: rigid_objects/red_t_block/frame}
+      params: {displacement: [-0.01053234, 0.15795885, -0.026], tolerance: 0.072065}
+    blue_heading:
+      kind: near_frame_target
+      bindings: {position: rigid_objects/evidence_003/pose, reference: rigid_objects/blue_t_block/frame}
+      params: {displacement: [0.11695667, -0.07727028, -0.026], tolerance: 0.067018}
+    left_home:
+      kind: command_preset_match
+      bindings: {position: robot/left/motion/qpos}
+      params: &home {preset: park, tolerance: 0.04}
+    right_home:
+      kind: command_preset_match
+      bindings: {position: robot/right/motion/qpos}
+      params: *home
+final_acceptance: *goals
