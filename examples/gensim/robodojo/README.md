@@ -5,6 +5,13 @@ Program entry point. Scene 12 uses Newton VBD for the garment and DexUni's MuJoC
 articulation solver. Scenes 14 and 42 use Newton DexUni for liquids. The other
 scenes use Default.
 
+The robot, cameras and execution policies live in [components](components).
+Each task selects its components and declares only deployment overrides.
+An arm's `park` command resolves from the deployment's initial joint positions.
+Each gripper has its own opening and closing preset. Scene 12 also has a
+paired preset to release both hem corners together. Grasp frames are relative
+to the object and placement targets are relative to their supports.
+
 ## Replay from an empty directory
 
 Install EmbodiChain from this checkout with its simulation dependencies. The
@@ -27,11 +34,15 @@ hf download DexForceAI/embodichain_data \
 assets="$scratch/download/$prefix"
 (cd "$assets" && sha256sum --check --ignore-missing SHA256SUMS)
 
-mkdir "$scratch/replay"
-cp "$repo/examples/gensim/robodojo/scenes/$scene/"* "$scratch/replay/"
-python -m zipfile -e "$assets/common.zip" "$scratch/replay"
-python -m zipfile -e "$assets/$scene.zip" "$scratch/replay"
-cd "$scratch/replay"
+example="$repo/examples/gensim/robodojo"
+replay="$scratch/scenes/$scene"
+mkdir -p "$replay"
+cp -R "$example/components" "$scratch/"
+cp "$example/scenes/$scene/"* "$replay/"
+python -m zipfile -e "$assets/common.zip" "$replay"
+python -m zipfile -e "$assets/$scene.zip" "$replay"
+ln -s "../scenes/$scene/assets" "$scratch/components/assets"
+cd "$replay"
 export EMBODICHAIN_DATA_ROOT="$PWD"
 
 python -m embodichain affordance precompute-grasp-cache --gym-config task.yaml

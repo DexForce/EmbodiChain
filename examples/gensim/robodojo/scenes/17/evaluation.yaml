@@ -1,7 +1,5 @@
 graph:
-  roots:
-  - left_arm_at_start
-  - right_arm_at_start
+  roots: [left_arm_at_start, right_arm_at_start]
   rules:
     left_arm_at_start:
       kind: command_preset_match
@@ -17,6 +15,4 @@ graph:
       params:
         preset: park
         tolerance: 0.04
-final_acceptance:
-- left_arm_at_start
-- right_arm_at_start
+final_acceptance: [left_arm_at_start, right_arm_at_start]

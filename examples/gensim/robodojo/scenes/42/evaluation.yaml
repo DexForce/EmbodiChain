@@ -1,14 +1,6 @@
 graph:
-  roots:
-  - bottle_2_upright
-  - bottle_0_upright
-  - bottle_1_upright
-  - received_wine_2
-  - residual_wine_2
-  - received_wine_0
-  - residual_wine_0
-  - received_wine_1
-  - residual_wine_1
+  roots: [bottle_2_upright, bottle_0_upright, bottle_1_upright, received_wine_2, residual_wine_2, received_wine_0, residual_wine_0,
+    received_wine_1, residual_wine_1]
   rules:
     bottle_2_upright:
       kind: upright
@@ -70,13 +62,5 @@ graph:
       params:
         minimum: 0.0
         maximum: 2.7355583999999996e-06
-final_acceptance:
-- bottle_2_upright
-- bottle_0_upright
-- bottle_1_upright
-- received_wine_2
-- residual_wine_2
-- received_wine_0
-- residual_wine_0
-- received_wine_1
-- residual_wine_1
+final_acceptance: [bottle_2_upright, bottle_0_upright, bottle_1_upright, received_wine_2, residual_wine_2, received_wine_0,
+  residual_wine_0, received_wine_1, residual_wine_1]

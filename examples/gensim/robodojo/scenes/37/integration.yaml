@@ -31,23 +31,7 @@ scene_binding:
     - kind: support_surface
       entity_id: on_blank_pad
       native_name: on_blank_pad
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0.00835
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.00835, 0, 0, 0, 1]
       object_target_frame: parent
   - simulation_uid: mat_2
     entity_id: mat_2
@@ -170,36 +154,16 @@ profile:
       params:
         detached_translation_threshold: 0.017
         attached_translation_threshold: 0.01
-    simulation.move_held_object:
-      monitor_id: builtin.composite_effect
-      revision: '1'
   skill_presets:
     pick_up: safe
     place: safe
     move_joints: safe
-    move_held_object: safe
   skill_options:
     pick:
       kind: pick_up
       pre_grasp_distance: 0.048
       lift_height: 0.065
-      fixed_object_to_eef:
-      - 1.0
-      - 0.0
-      - 0
-      - 0
-      - 0.0
-      - -1.0
-      - 0
-      - 0
-      - 0
-      - 0
-      - -1
-      - 0.0115
-      - 0
-      - 0
-      - 0
-      - 1
+      fixed_object_to_eef: [1.0, 0.0, 0, 0, 0.0, -1.0, 0, 0, 0, 0, -1, 0.0115, 0, 0, 0, 1]
       approach_along_grasp_axis: true
       grasp_settle_steps: 7
       hand_interp_steps: 8
@@ -213,46 +177,6 @@ profile:
       approach_lift_height: 0.01
     simulation.park:
       kind: move_joints
-    simulation.move_held_object:
-      kind: move_held_object
 runtime_services:
   registered_semantic_lowerers:
   - kind: park
-  - kind: move_held_object
-    routes:
-    - object_id: minus_tile
-      target_id: above_equation_pad
-      pose:
-        kind: pose
-        position:
-        - -0.085
-        - -0.004
-        - 0.8
-        quaternion_xyzw: &id002
-        - 0.0
-        - 0.0
-        - 0.0
-        - 1.0
-      waypoints:
-      - kind: pose
-        position:
-        - -0.059
-        - -0.22
-        - 0.848
-        quaternion_xyzw: &id001
-        - 0.0
-        - 0.0
-        - 0.0
-        - 1.0
-      - kind: pose
-        position:
-        - -0.071
-        - -0.124
-        - 0.833
-        quaternion_xyzw: *id001
-      - kind: pose
-        position:
-        - -0.083
-        - -0.024
-        - 0.813
-        quaternion_xyzw: *id002

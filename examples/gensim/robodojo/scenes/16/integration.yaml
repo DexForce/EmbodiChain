@@ -51,23 +51,7 @@ scene_binding:
     - kind: support_surface
       entity_id: first_pad_center
       native_name: first_pad_center
-      object_target_pose:
-      - 1.0
-      - -0.0
-      - 0
-      - 0.0
-      - 0.0
-      - 1.0
-      - 0
-      - 0.0
-      - 0
-      - 0
-      - 1
-      - 0.01
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1.0, -0.0, 0, 0.0, 0.0, 1.0, 0, 0.0, 0, 0, 1, 0.01, 0, 0, 0, 1]
       object_target_frame: world_axes
       is_default: true
   - entity_id: second_pad
@@ -79,23 +63,8 @@ scene_binding:
     - kind: support_surface
       entity_id: second_pad_center
       native_name: second_pad_center
-      object_target_pose:
-      - 0.6156614753256583
-      - -0.788010753606722
-      - 0
-      - 0.0
-      - 0.788010753606722
-      - 0.6156614753256583
-      - 0
-      - 0.0
-      - 0
-      - 0
-      - 1
-      - 0.01
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [0.6156614753256583, -0.788010753606722, 0, 0.0, 0.788010753606722, 0.6156614753256583, 0,
+        0.0, 0, 0, 1, 0.01, 0, 0, 0, 1]
       object_target_frame: world_axes
       is_default: true
   - entity_id: third_pad
@@ -107,23 +76,7 @@ scene_binding:
     - kind: support_surface
       entity_id: third_pad_center
       native_name: third_pad_center
-      object_target_pose:
-      - 1.0
-      - -0.0
-      - 0
-      - 0.0
-      - 0.0
-      - 1.0
-      - 0
-      - 0.0
-      - 0
-      - 0
-      - 1
-      - 0.01
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1.0, -0.0, 0, 0.0, 0.0, 1.0, 0, 0.0, 0, 0, 1, 0.01, 0, 0, 0, 1]
       object_target_frame: world_axes
       is_default: true
   - entity_id: fourth_pad
@@ -135,23 +88,8 @@ scene_binding:
     - kind: support_surface
       entity_id: fourth_pad_center
       native_name: fourth_pad_center
-      object_target_pose:
-      - -0.30901699437494734
-      - 0.9510565162951536
-      - 0
-      - 0.0
-      - -0.9510565162951536
-      - -0.30901699437494734
-      - 0
-      - 0.0
-      - 0
-      - 0
-      - 1
-      - 0.01
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [-0.30901699437494734, 0.9510565162951536, 0, 0.0, -0.9510565162951536, -0.30901699437494734,
+        0, 0.0, 0, 0, 1, 0.01, 0, 0, 0, 1]
       object_target_frame: world_axes
       is_default: true
   - entity_id: table
@@ -163,45 +101,13 @@ scene_binding:
     - kind: support_surface
       entity_id: five_relay
       native_name: five_relay
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0.012
-      - 0
-      - 1
-      - 0
-      - -0.145
-      - 0
-      - 0
-      - 1
-      - 0.031
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0.012, 0, 1, 0, -0.145, 0, 0, 1, 0.031, 0, 0, 0, 1]
       object_target_frame: world_axes
       is_default: false
     - kind: support_surface
       entity_id: zero_relay
       native_name: zero_relay
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - -0.006
-      - 0
-      - 1
-      - 0
-      - -0.176
-      - 0
-      - 0
-      - 1
-      - 0.031
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, -0.006, 0, 1, 0, -0.176, 0, 0, 1, 0.031, 0, 0, 0, 1]
       object_target_frame: world_axes
       is_default: false
   - entity_id: room_floor
@@ -225,33 +131,18 @@ profile:
   skill_options:
     pick:
       kind: pick_up
-      fixed_object_to_eef:
-      - 6.123233995736766e-17
-      - 1.0
-      - 0
-      - 0
-      - 1.0
-      - -6.123233995736766e-17
-      - 0
-      - 0
-      - 0
-      - 0
-      - -1
-      - 0.017
-      - 0
-      - 0
-      - 0
-      - 1
+      fixed_object_to_eef: [6.123233995736766e-17, 1.0, 0, 0, 1.0, -6.123233995736766e-17, 0, 0, 0, 0, -1, 0.017, 0,
+        0, 0, 1]
       lift_height: 0.058
       pre_grasp_distance: 0.043
       approach_along_grasp_axis: true
-      grasp_settle_steps: 7
-      hand_interp_steps: 8
+      grasp_settle_steps: 6
+      hand_interp_steps: 6
       prefer_least_joint_motion: true
     place:
       kind: place
       release_settle_duration: 0.24
-      lift_height: 0.066
+      lift_height: 0.052
       cartesian_approach: true
       approach_lift_height: 0.045
       hand_interp_steps: 12

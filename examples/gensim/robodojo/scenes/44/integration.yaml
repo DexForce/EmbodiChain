@@ -35,58 +35,19 @@ profile:
       primary: right
   effect_monitors: {}
   skill_options:
-    pick:
-      kind: pick_up
-    place:
-      kind: place
     simulation.push_object:
-      contact_frame_to_eef:
-      - 1.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
-      - -0.0045
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+      contact_frame_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -0.0045, 0.0, 0.0, 0.0, 1.0]
       kind: push_object
       retract_height: 0.031
       approach_height: 0.05
       contact_distance: 0.051
       hand_interp_steps: 1
-      object_contact_offset:
-      - -0.0
-      - -0.0
-      - 0.004
+      object_contact_offset: [-0.0, -0.0, 0.004]
       completion_tolerance: 0.004
       tool_calibrations:
       - control_part: right_arm_finishing_contact
         contact_distance: 0.021
-        contact_frame_to_eef:
-        - 1.0
-        - 0.0
-        - 0.0
-        - -0.0045
-        - 0.0
-        - 1.0
-        - 0.0
-        - 0.0
-        - 0.0
-        - 0.0
-        - 1.0
-        - -0.0045
-        - 0.0
-        - 0.0
-        - 0.0
-        - 1.0
+        contact_frame_to_eef: [1.0, 0.0, 0.0, -0.0045, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -0.0045, 0.0, 0.0, 0.0, 1.0]
     simulation.park:
       kind: move_joints
 runtime_services:

@@ -12,9 +12,7 @@ env:
       func: randomize_emission_light
       mode: reset
       params:
-        intensity_range:
-        - 480.0
-        - 480.0
+        intensity_range: [480.0, 480.0]
 enable_sensor: true
 render_cfg:
   renderer: rt
@@ -31,42 +29,14 @@ light:
   indirect:
     env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
     emission_light:
-      color:
-      - 1.0
-      - 1.0
-      - 1.0
+      color: [1.0, 1.0, 1.0]
       intensity: 480.0
 background:
 - uid: table
-  init_pos:
-  - 0.0
-  - -0.05
-  - 0.74
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - 0.0
-  - - 0.0
-    - 1.0
-    - 0.0
-    - -0.05
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.74
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [0.0, -0.05, 0.74]
+  init_rot: [0.0, 0.0, 0.0]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.05], [0.0, 0.0, 1.0, 0.74], [0.0, 0.0, 0.0, 1.0]]
   body_type: kinematic
   attrs:
     mass_props:
@@ -80,14 +50,8 @@ background:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 1.4
-        - 1.1
-        - 0.05
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
+        size: [1.4, 1.1, 0.05]
+      position: [0.0, 0.0, 0.0]
   visuals:
   - id: table_surface
     representation:
@@ -97,38 +61,13 @@ background:
 - uid: room_floor
   shape:
     shape_type: Cube
-    size:
-    - 4.615295386
-    - 4.225078796
-    - 0.04594568829
-  init_pos:
-  - -3.929900605e-08
-  - 0.3640560551
-  - -0.02297284414
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
+    size: [4.615295386, 4.225078796, 0.04594568829]
+  init_pos: [-3.929900605e-08, 0.3640560551, -0.02297284414]
+  init_rot: [0.0, 0.0, 0.0]
   body_type: static
 rigid_object:
 - uid: green
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - -0.2
-  - - 0.0
-    - 1.0
-    - 0.0
-    - -0.13
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.7775
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, -0.2], [0.0, 1.0, 0.0, -0.13], [0.0, 0.0, 1.0, 0.7775], [0.0, 0.0, 0.0, 1.0]]
   visuals:
   - id: green_dexgen
     representation:
@@ -140,19 +79,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.025
-        - 0.025
-        - 0.025
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.025, 0.025, 0.025]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   attrs:
     mass_props:
       mass: 0.015
@@ -164,23 +93,7 @@ rigid_object:
       contact_offset: 0.00085
       rest_offset: 0.0
 - uid: blue
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - 0.0
-  - - 0.0
-    - 1.0
-    - 0.0
-    - -0.13
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.7775
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.13], [0.0, 0.0, 1.0, 0.7775], [0.0, 0.0, 0.0, 1.0]]
   visuals:
   - id: blue_dexgen
     representation:
@@ -192,19 +105,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.025
-        - 0.025
-        - 0.025
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.025, 0.025, 0.025]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   attrs:
     mass_props:
       mass: 0.015
@@ -216,23 +119,7 @@ rigid_object:
       contact_offset: 0.00085
       rest_offset: 0.0
 - uid: red
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - 0.2
-  - - 0.0
-    - 1.0
-    - 0.0
-    - -0.13
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.7775
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, 0.2], [0.0, 1.0, 0.0, -0.13], [0.0, 0.0, 1.0, 0.7775], [0.0, 0.0, 0.0, 1.0]]
   visuals:
   - id: red_dexgen
     representation:
@@ -244,19 +131,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.025
-        - 0.025
-        - 0.025
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.025, 0.025, 0.025]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   attrs:
     mass_props:
       mass: 0.015
@@ -268,23 +145,7 @@ rigid_object:
       contact_offset: 0.00085
       rest_offset: 0.0
 - uid: cup0
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - -0.2
-  - - 0.0
-    - -1.0
-    - 0.0
-    - -0.23
-  - - 0.0
-    - 0.0
-    - -1.0
-    - 0.799
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, -0.2], [0.0, -1.0, 0.0, -0.23], [0.0, 0.0, -1.0, 0.799], [0.0, 0.0, 0.0, 1.0]]
   visuals:
   - id: cup0_dexgen
     representation:
@@ -299,10 +160,7 @@ rigid_object:
         radius: 0.028045893939413626
         half_height: 0.0014
         axis: Z
-      position:
-      - 0.0
-      - 0.0
-      - -0.0364
+      position: [0.0, 0.0, -0.0364]
     - shape:
         shape_type: Mesh
         fpath: ./assets/cup0/native_taper_sectors/shell_segment_0.obj
@@ -384,23 +242,7 @@ rigid_object:
       contact_offset: 0.00085
       rest_offset: 0.0
 - uid: cup1
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - 0.0
-  - - 0.0
-    - -1.0
-    - 0.0
-    - -0.23
-  - - 0.0
-    - 0.0
-    - -1.0
-    - 0.799
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, -0.23], [0.0, 0.0, -1.0, 0.799], [0.0, 0.0, 0.0, 1.0]]
   visuals:
   - id: cup1_dexgen
     representation:
@@ -415,10 +257,7 @@ rigid_object:
         radius: 0.029333672630164193
         half_height: 0.0014
         axis: Z
-      position:
-      - 0.0
-      - 0.0
-      - -0.0364
+      position: [0.0, 0.0, -0.0364]
     - shape:
         shape_type: Mesh
         fpath: ./assets/cup1/native_taper_sectors/shell_segment_0.obj
@@ -500,23 +339,7 @@ rigid_object:
       contact_offset: 0.00085
       rest_offset: 0.0
 - uid: cup2
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - 0.2
-  - - 0.0
-    - -1.0
-    - 0.0
-    - -0.23
-  - - 0.0
-    - 0.0
-    - -1.0
-    - 0.799
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, 0.2], [0.0, -1.0, 0.0, -0.23], [0.0, 0.0, -1.0, 0.799], [0.0, 0.0, 0.0, 1.0]]
   visuals:
   - id: cup2_dexgen
     representation:
@@ -531,10 +354,7 @@ rigid_object:
         radius: 0.029302824486624555
         half_height: 0.0014
         axis: Z
-      position:
-      - 0.0
-      - 0.0
-      - -0.0364
+      position: [0.0, 0.0, -0.0364]
     - shape:
         shape_type: Mesh
         fpath: ./assets/cup2/native_taper_sectors/shell_segment_0.obj
@@ -621,21 +441,21 @@ visual_object:
   shape:
     shape_type: Mesh
     fpath: ./assets/room/room.obj
-  init_pos:
-  - 0.0
-  - 0.0
-  - 0.0
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
+  init_pos: [0.0, 0.0, 0.0]
+  init_rot: [0.0, 0.0, 0.0]
 ground_plane_visible: false
 id: robodojo_cover_blocks_stock_scene_qualified-v1
 embodiment:
-  component: embodiment.yaml
+  component: ../../components/arx5_01.yaml
 task_program:
   program: program.json
   integration: integration.yaml
-  execution_policy: execution_policy.yaml
+  execution_policy:
+    component: ../../components/policy_standard.yaml
+    overrides:
+      motion:
+        sample_count: 23
+        velocity_limit: 2.1
+        acceleration_limit: 14.0
 collection:
   max_attempts: 1

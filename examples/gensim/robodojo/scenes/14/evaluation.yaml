@@ -1,8 +1,5 @@
 graph:
-  roots:
-  - bottle_upright
-  - received_volume
-  - residual_wine
+  roots: [bottle_upright, received_volume, residual_wine]
   rules:
     bottle_upright:
       kind: upright
@@ -24,7 +21,4 @@ graph:
       params:
         minimum: 0.0
         maximum: 6.643012499999998e-06
-final_acceptance:
-- bottle_upright
-- received_volume
-- residual_wine
+final_acceptance: [bottle_upright, received_volume, residual_wine]

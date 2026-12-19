@@ -16,27 +16,10 @@ scene_binding:
     affordances:
     - kind: antipodal_grasp
       entity_id: green_prism_grasp
-      internal_axis:
-      - 0.0
-      - 1.0
-      - 0.0
-      pick_object_to_eef:
-      - 0.0
-      - -1.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - -1.0
-      - 0.015
-      - 1.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+      internal_axis: [0.0, 1.0, 0.0]
+      pick_object_to_eef: [-0.04029644937483299, 0.8892864152584499, 0.4555720226315015, -0.002, 0.16581465580231525,
+        0.4555720226315015, -0.8746197071393957, 0.005, -0.9853332918809459, 0.04029644937483311, -0.16581465580231522,
+        0.0, 0.0, 0.0, 0.0, 1.0]
   - entity_id: left_upper
     simulation_uid: block_002
     dynamics: dynamic
@@ -45,6 +28,7 @@ scene_binding:
     affordances:
     - kind: antipodal_grasp
       entity_id: left_upper_grasp
+      pick_object_to_eef: &id001 [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.009, 0.0, 0.0, 0.0, 1.0]
   - entity_id: left_base
     simulation_uid: block_003
     dynamics: dynamic
@@ -53,6 +37,7 @@ scene_binding:
     affordances:
     - kind: antipodal_grasp
       entity_id: left_base_grasp
+      pick_object_to_eef: *id001
   - entity_id: right_upper
     simulation_uid: block_004
     dynamics: dynamic
@@ -61,6 +46,7 @@ scene_binding:
     affordances:
     - kind: antipodal_grasp
       entity_id: right_upper_grasp
+      pick_object_to_eef: *id001
   - entity_id: right_base
     simulation_uid: block_005
     dynamics: dynamic
@@ -69,6 +55,7 @@ scene_binding:
     affordances:
     - kind: antipodal_grasp
       entity_id: right_base_grasp
+      pick_object_to_eef: *id001
   - entity_id: middle_board
     simulation_uid: board_001
     dynamics: dynamic
@@ -78,26 +65,11 @@ scene_binding:
     - kind: support_surface
       entity_id: cap_board_site
       native_name: cap_board_site
-      object_target_pose:
-      - 1.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
-      - 0.038
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+      object_target_pose: [-1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.038, 0.0, 0.0, 0.0, 1.0]
       object_target_frame: world_axes
     - kind: antipodal_grasp
       entity_id: middle_board_grasp
+      pick_object_to_eef: *id001
   - entity_id: small_board
     simulation_uid: board_002
     dynamics: dynamic
@@ -107,26 +79,13 @@ scene_binding:
     - kind: support_surface
       entity_id: prism_site
       native_name: prism_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 0
-      - -1
-      - 0
-      - 0
-      - 1
-      - 0
-      - 0.024
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0.029, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: antipodal_grasp
       entity_id: small_board_grasp
+      pick_object_to_eef: [0.020287993461526637, 0.9618438337681336, 0.2728458113358604, 0.0, 0.9892126825270199, 0.020287993461526523,
+        -0.14507469127660538, 0.0, -0.14507469127660536, 0.2728458113358604, -0.9510565162951535, 0.006, 0.0, 0.0, 0.0,
+        1.0]
   - entity_id: long_board
     simulation_uid: board_003
     dynamics: dynamic
@@ -136,47 +95,16 @@ scene_binding:
     - kind: support_surface
       entity_id: left_board_site
       native_name: left_board_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - -0.075
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0.033
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, -0.075, 0, 1, 0, 0, 0, 0, 1, 0.033, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: support_surface
       entity_id: right_board_site
       native_name: right_board_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0.075
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0.033
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0.075, 0, 1, 0, 0, 0, 0, 1, 0.033, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: antipodal_grasp
       entity_id: long_board_grasp
+      pick_object_to_eef: *id001
   - entity_id: table
     simulation_uid: table
     dynamics: static
@@ -186,44 +114,12 @@ scene_binding:
     - kind: support_surface
       entity_id: left_table_site
       native_name: left_table_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - -0.132
-      - 0
-      - 1
-      - 0
-      - -0.05
-      - 0
-      - 0
-      - 1
-      - 0.048
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, -0.132, 0, 1, 0, -0.05, 0, 0, 1, 0.048, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: support_surface
       entity_id: right_table_site
       native_name: right_table_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0.132
-      - 0
-      - 1
-      - 0
-      - -0.05
-      - 0
-      - 0
-      - 1
-      - 0.048
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0.132, 0, 1, 0, -0.05, 0, 0, 1, 0.048, 0, 0, 0, 1]
       object_target_frame: world_axes
   - entity_id: room_floor
     simulation_uid: room_floor
@@ -243,21 +139,11 @@ profile:
     simulation.coordinated_transport:
       monitor_id: builtin.composite_effect
       revision: '1'
-    simulation.move_held_object:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-    simulation.axis_align:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-    simulation.place_relative:
-      monitor_id: builtin.composite_effect
-      revision: '1'
   skill_presets:
     pick_up: safe
     place: safe
     coordinated_pickment: safe
     move_joints: safe
-    move_held_object: safe
   skill_options:
     pick:
       kind: pick_up
@@ -265,121 +151,34 @@ profile:
       lift_height: 0.092
       grasp_settle_steps: 5
       hand_interp_steps: 8
-      fixed_object_to_eef:
-      - 0.0
-      - 1.0
-      - 0.0
-      - 0.0
-      - 1.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - 0.0
-      - -1.0
-      - 0.009
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
       approach_along_grasp_axis: true
     place:
       kind: place
       release_settle_duration: 0.15
-      lift_height: 0.062
+      lift_height: 0.059
+      cartesian_approach: true
+      approach_lift_height: 0.028
+      retract_along_grasp_axis: true
     simulation.coordinated_transport:
       kind: coordinated_pickment
       release: true
-      pre_grasp_distance: 0.06
+      pre_grasp_distance: 0.048
       lift_height: 0.096
       retreat_distance: 0.052
-      object_motion_keyframes: 8
+      object_motion_keyframes: 9
       hand_interp_steps: 4
       hold_steps: 2
       release_steps: 4
       retreat_steps: 3
-      approach_direction:
-      - 0.0
-      - 0.0
-      - -1.0
+      approach_direction: [0.0, 0.0, -1.0]
       middle_empty_ratio: 0.3
-      paired_object_to_eef:
-      - - 5.823541592445462e-17
-        - -1.0
-        - -1.892183365217075e-17
-        - -0.114
-        - -1.0
-        - -5.823541592445463e-17
-        - -9.214410955162547e-18
-        - 0.0
-        - 9.272052934818037e-18
-        - 1.8921833652170753e-17
-        - -1.0
-        - 0.0045
-        - 0.0
-        - 0.0
-        - 0.0
-        - 1.0
-      - - 5.823541592445462e-17
-        - 1.0
-        - 1.892183365217075e-17
-        - 0.114
-        - 1.0
-        - -5.823541592445463e-17
-        - -9.214410955162547e-18
-        - 0.0
-        - -9.272052934818037e-18
-        - 1.8921833652170753e-17
-        - -1.0
-        - 0.0045
-        - 0.0
-        - 0.0
-        - 0.0
-        - 1.0
+      paired_object_to_eef: [[5.823541592445462e-17, -1.0, -1.892183365217075e-17, -0.114, -1.0, -5.823541592445463e-17,
+          -9.214410955162547e-18, 0.0, 9.272052934818037e-18, 1.8921833652170753e-17, -1.0, 0.0045, 0.0, 0.0, 0.0, 1.0],
+        [5.823541592445462e-17, 1.0, 1.892183365217075e-17, 0.114, 1.0, -5.823541592445463e-17, -9.214410955162547e-18,
+          0.0, -9.272052934818037e-18, 1.8921833652170753e-17, -1.0, 0.0045, 0.0, 0.0, 0.0, 1.0]]
+      approach_fraction: 0.57
     simulation.park:
       kind: move_joints
-    simulation.move_held_object:
-      kind: move_held_object
-    simulation.axis_align:
-      kind: axis_align
-      hand_interp_steps: 8
-      grasp_settle_steps: 6
-      lift_height: 0.092
-      pre_grasp_distance: 0.054
-      approach_direction:
-      - 0.0
-      - 0.0
-      - -1.0
-      target_axis:
-      - 0.0
-      - 0.0
-      - 1.0
-      approach_alignment_max_angle: 0.7
-      fixed_object_to_eef:
-      - -0.6372628211975098
-      - 0.4109363257884979
-      - -0.6519414186477661
-      - 0.015010645613074303
-      - 0.7678146958351135
-      - 0.411018431186676
-      - -0.49145129323005676
-      - 0.005852338392287493
-      - 0.06600474566221237
-      - -0.8137537837028503
-      - -0.5774496793746948
-      - 0.009769728407263756
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
-    simulation.place_relative:
-      kind: place
-      release_settle_duration: 0.31
-      lift_height: 0.048
-      preserve_current_object_orientation: true
-      cartesian_approach: true
-      cartesian_waypoint_count: 3
-      approach_lift_height: 0.022
 runtime_services:
   registered_semantic_lowerers:
   - kind: park
@@ -388,67 +187,10 @@ runtime_services:
     - object_id: long_board
       target_id: lower_span
       reference_entity_id: left_base
-      relative_pose:
-      - 1
-      - 0
-      - 0
-      - 0.132
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0.055
-      - 0
-      - 0
-      - 0
-      - 1
+      relative_pose: [1, 0, 0, 0.132, 0, 1, 0, 0, 0, 0, 1, 0.055, 0, 0, 0, 1]
     - object_id: middle_board
       target_id: upper_span
-      world_displacement:
-      - 0.0
-      - 0.207
-      - 0.111
-  - kind: move_held_object
-    routes:
-    - object_id: small_board
-      target_id: cap_transfer_clearance
-      waypoints:
-      - kind: pose
-        position:
-        - 0.345
-        - -0.079
-        - 0.891
-        quaternion_xyzw:
-        - 0
-        - 0
-        - 0.5313985795
-        - 0.8471207535
-      pose:
-        kind: pose
-        position:
-        - 0.167
-        - -0.113
-        - 0.959
-        quaternion_xyzw:
-        - 0.0
-        - 0.0
-        - 0.11493715
-        - 0.99337277
-  - kind: axis_align
-    object_ids:
-    - green_prism
-  - kind: place_relative
-    routes:
-    - object_id: green_prism
-      reference_entity_id: small_board
-      relation: 'on'
-      world_displacement:
-      - 0.0
-      - 0.0
-      - 0.031
+      world_displacement: [0.0, 0.207, 0.111]
   settle_presets:
     rigid_object:
       linear_velocity_threshold: 0.027

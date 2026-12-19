@@ -26,23 +26,7 @@ scene_binding:
     - kind: support_surface
       entity_id: on_red
       native_name: on_red
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0.039
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.039, 0, 0, 0, 1]
       object_target_frame: parent
   - entity_id: cream
     simulation_uid: cream
@@ -55,23 +39,8 @@ scene_binding:
     - kind: support_surface
       entity_id: on_cream
       native_name: on_cream
-      object_target_pose:
-      - 0.992546151641322
-      - 0.0
-      - -0.12186934340514748
-      - 0.0
-      - 0.0
-      - 0.9999999999999999
-      - 0.0
-      - 0.0
-      - 0.12186934340514748
-      - 0.0
-      - 0.992546151641322
-      - 0.04119364818129264
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+      object_target_pose: [0.992546151641322, 0.0, -0.12186934340514748, 0.0, 0.0, 0.9999999999999999, 0.0, 0.0, 0.12186934340514748,
+        0.0, 0.992546151641322, 0.04119364818129264, 0.0, 0.0, 0.0, 1.0]
       object_target_frame: parent
   - entity_id: tabletop
     simulation_uid: table
@@ -82,23 +51,7 @@ scene_binding:
     - kind: support_surface
       entity_id: center_tabletop
       native_name: center_tabletop
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0.032757169609124434
-      - 0
-      - 1
-      - 0
-      - -0.08987226983211542
-      - 0
-      - 0
-      - 1
-      - 0.046
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0.032757169609124434, 0, 1, 0, -0.08987226983211542, 0, 0, 1, 0.046, 0, 0, 0, 1]
       object_target_frame: parent
   - entity_id: room_floor
     simulation_uid: room_floor
@@ -120,23 +73,8 @@ profile:
       kind: pick_up
       pre_grasp_distance: 0.045
       lift_height: 0.062
-      fixed_object_to_eef:
-      - 6.123233995736766e-17
-      - 1.0
-      - 0
-      - 0
-      - 1.0
-      - -6.123233995736766e-17
-      - 0
-      - 0
-      - 0
-      - 0
-      - -1
-      - 0.006
-      - 0
-      - 0
-      - 0
-      - 1
+      fixed_object_to_eef: [6.123233995736766e-17, 1.0, 0, 0, 1.0, -6.123233995736766e-17, 0, 0, 0, 0, -1, 0.006, 0,
+        0, 0, 1]
       approach_along_grasp_axis: true
       hand_interp_steps: 8
       grasp_settle_steps: 5

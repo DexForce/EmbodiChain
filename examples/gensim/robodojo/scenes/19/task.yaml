@@ -12,9 +12,7 @@ env:
       func: randomize_emission_light
       mode: reset
       params:
-        intensity_range:
-        - 480.0
-        - 480.0
+        intensity_range: [480.0, 480.0]
 enable_sensor: true
 render_cfg:
   renderer: rt
@@ -31,51 +29,27 @@ light:
   indirect:
     env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
     emission_light:
-      color:
-      - 1.0
-      - 1.0
-      - 1.0
+      color: [1.0, 1.0, 1.0]
       intensity: 480.0
 background:
 - uid: table
   body_type: static
-  init_pos:
-  - 0.0
-  - 0.065
-  - 0.765
+  init_pos: [0.0, 0.065, 0.765]
   shape:
     shape_type: Compound
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 3.93
-        - 0.89
-        - 0.025
-      position:
-      - -0.08
-      - 0.0
-      - -0.0625
+        size: [3.93, 0.89, 0.025]
+      position: [-0.08, 0.0, -0.0625]
     - shape:
         shape_type: Cube
-        size:
-        - 0.20499999999999996
-        - 0.89
-        - 0.025
-      position:
-      - 0.2535
-      - 0.0
-      - -0.0125
+        size: [0.20499999999999996, 0.89, 0.025]
+      position: [0.2535, 0.0, -0.0125]
     - shape:
         shape_type: Cube
-        size:
-        - 0.3599999999999999
-        - 0.89
-        - 0.025
-      position:
-      - 1.705
-      - 0.0
-      - -0.0125
+        size: [0.3599999999999999, 0.89, 0.025]
+      position: [1.705, 0.0, -0.0125]
   render_enabled: false
   attrs:
     collision_props:
@@ -88,42 +62,15 @@ background:
 - uid: room_floor
   shape:
     shape_type: Cube
-    size:
-    - 4.615295386
-    - 4.225078796
-    - 0.04594568829
-  init_pos:
-  - -3.929900605e-08
-  - 0.3640560551
-  - -0.02297284414
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
+    size: [4.615295386, 4.225078796, 0.04594568829]
+  init_pos: [-3.929900605e-08, 0.3640560551, -0.02297284414]
+  init_rot: [0.0, 0.0, 0.0]
   body_type: static
 rigid_object:
 - uid: target1
-  init_local_pose:
-  - - 0.9095093160839538
-    - 0.0
-    - 0.41568353823130744
-    - -1.608
-  - - -0.41568353823130744
-    - 0.0
-    - 0.9095093160839538
-    - 0.018
-  - - 0.0
-    - -1.0
-    - 0.0
-    - 0.779500000745058
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
+  init_local_pose: [[0.9095093160839538, 0.0, 0.41568353823130744, -1.608], [-0.41568353823130744, 0.0, 0.9095093160839538,
+      0.018], [0.0, -1.0, 0.0, 0.779500000745058], [0.0, 0.0, 0.0, 1.0]]
+  body_scale: [1.0, 1.0, 1.0]
   body_type: dynamic
   shape:
     shape_type: Mesh
@@ -148,27 +95,10 @@ rigid_object:
       fpath: ./assets/meshes/ba3df95723bb/matching_green.obj
       compute_uv: false
 - uid: target0
-  init_local_pose:
-  - - 0.9568889700620388
-    - 0.0
-    - 0.29045395327592094
-    - 0.41474389222393926
-  - - -0.29045395327592094
-    - 0.0
-    - 0.9568889700620388
-    - 0.034641899338967164
-  - - 0.0
-    - -1.0
-    - 5.551115123125783e-17
-    - 0.779500000745058
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
+  init_local_pose: [[0.9568889700620388, 0.0, 0.29045395327592094, 0.41474389222393926], [-0.29045395327592094, 0.0,
+      0.9568889700620388, 0.034641899338967164], [0.0, -1.0, 5.551115123125783e-17, 0.779500000745058], [0.0, 0.0, 0.0,
+      1.0]]
+  body_scale: [1.0, 1.0, 1.0]
   body_type: dynamic
   shape:
     shape_type: Mesh
@@ -193,27 +123,8 @@ rigid_object:
       fpath: ./assets/meshes/ba3df95723bb/matching_green.obj
       compute_uv: false
 - uid: other0
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - -1.405
-  - - 0.0
-    - 1.0
-    - 0.0
-    - 0.027
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.776
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, -1.405], [0.0, 1.0, 0.0, 0.027], [0.0, 0.0, 1.0, 0.776], [0.0, 0.0, 0.0, 1.0]]
+  body_scale: [1.0, 1.0, 1.0]
   body_type: dynamic
   shape:
     shape_type: Mesh
@@ -238,27 +149,9 @@ rigid_object:
       fpath: ./assets/meshes/0fcea4b934f6/perforated_disk_reviewed.obj
       compute_uv: false
 - uid: other1
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - -1.9949999999999999
-  - - 0.0
-    - 1.0
-    - 0.0
-    - 0.038
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.8205
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, -1.9949999999999999], [0.0, 1.0, 0.0, 0.038], [0.0, 0.0, 1.0, 0.8205], [0.0, 0.0,
+      0.0, 1.0]]
+  body_scale: [1.0, 1.0, 1.0]
   body_type: dynamic
   shape:
     shape_type: Mesh
@@ -269,10 +162,7 @@ rigid_object:
   attrs:
     mass_props:
       mass: 0.2
-      com_position:
-      - 0.0
-      - 0.0
-      - -0.023
+      com_position: [0.0, 0.0, -0.023]
     material_props:
       static_friction: 0.48
       dynamic_friction: 0.36
@@ -287,27 +177,9 @@ rigid_object:
       fpath: ./assets/meshes/c63fdcf47ca2/perforated_holder_reviewed.obj
       compute_uv: false
 - uid: other2
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - -1.7890000000000001
-  - - 0.0
-    - 1.0
-    - 0.0
-    - -0.035
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.7785
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
+  init_local_pose: [[1.0, 0.0, 0.0, -1.7890000000000001], [0.0, 1.0, 0.0, -0.035], [0.0, 0.0, 1.0, 0.7785], [0.0, 0.0,
+      0.0, 1.0]]
+  body_scale: [1.0, 1.0, 1.0]
   body_type: dynamic
   shape:
     shape_type: Mesh
@@ -338,34 +210,33 @@ visual_object:
     shape_type: Mesh
     fpath: ./assets/meshes/dedc8b98a91e/conveyor_station.obj
     compute_uv: false
-  init_pos:
-  - -0.08
-  - 0.065
-  - 0.7425
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
+  init_pos: [-0.08, 0.065, 0.7425]
+  init_rot: [0.0, 0.0, 0.0]
 - uid: room
   shape:
     shape_type: Mesh
     fpath: ./assets/meshes/3f85a0396dc0/room.obj
-  init_pos:
-  - 0.0
-  - 0.0
-  - 0.0
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
+  init_pos: [0.0, 0.0, 0.0]
+  init_rot: [0.0, 0.0, 0.0]
 ground_plane_visible: false
 id: robodojo_match_and_pick_from_conveyor_dexgen_default-v1
 embodiment:
-  component: embodiment.yaml
+  component: ../../components/arx5_01.yaml
 task_program:
   program: program.json
   integration: integration.yaml
-  execution_policy: execution_policy.yaml
+  execution_policy:
+    component: ../../components/policy_standard.yaml
+    overrides:
+      motion:
+        sample_count: 34
+        velocity_limit: 1.56
+        acceleration_limit: 8.7
+      tracking:
+        in_flight_max_abs_error: 0.253
+        consecutive_violations: 3
+      recovery:
+        max_replans: 2
 collection:
   max_attempts: 1
 enable_ground_plane: true

@@ -11,9 +11,7 @@ env:
       func: randomize_emission_light
       mode: reset
       params:
-        intensity_range:
-        - 480.0
-        - 480.0
+        intensity_range: [480.0, 480.0]
 enable_sensor: true
 render_cfg:
   renderer: rt
@@ -30,42 +28,14 @@ light:
   indirect:
     env_map: ./assets/lighting/brown_photostudio_02_4k.hdr
     emission_light:
-      color:
-      - 1.0
-      - 1.0
-      - 1.0
+      color: [1.0, 1.0, 1.0]
       intensity: 480.0
 background:
 - uid: table
-  init_pos:
-  - 0.0
-  - -0.05
-  - 0.74
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - 0.0
-  - - 0.0
-    - 1.0
-    - 0.0
-    - -0.05
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.74
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [0.0, -0.05, 0.74]
+  init_rot: [0.0, 0.0, 0.0]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.05], [0.0, 0.0, 1.0, 0.74], [0.0, 0.0, 0.0, 1.0]]
   body_type: kinematic
   attrs:
     mass_props:
@@ -79,14 +49,8 @@ background:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 1.4
-        - 1.1
-        - 0.05
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
+        size: [1.4, 1.1, 0.05]
+      position: [0.0, 0.0, 0.0]
   visuals:
   - id: table_surface
     representation:
@@ -96,51 +60,18 @@ background:
 - uid: room_floor
   shape:
     shape_type: Cube
-    size:
-    - 4.615295386
-    - 4.225078796
-    - 0.04594568829
-  init_pos:
-  - -3.929900605e-08
-  - 0.3640560551
-  - -0.02297284414
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
+    size: [4.615295386, 4.225078796, 0.04594568829]
+  init_pos: [-3.929900605e-08, 0.3640560551, -0.02297284414]
+  init_rot: [0.0, 0.0, 0.0]
   body_type: static
   attrs: {}
 rigid_object:
 - uid: block_001
-  init_pos:
-  - -0.3104049252400192
-  - -0.05845057954140567
-  - 0.7775
-  init_rot:
-  - 90.0
-  - 0.8750000000000219
-  - 0.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 0.9998833909103386
-    - 0.0
-    - 0.015271037346674518
-    - -0.3104049252400192
-  - - 0.015271037346674518
-    - 0.0
-    - -0.9998833909103386
-    - -0.05845057954140567
-  - - 0.0
-    - 1.0000000000000002
-    - 0.0
-    - 0.7775
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [-0.3104049252400192, -0.05845057954140567, 0.7775]
+  init_rot: [90.0, 0.8750000000000219, 0.0]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[0.9998833909103386, 0.0, 0.015271037346674518, -0.3104049252400192], [0.015271037346674518, 0.0,
+      -0.9998833909103386, -0.05845057954140567], [0.0, 1.0000000000000002, 0.0, 0.7775], [0.0, 0.0, 0.0, 1.0]]
   body_type: dynamic
   attrs:
     mass_props:
@@ -170,35 +101,11 @@ rigid_object:
       fpath: ./assets/meshes/f511762fa5c2/block_001.obj
       compute_uv: false
 - uid: block_002
-  init_pos:
-  - -0.22374578198256123
-  - -0.04062508360667375
-  - 0.7839
-  init_rot:
-  - -0.0
-  - 0.0
-  - -7.375000000000003
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 0.9917272656617704
-    - 0.12836288615884436
-    - 0.0
-    - -0.22374578198256123
-  - - -0.12836288615884436
-    - 0.9917272656617704
-    - 0.0
-    - -0.04062508360667375
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.7839
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [-0.22374578198256123, -0.04062508360667375, 0.7839]
+  init_rot: [-0.0, 0.0, -7.375000000000003]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[0.9917272656617704, 0.12836288615884436, 0.0, -0.22374578198256123], [-0.12836288615884436, 0.9917272656617704,
+      0.0, -0.04062508360667375], [0.0, 0.0, 1.0, 0.7839], [0.0, 0.0, 0.0, 1.0]]
   body_type: dynamic
   attrs:
     mass_props:
@@ -220,19 +127,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.038
-        - 0.0618
-        - 0.0378
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.038, 0.0618, 0.0378]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   visuals:
   - id: block_002_dexgen
     representation:
@@ -240,35 +137,11 @@ rigid_object:
       fpath: ./assets/meshes/acccbbe603de/block_002.obj
       compute_uv: false
 - uid: block_003
-  init_pos:
-  - -0.24875883880777877
-  - -0.16241455822995632
-  - 0.7839
-  init_rot:
-  - -0.0
-  - 0.0
-  - -21.875
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 0.9279989121921846
-    - 0.37258290214410295
-    - 0.0
-    - -0.24875883880777877
-  - - -0.37258290214410295
-    - 0.9279989121921846
-    - 0.0
-    - -0.16241455822995632
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.7839
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [-0.24875883880777877, -0.16241455822995632, 0.7839]
+  init_rot: [-0.0, 0.0, -21.875]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[0.9279989121921846, 0.37258290214410295, 0.0, -0.24875883880777877], [-0.37258290214410295, 0.9279989121921846,
+      0.0, -0.16241455822995632], [0.0, 0.0, 1.0, 0.7839], [0.0, 0.0, 0.0, 1.0]]
   body_type: dynamic
   attrs:
     mass_props:
@@ -290,19 +163,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.038
-        - 0.0618
-        - 0.0378
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.038, 0.0618, 0.0378]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   visuals:
   - id: block_003_dexgen
     representation:
@@ -310,35 +173,10 @@ rigid_object:
       fpath: ./assets/meshes/14ea112137f8/block_003.obj
       compute_uv: false
 - uid: board_001
-  init_pos:
-  - 0.0
-  - -0.3
-  - 0.775
-  init_rot:
-  - -0.0
-  - 0.0
-  - 0.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - 0.0
-  - - 0.0
-    - 1.0
-    - 0.0
-    - -0.3
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.775
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [0.0, -0.3, 0.775]
+  init_rot: [-0.0, 0.0, 0.0]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.3], [0.0, 0.0, 1.0, 0.775], [0.0, 0.0, 0.0, 1.0]]
   body_type: dynamic
   attrs:
     mass_props:
@@ -360,19 +198,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.2436
-        - 0.0654
-        - 0.02
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.2436, 0.0654, 0.02]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   visuals:
   - id: board_001_dexgen
     representation:
@@ -380,35 +208,11 @@ rigid_object:
       fpath: ./assets/meshes/039d86714715/board_001.obj
       compute_uv: false
 - uid: block_004
-  init_pos:
-  - 0.3011114760432708
-  - -0.01015805641720303
-  - 0.7839
-  init_rot:
-  - -0.0
-  - 0.0
-  - 13.875000000000002
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 0.970821208426928
-    - -0.23980446465501654
-    - 0.0
-    - 0.3011114760432708
-  - - 0.23980446465501654
-    - 0.970821208426928
-    - 0.0
-    - -0.01015805641720303
-  - - 0.0
-    - 0.0
-    - 0.9999999999999999
-    - 0.7839
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [0.3011114760432708, -0.01015805641720303, 0.7839]
+  init_rot: [-0.0, 0.0, 13.875000000000002]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[0.970821208426928, -0.23980446465501654, 0.0, 0.3011114760432708], [0.23980446465501654, 0.970821208426928,
+      0.0, -0.01015805641720303], [0.0, 0.0, 0.9999999999999999, 0.7839], [0.0, 0.0, 0.0, 1.0]]
   body_type: dynamic
   attrs:
     mass_props:
@@ -430,19 +234,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.038
-        - 0.0618
-        - 0.0378
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.038, 0.0618, 0.0378]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   visuals:
   - id: block_004_dexgen
     representation:
@@ -450,35 +244,11 @@ rigid_object:
       fpath: ./assets/meshes/415bb6147380/block_004.obj
       compute_uv: false
 - uid: board_002
-  init_pos:
-  - 0.4181211717955846
-  - -0.05166340052414695
-  - 0.772
-  init_rot:
-  - -0.0
-  - 0.0
-  - 80.875
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 0.15858889273546717
-    - -0.9873447032829713
-    - 0.0
-    - 0.4181211717955846
-  - - 0.9873447032829713
-    - 0.15858889273546717
-    - 0.0
-    - -0.05166340052414695
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.772
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [0.4181211717955846, -0.05166340052414695, 0.772]
+  init_rot: [-0.0, 0.0, 80.875]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[0.15858889273546717, -0.9873447032829713, 0.0, 0.4181211717955846], [0.9873447032829713, 0.15858889273546717,
+      0.0, -0.05166340052414695], [0.0, 0.0, 1.0, 0.772], [0.0, 0.0, 0.0, 1.0]]
   body_type: dynamic
   attrs:
     mass_props:
@@ -500,19 +270,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.0966
-        - 0.0504
-        - 0.014
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.0966, 0.0504, 0.014]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   visuals:
   - id: board_002_dexgen
     representation:
@@ -520,35 +280,11 @@ rigid_object:
       fpath: ./assets/meshes/3afe3569949c/board_002.obj
       compute_uv: false
 - uid: block_005
-  init_pos:
-  - 0.28402935795201695
-  - -0.19458115536188447
-  - 0.7839
-  init_rot:
-  - -0.0
-  - 0.0
-  - 11.625
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 0.9794874195590513
-    - -0.2015053223256171
-    - 0.0
-    - 0.28402935795201695
-  - - 0.2015053223256171
-    - 0.9794874195590513
-    - 0.0
-    - -0.19458115536188447
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.7839
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [0.28402935795201695, -0.19458115536188447, 0.7839]
+  init_rot: [-0.0, 0.0, 11.625]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[0.9794874195590513, -0.2015053223256171, 0.0, 0.28402935795201695], [0.2015053223256171, 0.9794874195590513,
+      0.0, -0.19458115536188447], [0.0, 0.0, 1.0, 0.7839], [0.0, 0.0, 0.0, 1.0]]
   body_type: dynamic
   attrs:
     mass_props:
@@ -570,19 +306,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.038
-        - 0.0618
-        - 0.0378
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.038, 0.0618, 0.0378]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   visuals:
   - id: block_005_dexgen
     representation:
@@ -590,35 +316,10 @@ rigid_object:
       fpath: ./assets/meshes/612deaaac381/block_005.obj
       compute_uv: false
 - uid: board_003
-  init_pos:
-  - 0.0
-  - -0.2
-  - 0.775
-  init_rot:
-  - -0.0
-  - 0.0
-  - 0.0
-  body_scale:
-  - 1.0
-  - 1.0
-  - 1.0
-  init_local_pose:
-  - - 1.0
-    - 0.0
-    - 0.0
-    - 0.0
-  - - 0.0
-    - 1.0
-    - 0.0
-    - -0.2
-  - - 0.0
-    - 0.0
-    - 1.0
-    - 0.775
-  - - 0.0
-    - 0.0
-    - 0.0
-    - 1.0
+  init_pos: [0.0, -0.2, 0.775]
+  init_rot: [-0.0, 0.0, 0.0]
+  body_scale: [1.0, 1.0, 1.0]
+  init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.2], [0.0, 0.0, 1.0, 0.775], [0.0, 0.0, 0.0, 1.0]]
   body_type: dynamic
   attrs:
     mass_props:
@@ -640,19 +341,9 @@ rigid_object:
     parts:
     - shape:
         shape_type: Cube
-        size:
-        - 0.3748
-        - 0.0654
-        - 0.02
-      position:
-      - 0.0
-      - 0.0
-      - 0.0
-      quaternion:
-      - 0.0
-      - 0.0
-      - 0.0
-      - 1.0
+        size: [0.3748, 0.0654, 0.02]
+      position: [0.0, 0.0, 0.0]
+      quaternion: [0.0, 0.0, 0.0, 1.0]
   visuals:
   - id: board_003_dexgen
     representation:
@@ -665,21 +356,26 @@ visual_object:
   shape:
     shape_type: Mesh
     fpath: ./assets/meshes/3f85a0396dc0/room.obj
-  init_pos:
-  - 0.0
-  - 0.0
-  - 0.0
-  init_rot:
-  - 0.0
-  - 0.0
-  - 0.0
+  init_pos: [0.0, 0.0, 0.0]
+  init_rot: [0.0, 0.0, 0.0]
 ground_plane_visible: false
 id: robodojo_build_tower_dexgen_default-v1
 embodiment:
-  component: embodiment.yaml
+  component: ../../components/arx5_01.yaml
+  overrides:
+    joint_drive_props:
+      max_velocity:
+        (left|right)_joint[1-6]: 2.28
+      max_effort:
+        left_joint[78]: 55.0
+        right_joint[78]: 55.0
 task_program:
   program: program.json
   integration: integration.yaml
-  execution_policy: execution_policy.yaml
+  execution_policy:
+    component: ../../components/policy_tower.yaml
+    overrides:
+      motion:
+        sample_count: 67
 collection:
   max_attempts: 1

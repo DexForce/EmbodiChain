@@ -503,67 +503,65 @@ def observe(scene: Path, case: str, output: Path, target):
                     "handover": ("left_arm", "right_arm"),
                     "right_post_handover_clearance": ("right_arm",),
                 }
-                roll_by_segment = {}
+                # Approach is part of HandOver. Measure the continuous interval
+                # since Pick, then cover clearance through the first brush motion.
+                # No intermediate named poses are needed to identify either span.
+                spans = {}
                 for segment in ep.segments:
-                    calls = segment.metadata.get("runtime", {}).get("calls", [])
-                    phases = set()
-                    for trace_call in calls:
-                        call = trace_call.get("call", {})
+                    span = segment.start_step, segment.end_step
+                    for trace in segment.metadata.get("runtime", {}).get("calls", []):
+                        call = trace.get("call", {})
                         kind = call.get("call_kind")
                         args = call.get("arguments", {})
                         resources = call.get("resources", {})
                         if args.get("object", {}).get("entity_id") == "brush":
                             if kind == "pick" and resources.get("primary") == "left":
-                                phases.add("left_pick")
+                                spans.setdefault("left_pick", span)
                             if (
                                 kind == "hand_over"
                                 and resources.get("source") == "left"
                                 and resources.get("destination") == "right"
+                                and "left_pick" in spans
+                                and spans["left_pick"][1] <= span[0]
                             ):
-                                phases.add("handover")
-                        if args.get("call_id") != "simulation.move_held_object":
-                            continue
-                        move = args.get("arguments", {})
-                        if move.get("object") != "brush":
-                            continue
-                        destination = move.get("target")
+                                spans.setdefault("handover", span)
+                                spans.setdefault(
+                                    "left_transfer_approach",
+                                    (spans["left_pick"][1], span[1]),
+                                )
                         if (
-                            destination == "upright_transfer_entry"
-                            and resources.get("primary") == "left"
-                        ):
-                            phases.add("left_transfer_approach")
-                        if (
-                            destination
-                            in {
-                                "brush_outside_dustpan_reach",
-                                "brush_clear_of_the_dustpan_reach",
-                            }
+                            args.get("call_id") == "simulation.move_held_object"
+                            and args.get("arguments", {}).get("object") == "brush"
                             and resources.get("primary") == "right"
+                            and "handover" in spans
+                            and spans["handover"][1] <= span[0]
                         ):
-                            phases.add("right_post_handover_clearance")
-                    observed = rows[segment.start_step : segment.end_step + 1]
+                            spans.setdefault(
+                                "right_post_handover_clearance",
+                                (spans["handover"][1], span[1]),
+                            )
+                roll_by_segment = {}
+                for phase, (start, end) in spans.items():
+                    observed = rows[start : end + 1]
                     if len(observed) < 2:
                         continue
-                    for phase in phases:
-                        recorded = roll_by_segment.setdefault(phase, {})
-                        for arm in expected_brush_phases[phase]:
-                            tcp = np.asarray(
-                                target.robot.cfg.solver_cfg[arm].tcp
-                            ).reshape(4, 4)
-                            flange = np.asarray(
-                                [row["flanges"][arm][0] for row in observed]
-                            )
-                            tools = flange[:, :3, :3] @ tcp[:3, :3]
-                            relative = tools[:-1].transpose(0, 2, 1) @ tools[1:]
-                            roll = np.r_[
-                                0.0,
-                                np.cumsum(
-                                    Rotation.from_matrix(relative).as_rotvec()[:, 2]
-                                ),
-                            ]
-                            recorded[arm] = max(
-                                recorded.get(arm, 0.0), float(np.rad2deg(np.ptp(roll)))
-                            )
+                    recorded = roll_by_segment.setdefault(phase, {})
+                    for arm in expected_brush_phases[phase]:
+                        tcp = np.asarray(target.robot.cfg.solver_cfg[arm].tcp).reshape(
+                            4, 4
+                        )
+                        flange = np.asarray(
+                            [row["flanges"][arm][0] for row in observed]
+                        )
+                        tools = flange[:, :3, :3] @ tcp[:3, :3]
+                        relative = tools[:-1].transpose(0, 2, 1) @ tools[1:]
+                        roll = np.r_[
+                            0.0,
+                            np.cumsum(Rotation.from_matrix(relative).as_rotvec()[:, 2]),
+                        ]
+                        recorded[arm] = max(
+                            recorded.get(arm, 0.0), float(np.rad2deg(np.ptp(roll)))
+                        )
                 goal["brush_grasp_wrist_roll_deg"] = roll_by_segment
                 goal["brush_grasp_without_half_turn"] = bool(
                     roll_by_segment.keys() == expected_brush_phases.keys()

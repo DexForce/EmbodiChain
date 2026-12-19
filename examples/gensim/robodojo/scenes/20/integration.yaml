@@ -32,23 +32,7 @@ scene_binding:
     - kind: support_surface
       entity_id: left_mat_center
       native_name: left_mat_center
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0.026
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.026, 0, 0, 0, 1]
       object_target_frame: parent
       is_default: true
   - entity_id: center_mat
@@ -60,23 +44,7 @@ scene_binding:
     - kind: support_surface
       entity_id: center_mat_center
       native_name: center_mat_center
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0.026
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.026, 0, 0, 0, 1]
       object_target_frame: parent
       is_default: true
   - entity_id: right_mat
@@ -88,23 +56,7 @@ scene_binding:
     - kind: support_surface
       entity_id: right_mat_center
       native_name: right_mat_center
-      object_target_pose:
-      - 0
-      - -1
-      - 0
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - 0.026
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0.026, 0, 0, 0, 1]
       object_target_frame: parent
       is_default: true
   - entity_id: table
@@ -145,39 +97,36 @@ profile:
   skill_options:
     pick:
       kind: pick_up
-      fixed_object_to_eef:
-      - 0
-      - 1
-      - 0
-      - 0
-      - 1
-      - 0
-      - 0
-      - 0
-      - 0
-      - 0
-      - -1
-      - 0.007
-      - 0
-      - 0
-      - 0
-      - 1
-      lift_height: 0.062
+      fixed_object_to_eef: [0, 1, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0.007, 0, 0, 0, 1]
+      lift_height: 0.067
       pre_grasp_distance: 0.045
       approach_along_grasp_axis: true
       grasp_settle_steps: 5
       hand_interp_steps: 6
       prefer_least_joint_motion: true
+      cartesian_lift: false
+      initial_lift_height: 0.0
     place:
       kind: place
-      release_settle_duration: 0.08
-      lift_height: 0.023
+      release_settle_duration: 0.22
+      lift_height: 0.041
       preserve_current_object_orientation: true
       cartesian_approach: true
-      approach_lift_height: 0.044
+      approach_lift_height: 0.045
       cartesian_waypoint_count: 3
+      hand_interp_steps: 11
     simulation.park:
       kind: move_joints
+    simulation.press:
+      kind: press
+      hand_interp_steps: 3
+      approach_distance: 0.028
+      press_distance: 0.015
 runtime_services:
   registered_semantic_lowerers:
   - kind: park
+  - kind: press
+    contacts:
+    - link: confirmation_button
+      axis: [0, 0, -1]
+      point: [0, 0, 0.01]

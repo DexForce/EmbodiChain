@@ -55,128 +55,32 @@ scene_binding:
     - kind: support_surface
       entity_id: green_cover_site
       native_name: green_cover_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - -0.2
-      - 0
-      - -1
-      - 0
-      - -0.08
-      - 0
-      - 0
-      - -1
-      - 0.064
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, -0.2, 0, -1, 0, -0.08, 0, 0, -1, 0.064, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: support_surface
       entity_id: green_return_site
       native_name: green_return_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - -0.2
-      - 0
-      - -1
-      - 0
-      - -0.18
-      - 0
-      - 0
-      - -1
-      - 0.064
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, -0.2, 0, -1, 0, -0.18, 0, 0, -1, 0.064, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: support_surface
       entity_id: blue_cover_site
       native_name: blue_cover_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0.0
-      - 0
-      - -1
-      - 0
-      - -0.08
-      - 0
-      - 0
-      - -1
-      - 0.064
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0.0, 0, -1, 0, -0.08, 0, 0, -1, 0.064, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: support_surface
       entity_id: blue_return_site
       native_name: blue_return_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0.0
-      - 0
-      - -1
-      - 0
-      - -0.18
-      - 0
-      - 0
-      - -1
-      - 0.064
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0.0, 0, -1, 0, -0.18, 0, 0, -1, 0.064, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: support_surface
       entity_id: red_cover_site
       native_name: red_cover_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0.2
-      - 0
-      - -1
-      - 0
-      - -0.08
-      - 0
-      - 0
-      - -1
-      - 0.064
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0.2, 0, -1, 0, -0.08, 0, 0, -1, 0.064, 0, 0, 0, 1]
       object_target_frame: world_axes
     - kind: support_surface
       entity_id: red_return_site
       native_name: red_return_site
-      object_target_pose:
-      - 1
-      - 0
-      - 0
-      - 0.2
-      - 0
-      - -1
-      - 0
-      - -0.18
-      - 0
-      - 0
-      - -1
-      - 0.064
-      - 0
-      - 0
-      - 0
-      - 1
+      object_target_pose: [1, 0, 0, 0.2, 0, -1, 0, -0.18, 0, 0, -1, 0.064, 0, 0, 0, 1]
       object_target_frame: world_axes
   - entity_id: room_floor
     simulation_uid: room_floor
@@ -201,23 +105,8 @@ profile:
   skill_options:
     pick:
       kind: pick_up
-      fixed_object_to_eef:
-      - -0.8910065241883678
-      - -0.45399049973954686
-      - 0
-      - 0
-      - 0.45399049973954686
-      - -0.8910065241883678
-      - 0
-      - 0
-      - 0
-      - 0
-      - 1
-      - -0.01
-      - 0
-      - 0
-      - 0
-      - 1
+      fixed_object_to_eef: [-0.8910065241883678, -0.45399049973954686, 0, 0, 0.45399049973954686, -0.8910065241883678,
+        0, 0, 0, 0, 1, -0.01, 0, 0, 0, 1]
       lift_height: 0.066
       pre_grasp_distance: 0.054
       approach_along_grasp_axis: true
