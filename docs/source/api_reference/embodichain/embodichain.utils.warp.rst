@@ -17,6 +17,11 @@ contact-scattering alias loads the simulation sensor package on demand.
         kernels
         collision
 
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.utils.warp.kinematics
+
 Kernel Operators
 ----------------
 
@@ -25,6 +30,11 @@ Kernel Operators
    :imported-members:
    :undoc-members:
    :show-inheritance:
+
+.. toctree::
+   :maxdepth: 1
+
+   _autosummary/embodichain.utils.warp.kernels.reshape_tiled_image
 
 Collision
 ---------

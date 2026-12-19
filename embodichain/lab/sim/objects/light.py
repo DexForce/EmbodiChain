@@ -368,6 +368,7 @@ class Light(BatchEntity):
             torch.Tensor:
                 - If to_matrix=True: Tensor of shape (N, 4, 4), where N == num_instances.
                 - If to_matrix=False: Tensor of shape (N, 3), containing translations.
+
                 On error or empty instances, returns an empty tensor with shape (0, 4, 4) or (0, 3) respectively, and logs via logger.log_error.
         """
         mats = []

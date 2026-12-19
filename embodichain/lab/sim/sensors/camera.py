@@ -115,14 +115,13 @@ class CameraCfg(SensorCfg):
     def get_view_attrib(self) -> dr.ViewFlags:
         """Get the view attributes for the camera.
 
-        The camera view whcich is used to render the scene
-        Default view attributes for the camera are: [COLOR, DEPTH, MASK]
-        The supported view attributes are:
-            - COLOR: RGBA images
-            - DEPTH: Depth images
-            - MASK: Instance segmentation masks
-            - NORMAL: Normal images
-            - POSITION: Position images with 3D coordinates.
+        Supported camera outputs include the following:
+
+        - COLOR: RGBA images
+        - DEPTH: Depth images
+        - MASK: Instance segmentation masks
+        - NORMAL: Normal images
+        - POSITION: Position images with 3D coordinates.
 
         Returns:
             The view attributes for the camera.

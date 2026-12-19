@@ -165,7 +165,7 @@ whether a bounded retry is needed; the replacement hold is not an accepted plan.
     :show-inheritance:
 
 Joint path retiming
-------------------
+-------------------
 
 TOPPRA uses a single Warp calculation chain on CPU and CUDA. Its configuration
 accepts ``grid_size`` and the shared robot/manager fields; the removed
@@ -179,6 +179,6 @@ per-row waypoint prefixes, and returns explicit timing with isolated failures.
 .. autosummary::
    :nosignatures:
 
-   embodichain.lab.sim.motion.planners.toppra_planner.retime_joint_paths
+   toppra_planner.retime_joint_paths
 
 .. autofunction:: embodichain.lab.sim.motion.planners.toppra_planner.retime_joint_paths
