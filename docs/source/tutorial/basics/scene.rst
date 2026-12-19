@@ -10,6 +10,8 @@ Install the :doc:`core SDK </quick_start/install>`.
 Run the lesson
 --------------
 
+Run from the repository root:
+
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.scene

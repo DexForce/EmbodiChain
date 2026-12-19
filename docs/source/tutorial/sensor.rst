@@ -5,7 +5,7 @@ Attach a camera to the SR5
 
 .. currentmodule:: embodichain.lab.sim
 
-After :doc:`basics/camera`, compare a fixed camera with a wrist-mounted camera. Capture both runs with the same step budget and compare what moves relative to the image boundary.
+After :doc:`data/camera`, compare a fixed camera with a wrist-mounted camera. Capture both runs with the same step budget and compare what moves relative to the image boundary.
 
 Source Code
 ~~~~~~~~~~~

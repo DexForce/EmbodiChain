@@ -18,7 +18,7 @@ Keep the PickUp and Place calls fixed. Swap the arm, hand and tool calibration, 
 Run it
 ------
 
-**Requires** Official extensions and CPU physics. Use a fresh output path.
+**Requires** Official extensions and CPU physics.
 
 .. code-block:: bash
 

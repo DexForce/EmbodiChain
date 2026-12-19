@@ -96,8 +96,8 @@ myst_fence_as_directive = ["mermaid"]
 
 
 templates_path = ["_templates"]
-# The homepage and robot categories already include these source files.
-exclude_patterns = ["introduction.rst", "resources/robot/*/*.md"]
+# The homepage and robot categories already include these source files; _static holds assets, not pages.
+exclude_patterns = ["introduction.rst", "resources/robot/*/*.md", "_static"]
 
 
 # -- Version selector sidebar ---------------------------------------------------

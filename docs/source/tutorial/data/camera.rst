@@ -14,6 +14,8 @@ Use the :ref:`official extensions <official-task-environments>`. The first run m
 Run the lesson
 --------------
 
+Run from the repository root:
+
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.camera
@@ -41,4 +43,4 @@ Move the eye sideways and capture another frame in a fresh directory. Compare th
    .. literalinclude:: ../../../../scripts/tutorials/basics/camera.py
       :language: python
 
-Next, :doc:`record a complete episode <../data/record>` or compare :ref:`two cameras in a Gaussian scene <demo-gaussian>`.
+Next, :doc:`record a complete episode <record>` or compare :ref:`two cameras in a Gaussian scene <demo-gaussian>`.

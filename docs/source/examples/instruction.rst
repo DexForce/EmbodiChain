@@ -36,4 +36,4 @@ Inspect the binding report for the cube and support, then follow the live-servic
 
 .. include:: details/instruction.inc
 
-`Example guide <https://github.com/DexForce/EmbodiChain/blob/main/examples/gensim/scripted_pick_place/README.md>`__ · :doc:`Related lesson </tutorial/data/gensim>` · :doc:`Gallery <index>`
+`Example guide <https://github.com/DexForce/EmbodiChain/blob/main/examples/gensim/scripted_pick_place/README.md>`__ · :doc:`Related lesson </guides/gensim_scripted_deployment>` · :doc:`Gallery <index>`

@@ -25,7 +25,7 @@ ARX5 使用调整后的展开腕部轨迹。
 [Tianji Marvin](../../../docs/source/_static/atomic_actions/embodiment_switching/tianji_auto.mp4)、
 [W1 + Pika](../../../docs/source/_static/atomic_actions/embodiment_switching/w1_030_pika.mp4)、
 [W1 + DH_AG95](../../../docs/source/_static/atomic_actions/embodiment_switching/w1_030_dh_ag95.mp4)。
-Sphinx 的 [Atomic Skills tutorial](../../../docs/source/guides/atomic_skill_recipes.rst)
+Sphinx 的 [Atomic Skill recipes](https://dexforce.github.io/EmbodiChain/main/guides/atomic_skill_recipes.html)
 嵌入全部八段可播放录像。
 
 ## 先运行一个组合

@@ -9,9 +9,9 @@ model is part of a learning system.
    :maxdepth: 1
 
    ods
-   ../learning/dagger
+   dagger
    streaming
-   ../learning/fk
+   fk
    dynamics
 
 **Before the first three labs** — Review :doc:`../learning/supervised`

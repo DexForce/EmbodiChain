@@ -14,7 +14,7 @@ Multiphysics and scene objects
 
    ../create_scene
    ../articulation
-   ../data/layout
+   tabletop_layout
    ../rigid_object_group
    ../rigid_constraint
    ../create_softbody
@@ -32,7 +32,7 @@ Robots, sensors and visualization
 .. toctree::
    :maxdepth: 1
 
-   ../basics/robot
+   panda_arm
    ../robot
    ../robot_articulation
    ../sensor

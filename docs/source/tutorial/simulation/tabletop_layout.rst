@@ -29,4 +29,4 @@ Repeat with seed 8 and a different output file. Compare variant IDs and checks. 
    .. literalinclude:: ../../../../scripts/tutorials/scene/tabletop_recipe.py
       :language: python
 
-Continue with :doc:`expansion` or run ``embodichain run-example expansion/scene_layout --output layout-demo`` with GPU rendering for a visual comparison.
+Continue with :doc:`../data/expansion` or run ``embodichain run-example expansion/scene_layout --output layout-demo`` with GPU rendering for a visual comparison.

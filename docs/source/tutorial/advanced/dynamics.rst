@@ -2,7 +2,7 @@ Learned dynamics and physical rollout
 =====================================
 
 How far can a model predict after the last measured frame? Start with
-the :doc:`RigidFormer comparison </examples/streaming>` and look at the
+the :ref:`RigidFormer comparison <demo-prediction>` and look at the
 left and right spheres around a collision.
 
 Reproduce the comparison

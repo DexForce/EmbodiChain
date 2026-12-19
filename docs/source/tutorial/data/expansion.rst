@@ -32,4 +32,4 @@ the difference to a changed workspace.
    .. literalinclude:: ../../../../scripts/tutorials/expansion/ur5_pick_place/collect.py
       :language: python
 
-Continue with :doc:`gensim` or inspect the :doc:`expansion demo </examples/index>`.
+Continue with :doc:`../advanced/ods` to supply online batches, inspect the :doc:`expansion demo </examples/expansion>`, or trace a scripted GenSim run in :doc:`/guides/gensim_scripted_deployment`.

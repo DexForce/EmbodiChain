@@ -2,7 +2,8 @@ Reach four different targets
 ============================
 
 **Challenge** — Position one cube per arena, move each flange 25 cm above
-its own cube and report the errors in millimetres. Use the official extensions.
+its own cube and report the errors in millimetres. Use the official extensions
+and run from the repository root.
 
 .. code-block:: bash
 

@@ -35,4 +35,4 @@ Try a variation
 Compare the office and discoverse scenes. Track the same cube across both cameras during release.
 
 
-`Example guide <https://github.com/DexForce/EmbodiChain/blob/main/examples/gym/gaussian_pick_place/README.md>`__ · :doc:`Related lesson </tutorial/basics/camera>` · :doc:`Gallery <index>`
+`Example guide <https://github.com/DexForce/EmbodiChain/blob/main/examples/gym/gaussian_pick_place/README.md>`__ · :doc:`Related lesson </tutorial/data/camera>` · :doc:`Gallery <index>`

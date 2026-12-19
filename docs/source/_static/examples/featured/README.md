@@ -9,7 +9,6 @@ frames, not cross-hardware accuracy or performance targets.
 | --- | --- |
 | cloth.jpg | Cloth and gel recording at 1.3 s |
 | gaussian.jpg | Office sensor_full.mp4 at 6 s, third-person and wrist cameras |
-| handover.jpg | Upright can playback at 14.4 s with --n_sample 12 |
 | recovery.jpg | Push recovery native.mp4 at 10 s |
 | instruction.jpg | Semantic task graph in English. Execution is checked separately in the report. |
 | expansion.jpg | Quick viewer, default-combined, focus on the motion difference after preparing the UR5 cache and resuming collection. All four selected cases passed. |

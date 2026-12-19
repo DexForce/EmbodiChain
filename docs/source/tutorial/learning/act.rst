@@ -32,4 +32,4 @@ Full training requires fresh, qualified training and validation reports.
    .. literalinclude:: ../../../../examples/learning/act/train.py
       :language: python
 
-See :doc:`/guides/lerobot` or continue to :doc:`fk`.
+See :doc:`/guides/lerobot`, or continue to :doc:`../advanced/index` for online data streaming, DAgger and differentiable kinematics.

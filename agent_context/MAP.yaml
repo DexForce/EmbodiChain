@@ -915,7 +915,6 @@ topics:
   user_docs:
   - docs/source/overview/learning/supervised_learning.md
   - docs/source/tutorial/advanced/
-  - docs/source/tutorial/learning/dagger.rst
   - docs/source/examples/streaming.rst
   - docs/source/resources/models/policy/act.md
   - docs/source/guides/lerobot.md

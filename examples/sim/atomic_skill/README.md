@@ -209,7 +209,7 @@ embodichain run-example sim/atomic_skill/embodiment_switching --robot arx5 --hea
 ```
 
 Use `--task handover --robot cobotmagic` to exercise the two-role transfer.
-See the [binding and calibration guide](../../../docs/source/guides/atomic_skill_recipes.rst)
+See the [binding and calibration guide](https://dexforce.github.io/EmbodiChain/main/guides/atomic_skill_recipes.html)
 for recorded trials and device-specific settings.
 
 ## Standalone demonstrations
@@ -243,8 +243,11 @@ alone skips the viewer and prompts without enabling recording.
 
 The single-arm and dual-arm teaching scripts in `scripts/tutorials/atomic_skill/single_arm.py` and
 `dual_arm.py` explain PickUp→Place and HandOver using the typed engine API.
-They reuse this directory's physical setup and calibration. The tutorial
-chapter at `docs/source/tutorial/atomic_skills.rst` walks through their code;
+They reuse this directory's physical setup and calibration. The
+[Atomic Skills tutorial](https://dexforce.github.io/EmbodiChain/main/tutorial/atomic_skills.html)
+introduces single-arm composition, and the
+[Atomic Skill recipes guide](https://dexforce.github.io/EmbodiChain/main/guides/atomic_skill_recipes.html)
+walks through dual-arm, embodiment-switching, and recovery patterns;
 per-skill commands, additional scenes, recovery and shared helpers belong here.
 
 ## Fixed-scene expansion

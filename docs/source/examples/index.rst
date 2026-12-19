@@ -151,8 +151,8 @@ More experiments
 
    <span id="demo-handover"></span><span id="demo-prediction"></span>
 
-Try a :doc:`dual-arm handover <embodiments>` or compare
-:doc:`learned and simulated dynamics <streaming>`.
+Also see :ref:`Dual-arm handover <demo-handover>` · :ref:`Learned and simulated dynamics <demo-prediction>`.
+
 Browse `all examples <https://github.com/DexForce/EmbodiChain/tree/main/examples>`__,
 see :doc:`installation </quick_start/install>` or :doc:`start a lesson </tutorial/index>`.
 

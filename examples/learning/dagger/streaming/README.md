@@ -66,5 +66,5 @@ Eight held-out targets illustrate the data flow and cannot establish a
 performance ranking. The streaming checkpoint in `run/streaming.pt` supports
 warm starts only. Standard DAgger writes round checkpoints under `run/`.
 
-See the [advanced labs](../../../../docs/source/tutorial/advanced/index.rst)
+See the [advanced labs](https://dexforce.github.io/EmbodiChain/main/tutorial/advanced/index.html)
 and [DAgger contracts](../README.md) for the algorithms and telemetry.

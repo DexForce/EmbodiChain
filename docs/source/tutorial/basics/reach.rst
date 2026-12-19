@@ -10,6 +10,8 @@ Use the :ref:`official extensions <official-task-environments>`. The first run m
 Run the lesson
 --------------
 
+Run from the repository root:
+
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.reach

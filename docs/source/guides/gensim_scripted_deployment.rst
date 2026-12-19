@@ -29,7 +29,7 @@ execution time. These scripted responses cannot measure image recognition.
 
 .. dropdown:: Complete source
 
-   .. literalinclude:: ../../../../examples/gensim/scripted_pick_place/__main__.py
+   .. literalinclude:: ../../../examples/gensim/scripted_pick_place/__main__.py
       :language: python
 
 For real inputs see :doc:`/features/generative_sim/index`.

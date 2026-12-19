@@ -10,6 +10,8 @@ Use the :ref:`official extensions <official-task-environments>`. The first run m
 Run the lesson
 --------------
 
+Run from the repository root:
+
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.robot
@@ -45,4 +47,4 @@ Print the joint positions before and after advancing 20 steps. Compare the first
    .. literalinclude:: ../../../../scripts/tutorials/basics/robot.py
       :language: python
 
-Continue with :doc:`control`. See the :doc:`example gallery </examples/index>` for applications.
+Continue with :doc:`../basics/control` to command joint targets, or :doc:`../robot` to assemble a separate arm and hand. See the :doc:`example gallery </examples/index>` for applications.

@@ -38,6 +38,6 @@ The two losses measure different quantities.
    .. literalinclude:: ../../../../examples/learning/sl_data_source/__main__.py
       :language: python
 
-Next, try :doc:`act` with visual input or :doc:`dagger` for interactive
+Next, try :doc:`act` with visual input or :doc:`../advanced/dagger` for interactive
 imitation learning. To run offline BC on the Panda arm, see
 :doc:`the comparison </examples/streaming>`.

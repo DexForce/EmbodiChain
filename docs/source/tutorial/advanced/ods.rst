@@ -60,5 +60,5 @@ Which count can you predict exactly? What changes if the producer falls behind?
    events. At the update cap, training waits for the pending group. A final
    drain may archive samples after the last update.
 
-Continue with :doc:`../learning/dagger`. See :doc:`/features/online_data`
+Continue with :doc:`dagger`. See :doc:`/features/online_data`
 for raw batch sampling and :doc:`/features/ods/configuration` for sizing.

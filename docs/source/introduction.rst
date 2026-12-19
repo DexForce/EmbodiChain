@@ -57,9 +57,10 @@ Getting Started
    `First Run guide <quick_start/first_run.html>`__.
 3. **Learn by doing** with the `tabletop
    lessons <tutorial/basics/index.html>`__ or **watch a demo** in the
-   `examples
-   gallery <https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md>`__.
-   Explore the `API Reference <api_reference/index.html>`__ to build
+   `examples gallery <examples/index.html>`__. Browse runnable scripts
+   in
+   `examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md>`__
+   or consult the `API Reference <api_reference/index.html>`__ to build
    your own.
 4. **Learn while simulating** in the `Streaming DAgger
    replay <examples/streaming.html>`__, or work through the `Advanced

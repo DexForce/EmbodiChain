@@ -13,7 +13,7 @@ Compare two Franka trajectories before and after optimizing free path nodes thro
 Run it
 ------
 
-**Requires** CPU and browser with Plotly, Matplotlib, Trimesh and yourdfpy. Use a fresh output path.
+**Requires** CPU and browser with Plotly, Matplotlib, Trimesh and yourdfpy.
 
 .. code-block:: bash
 

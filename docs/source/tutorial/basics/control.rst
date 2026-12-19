@@ -3,6 +3,7 @@ Control a robot
 
 How can you tell whether a joint actually reached the angle you requested?
 Attach a Panda to the table and compare its target and measured positions.
+Run from the repository root:
 
 .. code-block:: bash
 
@@ -50,4 +51,4 @@ Compare it to step zero. How long does it take to get within 0.01 rad?
       :language: python
 
 Next, :doc:`turn a Cartesian position into joint angles <reach>`.
-For a separate inspection script, see :doc:`robot`.
+For a separate inspection script, see :doc:`../simulation/panda_arm`.

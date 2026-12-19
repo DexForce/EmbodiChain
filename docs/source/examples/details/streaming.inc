@@ -37,7 +37,7 @@ archive to 40 episodes. In the recording, 192 labels arrived after the
 final optimizer update.
 They are in the archive but received no training credit. Find this count
 in the streaming run's ``drained`` field. Arrival order may vary on your host.
-See :doc:`/tutorial/advanced/ods` and :doc:`/tutorial/learning/dagger` to
+See :doc:`/tutorial/advanced/ods` and :doc:`/tutorial/advanced/dagger` to
 isolate the two mechanisms.
 
 .. _demo-prediction:

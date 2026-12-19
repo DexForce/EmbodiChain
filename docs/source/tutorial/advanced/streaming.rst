@@ -2,7 +2,7 @@ Streaming DAgger
 ================
 
 When the learner finishes an update, which policy generated its data?
-Combine :doc:`ods` and :doc:`../learning/dagger` and trace one label from
+Combine :doc:`ods` and :doc:`dagger` and trace one label from
 the producer to its first optimizer step. Use the :doc:`lab setup <index>`
 and a new output directory.
 
@@ -49,4 +49,4 @@ same update count, compare archive size and final error. Repeat with
    ``report.json``. The streaming checkpoint supports warm start, not an
    exact restart of a live producer.
 
-For a different use of kinematics, :doc:`train through FK <../learning/fk>`.
+Next, move from online data loops to differentiable models in :doc:`train through FK <fk>`.

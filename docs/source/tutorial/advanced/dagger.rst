@@ -8,7 +8,7 @@ expert to label each state the student actually visits.
 Compare two collection rules
 ----------------------------
 
-Use the :doc:`Panda lab setup <../advanced/index>`. Both commands train
+Use the :doc:`Panda lab setup <index>`. Both commands train
 the same network with the same budget on eight independent reach targets.
 
 .. code-block:: bash
@@ -59,4 +59,4 @@ data always imply a smaller error on these eight goals?
       :language: python
       :pyobject: AnalyticExpert.label
 
-Next, :doc:`overlap collection with training <../advanced/streaming>`.
+Next, :doc:`overlap collection with training <streaming>`.

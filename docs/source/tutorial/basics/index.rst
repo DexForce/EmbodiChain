@@ -1,9 +1,9 @@
 Fundamentals
 ============
 
-Run these four scripts in order or start with any lesson. Each builds its
-own scene and stops after a fixed step budget. Keep the same table frame
-and check the printed measurements before changing a parameter.
+Run these four scripts from the repository root in order, or start with any
+lesson. Each builds its own scene and stops after a fixed step budget. Keep the
+same table frame and check the printed measurements before changing a parameter.
 
 .. toctree::
    :maxdepth: 1

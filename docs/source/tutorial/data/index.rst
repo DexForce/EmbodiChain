@@ -8,7 +8,7 @@ rendering. The next two exercises use their own calibrated deployments.
 .. toctree::
    :maxdepth: 1
 
-   Capture sensor observations <../basics/camera>
+   Capture sensor observations <camera>
    record
    expansion
 

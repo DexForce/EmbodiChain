@@ -15,4 +15,4 @@ preview, run, record, or replay it. Use :doc:`configuration` and
    /tutorial/environments/index
    atomic_skill_recipes
    /tutorial/simulation/index
-   /tutorial/data/gensim
+   gensim_scripted_deployment

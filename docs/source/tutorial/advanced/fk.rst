@@ -33,4 +33,4 @@ Move the target and inspect the position error. Repeat training without
    .. literalinclude:: ../../../../examples/learning/differentiable_fk/learn_pose_reaching.py
       :language: python
 
-Compare the :doc:`differentiable retiming demo </examples/index>`, where the optimized variables are path nodes.
+Compare the :doc:`differentiable retiming demo </examples/retiming>`, where the optimized variables are path nodes.
