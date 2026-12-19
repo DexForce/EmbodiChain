@@ -1,49 +1,31 @@
 integration_id: gensim_play_xylophone_dexuni
 program_id: gensim_play_xylophone_dexuni
-requires:
-  scene_contract: gensim_play_xylophone_dexuni
-  embodiment_contract: dual_arm_parallel_gripper
+requires: {scene_contract: gensim_play_xylophone_dexuni, embodiment_contract: dual_arm_parallel_gripper}
 scene_binding:
   contract_id: gensim_play_xylophone_dexuni
   registry_id: gensim_play_xylophone_dexuni
   articulations: []
   rigid_objects:
-  - entity_id: mallet
-    simulation_uid: mallet
-    dynamics: dynamic
-    semantic_type: object
-    collision_role: none
-    affordances:
-    - kind: antipodal_grasp
-      entity_id: mallet_shaft
-      internal_axis: [0.0, 1.0, 0.0]
-      receive_object_to_eef: [-1.0, 0.0, 0.0, 0.0, -0.0, 0.6427876096865396, -0.7660444431189779, 0.195, -0.0, -0.7660444431189779,
-        -0.6427876096865396, 0.001, 0.0, 0.0, 0.0, 1.0]
-  - entity_id: xylophone
-    simulation_uid: xylophone
-    dynamics: static
-    semantic_type: object
-    collision_role: none
-  - entity_id: table
-    simulation_uid: table
-    dynamics: static
-    semantic_type: object
-    collision_role: none
-  - entity_id: room_floor
-    simulation_uid: room_floor
-    dynamics: static
-    semantic_type: object
-    collision_role: none
-  - entity_id: mallet_stand
-    simulation_uid: mallet_stand
-    dynamics: static
-    collision_role: none
+    - entity_id: mallet
+      simulation_uid: mallet
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: mallet_shaft
+          internal_axis: [0.0, 1.0, 0.0]
+          receive_object_to_eef: [
+            -1.0, 0.0, 0.0, 0.0, -0.0, 0.6427876096865396, -0.7660444431189779, 0.195, -0.0, -0.7660444431189779, -0.6427876096865396, 0.001,
+            0.0, 0.0, 0.0, 1.0]
+    - &static_object {entity_id: xylophone, simulation_uid: xylophone, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: table, simulation_uid: table}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+    - {entity_id: mallet_stand, simulation_uid: mallet_stand, dynamics: static, collision_role: none}
 profile:
   defaults: {}
   effect_monitors:
-    pick:
-      monitor_id: builtin.composite_effect
-      revision: '1'
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
     hand_over:
       monitor_id: builtin.composite_effect
       revision: '1'
@@ -52,15 +34,9 @@ profile:
         attached_translation_threshold: 0.034
         attached_rotation_threshold: 0.469
         consecutive_samples: 3
-    simulation.move_held_object:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-  skill_presets:
-    pick_up: safe
-    hand_over: safe
-    move_joints: safe
-  grounding_providers:
-    hand_over: simulation.configured_handover_pose
+    simulation.move_held_object: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, hand_over: safe, move_joints: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
   skill_options:
     pick:
       kind: pick_up
@@ -88,88 +64,92 @@ profile:
       receive_prefer_least_joint_motion_within_pair: true
       maintain_source_grasp_command: true
       use_target_as_exchange: true
-    simulation.move_held_object:
-      kind: move_held_object
-    simulation.park:
-      kind: move_joints
+    simulation.move_held_object: {kind: move_held_object}
+    simulation.park: {kind: move_joints}
 runtime_services:
   registered_semantic_lowerers:
-  - kind: move_held_object
-    routes:
-    - object_id: mallet
-      target_id: red_key
-      pose:
-        kind: scene_entity
-        entity_id: xylophone
-        relative_pose: [0.977303279, 0.211844993, 0.0, 0.14800000000000002, -0.211844993, 0.977303279, 0.0, -0.013000000000000001,
-          0.0, 0.0, 1.0, 0.0255, 0.0, 0.0, 0.0, 1.0]
-      approach_clearance: 0.042
-      retract_clearance: 0.042
-    - object_id: mallet
-      target_id: orange_key
-      pose:
-        kind: scene_entity
-        entity_id: xylophone
-        relative_pose: [0.977303279, 0.211844993, 0.0, 0.10550000000000001, -0.211844993, 0.977303279, 0.0, -0.013000000000000001,
-          0.0, 0.0, 1.0, 0.031, 0.0, 0.0, 0.0, 1.0]
-      approach_clearance: 0.042
-      retract_clearance: 0.042
-    - object_id: mallet
-      target_id: yellow_key
-      pose:
-        kind: scene_entity
-        entity_id: xylophone
-        relative_pose: [0.977303279, 0.211844993, 0.0, 0.0615, -0.211844993, 0.977303279, 0.0, -0.010500000000000002,
-          0.0, 0.0, 1.0, 0.031, 0.0, 0.0, 0.0, 1.0]
-      approach_clearance: 0.042
-      retract_clearance: 0.042
-    - object_id: mallet
-      target_id: green_key
-      pose:
-        kind: scene_entity
-        entity_id: xylophone
-        relative_pose: [0.977303279, 0.211844993, 0.0, 0.0205, -0.211844993, 0.977303279, 0.0, -0.008, 0.0, 0.0, 1.0,
-          0.031, 0.0, 0.0, 0.0, 1.0]
-      approach_clearance: 0.042
-      retract_clearance: 0.042
-    - object_id: mallet
-      target_id: cyan_key
-      pose:
-        kind: scene_entity
-        entity_id: xylophone
-        relative_pose: [-0.268743603, -0.052991423, -0.961752975, -0.0235, -0.69727445, 0.699557077, 0.156295356, -0.005500000000000001,
-          0.664518786, 0.712609154, -0.224951054, 0.0255, 0.0, 0.0, 0.0, 1.0]
-      approach_clearance: 0.113
-      retract_clearance: 0.042
-    - object_id: mallet
-      target_id: blue_key
-      pose:
-        kind: scene_entity
-        entity_id: xylophone
-        relative_pose: [-0.268743603, -0.052991423, -0.961752975, -0.066, -0.69727445, 0.699557077, 0.156295356, -0.002999999999999999,
-          0.664518786, 0.712609154, -0.224951054, 0.0305, 0.0, 0.0, 0.0, 1.0]
-      approach_clearance: 0.042
-      retract_clearance: 0.042
-    - object_id: mallet
-      target_id: violet_key
-      pose:
-        kind: scene_entity
-        entity_id: xylophone
-        relative_pose: [-0.268743603, -0.052991423, -0.961752975, -0.1085, -0.69727445, 0.699557077, 0.156295356, -0.0005000000000000004,
-          0.664518786, 0.712609154, -0.224951054, 0.0275, 0.0, 0.0, 0.0, 1.0]
-      approach_clearance: 0.042
-      retract_clearance: 0.042
-    - object_id: mallet
-      target_id: purple_key
-      pose:
-        kind: scene_entity
-        entity_id: xylophone
-        relative_pose: [-0.268743603, -0.052991423, -0.961752975, -0.15100000000000002, -0.69727445, 0.699557077, 0.156295356,
-          0.0019999999999999983, 0.664518786, 0.712609154, -0.224951054, 0.0275, 0.0, 0.0, 0.0, 1.0]
-      approach_clearance: 0.042
-      retract_clearance: 0.042
-  - kind: park
+    - kind: move_held_object
+      routes:
+        - object_id: mallet
+          target_id: red_key
+          pose:
+            kind: scene_entity
+            entity_id: xylophone
+            relative_pose: [
+              0.977303279, 0.211844993, 0.0, 0.14800000000000002, -0.211844993, 0.977303279, 0.0, -0.013000000000000001, 0.0, 0.0, 1.0,
+              0.0255, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.042
+          retract_clearance: 0.042
+        - object_id: mallet
+          target_id: orange_key
+          pose:
+            kind: scene_entity
+            entity_id: xylophone
+            relative_pose: [
+              0.977303279, 0.211844993, 0.0, 0.10550000000000001, -0.211844993, 0.977303279, 0.0, -0.013000000000000001, 0.0, 0.0, 1.0,
+              0.031, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.042
+          retract_clearance: 0.042
+        - object_id: mallet
+          target_id: yellow_key
+          pose:
+            kind: scene_entity
+            entity_id: xylophone
+            relative_pose: [
+              0.977303279, 0.211844993, 0.0, 0.0615, -0.211844993, 0.977303279, 0.0, -0.010500000000000002, 0.0, 0.0, 1.0, 0.031, 0.0, 0.0,
+              0.0, 1.0]
+          approach_clearance: 0.042
+          retract_clearance: 0.042
+        - object_id: mallet
+          target_id: green_key
+          pose:
+            kind: scene_entity
+            entity_id: xylophone
+            relative_pose: [0.977303279, 0.211844993, 0.0, 0.0205, -0.211844993, 0.977303279, 0.0, -0.008, 0.0, 0.0, 1.0, 0.031, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.042
+          retract_clearance: 0.042
+        - object_id: mallet
+          target_id: cyan_key
+          pose:
+            kind: scene_entity
+            entity_id: xylophone
+            relative_pose: [
+              -0.268743603, -0.052991423, -0.961752975, -0.0235, -0.69727445, 0.699557077, 0.156295356, -0.005500000000000001, 0.664518786,
+              0.712609154, -0.224951054, 0.0255, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.113
+          retract_clearance: 0.042
+        - object_id: mallet
+          target_id: blue_key
+          pose:
+            kind: scene_entity
+            entity_id: xylophone
+            relative_pose: [
+              -0.268743603, -0.052991423, -0.961752975, -0.066, -0.69727445, 0.699557077, 0.156295356, -0.002999999999999999, 0.664518786,
+              0.712609154, -0.224951054, 0.0305, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.042
+          retract_clearance: 0.042
+        - object_id: mallet
+          target_id: violet_key
+          pose:
+            kind: scene_entity
+            entity_id: xylophone
+            relative_pose: [
+              -0.268743603, -0.052991423, -0.961752975, -0.1085, -0.69727445, 0.699557077, 0.156295356, -0.0005000000000000004, 0.664518786,
+              0.712609154, -0.224951054, 0.0275, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.042
+          retract_clearance: 0.042
+        - object_id: mallet
+          target_id: purple_key
+          pose:
+            kind: scene_entity
+            entity_id: xylophone
+            relative_pose: [
+              -0.268743603, -0.052991423, -0.961752975, -0.15100000000000002, -0.69727445, 0.699557077, 0.156295356, 0.0019999999999999983,
+              0.664518786, 0.712609154, -0.224951054, 0.0275, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.042
+          retract_clearance: 0.042
+    - {kind: park}
   handover_pose_providers:
-  - kind: configured_pose
-    final_position: [0.0, -0.071, 0.958]
-    final_quaternion_xyzw: [0.3971272395121371, 0.3966477456882796, -0.5798093330328328, 0.5905773944250634]
+    - kind: configured_pose
+      final_position: [0.0, -0.071, 0.958]
+      final_quaternion_xyzw: [0.3971272395121371, 0.3966477456882796, -0.5798093330328328, 0.5905773944250634]

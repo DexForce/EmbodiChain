@@ -5,18 +5,27 @@ Program entry point. Scene 12 uses Newton VBD for the garment and DexUni's MuJoC
 articulation solver. Scenes 14 and 42 use Newton DexUni for liquids. The other
 scenes use Default.
 
-The robot, cameras and execution policies live in [components](components).
-Each task selects its components and declares only deployment overrides.
-An arm's `park` command resolves from the deployment's initial joint positions.
-Each gripper has its own opening and closing preset. Scene 12 also has a
-paired preset to release both hem corners together. Grasp frames are relative
-to the object and placement targets are relative to their supports.
+## Configuration
+
+- [Dual ARX5](components/dual_arx5.yaml) owns the robot, wrist and head
+  cameras, IK and gripper profiles. Deployments select a named variant only
+  when the hardware or calibration differs. For example, scene 12 selects
+  `fabric_pads` and uses the paired gripper preset to release the hem.
+- Common [environment and execution settings](components) are shared across
+  tasks. Scene-specific reset events, collision geometry and initial poses
+  stay with their tasks. Each `task.yaml` declares its physics backend or
+  selects an environment that declares it.
+- Each `integration.yaml` binds scene objects, contact frames and supported
+  operations. The adjacent `program.json` sequences semantic calls. Grasp
+  frames use object coordinates, placement targets use their supports and
+  `park` resolves from the robot's initial joint positions. Tasks with native
+  evaluation components include an `evaluation.yaml`.
 
 ## Replay from an empty directory
 
 Install EmbodiChain from this checkout with its simulation dependencies. The
 reference validation used DexSim Engine 0.7.0rc1. Install the Hugging Face CLI
-for asset download. The independent checker also uses `trimesh` and `shapely`.
+for asset download.
 
 Run from the repository root with any scene number from `01` through `50`.
 
@@ -49,25 +58,3 @@ python -m embodichain affordance precompute-grasp-cache --gym-config task.yaml
 python -m embodichain run-task --gym-config task.yaml \
   --headless --renderer no-render --disable-sensor --max_episodes 1 --debug-mode
 ```
-
-## Independently verify the physical goal
-
-After unpacking and preparing the grasp cache above, run the verifier in place
-of `run-task`. It uses the same configuration and EmbodiChain demo executor.
-Its step observer reads simulator state and writes the measured goal and program
-outcomes to a JSON report. A successful exit requires both outcomes to pass.
-
-```bash
-python "$repo/examples/gensim/robodojo/verification/verify_scene.py" \
-  "$scene" "$PWD" "$scratch/verification.json"
-```
-
-The measurement parameters and predicates are in [verification](verification).
-The checker uses the assets mounted by the deployment, including the vase
-collision surface in 07 and the simulation mesh and particle landmarks in 12.
-For 21 it uses measured spring travel and return to count nine left red presses,
-one center red press, and one final blue confirmation. For 14 and 42 the native
-evaluation uses the same receiver and residual observations as collection.
-
-The physical result and the reference step budget are separate report fields.
-An episode can meet the physical goal after the original reference budget.

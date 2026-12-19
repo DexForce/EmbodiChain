@@ -1,16 +1,11 @@
 integration_id: robodojo_cardigan
 program_id: robodojo_cardigan
-requires:
-  scene_contract: robodojo_cardigan
-  embodiment_contract: dual_arm_parallel_gripper
+requires: {scene_contract: robodojo_cardigan, embodiment_contract: dual_arm_parallel_gripper}
 scene_binding:
   contract_id: robodojo_cardigan
   registry_id: robodojo_cardigan
   rigid_objects:
-  - entity_id: table
-    simulation_uid: table
-    dynamics: static
-    semantic_type: table
+    - {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: table}
   articulations: []
 profile:
   defaults: {}
@@ -24,80 +19,51 @@ profile:
       hand_interp_steps: 5
       cartesian_lift: true
       approach_along_grasp_axis: true
-    simulation.place_fabric:
-      kind: place
-    simulation.park:
-      kind: move_joints
-      preserve_uncontrolled_joint_commands: true
-    simulation.fold_fabric:
-      kind: coordinated_placement
+    simulation.place_fabric: {kind: place}
+    simulation.park: {kind: move_joints, preserve_uncontrolled_joint_commands: true}
+    simulation.fold_fabric: {kind: coordinated_placement}
 runtime_services:
   registered_semantic_lowerers:
-  - kind: park
-  - kind: pick_fabric
-    material_uid: cardigan
-    regions:
-    - name: left_sleeve
-      nodes: &id001 [4574, 4567, 4558, 4575]
-      operation: pinch
-      yaw: 2.2689280275926285
-      clearance: -0.0003
-    - name: right_sleeve
-      nodes: &id002 [3387, 3380, 3371, 3388]
-      operation: pinch
-      yaw: 2.600540585471551
-      clearance: -0.0005
-    - name: left_hem
-      nodes: &id003 [835, 853, 733]
-      operation: pinch
-      yaw: 2.775073510670984
-      clearance: -0.0003
-    - name: right_hem
-      nodes: &id004 [122, 138, 1548, 123]
-      operation: pinch
-      yaw: 3.1590459461097367
-      clearance: -0.0004
-  - kind: place_fabric
-    material_uid: cardigan
-    regions:
-    - name: fold_left_sleeve
-      operation: place
-      nodes: [443, 425, 433, 442]
-      clearance: 0.03
-    - name: left_clears_the_folded_sleeve
-      operation: retract
-      nodes: *id001
-      clearance: 0.058
-    - name: fold_right_sleeve
-      operation: place
-      nodes: [1135, 1141, 1153, 1154, 1161]
-      clearance: 0.029
-    - name: right_clears_the_folded_sleeve
-      operation: retract
-      nodes: *id002
-      clearance: 0.058
-    - name: both_release_the_folded_hem
-      operation: release
-      nodes: []
-      clearance: 0.018
-    - name: clear_left_hem
-      operation: retract
-      nodes: *id003
-      clearance: 0.073
-    - name: clear_right_hem
-      operation: retract
-      nodes: *id004
-      clearance: 0.003
-      edge_clearance: 0.056
-    release_steps: 7
-  - kind: fold_fabric
-    material_uid: cardigan
-    regions:
-    - name: fold_left_hem
-      operation: carry
-      nodes: [1268, 1257, 1258, 1244, 1280]
-      clearance: 0.045
-    - name: fold_right_hem
-      operation: carry
-      nodes: [548, 560, 521, 535, 536]
-      clearance: 0.031
+    - {kind: park}
+    - kind: pick_fabric
+      material_uid: cardigan
+      regions:
+        - name: left_sleeve
+          nodes: [4574, 4567, 4558, 4575]
+          operation: pinch
+          yaw: 2.2689280275926285
+          clearance: -0.0003
+        - name: right_sleeve
+          nodes: [3387, 3380, 3371, 3388]
+          operation: pinch
+          yaw: 2.600540585471551
+          clearance: -0.0005
+        - {name: left_hem, nodes: [835, 853, 733], operation: pinch, yaw: 2.775073510670984, clearance: -0.0003}
+        - name: right_hem
+          nodes: [122, 138, 1548, 123]
+          operation: pinch
+          yaw: 3.1590459461097367
+          clearance: -0.0004
+    - kind: place_fabric
+      material_uid: cardigan
+      regions:
+        - {name: fold_left_sleeve, operation: place, nodes: [443, 425, 433, 442], clearance: 0.03}
+        - {name: left_clears_the_folded_sleeve, operation: retract, nodes: [4574, 4567, 4558, 4575], clearance: 0.058}
+        - {name: fold_right_sleeve, operation: place, nodes: [1135, 1141, 1153, 1154, 1161], clearance: 0.029}
+        - name: right_clears_the_folded_sleeve
+          operation: retract
+          nodes: [3387, 3380, 3371, 3388]
+          clearance: 0.058
+        - {name: both_release_the_folded_hem, operation: release, nodes: [], clearance: 0.018}
+        - {name: clear_left_hem, operation: retract, nodes: [835, 853, 733], clearance: 0.073}
+        - name: clear_right_hem
+          operation: retract
+          nodes: [122, 138, 1548, 123]
+          clearance: 0.003
+          edge_clearance: 0.056
+      release_steps: 7
+    - kind: fold_fabric
+      material_uid: cardigan
+      regions:
+        - {name: fold_left_hem, operation: carry, nodes: [1268, 1257, 1258, 1244, 1280], clearance: 0.045}
+        - {name: fold_right_hem, operation: carry, nodes: [548, 560, 521, 535, 536], clearance: 0.031}

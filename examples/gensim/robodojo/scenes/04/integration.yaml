@@ -1,60 +1,51 @@
 integration_id: gensim_68174d2068d8f946
 program_id: gensim_68174d2068d8f946
-requires:
-  scene_contract: gensim_68174d2068d8f946
-  embodiment_contract: dual_arm_parallel_gripper
+requires: {scene_contract: gensim_68174d2068d8f946, embodiment_contract: dual_arm_parallel_gripper}
 scene_binding:
   contract_id: gensim_68174d2068d8f946
   registry_id: gensim_68174d2068d8f946
   rigid_objects:
-  - entity_id: bowl_left
-    simulation_uid: bowl_001
-    dynamics: dynamic
-    semantic_type: bowl
-    affordances:
-    - kind: antipodal_grasp
-      entity_id: bowl_left_grasp
-      pick_object_to_eef: [0.9094998697226914, 0.3090169943749474, -0.2780620149568814, 0.06752501265695589, 0.2955144213941648,
-        -0.9510565162951535, -0.0903478254336997, 0.021940206600621265, -0.29237170472273677, -4.163336342344337e-17,
-        -0.9563047559630354, 0.047, 0.0, 0.0, 0.0, 1.0]
-    collision_role: none
-  - entity_id: bowl_middle
-    simulation_uid: bowl_002
-    dynamics: dynamic
-    semantic_type: bowl
-    affordances:
-    - kind: container
-      entity_id: inside_bowl_middle
-      native_name: inside_bowl_middle
-      object_target_pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.057, 0, 0, 0, 1]
-      object_target_frame: parent
-    collision_role: none
-  - entity_id: bowl_right
-    simulation_uid: bowl_003
-    dynamics: dynamic
-    semantic_type: bowl
-    affordances:
-    - kind: antipodal_grasp
-      entity_id: bowl_right_grasp
-      pick_object_to_eef: [-0.5019033651955749, 0.864923702996604, 0.0, 0.04110114055047352, 0.864923702996604, 0.5019033651955749,
-        0.0, -0.07082907417535858, 0.0, 0.0, -1.0, 0.058113298812804845, 0.0, 0.0, 0.0, 1.0]
-    - kind: container
-      entity_id: inside_bowl_right
-      native_name: inside_bowl_right
-      object_target_pose: [0.9205048534524404, -0.39073112848927377, 0, 0, 0.39073112848927377, 0.9205048534524404, 0,
-        0, 0, 0, 1, 0.057, 0, 0, 0, 1]
-      object_target_frame: parent
-    collision_role: none
-  - entity_id: gensim_obstacle_table
-    simulation_uid: table
-    dynamics: kinematic
-    semantic_type: table
-    collision_role: none
-  - entity_id: gensim_obstacle_room_floor
-    simulation_uid: room_floor
-    dynamics: static
-    semantic_type: object
-    collision_role: none
+    - entity_id: bowl_left
+      simulation_uid: bowl_001
+      dynamics: dynamic
+      semantic_type: bowl
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: bowl_left_grasp
+          pick_object_to_eef: [
+            0.9094998697226914, 0.3090169943749474, -0.2780620149568814, 0.06752501265695589, 0.2955144213941648, -0.9510565162951535,
+            -0.0903478254336997, 0.021940206600621265, -0.29237170472273677, -4.163336342344337e-17, -0.9563047559630354, 0.047, 0.0, 0.0,
+            0.0, 1.0]
+      collision_role: none
+    - entity_id: bowl_middle
+      simulation_uid: bowl_002
+      dynamics: dynamic
+      semantic_type: bowl
+      affordances:
+        - kind: container
+          entity_id: inside_bowl_middle
+          native_name: inside_bowl_middle
+          object_target_pose: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.057, 0, 0, 0, 1]
+          object_target_frame: parent
+      collision_role: none
+    - entity_id: bowl_right
+      simulation_uid: bowl_003
+      dynamics: dynamic
+      semantic_type: bowl
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: bowl_right_grasp
+          pick_object_to_eef: [
+            -0.5019033651955749, 0.864923702996604, 0.0, 0.04110114055047352, 0.864923702996604, 0.5019033651955749, 0.0,
+            -0.07082907417535858, 0.0, 0.0, -1.0, 0.058113298812804845, 0.0, 0.0, 0.0, 1.0]
+        - kind: container
+          entity_id: inside_bowl_right
+          native_name: inside_bowl_right
+          object_target_pose: [0.9205048534524404, -0.39073112848927377, 0, 0, 0.39073112848927377, 0.9205048534524404, 0, 0, 0, 0, 1, 0.057, 0, 0, 0, 1]
+          object_target_frame: parent
+      collision_role: none
+    - {entity_id: gensim_obstacle_table, simulation_uid: table, dynamics: kinematic, semantic_type: table, collision_role: none}
+    - {entity_id: gensim_obstacle_room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
   articulations: []
 profile:
   defaults: {}
@@ -67,11 +58,8 @@ profile:
         attached_rotation_threshold: 0.557
         detached_rotation_threshold: 0.653
         consecutive_samples: 4
-    place:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-  skill_presets:
-    pick_up: safe
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe}
   skill_options:
     pick:
       kind: pick_up
@@ -93,8 +81,7 @@ profile:
       cartesian_approach: false
       max_approach_retract_z: 1.07
       hand_interp_steps: 15
-    simulation.park:
-      kind: move_joints
+    simulation.park: {kind: move_joints}
 runtime_services:
   settle_presets:
     rigid_object:
@@ -111,5 +98,4 @@ runtime_services:
       max_steps: 120
       check_interval_steps: 2
       required_stable_checks: 3
-  registered_semantic_lowerers:
-  - kind: park
+  registered_semantic_lowerers: [{kind: park}]
