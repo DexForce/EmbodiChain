@@ -14,14 +14,12 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Run the ONNX NeuralPlanner waypoint example.
+"""Run the bundle-backed NeuralPlanner waypoint example.
 
 From the repository root::
 
-    python examples/sim/motion/planners/neural_planner.py --headless \
-        --onnx-model-path /path/to/policy.onnx
-    python examples/sim/motion/planners/neural_planner.py --headless \
-        --device cuda:1 --onnx-model-path /path/to/policy.onnx
+    python examples/sim/motion/planners/neural_planner.py --headless
+    python examples/sim/motion/planners/neural_planner.py --headless --device cuda:1
 """
 
 from __future__ import annotations
@@ -37,10 +35,16 @@ def build_parser() -> argparse.ArgumentParser:
     add_sim_args_to_parser(parser)
     parser.set_defaults(arena_space=2.0)
     parser.add_argument(
-        "--onnx-model-path",
+        "--bundle-path",
         default=None,
-        help="Path to a standalone NMG ONNX policy.",
+        help="Optional path to a local NMG ONNX bundle directory or manifest.",
     )
+    parser.add_argument(
+        "--pretrained",
+        default=None,
+        help="Pretrained NMG bundle name on Hugging Face (defaults to 'franka').",
+    )
+    parser.add_argument("--format", choices=("onnx", "pt2"), default="onnx")
     parser.add_argument(
         "--num-waypoints",
         type=int,
@@ -79,6 +83,8 @@ if __name__ == "__main__":
 
 import numpy as np
 import torch
+
+from embodichain.compute.trajectory import differentiate_positions, resample_in_time
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.visualization import visualization_cfg_from_args
@@ -145,7 +151,10 @@ def make_waypoints(start_pose: torch.Tensor, num_waypoints: int) -> torch.Tensor
         dtype=start_pose.dtype,
         device=start_pose.device,
     )
-    num_waypoints = max(1, min(int(num_waypoints), offsets.shape[0]))
+    if not 1 <= num_waypoints <= offsets.shape[0]:
+        raise ValueError(
+            f"This example authors 1..{offsets.shape[0]} waypoints; requests are not truncated."
+        )
     waypoints = start_pose.unsqueeze(1).repeat(1, num_waypoints, 1, 1)
     waypoints[:, :, :3, 3] += offsets[None, :num_waypoints]
     return waypoints[0] if is_unbatched else waypoints
@@ -223,17 +232,23 @@ def play_trajectory(
 
 def main(args: argparse.Namespace | None = None) -> None:
     args = parse_args() if args is None else args
-    if not args.onnx_model_path:
-        raise ValueError("--onnx-model-path is required to run NeuralPlanner.")
+    if args.bundle_path and args.pretrained:
+        raise ValueError("Pass at most one of --bundle-path or --pretrained.")
     if args.num_envs != 1:
-        raise ValueError("The current exported NMG ONNX policy requires --num_envs 1.")
+        raise ValueError("This authored demonstration requires --num-envs 1.")
     if args.num_waypoints < 1:
         raise ValueError("--num-waypoints must be at least 1.")
     if args.step_repeat < 1:
         raise ValueError("--step-repeat must be at least 1.")
     if args.hold_steps < 0:
         raise ValueError("--hold-steps must be non-negative.")
-    onnx_model_path = args.onnx_model_path
+    provider_cfg = (
+        {"bundle_path": args.bundle_path}
+        if args.bundle_path
+        else {"pretrained": args.pretrained or "franka"}
+    )
+    provider_cfg["format"] = args.format
+    provider_cfg["task_config"] = {"steps_per_goal": 75}
 
     device = args.device or (
         "cuda" if args.physics == "newton" or torch.cuda.is_available() else "cpu"
@@ -256,6 +271,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             visualization=visualization_cfg_from_args(args),
         )
     )
+    motion_generator = None
     try:
         robot = create_franka(sim)
         arm_name = "arm"
@@ -286,8 +302,9 @@ def main(args: argparse.Namespace | None = None) -> None:
             cfg=MotionGenCfg(
                 planner_cfg=NeuralPlannerCfg(
                     robot_uid=robot.uid,
-                    onnx_model_path=onnx_model_path,
-                    control_part=arm_name,
+                    sim_instance_id=sim.instance_id,
+                    provider="nmg",
+                    provider_config=provider_cfg,
                 )
             )
         )
@@ -336,6 +353,8 @@ def main(args: argparse.Namespace | None = None) -> None:
 
             embed(header="NeuralPlanner example. Press Ctrl+D to exit.")
     finally:
+        if motion_generator is not None:
+            motion_generator.planner.close()
         sim.destroy()
         SimulationManager.flush_cleanup_queue()
 

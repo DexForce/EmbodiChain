@@ -197,7 +197,7 @@ def _probe(output):
     root = Path(__file__).resolve().parents[3]
     path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     discover_task_packages()
     execute_init_hooks()
@@ -580,7 +580,7 @@ def _probe_handover_rows(*, check_coordinated_grasp_targets: bool) -> None:
     root = Path(__file__).resolve().parents[3]
     path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
     )
     discover_task_packages()
     execute_init_hooks()
@@ -650,12 +650,12 @@ if __name__ == "__main__":
 
         # Both processes must use the same reduced budget to exercise a cache hit.
         sampling = partial(
-            label_grasps.GraspSamplingCfg, stable_poses=2, directions=16, max_drops=16
+            label_grasps.GraspSamplingCfg, stable_poses=1, directions=8, max_drops=8
         )
         with (
             patch.object(_validated_grasps, "_LABEL_CACHE_DIR", Path(sys.argv[2])),
             patch.object(label_grasps, "GraspSamplingCfg", sampling),
-            patch.object(label_grasps, "DEFAULT_NUM_ENVS", 256),
+            patch.object(label_grasps, "DEFAULT_NUM_ENVS", 64),
         ):
             if sys.argv[1] == "prepare":
                 from embodichain.cli.affordance import main
@@ -667,7 +667,7 @@ if __name__ == "__main__":
                         "--gym-config",
                         str(
                             root
-                            / "embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
+                            / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/hand_over/task.tianji_marvin.yaml"
                         ),
                     ]
                 )

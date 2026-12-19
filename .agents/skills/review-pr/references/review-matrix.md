@@ -20,7 +20,7 @@ and current source code when this matrix and the repository diverge.
 ## Common checks
 
 - Preserve the distribution name `embodichain`, the core import package
-  `embodichain`, and the bundled task import package `embodichain.extensions.tasks`.
+  `embodichain`, and the optional task import package `embodichain.extensions.tasks`.
 - Check the complete call or configuration-resolution path, not only the
   changed definition. Inspect its closest tests and at least one caller or
   consumer.
@@ -212,7 +212,7 @@ tests. Run GPU/distributed tests serially and only when justified.
 
 ## Official tasks and configuration packages
 
-**Paths:** `embodichain/extensions/tasks/**` and reusable task components.
+**Paths:** `extensions/src/embodichain/extensions/tasks/**` and reusable task components.
 
 Check:
 
@@ -257,7 +257,9 @@ Check:
   docs, non-simulation, simulation, distributed, GPU, and release jobs.
 - Public API changes are reachable from documented import paths and pass the
   read-only API docs checker. Documentation examples use current configuration
-  and package names.
+  and package names. Major or user-visible changes update the owning Sphinx
+  user documentation under `docs/source/` rather than leaving user guidance
+  only in standalone `docs/architecture/*.md` notes.
 
 Evidence surfaces: CLI dispatch and tests, package metadata/build scripts,
 workflow-specific tests or `actionlint`, API docs checker, Sphinx dummy build,
@@ -278,10 +280,11 @@ Check:
   the canonical behavior.
 - References are linked directly from `SKILL.md`, scripts are deterministic and
   tested, and no auxiliary README or process-history files are added.
-- `agent_context/MAP.yaml` resolves topics by ID, aliases, then keywords; paths
-  and `source_of_truth` remain current. Affected topics are reviewed using the
-  context lifecycle's no-update/revise/add decision. Required edits update the
-  owning contract without copying full explanations into every consumer.
+- `agent_context/MAP.yaml` resolves topics by ID, aliases, then keywords; paths,
+  `source_of_truth`, and mapped `user_docs` remain current. Affected topics are
+  reviewed using the context lifecycle's no-update/revise/add decision. Required
+  edits update the owning contract without copying full explanations into every
+  consumer.
 - New canonical skills pass `quick_validate.py`; adapters and the project skill
   index expose them consistently.
 

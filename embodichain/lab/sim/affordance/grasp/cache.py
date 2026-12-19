@@ -54,7 +54,7 @@ from embodichain.toolkits.graspkit.pg_grasp._ranking import (
 from embodichain.toolkits.graspkit.pg_grasp.fixed_geometry import (
     FixedGripperCollisionGeometry,
 )
-from .config import _tcp_approach_min_cosine
+from .config import DEFAULT_PRELOAD_RATIO, _closing_policy, _tcp_approach_min_cosine
 
 if TYPE_CHECKING:
     from embodichain.toolkits.graspkit.pg_grasp import GraspPoseGenerator
@@ -62,14 +62,25 @@ if TYPE_CHECKING:
 __all__ = ["ValidatedGraspCache"]
 
 _LABEL_CACHE_DIR = Path.home() / ".cache/embodichain/grasp_annotator_cache/validated"
-_EXTERNAL_LABELS: ContextVar[Callable[[str], dict[str, torch.Tensor]] | None] = (
-    ContextVar("external_grasp_labels", default=None)
+_EXTERNAL_LABELS: ContextVar[Callable[[str], dict[str, object]] | None] = ContextVar(
+    "external_grasp_labels", default=None
 )
 
 
 def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
     """Return the object-local TCP tensor or identify the malformed label file."""
-    poses = data.get("grasp_pose") if isinstance(data, dict) else None
+    poses = _validate_pose_field(data, "grasp_pose", path)
+    if "contact_pose" in data:
+        contact = _validate_pose_field(data, "contact_pose", path)
+        if contact.shape != poses.shape or data.get("closing_mode") != "open_length":
+            raise ValueError(
+                f"{path}: expected one contact_pose per width-aware grasp."
+            )
+    return poses
+
+
+def _validate_pose_field(data: object, name: str, path: Path) -> torch.Tensor:
+    poses = data.get(name) if isinstance(data, dict) else None
     if (
         not isinstance(poses, torch.Tensor)
         or not poses.is_floating_point()
@@ -77,7 +88,7 @@ def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
         or poses.shape[1:] != (4, 4)
     ):
         raise ValueError(
-            f"{path}: expected a dictionary with finite floating grasp_pose [N, 4, 4]."
+            f"{path}: expected a dictionary with finite floating {name} [N, 4, 4]."
         )
     if len(poses):
         dtype = torch.float64 if poses.dtype == torch.float64 else torch.float32
@@ -85,7 +96,7 @@ def _validated_grasp_poses(data: object, path: Path) -> torch.Tensor:
             validate_rigid_pose_batch(poses.to(device="cpu", dtype=dtype), len(poses))
         except ValueError as error:
             raise ValueError(
-                f"{path}: grasp_pose must contain finite SE(3) transforms."
+                f"{path}: {name} must contain finite SE(3) transforms."
             ) from error
     return poses
 
@@ -115,10 +126,162 @@ def _authored_label_mask(labels: dict) -> torch.Tensor:
     return mask
 
 
-def _read_external_labels(
-    path: Path, sha256: str | None = None
-) -> dict[str, torch.Tensor]:
-    """Read the TCPs, paired indices and opening widths available for planning."""
+def _compact_fields(mode: str, data: dict | None = None) -> set[str]:
+    """The fields required to execute a retained physical label without trial logs."""
+    fields = {
+        "grasp_pose",
+        "variant_pairs",
+        "authored_mask",
+        "open_length",
+        "joint_names",
+        "close_qpos",
+        "closing_mode",
+        "preload_ratio",
+    }
+    if mode == "open_length":
+        if data is not None and "contact_pose" in data:
+            fields.add("contact_pose")
+        fields.update(
+            {
+                "target_gap",
+                "saturated",
+                "gap_range",
+                "calibration_fingerprint",
+                "target_digest",
+            }
+        )
+    return fields
+
+
+def _target_digest(key: str, labels: dict) -> str:
+    """Bind the ordered, physically tested command rows to their validation job."""
+    digest = hashlib.sha256()
+    digest.update(
+        json.dumps(
+            [key, labels["joint_names"], labels["calibration_fingerprint"]]
+        ).encode()
+    )
+    names = ["grasp_pose", "open_length", "target_gap", "close_qpos"]
+    if "contact_pose" in labels:
+        names.append("contact_pose")
+    for name in names:
+        rows = labels[name].detach().cpu().contiguous()
+        digest.update(f"{name}:{rows.dtype}:{tuple(rows.shape)}".encode())
+        digest.update(rows.view(torch.uint8).reshape(-1).numpy())
+    return digest.hexdigest()
+
+
+def _validate_targets(
+    data: dict, path: Path, config: dict, urdf: Path, *, subtree_root: str | None = None
+) -> None:
+    """Check an execution table against the mounted job before exposing any row."""
+    from embodichain.lab.sim.utility.gripper_geometry import _native_joint_limits
+
+    mode = config.get("closing_mode")
+    if mode is None:
+        return
+    missing = _compact_fields(mode) - data.keys()
+    if missing:
+        raise ValueError(
+            f"{path}: missing {sorted(missing)}. Regenerate the grasp labels. {_LABEL_KEY_NOTE}"
+        )
+    if data["closing_mode"] != mode or data["preload_ratio"] != config["preload_ratio"]:
+        raise ValueError(f"{path}: incompatible grasp closing policy.")
+    hand = config["gripper"]
+    names = list(hand["open_qpos"])
+    if data["joint_names"] != names:
+        raise ValueError(f"{path}: expected native joint_names in order {names}.")
+    count = len(data["grasp_pose"])
+
+    def finite(name, shape):
+        value = data[name]
+        if (
+            not isinstance(value, torch.Tensor)
+            or not value.is_floating_point()
+            or value.shape != shape
+            or not torch.isfinite(value).all()
+        ):
+            raise ValueError(f"{path}: expected finite {name} of shape {shape}.")
+        return value
+
+    widths = finite("open_length", (count,))
+    if (widths <= 0).any():
+        raise ValueError(f"{path}: nonpositive open_length.")
+    commands = finite("close_qpos", (count, len(names)))
+    if mode == "fixed":
+        fixed = commands.new_tensor([hand["close_qpos"][name] for name in names])
+        if not torch.equal(commands, fixed.expand_as(commands)):
+            raise ValueError(f"{path}: unexpected fixed closing command.")
+        return
+    gaps = finite("target_gap", (count,))
+    bounds = data["gap_range"]
+    saturated = data["saturated"]
+    if (
+        not isinstance(data["calibration_fingerprint"], str)
+        or not data["calibration_fingerprint"]
+        or not isinstance(bounds, (tuple, list))
+        or len(bounds) != 2
+        or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in bounds)
+        or not 0 <= bounds[0] < bounds[1]
+        or not isinstance(saturated, torch.Tensor)
+        or saturated.shape != (count,)
+        or saturated.dtype != torch.bool
+    ):
+        raise ValueError(f"{path}: invalid opening calibration.")
+    minimum, maximum = bounds
+    requested = widths - config["preload_ratio"] * maximum
+    if (
+        (widths > maximum).any()
+        or (widths < minimum).any()
+        or (config["preload_ratio"] > 0 and (widths <= minimum).any())
+        or not torch.equal(saturated, requested < minimum)
+        or not torch.allclose(
+            gaps.to(widths), requested.clamp_min(minimum), atol=1e-7, rtol=0
+        )
+    ):
+        raise ValueError(
+            f"{path}: target_gap disagrees with the calibrated open_length."
+        )
+    # Match the rig's movable hand order even if serialization sorted the commands.
+    document = ET.parse(urdf).getroot()
+    if subtree_root is None:
+        joints = document.findall("joint")
+    else:
+        from embodichain.data.urdf import _subtree
+
+        _, joints = _subtree(document, subtree_root)
+    native = {j.attrib["name"]: j for j in joints if j.get("type") != "fixed"}
+    limits = _native_joint_limits(hand["description"].get("qpos_limits"), list(native))
+    for i, name in enumerate(names):
+        if name not in native:
+            raise ValueError(f"{path}: unknown native joint {name!r}.")
+        joint = native[name]
+        if (
+            name not in limits
+            and (limit := joint.find("limit")) is not None
+            and joint.get("type") != "continuous"
+        ):
+            limits[name] = (float(limit.get("lower")), float(limit.get("upper")))
+        if name in limits:
+            lo, hi = limits[name]
+            if ((commands[:, i] < lo - 1e-7) | (commands[:, i] > hi + 1e-7)).any():
+                raise ValueError(f"{path}: close_qpos exceeds travel of {name!r}.")
+        if (mimic := joint.find("mimic")) is not None:
+            leader = commands[:, names.index(mimic.get("joint"))]
+            expected = leader * float(mimic.get("multiplier", "1")) + float(
+                mimic.get("offset", "0")
+            )
+            if not torch.allclose(commands[:, i], expected, atol=1e-7, rtol=1e-6):
+                raise ValueError(f"{path}: close_qpos violates mimic of {name!r}.")
+    if data["target_digest"] != _target_digest(path.stem, data):
+        raise ValueError(
+            f"{path}: closing commands do not match the exported grasp rows or job. "
+            "Regenerate the grasp labels."
+        )
+
+
+def _read_external_labels(path: Path, sha256: str | None = None) -> dict[str, object]:
+    """Read poses, paired indices and the tested commands available for planning."""
     if sha256 is None:
         data = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
     else:
@@ -130,10 +293,10 @@ def _read_external_labels(
             stream.seek(0)
             data = torch.load(stream, weights_only=True, map_location="cpu")
     poses = _validated_grasp_poses(data, path)
-    labels = {"grasp_pose": poses}
+    labels: dict[str, object] = {"grasp_pose": poses}
     if "variant_pairs" in data:
         labels["variant_pairs"] = _validated_variant_pairs(
-            data["variant_pairs"], poses, path
+            data["variant_pairs"], data.get("contact_pose", poses), path
         )
         labels["authored_mask"] = _authored_label_mask(data)
     if "open_length" in data:
@@ -147,6 +310,14 @@ def _read_external_labels(
         ):
             raise ValueError(f"{path}: expected finite positive open_length [N].")
         labels["open_length"] = widths
+    if "closing_mode" in data:
+        labels.update(
+            {
+                key: data[key]
+                for key in _compact_fields(data["closing_mode"], data)
+                if key in data
+            }
+        )
     print(f"Loaded {len(poses)} validated grasps from {path}", flush=True)
     return labels
 
@@ -312,7 +483,7 @@ def _external_grasp_label_files(
     resolve = _external_label_resolver(paths) if manifest is None else None
 
     @cache
-    def load(key: str) -> dict[str, torch.Tensor]:
+    def load(key: str) -> dict[str, object]:
         if manifest is not None:
             if key not in manifest:
                 raise _MissingLabelKey(
@@ -330,6 +501,31 @@ def _external_grasp_label_files(
         _EXTERNAL_LABELS.reset(token)
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class RankedGrasps:
+    """Label-indexed commands, with row-local ranking and file provenance.
+
+    Iteration preserves the existing pose/order/key protocol. Only the pool is
+    concatenated across distinct bindings. Negative order entries are padding.
+    """
+
+    poses: torch.Tensor
+    order: torch.Tensor
+    key: str
+    open_length: torch.Tensor
+    target_gap: torch.Tensor | None
+    """Physical target in metres, absent for explicitly fixed joint commands."""
+    close_qpos: torch.Tensor
+    label_ids: torch.Tensor
+    key_indices: torch.Tensor
+    keys: tuple[str, ...]
+
+    def __iter__(self) -> Iterator[torch.Tensor | str]:
+        yield self.poses
+        yield self.order
+        yield self.key
+
+
 def _is_grasp_cache(provider: Callable | None) -> bool:
     while isinstance(provider, partial):
         provider = provider.func
@@ -340,6 +536,7 @@ def validated_label_provider(
     generator: GraspPoseGenerator | None,
     hand_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
     *,
+    fixed_grasp: bool = False,
     group_variants: bool = False,
     tcp_tolerance_deg: float | None = None,
 ) -> Callable | None:
@@ -354,6 +551,19 @@ def validated_label_provider(
     options = {}
     is_cache = _is_grasp_cache(provider)
     if is_cache:
+        if fixed_grasp:
+            # Explicit invocation commands must be tested as supplied, even
+            # when numerically equal to a profile default. As in with_commands,
+            # keep refresh bookkeeping shared without mutating the service.
+            bound = copy(provider.func if isinstance(provider, partial) else provider)
+            bound.closing_mode = "fixed"
+            provider = (
+                partial(bound, *provider.args, **provider.keywords)
+                if isinstance(provider, partial)
+                else bound
+            )
+        if hand_commands is not None:
+            options["with_targets"] = True
         if group_variants:
             options["group_variants"] = True
         if tcp_tolerance_deg is not None:
@@ -419,6 +629,10 @@ def _resolve_label_key(
     try:
         return key, resolve(key)
     except _MissingLabelKey as missing:
+        if "closing_mode" in signature.get("config", {}):
+            # Width-aware labels and their fixed-mode counterparts must have
+            # been tested on the exact configured physical collision shape.
+            raise
         candidates = []
         for base in (signature, _with_default_collision(signature)):
             if base is None:
@@ -472,6 +686,7 @@ def _rank_labels(
     on_support: bool = True,
     qualify: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
     allowed_labels: torch.Tensor | None = None,
+    contact_pose: torch.Tensor | None = None,
     alignment_angle: float | None = None,
     tcp_tolerance_deg: float | None = None,
 ) -> torch.Tensor:
@@ -505,7 +720,10 @@ def _rank_labels(
         if not len(label_ids):
             orders.append(label_ids)
             continue
-        world = pose @ contact[label_ids]
+        # Rank object regions and approach relative to the sampled contact,
+        # but test support clearance with the hand at its actual validated TCP.
+        placed = pose @ contact[label_ids]
+        world = placed if contact_pose is None else pose @ contact_pose[label_ids]
         mesh = vertices @ pose[:3, :3].T + pose[:3, 3]
         lo, hi = mesh.amin(0), mesh.amax(0)
         center = (lo + hi) / 2 if algorithm.center_mode == "bounds" else mesh.mean(0)
@@ -540,13 +758,13 @@ def _rank_labels(
             # A label can come from a different resting orientation. Recheck
             # the open hand against the current support, in bounded tiles.
             for begin in range(0, len(world), 256):
-                block = world[begin : begin + 256, 2]
+                block = placed[begin : begin + 256, 2]
                 clearance = (block[:, :3] @ points.T).amin(1) + block[:, 3] - lo[2]
                 valid[begin : begin + 256] &= clearance >= collision.collision_threshold
         if alignment_angle is not None:
             valid &= (world[:, :3, 2] @ approach) >= math.cos(alignment_angle)
         if qualify is not None:
-            valid &= qualify(world, label_ids)
+            valid &= qualify(placed, label_ids)
         ids = torch.where(valid)[0]
         if len(ids):
             costs = _grasp_costs(world[ids], centers[ids], approach, center, weights)
@@ -612,9 +830,15 @@ class ValidatedGraspCache:
     tcp_symmetry: str = "z_roll_180"
     validation_approach_directions: tuple[tuple[float, ...], ...] | None = None
     validation_physics_config: dict[str, object] | None = None
+    closing_mode: str = "open_length"
+    preload_ratio: float = DEFAULT_PRELOAD_RATIO
+    export_dir: Path | None = None
+    validation_support_up_axis: tuple[float, float, float] | None = None
+    """Object-local up axis for sampling stable validation placements."""
     _refreshed: set[str] = field(default_factory=set, init=False, repr=False)
 
     def __post_init__(self) -> None:
+        _closing_policy(self.closing_mode, self.preload_ratio)
         if self.tcp_symmetry not in ("none", "z_roll_180"):
             raise ValueError("tcp_symmetry must be 'none' or 'z_roll_180'.")
 
@@ -630,6 +854,9 @@ class ValidatedGraspCache:
         physics: str = "default",
         tcp_symmetry: str = "z_roll_180",
         qualify: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
+        closing_mode: str = "open_length",
+        preload_ratio: float = DEFAULT_PRELOAD_RATIO,
+        export_dir: Path | None = None,
     ) -> ValidatedGraspCache:
         """Use mounted geometry for validation and the run policy for planning."""
         source = geometry.provenance
@@ -665,6 +892,9 @@ class ValidatedGraspCache:
             physics=physics,
             tcp_symmetry=tcp_symmetry,
             force_refresh=force_refresh,
+            closing_mode=closing_mode,
+            preload_ratio=preload_ratio,
+            export_dir=export_dir,
         )
 
     def with_commands(self, values: torch.Tensor) -> ValidatedGraspCache:
@@ -750,7 +980,7 @@ class ValidatedGraspCache:
         hand_commands: tuple[torch.Tensor, torch.Tensor] | None = None,
         group_variants: bool = False,
         **options,
-    ) -> tuple[torch.Tensor, torch.Tensor, str]:
+    ) -> tuple[torch.Tensor, torch.Tensor, str] | RankedGrasps:
         """Rank labels per row using the executed commands and current object pose.
 
         With ``z_roll_180``, a ``group_variants`` query returns
@@ -771,7 +1001,7 @@ class ValidatedGraspCache:
             return self.with_commands(unique[0])._rank(
                 vertices, triangles, attrs, object_poses, directions, part, **options
             )
-        pools, keys = [], []
+        pools, keys, targets = [], [], []
         orders = [None] * len(pairs)
         offset = 0
         for index, pair in enumerate(unique):
@@ -781,7 +1011,7 @@ class ValidatedGraspCache:
                 value = options.get(name)
                 if isinstance(value, torch.Tensor):
                     row_options[name] = value.expand(shape)[rows]
-            local, order, key = self.with_commands(pair)._rank(
+            pool = self.with_commands(pair)._rank(
                 vertices,
                 triangles,
                 attrs,
@@ -790,6 +1020,9 @@ class ValidatedGraspCache:
                 part,
                 **row_options,
             )
+            local, order, key = pool
+            if isinstance(pool, RankedGrasps):
+                targets.append(pool)
             pools.append(local)
             keys.append(key)
             for row, ids in zip(rows, order, strict=True):
@@ -798,7 +1031,28 @@ class ValidatedGraspCache:
         order = torch.nn.utils.rnn.pad_sequence(
             orders, batch_first=True, padding_value=-1
         )
-        return torch.cat(pools), order, "+".join(keys)
+        poses, key = torch.cat(pools), "+".join(keys)
+        if not targets:
+            return poses, order, key
+        if len(targets) != len(pools):
+            raise ValueError("Cannot mix command and pose-only label pools.")
+        return RankedGrasps(
+            poses,
+            order,
+            key,
+            torch.cat([pool.open_length for pool in targets]),
+            (
+                torch.cat([pool.target_gap for pool in targets])
+                if self.closing_mode == "open_length"
+                else None
+            ),
+            torch.cat([pool.close_qpos for pool in targets]),
+            torch.cat([pool.label_ids for pool in targets]),
+            torch.cat(
+                [torch.full_like(pool.label_ids, i) for i, pool in enumerate(targets)]
+            ),
+            tuple(keys),
+        )
 
     def ranked_world_poses(
         self,
@@ -866,6 +1120,7 @@ class ValidatedGraspCache:
                             json.dumps(
                                 signature
                                 | {
+                                    "label_key": key,
                                     "mesh": str(mesh),
                                     "urdf": str(native_urdf),
                                     "save_evidence": output_dir is None,
@@ -881,19 +1136,43 @@ class ValidatedGraspCache:
         if output_dir is not None:
             data = torch.load(path, weights_only=True, map_location="cpu", mmap=True)
             poses = _validated_grasp_poses(data, path)
-            fields = {"grasp_pose"}
-            if "tcp_symmetry" in signature:
-                fields.add("variant_pairs")
-            if "variant_pairs" in fields and "authored_mask" in data:
-                _authored_label_mask(data)
-                fields.add("authored_mask")
+            config = signature["config"]
+            fields = _compact_fields(config["closing_mode"], data)
+            _validate_targets(data, path, config, urdf, subtree_root=self._subtree_root)
             if data.keys() != fields:
                 raise ValueError(
                     f"{path} must contain only {sorted(fields)}. Choose an output directory for compact labels."
                 )
-            if "variant_pairs" in fields:
-                _validated_variant_pairs(data["variant_pairs"], poses, path)
+            _validated_variant_pairs(
+                data["variant_pairs"], data.get("contact_pose", poses), path
+            )
+            _authored_label_mask(data)
+        if self.export_dir is not None:
+            # A preview is a local handoff, including cache hits. References
+            # must survive teardown of both the host scene and the worker.
+            preview = Path(self.export_dir).expanduser().resolve() / key
+            preview.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=preview) as temp:
+                work = Path(temp)
+                standalone = self._write_validation_assets(
+                    work, Path(get_data_path(self.hand["fpath"])), vertices, triangles
+                )
+                payload = signature["config"] | {
+                    "mesh": str(preview / "target.obj"),
+                    "gripper_urdf": str(standalone.resolve()),
+                    "labels": str(path.resolve()),
+                }
+                (work / "hand.json").write_text(json.dumps(payload, indent=2))
+                for name in ("target.obj", "hand.json"):
+                    (work / name).replace(preview / name)
+            print(f"Grasp preview: {preview / 'hand.json'}", flush=True)
         return path
+
+    @property
+    def _subtree_root(self) -> str | None:
+        if self.hand.get("extract_subtree") or self.hand.get("mesh_paths"):
+            return self.hand["root_link"]
+        return None
 
     def _write_validation_assets(
         self, work: Path, urdf: Path, vertices: torch.Tensor, triangles: torch.Tensor
@@ -908,12 +1187,12 @@ class ValidatedGraspCache:
             process=False,
         ).export(work / "target.obj", digits=17)
         native_urdf = urdf
-        if self.hand.get("extract_subtree") or self.hand.get("mesh_paths"):
+        if (root := self._subtree_root) is not None:
             from embodichain.data.urdf import materialize_urdf_subtree
 
             native_urdf = materialize_urdf_subtree(
                 urdf,
-                self.hand["root_link"],
+                root,
                 mesh_paths={
                     k: get_data_path(v)
                     for k, v in self.hand.get("mesh_paths", {}).items()
@@ -969,6 +1248,7 @@ class ValidatedGraspCache:
             DEFAULT_NUM_ENVS,
             GraspSamplingCfg,
             VALIDATION_REVISION,
+            _normalize_validation_directions,
         )
 
         hand = self.hand
@@ -991,7 +1271,13 @@ class ValidatedGraspCache:
             if k in hand
         }
         defaults = GraspSamplingCfg()
+        up = self.validation_support_up_axis
         sampling = GraspSamplingCfg(
+            support_up_axis=(
+                _normalize_validation_directions([up])[0].tolist()
+                if up is not None
+                else None
+            ),
             sample_count=self.algorithm.get("sample_count", defaults.sample_count),
             candidates_per_direction=self.algorithm.get(
                 "max_candidates", defaults.candidates_per_direction
@@ -1012,6 +1298,7 @@ class ValidatedGraspCache:
         )
         config = {
             "physics": self.physics,
+            **_closing_policy(self.closing_mode, self.preload_ratio),
             "gripper": dict(
                 description=description,
                 root_from_tcp=hand["default_root_from_tcp"],
@@ -1048,6 +1335,7 @@ class ValidatedGraspCache:
         )
         signature = dict(
             schema=VALIDATION_REVISION,
+            joint_names=list(hand["joint_commands"]["open"]),
             target_mesh_format="obj",
             config=config,
             sampling=sampling.to_dict(),
@@ -1109,6 +1397,13 @@ class ValidatedGraspCache:
                 f"{resolved_key}.pt: this grasp qualifier requires open_length. "
                 "Supply a label file containing opening widths."
             )
+        _validate_targets(
+            labels,
+            Path(f"{resolved_key}.pt"),
+            signature.get("config", {}),
+            urdf,
+            subtree_root=self._subtree_root,
+        )
         return labels, resolved_key, algorithm
 
     def _rank(
@@ -1128,7 +1423,8 @@ class ValidatedGraspCache:
         pose_adjustment: dict | None = None,
         tcp_tolerance_deg: float | None = None,
         group_variants: bool = False,
-    ) -> tuple[torch.Tensor, torch.Tensor, str]:
+        with_targets: bool = False,
+    ) -> tuple[torch.Tensor, torch.Tensor, str] | RankedGrasps:
         """Return object-frame TCPs, ordered label indices per scene and the cache key.
 
         The host must prepare labels for the effective hand, mesh and sampling
@@ -1172,6 +1468,9 @@ class ValidatedGraspCache:
             on_support=on_support,
             qualify=check,
             allowed_labels=allowed_labels,
+            contact_pose=(
+                labels["contact_pose"].to(poses) if "contact_pose" in labels else None
+            ),
             alignment_angle=self.algorithm.get("approach_alignment_angle"),
             tcp_tolerance_deg=tcp_tolerance_deg,
         )
@@ -1182,12 +1481,39 @@ class ValidatedGraspCache:
                 order = _group_ranked_variants(
                     order, pairs.to(order.device), len(poses)
                 )
-        print(f"Ranked {len(poses)} validated grasps from {key}.pt", flush=True)
+        print(
+            f"Ranked {len(poses)} validated grasps from {key}.pt"
+            + (" (no eligible candidates before IK)" if order.shape[1] == 0 else ""),
+            flush=True,
+        )
+        if with_targets:
+            names = (
+                self.hand.get("binding", {}).get("control_joint_names")
+                or self.hand["control_parts"]["eef"]
+            )
+            native = labels["joint_names"]
+            columns = [native.index(name) for name in names]
+            ids = torch.arange(len(poses), device=poses.device)
+            return RankedGrasps(
+                poses,
+                order,
+                key,
+                labels["open_length"].to(poses),
+                (
+                    labels["target_gap"].to(poses)
+                    if self.closing_mode == "open_length"
+                    else None
+                ),
+                labels["close_qpos"][:, columns].to(poses),
+                ids,
+                torch.zeros_like(ids),
+                (key,),
+            )
         return poses, order, key
 
 
 def _adjust_candidates(poses: torch.Tensor, settings: dict) -> torch.Tensor:
-    """Apply requested tool adjustments in the object frame before physical testing."""
+    """Apply PickUp adjustments before pairing the candidate orientations."""
     poses = poses.clone()
     if settings.get("mirrored"):
         poses[:, :3, :2] *= -1
@@ -1201,8 +1527,6 @@ def _adjust_candidates(poses: torch.Tensor, settings: dict) -> torch.Tensor:
         cos, sin = angle.cos()[:, None], angle.sin()[:, None]
         poses[:, :3, 1] = cos * y + sin * z
         poses[:, :3, 2] = cos * z - sin * y
-    if settings.get("retract"):
-        poses[:, :3, 3] -= settings["retract"] * poses[:, :3, 2]
     if "grasp_frame_to_eef" in settings:
         poses = poses @ poses.new_tensor(settings["grasp_frame_to_eef"])
     return poses
@@ -1213,8 +1537,12 @@ def _generate(work: Path) -> None:
     from .labeling import label_grasps
 
     job = json.loads((work / "job.json").read_text())
+    adjustment = job.get("pose_adjustment", {})
+    config = job["config"] | {"label_key": job["label_key"]}
+    if "retract" in adjustment:
+        config["grasp_retract_distance"] = adjustment.pop("retract")
     label_grasps(
-        job["config"],
+        config,
         GraspSamplingCfg(**job["sampling"]),
         Path(job["mesh"]),
         Path(job["urdf"]),
@@ -1225,8 +1553,8 @@ def _generate(work: Path) -> None:
         save_evidence=job.get("save_evidence", True),
         generator_settings=job["generator"],
         candidate_transform=(
-            (lambda poses: _adjust_candidates(poses, job["pose_adjustment"]))
-            if "pose_adjustment" in job
+            (lambda poses: _adjust_candidates(poses, adjustment))
+            if adjustment
             else None
         ),
     )

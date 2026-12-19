@@ -20,7 +20,7 @@ in a Python 3.11 environment on Linux.
 ```bash
 uv venv --python 3.11 .venv-g1
 uv pip install --python .venv-g1/bin/python --torch-backend cu128 \
-  'torch>=2.7,<2.8' 'torchvision>=0.22,<0.23'
+  'torch>=2.10,<2.11' 'torchvision>=0.25,<0.26'
 uv pip install --python .venv-g1/bin/python \
   --index http://pyp.open3dv.site:2345/simple/ \
   --index-strategy unsafe-best-match --allow-insecure-host pyp.open3dv.site .
@@ -33,8 +33,8 @@ Installing EmbodiChain selects its simulator dependency. The native runtime
 requires a compatible CUDA driver. Record the source revision and installed
 simulator build with run results.
 
-The Python 3.11 dependency profile uses PyTorch 2.7, TorchVision 0.22 and
-TorchCodec 0.5. The first install command selects CUDA 12.8 wheels for Torch and
+The Python 3.11 dependency profile uses PyTorch 2.10, TorchVision 0.25 and
+TorchCodec 0.10. The first install command selects CUDA 12.8 wheels for Torch and
 TorchVision. The complete training recipe was run on a single NVIDIA RTX PRO
 5000 with 72 GiB of memory. The functional recipe uses smaller networks, batches
 and replay storage.
@@ -391,8 +391,10 @@ an older checkpoint without this identity.
 The synchronous G1 loop collects a vector step from the simulator and writes
 the measured transitions to device-resident `TransitionReplay`.
 `OnlineModelBasedSchedule` runs collection, model-only warmup, and model and
-policy updates at the configured ratios. Replay supplies training windows for
-RWM and starting states and histories for APG rollouts.
+policy updates at the configured ratios. It owns progress and fractional update
+credit; learner callbacks own optimizer steps and complete backward passes before
+returning. Replay supplies training windows for RWM and starting states and
+histories for APG rollouts.
 
 The from-scratch recipes prefill replay with 64 vector steps. The two-clip and
 development recipes warm up RWM for 50 and 500 updates respectively. The full

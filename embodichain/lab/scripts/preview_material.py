@@ -178,7 +178,7 @@ def _select_materials(
     args: argparse.Namespace,
 ) -> tuple[list[VisualMaterialCfg], list[dict[str, str]]]:
     """Resolve configurations and renderer requirements before constructing a World."""
-    from embodichain._material_catalog import (
+    from embodichain.data import (
         get_default_material_info,
         list_default_materials,
     )
@@ -701,7 +701,7 @@ def main(args: argparse.Namespace) -> None:
         RuntimeError: Native rendering or window creation fails.
         AssertionError: A requested direct-native comparison fails.
     """
-    from embodichain._material_catalog import (
+    from embodichain.data import (
         get_default_material_info,
         list_default_materials,
     )

@@ -113,7 +113,9 @@ def test_disturbance_precedes_hold_and_loss_is_final():
     assert lost["disturbance"]["drop_s"] == pytest.approx(0.95)
     assert lost["hold"] is None and not any(lost["retention"].values())
     assert _result(row, True, True)["status"] == "missing"
-    assert _result(row[:-1], True, False)["status"] == "missing"
+    partial = _result(row[:-1], True, False)
+    assert partial["status"] == "missing"
+    assert partial["disturbance"]["drop_s"] == pytest.approx(0.95)
 
     # Loss after the completed return belongs to the following hold window.
     row = _trace()
@@ -226,6 +228,8 @@ def trial_validator() -> GraspValidator:
     validator = GraspValidator.__new__(GraspValidator)
     validator._show_trials = False
     validator.enable_disturbance = True
+    validator.disturbance_leg_steps = 30
+    validator.hold_steps = 300
     validator.close_wait_steps = 20
     validator.initial = validator.root_tcp = validator.root_contact = torch.eye(4)
     validator.axes = [0, 1, 2]
@@ -274,10 +278,15 @@ def test_fixed_mount_offset_places_calibrated_root_at_pregrasp(
     torch.testing.assert_close(mount_pose[0] @ mount_from_root, expected)
 
 
-@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize(
+    ("enabled", "leg_steps", "hold_steps"),
+    [(True, 30, 300), (False, 30, 300), (True, 20, 40), (False, 20, 40)],
+)
 def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     trial_validator: GraspValidator,
     enabled: bool,
+    leg_steps: int,
+    hold_steps: int,
 ) -> None:
     validator = trial_validator
     commands = []
@@ -286,6 +295,8 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     )
 
     validator.enable_disturbance = enabled
+    validator.disturbance_leg_steps = leg_steps
+    validator.hold_steps = hold_steps
     # The hand is rotated 90° around world Z. Its local stage axes differ from
     # the world X and Y translation directions requested by the protocol.
     pose = np.eye(4)
@@ -303,22 +314,141 @@ def test_close_wait_then_lift_and_optional_world_xy_round_trips(
     )
     assert commands[160 - 1].tolist() == pytest.approx([0, 0, 0.13, 1])
     world_xy = torch.stack(commands).numpy()[:, :2] @ pose[:2, :2].T
-    # Lift ends at step 200; each leg takes 30 steps, followed by the 3 s hold.
+    # Lift ends at step 200, before either world-axis round trip.
     if enabled:
         np.testing.assert_allclose(
-            world_xy[[199, 229, 259, 289, 319]],
+            world_xy[199 + leg_steps * np.arange(5)],
             [[0, 0], [0.03, 0], [0, 0], [0, 0.03], [0, 0]],
             atol=1e-7,
         )
-        assert len(commands) == 620
-        assert trial["disturbance"]["duration_s"] == pytest.approx(1.2)
+        assert len(commands) == 200 + 4 * leg_steps + hold_steps
+        assert trial["disturbance"]["duration_s"] == pytest.approx(4 * leg_steps * 0.01)
     else:
         np.testing.assert_allclose(world_xy, 0)
-        assert len(commands) == 500 and trial["disturbance"] is None
+        assert len(commands) == 200 + hold_steps and trial["disturbance"] is None
         assert trial["peak_acceleration_m_s2"] is None
-    np.testing.assert_allclose(world_xy[-300:], 0)
-    assert trial["hold"]["duration_s"] == pytest.approx(3.0)
+    np.testing.assert_allclose(world_xy[-hold_steps:], 0)
+    assert trial["hold"]["duration_s"] == pytest.approx(hold_steps * 0.01)
+    if hold_steps == 40:
+        assert trial["retention"] == {
+            "0.4": True,
+            "0.5": None,
+            "1.0": None,
+            "3.0": None,
+        }
     validator.sim.open_viewer.assert_not_called()
+
+
+def test_hinged_offset_applies_once_to_width_trials_only(
+    trial_validator: GraspValidator,
+) -> None:
+    trial = trial_validator
+    trial.cfg.control_parts = {"eef": ["pivot"]}
+    trial.hand.joint_names = ["stage_0", "stage_1", "stage_2", "pivot"]
+    correction = torch.eye(4)[None]
+    correction[0, 0, 3] = 0.005
+    trial.calibration = SimpleNamespace(
+        is_hinged=True,
+        solve=lambda widths, ratio: (torch.tensor([[0.2]]), widths, widths > 0),
+        tcp_offsets=lambda widths: correction,
+    )
+    nominal = np.eye(4)[None]
+    nominal[0, :2, :2] = [[0, -1], [1, 0]]
+    trial.validate(nominal, open_length=[0.025])
+    (start,) = trial.hand.set_local_pose.call_args.args
+    torch.testing.assert_close(start[0, :3, 3], torch.tensor([0.0, 0.005, -0.08]))
+    trial.validate(
+        nominal @ correction.numpy(), open_length=[0.025], poses_are_corrected=True
+    )
+    torch.testing.assert_close(trial.hand.set_local_pose.call_args.args[0], start)
+    trial.validate(nominal)
+    (fixed,) = trial.hand.set_local_pose.call_args.args
+    torch.testing.assert_close(fixed[0, :3, 3], torch.tensor([0.0, 0.0, -0.08]))
+
+
+def test_width_targets_follow_native_joint_order_and_hold_through_lift(
+    trial_validator: GraspValidator,
+) -> None:
+    from embodichain.compute.geometry.gripper import solve_gripper_opening
+
+    trial = trial_validator
+    trial.sim.num_envs = 2
+    trial.initial = torch.eye(4).repeat(2, 1, 1)
+    trial.cfg.control_parts = {"eef": ["right", "left"]}
+    trial.hand.joint_names = ["stage_0", "stage_1", "stage_2", "left", "right"]
+    trial.opened = torch.tensor([0.0, 0.0, 0.0, 0.04, -0.04])
+    trial.hand.get_link_pose.return_value = trial.initial
+    trial.obj.get_local_pose.return_value = trial.initial
+    trial._clearance = lambda pose: torch.ones(2)
+    trial._contacts = lambda: (
+        torch.ones(2, 2, dtype=torch.bool),
+        torch.zeros(2, dtype=torch.bool),
+        torch.zeros(2, dtype=torch.bool),
+    )
+    trial.calibration = SimpleNamespace(
+        is_hinged=False,
+        solve=lambda widths, ratio: solve_gripper_opening(
+            torch.tensor([0.08, 0.0]),
+            torch.tensor([[-0.04, 0.04], [0.0, 0.0]]),
+            widths,
+            ratio,
+        ),
+    )
+    poses = trial.initial.numpy()
+    with pytest.raises(ValueError, match="open_length"):
+        trial.validate(poses, open_length=[0.05, 0.09])
+    trial.hand.set_qpos.assert_not_called()
+    trial.validate(poses, open_length=[0.05, 0.03])
+    # Each command subtracts 8 mm from the total width before dividing by two.
+    commands = torch.stack(
+        [call.args[0] for call in trial.hand.set_qpos.call_args_list[2:]]
+    )
+    held = commands[99:, :, 3:]
+    expected = torch.tensor([[0.021, -0.021], [0.011, -0.011]])
+    torch.testing.assert_close(held, expected.expand_as(held))
+    torch.testing.assert_close(commands[:, 0, :3], commands[:, 1, :3])
+    torch.testing.assert_close(commands[-1, :, 2], torch.full((2,), 0.18))
+
+
+@pytest.mark.parametrize("missing_stage", [None, "close", "lift", "shake_end", "hold"])
+def test_contact_at_close_is_independent_of_lift_and_later_evidence(
+    trial_validator: GraspValidator, missing_stage: str | None
+) -> None:
+    validator = trial_validator
+    # The fixture has a 20-step dwell after the 60 approach and 40 closing steps.
+    close_step = 120
+    lift_end = close_step + 80
+    shake_end = lift_end + 120
+    missing_step = {
+        "close": close_step,
+        "lift": lift_end,
+        "shake_end": shake_end,
+        "hold": shake_end + 1,
+    }
+
+    def contacts() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        step = validator.sim.update.call_count
+        on_table = step == close_step
+        return (
+            torch.tensor([[not on_table, True]]),
+            torch.tensor([on_table]),
+            torch.tensor([step == missing_step.get(missing_stage)]),
+        )
+
+    validator._contacts = contacts
+    (trial,) = validator.validate(np.eye(4)[None])
+    assert trial["close_left_contact"] is (None if missing_stage == "close" else False)
+    assert trial["close_right_contact"] is (None if missing_stage == "close" else True)
+    assert trial["lift_success"] is (None if missing_stage == "lift" else True)
+    if missing_stage in ("lift", "shake_end", "hold"):
+        assert trial["status"] == "missing"
+        assert trial.get("hold") is None
+    else:
+        assert trial["status"] == "ok" and trial["success"]
+    if missing_stage in ("lift", "shake_end"):
+        assert trial.get("disturbance") is None
+    else:
+        assert trial["disturbance"]["success"] and trial["disturbance"]["censored"]
 
 
 def test_window_opens_at_first_pregrasp_and_is_reused(
@@ -412,10 +542,14 @@ def test_stage_preserves_relative_meshes_native_limits_and_rounded_pika_opening(
         for j in ET.parse(source).findall("joint")
         if j.get("type") != "fixed"
     ]
-    hand.qpos_limits = np.array([[0.0, 0.05], [-0.001, 0.05]])
+    lower = float(np.float32(0.025))
+    hand.qpos_limits = np.array([[lower, 0.05], [-0.001, 0.05]])
     hand.joint_drive_props.stiffness = {"eef": 1000.0}
     rounded = {name: float(np.float32(0.05)) for name in joints}
-    grasp_validation._stage(hand, stage, "default", open_qpos=rounded)
+    closed = dict.fromkeys(joints, 0.025)
+    grasp_validation._stage(
+        hand, stage, "default", close_qpos=closed, open_qpos=rounded
+    )
     staged = ET.parse(hand.fpath)
     assert staged.find("joint[@name='stage_mount']/child").get("link") == hand.root_link
     meshes = staged.findall(".//mesh")
@@ -424,8 +558,9 @@ def test_stage_preserves_relative_meshes_native_limits_and_rounded_pika_opening(
         Path(os.path.normpath(stage / mesh.attrib["filename"])).is_file()
         for mesh in meshes
     )
-    assert hand.qpos_limits == dict(zip(joints, [[0.0, 0.05], [-0.001, 0.05]]))
+    assert hand.qpos_limits == dict(zip(joints, [[lower, 0.05], [-0.001, 0.05]]))
     assert hand.joint_commands["open"] == dict.fromkeys(joints, 0.05)
+    assert hand.joint_commands["grasp"] == closed
     assert all(hand.joint_drive_props.stiffness[name] == 1000.0 for name in joints)
 
 
@@ -530,8 +665,25 @@ def _check_native_trials(physics: str) -> None:
         )
         validator.restore_placement(placements)
         torch.testing.assert_close(validator.initial, placements)
-        first, second, centered = validator.validate(poses)
+        # The missed rows close freely at two different target widths while
+        # the centered hand is physically blocked by the 65 mm cube.
+        first, second, centered = validator.validate(
+            poses, open_length=[0.030, 0.050, 0.065]
+        )
+        fingers = [
+            validator.hand.joint_names.index(name)
+            for name in validator.calibration.joint_names
+        ]
+        measured = validator.hand.get_qpos()[:, fingers]
+        torch.testing.assert_close(
+            measured[1] - measured[0],
+            torch.full_like(measured[0], 0.010),
+            atol=0.0005,
+            rtol=0,
+        )
+        assert (measured[2] > measured[1]).all()
         assert first["failure_stage"] == second["failure_stage"] == "lift"
+        assert first["lift_success"] is second["lift_success"] is False
         assert not first["success"] and not second["success"]
         assert centered["disturbance"]["entered"]
         assert centered["disturbance"]["duration_s"] == pytest.approx(1.2)

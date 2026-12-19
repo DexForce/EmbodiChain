@@ -27,6 +27,7 @@ import os
 import sys
 import shutil
 import hashlib
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -37,6 +38,47 @@ from embodichain.utils import logger
 
 _HF_ASSET_MIRROR = "https://hf-mirror.com/datasets/DexForceAI/embodichain_data/"
 _HF_ASSET_ORIGIN = "https://huggingface.co/datasets/DexForceAI/embodichain_data/"
+_VERIFIED_EXTRACT_DIRS_LOCK = threading.Lock()
+_VERIFIED_EXTRACT_DIRS: dict[
+    tuple[str, type, object], tuple[str, tuple[tuple[str, int, int], ...]]
+] = {}
+_MAX_VERIFIED_EXTRACT_DIRS = 256
+
+
+def _snapshot_download_archives(
+    download_dir: str | None,
+) -> tuple[tuple[str, int, int], ...]:
+    """Capture ``(path, mtime_ns, size)`` metadata for downloaded archives."""
+    if not download_dir or not os.path.isdir(download_dir):
+        return ()
+    entries: list[tuple[str, int, int]] = []
+    try:
+        with os.scandir(download_dir) as it:
+            for entry in it:
+                if entry.is_file(follow_symlinks=False):
+                    stat = entry.stat(follow_symlinks=False)
+                    entries.append((entry.path, stat.st_mtime_ns, stat.st_size))
+    except OSError:
+        return ()
+    entries.sort()
+    return tuple(entries)
+
+
+def _cached_extract_dir_valid(
+    extract_dir: str, archives: tuple[tuple[str, int, int], ...]
+) -> bool:
+    """Confirm a cached extraction directory and its archive stat signature."""
+    try:
+        with os.scandir(extract_dir) as it:
+            if next(it, None) is None:
+                return False
+        for archive_path, expected_mtime_ns, expected_size in archives:
+            stat = os.stat(archive_path, follow_symlinks=False)
+            if stat.st_mtime_ns != expected_mtime_ns or stat.st_size != expected_size:
+                return False
+    except OSError:
+        return False
+    return True
 
 
 def _with_asset_origin_fallback(
@@ -192,7 +234,7 @@ class EmbodiChainDataset(o3d.data.DownloadDataset):
             )
             return
 
-    def calculate_md5(self, file_path, chunk_size=8192):
+    def calculate_md5(self, file_path, chunk_size=1024 * 1024):
         """Calculate the MD5 checksum of a file."""
         hash_md5 = hashlib.md5()
         with open(file_path, "rb") as f:
@@ -264,6 +306,28 @@ def get_data_path(data_path_in_config: str) -> str:
     dataset_name, *sub_path_parts = data_path_in_config.split("/")
 
     data_class = get_data_class(dataset_name)
+    cache_key = (
+        EMBODICHAIN_DEFAULT_DATA_ROOT,
+        data_class,
+        EmbodiChainDataset.__init__,
+    )
+    with _VERIFIED_EXTRACT_DIRS_LOCK:
+        cached = _VERIFIED_EXTRACT_DIRS.get(cache_key)
+    if cached is not None:
+        cached_dir, cached_archives = cached
+        if _cached_extract_dir_valid(cached_dir, cached_archives):
+            return os.path.join(cached_dir, *sub_path_parts)
+        with _VERIFIED_EXTRACT_DIRS_LOCK:
+            if _VERIFIED_EXTRACT_DIRS.get(cache_key) == cached:
+                _VERIFIED_EXTRACT_DIRS.pop(cache_key, None)
+
     data_obj = data_class()
     data_dir = data_obj.extract_dir
+    if isinstance(data_obj, o3d.data.DownloadDataset):
+        archives = _snapshot_download_archives(getattr(data_obj, "download_dir", None))
+        if archives and _cached_extract_dir_valid(data_dir, archives):
+            with _VERIFIED_EXTRACT_DIRS_LOCK:
+                if len(_VERIFIED_EXTRACT_DIRS) >= _MAX_VERIFIED_EXTRACT_DIRS:
+                    _VERIFIED_EXTRACT_DIRS.clear()
+                _VERIFIED_EXTRACT_DIRS[cache_key] = (data_dir, archives)
     return os.path.join(data_dir, *sub_path_parts)

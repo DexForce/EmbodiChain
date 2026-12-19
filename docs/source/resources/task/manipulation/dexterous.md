@@ -10,12 +10,37 @@ Five USD-native dexterous manipulation tasks inherit from `EmbodiedEnv` (`Dexter
 | `leap_cube_reorient` | `LeapCubeReorientRL-v1` | 16 | 57 / 128 | `LeapHandCube` |
 | `leap_cube_rotate_z` | `LeapCubeRotateZAxisRL-v1` | 16 | 32 / 105 | `LeapHandCube` |
 
+## Task archives
+
+`ShadowHandPen` and `LeapHandCubeFaceTurn` are distributed under `task_assets/`.
+Each archive contains a USD scene and reset states. The standalone
+{ref}`Shadow Hand <robot-shadow-hand>` and {ref}`LEAP Hand <robot-leap-hand>`
+presets select just the hand articulation. The two remaining cube tasks use the
+separate `LeapHandCube` archive, which stays under `robot_assets/`.
+
+```bash
+embodichain data list --category task
+embodichain data download --name ShadowHandPen
+embodichain data download --name LeapHandCubeFaceTurn
+```
+
+Existing caches remain valid. For older SDKs that only download these two
+archives from `robot_assets/`, populate the cache once from the last dataset
+revision with the old layout. This subshell leaves other downloads unchanged.
+
+```bash
+(
+  export EMBODICHAIN_DOWNLOAD_PREFIX=https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/fbb186f9ad030a98e54e7ee3e8f032732a0039d9/
+  embodichain data download --name ShadowHandPen
+  embodichain data download --name LeapHandCubeFaceTurn
+)
+```
+
 ## Configuration and CLI Usage
 
 Each task directory under `embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/<task>/` provides a single `default` catalog deployment (`env.yaml` and `agents/ppo.yaml`) configured with `physics: newton` and `solver_type: dexuni` (`use_mujoco_cpu: false`, `use_mujoco_contacts: true`, GPU MuJoCo Warp on CUDA with full scene joint ownership).
 
 ```bash
-embodichain data download --name ShadowHandPen
 embodichain show-task embodichain.extensions.tasks:shadow_pen_fixed
 embodichain run-task --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/shadow_pen_fixed/env.yaml
 embodichain train-rl --config embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/shadow_pen_fixed/agents/ppo.yaml

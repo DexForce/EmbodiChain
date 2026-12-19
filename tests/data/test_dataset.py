@@ -68,7 +68,7 @@ def test_source_cache_validation_keeps_prepared_models_readable(
     declaration = load_config(
         str(
             Path(__file__).resolve().parents[2]
-            / "embodichain/extensions/tasks/configs/components/embodiments/"
+            / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/"
             "flexiv_rizon4s_robotiq2f85.nominal.yaml"
         )
     )
@@ -437,3 +437,54 @@ def test_asset_file_reference_rejects_symlink_escape(tmp_path, monkeypatch) -> N
         _resolve_data_reference(
             {"asset": "DemoInputs", "path": "escape.json"}, base_dir=tmp_path
         )
+
+
+@pytest.mark.no_sim
+def test_get_data_path_caches_verified_extract_dir_and_invalidates_on_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verified dataset lookups skip redundant MD5 checks until cache files change."""
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    archive = origin / "cached_model.zip"
+    with ZipFile(archive, "w") as bundle:
+        bundle.writestr("model.urdf", "<robot name='cached'/>")
+    expected_md5 = hashlib.md5(archive.read_bytes()).hexdigest()
+    cache = tmp_path / "cache"
+    init_calls = 0
+
+    class CachedAsset(dataset_module.EmbodiChainDataset):
+        def __init__(self) -> None:
+            nonlocal init_calls
+            init_calls += 1
+            descriptor = dataset_module.o3d.data.DataDescriptor(
+                archive.as_uri(), expected_md5
+            )
+            super().__init__("CachedAsset", descriptor, str(cache))
+
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(cache))
+    monkeypatch.setattr(
+        dataset_module,
+        "get_data_class",
+        lambda name: CachedAsset if name == "CachedAsset" else None,
+    )
+
+    first = dataset_module.get_data_path("CachedAsset/model.urdf")
+    second = dataset_module.get_data_path("CachedAsset/model.urdf")
+    assert first == second
+    assert Path(first).read_text() == "<robot name='cached'/>"
+    assert init_calls == 1
+
+    # Tampering with the downloaded archive invalidates the stat-checked cache.
+    downloaded = cache / "download/CachedAsset/cached_model.zip"
+    downloaded.write_bytes(b"corrupted")
+    third = dataset_module.get_data_path("CachedAsset/model.urdf")
+    assert third == first
+    assert init_calls == 2
+
+    # Deleting the extracted directory also forces re-verification.
+    (cache / "extract/CachedAsset/model.urdf").unlink()
+    fourth = dataset_module.get_data_path("CachedAsset/model.urdf")
+    assert fourth == first
+    assert Path(fourth).read_text() == "<robot name='cached'/>"
+    assert init_calls == 3

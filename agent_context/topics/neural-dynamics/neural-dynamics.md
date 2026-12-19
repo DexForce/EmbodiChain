@@ -2,13 +2,13 @@
 
 ## Entry points and ownership
 
-The main wheel bundles `embodichain.extensions.models` with the same version and dependencies.
+The optional `embodichain-extensions` wheel owns `embodichain.extensions.models` and requires the matching SDK version.
 It is an import package under `extensions/`, not a separate distribution or a
 runtime registry. Shared MLPs and feature normalization stay in core
 `embodichain.learning.models`; generic supervised orchestration stays in
 [SL](../supervised-learning/supervised-learning.md).
 
-The [model catalog contract](../../../embodichain/extensions/models/README.md)
+The [model catalog contract](../../../extensions/src/embodichain/extensions/models/README.md)
 owns domain and public-import naming. Policy models predict actions; dynamics
 models predict future state or geometry. Canonical RWM and RigidFormer paths are
 `dynamics.rwm` and `dynamics.rigidformer`; the catalog tracks implemented families.
@@ -18,10 +18,10 @@ World-model naming does not introduce a parallel `world_models` domain.
 
 | Request | Owner |
 |---|---|
-| NeRD network, portable checkpoint, physical codec | `embodichain/extensions/models/dynamics/nerd/{model,checkpoint,codec}.py` |
+| NeRD network, portable checkpoint, physical codec | `extensions/src/embodichain/extensions/models/dynamics/nerd/{model,checkpoint,codec}.py` |
 | Online canonical state/history, injected FK/contact geometry and prediction | Model package `transition.py`, `geometry.py` |
 | Lightweight Cartpole/Ant learning factories | Example `_support/{_cartpole_env,_ant_env,_model_env,_model_factory}.py` |
-| Optional native Provider, indices and physics admission | `embodichain/extensions/solvers/physics/nerd/` |
+| Optional native Provider, indices and physics admission | `extensions/src/embodichain/extensions/solvers/physics/nerd/` |
 | Committed HDF5 shards and bounded windows | Model package `data.py`, private `_resident.py` |
 | Encoding, frozen moments and offline errors | Model package `integration.py` |
 | Objective and common trainer factory | Model package `supervised.py`, `sl_recipe.py` |
@@ -48,7 +48,11 @@ Online rollout owns canonical `q`, COM `qd`, named history and valid lengths in
 state through injected FK; geometry caches only detached fixed tensors. Offline
 SL continues to accept measured contact features. Learning reset/terminal/TBPTT
 semantics use the existing [learning contract](../rl-learning/rl-learning.md).
-Full reset creates independent episode graphs; partial reset preserves peers.
+Full reset creates independent episode graphs. Partial reset preserves peers.
+Standalone NeRD exposes same-step reset. Its default reset generator, ordered
+model history and valid lengths support checkpoint replay. A custom reset
+source disables replay. The [Gym host](../differentiable-env/differentiable-env.md)
+can consume the native functional provider with model-order effort inputs.
 The optional native adapter retains indexing, physical admission and publication.
 The FK-only reference factory isolates SDK descriptor lowering without creating
 a World, Scene or solver; signatures guard that SDK compatibility surface.
@@ -63,7 +67,7 @@ runtime identity and viewer limits.
 ## RigidFormer author model
 
 The native family lives in
-`embodichain/extensions/models/dynamics/rigidformer/`.
+`extensions/src/embodichain/extensions/models/dynamics/rigidformer/`.
 `model.py` owns geometry/configuration; `_native/` preserves licensed author
 code. Checkpoint import validates recorded architecture and named tensors.
 The community `rigidformer` package is not a runtime dependency.

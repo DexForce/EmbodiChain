@@ -26,8 +26,11 @@ import os
 import pickle
 import open3d as o3d
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import List, Tuple, Union
 from dexsim.kit.meshproc import convex_decomposition_vhacd
+from filelock import FileLock
 
 from embodichain.compute.geometry._warp.convex_query import (
     convex_signed_distance_kernel,
@@ -40,6 +43,57 @@ from embodichain.toolkits.graspkit._paths import CONVEX_DECOMPOSITION_CACHE_DIR
 __all__ = ["ConvexCollisionCheckerCfg", "ConvexCollisionChecker"]
 
 _CONVEX_DECOMPOSITION_CACHE_TAG = "vhacd_v1"
+
+
+def _read_plane_cache(path: Path) -> dict[str, torch.Tensor] | None:
+    """Treat incomplete pickles and inconsistent plane buffers as cache misses."""
+    try:
+        with path.open("rb") as stream:
+            data = pickle.load(stream)
+    except (
+        FileNotFoundError,
+        EOFError,
+        pickle.UnpicklingError,
+        AttributeError,
+        ImportError,
+        IndexError,
+        ValueError,
+        RuntimeError,
+    ):
+        return None
+    if not isinstance(data, dict):
+        return None
+    planes = data.get("plane_equations")
+    counts = data.get("plane_equation_counts")
+    if (
+        not isinstance(planes, torch.Tensor)
+        or not isinstance(counts, torch.Tensor)
+        or planes.dtype != torch.float32
+        or counts.dtype != torch.int32
+        or planes.ndim != 3
+        or planes.shape[2] != 4
+        or not planes.numel()
+        or counts.shape != (planes.shape[0],)
+        or not ((counts > 0) & (counts <= planes.shape[1])).all()
+        or not torch.isfinite(planes).all()
+    ):
+        return None
+    return {"plane_equations": planes, "plane_equation_counts": counts}
+
+
+def _pack_planes(hulls: list[tuple[np.ndarray, np.ndarray]]) -> dict[str, torch.Tensor]:
+    """Pack normals and offsets on CPU so workers can share a device-independent cache."""
+    counts = [len(normals) for normals, _ in hulls]
+    planes = torch.zeros(
+        (len(hulls), max(counts), 4), dtype=torch.float32, device="cpu"
+    )
+    for i, (normals, offsets) in enumerate(hulls):
+        planes[i, : counts[i], :3] = torch.from_numpy(normals)
+        planes[i, : counts[i], 3] = torch.from_numpy(offsets)
+    return {
+        "plane_equations": planes,
+        "plane_equation_counts": torch.tensor(counts, dtype=torch.int32, device="cpu"),
+    }
 
 
 @configclass
@@ -96,49 +150,24 @@ class ConvexCollisionChecker:
             ),
         )
 
-        if not os.path.isfile(self.cache_path):
-            # [n_convex, n_max_faces, 4]: plane equations, normals(3) and offsets(1), padded with zeros if a hull has less than n_max_faces
-            # [n_convex, ]: number of faces for each convex hull
-
-            # generate convex hulls and extract plane equations, then cache to disk
-            plane_equations_np = ConvexCollisionChecker._compute_plane_equations(
-                base_mesh_verts_np, base_mesh_faces_np, max_decomposition_hulls
-            )
-            # pack as a single tensor
-            n_convex = len(plane_equations_np)
-            n_max_equation = max(len(normals) for normals, _ in plane_equations_np)
-            plane_equations = torch.zeros(
-                size=(n_convex, n_max_equation, 4),
-                dtype=torch.float32,
-                device=self.device,
-            )
-            plane_equations_counts = torch.zeros(
-                n_convex, dtype=torch.int32, device=self.device
-            )
-            for i in range(n_convex):
-                n_equation = plane_equations_np[i][0].shape[0]
-                # plane normals
-                plane_equations[i, :n_equation, :3] = torch.tensor(
-                    plane_equations_np[i][0], device=self.device
+        path = Path(self.cache_path)
+        # Lock the key across validation and rebuild. A killed writer can only
+        # leave a private staging file, never a partial published pickle.
+        with FileLock(path.with_suffix(".lock")):
+            data = _read_plane_cache(path)
+            if data is None:
+                hulls = self._compute_plane_equations(
+                    base_mesh_verts_np, base_mesh_faces_np, max_decomposition_hulls
                 )
-                # plane offsets
-                plane_equations[i, :n_equation, 3] = torch.tensor(
-                    plane_equations_np[i][1], device=self.device
-                )
-                plane_equations_counts[i] = n_equation
-            self.plane_equations = {
-                "plane_equations": plane_equations,
-                "plane_equation_counts": plane_equations_counts,
-            }
-            pickle.dump(self.plane_equations, open(self.cache_path, "wb"))
-        else:
-            self.plane_equations = pickle.load(open(self.cache_path, "rb"))
-            self.plane_equations["plane_equations"] = self.plane_equations[
-                "plane_equations"
-            ].to(self.device)
-            self.plane_equations["plane_equation_counts"] = self.plane_equations[
-                "plane_equation_counts"
-            ].to(self.device)
+                data = _pack_planes(hulls)
+                with TemporaryDirectory(dir=path.parent) as tmp:
+                    staged = Path(tmp) / path.name
+                    with staged.open("wb") as stream:
+                        pickle.dump(data, stream)
+                    staged.replace(path)
+        self.plane_equations = {
+            key: value.to(self.device) for key, value in data.items()
+        }
 
     @staticmethod
     def batch_point_convex_query(
@@ -288,7 +317,7 @@ class ConvexCollisionChecker:
     @staticmethod
     def _compute_plane_equations(
         vertices: np.ndarray, faces: np.ndarray, max_decomposition_hulls: int
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> list[tuple[np.ndarray, np.ndarray]]:
         """
         Convex decomposition and extract plane equations given mesh vertices and triangles.
         Each convex hull is represented by its outward-facing face normals and offsets.

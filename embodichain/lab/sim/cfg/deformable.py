@@ -176,6 +176,14 @@ class SurfaceDeformablePhysicsCfg:
     a DexSim build supporting the cloth ``edge_rest_angle`` parameter.
     """
 
+    newton_cha: Mapping[str, Any] | None = field(default=None, kw_only=True)
+    """Developed panel material for DexUniCHA.
+
+    Supply ``panel_vertices`` in metres, counterclockwise ``panel_triangles`` in
+    simulation face order, and ``stretch`` and ``bending`` triples in weft, warp,
+    and shear order. The panel indices can duplicate vertices at seams.
+    """
+
     pneumatic: Mapping[str, Any] | None = None
     """Optional DexUni closed-cavity pressure parameters for this surface.
 

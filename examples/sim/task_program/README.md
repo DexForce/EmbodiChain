@@ -2,3 +2,9 @@
 
 - [Fault recovery](recovery/README.md) runs physical fault injections and verifies the Task Program response.
 - [Franka Pick/Place](franka_pick_place.py) runs a packaged program with direct simulation stepping.
+- [SO101 PickUp](so101_pickup.py) runs the `pick_cube` segment of the packaged SO101 Follower workbench task with the arm's own gripper.
+
+Run `python -m examples.sim.task_program.so101_pickup` to watch the grasp, or
+append `--headless` to run without a viewer. The first run prepares and caches
+physical grasp labels. The example checks that the cube is still at least 25 mm
+above its starting height after two more seconds of simulation.

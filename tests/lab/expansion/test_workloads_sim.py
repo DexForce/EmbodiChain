@@ -21,6 +21,8 @@ import sys
 
 import pytest
 
+_PROBE_TIMEOUT_S = 300
+
 
 def _probe(output: str) -> None:
     import hashlib
@@ -58,7 +60,7 @@ def _probe(output: str) -> None:
     root = Path(__file__).resolve().parents[3]
     path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml"
     )
     discover_task_packages()
     execute_init_hooks()
@@ -173,6 +175,9 @@ def _probe(output: str) -> None:
                         "target_committed_episodes": 4,
                         "max_proposals": 8,
                         "max_rollout_attempts": 8,
+                        # A slow first lane must still allow the queued workload
+                        # to start within the subprocess deadline.
+                        "max_wall_time_s": _PROBE_TIMEOUT_S,
                     },
                     "execution": {"ready_high_watermark": 4, "ready_low_watermark": 0},
                     "persistence": {
@@ -387,7 +392,7 @@ def _facade_probe(output: str) -> None:
     root = Path(__file__).resolve().parents[3]
     task = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     )
     deployment = task / "task.ur5.yaml"
     path = Path(output)
@@ -589,7 +594,7 @@ def _facade_probe(output: str) -> None:
 
 
 def _reuse_probe(output: str) -> None:
-    """A real rejected installation opens reuse, then only one receipt wins."""
+    """A rejected initial scene opens reuse, then only one receipt wins."""
     import json
     import numpy as np
     import torch
@@ -603,7 +608,7 @@ def _reuse_probe(output: str) -> None:
         load_expansion_episode,
     )
     from embodichain.lab.expansion.collision import _MeasuredCollision
-    from embodichain.lab.sim.scene.expansion import SceneVariant
+    from embodichain.lab.sim.scene.expansion import ScenePoseChange, SceneVariant
     from embodichain.lab.sim.scene.feasibility import (
         JointSceneCandidate,
         RobotDeploymentCandidate,
@@ -617,7 +622,7 @@ def _reuse_probe(output: str) -> None:
     root = Path(__file__).resolve().parents[3]
     task = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
     )
     path = Path(output)
     path.mkdir(exist_ok=True)
@@ -643,17 +648,32 @@ def _reuse_probe(output: str) -> None:
 
     def scenes(env):
         nominal = env.robot.get_local_pose(to_matrix=True)[0].cpu().tolist()
+        cube_nominal = (
+            env.sim.get_rigid_object("cube")
+            .get_local_pose(to_matrix=True)[0]
+            .cpu()
+            .tolist()
+        )
 
         class Source:
             def candidate(self, ordinal):
                 pose = np.array(nominal)
+                changes = ()
                 if ordinal == 0:
-                    pose[2, 3] -= 0.6
+                    # Displace both the floor-supported robot installation and the
+                    # cube initial pose check so row 0 is deterministically
+                    # initial_rejected without underground contact-band singularities
+                    # and must recover its robot installation pose when reused.
+                    pose[0, 3] += 0.08
+                    pose[1, 3] -= 0.06
+                    cube_pose = np.array(cube_nominal)
+                    cube_pose[0, 3] -= 0.2
+                    changes = (ScenePoseChange("cube", cube_pose.tolist()),)
                 elif ordinal == 2:
                     pose[0, 3] += 0.02
                 return JointSceneCandidate(
                     "retry",
-                    SceneVariant("retry", 2, ordinal, ()),
+                    SceneVariant("retry", 2, ordinal, changes),
                     RobotDeploymentCandidate({env.robot.uid: pose.tolist()}),
                     "installation",
                     (),
@@ -777,10 +797,7 @@ def _reuse_probe(output: str) -> None:
         json.loads(p.read_text())
         for p in (path / "group/attempts").glob("*/attempt.json")
     ]
-    assert next(r for r in records if r["ordinal"] == 0)["status"] in {
-        "initial_rejected",
-        "rejected",
-    }
+    assert next(r for r in records if r["ordinal"] == 0)["status"] == "initial_rejected"
     cancelled = [
         p
         for p in (path / "group/attempts").glob("*/attempt.json")
@@ -812,7 +829,7 @@ def _declarative_probe(output: str) -> None:
     root = Path(__file__).resolve().parents[3]
     result = run_task_program_expansion(
         root
-        / "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml",
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml",
         Path(__file__).parent / "fixtures/task_program_job.yaml",
         output,
     )
@@ -830,7 +847,7 @@ def _declarative_probe(output: str) -> None:
             assert episode.metadata["expansion"]
 
 
-@pytest.mark.requires_sim
+@pytest.mark.subprocess_sim
 @pytest.mark.parametrize("mode", ["executor", "facade", "declarative", "reuse"])
 def test_rolling_workloads_keep_native_receipts_and_world_boundaries(tmp_path, mode):
     result = subprocess.run(
@@ -839,7 +856,7 @@ def test_rolling_workloads_keep_native_receipts_and_world_boundaries(tmp_path, m
         env={**os.environ, "SDL_VIDEODRIVER": "offscreen", "OMP_NUM_THREADS": "1"},
         capture_output=True,
         text=True,
-        timeout=300,
+        timeout=_PROBE_TIMEOUT_S,
     )
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-5000:]
 

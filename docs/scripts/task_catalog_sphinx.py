@@ -31,7 +31,7 @@ __all__ = ["setup"]
 
 _ROOT = Path(__file__).resolve().parents[2]
 _PACKAGE = "embodichain.extensions.tasks"
-_CONFIGS = _ROOT / "embodichain/extensions/tasks/configs"
+_CONFIGS = _ROOT / "extensions/src/embodichain/extensions/tasks/configs"
 _COLUMNS = (
     "Category",
     "Task key",

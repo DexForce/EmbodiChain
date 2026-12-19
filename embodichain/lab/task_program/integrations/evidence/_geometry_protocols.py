@@ -33,7 +33,7 @@ _PENETRATION = 0.01
 def raw_planar_metrics(
     binding: Any, snapshot: Mapping[str, Any], boundary: Mapping[str, Any]
 ) -> dict[str, Any]:
-    from embodichain._json_contract import canonical_hash
+    from embodichain.data._json_contract import canonical_hash
 
     count = len(binding.env_ids)
     if (
@@ -116,7 +116,7 @@ def raw_planar_metrics(
 def raw_directional_metrics(
     binding: Any, snapshot: Mapping[str, Any], boundary: Mapping[str, Any]
 ) -> dict[str, Any]:
-    from embodichain._json_contract import canonical_hash
+    from embodichain.data._json_contract import canonical_hash
 
     value = binding.directional_geometry
     count = len(binding.env_ids)

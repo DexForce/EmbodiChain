@@ -12,7 +12,7 @@ all Task Program tasks, robots, seeds or physics backends.
 | Date | 2026-10-17 |
 | SDK baseline | `a8226e143343ed13fae0cdc4e71bf754ce364178` (`0.3.1` metadata), installed from a built wheel |
 | CLI | `embodichain run-env`; `run-task` exists as an alias at this baseline |
-| Runtime | Python 3.11.14, Linux, DexSim `0.5.1rc1`, Warp `1.17.0`, Newton dependency `1.6.0` |
+| Runtime | Python 3.11.14, Linux, DexSim from the SDK baseline, Warp `1.17.0`, Newton dependency `1.6.0` |
 | GPU | NVIDIA RTX PRO 5000 72 GB Blackwell; driver `580.126.20`; PyTorch `2.7.0+cu128`; one GPU selected with `CUDA_VISIBLE_DEVICES=1` |
 | Deployment | `embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml` |
 | Physics / execution | Default; `trajectory_open_loop.yaml`; `effect_assurance: projected` |

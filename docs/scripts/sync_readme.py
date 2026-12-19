@@ -29,6 +29,7 @@ import argparse
 import json
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
@@ -57,6 +58,61 @@ def _fix_image_path(path: str) -> str:
     if path.startswith(("http://", "https://")):
         return path
     return _DOCS_PATH_PREFIX + path
+
+
+class _ImageParser(HTMLParser):
+    """Read image attributes without passing arbitrary HTML through to Sphinx."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.image: dict[str, str] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "img":
+            self.image = {key: " ".join((value or "").split()) for key, value in attrs}
+
+
+def _html_image(node: dict, *, logo: bool = False) -> str:
+    """Convert a Pandoc HTML image to a native RST image directive."""
+    if node["t"] != "RawInline" or node["c"][0] != "html":
+        return ""
+    parser = _ImageParser()
+    parser.feed(node["c"][1])
+    attrs = parser.image
+    if not attrs.get("src"):
+        return ""
+
+    name = "|readme-logo| " if logo else ""
+    lines = [f".. {name}image:: {_fix_image_path(attrs['src'])}"]
+    if "alt" in attrs:
+        lines.append(f"   :alt: {attrs['alt']}".rstrip())
+    for key in ("width", "height"):
+        size = attrs.get(key, "")
+        if re.fullmatch(r"\d+(?:px|%)?", size):
+            lines.append(f"   :{key}: {size}{'px' if size.isdigit() else ''}")
+    # These SVGs have their own dark palette. Disable the theme's white backing.
+    if logo:
+        lines.extend(["   :align: middle", "   :class: dark-light no-scaled-link"])
+    elif attrs["src"].endswith(".svg"):
+        lines.append("   :class: dark-light")
+    return "\n".join(lines) + "\n\n"
+
+
+def _restore_html_images(blocks: list[dict]) -> None:
+    """Preserve the title logo and standalone images Pandoc's RST writer drops."""
+    if blocks and blocks[0]["t"] == "Header":
+        _, (anchor, _, _), title = blocks[0]["c"]
+        if title and (logo := _html_image(title[0], logo=True)):
+            title[0]["c"] = ["rst", "|readme-logo|"]
+            # The substitution changes the automatic heading ID. Keep existing links.
+            if anchor:
+                blocks.insert(0, {"t": "RawBlock", "c": ["rst", f".. _{anchor}:\n\n"]})
+            blocks.append({"t": "RawBlock", "c": ["rst", logo]})
+
+    for block in blocks:
+        if block["t"] == "Para" and len(block["c"]) == 1:
+            if image := _html_image(block["c"][0]):
+                block.update(t="RawBlock", c=["rst", image])
 
 
 def _rewrite_readme_links(node: object) -> None:
@@ -94,6 +150,7 @@ def convert_readme_to_rst(readme_content: str) -> str:
     import pypandoc
 
     document = json.loads(pypandoc.convert_text(readme_content, "json", format="md"))
+    _restore_html_images(document["blocks"])
     _rewrite_readme_links(document)
     return pypandoc.convert_text(json.dumps(document), "rst", format="json")
 
@@ -115,8 +172,11 @@ def postprocess_rst(rst: str, readme_content: str) -> str:
     Returns:
         Cleaned RST suitable for Sphinx.
     """
-    # Extract image paths from README <img> tags for centered HTML blocks
-    readme_images = re.findall(r'<img\s+[^>]*src="([^"]+)"[^>]*>', readme_content)
+    # Linked badges and the title logo both use RST image substitutions.
+    badge = re.compile(r"^\.\. (\|[^|\n]+\|) image:: .+\n   :target: .+$", re.M)
+    badge_refs = tuple(badge.findall(rst))
+    rst = badge.sub("", rst)
+    centered = iter(re.findall(r"<p align[^>]*>(.*?)</p>", readme_content, re.S))
 
     lines = rst.split("\n")
     result_lines: list[str] = []
@@ -125,16 +185,9 @@ def postprocess_rst(rst: str, readme_content: str) -> str:
     while i < len(lines):
         line = lines[i]
 
-        # --- 1. Strip badge substitutions while keeping grid-table rows (`| `) ---
-        if re.match(r"^\|[^|\s][^|]*\|", line):
+        # --- 1. Strip badge lines, keeping the title and grid-table rows ---
+        if line.startswith(badge_refs):
             i += 1
-            continue
-
-        # --- 1b. Strip badge substitution definitions at the bottom ---
-        if re.match(r"^\.\. \|\w[\w ]*\w\| image::", line):
-            i += 1
-            while i < len(lines) and lines[i].startswith("   "):
-                i += 1
             continue
 
         # --- 2. Convert [!NOTE] blockquote to .. NOTE:: ---
@@ -177,7 +230,9 @@ def postprocess_rst(rst: str, readme_content: str) -> str:
                         break
                     i += 1
                 # Insert images from README source
-                for img_src in readme_images:
+                for img_src in re.findall(
+                    r'<img\s+[^>]*src="([^"]+)"', next(centered, "")
+                ):
                     result_lines.append(f".. image:: {_fix_image_path(img_src)}")
                     result_lines.append("   :align: center")
                 result_lines.append("")  # blank line after directive

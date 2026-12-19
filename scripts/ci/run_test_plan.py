@@ -171,13 +171,16 @@ def build_commands(
                 marker = _lane_expression(lane, include_slow)
                 command = [*base, *selectors, "-m", marker]
                 if lane == "fast":
+                    # ``loadfile`` keeps module-scoped fixtures on one worker across
+                    # pytest 8/9+ (avoiding pytest 9.2 + xdist 3.8 ``loadgroup``
+                    # nodeid mismatch where ``item._nodeid`` is ignored).
                     command.extend(
                         (
                             "--ignore=tests/docs",
                             "-n",
                             str(cpu_workers),
                             "--dist",
-                            "loadgroup",
+                            "loadfile",
                         )
                     )
                 elif lane == "sim":
@@ -300,6 +303,67 @@ def _resource_command_for_nodes(command: list[str], nodes: list[str]) -> list[st
     return [*command[:4], *nodes, *command[marker_index:]]
 
 
+def _load_lane_file_durations(history_dir: Path | None, lane: str) -> dict[str, float]:
+    """Load optional per-file durations for duration-balanced resource sharding."""
+    if history_dir is None or not history_dir.is_dir():
+        return {}
+    base_lane = lane.removeprefix(_SLOW_LANE_PREFIX)
+    weights: dict[str, float] = {}
+    for path in sorted(history_dir.glob("*.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        lane_map = payload.get("file_durations", {}).get(base_lane, {})
+        if isinstance(lane_map, dict):
+            for file_path, seconds in lane_map.items():
+                try:
+                    weights[str(file_path)] = float(seconds)
+                except (TypeError, ValueError):
+                    continue
+    return weights
+
+
+def _select_shard_nodes(
+    nodes: list[str],
+    shard_index: int,
+    shard_total: int,
+    file_durations: dict[str, float] | None = None,
+) -> list[str]:
+    """Assign whole test modules to balanced shards while preserving module order."""
+    if shard_total <= 1:
+        return nodes
+    if shard_index < 1 or shard_index > shard_total:
+        raise ValueError(
+            f"shard_index ({shard_index}) must be between 1 and shard_total ({shard_total})"
+        )
+    grouped: list[tuple[str, list[str]]] = [
+        (file_path, list(group))
+        for file_path, group in groupby(nodes, key=lambda node: node.split("::", 1)[0])
+    ]
+    durations = file_durations or {}
+    # Longest-processing-time-first (LPT) bin packing by observed file duration
+    # (falling back to node count when no history exists for a file).
+    weighted = sorted(
+        enumerate(grouped),
+        key=lambda item: (
+            -(durations.get(item[1][0], float(len(item[1][1])))),
+            item[0],
+        ),
+    )
+    shard_loads = [0.0] * shard_total
+    assigned_order: dict[int, int] = {}
+    for orig_index, (file_path, module_nodes) in weighted:
+        target_shard = min(range(shard_total), key=lambda idx: (shard_loads[idx], idx))
+        assigned_order[orig_index] = target_shard
+        shard_loads[target_shard] += durations.get(file_path, float(len(module_nodes)))
+    selected: list[str] = []
+    for orig_index, (_, module_nodes) in enumerate(grouped):
+        if assigned_order[orig_index] == shard_index - 1:
+            selected.extend(module_nodes)
+    return selected
+
+
 def _resource_chunks(nodes: list[str], max_nodes: int) -> list[list[str]]:
     """Bound native process lifetime without splitting a test module."""
     chunks: list[list[str]] = []
@@ -322,6 +386,9 @@ def _run_resource_lane(
     *,
     no_finalize_resource_lanes: bool = False,
     freeze_native_imports: bool = False,
+    shard_index: int = 1,
+    shard_total: int = 1,
+    duration_history: Path | None = None,
 ) -> int:
     """Discover ordered nodes, then run bounded native process segments."""
     with tempfile.TemporaryDirectory(prefix="embodichain-test-selection-") as directory:
@@ -345,6 +412,15 @@ def _run_resource_lane(
             raise RuntimeError(
                 "nonempty resource collection returned pytest exit code 5"
             )
+        if shard_total > 1:
+            file_durations = _load_lane_file_durations(duration_history, lane)
+            nodes = _select_shard_nodes(nodes, shard_index, shard_total, file_durations)
+            print(
+                f"[CI] {lane}: shard {shard_index}/{shard_total} selected {len(nodes)} nodes",
+                flush=True,
+            )
+            if not nodes:
+                return 5
         chunks = (
             _resource_chunks(nodes, _GPU_NODES_PER_PROCESS)
             if lane == "gpu" and no_finalize_resource_lanes
@@ -353,7 +429,7 @@ def _run_resource_lane(
         original = json.loads(manifest.read_text(encoding="utf-8"))
         for index, selected in enumerate(chunks):
             expected = manifest
-            if len(chunks) > 1:
+            if len(chunks) > 1 or shard_total > 1:
                 expected = manifest.with_name(f"selection-{index}.json")
                 expected.write_text(
                     json.dumps(
@@ -411,6 +487,8 @@ def run_plan(
     cpu_workers: int = 4,
     metrics_dir: Path | None = None,
     cpu_duration_history: Path | None = None,
+    shard_index: int = 1,
+    shard_total: int = 1,
 ) -> int:
     """Execute all selected lanes and return the first failing exit code.
 
@@ -432,6 +510,19 @@ def run_plan(
     """
     if freeze_native_imports and not no_finalize_resource_lanes:
         raise ValueError("freeze_native_imports requires no_finalize_resource_lanes")
+    if (
+        isinstance(shard_total, bool)
+        or not isinstance(shard_total, int)
+        or shard_total < 1
+    ):
+        raise ValueError("shard_total must be a positive integer")
+    if (
+        isinstance(shard_index, bool)
+        or not isinstance(shard_index, int)
+        or shard_index < 1
+        or shard_index > shard_total
+    ):
+        raise ValueError("shard_index must be between 1 and shard_total")
     repository_root = Path(root).resolve()
     commands = build_commands(
         plan,
@@ -442,7 +533,7 @@ def run_plan(
         cpu_duration_history=cpu_duration_history,
     )
     if not commands:
-        if plan.get("selectors"):
+        if plan.get("selectors") and not lanes:
             raise RuntimeError("test plan contains selectors but no runnable lanes")
         print("No pytest lanes selected by test plan.")
         return 0
@@ -463,6 +554,9 @@ def run_plan(
                 repository_root,
                 no_finalize_resource_lanes=no_finalize_resource_lanes,
                 freeze_native_imports=freeze_native_imports,
+                shard_index=shard_index,
+                shard_total=shard_total,
+                duration_history=cpu_duration_history,
             )
         else:
             returncode = subprocess.run(
@@ -494,6 +588,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--cpu-workers", type=int, default=4)
     parser.add_argument("--metrics-dir", type=Path)
     parser.add_argument("--cpu-duration-history", type=Path)
+    parser.add_argument("--shard-index", type=int, default=1)
+    parser.add_argument("--shard-total", type=int, default=1)
     parser.add_argument(
         "--freeze-native-imports",
         action="store_true",
@@ -523,6 +619,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             cpu_duration_history=args.cpu_duration_history,
             no_finalize_resource_lanes=args.no_finalize_resource_lanes,
             freeze_native_imports=args.freeze_native_imports,
+            shard_index=args.shard_index,
+            shard_total=args.shard_total,
         )
     except (OSError, RuntimeError, ValueError) as error:
         print(f"test plan execution failed: {error}", file=sys.stderr)

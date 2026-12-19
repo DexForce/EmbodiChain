@@ -620,6 +620,17 @@ class SemanticIntegrationManifest:
         samples a grasp, or runs a planner. An explicit ``preset_id`` selects
         a declared occurrence policy without changing effect assurance.
         """
+        linked, _ = self._link_call_with_resources(call, path=path, preset_id=preset_id)
+        return linked
+
+    def _link_call_with_resources(
+        self,
+        call: SemanticCallSpec,
+        *,
+        path: tuple[PathPart, ...],
+        preset_id: str | None = None,
+    ) -> tuple[LinkedSemanticCall, dict[str, str]]:
+        """Link once and retain only statically determined slot assignments."""
         if not isinstance(call, SemanticCallSpec):
             raise TypeError("call must be a SemanticCallSpec.")
         try:
@@ -713,7 +724,7 @@ class SemanticIntegrationManifest:
                     f"No static linker exists for {type(call).__name__}.",
                 )
             )
-        self._validate_declared_resources(
+        resources = self._validate_declared_resources(
             descriptor,
             normalized_call.resources,
             path=(*path, "resources"),
@@ -792,12 +803,13 @@ class SemanticIntegrationManifest:
                     tuple(preset.skill_option_templates),
                 )
             )
-        return LinkedSemanticCall(
+        linked = LinkedSemanticCall(
             call=normalized_call,
             descriptor=descriptor,
             preset_id=preset_id,
             affordances=affordances,
         )
+        return linked, resources
 
     def _selects_preset(self, preset_id: str) -> bool:
         """Return whether one preset is reachable through this integration.
@@ -948,8 +960,8 @@ class SemanticIntegrationManifest:
         selections: Mapping[str, str],
         *,
         path: tuple[PathPart, ...],
-    ) -> None:
-        """Validate resource IDs and obvious capability mismatches statically."""
+    ) -> dict[str, str]:
+        """Validate resources and leave ambiguous slots to the bound profile."""
         contract = descriptor.binding_contract
         default = self.robot_profile.defaults.get(descriptor.skill_id)
         if default is not None:
@@ -998,6 +1010,8 @@ class SemanticIntegrationManifest:
                     tuple(self.robot_profile.resources),
                 )
             )
+        effective_selections = dict(default.resources) if default is not None else {}
+        effective_selections.update(selections)
         for slot in contract.slots:
             selected = selections.get(slot.slot_id)
             if default is not None:
@@ -1040,10 +1054,8 @@ class SemanticIntegrationManifest:
                         tuple(self.robot_profile.resources),
                     )
                 )
-        effective_selections: dict[str, str] = {}
-        if default is not None:
-            effective_selections.update(default.resources)
-        effective_selections.update(selections)
+            if len(candidates) == 1:
+                effective_selections[slot.slot_id] = candidates[0].resource_id
         for constraint in contract.constraints:
             if not isinstance(constraint, DisjointResourceSlots) or not all(
                 slot_id in effective_selections for slot_id in constraint.slots
@@ -1067,6 +1079,8 @@ class SemanticIntegrationManifest:
                             tuple(resource.resource_id for resource in resources),
                         )
                     )
+
+        return effective_selections
 
     def _declared_resource_leaves(self, resource: RobotResource) -> frozenset[str]:
         """Return transitive leaves from the static profile resource DAG."""

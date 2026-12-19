@@ -69,7 +69,9 @@ class _Scene:
 
 def _adapter(monkeypatch, action, *, policy_dt=0.1):
     model = _Model(action)
-    monkeypatch.setattr(act, "load_act_policy", lambda path, device: model)
+    from embodichain.extensions.models.policy.act import runtime
+
+    monkeypatch.setattr(runtime, "load_act_policy", lambda path, device: model)
     adapter = act.ACTAdapter(
         SimpleNamespace(
             config={
@@ -141,7 +143,7 @@ _POLICY = os.environ.get("EMBODICHAIN_ACT_POLICY")
 @pytest.mark.skipif(
     not _POLICY,
     reason="Set EMBODICHAIN_ACT_POLICY to a native ACT directory trained by "
-    "examples/learning/act (Python 3.12, lerobot 0.6.1).",
+    "examples/learning/act (Python 3.12, lerobot 0.7.1).",
 )
 def test_act_policy_controls_the_push_cube_franka_in_a_session():
     """The visual PushCube Franka, camera and action contract in a session."""

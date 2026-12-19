@@ -5,7 +5,7 @@ EmbodiChain provides **24 public material presets** through one
 18 downloadable resource presets. A separate `SoapBubbleInterior` auxiliary
 material supplies the inward-facing interface for the bubble preview.
 
-The images below are actual DexSim **0.5.1rc1 OfflineRT** renders. All presets
+The images below were rendered with DexSim **OfflineRT**. All presets
 use the same `material-studio-v2` lighting recipe: linear exposure 1.6,
 environment intensity 48, key light intensity 150 and fill light intensity 120.
 A checkerboard and colored cards make reflection, transmission and roughness

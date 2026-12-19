@@ -399,27 +399,50 @@ def test_reset_root_and_joint_pose_writes_preserve_physics_state(
             )
 
         new_qpos = torch.tensor([[0.6], [0.7]], device=sim.device)
-        expected_qpos[selected_rows] = new_qpos[selected_rows]
-        art.set_qpos(expected_qpos[selected_rows], env_ids=env_ids, target=False)
-        assert_state()
+        for clear_dynamics in (False, True):
+            expected_qpos[selected_rows] = new_qpos[selected_rows]
+            art.set_qpos(expected_qpos[selected_rows], env_ids=env_ids, target=False)
+            assert_state()
 
-        # Binary fractions stay exact when arena offsets are added/subtracted.
-        root_pose[selected_rows, :3] = torch.tensor(
-            [0.25, -0.125, 1.5], device=sim.device
-        )
-        if device == "cuda:0" and env_ids is not None:
-            _write_root_pose_with_pending_gpu_selection(
-                art, root_pose[selected_rows], env_ids, monkeypatch
+            # Binary fractions stay exact when arena offsets are added/subtracted.
+            root_pose[selected_rows, :3] = torch.tensor(
+                [0.25, -0.125, 1.5], device=sim.device
             )
-        else:
-            art.set_local_pose(root_pose[selected_rows], env_ids=env_ids)
-        assert_state()
+            if device == "cuda:0" and env_ids is not None:
+                _write_root_pose_with_pending_gpu_selection(
+                    art, root_pose[selected_rows], env_ids, monkeypatch
+                )
+            else:
+                art.set_local_pose(root_pose[selected_rows], env_ids=env_ids)
+            assert_state()
 
-        art.reset(env_ids=env_ids)
-        expected_qpos[selected_rows] = initial_angle
-        expected_qvel[selected_rows] = 0.0
-        root_pose[selected_rows] = initial_root[selected_rows]
-        assert_state()
+            # Distinct commands make reset's hold targets and clearing observable.
+            changed_target_qpos = torch.tensor([[-0.7], [-0.9]], device=sim.device)
+            changed_target_qvel = torch.tensor([[0.4], [0.6]], device=sim.device)
+            changed_qf = torch.tensor([[0.5], [0.7]], device=sim.device)
+            art.set_qpos(changed_target_qpos, target=True)
+            art.set_qvel(changed_target_qvel, target=True)
+            art.set_qf(changed_qf)
+            expected_target_qpos = changed_target_qpos.clone()
+            expected_target_qvel = changed_target_qvel.clone()
+            expected_qf = changed_qf.clone()
+
+            art.reset(env_ids=env_ids, clear_dynamics=clear_dynamics)
+            expected_qpos[selected_rows] = initial_angle
+            expected_target_qpos[selected_rows] = initial_angle
+            root_pose[selected_rows] = initial_root[selected_rows]
+            if clear_dynamics:
+                expected_qvel[selected_rows] = 0.0
+                expected_target_qvel[selected_rows] = 0.0
+                expected_qf[selected_rows] = 0.0
+            torch.testing.assert_close(
+                art.get_qpos(target=True), expected_target_qpos, rtol=0, atol=1e-7
+            )
+            torch.testing.assert_close(
+                art.get_qvel(target=True), expected_target_qvel, rtol=0, atol=1e-7
+            )
+            torch.testing.assert_close(art.get_qf(), expected_qf, rtol=0, atol=1e-7)
+            assert_state()
     finally:
         # Let conftest drain cleanup after this frame releases native facades.
         sim.destroy(exit_process=False)
@@ -909,10 +932,15 @@ class TestLinkPhysicsOverrideCfg:
         assert abs(merged.linear_damping - 0.5) < 1e-6
 
 
+@pytest.mark.requires_sim
 class BaseArticulationTest:
     """Shared test logic for CPU and CUDA."""
 
-    def setup_simulation(self, device, physics: str = "default"):
+    DEVICE: str = "cpu"
+    PHYSICS: str = "default"
+
+    @staticmethod
+    def _create_empty_sim(device: str, physics: str = "default") -> SimulationManager:
         physics_cfg = physics_cfg_for_backend(physics)
         if physics == "newton":
             physics_cfg.solver_cfg = {
@@ -929,9 +957,13 @@ class BaseArticulationTest:
             width=TEST_VIEWPORT_SIZE,
             height=TEST_VIEWPORT_SIZE,
         )
-        self.sim = SimulationManager(config)
-        self.physics = physics
+        return SimulationManager(config)
 
+    @classmethod
+    def _build_scene(
+        cls, device: str, physics: str = "default"
+    ) -> tuple[SimulationManager, Articulation]:
+        sim = cls._create_empty_sim(device, physics)
         art_path = get_data_path(ART_PATH)
         assert os.path.isfile(art_path)
 
@@ -940,11 +972,99 @@ class BaseArticulationTest:
             "asset_physics_mode": "overlay",
             "joint_drive_props": {"drive_type": "force"},
         }
-        self.art: Articulation = self.sim.add_articulation(
+        art: Articulation = sim.add_articulation(
             cfg=ArticulationCfg.from_dict(cfg_dict)
         )
+        sim.prepare()
+        return sim, art
 
-        self.sim.prepare()
+    @staticmethod
+    def _destroy_sim(sim: SimulationManager, physics: str) -> None:
+        sim.destroy()
+        SimulationManager.flush_cleanup_queue()
+        if physics == "newton":
+            _teardown_newton_physics()
+            import gc
+
+            gc.collect()
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _class_sim(cls):
+        sim, art = cls._build_scene(cls.DEVICE, cls.PHYSICS)
+        stiffness, damping, max_effort, max_velocity, friction, armature = (
+            t.clone() for t in art.get_joint_drive()
+        )
+        defaults = {
+            "qpos_limits": art.body_data.qpos_limits.clone(),
+            "stiffness": stiffness,
+            "damping": damping,
+            "max_effort": max_effort,
+            "max_velocity": max_velocity,
+            "friction": friction,
+            "armature": armature,
+        }
+        try:
+            yield sim, art, defaults
+        finally:
+            art = defaults = None
+            cls._destroy_sim(sim, cls.PHYSICS)
+            sim = None
+
+    def _reset_shared_scene(self) -> None:
+        if not torch.allclose(
+            self.art.body_data.qpos_limits, self._defaults["qpos_limits"]
+        ):
+            self.art.set_qpos_limits(self._defaults["qpos_limits"].clone())
+            if self.physics == "newton":
+                self.sim.prepare()
+        elif self.physics == "newton":
+            backend = getattr(self.sim.spawn_result, "_functional_newton_backend", None)
+            if backend is not None and getattr(backend(), "rebuild_required", False):
+                self.sim.prepare()
+        self.art.reset()
+        current_drive = self.art.get_joint_drive()
+        drive_keys = (
+            "stiffness",
+            "damping",
+            "max_effort",
+            "max_velocity",
+            "friction",
+            "armature",
+        )
+        if any(
+            not torch.allclose(actual, self._defaults[key])
+            for actual, key in zip(current_drive, drive_keys, strict=True)
+        ):
+            if self._has_native_mujoco_drive_validation():
+                self.art.set_joint_drive(
+                    stiffness=self._defaults["stiffness"].clone(),
+                    damping=self._defaults["damping"].clone(),
+                    max_effort=self._defaults["max_effort"].clone(),
+                    friction=self._defaults["friction"].clone(),
+                    armature=self._defaults["armature"].clone(),
+                )
+            else:
+                self.art.set_joint_drive(
+                    stiffness=self._defaults["stiffness"].clone(),
+                    damping=self._defaults["damping"].clone(),
+                    max_effort=self._defaults["max_effort"].clone(),
+                    max_velocity=self._defaults["max_velocity"].clone(),
+                    friction=self._defaults["friction"].clone(),
+                    armature=self._defaults["armature"].clone(),
+                    drive_type="force",
+                )
+        if self.physics != "newton":
+            self.art.set_physical_visible(visible=False)
+
+    @pytest.fixture(autouse=True)
+    def _bind_and_reset(self, _class_sim):
+        self.sim, self.art, self._defaults = _class_sim
+        self.physics = self.PHYSICS
+        self._reset_shared_scene()
+        yield
+        self._reset_shared_scene()
+        self.__dict__.clear()
 
     def _has_native_mujoco_drive_validation(self) -> bool:
         return self.physics == "newton" and callable(
@@ -1211,49 +1331,6 @@ class BaseArticulationTest:
             (target_qpos - qpos_zero).abs() > 1e-4
         ), f"FAIL: Target qpos did not change after applying force: {target_qpos.tolist()}"
 
-    def test_set_visual_material(self):
-        """Test setting visual material properties."""
-        # Create blue material
-        blue_mat = self.sim.create_visual_material(
-            cfg=VisualMaterialCfg(base_color=[0.0, 0.0, 1.0, 1.0])
-        )
-
-        self.art.set_visual_material(blue_mat, link_names=["outer_box", "handle_xpos"])
-
-        mat_insts = self.art.get_visual_material_inst()
-
-        assert (
-            len(mat_insts) == 10
-        ), f"FAIL: Expected 10 material instances, got {len(mat_insts)}"
-        assert (
-            "outer_box" in mat_insts[0]
-        ), "FAIL: 'outer_box' not in material instances"
-        assert (
-            "handle_xpos" in mat_insts[0]
-        ), "FAIL: 'handle_xpos' not in material instances"
-        assert mat_insts[0]["outer_box"].base_color == pytest.approx(
-            [0.0, 0.0, 1.0]
-        ), f"FAIL: 'outer_box' base color not set correctly: {mat_insts[0]['outer_box'].base_color}"
-        assert mat_insts[0]["handle_xpos"].base_color == pytest.approx(
-            [0.0, 0.0, 1.0]
-        ), f"FAIL: 'handle_xpos' base color not set correctly: {mat_insts[0]['handle_xpos'].base_color}"
-
-    # TODO: Open this test will cause segfault in CI env
-    # def test_get_link_pose(self):
-    #     """Test getting link poses."""
-    #     poses = self.art.get_link_pose(link_name="handle_xpos", to_matrix=False)
-    #     assert poses.shape == (
-    #         NUM_ARENAS,
-    #         7,
-    #     ), f"FAIL: Expected poses shape {(NUM_ARENAS, 7)}, got {poses.shape}"
-
-    def test_remove_articulation(self):
-        """Test removing an articulation from the simulation."""
-        self.sim.remove_asset(self.art.uid)
-        assert (
-            self.art.uid not in self.sim.asset_uids
-        ), "FAIL: Articulation UID still present after removal"
-
     def test_set_physical_visible(self):
         self.art.set_physical_visible(
             visible=True,
@@ -1262,15 +1339,6 @@ class BaseArticulationTest:
         self.art.set_physical_visible(visible=False)
         all_link_names = self.art.link_names
         self.art.set_physical_visible(visible=True, link_names=all_link_names[:3])
-
-    def test_setter_methods(self):
-        """Test setter methods for articulation properties."""
-        # Test setting fix_base
-        self.art.set_fix_base(True)
-        self.art.set_fix_base(False)
-
-        self.art.set_self_collision(False)
-        self.art.set_self_collision(True)
 
     def test_get_joint_drive_with_joint_ids(self):
         """Test get_joint_drive supports joint_ids and env_ids filtering."""
@@ -1333,66 +1401,6 @@ class BaseArticulationTest:
         assert torch.allclose(
             armature, expected_armature, atol=1e-5
         ), "FAIL: armature does not match expected filtered values"
-
-    def test_explicit_passive_drive_after_construction(self):
-        """An explicit passive overlay disables backend joint drives."""
-        passive_articulation = self.sim.add_articulation(
-            cfg=ArticulationCfg(
-                uid="passive_drawer",
-                fpath=get_data_path(ART_PATH),
-                asset_physics_mode="overlay",
-                joint_drive_props=JointDrivePropertiesCfg(drive_type="none"),
-            )
-        )
-
-        expected_drive_types = [
-            [DriveType.NONE] * passive_articulation.dof for _ in range(NUM_ARENAS)
-        ]
-        assert passive_articulation.get_joint_drive_type() == expected_drive_types
-
-        if self.sim.is_newton_backend:
-            expected_target_modes = [
-                [0] * passive_articulation.dof for _ in range(NUM_ARENAS)
-            ]
-            assert passive_articulation.get_joint_target_mode() == expected_target_modes
-
-    def test_preserve_mode_ignores_urdf_physics_overrides(self):
-        """Preserve mode keeps source-resolved URDF link and joint physics."""
-        source = self.sim.add_articulation(
-            cfg=ArticulationCfg(
-                uid="source_drawer",
-                fpath=get_data_path(ART_PATH),
-                asset_physics_mode="preserve",
-                init_pos=(-1.0, 0.0, 0.0),
-            )
-        )
-        preserved = self.sim.add_articulation(
-            cfg=ArticulationCfg(
-                uid="preserved_drawer",
-                fpath=get_data_path(ART_PATH),
-                asset_physics_mode="preserve",
-                init_pos=(1.0, 0.0, 0.0),
-                attrs=RigidBodyPhysicsCfg(mass_props=MassPropertiesCfg(mass=123.0)),
-                joint_drive_props=JointDrivePropertiesCfg(
-                    drive_type="none",
-                    stiffness=987.0,
-                    damping=654.0,
-                    max_effort=321.0,
-                    max_velocity=123.0,
-                ),
-                qpos_limits={".*": [-0.01, 0.01]},
-            )
-        )
-
-        assert torch.allclose(preserved.body_data.mass, source.body_data.mass)
-        assert torch.allclose(
-            preserved.body_data.qpos_limits,
-            source.body_data.qpos_limits,
-        )
-        for preserved_value, source_value in zip(
-            preserved.get_joint_drive(), source.get_joint_drive()
-        ):
-            assert torch.allclose(preserved_value, source_value)
 
     def test_joint_limit_getters_support_env_and_joint_filters(self):
         """Test joint limit getters support joint_ids and env_ids filtering."""
@@ -1841,99 +1849,246 @@ class BaseArticulationTest:
             clamped_qpos, expected_qpos, atol=1e-5
         ), f"FAIL: qpos did not clamp to the per-env updated limits: {clamped_qpos.tolist()}"
 
+
+@pytest.mark.requires_sim
+class BaseArticulationTopologyTest:
+    """Isolated articulation topology, spawn-config, and material tests."""
+
+    DEVICE: str = "cpu"
+    PHYSICS: str = "default"
+
+    def test_set_visual_material(self):
+        """Test setting visual material properties."""
+        if self.PHYSICS == "newton":
+            pytest.skip(
+                "DexSim Newton articulation visual-material helpers are render-Skeleton only."
+            )
+        sim, art = BaseArticulationTest._build_scene(self.DEVICE, self.PHYSICS)
+        try:
+            blue_mat = sim.create_visual_material(
+                cfg=VisualMaterialCfg(base_color=[0.0, 0.0, 1.0, 1.0])
+            )
+            art.set_visual_material(blue_mat, link_names=["outer_box", "handle_xpos"])
+            mat_insts = art.get_visual_material_inst()
+            assert len(mat_insts) == 10
+            assert "outer_box" in mat_insts[0]
+            assert "handle_xpos" in mat_insts[0]
+            assert mat_insts[0]["outer_box"].base_color == pytest.approx(
+                [0.0, 0.0, 1.0]
+            )
+            assert mat_insts[0]["handle_xpos"].base_color == pytest.approx(
+                [0.0, 0.0, 1.0]
+            )
+        finally:
+            art = None
+            BaseArticulationTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+    def test_remove_articulation(self):
+        """Test removing an articulation from the simulation."""
+        sim, art = BaseArticulationTest._build_scene(self.DEVICE, self.PHYSICS)
+        try:
+            sim.remove_asset(art.uid)
+            assert (
+                art.uid not in sim.asset_uids
+            ), "FAIL: Articulation UID still present after removal"
+        finally:
+            art = None
+            BaseArticulationTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+    def test_setter_methods(self):
+        """Test setter methods for articulation properties."""
+        sim, art = BaseArticulationTest._build_scene(self.DEVICE, self.PHYSICS)
+        try:
+            art.set_fix_base(True)
+            art.set_fix_base(False)
+            art.set_self_collision(False)
+            art.set_self_collision(True)
+        finally:
+            art = None
+            BaseArticulationTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+    def test_explicit_passive_drive_after_construction(self):
+        """An explicit passive overlay disables backend joint drives."""
+        sim = BaseArticulationTest._create_empty_sim(self.DEVICE, self.PHYSICS)
+        passive_articulation = None
+        try:
+            passive_articulation = sim.add_articulation(
+                cfg=ArticulationCfg(
+                    uid="passive_drawer",
+                    fpath=get_data_path(ART_PATH),
+                    asset_physics_mode="overlay",
+                    joint_drive_props=JointDrivePropertiesCfg(drive_type="none"),
+                )
+            )
+            sim.prepare()
+            expected_drive_types = [
+                [DriveType.NONE] * passive_articulation.dof for _ in range(NUM_ARENAS)
+            ]
+            assert passive_articulation.get_joint_drive_type() == expected_drive_types
+            if sim.is_newton_backend:
+                expected_target_modes = [
+                    [0] * passive_articulation.dof for _ in range(NUM_ARENAS)
+                ]
+                assert (
+                    passive_articulation.get_joint_target_mode()
+                    == expected_target_modes
+                )
+        finally:
+            passive_articulation = None
+            BaseArticulationTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
+    def test_preserve_mode_ignores_urdf_physics_overrides(self):
+        """Preserve mode keeps source-resolved URDF link and joint physics."""
+        sim = BaseArticulationTest._create_empty_sim(self.DEVICE, self.PHYSICS)
+        source = preserved = None
+        try:
+            source = sim.add_articulation(
+                cfg=ArticulationCfg(
+                    uid="source_drawer",
+                    fpath=get_data_path(ART_PATH),
+                    asset_physics_mode="preserve",
+                    init_pos=(-1.0, 0.0, 0.0),
+                )
+            )
+            preserved = sim.add_articulation(
+                cfg=ArticulationCfg(
+                    uid="preserved_drawer",
+                    fpath=get_data_path(ART_PATH),
+                    asset_physics_mode="preserve",
+                    init_pos=(1.0, 0.0, 0.0),
+                    attrs=RigidBodyPhysicsCfg(mass_props=MassPropertiesCfg(mass=123.0)),
+                    joint_drive_props=JointDrivePropertiesCfg(
+                        drive_type="none",
+                        stiffness=987.0,
+                        damping=654.0,
+                        max_effort=321.0,
+                        max_velocity=123.0,
+                    ),
+                    qpos_limits={".*": [-0.01, 0.01]},
+                )
+            )
+            sim.prepare()
+            assert torch.allclose(preserved.body_data.mass, source.body_data.mass)
+            assert torch.allclose(
+                preserved.body_data.qpos_limits,
+                source.body_data.qpos_limits,
+            )
+            for preserved_value, source_value in zip(
+                preserved.get_joint_drive(), source.get_joint_drive()
+            ):
+                assert torch.allclose(preserved_value, source_value)
+        finally:
+            source = preserved = None
+            BaseArticulationTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
+
     def test_qpos_limits_from_cfg_dict_can_tighten(self):
         """Test qpos_limits can be set from ArticulationCfg with a regex dictionary."""
-        from embodichain.lab.sim.cfg import ArticulationCfg
-
-        cfg = ArticulationCfg(
-            uid="drawer_cfg_qpos_limits",
-            fpath=get_data_path(ART_PATH),
-            asset_physics_mode="overlay",
-            joint_drive_props=JointDrivePropertiesCfg(drive_type="force"),
-            qpos_limits={".*": [-0.05, 0.05]},
-        )
-        art: Articulation = self.sim.add_articulation(cfg=cfg)
-        limits = art.get_qpos_limits()
-        assert torch.all(
-            limits[..., 0] >= -0.0501
-        ), "FAIL: cfg qpos_limits lower bound not applied"
-        assert torch.all(
-            limits[..., 1] <= 0.0501
-        ), "FAIL: cfg qpos_limits upper bound not applied"
+        sim = BaseArticulationTest._create_empty_sim(self.DEVICE, self.PHYSICS)
+        art = None
+        try:
+            cfg = ArticulationCfg(
+                uid="drawer_cfg_qpos_limits",
+                fpath=get_data_path(ART_PATH),
+                asset_physics_mode="overlay",
+                joint_drive_props=JointDrivePropertiesCfg(drive_type="force"),
+                qpos_limits={".*": [-0.05, 0.05]},
+            )
+            art = sim.add_articulation(cfg=cfg)
+            sim.prepare()
+            limits = art.get_qpos_limits()
+            assert torch.all(
+                limits[..., 0] >= -0.0501
+            ), "FAIL: cfg qpos_limits lower bound not applied"
+            assert torch.all(
+                limits[..., 1] <= 0.0501
+            ), "FAIL: cfg qpos_limits upper bound not applied"
+        finally:
+            art = None
+            BaseArticulationTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
 
     def test_qpos_limits_from_cfg_can_expand(self):
         """Test qpos_limits from ArticulationCfg can expand joint limits."""
-        from embodichain.lab.sim.cfg import ArticulationCfg
+        sim, base_art = BaseArticulationTest._build_scene(self.DEVICE, self.PHYSICS)
+        art = None
+        try:
+            joint_name = base_art.joint_names[0]
+            asset_limits = base_art.get_qpos_limits()[:, 0, :]
+            expanded_lower = asset_limits[:, 0].min().item() - 0.1
+            expanded_upper = asset_limits[:, 1].max().item() + 0.1
 
-        joint_name = self.art.joint_names[0]
-        asset_limits = self.art.get_qpos_limits()[:, 0, :]
-        expanded_lower = asset_limits[:, 0].min().item() - 0.1
-        expanded_upper = asset_limits[:, 1].max().item() + 0.1
+            cfg = ArticulationCfg(
+                uid="drawer_expanded_limits",
+                fpath=get_data_path(ART_PATH),
+                asset_physics_mode="overlay",
+                joint_drive_props=JointDrivePropertiesCfg(drive_type="force"),
+                qpos_limits={joint_name: [expanded_lower, expanded_upper]},
+            )
+            art = sim.add_articulation(cfg=cfg)
+            limits = art.get_qpos_limits()[:, 0, :]
+            assert torch.allclose(
+                limits,
+                torch.tensor(
+                    [expanded_lower, expanded_upper],
+                    device=sim.device,
+                    dtype=torch.float32,
+                ),
+                atol=1e-4,
+            ), f"FAIL: cfg qpos_limits not applied: {limits.tolist()}"
 
-        cfg = ArticulationCfg(
-            uid="drawer_expanded_limits",
-            fpath=get_data_path(ART_PATH),
-            asset_physics_mode="overlay",
-            joint_drive_props=JointDrivePropertiesCfg(drive_type="force"),
-            qpos_limits={joint_name: [expanded_lower, expanded_upper]},
-        )
-        art: Articulation = self.sim.add_articulation(cfg=cfg)
-        limits = art.get_qpos_limits()[:, 0, :]
-        assert torch.allclose(
-            limits,
-            torch.tensor(
-                [expanded_lower, expanded_upper],
-                device=self.sim.device,
-                dtype=torch.float32,
-            ),
-            atol=1e-4,
-        ), f"FAIL: cfg qpos_limits not applied: {limits.tolist()}"
-
-        # set_qpos should clamp to the expanded limits, not the asset limits.
-        requested_qpos = torch.full(
-            (NUM_ARENAS, 1), expanded_upper, device=self.sim.device
-        )
-        art.set_qpos(requested_qpos, joint_ids=[0], target=False)
-        actual_qpos = art.get_qpos()[:, 0]
-        assert torch.allclose(
-            actual_qpos,
-            torch.full_like(actual_qpos, expanded_upper),
-            atol=1e-4,
-        ), f"FAIL: set_qpos did not use expanded limits: {actual_qpos.tolist()}"
-
-    def teardown_method(self):
-        """Clean up resources after each test method."""
-        self.sim.destroy()
-        # Drop test-owned views before queued child/parent destruction runs.
-        self.__dict__.clear()
-        import embodichain.lab.sim as om
-
-        om.SimulationManager.flush_cleanup_queue()
+            requested_qpos = torch.full(
+                (NUM_ARENAS, 1), expanded_upper, device=sim.device
+            )
+            art.set_qpos(requested_qpos, joint_ids=[0], target=False)
+            actual_qpos = art.get_qpos()[:, 0]
+            assert torch.allclose(
+                actual_qpos,
+                torch.full_like(actual_qpos, expanded_upper),
+                atol=1e-4,
+            ), f"FAIL: set_qpos did not use expanded limits: {actual_qpos.tolist()}"
+        finally:
+            base_art = art = None
+            BaseArticulationTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
 
 
+@pytest.mark.requires_sim
 class BaseArticulationLinkPhysicsTest:
-    """Tests for per-link physics configuration (isolated sim per test)."""
+    """Tests for per-link physics configuration sharing one sim per device."""
 
-    def setup_simulation(self, device: str) -> None:
+    DEVICE: str = "cpu"
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _class_sim(cls):
         config = SimulationManagerCfg(
             headless=True,
-            device=device,
+            device=cls.DEVICE,
             num_envs=2,
             scene_node_capacity=TEST_SCENE_NODE_CAPACITY,
             width=TEST_VIEWPORT_SIZE,
             height=TEST_VIEWPORT_SIZE,
         )
-        self.sim = SimulationManager(config)
-        self.art_path = get_data_path(ART_PATH)
-        assert os.path.isfile(self.art_path)
+        sim = SimulationManager(config)
+        art_path = get_data_path(ART_PATH)
+        assert os.path.isfile(art_path)
+        try:
+            yield sim, art_path
+        finally:
+            sim.destroy()
+            sim = None
+            SimulationManager.flush_cleanup_queue()
 
-    def teardown_method(self):
-        self.sim.destroy()
-        # Drop test-owned views before queued child/parent destruction runs.
+    @pytest.fixture(autouse=True)
+    def _bind(self, _class_sim):
+        self.sim, self.art_path = _class_sim
+        yield
         self.__dict__.clear()
-        import embodichain.lab.sim as om
-
-        om.SimulationManager.flush_cleanup_queue()
 
     def test_global_attrs_applied_to_all_links(self):
         """Default attrs should set the same static friction on every link."""
@@ -2011,40 +2166,29 @@ class BaseArticulationLinkPhysicsTest:
 
 
 class TestArticulationLinkPhysicsCPU(BaseArticulationLinkPhysicsTest):
-    def setup_method(self):
-        self.setup_simulation("cpu")
+    DEVICE = "cpu"
 
 
 class TestArticulationLinkPhysicsCUDA(BaseArticulationLinkPhysicsTest):
-    def setup_method(self):
-        self.setup_simulation("cuda")
+    DEVICE = "cuda"
 
 
 class TestArticulationCPU(BaseArticulationTest):
-    def setup_method(self):
-        self.setup_simulation("cpu")
+    DEVICE = "cpu"
+    PHYSICS = "default"
 
 
 class TestArticulationCUDA(BaseArticulationTest):
-    def setup_method(self):
-        self.setup_simulation("cuda")
+    DEVICE = "cuda"
+    PHYSICS = "default"
 
 
+@pytest.mark.gpu
 class TestArticulationNewton(BaseArticulationTest):
     """Articulation coverage on the DexSim Newton physics backend."""
 
-    def setup_method(self):
-        self.setup_simulation("cuda", physics="newton")
-
-    def teardown_method(self):
-        self.sim.destroy()
-        import embodichain.lab.sim as om
-
-        om.SimulationManager.flush_cleanup_queue()
-        _teardown_newton_physics()
-        import gc
-
-        gc.collect()
+    DEVICE = "cuda"
+    PHYSICS = "newton"
 
     def test_control_api(self):
         """Newton articulation direct state and control buffers round-trip."""
@@ -2121,39 +2265,53 @@ class TestArticulationNewton(BaseArticulationTest):
         assert torch.count_nonzero(damping) == 0
 
     @pytest.mark.skip(
-        reason="DexSim Newton articulation visual-material helpers are render-Skeleton only."
-    )
-    def test_set_visual_material(self):
-        super().test_set_visual_material()
-
-    @pytest.mark.skip(
         reason="DexSim Newton articulation physical-visible helpers are render-Skeleton only."
     )
     def test_set_physical_visible(self):
         super().test_set_physical_visible()
 
+
+class TestArticulationTopologyCPU(BaseArticulationTopologyTest):
+    DEVICE = "cpu"
+    PHYSICS = "default"
+
+
+class TestArticulationTopologyCUDA(BaseArticulationTopologyTest):
+    DEVICE = "cuda"
+    PHYSICS = "default"
+
+
+@pytest.mark.gpu
+class TestArticulationTopologyNewton(BaseArticulationTopologyTest):
+    DEVICE = "cuda"
+    PHYSICS = "newton"
+
     def test_set_mass_rebuilds_mass_on_newton(self):
         """A retained Newton per-link mass takes effect at prepare()."""
-        link_name = self.art.link_names[0]
-        original = self.art.get_mass(link_names=[link_name])[0, 0].item()
-        new_mass = original + 1.5
-        self.art.set_mass(
-            torch.full(
-                (NUM_ARENAS, 1),
-                new_mass,
-                dtype=torch.float32,
-                device=self.sim.device,
-            ),
-            link_names=[link_name],
-        )
-        self.sim.prepare()
-        live_mass = self.art.get_mass(link_names=[link_name])[0, 0].item()
-        assert (
-            abs(live_mass - new_mass) < 1e-3
-        ), f"per-link mass {new_mass} not applied after Newton rebuild (got {live_mass})"
+        sim, art = BaseArticulationTest._build_scene(self.DEVICE, self.PHYSICS)
+        try:
+            link_name = art.link_names[0]
+            original = art.get_mass(link_names=[link_name])[0, 0].item()
+            new_mass = original + 1.5
+            art.set_mass(
+                torch.full(
+                    (NUM_ARENAS, 1),
+                    new_mass,
+                    dtype=torch.float32,
+                    device=sim.device,
+                ),
+                link_names=[link_name],
+            )
+            sim.prepare()
+            live_mass = art.get_mass(link_names=[link_name])[0, 0].item()
+            assert (
+                abs(live_mass - new_mass) < 1e-3
+            ), f"per-link mass {new_mass} not applied after Newton rebuild (got {live_mass})"
+        finally:
+            art = None
+            BaseArticulationTest._destroy_sim(sim, self.PHYSICS)
+            sim = None
 
 
 if __name__ == "__main__":
-    test = TestArticulationCPU()
-    test.setup_method()
-    test.test_set_visual_material()
+    pytest.main(["-s", __file__])

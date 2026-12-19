@@ -94,7 +94,10 @@ from embodichain.lab.task_program.semantics.integration import (
     SemanticDiagnostic,
     SemanticValidationError,
 )
-from embodichain.lab.task_program.semantics.profiles import EffectAssurance
+from embodichain.lab.task_program.semantics.profiles import (
+    EffectAssurance,
+    SkillPolicyPreset,
+)
 from embodichain.lab.task_program.semantics.scene import (
     ContainerAffordance,
     PLACEMENT_TARGET_AFFORDANCE_REVISION,
@@ -290,6 +293,161 @@ class SemanticEffectDependency:
             raise ValueError("producer_index must precede consumer_index.")
         if type(self.object) is not SceneObjectRef:
             raise TypeError("object must be exactly SceneObjectRef.")
+
+
+class _ObjectStateFlow:
+    """Infer holds within one sequential stretch or independent parallel branch.
+
+    A missing fact permits a hold supplied at entry, subject to live verification.
+    A known release rules out that hold until another acquisition.
+    """
+
+    def __init__(self) -> None:
+        self._held: dict[str, tuple[int, str | None]] = {}
+        self._released: dict[str, int] = {}
+        self._occupants: dict[str, tuple[int, str | None]] = {}
+
+    def require_free(
+        self, resource: str | None, slot: str, path: tuple[PathPart, ...]
+    ) -> None:
+        """Check a slot when its logical resource is statically known."""
+        if resource is None:
+            return
+        occupant = self._occupants.get(resource)
+        if occupant is not None and occupant[1] is not None:
+            raise _diagnostic(
+                "invalid_object_state_flow",
+                (*path, "resources", slot),
+                f"Resource {resource!r} still holds {occupant[1]!r} from call {occupant[0]}.",
+            )
+
+    def require_held(
+        self,
+        object_id: str | None,
+        resource: str | None,
+        slot: str,
+        path: tuple[PathPart, ...],
+        *,
+        object_path: tuple[PathPart, ...] | None = None,
+    ) -> str | None:
+        """Reject proven contradictions, leaving unknown entry state to grounding."""
+        if object_id is not None:
+            if object_id in self._released:
+                raise _diagnostic(
+                    "invalid_object_state_flow",
+                    object_path or (*path, "object"),
+                    f"Object {object_id!r} was released by call {self._released[object_id]} "
+                    "without a subsequent acquisition.",
+                )
+            previous = self._held.get(object_id)
+            if previous is not None and previous[1] is not None:
+                if resource is not None and resource != previous[1]:
+                    raise _diagnostic(
+                        "held_resource_mismatch",
+                        (*path, "resources", slot),
+                        f"Resource {resource!r} cannot use {object_id!r} held by "
+                        f"{previous[1]!r} from call {previous[0]}.",
+                        (previous[1],),
+                    )
+                return previous[1]
+        if resource is not None and resource in self._occupants:
+            producer, held = self._occupants[resource]
+            if held is None or (object_id is not None and held != object_id):
+                requested = "an object" if object_id is None else repr(object_id)
+                raise _diagnostic(
+                    "invalid_object_state_flow",
+                    (*path, "resources", slot),
+                    f"Resource {resource!r} does not hold {requested} after call {producer}.",
+                )
+        return resource
+
+    def record_hold(self, object_id: str, resource: str | None, index: int) -> None:
+        """Record a successful acquisition or retention for subsequent checks."""
+        self._released.pop(object_id, None)
+        self._held[object_id] = (index, resource)
+        if resource is not None:
+            self._occupants[resource] = (index, object_id)
+
+    def advance(
+        self,
+        call: SemanticCallSpec,
+        *,
+        index: int,
+        resources: Mapping[str, str],
+        preset: SkillPolicyPreset,
+        path: tuple[PathPart, ...],
+        preserves_state: bool = False,
+    ) -> tuple[SemanticEffectKind, SemanticEffectDependency | None]:
+        """Check one linked occurrence and record its effect without live reads."""
+        if type(call) is RegisteredSemanticCall:
+            if not preserves_state:
+                self._held.clear()
+                self._released.clear()
+                self._occupants.clear()
+            return SemanticEffectKind.REGISTERED, None
+
+        handover = type(call) is HandOver
+        slot = "source" if handover else "primary"
+        resource = resources.get(slot)
+        object_id = call.object.entity_id
+        previous = self._held.get(object_id)
+        acquiring = type(call) is Pick
+        if handover:
+            options = preset.skill_option_template(call.semantic_id)
+            if type(options) is not HandOverOptions:
+                raise AssertionError("Linked HandOver has incompatible options.")
+            acquiring = options.release_at_target
+
+        dependency = None
+        if acquiring:
+            if previous is not None:
+                raise _diagnostic(
+                    "invalid_object_state_flow",
+                    (*path, "object"),
+                    f"Object {object_id!r} is already acquired by call {previous[0]} "
+                    "without an intervening release.",
+                )
+            self.require_free(resource, slot, path)
+        else:
+            resource = self.require_held(object_id, resource, slot, path)
+            dependency = SemanticEffectDependency(
+                producer_index=None if previous is None else previous[0],
+                consumer_index=index,
+                object=call.object,
+            )
+
+        if handover:
+            destination = resources.get("destination")
+            if resource is not None and destination == resource:
+                raise _diagnostic(
+                    "resource_alias",
+                    (*path, "resources"),
+                    "HandOver source and destination resources must differ.",
+                )
+            self.require_free(destination, "destination", path)
+            if resource is not None:
+                self._occupants[resource] = (index, None)
+            resource = destination
+
+        if type(call) is Place or (handover and acquiring):
+            self._held.pop(object_id, None)
+            self._released[object_id] = index
+            if resource is not None:
+                self._occupants[resource] = (index, None)
+            return SemanticEffectKind.RELEASE, dependency
+
+        if (
+            type(call) is MoveHeldObjectCall
+            and preset.effect_assurance is not EffectAssurance.VERIFIED
+        ):
+            raise _diagnostic(
+                "transport_requires_verified_effect",
+                path,
+                "Typed held-object transport requires verified effects.",
+            )
+        self.record_hold(object_id, resource, index)
+        kind = SemanticEffectKind.TRANSFER if handover else SemanticEffectKind.ATTACH
+        return kind, dependency
 
 
 @dataclass(frozen=True, slots=True)
@@ -1371,128 +1529,23 @@ class SemanticCallCompiler:
                 )
 
         dependencies: list[SemanticEffectDependency] = []
-        latest_holder: dict[str, tuple[int, str]] = {}
+        flow = _ObjectStateFlow()
         analyzed: list[AnalyzedSemanticCall] = []
         for index, bound in enumerate(bound_calls):
             call = bound.linked.call
-            requires_held = type(call) is Place
-            handover_from_held = False
-            if type(call) is Pick:
-                previous = latest_holder.get(call.object.entity_id)
-                if previous is not None:
-                    raise _diagnostic(
-                        "invalid_object_state_flow",
-                        (*path, index, "call", "object"),
-                        f"Object {call.object.entity_id!r} is already acquired by "
-                        f"call {previous[0]} without an intervening release.",
-                    )
-                effect_kind = SemanticEffectKind.ATTACH
-                latest_holder[call.object.entity_id] = (
-                    index,
-                    bound.binding.resource_ids["primary"],
-                )
-            elif type(call) is Place:
-                producer = latest_holder.get(call.object.entity_id)
-                selected_resource = bound.binding.resource_ids["primary"]
-                if producer is not None and producer[1] != selected_resource:
-                    raise _diagnostic(
-                        "held_resource_mismatch",
-                        (*path, index, "call", "resources", "primary"),
-                        f"Place selects resource {selected_resource!r}, but the "
-                        f"verified producer selects {producer[1]!r}.",
-                        (producer[1],),
-                    )
-                effect_kind = SemanticEffectKind.RELEASE
-                dependencies.append(
-                    SemanticEffectDependency(
-                        producer_index=None if producer is None else producer[0],
-                        consumer_index=index,
-                        object=call.object,
-                    )
-                )
-                latest_holder.pop(call.object.entity_id, None)
-            elif type(call) is HandOver:
-                previous = latest_holder.get(call.object.entity_id)
-                source_resource = bound.binding.resource_ids["source"]
-                destination_resource = bound.binding.resource_ids["destination"]
-                options = bound.preset.skill_option_template(call.semantic_id)
-                if type(options) is not HandOverOptions:
-                    raise AssertionError("Linked HandOver has incompatible options.")
-                if options.release_at_target:
-                    if previous is not None:
-                        raise _diagnostic(
-                            "invalid_object_state_flow",
-                            (*path, index, "call", "object"),
-                            "Pickup-to-release HandOver requires a free source; "
-                            "a retained handover must explicitly select "
-                            "release_at_target=False in its policy preset.",
-                        )
-                    effect_kind = SemanticEffectKind.RELEASE
-                else:
-                    if previous is not None and previous[1] != source_resource:
-                        raise _diagnostic(
-                            "held_resource_mismatch",
-                            (*path, index, "call", "resources", "source"),
-                            f"HandOver source resource {source_resource!r} does not "
-                            f"match the verified holder {previous[1]!r} from call "
-                            f"{previous[0]}.",
-                            (previous[1],),
-                        )
-                    if source_resource == destination_resource:
-                        raise _diagnostic(
-                            "resource_alias",
-                            (*path, index, "call", "resources"),
-                            "HandOver source and destination resources must differ.",
-                        )
-                    dependencies.append(
-                        SemanticEffectDependency(
-                            producer_index=None if previous is None else previous[0],
-                            consumer_index=index,
-                            object=call.object,
-                        )
-                    )
-                    # The preset explicitly selects transfer from an incoming
-                    # verified hold. Isolated workflows validate that hold at
-                    # grounding; they never rewrite a preset from live state.
-                    effect_kind = SemanticEffectKind.TRANSFER
-                    handover_from_held = True
-                    requires_held = True
-                    latest_holder[call.object.entity_id] = (
-                        index,
-                        destination_resource,
-                    )
-            elif type(call) is MoveHeldObjectCall:
-                producer = latest_holder.get(call.object.entity_id)
-                selected = bound.binding.resource_ids["primary"]
-                if producer is not None and producer[1] != selected:
-                    raise _diagnostic(
-                        "held_resource_mismatch",
-                        (*path, index, "call", "resources", "primary"),
-                        "Transport selects a different resource from the verified producer.",
-                    )
-                if bound.preset.effect_assurance is not EffectAssurance.VERIFIED:
-                    raise _diagnostic(
-                        "transport_requires_verified_effect",
-                        (*path, index, "call"),
-                        "Typed held-object transport requires verified effects.",
-                    )
-                requires_held = True
-                effect_kind = SemanticEffectKind.ATTACH
-                dependencies.append(
-                    SemanticEffectDependency(
-                        producer_index=None if producer is None else producer[0],
-                        consumer_index=index,
-                        object=call.object,
-                    )
-                )
-                latest_holder[call.object.entity_id] = (index, selected)
-            else:
-                effect_kind = SemanticEffectKind.REGISTERED
-                lowerer = self._registered_lowerers[call.call_id]
-                if not lowerer.preserves_symbolic_state:
-                    # Registered extensions are fail-closed unless their installed
-                    # lowerer explicitly declares an effectless symbolic contract.
-                    latest_holder.clear()
+            effect_kind, dependency = flow.advance(
+                call,
+                index=index,
+                resources=bound.binding.resource_ids,
+                preset=bound.preset,
+                path=(*path, index, "call"),
+                preserves_state=(
+                    type(call) is RegisteredSemanticCall
+                    and self._registered_lowerers[call.call_id].preserves_symbolic_state
+                ),
+            )
+            if dependency is not None:
+                dependencies.append(dependency)
             downstream_targets = (
                 self._downstream_targets(index, bound_calls)
                 if type(call) is Pick
@@ -1523,8 +1576,8 @@ class SemanticCallCompiler:
                     effect_monitor_ref=effect_monitor_ref,
                     downstream_object_targets=downstream_targets,
                     handover_source_pick_object_part=(handover_source_pick_object_part),
-                    requires_verified_held_object=requires_held,
-                    handover_from_held=handover_from_held,
+                    requires_verified_held_object=dependency is not None,
+                    handover_from_held=effect_kind is SemanticEffectKind.TRANSFER,
                 )
             )
         return SemanticWorkflow._create(

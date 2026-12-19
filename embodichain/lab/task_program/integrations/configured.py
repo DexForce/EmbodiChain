@@ -1499,6 +1499,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
     if kind == "move_held_object":
         _mapping(value, path=path, required=frozenset({"kind"}))
         return MoveHeldObjectOptions()
+    if kind == "observed_cartesian_control":
+        _mapping(value, path=path, required=frozenset({"kind"}))
+        return SkillOptions()
     if kind == "move_joints":
         config = _mapping(
             value,
@@ -2628,7 +2631,10 @@ def _decode_grasp_generator(
                 "approach_direction_samples",
                 "approach_deviation_angle",
                 "validation_approach_directions",
+                "validation_support_up_axis",
                 "validation_physics_config",
+                "closing_mode",
+                "preload_ratio",
                 "max_candidates",
                 "center_mode",
                 "angle_weight",
@@ -2740,6 +2746,14 @@ def _decode_grasp_generator(
             not any(row) for row in validation_directions
         ):
             raise ValueError(f"{direction_path} must contain nonzero directions.")
+    support_axis = None
+    if "validation_support_up_axis" in config:
+        axis_path = f"{path}.validation_support_up_axis"
+        support_axis = _finite_tuple(
+            config["validation_support_up_axis"], path=axis_path, expected_length=3
+        )
+        if not any(support_axis):
+            raise ValueError(f"{axis_path} must be nonzero.")
     physics_path = f"{path}.validation_physics_config"
     validation_physics = dict(
         _mapping(
@@ -2759,6 +2773,18 @@ def _decode_grasp_generator(
         validation_physics["solver_cfg"], Mapping
     ):
         raise TypeError(f"{physics_path}.solver_cfg must be a mapping.")
+    from embodichain.lab.sim.affordance.grasp.config import (
+        DEFAULT_PRELOAD_RATIO,
+        _closing_policy,
+    )
+
+    try:
+        closing = _closing_policy(
+            config.get("closing_mode", "open_length"),
+            config.get("preload_ratio", DEFAULT_PRELOAD_RATIO),
+        )
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
     return _AntipodalGraspPoseGeneratorFactory(
         model_id=defaults["model_id"],
         gripper_json=json.dumps(defaults, sort_keys=True, allow_nan=False),
@@ -2810,7 +2836,9 @@ def _decode_grasp_generator(
         center_mode=center_mode,
         tcp_symmetry=tcp_symmetry,
         validation_approach_directions=validation_directions,
+        validation_support_up_axis=support_axis,
         validation_physics_config=deepcopy(validation_physics) or None,
+        **closing,
         **ranking_weights,
         filter_ground_collision=(
             _boolean(
@@ -3018,6 +3046,20 @@ def _decode_registered_lowerer(
     """Decode one allowlisted registered semantic lowerer factory."""
     if isinstance(value, Mapping) and value.get("kind") == "joint_trajectory_phase":
         return _decode_trajectory_phase(value, path=path)
+    if isinstance(value, Mapping) and value.get("kind") in {
+        "stack_cube_feedback",
+        "push_cube_feedback",
+    }:
+        from .simulation.observed_cartesian import (
+            _StackCubeFeedbackFactory,
+            _PushCubeFeedbackFactory,
+        )
+
+        config = _mapping(value, path=path, required=frozenset({"kind"}))
+        return {
+            "stack_cube_feedback": _StackCubeFeedbackFactory,
+            "push_cube_feedback": _PushCubeFeedbackFactory,
+        }[config["kind"]]()
     if isinstance(value, Mapping) and value.get("kind") == "kinematic_joint_replay":
         return _decode_kinematic_replay(value, path=path)
     if isinstance(value, Mapping) and value.get("kind") in (
@@ -4437,11 +4479,19 @@ def _decode_configured_task_program_integration(
                         "angle_weight",
                         "center_weight",
                         "validation_approach_directions",
+                        "validation_support_up_axis",
                         "validation_physics_config",
                     }
                     and value is None
                 )
                 and not (key == "tcp_symmetry" and value == "none")
+                # An explicitly fixed hand still executes its historic command.
+                # Width-aware policies change deployment identity, including
+                # the default 10% preload.
+                and not (
+                    key in {"closing_mode", "preload_ratio"}
+                    and factory.closing_mode == "fixed"
+                )
             },
         }
         for target_id, factory in services.grasp_pose_generators

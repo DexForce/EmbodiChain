@@ -29,28 +29,18 @@ from threading import Thread
 import pytest
 from PIL import Image
 
+from wheel_support import build_shared_wheel
+
 pytestmark = pytest.mark.no_sim
 
 
-def test_installed_wheel_cli_reads_external_profiles_without_package_edits(tmp_path):
+def test_installed_wheel_cli_reads_external_profiles_without_package_edits(
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    pytestconfig: pytest.Config,
+):
     repo = Path(__file__).resolve().parents[3]
-    source = tmp_path / "source"
-    source.mkdir()
-    for name in (
-        "setup.py",
-        "pyproject.toml",
-        "VERSION",
-        "README.md",
-        "LICENSE",
-        "MANIFEST.in",
-    ):
-        shutil.copy2(repo / name, source / name)
-    for name in ("embodichain", "examples"):
-        shutil.copytree(
-            repo / name,
-            source / name,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.egg-info", ".env"),
-        )
+    wheel = build_shared_wheel(tmp_path_factory, pytestconfig)
 
     def execute(command, cwd, env=None):
         result = subprocess.run(
@@ -59,18 +49,6 @@ def test_installed_wheel_cli_reads_external_profiles_without_package_edits(tmp_p
         assert result.returncode == 0, result.stdout + result.stderr
         return result
 
-    execute(
-        [
-            sys.executable,
-            "-I",
-            "setup.py",
-            "bdist_wheel",
-            "--dist-dir",
-            str(tmp_path / "dist"),
-        ],
-        source,
-    )
-    wheel = next((tmp_path / "dist").glob("*.whl"))
     venv = tmp_path / "venv"
     execute(
         [sys.executable, "-I", "-m", "venv", "--system-site-packages", str(venv)],
@@ -92,7 +70,6 @@ def test_installed_wheel_cli_reads_external_profiles_without_package_edits(tmp_p
         ],
         tmp_path,
     )
-    shutil.rmtree(source)
     site = (
         venv
         / "lib"

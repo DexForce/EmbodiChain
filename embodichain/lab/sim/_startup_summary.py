@@ -101,7 +101,7 @@ def simulation_rows(sim: SimulationManager) -> list[Row]:
             "Default" if sim.physics.name == "default" else "Newton",
         ),
         ("Physics", "Solver", _solver(sim)),
-        ("Physics", "Collision policy", "isolated"),
+        ("Physics", "Collision policy", cfg.arena_collision_policy),
         (
             "Physics",
             "Physics timestep",

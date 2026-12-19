@@ -46,7 +46,7 @@ deployment as the EmbodiChain CLI:
 - The deployment's observation and action spaces remain the source of truth;
   the RLinf policy dimensions and mapping must match them.
 
-See the [task package registration contract](https://github.com/DexForce/EmbodiChain/blob/main/embodichain/extensions/tasks/README.md#how-registration-works)
+See the [task package registration contract](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/README.md#how-registration-works)
 for discovery and initialization details. See the
 {doc}`configuration guide </guides/configuration>` for inline and componentized
 Gym deployment paths.

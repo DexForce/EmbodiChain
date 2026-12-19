@@ -11,7 +11,7 @@ The collision query reuses the Newton/Warp packages provided by DexSim:
 
 .. code-block:: bash
 
-   pip install -e .
+   python -m pip install -e . -e ./extensions
    embodichain search-scene-feasibility \
      --config examples/expansion/scene_robot_feasibility/search.ur5.yaml \
      --output outputs/scene_feasibility

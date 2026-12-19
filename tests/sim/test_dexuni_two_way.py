@@ -18,9 +18,12 @@
 
 from __future__ import annotations
 
+import gc
+import json
 from pathlib import Path
 import subprocess
 import sys
+import traceback
 
 import pytest
 import torch
@@ -173,16 +176,70 @@ def _assert_two_way_grip(path: Path, use_cuda_graph: bool) -> None:
     assert torch.all(two_way > CONTACT_TRAVEL - 0.01), two_way
 
 
-@pytest.mark.parametrize("use_cuda_graph", [False, True])
-def test_dexuni_two_way_contact_blocks_dynamic_finger_targets(
-    tmp_path: Path, use_cuda_graph: bool
+def _assert_two_way_grip_batch(
+    path: Path, modes: list[bool], report_path: Path
 ) -> None:
+    """Run all selected CUDA-graph modes in one NoRender worker process."""
+    import dexsim
+    from dexsim.engine.newton_physics import teardown_newton_physics
+
+    results: list[dict[str, object]] = []
+    for use_cuda_graph in modes:
+        errors: list[str] = []
+        cleanup_passed = True
+        try:
+            _assert_two_way_grip(path, use_cuda_graph)
+        except Exception:
+            errors.append(traceback.format_exc())
+        finally:
+            gc.collect()
+            try:
+                SimulationManager.flush_cleanup_queue()
+                teardown_newton_physics()
+                assert not SimulationManager._instances
+                assert dexsim.get_world_num() == 0
+            except Exception:
+                cleanup_passed = False
+                errors.append(traceback.format_exc())
+        row: dict[str, object] = {
+            "use_cuda_graph": use_cuda_graph,
+            "status": "failed" if errors else "passed",
+            "cleanup_passed": cleanup_passed,
+        }
+        if errors:
+            row["error"] = "\n".join(errors)
+        results.append(row)
+        if not cleanup_passed:
+            break
+    report_path.write_text(json.dumps({"results": results}), encoding="utf-8")
+    if len(results) != len(modes) or not all(
+        row["cleanup_passed"] is True for row in results
+    ):
+        raise SystemExit(1)
+
+
+@pytest.fixture(scope="module")
+def _two_way_reports(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> dict[bool, dict[str, object]]:
+    """Share one NoRender subprocess across CUDA-graph modes."""
     if not torch.cuda.is_available():
         pytest.skip("CUDA is required for the DexUni two-way contract.")
+    modes = list(
+        dict.fromkeys(
+            item.callspec.params["use_cuda_graph"]
+            for item in request.session.items
+            if getattr(item, "obj", None)
+            is test_dexuni_two_way_contact_blocks_dynamic_finger_targets
+        )
+    )
+    assert modes
+    work_dir = tmp_path_factory.mktemp("dexuni-two-way")
+    report_path = work_dir / "report.json"
     script = (
-        "import runpy, sys; from pathlib import Path; "
+        "import json, runpy, sys; from pathlib import Path; "
         "module = runpy.run_path(sys.argv[1]); "
-        "module['_assert_two_way_grip'](Path(sys.argv[2]), sys.argv[3] == '1')"
+        "module['_assert_two_way_grip_batch'](Path(sys.argv[2]), json.loads(sys.argv[3]), Path(sys.argv[4]))"
     )
     result = subprocess.run(
         [
@@ -190,11 +247,24 @@ def test_dexuni_two_way_contact_blocks_dynamic_finger_targets(
             "-c",
             script,
             str(Path(__file__).resolve()),
-            str(tmp_path / "gripper.urdf"),
-            "1" if use_cuda_graph else "0",
+            str(work_dir / "gripper.urdf"),
+            json.dumps(modes),
+            str(report_path),
         ],
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=300 * len(modes),
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    assert report_path.is_file(), result.stdout + result.stderr
+    payload = json.loads(report_path.read_text(encoding="utf-8"))
+    assert all(row["cleanup_passed"] is True for row in payload["results"])
+    return {bool(row["use_cuda_graph"]): row for row in payload["results"]}
+
+
+@pytest.mark.parametrize("use_cuda_graph", [False, True])
+def test_dexuni_two_way_contact_blocks_dynamic_finger_targets(
+    _two_way_reports: dict[bool, dict[str, object]], use_cuda_graph: bool
+) -> None:
+    entry = _two_way_reports[use_cuda_graph]
+    assert entry["status"] == "passed", entry.get("error", entry)

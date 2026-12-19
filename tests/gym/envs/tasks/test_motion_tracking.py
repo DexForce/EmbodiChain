@@ -74,7 +74,7 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     root = Path(__file__).resolve().parents[4]
     config_path = (
         root
-        / "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/env.newton.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/env.newton.yaml"
     )
     gym = yaml.safe_load(config_path.read_text())
     gym["num_envs"] = 2

@@ -22,7 +22,8 @@ on:
           - full
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Only push runs upload the docs site. Keep scheduled tests from cancelling them.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule' || github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 permissions:
@@ -49,6 +50,11 @@ jobs:
             exit 1
           fi
 
+      - name: Check workspace lock
+        run: |
+          python -m pip install uv==0.12.5
+          uv lock --check
+
       - name: Public API docs check
         run: python docs/scripts/check_api_docs.py
 
@@ -57,15 +63,35 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       required: ${{ steps.filter.outputs.docs }}
+      packaging: ${{ steps.filter.outputs.packaging }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
+            packaging:
+              - 'pyproject.toml'
+              - 'setup.py'
+              - 'MANIFEST.in'
+              - 'VERSION'
+              - 'uv.lock'
+              - 'extensions/pyproject.toml'
+              - 'extensions/VERSION'
+              - 'extensions/LICENSE'
+              - 'extensions/NOTICE'
+              - 'extensions/licenses/**'
+              - 'extensions/README.md'
+              - 'extensions/setup.py'
+              - 'extensions/requirements.txt'
+              - 'extensions/MANIFEST.in'
+              - 'scripts/validate_wheel_metadata.py'
+              - '.github/workflows/main.yml'
+              - '.github/workflows/release-publish.yml'
             docs:
               - 'docs/**'
               - 'embodichain/**'
+              - 'extensions/**'
               - 'examples/**'
               - 'README.md'
               - 'pyproject.toml'
@@ -84,6 +110,8 @@ jobs:
       needs_tests: ${{ steps.plan.outputs.needs_tests }}
       needs_docs: ${{ steps.plan.outputs.needs_docs }}
       needs_hardware: ${{ steps.plan.outputs.needs_hardware }}
+      needs_gpu: ${{ steps.plan.outputs.needs_gpu }}
+      gpu_shards: ${{ steps.plan.outputs.gpu_shards }}
       needs_gensim: ${{ steps.plan.outputs.needs_gensim }}
       needs_curobo: ${{ steps.plan.outputs.needs_curobo }}
     steps:
@@ -172,16 +200,23 @@ jobs:
           if not isinstance(slow_lanes, dict):
               slow_lanes = {}
           all_lanes = {**lanes, **slow_lanes}
+          active_lanes = all_lanes if mode == "full" else lanes
           hardware = mode in {"full", "full-pr"} or any(
               lane.removeprefix("slow-") in {"sim", "distributed", "gpu"}
-              for lane in all_lanes
+              for lane in active_lanes
           )
+          needs_gpu = any(
+              lane.removeprefix("slow-") == "gpu" for lane in active_lanes
+          )
+          gpu_shards = [1, 2] if (needs_gpu and mode in {"full", "full-pr"}) else [1]
           print(f"mode={mode}")
           print(f"needs_tests={str(mode != 'docs-only').lower()}")
           print(
               f"needs_docs={str(any(lane.endswith('docs') for lane in all_lanes)).lower()}"
           )
           print(f"needs_hardware={str(hardware).lower()}")
+          print(f"needs_gpu={str(needs_gpu).lower()}")
+          print(f"gpu_shards={json.dumps(gpu_shards)}")
           install = plan.get("install", {})
           print(f"needs_gensim={str(bool(install.get('gensim'))).lower()}")
           print(f"needs_curobo={str(bool(install.get('curobo'))).lower()}")
@@ -234,6 +269,9 @@ jobs:
       NVIDIA_DRIVER_CAPABILITIES: all
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DISABLE_REQUIRE: 1
+      HF_ENDPOINT: https://hf-mirror.com
+      HF_HOME: /cache/huggingface
+      PIP_CACHE_DIR: /cache/pip
     container: &container_template
       image: 192.168.3.13:5000/dexsdk:ubuntu22.04-cuda12.8.0-h5ffmpeg-v4-py311-py312
       volumes:
@@ -306,7 +344,7 @@ jobs:
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
             'msgspec>=0.18.6,<1.0.0'
-          pip install -e ".[gensim]" "$dexsim_wheel" \
+          python scripts/install_dev.py --extra gensim -- "$dexsim_wheel" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \
@@ -319,10 +357,9 @@ jobs:
           python -m pip --isolated install --index-url https://pypi.org/simple \
             pymeshlab==2023.12.post3
 
-          echo "Building dev docs for main branch..."
           # Only rebuild main/ — other versions come from cache + live Pages merge
           rm -rf build/html/main
-          sphinx-build source build/html/main
+          sphinx-build -t ci source build/html/main
           cd build/html
 
           # Regenerate versions.json and root index.html from all present dirs
@@ -357,7 +394,11 @@ jobs:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DISABLE_REQUIRE: 1
       HF_ENDPOINT: https://hf-mirror.com
+      HF_HOME: /cache/huggingface
       PIP_CACHE_DIR: /cache/pip
+      WARP_CACHE_PATH: /cache/warp-py311-cu128
+      CUDA_CACHE_PATH: /cache/nv-compute-cu128
+      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py311
       PYTHONFAULTHANDLER: "1"
       SDL_VIDEODRIVER: dummy
       XDG_RUNTIME_DIR: /tmp/embodichain-ci-runtime
@@ -383,17 +424,16 @@ jobs:
         run: |
           source activate py311
           set -euo pipefail
+          dev_args=(--extra mcp)
           if [[ "${NEEDS_GENSIM}" == "true" ]]; then
-            package='.[gensim]'
-          else
-            package='.'
+            dev_args+=(--extra gensim)
           fi
           dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
             'msgspec>=0.18.6,<1.0.0'
-          pip install -e "${package}" "$dexsim_wheel" \
+          python scripts/install_dev.py "${dev_args[@]}" -- "$dexsim_wheel" \
             --index-url https://pypi.org/simple \
             --extra-index-url http://pyp.open3dv.site:2345/simple/ \
             --trusted-host pyp.open3dv.site \
@@ -427,6 +467,11 @@ jobs:
           source activate py311
           set -euo pipefail
           install -d -m 0700 "$XDG_RUNTIME_DIR"
+          for cache_dir in "${WARP_CACHE_PATH:-}" "${CUDA_CACHE_PATH:-}" "${TORCHINDUCTOR_CACHE_DIR:-}" "${HF_HOME:-}"; do
+            if [[ -n "${cache_dir}" ]]; then
+              mkdir -p "${cache_dir}" 2>/dev/null || true
+            fi
+          done
           # Login shells may use a different Git config from actions/checkout.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git -C "$GITHUB_WORKSPACE" rev-parse \
@@ -438,9 +483,8 @@ jobs:
           if [[ -f .pytest-duration-history/history.json ]]; then
             history_args=(--cpu-duration-history "${GITHUB_WORKSPACE}/.pytest-duration-history")
           fi
-          # Run GPU processes before the long DexSim lane.  Native Vulkan/CUDA
-          # teardown can briefly retain allocations after the sim subprocess;
-          # this order prevents the GPU lane from inheriting that pressure.
+          # Run CPU, distributed, and CPU simulation lanes here; GPU lanes run
+          # concurrently in dedicated ``test_gpu`` shard jobs.
           python scripts/ci/run_test_plan.py \
             --plan test-plan.json \
             --repo-root "${GITHUB_WORKSPACE}" \
@@ -451,7 +495,6 @@ jobs:
             --freeze-native-imports \
             --lane fast \
             --lane distributed \
-            --lane gpu \
             --lane sim
 
       - name: Update CPU duration hints
@@ -475,6 +518,145 @@ jobs:
         with:
           path: .pytest-duration-history
           key: pytest-cpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
+
+  test_gpu:
+    name: GPU tests (shard ${{ matrix.shard }})
+    if: >-
+      ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch') &&
+      needs.test_plan.outputs.needs_gpu == 'true'
+    needs: [lint, test_plan]
+    runs-on: Linux
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.test_plan.outputs.gpu_shards) }}
+    env:
+      NVIDIA_DRIVER_CAPABILITIES: all
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DISABLE_REQUIRE: 1
+      HF_ENDPOINT: https://hf-mirror.com
+      HF_HOME: /cache/huggingface
+      PIP_CACHE_DIR: /cache/pip
+      WARP_CACHE_PATH: /cache/warp-py311-cu128
+      CUDA_CACHE_PATH: /cache/nv-compute-cu128
+      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py311
+      PYTHONFAULTHANDLER: "1"
+      SDL_VIDEODRIVER: dummy
+      XDG_RUNTIME_DIR: /tmp/embodichain-ci-runtime
+      NEEDS_GENSIM: ${{ needs.test_plan.outputs.needs_gensim }}
+      NEEDS_CUROBO: ${{ needs.test_plan.outputs.needs_curobo }}
+    container: *container_template
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/activate-conda
+      - name: Download test plan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: test-plan
+          path: .
+      - name: Install test package
+        shell: bash -l {0}
+        run: |
+          source activate py311
+          set -euo pipefail
+          dev_args=(--extra mcp)
+          if [[ "${NEEDS_GENSIM}" == "true" ]]; then
+            dev_args+=(--extra gensim)
+          fi
+          dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
+          # The private index redirects public packages to a mirror with missing
+          # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
+          python -m pip --isolated install --index-url https://pypi.org/simple \
+            'msgspec>=0.18.6,<1.0.0'
+          python scripts/install_dev.py "${dev_args[@]}" -- "$dexsim_wheel" \
+            --index-url https://pypi.org/simple \
+            --extra-index-url http://pyp.open3dv.site:2345/simple/ \
+            --trusted-host pyp.open3dv.site \
+            --extra-index-url https://download.blender.org/pypi/
+          if [[ "${NEEDS_CUROBO}" == "true" ]]; then
+            pip install \
+              "nvidia-curobo[cu12] @ git+https://github.com/NVlabs/curobo.git@v0.9.0" \
+              --index-url https://pypi.org/simple \
+              --extra-index-url http://pyp.open3dv.site:2345/simple/ \
+              --trusted-host pyp.open3dv.site \
+              --extra-index-url https://download.blender.org/pypi/
+          fi
+          pip install --index-url https://pypi.org/simple pytest-xdist
+
+      - name: Restore GPU duration hints
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .pytest-duration-history
+          key: pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ matrix.shard }}
+          restore-keys: |
+            pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
+
+      - name: Run GPU tests
+        shell: bash -l {0}
+        run: |
+          source activate py311
+          set -euo pipefail
+          install -d -m 0700 "$XDG_RUNTIME_DIR"
+          for cache_dir in "${WARP_CACHE_PATH:-}" "${CUDA_CACHE_PATH:-}" "${TORCHINDUCTOR_CACHE_DIR:-}" "${HF_HOME:-}"; do
+            if [[ -n "${cache_dir}" ]]; then
+              mkdir -p "${cache_dir}" 2>/dev/null || true
+            fi
+          done
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" rev-parse \
+            --verify --end-of-options 'HEAD^{commit}'
+          history_args=()
+          if [[ -f .pytest-duration-history/history.json ]]; then
+            history_args=(--cpu-duration-history "${GITHUB_WORKSPACE}/.pytest-duration-history")
+          fi
+          python scripts/ci/run_test_plan.py \
+            --plan test-plan.json \
+            --repo-root "${GITHUB_WORKSPACE}" \
+            --metrics-dir "${GITHUB_WORKSPACE}/test-phase-metrics" \
+            "${history_args[@]}" \
+            --shard-index "${{ matrix.shard }}" \
+            --shard-total "${{ strategy.job-total }}" \
+            --no-finalize-resource-lanes \
+            --freeze-native-imports \
+            --lane gpu
+
+      - name: Qualify the DexUni adjoint with an isolated SDK
+        if: matrix.shard == 1 && vars.DEXSIM_ADJOINT_WHEEL_PY311 != ''
+        shell: bash -l {0}
+        env:
+          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY311 }}
+        run: |
+          source activate py311
+          set -euo pipefail
+          sdk="$(mktemp -d)"
+          trap 'rm -rf "$sdk"' EXIT
+          python -m pip install --no-deps --no-index --require-hashes \
+            --trusted-host pyp.open3dv.site --target "$sdk" \
+            "dexsim-engine @ $ADJOINT_WHEEL"
+          PYTHONPATH="$sdk${PYTHONPATH:+:$PYTHONPATH}" python -m scripts.ci.check_mujoco_adjoint
+
+      - name: Update GPU duration hints
+        run: >-
+          python scripts/ci/duration_history.py --metrics test-phase-metrics
+          --history .pytest-duration-history/history.json
+
+      - name: Upload GPU test phase metrics
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-phase-metrics-gpu-${{ matrix.shard }}
+          path: test-phase-metrics/
+          if-no-files-found: ignore
+
+      - name: Save GPU duration hints
+        if: success() && hashFiles('.pytest-duration-history/history.json') != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .pytest-duration-history
+          key: pytest-gpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ matrix.shard }}
 
   test_docs:
     name: Documentation tests
@@ -531,22 +713,30 @@ jobs:
       ((github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch')
-    needs: [lint, test_plan, test, test_docs]
+    needs: [lint, test_plan, test, test_gpu, test_docs, docs-changes, release-build]
     runs-on: ubuntu-latest
     steps:
       - name: Validate selected test result
         env:
           LINT_RESULT: ${{ needs.lint.result }}
+          PACKAGING_NEEDED: ${{ github.event_name == 'pull_request' && needs.docs-changes.outputs.packaging == 'true' }}
+          PACKAGING_RESULT: ${{ needs.release-build.result }}
           PLAN_RESULT: ${{ needs.test_plan.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          TEST_GPU_RESULT: ${{ needs.test_gpu.result }}
           DOCS_RESULT: ${{ needs.test_docs.result }}
           DOCS_NEEDED: ${{ needs.test_plan.outputs.needs_docs }}
           TESTS_NEEDED: ${{ needs.test_plan.outputs.needs_tests }}
+          GPU_NEEDED: ${{ needs.test_plan.outputs.needs_gpu }}
         shell: bash
         run: |
           set -euo pipefail
           if [[ "${LINT_RESULT}" != "success" ]]; then
             echo "lint result: ${LINT_RESULT}"
+            exit 1
+          fi
+          if [[ "${PACKAGING_NEEDED}" == "true" && "${PACKAGING_RESULT}" != "success" ]]; then
+            echo "package validation result: ${PACKAGING_RESULT}"
             exit 1
           fi
           if [[ "${PLAN_RESULT}" != "success" ]]; then
@@ -565,10 +755,22 @@ jobs:
             echo "unexpected selected test result: ${TEST_RESULT}"
             exit 1
           fi
+          if [[ "${GPU_NEEDED}" == "true" && "${TEST_GPU_RESULT}" != "success" ]]; then
+            echo "GPU test result: ${TEST_GPU_RESULT}"
+            exit 1
+          fi
+          if [[ "${GPU_NEEDED}" != "true" && "${TEST_GPU_RESULT}" != "skipped" ]]; then
+            echo "unexpected GPU test result: ${TEST_GPU_RESULT}"
+            exit 1
+          fi
 
   release-build:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: lint
+    # Rehearse the tag build on packaging PRs. Only tag pushes produce publishable artifacts.
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      needs.docs-changes.outputs.packaging == 'true')
+    needs: [lint, docs-changes]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -580,6 +782,7 @@ jobs:
           python-version: '3.11'
 
       - name: Validate release versions
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           release_version="${GITHUB_REF_NAME#v}"
@@ -595,6 +798,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install build packaging twine
           python -m build
+          python -m build --outdir "$PWD/dist" extensions
           python -m twine check dist/*
 
       - name: Validate PyPI dependency metadata
@@ -609,15 +813,35 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
 
-          version = Path("VERSION").read_text(encoding="utf-8").strip()
-          wheels = list(Path("dist").glob(f"embodichain-{version}-*.whl"))
-          if len(wheels) != 1:
-              raise SystemExit(f"Expected one EmbodiChain wheel, found: {wheels}")
+          from packaging.requirements import Requirement
 
-          dist_info = f"embodichain-{version}.dist-info/"
-          required = {
+          version = Path("VERSION").read_text(encoding="utf-8").strip()
+          dist = Path("dist")
+          core_wheels = list(dist.glob(f"embodichain-{version}-*.whl"))
+          extension_wheels = list(dist.glob(f"embodichain_extensions-{version}-*.whl"))
+          if len(core_wheels) != 1 or len(extension_wheels) != 1:
+              raise SystemExit(
+                  f"Expected one core wheel and one extension wheel, "
+                  f"found: {core_wheels + extension_wheels}"
+              )
+
+          expected = {
+              core_wheels[0], extension_wheels[0],
+              dist / f"embodichain-{version}.tar.gz",
+              dist / f"embodichain_extensions-{version}.tar.gz",
+          }
+          if (set(dist.glob("*.whl")) | set(dist.glob("*.tar.gz"))) != expected:
+              raise SystemExit(f"Invalid distribution set for release {version}")
+
+          core_info = f"embodichain-{version}.dist-info/"
+          extension_info = f"embodichain_extensions-{version}.dist-info/"
+          extension_prefix = "embodichain/extensions/"
+          required_core = {
               "embodichain/VERSION",
               "embodichain/gen_sim/asset_engine/configs/gen_config.json",
+              "embodichain/data/_asset_registry.py",
+          }
+          required_extensions = {
               "embodichain/extensions/__init__.py",
               "embodichain/extensions/benchmarks/__init__.py",
               "embodichain/extensions/solvers/__init__.py",
@@ -628,48 +852,88 @@ jobs:
               "embodichain/extensions/robots/_catalog.py",
               "embodichain/extensions/models/__init__.py",
               "embodichain/extensions/robots/_asset_catalog.py",
-              "embodichain/data/_asset_registry.py",
               "embodichain/extensions/robots/franka/assets.py",
               "embodichain/extensions/robots/dexforce/w1/assets.py",
           }
-          with ZipFile(wheels[0]) as wheel:
-              members = set(wheel.namelist())
-              entry_points = wheel.read(f"{dist_info}entry_points.txt").decode()
-              entry_point_config = ConfigParser()
-              entry_point_config.read_string(entry_points)
-              metadata = Parser().parsestr(wheel.read(f"{dist_info}METADATA").decode())
-              runtime_version = wheel.read("embodichain/VERSION").decode().strip()
-              if metadata["Version"] != version or runtime_version != version:
-                  raise SystemExit(
-                      f"Wheel version mismatch: expected={version}, "
-                      f"metadata={metadata['Version']}, runtime={runtime_version}"
-                  )
+          def read_metadata(wheel, info):
+              return Parser().parsestr(wheel.read(f"{info}METADATA").decode())
 
-          source_task_configs = {
-              path.as_posix()
-              for path in Path("embodichain/extensions/tasks/configs").rglob("*")
-              if path.suffix in {".json", ".yaml", ".yml"}
+          def read_entry_points(wheel, info):
+              config = ConfigParser()
+              config.read_string(wheel.read(f"{info}entry_points.txt").decode())
+              return config
+
+          with ZipFile(core_wheels[0]) as core, ZipFile(extension_wheels[0]) as extensions:
+              core_members = set(core.namelist())
+              members = set(extensions.namelist())
+              core_entry_points = read_entry_points(core, core_info)
+              entry_point_config = read_entry_points(extensions, extension_info)
+              core_metadata = read_metadata(core, core_info)
+              extension_metadata = read_metadata(extensions, extension_info)
+              runtime_version = core.read("embodichain/VERSION").decode().strip()
+          if {core_metadata["Version"], extension_metadata["Version"], runtime_version} != {version}:
+              raise SystemExit(f"Wheel version mismatch for release {version}")
+
+          extension_requirements = {
+              requirement
+              for requirement in map(Requirement, core_metadata.get_all("Requires-Dist", []))
+              if requirement.name == "embodichain-extensions"
           }
-          wheel_task_configs = {
+          extension_core_requirements = [
+              requirement
+              for requirement in map(Requirement, extension_metadata.get_all("Requires-Dist", []))
+              if requirement.name == "embodichain"
+          ]
+          dependency_metadata_ok = (
+              extension_requirements == {
+                  Requirement(f'embodichain-extensions; extra == "{extra}"')
+                  for extra in ("extensions", "policy-deploy", "rigidformer")
+              }
+              and extension_core_requirements == [Requirement(f"embodichain[learning]=={version}")]
+          )
+          core_extension_entry_points = [
+              value
+              for section in core_entry_points.sections()
+              for value in core_entry_points[section].values()
+              if value.startswith("embodichain.extensions.")
+          ]
+
+          extension_source = Path("extensions/src")
+          task_config_path = "embodichain/extensions/tasks/configs"
+          resource_suffixes = {".json", ".yaml", ".yml", ".npz", ".obj", ".urdf", ".usda"}
+          source_task_resources = {
+              path.relative_to(extension_source).as_posix()
+              for path in (extension_source / task_config_path).rglob("*")
+              if path.is_file() and path.suffix in resource_suffixes
+          }
+          wheel_task_resources = {
               member
               for member in members
-              if member.startswith("embodichain/extensions/tasks/configs/")
-              and member.endswith((".json", ".yaml", ".yml"))
+              if member.startswith(task_config_path + "/")
+              and Path(member).suffix in resource_suffixes
           }
-          unexpected = sorted(
+          unexpected_core = sorted(
               member
-              for member in members
+              for member in core_members
               if not member.startswith(
                   (
                       "embodichain/",
                       f"embodichain-{version}.data/data/share/embodichain/examples/",
-                      dist_info,
+                      core_info,
                   )
               )
+              or member.startswith(extension_prefix)
               or "__pycache__" in member
               or member.endswith((".pyc", ".pyo"))
           )
-          missing = sorted(required - members)
+          unexpected_extensions = sorted(
+              member
+              for member in members
+              if not member.startswith((extension_prefix, extension_info))
+              or "__pycache__" in member
+              or member.endswith((".pyc", ".pyo"))
+          )
+          missing = sorted((required_core - core_members) | (required_extensions - members))
           retired_robot_modules = {
               f"embodichain/extensions/robots/{name}.py"
               for name in (
@@ -682,8 +946,8 @@ jobs:
               if member in retired_robot_modules
               or member.startswith("embodichain/extensions/robots/dexforce_w1/")
           )
-          missing_task_configs = sorted(source_task_configs - wheel_task_configs)
-          unexpected_task_configs = sorted(wheel_task_configs - source_task_configs)
+          missing_task_resources = sorted(source_task_resources - wheel_task_resources)
+          unexpected_task_resources = sorted(wheel_task_resources - source_task_resources)
           task_entry_point = entry_point_config.get(
               "embodichain.tasks", "official_tasks", fallback=None
           ) == "embodichain.extensions.tasks"
@@ -694,21 +958,27 @@ jobs:
               "embodichain.assets", "official_robots", fallback=None
           ) == "embodichain.extensions.robots._asset_catalog:ROBOT_ASSETS"
           if (
-              unexpected
+              unexpected_core
+              or unexpected_extensions
               or missing
+              or core_extension_entry_points
+              or not dependency_metadata_ok
               or stale_robot_modules
-              or missing_task_configs
-              or unexpected_task_configs
+              or missing_task_resources
+              or unexpected_task_resources
               or not task_entry_point
               or not robot_entry_point
               or not asset_entry_point
           ):
               raise SystemExit(
                   "Invalid wheel contents; "
-                  f"unexpected={unexpected}, missing={missing}, "
+                  f"unexpected_core={unexpected_core}, "
+                  f"unexpected_extensions={unexpected_extensions}, missing={missing}, "
+                  f"core_extension_entry_points={core_extension_entry_points}, "
+                  f"dependency_metadata_ok={dependency_metadata_ok}, "
                   f"stale_robot_modules={stale_robot_modules}, "
-                  f"missing_task_configs={missing_task_configs}, "
-                  f"unexpected_task_configs={unexpected_task_configs}, "
+                  f"missing_task_resources={missing_task_resources}, "
+                  f"unexpected_task_resources={unexpected_task_resources}, "
                   f"task_entry_point={task_entry_point}, "
                   f"robot_entry_point={robot_entry_point}, "
                   f"asset_entry_point={asset_entry_point}"
@@ -716,7 +986,11 @@ jobs:
           PY
 
       - name: Upload validated distributions
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: python-distributions
-          path: dist/
+          if-no-files-found: error
+          path: |
+            dist/*.whl
+            dist/*.tar.gz

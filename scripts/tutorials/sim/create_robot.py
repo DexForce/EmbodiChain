@@ -23,15 +23,17 @@ from __future__ import annotations
 
 import argparse
 import time
-from embodichain.cli.sim import add_sim_args_to_parser
+from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without initializing simulation resources."""
     parser = argparse.ArgumentParser(
-        description="Create and simulate a robot in SimulationManager"
+        description="Create and simulate a robot in SimulationManager",
+        epilog="DexUni is used by default. Pass --physics default for the Default backend.",
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     parser.add_argument(
         "--max-steps",
         type=int,
@@ -83,7 +85,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     print("Creating simulation...")
     config = SimulationManagerCfg(
         headless=True,
-        device=args.device,
+        **_demo_device_kwargs(args),
         arena_space=3.0,
         render_cfg=RenderCfg(renderer=args.renderer),
         physics_cfg=physics_cfg_for_backend(args.physics),

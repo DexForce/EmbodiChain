@@ -2254,8 +2254,10 @@ def test_pick_replan_resolves_downstream_target_from_latest_snapshot() -> None:
         context: PlanningContext,
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor],
+        fixed_grasp: bool,
         sample_key: str,
     ) -> AffordanceSample:
+        assert not fixed_grasp
         del (
             self,
             semantics,
@@ -2736,7 +2738,16 @@ def test_deployment_discovers_bound_hands_and_objects_for_sampled_grasps(tmp_pat
     program.preflight_analyses.return_value = (
         SimpleNamespace(calls=calls, analysis_id="test", source_path=("test",)),
     )
-    inspected, _, _ = _program_grasp_inputs(assembly, program, for_visualization=True)
+    inspected, ordinary, _ = _program_grasp_inputs(
+        assembly, program, for_visualization=True
+    )
+    assert inspected.cache.closing_mode == "fixed"  # Explicit grasp override
+    assert ordinary.cache is right_cache
+    _, recorded, _ = _program_grasp_inputs(
+        assembly, program, recorded_refinements=frozenset({1})
+    )
+    assert recorded.cache.closing_mode == "fixed"
+    assert recorded.cache is not right_cache
     approach = inspected.approach
     torch.testing.assert_close(
         approach.directions,

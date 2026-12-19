@@ -347,6 +347,7 @@ class NewtonCollisionChecker:
         self._graph = self._active = self._output = self._empty_count = (
             self._explicit
         ) = None
+        self._graph_runner = None
         self._pair_keys = self._tolerance = None
         self._meshes = []
         self._closed = False
@@ -751,16 +752,17 @@ class NewtonCollisionChecker:
             self._state.body_q.assign(packed)
             self._active.assign(mask)
             self._tolerance.assign(np.array([tolerance], dtype=np.float32))
-            if self._graph is None:
-                self._run_query()
-                if self.device.startswith("cuda") and self._use_cuda_graph:
-                    self._wp.synchronize_device(self.device)
-                    with self._wp.ScopedCapture(device=self.device) as capture:
-                        self._run_query()
-                    self._graph = capture.graph
-                    self._wp.capture_launch(self._graph)
-            else:
-                self._wp.capture_launch(self._graph)
+            if self._graph_runner is None:
+                from embodichain.utils.cuda_graph import WarpGraphRunner
+
+                self._graph_runner = WarpGraphRunner(
+                    self._run_query,
+                    device=self.device,
+                    enabled=self._use_cuda_graph,
+                    launch_on_capture=True,
+                )
+            self._graph_runner.run()
+            self._graph = self._graph_runner.graph
             summary = self._output.numpy().copy()
             if math.isfinite(summary[3]):
                 raise UnsupportedFeasibilityError(
@@ -921,6 +923,9 @@ class NewtonCollisionChecker:
             query.close()
         self._batch_queries.clear()
         self.last_batch_pairs = ()
+        if self._graph_runner is not None:
+            self._graph_runner.reset()
+            self._graph_runner = None
         self._graph = self._pipeline = self._contacts = self._state = self._model = None
         self._active = self._output = self._empty_count = None
         self._tolerance = None

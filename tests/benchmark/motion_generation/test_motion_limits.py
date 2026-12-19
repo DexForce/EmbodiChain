@@ -170,7 +170,10 @@ def test_retimed_nmg_atomic_policy_receives_the_suite_acceleration_budget() -> N
     )
     planner = object.__new__(NeuralPlanner)
     planner.robot = adapter.context.robot
-    planner.cfg = NeuralPlannerCfg(constraints=adapter._retiming_constraints())
+    planner.cfg = NeuralPlannerCfg(provider="fixture", provider_config={})
+    planner.provider = SimpleNamespace(
+        trajectory_options=SimpleNamespace(constraints=adapter._retiming_constraints())
+    )
     generator = object.__new__(MotionGenerator)
     generator.planner = planner
     resolved = generator.resolve_plan_options(
@@ -180,8 +183,7 @@ def test_retimed_nmg_atomic_policy_receives_the_suite_acceleration_budget() -> N
         acceleration_limit=motion_options.acceleration_limit,
     )
 
-    limits = planner._retiming_constraints(resolved, "arm", dof=2, batch_size=1)
-    assert limits["acceleration"].tolist() == [8.0, 6.0]
+    assert resolved.constraints["acceleration"] == [8.0, 6.0]
 
 
 def test_curobo_maps_control_order_to_active_joint_order() -> None:
@@ -368,9 +370,9 @@ def test_explicit_zero_speed_cap_is_preserved_and_moving_path_fails() -> None:
 @pytest.mark.parametrize(
     "path",
     sorted(
-        Path("embodichain/extensions/benchmarks/motion_generation/suites").glob(
-            "*.yaml"
-        )
+        Path(
+            "extensions/src/embodichain/extensions/benchmarks/motion_generation/suites"
+        ).glob("*.yaml")
     ),
     ids=lambda path: path.stem,
 )
@@ -392,9 +394,9 @@ def test_shipped_suites_share_explicit_timed_planning_budgets(path: Path) -> Non
 
 def test_atomic_migration_preserves_existing_toppra_budgets() -> None:
     """Moving budgets to protocol must not accelerate existing Atomic tasks."""
-    for path in Path("embodichain/extensions/benchmarks/motion_generation/suites").glob(
-        "atomic*.yaml"
-    ):
+    for path in Path(
+        "extensions/src/embodichain/extensions/benchmarks/motion_generation/suites"
+    ).glob("atomic*.yaml"):
         suite = load_suite(path)
         if any(spec.adapter == "toppra" for spec in suite.planners):
             assert suite.protocol.joint_velocity_limit_rad_s == pytest.approx(0.2)

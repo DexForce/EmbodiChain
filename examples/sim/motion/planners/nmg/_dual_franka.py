@@ -30,7 +30,7 @@ from examples.sim.motion.planners.nmg._common import (
     _finish_recording,
     _free_motion_commands,
     _make_sim,
-    _model_path,
+    _load_bundle,
     _requested_joint_limits,
     _start_recording,
 )
@@ -241,8 +241,8 @@ def run_dual_franka(
     """
     args = _demo_parser(description).parse_args()
     _configure_renderer(args)
-    model_path = _model_path("franka", args)
-    if args.download_only:
+    bundle = _load_bundle("franka", args)
+    if args.check_only:
         return
     if args.num_envs != 1:
         raise ValueError(
@@ -262,13 +262,14 @@ def run_dual_franka(
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
     sim, device = _make_sim(args)
+    planner = None
     try:
         robot = sim.add_robot(cfg=make_dual_franka_cfg())
         sim.prepare()
         if (not args.headless or args.web) and sim.open_viewer() and not args.web:
             sim.get_world().get_windows().set_look_at(*[list(v) for v in _LOOK_AT])
         constraints = _requested_joint_limits(args)
-        targets, options, goal_poses, frames = {}, {}, {}, {}
+        targets, options, goal_poses, bindings = {}, {}, {}, {}
         for part in _PARTS:
             start = robot.get_qpos(name=part).clone()
             goal_qpos = start[:, None] + start.new_tensor(offsets[part])
@@ -281,10 +282,12 @@ def run_dual_franka(
             goal_poses[part] = robot.compute_batch_fk(
                 qpos=goal_qpos, name=part, to_matrix=True
             )
-            root = robot.get_solver(part).root_link_name
-            frames[part] = torch.linalg.inv(
-                robot.get_link_pose(root, to_matrix=True)[0]
-            ).tolist()
+            side = part.removesuffix("_arm")
+            bindings[part] = {
+                "joint_names": [f"{side}_fr3_joint{i}" for i in range(1, 8)],
+                "reference_link": robot.get_solver(part).root_link_name,
+                "tcp_link": f"{side}_fr3_link8",
+            }
             targets[part] = [
                 (
                     PlanState.from_qpos(goal_qpos[:, slot])
@@ -300,22 +303,26 @@ def run_dual_franka(
             )
 
         count = len(targets[_PARTS[0]])
-        control_dt = 4 * sim.sim_config.physics_dt
+        control_dt = (
+            max(1, round(bundle.control_dt_s / sim.sim_config.physics_dt))
+            * sim.sim_config.physics_dt
+        )
         planner = NeuralPlanner(
             NeuralPlannerCfg(
                 robot_uid=robot.uid,
                 sim_instance_id=sim.instance_id,
-                onnx_model_path=str(model_path),
-                batch_control_parts=True,
-                policy_frame_from_world_by_control_part=frames,
-                max_steps=40 * count,
-                dt=control_dt,
-                onnx_providers=(
-                    ["CPUExecutionProvider"]
-                    if device.type == "cpu"
-                    else ["CUDAExecutionProvider", "CPUExecutionProvider"]
-                ),
-                onnx_cuda_use_tf32=False,
+                provider="nmg",
+                provider_config={
+                    "bundle_path": str(bundle.root),
+                    "format": args.format,
+                    "expected_manifest_sha256": args.expected_manifest_sha256,
+                    "bindings": bindings,
+                    "task_config": {
+                        "goal_capacity": max(12, count),
+                        "steps_per_goal": 75,
+                    },
+                    "trajectory": {"dt": control_dt},
+                },
             )
         )
         plans = planner.plan_multi_part(targets, options, synchronize_waypoints=True)
@@ -418,6 +425,8 @@ def run_dual_franka(
                 sim.poll_viewer()
                 time.sleep(0.01)
     finally:
+        if planner is not None:
+            planner.close()
         if sim.is_window_recording():
             sim.stop_window_record()
         sim.wait_window_record_saves()

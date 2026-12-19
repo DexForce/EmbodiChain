@@ -492,11 +492,17 @@ class RegisteredSemanticLowererDeclaration:
     call_id: str
     revision: str
 
+    feedback_contract: str | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+
     def __post_init__(self) -> None:
         if not isinstance(self.factory_type, type):
             raise TypeError("factory_type must be a type.")
         _identifier(self.call_id, field_name="call_id")
         _identifier(self.revision, field_name="revision")
+        if self.feedback_contract is not None:
+            _identifier(self.feedback_contract, field_name="feedback_contract")
 
 
 @runtime_checkable
@@ -932,6 +938,7 @@ def declare_registered_semantic_lowerer_factory(
     )
     return RegisteredSemanticLowererDeclaration(
         factory_type=type(factory),
+        feedback_contract=getattr(type(factory), "feedback_contract", None),
         call_id=_identifier(
             _class_attribute(
                 factory,

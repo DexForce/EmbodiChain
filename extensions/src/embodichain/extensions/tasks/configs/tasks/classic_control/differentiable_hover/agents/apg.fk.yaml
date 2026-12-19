@@ -1,0 +1,25 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/classic_control/differentiable_hover/env.fk.yaml
+  exp_name: hover_fk_apg
+  num_envs: 16
+  device: cuda:0
+  seed: 17
+  iterations: 10
+  rollout_mode: segmented
+  segment_length: 8
+  update_horizon: 16
+  deterministic_actions: true
+policy:
+  name: actor_only
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes: [32, 32]
+      activation: tanh
+      last_activation: tanh
+algorithm:
+  name: apg
+  cfg:
+    optimizer: {learning_rate: 0.001}
+    gamma: 0.99

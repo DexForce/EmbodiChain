@@ -1,0 +1,598 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Built-in exported-graph (ONNX / PT2) NMG bundle provider and runtime contract tests."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from embodichain.lab.sim.motion.motion_generator import (
+    MotionGenCfg,
+    MotionGenOptions,
+    MotionGenerator,
+)
+from embodichain.lab.sim.motion.planners import (
+    NeuralPlanOptions,
+    NeuralPlannerCfg,
+    PlanState,
+)
+from embodichain.lab.sim.sim_manager import SimulationManager
+from embodichain.planner_registry import (
+    create_neural_provider,
+    register_neural_provider,
+)
+from embodichain.planning._nmg_onnx import (
+    OnnxModelBundle,
+    OnnxMotionRuntime,
+    OnnxTaskConfig,
+)
+
+pytestmark = pytest.mark.no_sim
+
+
+class _Pt2ProportionalController(torch.nn.Module):
+    """Proportional-damping controller matching _FakeDualRobot FK x = q[:, 1]."""
+
+    def __init__(self, dof: int) -> None:
+        super().__init__()
+        proj = torch.zeros(3, dof, dtype=torch.float32)
+        if dof >= 2:
+            proj[0, 1] = 1.0
+        self.register_buffer("pos_proj", proj)
+
+    def forward(
+        self,
+        joint_position: torch.Tensor,
+        joint_velocity: torch.Tensor,
+        tcp_position: torch.Tensor,
+        tcp_quaternion: torch.Tensor,
+        previous_action: torch.Tensor,
+        velocity_limit: torch.Tensor,
+        acceleration_limit: torch.Tensor,
+        target_position: torch.Tensor,
+        target_quaternion: torch.Tensor,
+        target_joint_position: torch.Tensor,
+        valid: torch.Tensor,
+        position_required: torch.Tensor,
+        orientation_required: torch.Tensor,
+        joint_required: torch.Tensor,
+        stop_required: torch.Tensor,
+    ) -> torch.Tensor:
+        q_err = target_joint_position[:, 0] - joint_position
+        p_err = (target_position[:, 0] - tcp_position) @ self.pos_proj
+        err = q_err * joint_required.to(q_err.dtype) + p_err * position_required.to(
+            p_err.dtype
+        )
+        return (err * 4.0 - joint_velocity * 1.2).clamp(-1.0, 1.0)
+
+
+def _export_proportional_pt2(path: Path, *, dof: int) -> None:
+    batch_dim = torch.export.Dim("batch", min=1, max=32)
+    sample_args = (
+        torch.zeros(2, dof),
+        torch.zeros(2, dof),
+        torch.zeros(2, 3),
+        torch.tensor([[0.0, 0.0, 0.0, 1.0]] * 2),
+        torch.zeros(2, dof),
+        torch.ones(2, dof) * 2.0,
+        torch.ones(2, dof) * 4.0,
+        torch.zeros(2, 1, 3),
+        torch.tensor([[[0.0, 0.0, 0.0, 1.0]]] * 2),
+        torch.zeros(2, 1, dof),
+        torch.ones(2, 1, dtype=torch.bool),
+        torch.zeros(2, 1, dtype=torch.bool),
+        torch.zeros(2, 1, dtype=torch.bool),
+        torch.ones(2, 1, dtype=torch.bool),
+        torch.ones(2, 1, dtype=torch.bool),
+    )
+    program = torch.export.export(
+        _Pt2ProportionalController(dof),
+        sample_args,
+        dynamic_shapes=tuple({0: batch_dim} for _ in sample_args),
+    )
+    torch.export.save(program, path)
+
+
+def _export_proportional_onnx(path: Path, *, dof: int) -> None:
+    onnx = pytest.importorskip("onnx")
+    pytest.importorskip("onnxruntime")
+    helper = onnx.helper
+    TensorProto = onnx.TensorProto
+
+    float_inputs = [
+        ("joint_position", [None, dof]),
+        ("joint_velocity", [None, dof]),
+        ("tcp_position", [None, 3]),
+        ("tcp_quaternion", [None, 4]),
+        ("previous_action", [None, dof]),
+        ("velocity_limit", [None, dof]),
+        ("acceleration_limit", [None, dof]),
+        ("target_position", [None, 1, 3]),
+        ("target_quaternion", [None, 1, 4]),
+        ("target_joint_position", [None, 1, dof]),
+    ]
+    bool_inputs = [
+        ("valid", [None, 1]),
+        ("position_required", [None, 1]),
+        ("orientation_required", [None, 1]),
+        ("joint_required", [None, 1]),
+        ("stop_required", [None, 1]),
+    ]
+    inputs = [
+        helper.make_tensor_value_info(name, TensorProto.FLOAT, shape)
+        for name, shape in float_inputs
+    ] + [
+        helper.make_tensor_value_info(name, TensorProto.BOOL, shape)
+        for name, shape in bool_inputs
+    ]
+    outputs = [
+        helper.make_tensor_value_info(
+            "normalized_action", TensorProto.FLOAT, [None, dof]
+        )
+    ]
+
+    axes_1 = helper.make_tensor("axes_1", TensorProto.INT64, [1], [1])
+    gain_p = helper.make_tensor("gain_p", TensorProto.FLOAT, [], [4.0])
+    gain_d = helper.make_tensor("gain_d", TensorProto.FLOAT, [], [1.2])
+    clip_lo = helper.make_tensor("clip_lo", TensorProto.FLOAT, [], [-1.0])
+    clip_hi = helper.make_tensor("clip_hi", TensorProto.FLOAT, [], [1.0])
+    pos_proj = helper.make_tensor(
+        "pos_proj",
+        TensorProto.FLOAT,
+        [3, dof],
+        [0.0, 1.0, 0.0, 0.0, 0.0, 0.0][: 3 * dof],
+    )
+
+    nodes = [
+        helper.make_node(
+            "Squeeze", ["target_joint_position", "axes_1"], ["target_q_sq"]
+        ),
+        helper.make_node("Squeeze", ["target_position", "axes_1"], ["target_p_sq"]),
+        helper.make_node("Sub", ["target_q_sq", "joint_position"], ["q_err"]),
+        helper.make_node("Sub", ["target_p_sq", "tcp_position"], ["p_err"]),
+        helper.make_node("MatMul", ["p_err", "pos_proj"], ["p_q_err"]),
+        helper.make_node(
+            "Cast", ["joint_required"], ["j_mask_f"], to=TensorProto.FLOAT
+        ),
+        helper.make_node(
+            "Cast", ["position_required"], ["p_mask_f"], to=TensorProto.FLOAT
+        ),
+        helper.make_node("Mul", ["q_err", "j_mask_f"], ["masked_q_err"]),
+        helper.make_node("Mul", ["p_q_err", "p_mask_f"], ["masked_p_err"]),
+        helper.make_node("Add", ["masked_q_err", "masked_p_err"], ["err"]),
+        helper.make_node("Mul", ["err", "gain_p"], ["p_term"]),
+        helper.make_node("Mul", ["joint_velocity", "gain_d"], ["d_term"]),
+        helper.make_node("Sub", ["p_term", "d_term"], ["raw_u"]),
+        helper.make_node(
+            "Clip", ["raw_u", "clip_lo", "clip_hi"], ["normalized_action"]
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "proportional_nmg_fixture",
+        inputs,
+        outputs,
+        initializer=[axes_1, gain_p, gain_d, clip_lo, clip_hi, pos_proj],
+    )
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=9
+    )
+    onnx.save(model, path)
+
+
+def _write_proportional_bundle(
+    root: Path, *, fmt: str, dof: int = 2
+) -> tuple[Path, str]:
+    """Write a valid 15-input proportional-PD PT2 or ONNX ModelBundle in ``root``."""
+    root.mkdir(parents=True, exist_ok=True)
+    art_filename = f"policy.{fmt}"
+    art_path = root / art_filename
+    if fmt == "onnx":
+        _export_proportional_onnx(art_path, dof=dof)
+    elif fmt == "pt2":
+        _export_proportional_pt2(art_path, dof=dof)
+    else:
+        raise ValueError(f"Unsupported test fixture format {fmt!r}")
+    art_sha = hashlib.sha256(art_path.read_bytes()).hexdigest()
+
+    joint_names = [f"j{i}" for i in range(dof)]
+    shapes = {
+        "joint_position": ["batch", dof],
+        "joint_velocity": ["batch", dof],
+        "tcp_position": ["batch", 3],
+        "tcp_quaternion": ["batch", 4],
+        "previous_action": ["batch", dof],
+        "velocity_limit": ["batch", dof],
+        "acceleration_limit": ["batch", dof],
+        "target_position": ["batch", 1, 3],
+        "target_quaternion": ["batch", 1, 4],
+        "target_joint_position": ["batch", 1, dof],
+        "valid": ["batch", 1],
+        "position_required": ["batch", 1],
+        "orientation_required": ["batch", 1],
+        "joint_required": ["batch", 1],
+        "stop_required": ["batch", 1],
+    }
+    manifest = {
+        "schema_version": 1,
+        "input_contract": "nmg-physical-inputs",
+        "model": {
+            "type": "ConstraintPolicy",
+            "parameters": {
+                "future_mode": "current_only",
+                "window_capacity": 1,
+            },
+        },
+        "control": {
+            "joint_names": joint_names,
+            "lower": [-2.0] * dof,
+            "upper": [2.0] * dof,
+            "velocity_limit_rad_s": [2.0] * dof,
+            "acceleration_limit_rad_s2": [4.0] * dof,
+            "control_dt_s": 0.05,
+            "workspace_scale_m": 1.0,
+            "tcp_link": "tool",
+            "policy_reference_link": "base",
+            "tcp_offset": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+            "policy_reference_offset": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        },
+        "tensor_signature": {
+            "inputs": {
+                name: {
+                    "dtype": (
+                        "bool"
+                        if name
+                        in {
+                            "valid",
+                            "position_required",
+                            "orientation_required",
+                            "joint_required",
+                            "stop_required",
+                        }
+                        else "float32"
+                    ),
+                    "shape": shape,
+                }
+                for name, shape in shapes.items()
+            },
+            "outputs": {
+                "normalized_action": {"dtype": "float32", "shape": ["batch", dof]}
+            },
+        },
+        "action": {
+            "kind": "governed_second_order_joint_velocity",
+            "normalized_range": [-1.0, 1.0],
+            "bounds_source": "kinodynamics.feasible_velocity_bounds",
+            "integration": "trapezoidal_constant_acceleration",
+        },
+        "units": {
+            "position": "m",
+            "joint_position": "rad",
+            "joint_velocity": "rad/s",
+            "joint_acceleration": "rad/s^2",
+            "time": "s",
+            "quaternion": "xyzw",
+        },
+        "supported_modalities": ["JOINT", "POSITION", "ORIENTATION", "FULL_POSE"],
+        "artifacts": {
+            fmt: {
+                "file": art_filename,
+                "sha256": art_sha,
+                "supports_autograd": fmt == "pt2",
+                "batch_size_range": [1, 32],
+            }
+        },
+    }
+    manifest_bytes = json.dumps(manifest, indent=2).encode("utf-8")
+    (root / "manifest.json").write_bytes(manifest_bytes)
+    return root, hashlib.sha256(manifest_bytes).hexdigest()
+
+
+@pytest.fixture(params=["pt2", "onnx"], scope="module")
+def bundle_fixture(request, tmp_path_factory) -> tuple[Path, str, str]:
+    fmt = request.param
+    root = tmp_path_factory.mktemp(f"nmg_{fmt}_bundle")
+    bundle_dir, manifest_sha = _write_proportional_bundle(root, fmt=fmt)
+    return bundle_dir, manifest_sha, fmt
+
+
+class _FakeDualRobot:
+    device = torch.device("cpu")
+    num_instances = 1
+    joint_names = ["left_j0", "left_j1", "right_j0", "right_j1"]
+    control_parts = {"left": [0, 1], "right": [2, 3]}
+    mimic_ids = ()
+    mimic_parents = ()
+    mimic_multipliers = ()
+
+    def get_joint_ids(self, name):
+        return self.control_parts[name]
+
+    def get_qpos(self, name=None):
+        return torch.zeros(1, 4 if name is None else 2)
+
+    def get_qpos_limits(self, name, env_ids):
+        return torch.tensor([-2.0, 2.0]).repeat(len(env_ids), 2, 1)
+
+    def get_solver(self, name):
+        return SimpleNamespace(
+            end_link_name=f"{name}_tool", get_tcp=lambda: torch.eye(4)
+        )
+
+    def get_link_pose(self, name, env_ids, to_matrix):
+        return torch.eye(4).repeat(len(env_ids), 1, 1)
+
+    def get_qvel_limits(self, *, joint_ids):
+        return torch.full((self.num_instances, len(joint_ids)), 2.0)
+
+    def compute_fk(self, qpos, name, env_ids, to_matrix):
+        pose = torch.eye(4).repeat(len(env_ids), 1, 1)
+        pose[:, 0, 3] = qpos[:, 1]
+        return pose
+
+    def compute_batch_fk(self, qpos, name, env_ids=None, to_matrix=True):
+        rows = 1 if env_ids is None else len(env_ids)
+        pose = torch.eye(4).view(1, 1, 4, 4).repeat(rows, qpos.shape[1], 1, 1)
+        pose[:, :, 0, 3] = qpos[:, :, 1]
+        return pose
+
+
+def test_builtin_provider_plans_single_and_synchronized_arms(
+    bundle_fixture, monkeypatch
+):
+    import embodichain.planner_registry as registry
+
+    bundle_dir, manifest_sha, fmt = bundle_fixture
+    monkeypatch.setattr(registry, "_PROVIDERS", {})
+    monkeypatch.setattr(registry.metadata, "entry_points", lambda **kw: [])
+    robot = _FakeDualRobot()
+    monkeypatch.setattr(
+        SimulationManager,
+        "get_instance",
+        lambda *_: SimpleNamespace(get_robot=lambda uid: robot),
+    )
+    bindings = {
+        part: {
+            "joint_names": [f"{part}_j0", f"{part}_j1"],
+            "reference_link": f"{part}_base",
+            "tcp_link": f"{part}_tool",
+        }
+        for part in ("left", "right")
+    }
+    gen = MotionGenerator(
+        MotionGenCfg(
+            planner_cfg=NeuralPlannerCfg(
+                robot_uid="robot",
+                provider="nmg",
+                provider_config={
+                    "bundle_path": str(bundle_dir),
+                    "format": fmt,
+                    "expected_manifest_sha256": manifest_sha,
+                    "bindings": bindings,
+                    "task_config": {"goal_capacity": 8, "steps_per_goal": 60},
+                    "trajectory": {"dt": 0.01},
+                },
+            )
+        )
+    )
+    try:
+        pose_target = torch.eye(4).unsqueeze(0)
+        pose_target[:, 0, 3] = 0.25
+        result = gen.generate(
+            [
+                PlanState.from_qpos(torch.tensor([[0.15, -0.10]])),
+                PlanState.from_xpos(pose_target),
+            ],
+            MotionGenOptions(
+                control_part="left",
+                plan_opts=NeuralPlanOptions(waypoint_modalities=["joint", "pose"]),
+            ),
+        )
+        assert result.success.tolist() == [True]
+        assert gen.planner.model_spec.identity == manifest_sha
+        # 50 ms rollout upsampled by 5x onto dt=0.01 s.
+        upsampled_len = int(result.policy_rollout_lengths[0].item())
+        assert (upsampled_len - 1) % 5 == 0 and upsampled_len < 601
+        assert result.positions.shape[1] == 2 * 60 * 5 + 1
+        torch.testing.assert_close(
+            result.positions[0, -1].float(),
+            torch.tensor([0.15, 0.25]),
+            atol=1.2e-2,
+            rtol=0.0,
+        )
+
+        # Synchronized dual-arm barrier planning with unequal distances.
+        paired = gen.planner.plan_multi_part(
+            {
+                "left": [PlanState.from_qpos(torch.tensor([[0.05, 0.0]]))],
+                "right": [PlanState.from_qpos(torch.tensor([[0.35, -0.20]]))],
+            },
+            synchronize_waypoints=True,
+        )
+        assert paired["left"].success.tolist() == [True]
+        assert paired["right"].success.tolist() == [True]
+        assert torch.equal(
+            paired["left"].waypoint_indices, paired["right"].waypoint_indices
+        )
+    finally:
+        gen.planner.close()
+
+
+def test_builtin_nmg_provider_runs_in_subprocess_without_nmg_package(bundle_fixture):
+    bundle_dir, manifest_sha, fmt = bundle_fixture
+    script = """
+import importlib.abc
+import sys
+import torch
+
+fmt = sys.argv[3]
+blocked = ("nmg", "onnx", "onnxruntime") if fmt == "pt2" else ("nmg",)
+
+orig_finders = list(sys.meta_path)
+class HidePackages(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if any(fullname == b or fullname.startswith(b + ".") for b in blocked):
+            return None
+        for finder in orig_finders:
+            find = getattr(finder, "find_spec", None)
+            if find is not None:
+                spec = find(fullname, path, target)
+                if spec is not None:
+                    return spec
+        return None
+
+    def find_distributions(self, *args, **kwargs):
+        for finder in orig_finders:
+            find_dist = getattr(finder, "find_distributions", None)
+            if find_dist is not None:
+                yield from find_dist(*args, **kwargs)
+sys.meta_path[:] = [HidePackages()]
+
+from embodichain.planner_registry import create_neural_provider, neural_provider_names
+from embodichain.neural_planning import NeuralPlanRequest
+
+assert "nmg" in neural_provider_names()
+provider = create_neural_provider(
+    "nmg",
+    {
+        "bundle_path": sys.argv[1],
+        "format": fmt,
+        "expected_manifest_sha256": sys.argv[2],
+        "trajectory": {"dt": 0.01},
+    },
+    device="cpu",
+)
+try:
+    q0 = torch.zeros(1, 2, dtype=torch.float32)
+    goal_q = torch.tensor([[[0.2, -0.15]]], dtype=torch.float32)
+    goal_p = torch.zeros(1, 1, 3, dtype=torch.float32)
+    goal_quat = torch.tensor([[[0.0, 0.0, 0.0, 1.0]]], dtype=torch.float32)
+    mask = torch.tensor([[[False, False, True]]], dtype=torch.bool)
+    count = torch.tensor([1], dtype=torch.int64)
+    def fk(q):
+        pose = torch.eye(4, dtype=torch.float32).unsqueeze(0).repeat(q.shape[0], 1, 1)
+        pose[:, 0, 3] = q[:, 1]
+        return pose
+    out = provider.plan(
+        NeuralPlanRequest(q0, goal_q, goal_p, goal_quat, mask, count, (("arm", 0),), ((0,),), fk)
+    )
+    assert out.success.tolist() == [True]
+    assert not any(
+        any(name == b or name.startswith(b + ".") for b in blocked)
+        for name in sys.modules
+    )
+finally:
+    provider.close()
+"""
+    res = subprocess.run(
+        [sys.executable, "-c", script, str(bundle_dir), manifest_sha, fmt],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_online_runtime_step_acknowledgement_and_validation(
+    bundle_fixture, monkeypatch, tmp_path
+):
+    import embodichain.planner_registry as registry
+
+    bundle_dir, manifest_sha, fmt = bundle_fixture
+    monkeypatch.setattr(registry, "_PROVIDERS", {})
+    # Built-in "nmg" takes precedence over any external entry point named "nmg".
+    monkeypatch.setattr(
+        registry.metadata,
+        "entry_points",
+        lambda **kw: [
+            SimpleNamespace(
+                name="nmg",
+                load=lambda: (_ for _ in ()).throw(
+                    AssertionError(
+                        "External nmg entry point must not override built-in"
+                    )
+                ),
+            )
+        ],
+    )
+    bundle = OnnxModelBundle.load(bundle_dir, expected_manifest_sha256=manifest_sha)
+    assert bundle.resolve_format() == fmt
+
+    with pytest.raises(ValueError, match="Manifest SHA256 mismatch"):
+        OnnxModelBundle.load(bundle_dir, expected_manifest_sha256="0" * 64)
+    with pytest.raises(ValueError, match="format='onnx' or 'pt2'"):
+        create_neural_provider(
+            "nmg",
+            {"bundle_path": str(bundle_dir), "format": "weights"},
+            device="cpu",
+        )
+    with pytest.raises(ValueError, match="exactly one"):
+        create_neural_provider("nmg", {}, device="cpu")
+
+    # Explicit register_neural_provider("nmg", ...) overrides built-in fallback cleanly.
+    monkeypatch.setattr(registry, "_PROVIDERS", {})
+    register_neural_provider("nmg", lambda cfg, *, device: ("custom", cfg, device))
+    assert create_neural_provider("nmg", {"k": 1}, device="cpu") == (
+        "custom",
+        {"k": 1},
+        "cpu",
+    )
+
+    # Online closed-loop step loop converges on plain tensors.
+    q = torch.zeros(1, 2)
+    tcp_pos = torch.zeros(1, 3)
+    tcp_quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+    with OnnxMotionRuntime.from_bundle(
+        bundle,
+        format=fmt,
+        device="cpu",
+        task_config=OnnxTaskConfig(steps_per_goal=60),
+    ) as runtime:
+        runtime.reset(
+            q,
+            tcp_pos,
+            tcp_quat,
+            torch.zeros(1, 1, 3),
+            torch.tensor([[[0.0, 0.0, 0.0, 1.0]]]),
+            torch.tensor([[[0.2, -0.1]]]),
+            torch.tensor([[[False, False, True]]]),
+            torch.tensor([1], dtype=torch.int64),
+        )
+        cmd = runtime.step(q, tcp_pos, tcp_quat)
+        for _ in range(60):
+            if not bool(cmd.alive[0]):
+                break
+            q = cmd.joint_target
+            tcp_pos = torch.stack((q[:, 1], torch.zeros(1), torch.zeros(1)), dim=-1)
+            cmd = runtime.step(q, tcp_pos, tcp_quat, cmd.joint_velocity_target)
+        assert int(runtime.reached_count[0]) == 1
+
+    # Tampering with policy.<fmt> fails SHA256 verification.
+    tampered_dir = tmp_path / "tampered_bundle"
+    shutil.copytree(bundle_dir, tampered_dir)
+    (tampered_dir / f"policy.{fmt}").write_bytes(b"corrupted")
+    with pytest.raises(ValueError, match="Artifact SHA256 mismatch"):
+        OnnxModelBundle.load(tampered_dir)

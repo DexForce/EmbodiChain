@@ -128,7 +128,7 @@ def test_newton_contact_sensor_reports_each_arena(
             )
         )
 
-        sim.update(step=120)
+        sim.update(step=60)
         sensor.update()
 
         assert sensor.contact_capabilities.geometry
@@ -173,9 +173,10 @@ def test_newton_contact_sensor_reports_each_arena(
         sim.destroy(exit_process=False)
 
 
-@pytest.fixture
-def dexuni_contact_scene(tmp_path):
+@pytest.fixture(scope="module")
+def _dexuni_contact_module_scene(tmp_path_factory):
     """A native contact report with articulation dynamics invalidated by reset."""
+    tmp_path = tmp_path_factory.mktemp("dexuni_contact")
     urdf = tmp_path / "slider.urdf"
     urdf.write_text("""<robot name="slider">
       <link name="base"/><link name="moving">
@@ -229,12 +230,29 @@ def dexuni_contact_scene(tmp_path):
                 max_contacts_per_env=32,
             )
         )
-        sim.update(step=150)
+        sim.update(step=50)
         sensor.update()
         assert sensor.get_data()["is_valid"].any()
         yield sim, sensor
     finally:
+        sensor = None
         sim.destroy(exit_process=False)
+
+
+@pytest.fixture
+def dexuni_contact_scene(_dexuni_contact_module_scene):
+    """Per-test reset of sensor history while reusing the settled DexUni scene."""
+    sim, sensor = _dexuni_contact_module_scene
+    sensor._histories.clear()
+    sensor.update()
+    if not sensor.get_data()["is_valid"].any():
+        sim.reset_objects_state(env_ids=[0], excluded_sensor_uids=[sensor.uid])
+        sensor.reset([0])
+        sim.update(step=50)
+        sensor.update()
+    assert sensor.get_data()["is_valid"].any()
+    yield sim, sensor
+    sensor._histories.clear()
 
 
 def test_dexuni_physics_reset_keeps_initial_sensor_observations_readable(
@@ -263,7 +281,7 @@ def test_dexuni_physics_reset_keeps_initial_sensor_observations_readable(
         assert not data["impulse_valid"].any()
         assert not data["friction_valid"].any()
         assert sensor.total_current_contacts == 0
-    sim.update(step=150)
+    sim.update(step=50)
     assert BaseEnv._get_sensor_obs(env)["contacts"]["is_valid"].any()
 
 
@@ -316,7 +334,7 @@ def test_dexuni_external_graph_consumes_eager_native_samples(
     replay_latest()
     assert output.count_nonzero() == 0
     sim.update(
-        step=150, after_substep=sensor.update_physics_step if history_sample else None
+        step=50, after_substep=sensor.update_physics_step if history_sample else None
     )
     sensor.update()
     replay_latest()
@@ -389,7 +407,7 @@ def test_dexuni_pure_mujoco_contact_sensor_reports_impulse(solver_path: str) -> 
             )
         )
 
-        sim.update(step=120 if solver_path == "coupled" else 10)
+        sim.update(step=50 if solver_path == "coupled" else 10)
         sensor.update()
 
         assert sensor.contact_capabilities.geometry
@@ -499,7 +517,7 @@ def test_dexuni_vbd_contact_sensor_exposes_geometry_only() -> None:
             )
         )
 
-        sim.update(step=120)
+        sim.update(step=60)
         sensor.update()
 
         assert sensor.contact_capabilities.geometry

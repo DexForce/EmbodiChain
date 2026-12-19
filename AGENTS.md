@@ -7,8 +7,9 @@ then follow [.agents/skills/project-dev-context/SKILL.md](.agents/skills/project
 Load only the matched overview; follow its detail links when the request needs
 them. Verify relevant facts against current code before recommending a change.
 `MAP.yaml` is the sole topic inventory; conventions are loaded for context
-maintenance, not ordinary reads. Do not read `docs/source/` unless the user
-asks for Sphinx documentation.
+maintenance, not ordinary reads. Skip `docs/source/` during ordinary code
+navigation unless the user asks for Sphinx documentation or the change
+requires user-facing Sphinx documentation review (below).
 
 Canonical skills live under `.agents/skills/`. `.claude/skills/` and
 `.github/copilot/` contain thin adapters, not independent instructions.
@@ -16,10 +17,14 @@ Canonical skills live under `.agents/skills/`. `.claude/skills/` and
 ## Package and architecture
 
 The distribution and primary import package are **`embodichain`**, lowercase
-and one word. The repository directory is `EmbodiChain`. The same wheel bundles
-the official `tasks`, `robots`, `models`, `solvers`, `sensors`, and
-`benchmarks` packages under `embodichain.extensions`. Put their sources and resources in
-`embodichain/extensions/<name>/` and import them as `embodichain.extensions.<name>`.
+and one word. The repository directory is `EmbodiChain`. The optional
+`embodichain-extensions` distribution ships the official `tasks`, `robots`,
+`models`, `solvers`, `sensors`, and `benchmarks` packages. Put their sources and
+resources in `extensions/src/embodichain/extensions/<name>/` and import them as
+`embodichain.extensions.<name>`. Declare their packaged resources and entry points
+in `extensions/pyproject.toml`. Install the paired workspace with
+`python -m pip install -e . -e ./extensions` or `uv sync --locked --all-packages`.
+Keep the shared `VERSION`, plugin entry points, and installed data paths aligned.
 
 | Area | Owner |
 |---|---|
@@ -28,6 +33,7 @@ the official `tasks`, `robots`, `models`, `solvers`, `sensors`, and
 | Shared asset downloads, cache and registry | `embodichain/data/` |
 | Online datasets and depth video | `embodichain/data_pipeline/` |
 | Scene Engine and SimReady generation | `embodichain/gen_sim/` |
+| Simulator-independent planner registration and neural provider contracts | `embodichain/planning/` |
 | Simulation world, objects, sensors, solvers, planning | `embodichain/lab/sim/` |
 | Gym environments and manager functors | `embodichain/lab/gym/` |
 | Task Program language, semantics, compiler, runtime and integrations | `embodichain/lab/task_program/` |
@@ -35,9 +41,9 @@ the official `tasks`, `robots`, `models`, `solvers`, `sensors`, and
 | RL algorithms, policies, collectors and trainers | `embodichain/learning/rl/` |
 | Real-device controllers / standalone tools | `embodichain/lab/devices/`, `embodichain/toolkits/` |
 | Shared config and math utilities | `embodichain/utils/` |
-| Official task entry points / components / deployments | `embodichain/extensions/tasks/` |
-| Official sensor presets | `embodichain/extensions/sensors/` |
-| Concrete robot configurations / model-owned asset definitions / calibrated defaults | `embodichain/extensions/robots/` |
+| Official task entry points / components / deployments | `extensions/src/embodichain/extensions/tasks/` |
+| Official sensor presets | `extensions/src/embodichain/extensions/sensors/` |
+| Concrete robot configurations / model-owned asset definitions / calibrated defaults | `extensions/src/embodichain/extensions/robots/` |
 
 Generic robot runtime/configuration and dual-arm composition remain in
 `embodichain/lab/sim/`; lightweight catalog resolution lives in
@@ -55,7 +61,7 @@ contact-data adaptation belongs to sensors. New trajectory consumers import
 `embodichain.compute.trajectory`; existing `utils/warp` and pure
 `lab/sim/utility/action_utils` exports remain compatibility surfaces.
 
-Motion APIs live under `embodichain.lab.sim.motion.{solvers,planners,workspace,expansion}`.
+Simulation motion APIs live under `embodichain.lab.sim.motion.{solvers,planners,workspace,expansion}`.
 `motion/motion_generator.py` owns `MotionGenerator`, `MotionGenCfg`, and
 `MotionGenOptions`, composing the planner backends. Planners do not re-export it.
 The motion parent and workspace analyzer exports remain lazy to preserve Robot
@@ -73,8 +79,8 @@ asset-defined spelling. Capabilities come from explicit configuration, not names
 
 Organize official tasks by family, optional subdomain and task identity.
 Keep import registration in the task-named module at
-`embodichain/extensions/tasks/<category-path>/<task>.py`; configs belong
-under `embodichain/extensions/tasks/configs/tasks/<category-path>/<task>/`. Do not add a
+`extensions/src/embodichain/extensions/tasks/<category-path>/<task>.py`; configs belong
+under `extensions/src/embodichain/extensions/tasks/configs/tasks/<category-path>/<task>/`. Do not add a
 same-named Python package for one entry point or `scenario` / `mdp` modules when
 existing config fields and manager functors express the task.
 
@@ -126,11 +132,22 @@ not switch it. Use a separate environment config for each backend.
   `python docs/scripts/check_api_docs.py`. Sphinx sources live in `docs/source/`;
   build with `pip install -r docs/requirements.txt`, then `make -C docs html`.
   For locale errors use `LC_ALL=C.UTF-8` and `LANG=C.UTF-8`.
-- When routed behavior changes, review affected context in the same change:
+- When routed behavior changes, review affected context and mapped user docs in
+  the same change:
   `python .agents/skills/project-dev-context/scripts/context.py affected --base origin/main --explain`.
   Follow the context skill's no-update/revise/add decision. Review does not
   require an edit when guidance remains accurate and sufficient; state the
   reason in the PR or task result.
+- When a change introduces or materially alters user-facing capabilities, CLI
+  commands or flags, configuration schemas or defaults, workflows, training or
+  simulation modes, supported capability matrices, or breaking behavior, update
+  the owning Sphinx documentation under `docs/source/` (`overview/`, `guides/`,
+  `tutorial/`, `features/`, `resources/`) in the same PR. Do not substitute
+  standalone `docs/architecture/*.md` design notes for user-facing Sphinx
+  documentation; `docs/architecture/` owns architecture-explorer data and
+  internal cross-subsystem design records, not user guides. Validate changed
+  Sphinx pages with `python -m sphinx -b dummy docs/source docs/build/docs-check`
+  when Sphinx is available.
 
 ## Contribution routes
 

@@ -194,7 +194,17 @@ def _run_atomic_skill_profile_cli(_: argparse.Namespace) -> None:
 
 def _run_grasp_pose_generator_cli(_: argparse.Namespace) -> None:
     """Run grasp pose generator benchmark CLI entrypoint."""
-    from scripts.benchmark.grasp_pose_generator.run_benchmark import main
+    if sys.argv[1:2] in (["validate"], ["run"]):
+        try:
+            from embodichain.extensions.benchmarks.grasp_pose_generator.cli import main
+        except ModuleNotFoundError as error:
+            if error.name != "embodichain.extensions":
+                raise
+            raise SystemExit(
+                "Install the official extensions with pip install 'embodichain[extensions]'."
+            ) from None
+    else:
+        from scripts.benchmark.grasp_pose_generator.run_benchmark import main
 
     main()
 
@@ -250,9 +260,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         ),
     )
     if arguments and arguments[0] == "motion-generation":
-        from embodichain.extensions.benchmarks.motion_generation.cli import (
-            add_parser_arguments,
-        )
+        try:
+            from embodichain.extensions.benchmarks.motion_generation.cli import (
+                add_parser_arguments,
+            )
+        except ModuleNotFoundError as error:
+            if error.name != "embodichain.extensions":
+                raise
+            motion_generation_parser.error(
+                "Install the official extensions with pip install 'embodichain[extensions]'."
+            )
 
         add_parser_arguments(motion_generation_parser)
     motion_generation_parser.set_defaults(func=_run_motion_generation_cli)

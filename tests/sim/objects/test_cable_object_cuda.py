@@ -16,9 +16,12 @@
 
 from __future__ import annotations
 
+import gc
+import json
 from pathlib import Path
 import subprocess
 import sys
+import traceback
 
 import numpy as np
 import pytest
@@ -497,62 +500,155 @@ def _run_cable_case(case_name: str, tmp_path: Path) -> None:
         scenario.teardown_method()
 
 
-def _assert_cable_case_in_subprocess(case_name: str, tmp_path: Path) -> None:
-    """Keep process-wide renderer initialization outside the pytest worker."""
-    script = (
-        "import runpy, sys; from pathlib import Path; "
-        "module = runpy.run_path(sys.argv[1]); "
-        "module['_run_cable_case'](sys.argv[2], Path(sys.argv[3]))"
-    )
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            script,
-            str(Path(__file__).resolve()),
-            case_name,
-            str(tmp_path),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+def _run_cable_batch(cases: list[list[str]], report_path: Path) -> None:
+    """Run all selected cable lifecycle cases inside one NoRender subprocess."""
+    import dexsim
+    from dexsim.engine.newton_physics import teardown_newton_physics
+
+    results: list[dict[str, object]] = []
+    for case_name, case_dir in cases:
+        errors: list[str] = []
+        cleanup_passed = True
+        try:
+            _run_cable_case(case_name, Path(case_dir))
+        except Exception:
+            errors.append(traceback.format_exc())
+        finally:
+            gc.collect()
+            try:
+                SimulationManager.flush_cleanup_queue()
+                teardown_newton_physics()
+                assert not SimulationManager._instances
+                assert dexsim.get_world_num() == 0
+            except Exception:
+                cleanup_passed = False
+                errors.append(traceback.format_exc())
+        row: dict[str, object] = {
+            "case": case_name,
+            "status": "failed" if errors else "passed",
+            "cleanup_passed": cleanup_passed,
+        }
+        if errors:
+            row["error"] = "\n".join(errors)
+        results.append(row)
+        if not cleanup_passed:
+            break
+    report_path.write_text(json.dumps({"results": results}), encoding="utf-8")
+    if len(results) != len(cases) or not all(
+        row["cleanup_passed"] is True for row in results
+    ):
+        raise SystemExit(1)
 
 
 class TestCableObjectCUDA:
-    """NoRender cable lifecycle coverage, with a fresh native process per case."""
+    """NoRender cable lifecycle coverage sharing one fresh native process."""
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def _cable_reports(
+        cls,
+        request: pytest.FixtureRequest,
+        tmp_path_factory: pytest.TempPathFactory,
+    ) -> dict[str, dict[str, object]]:
+        selected = [
+            item.originalname
+            for item in request.session.items
+            if getattr(item, "cls", None) is cls
+        ]
+        assert selected
+        work_root = tmp_path_factory.mktemp("cable-cuda-batch")
+        cases: list[list[str]] = []
+        for case_name in selected:
+            case_dir = work_root / case_name
+            case_dir.mkdir(parents=True, exist_ok=True)
+            if case_name in {
+                "test_replicated_state_force_and_cleanup",
+                "test_imported_particles_survive_rejected_cable",
+            }:
+                from pxr import Sdf, Usd, UsdGeom
+
+                usd_path = case_dir / "volume_particle.usda"
+                stage = Usd.Stage.CreateNew(str(usd_path))
+                UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+                UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+                UsdGeom.Xform.Define(stage, "/World")
+                soft = UsdGeom.Xform.Define(stage, "/World/Soft").GetPrim()
+                soft.AddAppliedSchema("PhysicsDeformableBodyAPI")
+                mesh = stage.DefinePrim("/World/Soft/sim", "TetMesh")
+                mesh.AddAppliedSchema("PhysicsVolumeDeformableSimAPI")
+                mesh.CreateAttribute("points", Sdf.ValueTypeNames.Point3fArray).Set(
+                    [(0, 0, 1), (0.1, 0, 1), (0, 0.1, 1), (0, 0, 1.1)]
+                )
+                mesh.CreateAttribute(
+                    "tetVertexIndices", Sdf.ValueTypeNames.Int4Array
+                ).Set([(0, 1, 2, 3)])
+                stage.GetRootLayer().Save()
+                cases.append([case_name, str(case_dir)])
+            else:
+                cases.append([case_name, str(case_dir)])
+        report_path = work_root / "report.json"
+        script = (
+            "import json, runpy, sys; from pathlib import Path; "
+            "module = runpy.run_path(sys.argv[1]); "
+            "module['_run_cable_batch'](json.loads(sys.argv[2]), Path(sys.argv[3]))"
+        )
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                script,
+                str(Path(__file__).resolve()),
+                json.dumps(cases),
+                str(report_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=300 * len(cases),
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert report_path.is_file(), result.stdout + result.stderr
+        payload = json.loads(report_path.read_text(encoding="utf-8"))
+        assert all(row["cleanup_passed"] is True for row in payload["results"])
+        return {str(row["case"]): row for row in payload["results"]}
+
+    def _assert_case(
+        self, _cable_reports: dict[str, dict[str, object]], name: str
+    ) -> None:
+        entry = _cable_reports[name]
+        assert entry["status"] == "passed", entry.get("error", entry)
 
     def test_replicated_state_force_and_cleanup(
-        self, volume_particle_usd: Path
+        self, _cable_reports: dict[str, dict[str, object]]
     ) -> None:
-        _assert_cable_case_in_subprocess(
-            "test_replicated_state_force_and_cleanup", volume_particle_usd.parent
-        )
+        self._assert_case(_cable_reports, "test_replicated_state_force_and_cleanup")
 
     def test_imported_particles_survive_rejected_cable(
-        self, volume_particle_usd: Path
+        self, _cable_reports: dict[str, dict[str, object]]
     ) -> None:
-        _assert_cable_case_in_subprocess(
-            "test_imported_particles_survive_rejected_cable", volume_particle_usd.parent
+        self._assert_case(
+            _cable_reports, "test_imported_particles_survive_rejected_cable"
         )
 
-    def test_usd_cable_state_selective_reset_and_viser(self, tmp_path: Path) -> None:
-        _assert_cable_case_in_subprocess(
-            "test_usd_cable_state_selective_reset_and_viser", tmp_path
+    def test_usd_cable_state_selective_reset_and_viser(
+        self, _cable_reports: dict[str, dict[str, object]]
+    ) -> None:
+        self._assert_case(
+            _cable_reports, "test_usd_cable_state_selective_reset_and_viser"
         )
 
     @pytest.mark.usefixtures("requires_dexuni_two_way")
     def test_attached_articulation_expert_trajectory_repeats_after_reset(
-        self, tmp_path: Path
+        self, _cable_reports: dict[str, dict[str, object]]
     ) -> None:
-        _assert_cable_case_in_subprocess(
-            "test_attached_articulation_expert_trajectory_repeats_after_reset", tmp_path
+        self._assert_case(
+            _cable_reports,
+            "test_attached_articulation_expert_trajectory_repeats_after_reset",
         )
 
     def test_nonzero_joint_creation_defaults_and_targets_survive_reset(
-        self, tmp_path: Path
+        self, _cable_reports: dict[str, dict[str, object]]
     ) -> None:
-        _assert_cable_case_in_subprocess(
-            "test_nonzero_joint_creation_defaults_and_targets_survive_reset", tmp_path
+        self._assert_case(
+            _cable_reports,
+            "test_nonzero_joint_creation_defaults_and_targets_survive_reset",
         )

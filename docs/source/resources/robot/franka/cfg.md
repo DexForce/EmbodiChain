@@ -1,16 +1,11 @@
-# Franka — seven-DOF bare arms
-
 `FrankaCfg`, catalog ID `Franka`, selects a bare seven-joint arm. Both variants expose only `arm`;
 the default TCP is the flange and no end effector is attached implicitly.
 
-<div style="text-align: center;">
-  <img src="../../../_static/robots/franka/fr3_arm.png" alt="Franka bare seven-DOF arm ending at its mounting flange, without a gripper" style="height: 400px; width: auto;"/>
-  <p><b>Franka — bare arm</b> (default FR3 model)</p>
-</div>
+<a href="../../_static/robots/franka/fr3_arm.png">Reference render · Franka — bare arm (default FR3 model)</a>
 
 The image is a native OfflineRT render of the configured FR3 asset in its
 initial joint pose, ending at the mounting flange. No physics steps or tool
-attachments are used. The [render record](../../../_static/robots/franka/fr3.json)
+attachments are used. The [render record](../../_static/robots/franka/fr3.json)
 preserves source URDF hashes, named joints, camera and renderer settings.
 The original Panda variant is selected separately through `arm_model` below.
 
@@ -19,7 +14,7 @@ The original Panda variant is selected separately through `arm_model` below.
 | `fr3` (default) | Historical FR3 asset, `Franka/Panda/Panda.urdf` | FEP | `fr3_link8` |
 | `panda` | Pinned original Panda, `FrankaPandaArm/Panda/PandaExactV1.urdf` | Pink | `ee_link` |
 
-## Construction and preview
+**Construction and preview**
 
 ```python
 from embodichain.extensions.robots import FrankaCfg
@@ -38,7 +33,7 @@ embodichain preview-robot --robot Franka --variant fr3 --renderer rt
 embodichain preview-robot --robot Franka --variant panda --renderer rt
 ```
 
-## Franka and the historical FrankaPanda entry
+**Franka and the historical FrankaPanda entry**
 
 | Selection | Constructed robot | Tool ownership |
 | --- | --- | --- |
@@ -49,10 +44,9 @@ embodichain preview-robot --robot Franka --variant panda --renderer rt
 
 The legacy `FrankaPanda` name continues to select the historical FR3 asset
 family. The original Panda is selected by `FrankaCfg` with `arm_model: panda`.
-See [FrankaPanda and its native-hand setup](panda.md) for the compatibility
-constructor and a visual comparison with the explicit hand assembly.
+The native-hand assembly example below uses the same FR3 arm.
 
-## Mounting end effectors
+**Mounting end effectors**
 
 Use the same standard RobotCfg overrides as UR arms: append a `hand` URDF
 component, declare its control group, drives and initial joints, and set the
@@ -80,7 +74,7 @@ name. The separate `Robotiq2F85` archive is a different model identity and is
 not substituted. Opening conversion remains available from
 `embodichain.extensions.robots.robotiq.two_finger.robotiq85_joint_positions`.
 
-## Migration
+**Migration**
 
 `gripper`, `gripper_mount_z_m`, `gripper_mount_yaw_rad` and `tcp_offset_m` are
 removed from `FrankaCfg`; supplying them fails with assembly guidance. Use the
