@@ -338,8 +338,12 @@ def test_typed_transport_freezes_relative_target_for_acceptance(monkeypatch):
     )
 
 
-@pytest.mark.parametrize("waypoints", [False, True])
-def test_routed_transport_preserves_live_rotation(waypoints: bool) -> None:
+@pytest.mark.parametrize(
+    ("waypoints", "stroke"), [(False, False), (True, False), (False, True)]
+)
+def test_routed_transport_preserves_live_rotation(
+    waypoints: bool, stroke: bool
+) -> None:
     """Floor insertion preserves rotation without rotating the declared slot offset."""
     from embodichain.lab.task_program.semantics import SceneObjectRef
     from embodichain.lab.task_program.integrations.simulation.targets import (
@@ -353,6 +357,9 @@ def test_routed_transport_preserves_live_rotation(waypoints: bool) -> None:
         "slot",
         SceneEntityTarget("table", relative_pose=tuple(relative.flatten().tolist())),
         preserve_current_object_orientation=True,
+        cartesian_linear=stroke,
+        approach_clearance=0.08 if stroke else 0.0,
+        retract_clearance=0.04 if stroke else 0.0,
         waypoints=(
             (AbsolutePoseTarget((0.1, 0.2, 0.6), (0.0, 0.0, 0.0, 1.0)),)
             if waypoints
@@ -392,6 +399,18 @@ def test_routed_transport_preserves_live_rotation(waypoints: bool) -> None:
         call, context=context, bound=None, option_template=MoveHeldObjectOptions()
     )
     target = result.goal.object_target_pose
+    assert result.goal.cartesian_linear is stroke
+    if stroke:
+        assert target.shape == (2, 3, 4, 4)
+        torch.testing.assert_close(
+            target[:, :, 2, 3], torch.tensor([[0.5191, 0.4391, 0.4791]]).expand(2, -1)
+        )
+        target = target[:, 1]
+        with pytest.raises(ValueError, match="single scene-relative"):
+            replace(
+                route,
+                waypoints=(AbsolutePoseTarget((0.1, 0.2, 0.3), (0.0, 0.0, 0.0, 1.0)),),
+            )
     if waypoints:
         torch.testing.assert_close(
             target[:, 0, :3, 3], torch.tensor([[0.1, 0.2, 0.6], [0.1, 0.2, 0.6]])

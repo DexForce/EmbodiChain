@@ -1054,7 +1054,13 @@ def test_execution_policy_overrides_reach_runtime_without_changing_the_base(
                 },
                 "recovery": {
                     override_key: 90.0,
+                    "max_skill_retries": 0,
                     "goal_rotation_threshold": 0.75,
+                },
+                "tracking": {
+                    "in_flight_max_abs_error": 0.25,
+                    "terminal_max_abs_error": 0.12,
+                    "consecutive_violations": 2,
                 },
             },
         },
@@ -1069,6 +1075,9 @@ def test_execution_policy_overrides_reach_runtime_without_changing_the_base(
     assert preset.motion_policy.velocity_limit == 0.35
     assert preset.motion_policy.acceleration_limit == 0.4
     assert preset.motion_policy.dynamic_collision_mode.value == "off"
+    assert preset.tracking_policy.in_flight.metrics[0].tolerance == pytest.approx(0.25)
+    assert preset.tracking_policy.terminal.metrics[0].tolerance == pytest.approx(0.12)
+    assert preset.recovery_policy.max_skill_retries == 0
     assert preset.recovery_policy.skill_timeout == 90.0
     assert preset.recovery_policy.goal_rotation_threshold == 0.75
     assert preset.recovery_policy.max_replans == 3
@@ -1101,6 +1110,13 @@ def test_execution_policy_overrides_reach_runtime_without_changing_the_base(
             ValueError,
             "dynamic_collision_mode",
         ),
+        ({"tracking": {"kind": "timed"}}, ValueError, "unsupported fields.*kind"),
+        (
+            {"tracking": {"consecutive_violations": 0}},
+            ValueError,
+            "consecutive_violations",
+        ),
+        ({"recovery": {"max_skill_retries": -1}}, ValueError, "max_skill_retries"),
         ({"recovery": {"skill_timeout": 0.0}}, ValueError, "skill_timeout"),
         (None, TypeError, "overrides must be a mapping"),
     ),
@@ -2205,7 +2221,7 @@ def test_park_lowerer_and_config_keep_joint_values_in_the_profile() -> None:
         path="integration.runtime_services.registered_semantic_lowerers[0]",
     )
     options = _decode_skill_options(
-        {"kind": "move_joints"},
+        {"kind": "move_joints", "preserve_uncontrolled_joint_commands": True},
         path="policy.skill_options.simulation.park",
     )
 
@@ -2214,6 +2230,7 @@ def test_park_lowerer_and_config_keep_joint_values_in_the_profile() -> None:
     assert factory.call_id == "simulation.park"
     assert factory.target_descriptor == MoveJoints.descriptor()
     assert type(options) is MoveJointsOptions
+    assert options.preserve_uncontrolled_joint_commands
     with pytest.raises(ValueError, match="arguments must be empty"):
         lowerer.lower(
             RegisteredSemanticCall(
@@ -3129,12 +3146,15 @@ def test_scene_entity_nesting_derives_all_affordance_parents() -> None:
                 "entity_id": "cube_top",
                 "kind": "support_surface",
                 "native_name": "top",
+                "approach_clearance": 0.081,
+                "approach_object_axis": "-y",
             },
             {
                 "entity_id": "cube_inside",
                 "kind": "container",
                 "native_name": "inside",
                 "release_clearance": 0.12,
+                "approach_clearance": 0.031,
             },
         )
     )
@@ -3145,7 +3165,10 @@ def test_scene_entity_nesting_derives_all_affordance_parents() -> None:
 
     assert binding.antipodal_grasps[0].object_id == "cube"
     assert binding.support_surfaces[0].parent_id == "cube"
+    assert binding.support_surfaces[0].approach_clearance == pytest.approx(0.081)
+    assert binding.support_surfaces[0].approach_object_axis == "-y"
     assert binding.containers[0].parent_id == "cube"
+    assert binding.containers[0].approach_clearance == pytest.approx(0.031)
     assert binding.containers[0].release_clearance == pytest.approx(0.12)
 
 
@@ -5888,9 +5911,19 @@ def test_contact_path_options_decode_and_keep_inactive_identity() -> None:
     ).cartesian_approach
     assert "grasp_retract_distance" not in _canonical_value(HandOverOptions())["fields"]
     assert _canonical_value(pick)["fields"]["cartesian_lift"] is True
+    source_hold = _decode_skill_options(
+        {"kind": "hand_over", "maintain_source_grasp_command": True}, path="options"
+    )
+    assert source_hold.maintain_source_grasp_command is True
+    default_handover = _canonical_value(HandOverOptions())["fields"]
+    assert "maintain_source_grasp_command" not in default_handover
+    assert _canonical_value(source_hold)["fields"] == default_handover | {
+        "maintain_source_grasp_command": True
+    }
     for declaration in (
         {"kind": "pick_up", "cartesian_lift": 1},
         {"kind": "hand_over", "grasp_retract_distance": -0.01},
+        {"kind": "hand_over", "maintain_source_grasp_command": 1},
     ):
         with pytest.raises((ValueError, TypeError)):
             _decode_skill_options(declaration, path="options")

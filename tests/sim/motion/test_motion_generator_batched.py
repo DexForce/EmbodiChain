@@ -1125,7 +1125,8 @@ def test_ik_authored_velocity_limits_preserve_cuda_reference_type(
     torch.testing.assert_close(resolved, reference.new_tensor([0.1]))
 
 
-def test_ik_interpolation_respects_robot_per_joint_velocity_caps() -> None:
+@pytest.mark.parametrize("mode", ["adaptive", "trapezoidal"])
+def test_ik_interpolation_respects_robot_per_joint_velocity_caps(mode: str) -> None:
     limits = torch.tensor([[0.05, 1.2], [0.08, 1.4]], dtype=torch.float64)
     robot = SimpleNamespace(
         joint_names=["slow", "fast"],
@@ -1147,6 +1148,7 @@ def test_ik_interpolation_respects_robot_per_joint_velocity_caps() -> None:
         keyframes,
         MotionGenOptions(
             strategy="ik_interp",
+            interpolation_mode=mode,
             sample_count=3,
             interpolation_dt=0.1,
             control_part="arm",
@@ -1154,6 +1156,7 @@ def test_ik_interpolation_respects_robot_per_joint_velocity_caps() -> None:
         ),
     )
 
+    assert (positions.shape[1] < 60) == (mode == "trapezoidal")
     peak_velocity = (positions.diff(dim=1) / 0.1).abs().amax(dim=(0, 1))
     assert peak_velocity[0] <= 0.05 + 1.0e-6
     assert peak_velocity[1] <= 1.2 + 1.0e-6
@@ -1385,7 +1388,8 @@ class TestMotionStrategy:
         generator.robot.compute_ik.assert_not_called()
         generator.planner.plan.assert_not_called()
 
-    def test_limited_cartesian_motion_expands_exact_ik_path(self):
+    @pytest.mark.parametrize("mode", ["adaptive", "trapezoidal"])
+    def test_limited_cartesian_motion_expands_exact_ik_path(self, mode: str) -> None:
         generator = _mock_generator()
         generator.robot.compute_fk.return_value = torch.eye(4).repeat(BATCH_SIZE, 1, 1)
 
@@ -1411,6 +1415,7 @@ class TestMotionStrategy:
             targets,
             MotionGenOptions(
                 strategy="ik_interp",
+                interpolation_mode=mode,
                 sample_count=5,
                 start_qpos=torch.zeros(BATCH_SIZE, CONTROLLED_DOF),
                 control_part="arm",

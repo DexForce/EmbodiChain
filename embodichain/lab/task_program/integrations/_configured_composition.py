@@ -43,6 +43,7 @@ from .configured import (
     _decode_configured_task_program_integration,
     _decode_motion_policy,
     _decode_recovery_policy,
+    _decode_tracking_policy,
     _identifier,
     _identifier_mapping,
     _normalize_skill_options_key,
@@ -88,13 +89,20 @@ _EXECUTION_POLICY_OVERRIDE_FIELDS = {
     "motion": frozenset(
         {
             "sample_count",
+            "interpolation_mode",
+            "interpolate_position_step",
             "velocity_limit",
             "acceleration_limit",
             "dynamic_collision_mode",
             "ik_seed_mode",
         }
     ),
-    "recovery": frozenset({"skill_timeout", "goal_rotation_threshold"}),
+    "recovery": frozenset(
+        {"skill_timeout", "goal_rotation_threshold", "max_replans", "max_skill_retries"}
+    ),
+    "tracking": frozenset(
+        {"in_flight_max_abs_error", "terminal_max_abs_error", "consecutive_violations"}
+    ),
 }
 
 
@@ -331,7 +339,7 @@ def _resolve_execution_policy(
             selection.get("overrides", {}),
             path=f"{selection_path}.overrides",
             required=frozenset(),
-            optional=frozenset(_EXECUTION_POLICY_OVERRIDE_FIELDS),
+            optional=frozenset(_EXECUTION_POLICY_OVERRIDE_FIELDS) | {"timing"},
         )
     policy_path = (
         None
@@ -373,6 +381,11 @@ def _resolve_execution_policy(
         policy["recovery"], path="execution policy.recovery"
     )
     for group, values in overrides.items():
+        if group == "timing":
+            policy["timing"] = _owned_mapping(
+                values, path=f"{selection_path}.overrides.timing"
+            )
+            continue
         if group == "recovery":
             values = _normalize_recovery_policy_keys(
                 values, path=f"{selection_path}.overrides.recovery"
@@ -388,6 +401,8 @@ def _resolve_execution_policy(
         policy[group] = merged
     # Reuse the production value decoders after patching. Policy identity,
     # contracts, planner, tracking and effect assurance remain component-owned.
+    if "tracking" in overrides:
+        _decode_tracking_policy(policy["tracking"], path="execution policy.tracking")
     _decode_motion_policy(policy["motion"], path="execution policy.motion")
     _decode_recovery_policy(policy["recovery"], path="execution policy.recovery")
     if "planner" in policy:
@@ -775,6 +790,8 @@ def _compose_integration_payload(
         "effect_assurance": deepcopy(policy["effect_assurance"]),
         "effect_monitors": deepcopy(profile["effect_monitors"]),
     }
+    if "timing" in policy:
+        preset["timing"] = deepcopy(policy["timing"])
     if "planner" in policy:
         preset["required_planner"] = deepcopy(policy["planner"]["type"])
     elif "required_planner" in policy:

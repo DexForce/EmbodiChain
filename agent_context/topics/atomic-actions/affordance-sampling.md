@@ -49,6 +49,9 @@ register an Antipodal generator and keep planning read-only. For a bound hand th
 validator applies the mounted joint drives and link contact properties under
 their native URDF names.
 Changing a finger gain, effort limit or pad friction selects a new cache entry.
+A configured object-local pickup or receiving pose selects the exact contact
+pose for that phase. It needs no sampled labels for the calibrated phase.
+The primitive still plans the approach and verifies its physical effects.
 PickUp, AxisAlign, HandOver, Slide, OpenDoor and CoordinatedPickment first
 filter the final calibrated TCP +Z against the requested direction in the
 current scene. The default cone has a 20° half-angle. Surviving labels pass

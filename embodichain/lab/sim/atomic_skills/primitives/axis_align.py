@@ -301,7 +301,10 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
                 request, context, message="Failed to resolve a grasp pose."
             )
 
-        if not isinstance(grasp_sample, RankedGraspSample):
+        if (
+            not isinstance(grasp_sample, RankedGraspSample)
+            and grasp_sample.metadata.get("source") != "calibrated"
+        ):
             grasp_xpos = find_symmetric_nearest_xpos(
                 grasp_sample.poses,
                 reference_xpos=self.robot.compute_fk(
@@ -462,6 +465,13 @@ class AxisAlign(AtomicSkill[AxisAlignGoal, AxisAlignOptions]):
                 success=torch.ones(self.num_envs, dtype=torch.bool, device=self.device),
                 poses=grasp_xpos,
                 metadata={"source": "explicit"},
+            )
+
+        if affordance.pick_object_to_eef is not None:
+            return AffordanceSample(
+                success=torch.ones(self.num_envs, dtype=torch.bool, device=self.device),
+                poses=object_pose @ affordance.pick_object_to_eef.to(object_pose),
+                metadata={"source": "calibrated"},
             )
 
         obj_longest_axis = None

@@ -61,6 +61,58 @@ def interpolate_minimum_jerk(
     Raises:
         ValueError: If shapes, counts, timing, limits, or values are invalid.
     """
+    return _interpolate_joint_segments(
+        trajectory,
+        minimum_sample_count,
+        step_dt,
+        velocity_limit,
+        acceleration_limit,
+        trapezoidal=False,
+    )
+
+
+def _trapezoid_timing(
+    displacement: torch.Tensor, speed: torch.Tensor, acceleration: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return durations and ramp fractions for a shared rest-to-rest time law.
+
+    All rows and axes of one segment follow the same normalized progress.
+    Cruise plus one ramp takes at least max(distance / speed). The other
+    ramp needs max(distance / acceleration) divided by that duration.
+    For a short move, the two ramps meet in a triangular profile.
+    """
+    distance = displacement.amax(dim=0)
+    accel_time_sq = (distance / acceleration).amax(dim=-1)
+    cruise_and_ramp = torch.maximum(
+        (distance / speed).amax(dim=-1), accel_time_sq.sqrt()
+    )
+    ramp = accel_time_sq / torch.where(cruise_and_ramp > 0, cruise_and_ramp, 1.0)
+    duration = cruise_and_ramp + ramp
+    fraction = ramp / torch.where(duration > 0, duration, 1.0)
+    return duration, torch.where(duration > 0, fraction, 0.5)
+
+
+def _trapezoid_progress(
+    sample_count: int, ramp: torch.Tensor, *, dtype: torch.dtype
+) -> torch.Tensor:
+    """Sample normalized progress symmetrically to preserve both endpoints."""
+    t = torch.linspace(0.0, 1.0, sample_count, dtype=torch.float64, device=ramp.device)
+    u = torch.minimum(t, 1.0 - t)
+    r = ramp.to(dtype=t.dtype)
+    progress = torch.where(u < r, 0.5 * u.square() / r, u - 0.5 * r) / (1.0 - r)
+    return torch.where(t <= 0.5, progress, 1.0 - progress).to(dtype)
+
+
+def _interpolate_joint_segments(
+    trajectory: torch.Tensor,
+    minimum_sample_count: int,
+    step_dt: float,
+    velocity_limit: float | torch.Tensor,
+    acceleration_limit: float | torch.Tensor,
+    *,
+    trapezoidal: bool,
+) -> torch.Tensor:
+    """Size rest-to-rest segments and certify the emitted discrete samples."""
     if trajectory.ndim != 3 or not trajectory.is_floating_point():
         raise ValueError("trajectory must be floating point with shape (B, N, D).")
     if trajectory.shape[1] == 0 or trajectory.shape[2] == 0:
@@ -133,25 +185,32 @@ def interpolate_minimum_jerk(
         torch.ones_like(velocity_limits),
         velocity_limits,
     )
-    # For p(u)=10u^3-15u^4+6u^5, max(p')=1.875 and
-    # max(abs(p''))=10/sqrt(3) ~= 5.7735.
-    duration_from_velocity = (1.875 * delta / safe_velocity_limits.view(1, 1, -1)).amax(
-        dim=-1
-    )
-    duration_from_acceleration = torch.sqrt(
-        (10.0 / math.sqrt(3.0)) * delta / acceleration_limits.view(1, 1, -1)
-    ).amax(dim=-1)
-    required = torch.ceil(
-        torch.maximum(duration_from_velocity, duration_from_acceleration)
-        / float(step_dt)
-    ).to(torch.int64)
+    ramps = None
+    if trapezoidal:
+        duration, ramps = _trapezoid_timing(
+            delta, safe_velocity_limits, acceleration_limits
+        )
+        required = torch.ceil(duration / float(step_dt)).to(torch.int64)[None]
+    else:
+        # For p(u)=10u^3-15u^4+6u^5, max(p')=1.875 and
+        # max(abs(p''))=10/sqrt(3) ~= 5.7735.
+        duration_from_velocity = (
+            1.875 * delta / safe_velocity_limits.view(1, 1, -1)
+        ).amax(dim=-1)
+        duration_from_acceleration = torch.sqrt(
+            (10.0 / math.sqrt(3.0)) * delta / acceleration_limits.view(1, 1, -1)
+        ).amax(dim=-1)
+        required = torch.ceil(
+            torch.maximum(duration_from_velocity, duration_from_acceleration)
+            / float(step_dt)
+        ).to(torch.int64)
     interval_counts = required.amax(dim=0).clamp_min(1)
 
     def validate_interval_budget() -> None:
         total_intervals = int(interval_counts.sum().item())
         if total_intervals > _MAX_MINIMUM_JERK_INTERVALS:
             raise ValueError(
-                "minimum-jerk interpolation requires "
+                f"{'trapezoidal' if trapezoidal else 'minimum-jerk'} interpolation requires "
                 f"{total_intervals} control intervals, exceeding the safety "
                 f"limit of {_MAX_MINIMUM_JERK_INTERVALS}. Increase the motion "
                 "limits or reduce the keyframe displacement."
@@ -181,10 +240,14 @@ def interpolate_minimum_jerk(
     def build_positions() -> torch.Tensor:
         segments = [trajectory[:, :1]]
         for index, count in enumerate(interval_counts.tolist()):
-            blend = _minimum_jerk_progress(
-                count + 1,
-                device=trajectory.device,
-                dtype=torch.float64,
+            blend = (
+                _trapezoid_progress(count + 1, ramps[index], dtype=torch.float64)
+                if ramps is not None
+                else _minimum_jerk_progress(
+                    count + 1,
+                    device=trajectory.device,
+                    dtype=torch.float64,
+                )
             )
             start = trajectory[:, index : index + 1].to(torch.float64)
             end = trajectory[:, index + 1 : index + 2].to(torch.float64)

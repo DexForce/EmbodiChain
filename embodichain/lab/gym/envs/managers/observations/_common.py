@@ -242,14 +242,19 @@ def _get_evaluation_state(
         return _evidence(env).sample(env, parts[1], parts[2])
     if parts[0] == "fluids":
         _, fluid_uid, receiver_uid, quantity = parts
-        cfg = env.cfg.observations.received_volume
-        if cfg.func is not get_fluid_volume_in_region or [
-            e.uid for e in cfg.params["entity_cfgs"]
-        ] != [fluid_uid, receiver_uid]:
+        candidates = [
+            term
+            for term in vars(env.cfg.observations).values()
+            if getattr(term, "func", None) is get_fluid_volume_in_region
+            and [entity.uid for entity in term.params["entity_cfgs"]]
+            == [fluid_uid, receiver_uid]
+        ]
+        if len(candidates) != 1:
             raise ValueError(
-                "Fluid volume rule requires the matching receiver observation."
+                f"Fluid volume rule requires one observation for {fluid_uid!r} "
+                f"in receiver {receiver_uid!r}; found {len(candidates)}."
             )
-        values = cfg.func(env, obs, **cfg.params)
+        values = get_fluid_volume_in_region(env, obs, **candidates[0].params)
         descriptor = ObservationDescriptor(
             f"{fluid_uid}/{receiver_uid}",
             quantity,

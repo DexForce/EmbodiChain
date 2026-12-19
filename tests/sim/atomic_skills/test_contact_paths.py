@@ -437,3 +437,53 @@ def test_velocity_qualification_also_rejects_an_unsafe_continued_grasp(monkeypat
 def test_contact_goal_keeps_pickup_and_placement_intents_distinct(goal, phases):
     with pytest.raises(ValueError):
         goal("fixture", phases)
+
+
+def test_contact_pair_is_synchronized_and_rejects_either_unavailable_landmark() -> None:
+    """Both pinches use one snapshot and only jointly observable rows can move."""
+    from embodichain.lab.sim.atomic_skills import CoordinatedPlacement, SkillInvocation
+    from embodichain.lab.sim.atomic_skills.primitives.coordinated_placement import (
+        CoordinatedPlacementGoal,
+        _CoordinatedContactGoal,
+    )
+    from .test_actions import (
+        _dual_motion_generator,
+        _dual_binding,
+        _dual_context,
+        _plan_action,
+    )
+
+    class Pair(_GeometrySource):
+        def resolve(self, phase, request, context, active_mask):
+            seen.append((phase.target, id(context)))
+            mask = active_mask.clone()
+            if phase.target == "far":
+                mask[1] = False
+            return super().resolve(phase, request, context, mask)
+
+    seen = []
+    source = Pair()
+    action = _bind_action(_dual_motion_generator(), CoordinatedPlacement())
+    _ACTION_ENGINES[id(action)].planning_services.register_contact_source(
+        "cloth", source
+    )
+    context = _dual_context()
+    invocation = SkillInvocation(
+        skill_id="coordinated_placement",
+        goal=CoordinatedPlacementGoal(
+            None, None, contact=_CoordinatedContactGoal("cloth", "near", "far")
+        ),
+        binding=_dual_binding(action, "placing", "support"),
+        motion_policy=MotionPolicy(strategy="ik_interp", dynamic_collision_mode="off"),
+        recovery_policy=RecoveryPolicy(max_replans=0, max_skill_retries=0),
+    )
+    plan = _plan_action(action, invocation, context)
+    assert seen == [("near", id(context)), ("far", id(context))]
+    assert plan.plan_success.tolist() == [True, False]
+    assert {t.target_id for t in plan.commands.targets} == {
+        "left_arm",
+        "right_arm",
+        "left_hand",
+        "right_hand",
+    }
+    assert not plan.expected_effects.held_object_updates

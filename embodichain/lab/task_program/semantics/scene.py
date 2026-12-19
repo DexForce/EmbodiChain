@@ -93,6 +93,16 @@ class AmbiguousSceneAffordanceError(ValueError):
     """Raised when compatible affordances lack one explicitly scoped default."""
 
 
+def _approach_height(height: float | None) -> float | None:
+    if height is None:
+        return None
+    if isinstance(height, bool) or not isinstance(height, (int, float)):
+        raise TypeError("approach_clearance must be a number.")
+    if not math.isfinite(height) or height < 0.0:
+        raise ValueError("approach_clearance must be finite and non-negative.")
+    return float(height)
+
+
 @dataclass
 class SupportSurfaceAffordance(Affordance):
     """Typed target frame for placing an object's origin on a support surface.
@@ -104,11 +114,25 @@ class SupportSurfaceAffordance(Affordance):
     Args:
         minimum_confidence: Minimum confidence accepted while resolving the
             late-bound target pose.
+        approach_object_axis: Signed local axis pointing out along the support.
+        approach_clearance: Optional distance above the release pose in metres
+            for approaching this support. The release pose is unchanged.
     """
 
     minimum_confidence: float = 0.0
+    approach_clearance: float | None = None
+    approach_object_axis: str | None = None
 
     def __post_init__(self) -> None:
+        if self.approach_object_axis is not None:
+            if (
+                self.approach_object_axis not in ("x", "-x", "y", "-y", "z", "-z")
+                or self.approach_clearance is None
+            ):
+                raise ValueError(
+                    "approach_object_axis requires an object axis and approach_clearance."
+                )
+        self.approach_clearance = _approach_height(self.approach_clearance)
         if isinstance(self.minimum_confidence, bool) or not isinstance(
             self.minimum_confidence,
             (int, float),
@@ -130,6 +154,7 @@ class ContainerAffordance(Affordance):
     Args:
         minimum_confidence: Minimum confidence accepted while resolving the
             late-bound target pose.
+        approach_clearance: Optional vertical approach distance in metres.
         release_clearance: Non-negative distance in metres added along the
             target frame's local positive z-axis while releasing the object.
             The registered pose remains the final semantic object target; this
@@ -139,8 +164,10 @@ class ContainerAffordance(Affordance):
 
     minimum_confidence: float = 0.0
     release_clearance: float = 0.0
+    approach_clearance: float | None = None
 
     def __post_init__(self) -> None:
+        self.approach_clearance = _approach_height(self.approach_clearance)
         if isinstance(self.minimum_confidence, bool) or not isinstance(
             self.minimum_confidence,
             (int, float),

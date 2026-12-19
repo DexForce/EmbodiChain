@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
+import math
 import torch
 from embodichain.lab.sim.atomic_skills import (
     SceneEntityPose,
@@ -72,6 +73,9 @@ class HeldObjectTransportRoute:
         pose: Immutable absolute or scene-relative pose declaration.
         preserve_current_object_orientation: Retain the observed carried-object rotation.
         waypoints: Optional object-pose waypoints visited before the final pose.
+        cartesian_linear: Follow the direct Cartesian tool path to the target.
+        approach_clearance: Approach height above a scene contact in metres.
+        retract_clearance: Lift after reaching a contact, retaining the object.
     """
 
     object_id: str
@@ -79,12 +83,30 @@ class HeldObjectTransportRoute:
     pose: AbsolutePoseTarget | SceneEntityTarget
     preserve_current_object_orientation: bool = False
     waypoints: tuple[AbsolutePoseTarget | SceneEntityTarget, ...] = ()
+    approach_clearance: float = 0.0
+    retract_clearance: float = 0.0
+    cartesian_linear: bool = False
 
     def __post_init__(self) -> None:
         _identifier(self.object_id, field_name="object_id")
         _identifier(self.target_id, field_name="target_id")
         if type(self.preserve_current_object_orientation) is not bool:
             raise TypeError("preserve_current_object_orientation must be a bool.")
+        if type(self.cartesian_linear) is not bool:
+            raise TypeError("cartesian_linear must be a boolean.")
+        for distance in (self.approach_clearance, self.retract_clearance):
+            if (
+                isinstance(distance, bool)
+                or not math.isfinite(distance)
+                or distance < 0.0
+            ):
+                raise ValueError("Contact clearance must be finite and nonnegative.")
+        if (self.approach_clearance or self.retract_clearance) and (
+            self.waypoints or type(self.pose) is not SceneEntityTarget
+        ):
+            raise ValueError(
+                "Contact clearances require a single scene-relative target."
+            )
         resolve_pose_target(self.pose)
         object.__setattr__(self, "pose", self.pose.snapshot())
         if type(self.waypoints) is not tuple:
@@ -153,7 +175,12 @@ class _RoutedMoveHeldObjectLowerer(RegisteredSemanticLowerer):
         route = self._route(call)
         declarations = (*route.waypoints, route.pose)
         targets = [resolve_pose_target(value) for value in declarations]
-        if route.preserve_current_object_orientation or route.waypoints:
+        if (
+            route.preserve_current_object_orientation
+            or route.waypoints
+            or route.approach_clearance
+            or route.retract_clearance
+        ):
             # Absolute declarations resolve on the host while scene-relative
             # ones resolve on the planning device; stacking needs one device.
             targets = [
@@ -176,8 +203,26 @@ class _RoutedMoveHeldObjectLowerer(RegisteredSemanticLowerer):
             )
             for value in targets:
                 value[..., :3, :3] = observed[..., :3, :3]
-        target = torch.stack(targets, dim=1) if route.waypoints else targets[0]
-        return _held_transport_lowering(route.object_id, target)
+        if route.approach_clearance or route.retract_clearance:
+            # Derive the contact stroke from the observed support normal. The
+            # held object may have an unrelated orientation, as with a mallet.
+            support = resolve_pose_goal(
+                SceneEntityPose(route.pose.entity_id), context, name="contact support"
+            )
+            normal = support[..., :3, 2]
+            contact = targets[0]
+            if route.approach_clearance:
+                start = contact.clone()
+                start[..., :3, 3] += route.approach_clearance * normal
+                targets.insert(0, start)
+            if route.retract_clearance:
+                end = contact.clone()
+                end[..., :3, 3] += route.retract_clearance * normal
+                targets.append(end)
+        target = torch.stack(targets, dim=1) if len(targets) > 1 else targets[0]
+        return _held_transport_lowering(
+            route.object_id, target, cartesian_linear=route.cartesian_linear
+        )
 
     def pick_lookahead_targets(
         self,

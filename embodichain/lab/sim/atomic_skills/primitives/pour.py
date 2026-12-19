@@ -107,14 +107,23 @@ class PourTarget:
             points out of the mouth when the source is upright.
         receiver_radius: Usable circular opening radius, in metres.
         mouth_radius: Conservative source mouth radius, in metres.
+        stream_offset: Horizontal travel of liquid for this source/receiver
+            pair in metres. If omitted, use the skill profile estimate.
     """
 
     receiver_pose: PoseGoalValue
     source_mouth_pose: torch.Tensor
     receiver_radius: float
     mouth_radius: float
+    stream_offset: float | None = None
 
     def __post_init__(self) -> None:
+        if self.stream_offset is not None and (
+            isinstance(self.stream_offset, bool)
+            or not math.isfinite(self.stream_offset)
+            or self.stream_offset < 0.0
+        ):
+            raise ValueError("stream_offset must be finite and non-negative.")
         validate_pose_goal(self.receiver_pose, "receiver_pose", allow_waypoints=False)
         if isinstance(self.receiver_pose, torch.Tensor):
             _validate_frame(self.receiver_pose, "receiver_pose")
@@ -197,6 +206,9 @@ class PourOptions(SkillOptions):
     approach_distance: float = 0.04
     """Extra lateral clearance outside the receiving opening before tilt."""
 
+    stream_offset: float = 0.0
+    """Expected horizontal travel of the stream along the tilt direction, in metres."""
+
     max_rotation_step: float = math.pi / 36
     """Maximum angular spacing of mouth-compensated Cartesian keyframes."""
 
@@ -221,6 +233,12 @@ class PourOptions(SkillOptions):
             value = getattr(self, name)
             if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive.")
+        if (
+            isinstance(self.stream_offset, bool)
+            or not math.isfinite(self.stream_offset)
+            or self.stream_offset < 0.0
+        ):
+            raise ValueError("stream_offset must be finite and non-negative.")
         if self.max_mouth_height < self.mouth_height:
             raise ValueError("max_mouth_height must be at least mouth_height.")
         if self.max_rotation_step > math.pi / 12:
@@ -507,19 +525,37 @@ class Pour(AtomicSkill[PourGoal, PourOptions]):
         height = (options.clearance - lowest).clamp_min(options.mouth_height)
         height += height_offset
         heights = height[:, None].expand(-1, count + 1)
+        if options.rotate_angle > math.pi / 2:
+            # A narrow-necked vessel needs to tip past horizontal. Use the
+            # current angular envelope to lower its opening as the base rises.
+            # The rotated box bounds every point of the source at each angle.
+            angles = fractions * options.rotate_angle
+            bottom = (
+                cosine[:, None] * angles.cos()[None, :, None]
+                + sine[:, None] * angles.sin()[None, :, None]
+            ).amin(-1)
+            heights = (options.clearance - bottom).clamp_min(options.mouth_height)
+            heights = heights + height_offset
         valid = (cos > 0.5) & (height <= options.max_mouth_height)
         planar = (
             relative - (relative * mouth[:3, 2]).sum(-1, keepdim=True) * mouth[:3, 2]
         )
         radius = torch.linalg.vector_norm(planar, dim=-1).amax(-1)
+        stream_offset = (
+            options.stream_offset
+            if target.stream_offset is None
+            else target.stream_offset
+        )
         stand_off = target.receiver_radius + radius + options.approach_distance
         progress = ((fractions - 0.2) / 0.6).clamp(0, 1)
         progress = progress.square() * (3 - 2 * progress)
         mouth_positions = (
             receiver[:, None, :3, 3]
             - direction[:, None]
-            * stand_off[:, None, None]
-            * (1 - progress)[None, :, None]
+            * (
+                stand_off[:, None, None] * (1 - progress)[None, :, None]
+                + stream_offset * progress[None, :, None]
+            )
             + normal[:, None] * heights[:, :, None]
         )
         poses = current[:, None].expand(-1, count + 1, -1, -1).clone()
@@ -559,8 +595,8 @@ class Pour(AtomicSkill[PourGoal, PourOptions]):
     ) -> SkillPlan:
         """Try bounded heights while keeping accepted rows independently."""
         options = request.skill_options
-        if not 0 < options.rotate_angle <= math.pi / 2:
-            raise ValueError("Targeted Pour requires a positive tilt of at most pi/2.")
+        if not 0 < options.rotate_angle <= math.pi:
+            raise ValueError("Targeted Pour requires a positive tilt of at most pi.")
         if (
             vertices is None
             or not vertices.numel()
@@ -645,8 +681,12 @@ class Pour(AtomicSkill[PourGoal, PourOptions]):
                         context.require_control_dt(),
                     )
                 valid &= planned
+                if not (valid & ~success).any():
+                    break
                 parts.append(arm)
                 seed = arm[:, -1]
+            if len(parts) != len(paths):
+                continue
             take = valid & ~success
             if selected is None:
                 selected = parts
