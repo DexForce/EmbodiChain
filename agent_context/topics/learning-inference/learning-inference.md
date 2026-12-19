@@ -10,9 +10,9 @@ model factories, input preprocessing and robot/task state.
 The opt-in submodule `embodichain.learning.inference.nmg` owns NMG deployment
 without importing the simulator or official extensions. `NeuralMotionGenerator`
 owns the verified graph, physical limits and single-step integration. It accepts
-per-tick targets and caller-owned `NMGState` via `step()`. Fixed-goal `rollout()`
-and borrowed `MotionRuntime` sessions keep waypoint progress separate and
-reuse that executor. See [neural provider routing](../motion-planning/planner-details.md#neural-provider-adapter)
+per-tick targets and caller-owned `NMGState` via `step()`. Each `rollout()`
+keeps waypoint progress local to the call and shares the same graph and
+integration path. See [neural provider routing](../motion-planning/planner-details.md#neural-provider-adapter)
 for scene binding and retiming.
 
 Inputs and outputs are flat named tensor mappings. Signature validation checks

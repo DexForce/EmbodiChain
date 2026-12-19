@@ -28,15 +28,13 @@ limits. It is also the built-in provider returned by `NeuralPlanner` for
 | --- | --- | --- |
 | `model.step(observation, target, state)` | The caller supplies a new reference on every tick | The caller carries `NMGState` at the model control interval |
 | `model.rollout(...)` | The model advances an ordered sequence on arrival | Each call starts an independent sequence with a step budget |
-| `model.session()` | A resettable sequence advances from measured observations | A `MotionRuntime` borrows the same graph until the session closes |
 | `planner.plan(...)` | The planner packs scene targets and supplies forward kinematics | The provider runs `rollout()` and the planner retimes its result by default |
 
 `ModelBundle` verifies the manifest and exports. Both control paths use the
 same `TensorGraphExecutor`, velocity bounds and trapezoidal integration.
 `model(inputs)` exposes the full named graph signature and returns only the
 normalized action. Construct the model on its execution device and close it
-after all sessions finish. When borrowing `planner.provider`, let the planner
-close it.
+after the last call. When using `planner.provider`, let the planner close it.
 
 ## Track moving targets
 
@@ -86,6 +84,15 @@ model serve interleaved requests. For two identical arms, stack their rows
 in one batch and supply each arm's local reference on the same tick.
 The task controls phase differences and any physical interaction.
 
+For a fixed route with measured feedback, the caller owns the waypoint index.
+Keep passing the current goal to `step()` with `stop_required=True`. After each
+command, read the robot again, check the required position, orientation or
+joint tolerances and check the settling speed. Advance the goal only when
+these checks pass. Preserve `state` across goal changes and disturbances.
+The `closed-loop-perturbation` examples use this pattern with the model's
+commanded velocity and measured joint positions. Passing `joint_velocity`
+explicitly can change tracking accuracy depending on the feedback delay.
+
 ```bash
 embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot franka --format pt2
 embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot piper --format onnx --modality joint
@@ -116,41 +123,48 @@ amplitude and both time delays.
 
 ## Roll out fixed waypoints
 
-For a standalone rollout, pack positions, xyzw quaternions and joints as
-(B, K, 3), (B, K, 4) and (B, K, J). The boolean mask has shape (B, K, 3)
-with columns for position, orientation and joints. Provide an int64 count per
-row and a function mapping joints to (B, 4, 4) policy-frame TCP transforms.
-For example, the following uses two joint targets per arm and waits for both
-arms at each waypoint. Here `q`, `first` and `last` have shape (2, J).
+Use `targets` to supply a sequence of stops. Each entry uses the position,
+quaternion or joint fields from `step()` and may specify per-row modality
+masks. Each entry is a valid stop for every row. The `valid` and
+`stop_required` flags belong to live tracking. The FK callback maps model
+joints to (B, 4, 4) policy-frame TCP transforms.
+
+This example assumes `q`, `first` and `last` have shape (2, J). The two arms
+wait for each other at each stop. A new call starts from `initial_q` at
+rest and leaves any live tracking states untouched.
 
 ```python
-import torch
 from embodichain.learning.inference.nmg import NeuralMotionGenerator
 
 with NeuralMotionGenerator.from_pretrained("franka", device=q.device) as model:
-    goals = torch.stack((first, last), dim=1)
-    quat = q.new_zeros(2, 2, 4)
-    quat[..., 3] = 1
-    mask = torch.zeros(2, 2, 3, device=q.device, dtype=torch.bool)
-    mask[..., 2] = True
     result = model.rollout(
         initial_q=q,
-        goal_position=q.new_zeros(2, 2, 3),
-        goal_quaternion=quat,
-        goal_joint_position=goals,
-        goal_mask=mask,
-        goal_count=torch.full((2,), 2, device=q.device, dtype=torch.long),
+        targets=[
+            {"target_joint_position": first},
+            {"target_joint_position": last},
+        ],
         forward_kinematics=policy_frame_fk,
         groups=((0, 1),),
     )
 ```
 
 Omit `groups` for independent progress. Groups partition the batch, and each
-group must have equal goal counts. Each fixed target requests a stop.
-`result.arrival_indices` records individual visits, while
-`result.completion_indices` records releases after any group wait. Check
-`result.success` and use `result.lengths` to exclude padding. The standalone
-rollout keeps nominal policy time, with optional finer sampling via `sample_dt`.
+group must have equal goal counts. `result.arrival_indices` records individual
+visits, while `result.completion_indices` records releases after any group wait.
+Check `result.success` and use `result.lengths` to exclude padding. Unreached
+indices are -1. The standalone rollout keeps nominal policy time, with
+optional finer sampling via `sample_dt`.
+
+For variable counts across rows or already packed planner inputs, omit
+`targets` and pass all five tensors below. The planner uses this form.
+
+| Argument | Shape and contents |
+| --- | --- |
+| `goal_position` | (B, K, 3) TCP positions in metres |
+| `goal_quaternion` | (B, K, 4) TCP orientations in xyzw order |
+| `goal_joint_position` | (B, K, J) model-order joints in radians |
+| `goal_mask` | (B, K, 3) boolean flags for position, orientation and joints |
+| `goal_count` | (B,) int64 count of valid leading goals for each row |
 
 ## Configure the scene planner
 
@@ -197,7 +211,7 @@ options = NeuralPlanOptions(
 For nominal timestamps set `"trajectory": {"constraints": None}` in
 `provider_config` and leave request constraints unset. The raw rollout is also
 available alongside a retimed plan in `result.policy_rollout_positions`.
-Live feedback commands come directly from the policy runtime. Offline
+Live feedback commands come directly from `step()`. Offline
 retiming limits do not constrain those online commands.
 
 ## PT2 input gradients
@@ -237,7 +251,7 @@ with bundle.load_executor(device="cpu") as policy:
 
 For a local bundle, use `ModelBundle.load(directory)` and explicitly pass
 `"pt2"` to `load_executor`. For a rollout, set `enable_grad=True` when creating
-the runtime or the planner. This selects PT2 when the format is omitted.
+the model or the planner. This selects PT2 when the format is omitted.
 The following example assumes the demo's FR3 robot is at its home position.
 
 ```python

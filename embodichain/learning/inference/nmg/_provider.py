@@ -29,7 +29,7 @@ from embodichain.neural_planning import (
     NeuralTrajectoryOptions,
 )
 from ._bundle import ModelBundle
-from ._model import NeuralMotionGenerator, TaskConfig, _runtime_format
+from ._model import NeuralMotionGenerator, TaskConfig, _select_format
 
 _ALLOWED_PROVIDER_FIELDS = frozenset(
     {
@@ -69,7 +69,7 @@ def create_provider(
             f"Built-in NMG provider supports format='onnx' or 'pt2' (received {fmt!r})"
         )
     enable_grad = cast(bool, config.get("enable_grad", False))
-    selected_fmt = _runtime_format(cast(str | None, fmt), enable_grad)
+    selected_fmt = _select_format(cast(str | None, fmt), enable_grad)
     digest = config.get("expected_manifest_sha256")
     if digest is not None and not isinstance(digest, str):
         raise TypeError("expected_manifest_sha256 must be a string")

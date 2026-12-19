@@ -48,8 +48,10 @@ The planner uses `rollout()` for fixed sequences. To refresh a target every
 control tick, use the same built-in model via `planner.provider.step()` in
 model coordinates. Carry the returned state between observations.
 See [moving targets](../../../../resources/models/policy/nmg.md#track-moving-targets)
-for the coordinate and timing requirements. A fixed sequence with live
-feedback can borrow the loaded graph via `planner.provider.session()`.
+for the coordinate and timing requirements. For a fixed sequence with live
+feedback, keep calling `step()` on the current goal with `stop_required=True`
+until the measured pose and speed meet the task tolerances. Keep the state
+when advancing to the next goal.
 
 `planner.model_spec` exposes complete goal capacity, visible window capacity,
 modalities, joint names and batch limits. Complete target sequences are never

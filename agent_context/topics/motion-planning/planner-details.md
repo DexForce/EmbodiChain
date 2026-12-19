@@ -234,11 +234,11 @@ or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
 The built-in provider is `NeuralMotionGenerator`. Dynamic `step()` accepts one
 target per row at each tick and carries explicit `NMGState` across calls.
-`plan()` delegates to `rollout()` for fixed sequences. A `MotionRuntime` session
-owns progress, paired waits and deadlines. Borrow via `model.session()` for
-feedback against a fixed sequence. Both paths reuse the same graph and
-integration. A standalone PT2 executor follows PyTorch grad mode with frozen
-weights. Runtime and provider rollouts require `enable_grad=True` for input
+For live feedback the host decides when to advance from the measured state.
+`plan()` delegates to `rollout()` for fixed sequences. The rollout owns its
+progress, paired waits and deadlines locally. Both paths reuse the graph and
+second-order integration. A standalone PT2 executor follows PyTorch grad mode
+with frozen weights. The model and planner require `enable_grad=True` for input
 gradients and still respect `torch.no_grad()`. Goal switches, active constraints
 and sample counts remain discrete. See the [NMG guide](../../../docs/source/resources/models/policy/nmg.md).
 The single-file `download_neural_planner_checkpoint()` API remains in
@@ -289,7 +289,7 @@ window. The benchmark owns case identities, scoring and retiming budgets.
 Raw and retimed results remain distinct rows. The [NMG examples](../../../examples/sim/motion/planners/nmg/README.md)
 use the built-in provider and the planner's scene transforms for feedback.
 Check the provider facade in `tests/sim/motion/planners/test_neural_provider.py`,
-the runtime in `tests/sim/motion/planners/test_nmg_onnx_provider.py` and graph
+the NMG model in `tests/sim/motion/planners/test_nmg_onnx_provider.py` and graph
 execution in `tests/learning/inference/test_executor.py`.
 
 ### cuRobo backend and import isolation

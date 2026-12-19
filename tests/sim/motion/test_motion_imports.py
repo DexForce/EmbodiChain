@@ -31,7 +31,7 @@ assert "nmg" in planner_registry.neural_provider_names()
 assert "torch" not in sys.modules
 from embodichain import neural_planning
 assert "embodichain.learning.inference.nmg" not in sys.modules
-from embodichain.learning.inference.nmg import ModelBundle, MotionRuntime
+from embodichain.learning.inference.nmg import ModelBundle, NeuralMotionGenerator
 assert not any(
     name.startswith(("embodichain.lab", "embodichain.extensions", "dexsim", "nmg", "onnxruntime", "warp", "newton"))
     for name in sys.modules

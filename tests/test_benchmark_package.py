@@ -489,12 +489,12 @@ class NoSimulation(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, NoSimulation())
 import torch
 from tensordict import TensorDict
-from embodichain.learning.inference.nmg import ModelBundle, MotionRuntime
+from embodichain.learning.inference.nmg import ModelBundle, NeuralMotionGenerator
 from embodichain.learning.rl.policies import ActorCritic, ContactPrediction, TemporalActor, build_policy
 from embodichain.compute.geometry import signed_distance_to_polygon
 from embodichain.compute.kinematics import URDFGravityCompensation
 from embodichain.data.resources import snapshot_urdf_resources
-for cls in (ModelBundle, MotionRuntime, ActorCritic, ContactPrediction, TemporalActor, signed_distance_to_polygon, URDFGravityCompensation, snapshot_urdf_resources):
+for cls in (ModelBundle, NeuralMotionGenerator, ActorCritic, ContactPrediction, TemporalActor, signed_distance_to_polygon, URDFGravityCompensation, snapshot_urdf_resources):
     assert Path(inspect.getfile(cls)).is_relative_to(target)
 policy = build_policy({
     'name': 'actor_critic',

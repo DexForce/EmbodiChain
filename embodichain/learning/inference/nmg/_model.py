@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Concatenate, ParamSpec, Protocol, TypeVar
+from typing import Concatenate, ParamSpec, TypeVar
 
 import torch
 from torch import nn
@@ -33,11 +33,17 @@ from embodichain.neural_planning import (
     NeuralSceneBinding,
     NeuralTrajectoryOptions,
 )
+from embodichain.utils.math import quat_from_matrix
 from ._bundle import ModelBundle
 from ._kinodynamics import _integrate_joints
-
-if TYPE_CHECKING:
-    from ._runtime import MotionRuntime
+from ._waypoints import (
+    _goal_reached,
+    _goal_window,
+    _group_indices,
+    _pack_waypoints,
+    _tracking_window,
+    _upsample_positions,
+)
 
 
 @dataclass(frozen=True)
@@ -74,29 +80,24 @@ class NMGCommand:
     normalized_action: torch.Tensor
 
 
-class _GradOwner(Protocol):
-    enable_grad: bool
-
-
-_T = TypeVar("_T", bound=_GradOwner)
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 
 
-def _runtime_grad(
-    method: Callable[Concatenate[_T, _P], _R],
-) -> Callable[Concatenate[_T, _P], _R]:
+def _model_grad(
+    method: Callable[Concatenate[NeuralMotionGenerator, _P], _R],
+) -> Callable[Concatenate[NeuralMotionGenerator, _P], _R]:
     """Never turn autograd back on inside a caller's no_grad context."""
 
     @wraps(method)
-    def call(self: _T, /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
+    def call(self: NeuralMotionGenerator, /, *args: _P.args, **kwargs: _P.kwargs) -> _R:
         with torch.set_grad_enabled(self.enable_grad and torch.is_grad_enabled()):
             return method(self, *args, **kwargs)
 
     return call
 
 
-def _runtime_format(format: str | None, enable_grad: bool) -> str | None:
+def _select_format(format: str | None, enable_grad: bool) -> str | None:
     if type(enable_grad) is not bool:
         raise TypeError("enable_grad must be a bool")
     if enable_grad:
@@ -104,57 +105,6 @@ def _runtime_format(format: str | None, enable_grad: bool) -> str | None:
             raise ValueError("NMG input gradients require format='pt2'")
         return "pt2"
     return format
-
-
-def _tracking_window(
-    target: Mapping[str, torch.Tensor | bool],
-    q: torch.Tensor,
-) -> dict[str, torch.Tensor]:
-    """Normalize one named target per row, without reading device values."""
-    batch, joints = q.shape
-    window: dict[str, torch.Tensor] = {}
-    fields = (
-        ("target_position", "position_required", 3),
-        ("target_quaternion", "orientation_required", 4),
-        ("target_joint_position", "joint_required", joints),
-    )
-
-    def mask(name: str, default: bool) -> torch.Tensor:
-        value = target.get(name, default)
-        if isinstance(value, bool):
-            return torch.full((batch, 1), value, dtype=torch.bool, device=q.device)
-        if (
-            not isinstance(value, torch.Tensor)
-            or value.dtype != torch.bool
-            or value.shape not in ((batch,), (batch, 1))
-        ):
-            raise ValueError(f"{name} must be a bool or a boolean (B,) or (B,1) tensor")
-        return value.reshape(batch, 1)
-
-    if not any(name in target for name, _, _ in fields):
-        raise ValueError("Provide a position, quaternion or joint target")
-    for name, required, width in fields:
-        if name in target:
-            value = target[name]
-            if not isinstance(value, torch.Tensor) or value.shape not in (
-                (batch, width),
-                (batch, 1, width),
-            ):
-                raise ValueError(f"{name} must have shape (B,{width}) or (B,1,{width})")
-            window[name] = value.reshape(batch, 1, width)
-        else:
-            if target.get(required, False) is not False:
-                raise ValueError(f"{required} requires {name}")
-            window[name] = q.new_zeros((batch, 1, width))
-            if name == "target_quaternion":
-                window[name][..., 3] = 1
-        window[required] = mask(required, name in target)
-    window["valid"] = mask("valid", True)
-    window["stop_required"] = mask("stop_required", False)
-    unknown = target.keys() - window.keys()
-    if unknown:
-        raise ValueError(f"Unknown NMG target fields: {sorted(unknown)}")
-    return window
 
 
 class NeuralMotionGenerator(nn.Module):
@@ -203,7 +153,7 @@ class NeuralMotionGenerator(nn.Module):
         )
         self.enable_grad = enable_grad
         self.executor = bundle.load_executor(
-            _runtime_format(format, enable_grad), device=device, stream=stream
+            _select_format(format, enable_grad), device=device, stream=stream
         )
         self._closed = False
         # Reuse the model-order limits across streams and waypoint requests.
@@ -231,7 +181,7 @@ class NeuralMotionGenerator(nn.Module):
         local_files_only: bool = False,
     ) -> NeuralMotionGenerator:
         """Open the matching pinned Franka or PiPER export, selecting PT2 for gradients."""
-        selected = _runtime_format(format, enable_grad) or "onnx"
+        selected = _select_format(format, enable_grad) or "onnx"
         bundle = ModelBundle.from_pretrained(
             name,
             format=selected,
@@ -280,7 +230,7 @@ class NeuralMotionGenerator(nn.Module):
             self._closed = True
             self.executor.close()
 
-    @_runtime_grad
+    @_model_grad
     def forward(self, inputs: Mapping[str, torch.Tensor]) -> torch.Tensor:
         """Evaluate the full named graph signature and return normalized actions."""
         return self.executor(inputs)["normalized_action"]
@@ -296,7 +246,7 @@ class NeuralMotionGenerator(nn.Module):
         if q.dtype != torch.float32 or q.device != self._lower.device:
             raise ValueError("joint_position must be float32 on the model device")
 
-    @_runtime_grad
+    @_model_grad
     def init_state(
         self, joint_position: torch.Tensor, joint_velocity: torch.Tensor | None = None
     ) -> NMGState:
@@ -317,7 +267,7 @@ class NeuralMotionGenerator(nn.Module):
         )
         return NMGState(v, torch.zeros_like(joint_position))
 
-    @_runtime_grad
+    @_model_grad
     def step(
         self,
         observation: Mapping[str, torch.Tensor],
@@ -371,28 +321,23 @@ class NeuralMotionGenerator(nn.Module):
         waiting: torch.Tensor,
         steps: torch.Tensor | None = None,
         deadline: torch.Tensor | None = None,
-        hold_only: bool = False,
     ) -> tuple[NMGCommand, NMGState]:
         """Run a single graph and integration path for streams and sequences."""
         if self._closed:
             raise RuntimeError("Motion generator is closed")
         speed = self._speed.expand_as(q)
         accel = self._accel.expand_as(q)
-        raw = (
-            torch.zeros_like(q)
-            if hold_only
-            else self(
-                {
-                    "joint_position": q,
-                    "joint_velocity": velocity,
-                    "tcp_position": tcp_position,
-                    "tcp_quaternion": tcp_quaternion,
-                    "previous_action": previous_action,
-                    "velocity_limit": speed,
-                    "acceleration_limit": accel,
-                    **window,
-                }
-            )
+        raw = self(
+            {
+                "joint_position": q,
+                "joint_velocity": velocity,
+                "tcp_position": tcp_position,
+                "tcp_quaternion": tcp_quaternion,
+                "previous_action": previous_action,
+                "velocity_limit": speed,
+                "acceleration_limit": accel,
+                **window,
+            }
         )
         action = torch.where((alive & ~waiting)[:, None], raw, 0.0).clamp(-1.0, 1.0)
         next_q, next_v = _integrate_joints(
@@ -413,45 +358,184 @@ class NeuralMotionGenerator(nn.Module):
             next_v.clone(), action.clone()
         )
 
-    def session(self, *, task_config: TaskConfig | None = None) -> MotionRuntime:
-        """Borrow this model for an independently resettable waypoint sequence."""
-        from ._runtime import MotionRuntime
-
-        return MotionRuntime(self, task_config=task_config)
-
+    @_model_grad
     def rollout(
         self,
         initial_q: torch.Tensor,
-        goal_position: torch.Tensor,
-        goal_quaternion: torch.Tensor,
-        goal_joint_position: torch.Tensor,
-        goal_mask: torch.Tensor,
-        goal_count: torch.Tensor,
-        forward_kinematics: Callable[[torch.Tensor], torch.Tensor],
+        goal_position: torch.Tensor | None = None,
+        goal_quaternion: torch.Tensor | None = None,
+        goal_joint_position: torch.Tensor | None = None,
+        goal_mask: torch.Tensor | None = None,
+        goal_count: torch.Tensor | None = None,
+        forward_kinematics: Callable[[torch.Tensor], torch.Tensor] | None = None,
         *,
+        targets: Sequence[Mapping[str, torch.Tensor | bool]] | None = None,
         sample_dt: float | None = None,
         groups: Sequence[Sequence[int]] | None = None,
     ) -> NeuralPlanOutput:
-        """Roll out ordered goals with automatic advancement and optional barriers.
+        """Follow ordered stops with progress local to this call.
 
-        Joint tensors use model order. The FK callback returns (B, 4, 4)
-        policy-frame TCP poses. Pack up to K targets per row with a (B, K, 3)
-        mask for position, orientation and joints. Goal counts have shape (B,).
-        Groups partition the batch into sets that advance together. Group
-        members must have equal counts. The scene planner owns retiming.
+        Pass ``targets`` as a list of named position, quaternion or joint targets
+        in model coordinates. Each item represents one stop per row. The planner
+        can instead pass packed goal tensors with a (B, K, 3) mask for position,
+        orientation and joints, plus a (B,) vector of goal counts.
+
+        The FK callback maps model-order joints to (B, 4, 4) policy-frame TCP
+        poses. Groups partition rows into sets that wait for each other at
+        every stop. Each group shares a goal count and a deadline. Output
+        includes the initial sample. The scene planner owns retiming.
         """
-        with self.session() as runtime:
-            return runtime.rollout(
-                initial_q,
+        if forward_kinematics is None:
+            raise ValueError("rollout requires forward_kinematics")
+        q = initial_q.clone()
+        state = self.init_state(q)
+        cfg = self.task_config
+        if targets is not None:
+            if any(
+                arg is not None
+                for arg in (
+                    goal_position,
+                    goal_quaternion,
+                    goal_joint_position,
+                    goal_mask,
+                    goal_count,
+                )
+            ):
+                raise ValueError("Provide either targets or packed goal tensors")
+            if len(targets) > cfg.goal_capacity:
+                raise ValueError("request storage exceeds task goal_capacity")
+            (
                 goal_position,
                 goal_quaternion,
                 goal_joint_position,
                 goal_mask,
                 goal_count,
-                forward_kinematics,
-                sample_dt=self.bundle.control_dt_s if sample_dt is None else sample_dt,
-                groups=groups,
+            ) = _pack_waypoints(targets, q)
+        if (
+            goal_position is None
+            or goal_quaternion is None
+            or goal_joint_position is None
+            or goal_mask is None
+            or goal_count is None
+        ):
+            raise ValueError("Provide targets or all five packed goal tensors")
+
+        batch, joints = q.shape
+        if goal_position.ndim != 3 or goal_position.shape[1] > cfg.goal_capacity:
+            raise ValueError("Expected (B,K,3) goals within task goal_capacity")
+        capacity = goal_position.shape[1]
+        if (
+            goal_position.shape != (batch, capacity, 3)
+            or goal_quaternion.shape != (batch, capacity, 4)
+            or goal_joint_position.shape != (batch, capacity, joints)
+            or goal_mask.shape != (batch, capacity, 3)
+            or goal_mask.dtype != torch.bool
+            or goal_count.shape != (batch,)
+            or goal_count.dtype != torch.long
+        ):
+            raise ValueError("Inconsistent packed NMG goal shapes, masks or counts")
+        # Read counts once to validate the group layout and bound the loop.
+        counts = goal_count.tolist()
+        if min(counts) < 1 or max(counts) > capacity:
+            raise ValueError("Each goal_count must be within the supplied goal storage")
+        group_indices = _group_indices(groups, counts, q.device)
+        deadline = goal_count * cfg.steps_per_goal + cfg.terminal_settle_steps
+        horizon = max(counts) * cfg.steps_per_goal + cfg.terminal_settle_steps
+        if cfg.steps_per_goal < 1 or cfg.terminal_settle_steps < 0:
+            raise ValueError("Invalid NMG waypoint step budget")
+        dt = self.bundle.control_dt_s
+        sample_dt = dt if sample_dt is None else sample_dt
+        if sample_dt <= 0:
+            raise ValueError("sample_dt must be positive")
+        upsample = sample_dt < dt - 1e-9
+
+        offsets = torch.arange(self.bundle.window_capacity, device=q.device)
+        slots = torch.arange(capacity, device=q.device)[None, :]
+        arrivals = torch.full((batch, capacity), -1, dtype=torch.long, device=q.device)
+        completions = arrivals.clone()
+        index = torch.zeros_like(goal_count)
+        steps = torch.zeros_like(goal_count)
+        active = torch.ones(batch, dtype=torch.bool, device=q.device)
+        waiting = torch.zeros_like(active)
+        # Stack once to avoid copying trajectory gradients at every tick.
+        samples = [q]
+        speeds = [state.joint_velocity] if upsample else []
+        pose = forward_kinematics(q)
+        tcp_quat = quat_from_matrix(pose[:, :3, :3])
+        for tick in range(1, horizon + 1):
+            window = _goal_window(
+                index,
+                offsets,
+                goal_count,
+                goal_position,
+                goal_quaternion,
+                goal_joint_position,
+                goal_mask,
             )
+            command, state = self._command(
+                q,
+                state.joint_velocity,
+                pose[:, :3, 3],
+                tcp_quat,
+                state.previous_action,
+                window,
+                alive=active,
+                waiting=waiting,
+                steps=steps,
+                deadline=deadline,
+            )
+            q = command.joint_target
+            samples.append(q)
+            if upsample:
+                speeds.append(state.joint_velocity)
+            pose = forward_kinematics(q)
+            tcp_quat = quat_from_matrix(pose[:, :3, :3])
+            reached = _goal_reached(
+                q, state.joint_velocity, pose[:, :3, 3], tcp_quat, window, cfg
+            )
+            arrived = active & ~waiting & reached
+            ready = waiting | arrived
+            if group_indices is None:
+                advance = arrived
+            else:
+                members, owner = group_indices
+                advance = active & ready[members].all(dim=1)[owner]
+            match = slots == index[:, None]
+            arrivals = torch.where(match & arrived[:, None], tick, arrivals)
+            completions = torch.where(match & advance[:, None], tick, completions)
+            steps = steps + active
+            index = index + advance
+            active = (index < goal_count) & (steps < deadline)
+            waiting = ready & ~advance & active
+            if tick < horizon and not bool(active.any()):
+                break
+
+        calls = len(samples) - 1
+        if calls < horizon:
+            samples.extend([q] * (horizon - calls))
+            if upsample:
+                speeds.extend([torch.zeros_like(q)] * (horizon - calls))
+        positions = torch.stack(samples, dim=1)
+        lengths = steps + 1
+        if upsample:
+            positions, lengths, arrivals, completions = _upsample_positions(
+                positions,
+                torch.stack(speeds, dim=1),
+                lengths,
+                arrivals,
+                completions,
+                dt,
+                sample_dt,
+            )
+        return NeuralPlanOutput(
+            positions=positions,
+            lengths=lengths,
+            arrival_indices=arrivals,
+            completion_indices=completions,
+            success=index == goal_count,
+            steps=steps,
+            forward_calls=calls,
+        )
 
     def plan(self, request: NeuralPlanRequest) -> NeuralPlanOutput:
         """Implement the neural planner provider protocol on this loaded model."""

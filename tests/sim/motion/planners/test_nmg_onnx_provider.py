@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Built-in exported-graph (ONNX / PT2) NMG bundle provider and runtime contract tests."""
+"""Built-in exported-graph (ONNX / PT2) NMG bundle provider and tracking contract tests."""
 
 from __future__ import annotations
 
@@ -43,7 +43,6 @@ from embodichain.lab.sim.motion.planners import (
 from embodichain.lab.sim.sim_manager import SimulationManager
 from embodichain.learning.inference.nmg import (
     ModelBundle,
-    MotionRuntime,
     NeuralMotionGenerator,
     TaskConfig,
 )
@@ -554,7 +553,9 @@ finally:
     assert res.returncode == 0, res.stdout + res.stderr
 
 
-def test_online_runtime_step_and_validation(bundle_fixture, monkeypatch, tmp_path):
+def test_builtin_provider_selection_and_bundle_validation(
+    bundle_fixture, monkeypatch, tmp_path
+):
     import embodichain.planner_registry as registry
 
     bundle_dir, manifest_sha, fmt = bundle_fixture
@@ -596,35 +597,6 @@ def test_online_runtime_step_and_validation(bundle_fixture, monkeypatch, tmp_pat
         {"k": 1},
         "cpu",
     )
-
-    # Online closed-loop step loop converges on plain tensors.
-    q = torch.zeros(1, 2)
-    tcp_pos = torch.zeros(1, 3)
-    tcp_quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
-    with MotionRuntime.from_bundle(
-        bundle,
-        format=fmt,
-        device="cpu",
-        task_config=TaskConfig(steps_per_goal=60),
-    ) as runtime:
-        runtime.reset(
-            q,
-            tcp_pos,
-            tcp_quat,
-            torch.zeros(1, 1, 3),
-            torch.tensor([[[0.0, 0.0, 0.0, 1.0]]]),
-            torch.tensor([[[0.2, -0.1]]]),
-            torch.tensor([[[False, False, True]]]),
-            torch.tensor([1], dtype=torch.int64),
-        )
-        cmd = runtime.step(q, tcp_pos, tcp_quat)
-        for _ in range(60):
-            if not bool(cmd.alive[0]):
-                break
-            q = cmd.joint_target
-            tcp_pos = torch.stack((q[:, 1], torch.zeros(1), torch.zeros(1)), dim=-1)
-            cmd = runtime.step(q, tcp_pos, tcp_quat, cmd.joint_velocity_target)
-        assert int(runtime.reached_count[0]) == 1
 
     # Tampering with policy.<fmt> fails SHA256 verification.
     tampered_dir = tmp_path / "tampered_bundle"
@@ -702,7 +674,7 @@ def test_tracking_uses_new_targets_and_explicit_history(bundle_fixture) -> None:
 def test_tracking_and_waypoints_share_the_provider_graph(
     bundle_fixture, monkeypatch
 ) -> None:
-    """A waypoint session may finish without ending an independent stream."""
+    """A fixed rollout must not overwrite an independent stream or reload the graph."""
     path, _, fmt = bundle_fixture
     provider = create_neural_provider(
         "nmg", {"bundle_path": str(path), "format": fmt}, device="cpu"
@@ -721,22 +693,88 @@ def test_tracking_and_waypoints_share_the_provider_graph(
         )
         goal = torch.tensor([[0.16, -0.12]])
         rollout = model.rollout(
-            q,
-            xyz[:, None],
-            quat[:, None],
-            goal[:, None],
-            torch.tensor([[[False, False, True]]]),
-            torch.ones(1, dtype=torch.long),
-            lambda joints: torch.eye(4).unsqueeze(0),
+            initial_q=q,
+            targets=[{"target_joint_position": goal}],
+            forward_kinematics=lambda joints: torch.eye(4).unsqueeze(0),
         )
         assert rollout.success.all()
-        cmd, _ = model.step(
-            observation, {"target_joint_position": goal, "stop_required": True}, state
+        assert rollout.forward_calls == rollout.steps.item()
+        # Resume from the retained state and drive the same target one tick at
+        # a time. The continuous path and the final tolerance must agree.
+        for i in range(1, rollout.lengths.item()):
+            cmd, state = model.step(
+                observation,
+                {"target_joint_position": goal, "stop_required": True},
+                state,
+            )
+            torch.testing.assert_close(cmd.joint_target, rollout.positions[:, i])
+            observation["joint_position"] = cmd.joint_target
+        assert (
+            cmd.joint_target - goal
+        ).abs().max() <= model.task_config.joint_tolerance_rad
+        assert (
+            state.joint_velocity.abs().max()
+            <= model.task_config.stop_velocity_tolerance_rad_s
         )
-        torch.testing.assert_close(cmd.joint_target, rollout.positions[:, 1])
-        assert cmd.joint_target.abs().sum() > 0
     with pytest.raises(RuntimeError, match="closed"):
         model.step(observation, {"target_joint_position": goal}, state)
+
+
+def test_rollout_advances_groups_independently(bundle_fixture) -> None:
+    """An early arrival waits for its partner while a third row advances."""
+    path, _, fmt = bundle_fixture
+    q = torch.zeros(3, 2)
+    target = torch.tensor([[0.0, 0.0], [0.15, 0.0], [0.0, 0.0]], requires_grad=True)
+    with NeuralMotionGenerator.from_bundle(
+        path, format=fmt, enable_grad=fmt == "pt2"
+    ) as model:
+        result = model.rollout(
+            initial_q=q,
+            targets=[{"target_joint_position": target}, {"target_joint_position": q}],
+            forward_kinematics=lambda joints: torch.eye(4).expand(len(joints), -1, -1),
+            groups=((0, 1), (2,)),
+        )
+        assert result.success.all()
+        assert result.arrival_indices[0, 0] == 1
+        assert result.arrival_indices[1, 0] > 1
+        assert result.completion_indices[0, 0] == result.arrival_indices[1, 0]
+        assert torch.equal(result.completion_indices[0], result.completion_indices[1])
+        assert result.completion_indices[2].tolist() == [1, 2]
+        assert result.lengths[2] == 3
+        assert result.positions.requires_grad == (fmt == "pt2")
+        if fmt == "pt2":
+            (grad,) = torch.autograd.grad(result.positions[1, 1, 0], target)
+            assert torch.isfinite(grad).all() and grad[1, 0] > 0
+            assert not grad[[0, 2]].any()
+
+
+def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
+    """A timed-out row holds its last sample and never records a false arrival."""
+    path, _, fmt = bundle_fixture
+    goals = torch.zeros(2, 2, 2)
+    goals[0, 0, 0] = 1.0
+    with NeuralMotionGenerator.from_bundle(
+        path,
+        format=fmt,
+        task_config=TaskConfig(steps_per_goal=1),
+    ) as model:
+        result = model.rollout(
+            torch.zeros(2, 2),
+            torch.zeros(2, 2, 3),
+            torch.tensor([0.0, 0.0, 0.0, 1.0]).expand(2, 2, 4),
+            goals,
+            torch.tensor([False, False, True]).expand(2, 2, 3),
+            torch.tensor([1, 2]),
+            lambda joints: torch.eye(4).expand(len(joints), -1, -1),
+            sample_dt=model.bundle.control_dt_s / 2,
+        )
+        assert result.success.tolist() == [False, True]
+        assert result.lengths.tolist() == [3, 5]
+        assert result.arrival_indices.tolist() == [[-1, -1], [2, 4]]
+        assert torch.equal(result.arrival_indices, result.completion_indices)
+        torch.testing.assert_close(
+            result.positions[0, 2:], result.positions[0, 2].expand(3, -1)
+        )
 
 
 def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):

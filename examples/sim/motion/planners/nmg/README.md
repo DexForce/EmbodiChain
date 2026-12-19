@@ -38,8 +38,11 @@ PT2 also reports gradients of the difference in TCP y positions with respect
 to the reference amplitude and both arm delays after eight ticks.
 
 See the [tracking guide](../../../../../docs/source/resources/models/policy/nmg.md#track-moving-targets)
-for the named inputs and measurements. The fixed-goal simulation demos use
-the same model through `rollout()` or a borrowed `model.session()`.
+for the named inputs and measurements. The planner calls `rollout()` to
+advance fixed goals and synchronize paired arrivals. For the perturbation
+examples, the live control loop calls `planner.provider.step()` on the measured
+state with `stop_required=True`. It switches goals after settling and carries
+the returned `NMGState` across goals and injected disturbances.
 
 ## Joint limits and PT2 gradients
 
