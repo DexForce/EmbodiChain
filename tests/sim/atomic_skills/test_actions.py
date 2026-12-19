@@ -2156,6 +2156,35 @@ def test_pick_uses_normalized_prototype_and_rejects_moved_fixed_scene() -> None:
     generator.generate.assert_not_called()
 
 
+def test_place_axial_retreat_scales_the_whole_vector_at_the_height_cap() -> None:
+    pose = torch.eye(4).repeat(2, 1, 1)
+    pose[0, :3, :3] = torch.tensor(
+        [[0.6, 0.0, 0.8], [0.0, -1.0, 0.0], [0.8, 0.0, -0.6]]
+    )
+    pose[1, :3, :3] = torch.tensor([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
+    options = PlaceOptions(
+        lift_height=0.10, max_approach_retract_z=0.03, retract_along_grasp_axis=True
+    )
+    before = pose.clone()
+    after = Place._lifted_pose(pose, options, retract=True)
+    torch.testing.assert_close(
+        after[:, :3, 3], torch.tensor([[-0.04, 0.0, 0.03], [-0.10, 0.0, 0.0]])
+    )
+    torch.testing.assert_close(
+        Place._lifted_pose(pose, options)[:, 2, 3], torch.tensor([0.03, 0.03])
+    )
+    approach = Place._lifted_pose(
+        pose,
+        options,
+        height=0.06,
+        approach_axis_in_tcp=torch.tensor([[0.0, 1.0, 0.0], [0.0, -1.0, 0.0]]),
+    )
+    torch.testing.assert_close(
+        approach[:, :3, 3], torch.tensor([[0.0, -0.06, 0.0], [0.0, -0.06, 0.0]])
+    )
+    torch.testing.assert_close(pose, before)
+
+
 def test_place_release_alignment_preserves_world_vertical_motion() -> None:
     import numpy as np
     from embodichain.lab.sim.atomic_skills.prototype_source import (
@@ -2659,7 +2688,8 @@ def test_place_releases_only_exclusively_held_rows() -> None:
     assert alternate is not None and alternate.env_mask.tolist() == [True, False]
 
 
-def test_move_held_object_uses_exact_projected_attachment_target() -> None:
+@pytest.mark.parametrize("linear", [False, True])
+def test_move_held_object_uses_exact_projected_attachment_target(linear: bool) -> None:
     generator = _motion_generator()
     generator.generate = Mock(wraps=generator.generate)
     action = _bind_action(generator, MoveHeldObject())
@@ -2684,7 +2714,7 @@ def test_move_held_object_uses_exact_projected_attachment_target() -> None:
     )
     invocation = SkillInvocation(
         skill_id="move_held_object",
-        goal=HeldObjectPoseGoal(torch.eye(4)),
+        goal=HeldObjectPoseGoal(torch.eye(4), cartesian_linear=linear),
         binding=_binding(action),
         motion_policy=MotionPolicy(sample_count=10),
         skill_options=MoveHeldObjectOptions(),
@@ -2695,8 +2725,12 @@ def test_move_held_object_uses_exact_projected_attachment_target() -> None:
     assert plan.plan_success.all()
     assert plan.expected_effects.is_empty
     target_states = generator.generate.call_args.args[0]
-    assert len(target_states) == 1
-    assert torch.allclose(target_states[0].xpos, held.object_to_eef)
+    assert len(target_states) == (9 if linear else 1)
+    assert (
+        generator.generate.call_args.kwargs["options"].preserve_cartesian_samples
+        is linear
+    )
+    assert torch.allclose(target_states[-1].xpos, held.object_to_eef)
     trajectory = _joint_trajectory(plan)
     torch.testing.assert_close(
         trajectory.positions[:, :, ARM_DOF:],
@@ -3296,11 +3330,15 @@ def test_pour_options_validate_rotation_and_dwell_duration() -> None:
         PourOptions(mouth_height=0.2, max_mouth_height=0.1)
     with pytest.raises(ValueError, match="max_rotation_step"):
         PourOptions(max_rotation_step=math.pi / 2)
+    with pytest.raises(ValueError, match="stream_offset"):
+        PourOptions(stream_offset=-0.01)
 
 
 @pytest.mark.parametrize("inverted_receiver", [False, True])
 @pytest.mark.parametrize("rotation_duration", [None, 2.0])
+@pytest.mark.parametrize("stream_offset", [0.0, 0.023])
 def test_targeted_pour_keeps_mouth_over_receiver_and_body_above_rim(
+    stream_offset: float,
     inverted_receiver: bool,
     rotation_duration: float | None,
 ) -> None:
@@ -3373,6 +3411,7 @@ def test_targeted_pour_keeps_mouth_over_receiver_and_body_above_rim(
             motion_policy=MotionPolicy(sample_count=80),
             skill_options=PourOptions(
                 rotate_angle=math.pi / 3,
+                stream_offset=stream_offset,
                 rotation_duration=rotation_duration,
             ),
         ),
@@ -3403,7 +3442,8 @@ def test_targeted_pour_keeps_mouth_over_receiver_and_body_above_rim(
             continue
         torch.testing.assert_close(
             mouths[row, pouring[row], :2],
-            receiver[row, None, :2, 3].expand(int(pouring[row].sum()), -1),
+            receiver[row, None, :2, 3].expand(int(pouring[row].sum()), -1)
+            - torch.tensor([0.0, sign * stream_offset]),
             atol=1e-5,
             rtol=0,
         )
@@ -5901,6 +5941,8 @@ def test_twist_session_replans_when_scene_target_moves() -> None:
     initial_context = _context(
         scene=_target_scene(initial_pose, timestamp=0.0, version=0)
     )
+    plan = _plan_action(action, invocation, initial_context)
+    assert plan.scene_dependency_monitor_until["target"] == plan.segment("close").stop
     session = engine.start((invocation,), initial_context)
     session.tick(initial_context)
     moved_pose = initial_pose.clone()
@@ -7746,7 +7788,10 @@ def test_press_validation_requires_complete_poses_and_respects_off(
         generator.planner.validate_joint_trajectory.assert_called_once()
 
 
-def test_press_plans_from_rigid_object_pose_snapshot_with_option_position() -> None:
+@pytest.mark.parametrize("tool_axis", [None, (0.0, 0.0, -1.0)])
+def test_press_plans_from_rigid_object_pose_snapshot_with_option_position(
+    tool_axis: tuple[float, float, float] | None,
+) -> None:
     affordance = PressAffordance(
         press_axis=torch.tensor([1.0, 0.0, 0.0]),
         press_position=(0.5, 0.5, 0.5),
@@ -7769,6 +7814,7 @@ def test_press_plans_from_rigid_object_pose_snapshot_with_option_position() -> N
             motion_policy=MotionPolicy(sample_count=24),
             skill_options=PressOptions(
                 hand_interp_steps=3,
+                tool_axis=tool_axis,
                 press_position=(0.1, 0.2, 0.3),
             ),
         ),
@@ -7781,6 +7827,12 @@ def test_press_plans_from_rigid_object_pose_snapshot_with_option_position() -> N
         planned_approach[:, :3, 3],
         torch.tensor([0.0, 0.2, 0.3]).expand(NUM_ENVS, -1),
     )
+
+    torch.testing.assert_close(
+        planned_approach[:, :3, 2],
+        torch.tensor(tool_axis or (1.0, 0.0, 0.0)).expand(NUM_ENVS, -1),
+    )
+    torch.testing.assert_close(affordance.press_axis, torch.tensor([1.0, 0.0, 0.0]))
 
 
 def test_press_fk_path_passes_contact_and_remains_on_press_axis() -> None:
@@ -12741,3 +12793,54 @@ def test_coordinated_pick_pregrasp_rotation_stays_within_half_turn() -> None:
     )
     for arm in ("left_arm", "right_arm"):
         _assert_pregrasp_rotation(motion.robot, context, plan, arm, "approach")
+
+
+def test_pickup_lift_retracts_toward_each_live_arm_base() -> None:
+    """Candidate scoring and execution must agree across environments and both arms."""
+    base = torch.eye(4).repeat(2, 1, 1)
+    base[:, 0, 3] = torch.tensor([-0.4, 0.4])
+    robot = SimpleNamespace(
+        cfg=SimpleNamespace(
+            solver_cfg={"arm": SimpleNamespace(root_link_name="shoulder")}
+        ),
+        get_link_pose=lambda link_name, **kwargs: {"shoulder": base}[link_name],
+    )
+    skill = SimpleNamespace(
+        robot=robot, planning_services=SimpleNamespace(env_ids=None)
+    )
+    grasp = torch.eye(4).repeat(2, 3, 2, 1, 1)
+    grasp[..., 1, 3] = 0.2
+    options = PickUpOptions(lift_height=0.08, lift_retract_fraction=0.25)
+    lifted = PickUp._lift_pose(skill, grasp, "arm", options)
+    selected = PickUp._lift_pose(skill, grasp[:, 0, 0], "arm", options)
+    torch.testing.assert_close(lifted[:, 0, 0], selected)
+    torch.testing.assert_close(
+        selected[:, :3, 3], torch.tensor([[-0.1, 0.15, 0.08], [0.1, 0.15, 0.08]])
+    )
+    assert grasp[..., 2, 3].count_nonzero() == 0
+    with pytest.raises(ValueError, match="lift_retract_fraction"):
+        PickUpOptions(lift_retract_fraction=1.5)
+
+
+def test_press_tracks_moving_target_through_first_contact() -> None:
+    action = _bind_action(_motion_generator(), Press())
+    semantics = ObjectSemantics(
+        affordance=PressAffordance(
+            press_axis=torch.tensor([1.0, 0.0, 0.0]), press_position=(0.0, 0.0, 0.0)
+        ),
+        geometry={},
+        entity_id="lever",
+    )
+    pose = torch.eye(4).repeat(NUM_ENVS, 1, 1)
+    plan = _plan_action(
+        action,
+        SkillInvocation(
+            skill_id="press",
+            goal=PressGoal(semantics, SceneEntityPose("target")),
+            binding=_binding(action),
+            motion_policy=MotionPolicy(sample_count=36),
+            skill_options=PressOptions(hand_interp_steps=3),
+        ),
+        _context(scene=_target_scene(pose, timestamp=0.0, version=0)),
+    )
+    assert plan.scene_dependency_monitor_until["target"] == plan.segment("contact").stop

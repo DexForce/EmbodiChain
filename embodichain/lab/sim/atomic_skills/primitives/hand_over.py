@@ -208,7 +208,18 @@ class HandOverOptions(SkillOptions):
     explicit ``source`` and ``destination`` resource slots are authoritative.
     """
 
+    use_target_as_exchange: bool = False
+    """Present an already held object at the shared target pose before reception.
+
+    The robot bases still determine the lateral midpoint. This permits the
+    receiving grasp to require an upright or edge-on object presentation.
+    """
+
     def __post_init__(self) -> None:
+        if type(self.use_target_as_exchange) is not bool:
+            raise TypeError("use_target_as_exchange must be a bool.")
+        if self.use_target_as_exchange and self.release_at_target:
+            raise ValueError("A handoff presentation requires release_at_target=False.")
         for name in (
             "pre_grasp_distance",
             "lift_height",
@@ -756,7 +767,7 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
         )
         # A continuation transfer derives its shared-workspace coordinate from
         # the two bound arm roots, just like the unified free-arm route.  The
-        # configured final target supplies only a safe absolute height because
+        # default final target supplies only a safe absolute height because
         # this mode deliberately leaves the destination holding the object.
         # This keeps both transfer directions reachable without task-owned arm
         # poses or direction-specific provider constants.
@@ -771,6 +782,8 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             device=self.device,
             name="handover_exchange_pose",
         )
+        if options.use_target_as_exchange:
+            exchange_pose = target_pose.clone()
         exchange_pose[:, 2, 3] = torch.maximum(
             current_object_pose[:, 2, 3],
             target_pose[:, 2, 3],
@@ -780,7 +793,6 @@ class HandOver(AtomicSkill[HandOverGoal, HandOverOptions]):
             source_root,
             destination_root,
         )
-        exchange_pose[:, :3, :3] = current_object_pose[:, :3, :3]
 
         source_exchange_eef = torch.bmm(exchange_pose, source_object_to_eef)
         destination_eef = self.robot.compute_fk(

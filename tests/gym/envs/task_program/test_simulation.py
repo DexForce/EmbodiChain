@@ -519,6 +519,7 @@ def test_configured_scene_decodes_calibrated_grasp_fields() -> None:
                         {
                             "kind": "antipodal_grasp",
                             "entity_id": "top_grasp",
+                            "pick_open_fraction": 0.35,
                             "pick_object_to_eef": {
                                 "position": [0.0, 0.0, 0.03],
                                 "quaternion_xyzw": [1.0, 0.0, 0.0, 0.0],
@@ -534,6 +535,7 @@ def test_configured_scene_decodes_calibrated_grasp_fields() -> None:
         }
     )
     (grasp,) = binding.antipodal_grasps
+    assert grasp.pick_open_fraction == pytest.approx(0.35)
     assert grasp.pick_object_to_eef[11] == pytest.approx(0.03)
     assert grasp.receive_object_to_eef[3] == pytest.approx(0.01)
 

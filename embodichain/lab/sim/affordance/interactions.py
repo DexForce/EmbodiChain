@@ -151,6 +151,9 @@ class AntipodalAffordance(Affordance):
     dictionary, so a grasp is validated on the shape the simulation builds.
     """
 
+    pick_open_fraction: float | None = field(default=None, kw_only=True)
+    """Optional fraction of gripper travel used while approaching a calibrated grasp."""
+
     pick_object_to_eef: torch.Tensor | None = field(default=None, kw_only=True)
     """Calibrated object-local end-effector pose for pickup and axis alignment."""
 
@@ -162,6 +165,16 @@ class AntipodalAffordance(Affordance):
 
     def __post_init__(self) -> None:
         """Validate optional target-local geometry without owning a generator."""
+        fraction = self.pick_open_fraction
+        if fraction is not None and (
+            self.pick_object_to_eef is None
+            or isinstance(fraction, bool)
+            or not isinstance(fraction, (int, float))
+            or not 0.0 < fraction <= 1.0
+        ):
+            raise ValueError(
+                "pick_open_fraction requires a calibrated pickup and a value in (0, 1]."
+            )
         for name in ("pick_object_to_eef", "receive_object_to_eef"):
             pose = getattr(self, name)
             if pose is None:

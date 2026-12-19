@@ -40,10 +40,19 @@ from typing import TYPE_CHECKING, TypeVar
 
 from ._kinematic_replay import _KinematicReplayFactory, _decode_kinematic_replay
 from ._trajectory_phase import _TrajectoryPhaseFactory, _decode_trajectory_phase
+from ._fabric_contact import (
+    _ContactRegion,
+    _FabricPickFactory,
+    _FabricPlaceFactory,
+    _PairedFoldFactory,
+)
 from ._material_slice import _MaterialSliceFactory
 from ._configured_measurements import _EpisodeMeasurementPlan, _decode_measurement_plan
 from ._configured_controls import (
     _PressLowererFactory,
+    _LinkPressFactory,
+    _TwistContactFactory,
+    _HingeControlFactory,
     _TwistLowererFactory,
     _OpenDoorLowererFactory,
 )
@@ -59,6 +68,7 @@ from ._configured_services import (
     _MoveEndEffectorLowererFactory,
     _ParkLowererFactory,
     _PourLowererFactory,
+    _RoutedPourFactory,
     _PourTargetBinding,
     _PushObjectLowererFactory,
     _RelativePlaceLowererFactory,
@@ -112,6 +122,7 @@ from embodichain.lab.sim.atomic_skills import (
     SkillOptions,
     AxisAlignOptions,
     CoordinatedPickmentOptions,
+    CoordinatedPlacementOptions,
     DynamicCollisionMode,
     ExecutionRunnerCfg,
     HandOverOptions,
@@ -563,13 +574,22 @@ def _decode_link(
 
 def _decode_grasp_calibration(
     config: Mapping[str, object], *, path: str
-) -> dict[str, tuple[float, ...]]:
+) -> dict[str, tuple[float, ...] | float]:
     """Decode explicitly declared rigid object-to-end-effector transforms."""
-    return {
+    values: dict[str, tuple[float, ...] | float] = {
         name: _pose_matrix(config[name], path=f"{path}.{name}")
         for name in ("pick_object_to_eef", "receive_object_to_eef")
         if name in config
     }
+    if "pick_open_fraction" in config:
+        values["pick_open_fraction"] = _real(
+            config["pick_open_fraction"],
+            path=f"{path}.pick_open_fraction",
+            minimum=0.0,
+            strict_minimum=True,
+            maximum=1.0,
+        )
+    return values
 
 
 def _decode_antipodal_grasp(
@@ -593,6 +613,7 @@ def _decode_antipodal_grasp(
                 "internal_axis",
                 "pick_object_to_eef",
                 "receive_object_to_eef",
+                "pick_open_fraction",
             }
         ),
     )
@@ -672,6 +693,7 @@ def _decode_rigidized_articulation_antipodal_grasp(
                 "relative_pose",
                 "pick_object_to_eef",
                 "receive_object_to_eef",
+                "pick_open_fraction",
             }
         ),
     )
@@ -737,8 +759,11 @@ def _decode_placement_affordance(
         "minimum_confidence",
         "is_default",
     }
+    optional.add("approach_clearance")
     if binding_type is ContainerAffordanceBinding:
         optional.add("release_clearance")
+    else:
+        optional.add("approach_object_axis")
     config = _mapping(
         value,
         path=path,
@@ -785,6 +810,12 @@ def _decode_placement_affordance(
             path=f"{path}.release_clearance",
             minimum=0.0,
         )
+    if "approach_clearance" in config:
+        kwargs["approach_clearance"] = _real(
+            config["approach_clearance"], path=f"{path}.approach_clearance", minimum=0.0
+        )
+    if "approach_object_axis" in config:
+        kwargs["approach_object_axis"] = config["approach_object_axis"]
     return binding_type(**kwargs)
 
 
@@ -815,11 +846,14 @@ def _decode_entity_affordance(
                 "internal_axis",
                 "pick_object_to_eef",
                 "receive_object_to_eef",
+                "pick_open_fraction",
                 "grasp_link",
                 "object_target_pose",
                 "object_target_frame",
                 "minimum_confidence",
                 "release_clearance",
+                "approach_clearance",
+                "approach_object_axis",
                 "is_default",
             }
         ),
@@ -1128,6 +1162,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "pickup_prefer_least_joint_motion_within_pair",
                 "receive_prefer_least_joint_motion",
                 "receive_prefer_least_joint_motion_within_pair",
+                "use_target_as_exchange",
                 "release_steps",
                 "retreat_distance",
                 "retreat_steps",
@@ -1136,6 +1171,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "receive_approach_tolerance_deg",
                 "grasp_retract_distance",
                 "paired_object_to_eef",
+                "approach_fraction",
                 "object_motion_keyframes",
                 "grasp_settle_steps",
                 "release_settle_steps",
@@ -1145,6 +1181,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "approach_lift_height",
                 "pre_grasp_distance",
                 "initial_lift_height",
+                "lift_retract_fraction",
                 "prefer_least_joint_motion",
                 "prefer_least_joint_motion_within_pair",
                 "least_motion_candidates",
@@ -1163,11 +1200,13 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "max_approach_retract_z",
                 "cartesian_waypoint_count",
                 "cartesian_approach",
+                "retract_along_grasp_axis",
                 "preserve_current_object_orientation",
                 "direction",
                 "approach_distance",
                 "press_distance",
                 "press_position",
+                "tool_axis",
                 "contact_roll_alternatives",
                 "translation_distance",
                 "preshape_fraction",
@@ -1180,6 +1219,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 "rotation_duration",
                 "mouth_height",
                 "max_mouth_height",
+                "stream_offset",
                 "clearance",
                 "max_rotation_step",
                 "approach_height",
@@ -1219,6 +1259,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                         (
                             "approach_along_grasp_axis",
                             "initial_lift_height",
+                            "lift_retract_fraction",
                             "cartesian_lift",
                             "prefer_least_joint_motion",
                             "prefer_least_joint_motion_within_pair",
@@ -1291,7 +1332,12 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 config["pick_object_part"],
                 path=f"{path}.pick_object_part",
             )
-        for field_name in ("lift_height", "pre_grasp_distance", "initial_lift_height"):
+        for field_name in (
+            "lift_height",
+            "pre_grasp_distance",
+            "initial_lift_height",
+            "lift_retract_fraction",
+        ):
             if field_name in config:
                 kwargs[field_name] = _real(
                     config[field_name],
@@ -1388,11 +1434,17 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "max_approach_retract_z",
                     "cartesian_waypoint_count",
                     "cartesian_approach",
+                    "retract_along_grasp_axis",
                     "preserve_current_object_orientation",
                 }
             ),
         )
         kwargs = {}
+        if "retract_along_grasp_axis" in config:
+            kwargs["retract_along_grasp_axis"] = _boolean(
+                config["retract_along_grasp_axis"],
+                path=f"{path}.retract_along_grasp_axis",
+            )
         if "cartesian_approach" in config:
             kwargs["cartesian_approach"] = _boolean(
                 config["cartesian_approach"], path=f"{path}.cartesian_approach"
@@ -1482,6 +1534,9 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                 config.get("preserve_cartesian_samples", False), path=path
             )
         )
+    if kind == "coordinated_placement":
+        _mapping(value, path=path, required=frozenset({"kind"}), optional=frozenset())
+        return CoordinatedPlacementOptions(release=False)
     if kind == "coordinated_pickment":
         config = _mapping(
             value,
@@ -1489,6 +1544,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             required=frozenset({"kind"}),
             optional=frozenset(
                 {
+                    "approach_fraction",
                     "paired_object_to_eef",
                     "object_motion_keyframes",
                     "pre_grasp_distance",
@@ -1525,6 +1581,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             "pre_grasp_distance",
             "lift_height",
             "retreat_distance",
+            "approach_fraction",
             "middle_empty_ratio",
         ):
             if field_name in config:
@@ -1574,6 +1631,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "rotation_duration",
                     "mouth_height",
                     "max_mouth_height",
+                    "stream_offset",
                     "clearance",
                     "approach_distance",
                     "max_rotation_step",
@@ -1602,6 +1660,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
         for field_name in (
             "mouth_height",
             "max_mouth_height",
+            "stream_offset",
             "clearance",
             "approach_distance",
             "max_rotation_step",
@@ -1737,6 +1796,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "approach_distance",
                     "press_distance",
                     "press_position",
+                    "tool_axis",
                     "contact_roll_alternatives",
                 }
             ),
@@ -1754,6 +1814,16 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     minimum=0.0,
                     strict_minimum=name == "press_distance",
                 )
+        if "tool_axis" in config:
+            kwargs["tool_axis"] = (
+                None
+                if config["tool_axis"] is None
+                else _finite_tuple(
+                    config["tool_axis"],
+                    path=f"{path}.tool_axis",
+                    expected_length=3,
+                )
+            )
         if "press_position" in config:
             kwargs["press_position"] = (
                 None
@@ -1862,6 +1932,7 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
                     "pickup_prefer_least_joint_motion_within_pair",
                     "receive_prefer_least_joint_motion",
                     "receive_prefer_least_joint_motion_within_pair",
+                    "use_target_as_exchange",
                 }
             ),
         )
@@ -1916,13 +1987,14 @@ def _decode_skill_options(value: object, *, path: str) -> SkillOptions:
             "pickup_prefer_least_joint_motion_within_pair",
             "receive_prefer_least_joint_motion",
             "receive_prefer_least_joint_motion_within_pair",
+            "use_target_as_exchange",
         ):
             if name in config:
                 kwargs[name] = _boolean(config[name], path=f"{path}.{name}")
         return HandOverOptions(**kwargs)
     raise ValueError(
         f"Unsupported {path}.kind {kind!r}; supported kinds are "
-        "['twist', 'open_door', 'coordinated_pickment', 'hand_over', 'move_end_effector', 'move_held_object', "
+        "['twist', 'open_door', 'coordinated_placement', 'coordinated_pickment', 'hand_over', 'move_end_effector', 'move_held_object', "
         "'move_joints', "
         "'pick_up', 'place', 'pour', 'push_object', 'slide']."
     )
@@ -2387,7 +2459,7 @@ def _decode_policy_preset(value: object, *, path: str) -> SkillPolicyPreset:
                 "effect_monitors",
             }
         ),
-        optional=frozenset({"required_planner"}),
+        optional=frozenset({"required_planner", "timing"}),
     )
     action_options_value = config["skill_options"]
     if not isinstance(action_options_value, Mapping):
@@ -2425,6 +2497,7 @@ def _decode_policy_preset(value: object, *, path: str) -> SkillPolicyPreset:
             path=f"{path}.effect_assurance",
         ),
         motion_policy=motion_policy,
+        timing=config.get("timing", {}),
         tracking_policy=_decode_tracking_policy(
             config["tracking"],
             path=f"{path}.tracking",
@@ -2859,6 +2932,61 @@ def _decode_goal_pose(
     )
 
 
+def _decode_pour_route(
+    config: Mapping[str, object], *, path: str
+) -> _PourLowererFactory:
+    """Decode one source and its optional receiver-relative mouth geometry."""
+    target = None
+    if "target" in config:
+        target_config = _mapping(
+            config["target"],
+            path=f"{path}.target",
+            required=frozenset(
+                {
+                    "receiver_id",
+                    "source_mouth_pose",
+                    "receiver_mouth_pose",
+                    "receiver_radius",
+                    "mouth_radius",
+                }
+            ),
+            optional=frozenset({"stream_offset"}),
+        )
+        target = _PourTargetBinding(
+            stream_offset=(
+                _real(
+                    target_config["stream_offset"],
+                    path=f"{path}.target.stream_offset",
+                    minimum=0.0,
+                )
+                if "stream_offset" in target_config
+                else None
+            ),
+            receiver_id=_identifier(
+                target_config["receiver_id"], path=f"{path}.target.receiver_id"
+            ),
+            source_mouth_pose=_pose_matrix(
+                target_config["source_mouth_pose"],
+                path=f"{path}.target.source_mouth_pose",
+            ),
+            receiver_mouth_pose=_pose_matrix(
+                target_config["receiver_mouth_pose"],
+                path=f"{path}.target.receiver_mouth_pose",
+            ),
+            receiver_radius=_real(
+                target_config["receiver_radius"],
+                path=f"{path}.target.receiver_radius",
+            ),
+            mouth_radius=_real(
+                target_config["mouth_radius"], path=f"{path}.target.mouth_radius"
+            ),
+        )
+    return _PourLowererFactory(
+        object_id=_identifier(config["object_id"], path=f"{path}.object_id"),
+        target=target,
+    )
+
+
 def _decode_registered_lowerer(
     value: object,
     *,
@@ -2872,10 +3000,16 @@ def _decode_registered_lowerer(
     | _CoordinatedTransportLowererFactory
     | _MoveHeldObjectLowererFactory
     | _MoveEndEffectorLowererFactory
+    | _FabricPickFactory
+    | _FabricPlaceFactory
+    | _PairedFoldFactory
     | _MaterialSliceFactory
     | _ParkLowererFactory
     | RoutedMoveHeldObjectLowererFactory
     | _PourLowererFactory
+    | _RoutedPourFactory
+    | _LinkPressFactory
+    | _TwistContactFactory
     | _PushObjectLowererFactory
     | _RelativePlaceLowererFactory
     | _KinematicReplayFactory
@@ -2886,6 +3020,66 @@ def _decode_registered_lowerer(
         return _decode_trajectory_phase(value, path=path)
     if isinstance(value, Mapping) and value.get("kind") == "kinematic_joint_replay":
         return _decode_kinematic_replay(value, path=path)
+    if isinstance(value, Mapping) and value.get("kind") in (
+        "pick_fabric",
+        "place_fabric",
+        "fold_fabric",
+    ):
+        cfg = _mapping(
+            value,
+            path=path,
+            required=frozenset({"kind", "material_uid", "regions"}),
+            optional=frozenset({"release_steps"}),
+        )
+        factory = {
+            "pick_fabric": _FabricPickFactory,
+            "place_fabric": _FabricPlaceFactory,
+            "fold_fabric": _PairedFoldFactory,
+        }[cfg["kind"]]
+        regions = []
+        for n, x in enumerate(_sequence(cfg["regions"], path=f"{path}.regions")):
+            owner = f"{path}.regions[{n}]"
+            region = _mapping(
+                x,
+                path=owner,
+                required=frozenset({"name", "operation"}),
+                optional=frozenset({"nodes", "yaw", "clearance", "edge_clearance"}),
+            )
+            regions.append(
+                _ContactRegion(
+                    _identifier(region["name"], path=f"{owner}.name"),
+                    tuple(
+                        _integer(v, path=f"{owner}.nodes", minimum=0)
+                        for v in _sequence(
+                            region.get("nodes", ()), path=f"{owner}.nodes"
+                        )
+                    ),
+                    _real(region.get("yaw", 0.0), path=f"{owner}.yaw"),
+                    _real(
+                        region.get("clearance", 0.0),
+                        path=f"{owner}.clearance",
+                        minimum=-0.02,
+                        maximum=0.25,
+                    ),
+                    _identifier(region["operation"], path=f"{owner}.operation"),
+                    _real(
+                        region.get("edge_clearance", 0.0),
+                        path=f"{owner}.edge_clearance",
+                        minimum=0.0,
+                        maximum=0.12,
+                    ),
+                )
+            )
+        return factory(
+            _identifier(cfg["material_uid"], path=f"{path}.material_uid"),
+            tuple(regions),
+            _integer(
+                cfg.get("release_steps", 10),
+                path=f"{path}.release_steps",
+                minimum=2,
+                maximum=100,
+            ),
+        )
     if isinstance(value, Mapping) and value.get("kind") == "material_slice":
         motion_parameters = (
             "approach_clearance",
@@ -2939,6 +3133,82 @@ def _decode_registered_lowerer(
             slice_fractions=fractions,
             **motion,
         )
+    if (
+        isinstance(value, Mapping)
+        and value.get("kind") == "open_door"
+        and "link" in value
+    ):
+        fields = ("link", "articulation_id", "articulation_simulation_uid")
+        config = _mapping(
+            value, path=path, required=frozenset({"kind", *fields, "opening_direction"})
+        )
+        return _HingeControlFactory(
+            **{
+                name: _identifier(config[name], path=f"{path}.{name}")
+                for name in fields
+            },
+            opening_direction=_integer(
+                config["opening_direction"],
+                path=f"{path}.opening_direction",
+                minimum=-1,
+                maximum=1,
+            ),
+        )
+    if (
+        isinstance(value, Mapping)
+        and value.get("kind") == "press"
+        and "contacts" in value
+    ):
+        cfg = _mapping(value, path=path, required=frozenset({"kind", "contacts"}))
+        contacts = []
+        for index, item in enumerate(
+            _sequence(cfg["contacts"], path=f"{path}.contacts")
+        ):
+            owner = f"{path}.contacts[{index}]"
+            row = _mapping(
+                item, path=owner, required=frozenset({"link", "axis", "point"})
+            )
+            contacts.append(
+                (
+                    _identifier(row["link"], path=f"{owner}.link"),
+                    _finite_tuple(row["axis"], path=f"{owner}.axis", expected_length=3),
+                    _finite_tuple(
+                        row["point"], path=f"{owner}.point", expected_length=3
+                    ),
+                )
+            )
+        return _LinkPressFactory(tuple(contacts))
+    if (
+        isinstance(value, Mapping)
+        and value.get("kind") == "twist"
+        and "contacts" in value
+    ):
+        cfg = _mapping(value, path=path, required=frozenset({"kind", "contacts"}))
+        twist_contacts = []
+        for index, item in enumerate(
+            _sequence(cfg["contacts"], path=f"{path}.contacts")
+        ):
+            owner = f"{path}.contacts[{index}]"
+            row = _mapping(
+                item,
+                path=owner,
+                required=frozenset({"object", "axis", "point", "origin"}),
+                optional=frozenset({"roll"}),
+            )
+            twist_contacts.append(
+                (
+                    _identifier(row["object"], path=f"{owner}.object"),
+                    _finite_tuple(row["axis"], path=f"{owner}.axis", expected_length=3),
+                    _finite_tuple(
+                        row["origin"], path=f"{owner}.origin", expected_length=3
+                    ),
+                    _finite_tuple(
+                        row["point"], path=f"{owner}.point", expected_length=3
+                    ),
+                    _real(row.get("roll", 0.0), path=f"{owner}.roll"),
+                )
+            )
+        return _TwistContactFactory(tuple(twist_contacts))
     if isinstance(value, Mapping) and value.get("kind") in {
         "press",
         "twist",
@@ -3114,7 +3384,13 @@ def _decode_registered_lowerer(
                 path=route_path,
                 required=frozenset({"object_id", "target_id", "pose"}),
                 optional=frozenset(
-                    {"preserve_current_object_orientation", "waypoints"}
+                    {
+                        "preserve_current_object_orientation",
+                        "waypoints",
+                        "cartesian_linear",
+                        "approach_clearance",
+                        "retract_clearance",
+                    }
                 ),
             )
             routes.append(
@@ -3126,6 +3402,20 @@ def _decode_registered_lowerer(
                         route["target_id"], path=f"{route_path}.target_id"
                     ),
                     pose=_decode_goal_pose(route["pose"], path=f"{route_path}.pose"),
+                    cartesian_linear=_boolean(
+                        route.get("cartesian_linear", False),
+                        path=f"{route_path}.cartesian_linear",
+                    ),
+                    approach_clearance=_real(
+                        route.get("approach_clearance", 0.0),
+                        path=f"{route_path}.approach_clearance",
+                        minimum=0.0,
+                    ),
+                    retract_clearance=_real(
+                        route.get("retract_clearance", 0.0),
+                        path=f"{route_path}.retract_clearance",
+                        minimum=0.0,
+                    ),
                     waypoints=tuple(
                         _decode_goal_pose(value, path=f"{route_path}.waypoints[{i}]")
                         for i, value in enumerate(
@@ -3292,6 +3582,18 @@ def _decode_registered_lowerer(
             required=frozenset({"kind"}),
         )
         return _ParkLowererFactory()
+    if kind == "pour" and "routes" in common:
+        config = _mapping(value, path=path, required=frozenset({"kind", "routes"}))
+        routes = []
+        for index, item in enumerate(
+            _sequence(config["routes"], path=f"{path}.routes")
+        ):
+            owner = f"{path}.routes[{index}]"
+            row = _mapping(
+                item, path=owner, required=frozenset({"object_id", "target"})
+            )
+            routes.append(_decode_pour_route(row, path=owner))
+        return _RoutedPourFactory(tuple(routes))
     if kind == "pour":
         config = _mapping(
             value,
@@ -3299,45 +3601,7 @@ def _decode_registered_lowerer(
             required=frozenset({"kind", "object_id"}),
             optional=frozenset({"target"}),
         )
-        target = None
-        if "target" in config:
-            target_config = _mapping(
-                config["target"],
-                path=f"{path}.target",
-                required=frozenset(
-                    {
-                        "receiver_id",
-                        "source_mouth_pose",
-                        "receiver_mouth_pose",
-                        "receiver_radius",
-                        "mouth_radius",
-                    }
-                ),
-            )
-            target = _PourTargetBinding(
-                receiver_id=_identifier(
-                    target_config["receiver_id"], path=f"{path}.target.receiver_id"
-                ),
-                source_mouth_pose=_pose_matrix(
-                    target_config["source_mouth_pose"],
-                    path=f"{path}.target.source_mouth_pose",
-                ),
-                receiver_mouth_pose=_pose_matrix(
-                    target_config["receiver_mouth_pose"],
-                    path=f"{path}.target.receiver_mouth_pose",
-                ),
-                receiver_radius=_real(
-                    target_config["receiver_radius"],
-                    path=f"{path}.target.receiver_radius",
-                ),
-                mouth_radius=_real(
-                    target_config["mouth_radius"], path=f"{path}.target.mouth_radius"
-                ),
-            )
-        return _PourLowererFactory(
-            object_id=_identifier(config["object_id"], path=f"{path}.object_id"),
-            target=target,
-        )
+        return _decode_pour_route(config, path=path)
     if kind == "push_object":
         config = _mapping(
             value,
@@ -3437,10 +3701,17 @@ class _DecodedRuntimeServices:
         | _CoordinatedTransportLowererFactory
         | _MoveHeldObjectLowererFactory
         | _MoveEndEffectorLowererFactory
+        | _FabricPickFactory
+        | _FabricPlaceFactory
+        | _PairedFoldFactory
         | _MaterialSliceFactory
         | _ParkLowererFactory
         | RoutedMoveHeldObjectLowererFactory
         | _PourLowererFactory
+        | _RoutedPourFactory
+        | _HingeControlFactory
+        | _LinkPressFactory
+        | _TwistContactFactory
         | _PushObjectLowererFactory
         | _RelativePlaceLowererFactory
         | _KinematicReplayFactory

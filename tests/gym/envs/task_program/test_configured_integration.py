@@ -948,7 +948,13 @@ def test_execution_policy_overrides_reach_runtime_without_changing_the_base(
                 },
                 "recovery": {
                     override_key: 90.0,
+                    "max_skill_retries": 0,
                     "goal_rotation_threshold": 0.75,
+                },
+                "tracking": {
+                    "in_flight_max_abs_error": 0.25,
+                    "terminal_max_abs_error": 0.12,
+                    "consecutive_violations": 2,
                 },
             },
         },
@@ -963,6 +969,9 @@ def test_execution_policy_overrides_reach_runtime_without_changing_the_base(
     assert preset.motion_policy.velocity_limit == 0.35
     assert preset.motion_policy.acceleration_limit == 0.4
     assert preset.motion_policy.dynamic_collision_mode.value == "off"
+    assert preset.tracking_policy.in_flight.metrics[0].tolerance == pytest.approx(0.25)
+    assert preset.tracking_policy.terminal.metrics[0].tolerance == pytest.approx(0.12)
+    assert preset.recovery_policy.max_skill_retries == 0
     assert preset.recovery_policy.skill_timeout == 90.0
     assert preset.recovery_policy.goal_rotation_threshold == 0.75
     assert preset.recovery_policy.max_replans == 3
@@ -995,6 +1004,13 @@ def test_execution_policy_overrides_reach_runtime_without_changing_the_base(
             ValueError,
             "dynamic_collision_mode",
         ),
+        ({"tracking": {"kind": "timed"}}, ValueError, "unsupported fields.*kind"),
+        (
+            {"tracking": {"consecutive_violations": 0}},
+            ValueError,
+            "consecutive_violations",
+        ),
+        ({"recovery": {"max_skill_retries": -1}}, ValueError, "max_skill_retries"),
         ({"recovery": {"skill_timeout": 0.0}}, ValueError, "skill_timeout"),
         (None, TypeError, "overrides must be a mapping"),
     ),
@@ -3004,12 +3020,15 @@ def test_scene_entity_nesting_derives_all_affordance_parents() -> None:
                 "entity_id": "cube_top",
                 "kind": "support_surface",
                 "native_name": "top",
+                "approach_clearance": 0.081,
+                "approach_object_axis": "-y",
             },
             {
                 "entity_id": "cube_inside",
                 "kind": "container",
                 "native_name": "inside",
                 "release_clearance": 0.12,
+                "approach_clearance": 0.031,
             },
         )
     )
@@ -3020,7 +3039,10 @@ def test_scene_entity_nesting_derives_all_affordance_parents() -> None:
 
     assert binding.antipodal_grasps[0].object_id == "cube"
     assert binding.support_surfaces[0].parent_id == "cube"
+    assert binding.support_surfaces[0].approach_clearance == pytest.approx(0.081)
+    assert binding.support_surfaces[0].approach_object_axis == "-y"
     assert binding.containers[0].parent_id == "cube"
+    assert binding.containers[0].approach_clearance == pytest.approx(0.031)
     assert binding.containers[0].release_clearance == pytest.approx(0.12)
 
 
