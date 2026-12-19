@@ -593,6 +593,7 @@ def materialize_asset_deployment(
                     calibration_fields = (
                         "relative_pose",
                         "pick_object_to_eef",
+                        "pick_open_fraction",
                         "receive_object_to_eef",
                     )
                     for field in calibration_fields:

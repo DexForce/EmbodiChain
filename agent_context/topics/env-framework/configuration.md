@@ -147,7 +147,12 @@ the articulation's ordinary link matching rules and must have distinct names.
 Newton embodiments can enable follower-drive stabilization for existing mimic
 joints through `root_props.newton_mimic_stabilizer`.
 Calibration may replace finite, nonnegative `joint_drive_props.stiffness` or
-`damping` values for entries named in the component. When the component declares named
+`damping` values for entries named in the component. Overrides of existing
+`max_effort` and `max_velocity` entries require strictly positive finite
+values. A motion command preset can declare `park: init_qpos`. Composition
+resolves it after deployment overrides by matching the control part's joint
+names to the unique `init_qpos_joint_names`. Missing joints fail composition.
+When the component declares named
 `target_mode` or `passive_damping` rules, a task can extend or replace those
 rules. A declared hand's `grippers.<instance>.commands.open` or `grasp` may be
 replaced with positions for every native hand joint within the hand limits.

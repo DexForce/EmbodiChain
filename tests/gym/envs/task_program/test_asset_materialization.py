@@ -326,6 +326,7 @@ def test_materialized_files_can_move_and_detect_tampering(deployment, tmp_path):
         "local_axis",
         "absolute_target",
         "ambiguous_support",
+        "pick_open_fraction",
         "pick_object_to_eef",
         "receive_object_to_eef",
     ],
@@ -342,6 +343,10 @@ def test_materialization_rejects_unadapted_calibration(deployment, tmp_path, inv
         integration["scene_binding"]["rigid_objects"][0]["affordances"][0][
             "internal_axis"
         ] = [0, 0, 1]
+    elif invalid == "pick_open_fraction":
+        integration["scene_binding"]["rigid_objects"][0]["affordances"][0][
+            invalid
+        ] = 0.4
     elif invalid in {"pick_object_to_eef", "receive_object_to_eef"}:
         integration["scene_binding"]["rigid_objects"][0]["affordances"][0][invalid] = [
             1,

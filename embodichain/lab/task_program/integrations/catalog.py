@@ -64,6 +64,7 @@ from embodichain.lab.task_program.semantics import (
     EffectAssurance,
     Place,
     RobotSkillProfile,
+    SkillPolicyPreset,
     RegisteredSemanticCall,
     ResourceEndpoint,
     ResourceEndpointAdapter,
@@ -257,6 +258,8 @@ def _canonical_value(value: object) -> object:
                 "boundary_timeout",
             ):
                 metadata.pop(key)
+        if type(value) is SkillPolicyPreset and not value._timing:
+            metadata.pop("_timing")
         if type(value) is MotionPolicy:
             if value.final_velocity_rejection == "hold":
                 metadata.pop("final_velocity_rejection")
@@ -289,6 +292,8 @@ def _canonical_value(value: object) -> object:
             metadata.pop("retry_all_failed_plans")
         if isinstance(value, PickUpOptions) and value.initial_lift_height == 0.0:
             metadata.pop("initial_lift_height")
+        if isinstance(value, PickUpOptions) and value.lift_retract_fraction == 0.0:
+            metadata.pop("lift_retract_fraction")
         if isinstance(value, PickUpOptions) and value.cartesian_lift is False:
             metadata.pop("cartesian_lift")
         if isinstance(value, PickUpOptions) and not value.prefer_least_joint_motion:
@@ -310,6 +315,7 @@ def _canonical_value(value: object) -> object:
                 "pickup_prefer_least_joint_motion_within_pair",
                 "receive_prefer_least_joint_motion",
                 "receive_prefer_least_joint_motion_within_pair",
+                "use_target_as_exchange",
             ):
                 if not metadata[name]:
                     metadata.pop(name)
