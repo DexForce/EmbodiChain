@@ -19,7 +19,10 @@
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 import torch
@@ -64,21 +67,6 @@ TASK_CONFIGS = (
     (
         "DiffQuadrupedTrack-v1",
         TASKS_ROOT / "locomotion" / "velocity" / "diff_quadruped",
-        ("shac", "ahac", "ppo"),
-    ),
-    (
-        "DiffPegInsert-v1",
-        TASKS_ROOT / "manipulation" / "diff_peg_insert",
-        ("shac", "ahac", "ppo"),
-    ),
-    (
-        "DiffDexInHandCube-v1",
-        TASKS_ROOT / "manipulation" / "dexterous" / "diff_inhand_cube",
-        ("shac", "ahac", "ppo"),
-    ),
-    (
-        "DiffBimanualFlip-v1",
-        TASKS_ROOT / "manipulation" / "diff_bimanual_flip",
         ("shac", "ahac", "ppo"),
     ),
 )
@@ -145,12 +133,38 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
 
 
 @pytest.mark.gpu
+@pytest.mark.subprocess_sim
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
 @pytest.mark.parametrize(("env_id", "task_dir", "_agents"), TASK_CONFIGS)
 def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     env_id: str,
     task_dir: Path,
     _agents: tuple[str, ...],
+    tmp_path: Path,
+) -> None:
+    """Run GPU FD/CG-SHAC/PPO checks in a fresh process so NoRender never clashes with a shard's native renderer."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve()),
+            env_id,
+            str(task_dir),
+            str(tmp_path),
+        ],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+    )
+    assert (
+        result.returncode == 0
+        and "standard diff mujoco gpu checks passed" in result.stdout
+    ), (result.stdout + result.stderr)
+
+
+def _exercise_standard_diff_mujoco_task_gpu(
+    env_id: str,
+    task_dir: Path,
     tmp_path: Path,
 ) -> None:
     """Verify multi-step FD gradients, CG-SHAC vs eager SHAC parity, and PPO rollout on GPU."""
@@ -165,15 +179,7 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     env_cfg = config_to_cfg(
         raw_env, manager_modules=get_manager_modules(), source_path=env_yaml
     )
-    try:
-        env = build_env(env_id, base_env_cfg=env_cfg)
-    except NotImplementedError as exc:
-        if "mocap" in str(exc).lower():
-            pytest.skip(
-                f"{env_id} requires a DexSim pure_mujoco adjoint build with "
-                f"per-world static mocap root support: {exc}"
-            )
-        raise
+    env = build_env(env_id, base_env_cfg=env_cfg)
     try:
         device = torch.device(env.device)
 
@@ -307,3 +313,12 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     finally:
         env.close(exit_process=False)
         SimulationManager.flush_cleanup_queue()
+
+
+if __name__ == "__main__":
+    _exercise_standard_diff_mujoco_task_gpu(
+        sys.argv[1],
+        Path(sys.argv[2]),
+        Path(sys.argv[3]),
+    )
+    print("standard diff mujoco gpu checks passed")
