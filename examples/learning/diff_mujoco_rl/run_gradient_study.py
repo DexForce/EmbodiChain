@@ -69,7 +69,9 @@ def _fingerprint(module: torch.nn.Module) -> str:
 
 def _run(args, train, ev, folder):
     method = args.method
-    holdout = 1400119 if args.variant == "r14" else HELD_OUT
+    holdout = (
+        (1400120 if args.gear_brake else 1400119) if args.variant == "r14" else HELD_OUT
+    )
     revised = args.variant != "original"
     horizon = 64 if _threaded(args) else 16
     segment = 4 if method in ("short", "state_short") else horizon
@@ -109,6 +111,7 @@ def _run(args, train, ev, folder):
         seed=args.seed,
         worlds=args.num_envs,
         holdout=holdout,
+        gear_brake=args.gear_brake,
         controller=getattr(args, "controller", None),
         load_gradient=(
             method == "apg"
@@ -172,7 +175,11 @@ def _run(args, train, ev, folder):
             )
         ):
             raise ValueError("APG run differs from PPO configuration")
-        if args.variant == "r14" and ref["controller"] != args.controller:
+        if args.variant == "r14" and (
+            ref["controller"] != args.controller
+            or ref["holdout"] != holdout
+            or ref.get("gear_brake", False) != args.gear_brake
+        ):
             raise ValueError("Different controller in time reference")
         time_limit = ref["validations"][-1]["train_seconds"]
     elif args.match:
@@ -465,7 +472,14 @@ def main() -> None:
         help="Stop at the quarter-budget validation without testing the actor",
     )
     parser.add_argument("--controller", choices=["c0", "c1"])
+    parser.add_argument(
+        "--gear-brake",
+        action="store_true",
+        help="Enable the R14 gear braking reward and C0 travel limiter, with a fresh paired test set",
+    )
     args = parser.parse_args()
+    if args.gear_brake and (args.variant != "r14" or args.task != "forge_gear"):
+        parser.error("--gear-brake requires R14 forge_gear")
     if args.variant == "r14":
         cut = {
             "forge_gear": "no_load",
@@ -580,7 +594,12 @@ def main() -> None:
         from .tasks.precision_assembly import precision_pair
 
         train, ev = precision_pair(
-            args.task, args.num_envs, args.eval_envs, args.seed, args.controller
+            args.task,
+            args.num_envs,
+            args.eval_envs,
+            args.seed,
+            args.controller,
+            brake=args.gear_brake,
         )
         if args.method == "no_load":
             train.load_gradient = False

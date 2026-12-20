@@ -1197,3 +1197,57 @@ def test_recovery_schedule_separates_entry_and_balances_both_directions() -> Non
         assert set(sign[axis == kind].tolist()) == {-1.0, 1.0}
     assert (onset >= 24).all() and (onset + duration + 150 <= 450).all()
     assert (scale > 0).all()
+
+
+def test_gear_brake_has_a_real_jacobian_and_allows_withdrawal() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import (
+        _travel_increment,
+        _braking_cost,
+    )
+
+    z = torch.tensor([-0.00098, -0.001, 0.07699], dtype=torch.float64)
+    step = torch.tensor(
+        [-0.00018, -0.00018, 0.00018], dtype=z.dtype, requires_grad=True
+    )
+
+    def motion(s):
+        return _travel_increment(z, s, -0.001, 0.077, 0.002)
+
+    applied = motion(step)
+    assert (applied >= -0.001).all() and (applied <= 0.077).all()
+    g = torch.autograd.grad(applied.sum(), step)[0]
+    assert g[0] > 0 and g[1] == 0 and g[2] > 0
+    torch.testing.assert_close(g, (motion(step + 1e-8) - motion(step - 1e-8)) / 2e-8)
+    torch.testing.assert_close(motion(-step), z - step)
+    assert torch.equal(motion(step * 0), z)
+    request = torch.tensor([0.8, 0.8, -0.8], requires_grad=True)
+    cost = _braking_cost(
+        torch.tensor([0.001, 0.010, 0.001]),
+        torch.tensor([0.00020] * 3),
+        torch.tensor([0.0001, 0.009, -0.001]),
+        request,
+    )
+    grad = torch.autograd.grad(cost.sum(), request)[0]
+    assert grad[0] > 1 and grad[1] < 1e-5 and grad[2] == 0
+
+
+def test_gear_seat_rejects_false_support_and_transient_overload() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.gear_release import seat_checks
+
+    trace = {
+        k: torch.zeros(400, 7)
+        for k in ("other", "load", "depth", "tilt", "yaw", "gap", "fz")
+    }
+    trace["offset"] = torch.zeros(400, 7, 3)
+    trace["velocity"] = torch.zeros(400, 7, 6)
+    trace["gap"].fill_(0.007)
+    trace["fz"].fill_(0.5886)
+    trace["load"].fill_(0.5886)
+    trace["fz"][:, 1] = 0.0
+    trace["other"][-1, 2] = 0.5
+    trace["gap"][-1, 3] = 0.0
+    trace["load"][1, 4] = 6.0
+    trace["velocity"][:, 5, 2] = 0.003
+    trace["yaw"][-1, 6] = 0.06
+    masks = seat_checks(trace, torch.full((7,), 5.0), 0.5886)
+    assert torch.stack(list(masks.values())).all(0).tolist() == [True] + [False] * 6

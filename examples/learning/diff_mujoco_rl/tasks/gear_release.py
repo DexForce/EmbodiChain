@@ -1,0 +1,159 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+"""Independent free seating check after the C0/C1 held-gear evaluation."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import torch
+
+from .cad_assembly import _yaw
+
+if TYPE_CHECKING:
+    from .precision_assembly import PrecisionGear
+
+__all__ = ["release_gear", "seat_checks"]
+
+
+def _clearance(env: PrecisionGear, q: torch.Tensor) -> torch.Tensor:
+    # Project the hand and handle boxes onto each hand box's local axes.
+    # A positive separation on any one axis proves clearance (conservative).
+    pos, rot = env.fk.forward(q)
+    m = env.mj_model
+    ids = m.geom_bodyid[1:5].tolist()
+    axes = rot[:, ids]
+    centers = pos[:, ids] + (
+        axes @ q.new_tensor(m.geom_pos[1:5])[None, :, :, None]
+    ).squeeze(-1)
+    basis = axes[:, :3].transpose(-1, -2)
+    diff = (basis @ (centers[:, 3:] - centers[:, :3]).unsqueeze(-1)).squeeze(-1).abs()
+    size = q.new_tensor(m.geom_size[1:5])
+    radii = (basis @ axes[:, 3:]).abs() @ size[3]
+    gap = (diff - size[:3] - radii).amax(-1)
+    table = (
+        centers[:, 3, 2]
+        - (axes[:, 3, 2].abs() * size[3]).sum(-1)
+        - float(m.geom_pos[0, 2])
+    )
+    return torch.cat((gap, table[:, None]), dim=1).amin(1)
+
+
+def seat_checks(
+    trace: dict[str, torch.Tensor], limit: torch.Tensor, weight: float
+) -> dict[str, torch.Tensor]:
+    """Test separation, pose, support and rest during the last 320 ms.
+
+    Args:
+        trace: Physical substep measurements returned by release_gear.
+        limit: Per-world peak normal load budget in newtons.
+        weight: Free carrier weight in newtons.
+
+    Returns:
+        One mask per criterion. Combine these with the preceding hold result.
+    """
+    x = trace["offset"][-320:]
+    speed = trace["velocity"][-320:]
+    return dict(
+        safe=(trace["load"] <= limit).all(0) & (trace["depth"] < 0.0008).all(0),
+        clear=(trace["other"][-320:] < 0.01).all(0)
+        & (trace["gap"][-320:] > 0.001).all(0),
+        aligned=(x[..., :2].norm(dim=-1) < 0.00065).all(0)
+        & (x[..., 2].abs() < 0.0008).all(0)
+        & (trace["tilt"][-320:] < 0.045).all(0)
+        & (trace["yaw"][-320:].abs() < 0.05).all(0),
+        supported=(trace["fz"][-320:].mean(0) - weight).abs() <= weight * 0.10,
+        stable=(speed[..., :3].square().sum(-1).mean(0) <= 0.002**2)
+        & (speed[..., 3:].square().sum(-1).mean(0) <= 0.2**2)
+        & ((x[-1] - x[0]).norm(dim=-1) <= 0.0001),
+    )
+
+
+@torch.no_grad()
+def release_gear(
+    env: PrecisionGear, ctrl: torch.Tensor, *, opening: float = 0.016
+) -> dict[str, torch.Tensor]:
+    """Freeze seven arm targets and roll the free workpiece forward for one second.
+
+    Args:
+        env: Live Panda gear scene immediately after the final held step.
+        ctrl: Last nine applied targets, including both finger commands.
+        opening: Final per-finger target in metres. Use 0.0065 for the negative control.
+
+    Returns:
+        Synchronized measurements per 1 ms substep and applied controls per 10 ms.
+        The caller's physical state and episode counters are not advanced.
+    """
+    m = env.mj_model
+    if (
+        env.task != "forge_gear"
+        or ctrl.shape != (env.num_envs, 9)
+        or not 0 <= opening <= 0.04
+        or env.control_substeps != 10
+        or abs(env.dt - 0.001) > 1e-9
+    ):
+        raise ValueError("Expected 1 ms Panda gear scene and legal finger targets")
+    if (
+        m.ngeom != 5
+        or (m.geom_quat[:, 0] != 1).any()
+        or max(abs(m.geom_size[4] - [0.008, 0.008, 0.014])) > 1e-6
+    ):
+        raise ValueError("Unexpected hand or carrier geometry")
+    st = env._phys_state.clone()
+    rows = []
+    targets = []
+    states = []
+    previous = getattr(env.adjoint, "record_contact_geoms", False)
+    env.adjoint.record_contact_geoms = True
+    try:
+        for i in range(100):
+            t = min(1.0, (i + 1) / 10)
+            u = ctrl.clone()
+            u[:, 7:] = torch.lerp(
+                ctrl[:, 7:], torch.full_like(ctrl[:, 7:], opening), t * t * (3 - 2 * t)
+            )
+            targets.append(u)
+            for _ in range(10):
+                f, load, depth, _ = env.parts.contact(
+                    st[:, env.j : env.nq], st[:, -6:], env.goal
+                )
+                w = torch.cat((env.blank, f[:, None, :]), 1)
+                states.append(st.clone())
+                st, con = env.adjoint.step(st, u, w, params=env._step_params())
+                ids = env.adjoint.last_contact_geoms
+                other = torch.where((ids == 4).any(-1), con[..., 16].abs(), 0.0).sum(1)
+                rows.append(torch.stack((load, depth, f[:, 2], other), 1))
+    finally:
+        env.adjoint.record_contact_geoms = previous
+    x = torch.stack(states)
+    q = x[:, :, env.j + 3 : env.nq]
+    loads, depths, fz, other = torch.stack(rows).unbind(-1)
+    gap = torch.cat(
+        [_clearance(env, part) for part in x[:, :, : env.nq].flatten(0, 1).split(16384)]
+    ).reshape_as(fz)
+    return dict(
+        load=loads,
+        depth=depths,
+        fz=fz,
+        other=other,
+        gap=gap,
+        velocity=x[:, :, -6:],
+        offset=x[:, :, env.j : env.j + 3] - env.goal,
+        tilt=2 * q[:, :, 1:3].norm(dim=-1),
+        yaw=_yaw(q.flatten(0, 1)).reshape_as(fz),
+        ctrl=torch.stack(targets),
+        states=torch.cat((x[::10, :, : env.nq], st[None, :, : env.nq])),
+    )

@@ -778,3 +778,35 @@ state. Training mixes one quarter full insertions with seated trials.
 The built-in nut evaluation measures full insertions. Recovery comparisons
 require separate paired replays using the common release states. Calibrate
 the pulse scales exclusively on the development bank before those runs.
+
+### Gear braking and free seating
+
+For the follow-up gear comparison add `--gear-brake` to all three R14 gear
+runs and use a new output directory. Test scene stream 1400120 is shared
+across methods. Training seed and budget are unchanged. The reward penalizes
+predicted impact from the measured closing speed over a 70 ms lookahead,
+continued positive demand near the seat and excessive commanded preload.
+C0 tapers the forward increment inside the last 2 mm or 0.02 rad of actuator
+travel. The opposite direction remains available. At a true hard stop the
+outward physical derivative is zero. The request penalty remains active.
+C1 retains its original motion profile. Neither controller receives a stop
+time from the evaluation.
+
+Run the following on each final checkpoint and the matched PPO checkpoint.
+
+```bash
+python -m examples.learning.diff_mujoco_rl.evaluate_gear_release \
+  results/brake/forge_gear_apg_11/final.pt --out checks/brake_apg
+```
+
+The evaluation retains the 150-step deadline and continuous 143–250 hold.
+After step 250 the arm keeps the last seven joint targets. Each finger opens
+to 16 mm over 100 ms and stays open for 900 ms. The final count also requires
+the full release to respect load and penetration limits. During the last
+320 ms all 1 ms samples must satisfy the original pose tolerances, more than
+1 mm of separation and less than 0.01 N of non-CAD contact on the handle.
+Mean upward CAD support must match weight within 10%. Linear and angular
+RMS speeds must be at most 2 mm/s and 0.2 rad/s, with at most 0.1 mm net
+translation. Report both 250- and 350-step load percentiles across all
+scenes to expose any peak during release. These are simulation criteria
+for the free carrier and sampled contact field.
