@@ -1,5 +1,11 @@
 # Neural Motion Generator integration
 
+Neural Motion Generator (NMG) uses a closed-loop policy to reach joint and
+end-effector goals in order. [Yang et al. (2026)](#references) describe how
+to train a policy for each robot using its kinematics without demonstrations.
+
+## Installation
+
 The official `embodichain-extensions` package supplies
 `embodichain.extensions.models.policy.nmg` for Franka FR3 and PiPER V100.
 Install the matching SDK and extensions together.
@@ -363,3 +369,21 @@ download. The simulation examples accept `--check-only` for bundle validation.
 
 See the [planner guide](../../../overview/sim/motion/planners/neural_planner.md)
 and `examples/sim/motion/planners/nmg/README.md` for options and test locations.
+
+## References
+
+Chen Yang et al. (2026). *Neural Motion Generator: Learning Ordered Multi-Goal
+Motion without Demonstrations*. [arXiv:2612.18506](https://arxiv.org/abs/2612.18506)
+
+```bibtex
+@misc{yang2026neuralmotiongeneratorlearning,
+  title = {Neural Motion Generator: Learning Ordered Multi-Goal Motion without Demonstrations},
+  author = {Chen Yang and Yueci Deng and Zhiyuan Hong and Xudong Han and
+            Jian Chen and Jietao Chen and Kui Jia and Guiliang Liu},
+  year = {2026},
+  eprint = {2612.18506},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.RO},
+  url = {https://arxiv.org/abs/2612.18506}
+}
+```

@@ -1,5 +1,10 @@
 # NMG bundle examples
 
+These examples use Neural Motion Generator (NMG) for waypoint planning and
+online tracking. See [Yang et al. (2026), arXiv:2612.18506](https://arxiv.org/abs/2612.18506)
+for the method and the [NMG guide](../../../../../docs/source/resources/models/policy/nmg.md#references)
+for the BibTeX entry.
+
 Install the paired SDK and extensions with
 `python -m pip install -e . -e ./extensions` from the checkout, or use
 `python -m pip install 'embodichain[extensions]'` for a packaged release.
