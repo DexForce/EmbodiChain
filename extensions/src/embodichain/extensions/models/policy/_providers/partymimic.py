@@ -77,9 +77,13 @@ class _StandalonePartyMimicAdapter:
         self.actor = PartyMimicPolicy.from_onnx(actor_path)
         self.scenario = scenario
         self.clip_poses: np.ndarray | None = None
-        if clip_path is not None and clip_path.is_file():
-            with np.load(clip_path) as data:
-                self.clip_poses = np.asarray(data["poses"], dtype=np.float32)
+        try:
+            if clip_path is not None and clip_path.is_file():
+                with np.load(clip_path) as data:
+                    self.clip_poses = np.asarray(data["poses"], dtype=np.float32)
+        except Exception:
+            self.actor.close()
+            raise
         self.order: np.ndarray | None = None
         self.index = 0
         self._default_reference: np.ndarray | None = None
@@ -164,7 +168,8 @@ class _StandalonePartyMimicAdapter:
         return {"commands": float(self.index)}
 
     def close(self) -> None:
-        return None
+        """Release the owned PartyMimic actor executor."""
+        self.actor.close()
 
 
 class PartyMimicProvider:

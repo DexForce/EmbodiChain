@@ -460,6 +460,29 @@ def test_partymimic_requires_both_reference_resources_for_session_capability(
         "reference_mjcf": str(mjcf.resolve()),
     }
 
+    # Verify standalone adapter releases its owned PartyMimicPolicy executor on close().
+    from embodichain.extensions.models.policy._providers.partymimic import (
+        _StandalonePartyMimicAdapter,
+    )
+    import embodichain.extensions.models.policy.partymimic as pm_mod
+
+    closed_actors: list[bool] = []
+
+    class _FakePartyMimicActor:
+        def close(self) -> None:
+            closed_actors.append(True)
+
+    orig_from_onnx = pm_mod.PartyMimicPolicy.from_onnx
+    try:
+        pm_mod.PartyMimicPolicy.from_onnx = classmethod(
+            lambda cls, path: _FakePartyMimicActor()
+        )
+        standalone = _StandalonePartyMimicAdapter(actor)
+        standalone.close()
+    finally:
+        pm_mod.PartyMimicPolicy.from_onnx = orig_from_onnx
+    assert closed_actors == [True]
+
 
 def test_anymal_c_provider_capability_spec_and_playground_session(
     official_registries: None, tmp_path: Path
@@ -509,18 +532,25 @@ def test_microduck_provider_and_session_adapter_with_fake_onnx(
     )
     assert isinstance(pg, SimulationPlaygroundSession)
 
-    # Exercise MicroDuckSessionAdapter directly with a synthetic ONNX session double.
-    class _FakeOnnxSession:
-        def get_inputs(self) -> list[Any]:
-            return [SimpleNamespace(name="obs", shape=(1, 61))]
+    # Exercise MicroDuckSessionAdapter directly with a synthetic MicroDuckActor double.
+    class _FakeMicroDuckActor:
+        def __init__(self) -> None:
+            self.reset_calls = 0
+            self.fallback_flags: list[bool] = []
+            self.closed = False
 
-        def get_outputs(self) -> list[Any]:
-            return [SimpleNamespace(name="actions", shape=(1, 14))]
+        def reset(self) -> None:
+            self.reset_calls += 1
 
-        def run(self, outputs: list[str], feeds: dict[str, Any]) -> list[np.ndarray]:
-            assert outputs == ["actions"]
-            assert feeds["obs"].shape == (1, 61)
-            return [np.full((1, 14), 0.1, dtype=np.float32)]
+        def step(
+            self, observation: np.ndarray, *, use_fallback: bool = False
+        ) -> np.ndarray:
+            assert np.asarray(observation).shape == (61,)
+            self.fallback_flags.append(bool(use_fallback))
+            return np.full((14,), 0.1, dtype=np.float32)
+
+        def close(self) -> None:
+            self.closed = True
 
     adapter = MicroDuckSessionAdapter(
         AdapterRequest(
@@ -532,8 +562,9 @@ def test_microduck_provider_and_session_adapter_with_fake_onnx(
     )
     from dexsim.kit.motion_policy import JointMap
 
+    fake_actor = _FakeMicroDuckActor()
     adapter.joints = JointMap.from_joint_names(MICRODUCK_JOINTS, MICRODUCK_JOINTS)
-    adapter.session = _FakeOnnxSession()
+    adapter.actor = fake_actor
 
     state = RobotState(
         joint_names=MICRODUCK_JOINTS,
@@ -558,6 +589,7 @@ def test_microduck_provider_and_session_adapter_with_fake_onnx(
         controls={},
     )
     adapter.reset(frame)
+    assert fake_actor.reset_calls == 1
     assert adapter.busy() is True
     assert adapter.report()["state"] == "running"
     obs, _ = adapter.build_observation(frame)
@@ -568,42 +600,53 @@ def test_microduck_provider_and_session_adapter_with_fake_onnx(
     assert adapter.busy() is True
     step2 = adapter.infer(frame)
     assert step2.termination_reason is None
+    assert fake_actor.fallback_flags == [True, True]
     step3 = adapter.infer(frame)
     assert step3.termination_reason == "behavior complete"
     assert adapter.busy() is False
     assert adapter.report()["state"] == "done"
     adapter.close()
+    assert fake_actor.closed is True
+    assert adapter.actor is None
 
 
 def test_microduck_standup_runs_full_200_updates_under_real_control_hub(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real ControlHub steps microduck-standup through all 200 updates under controllers_idle."""
-    import sys
-    from types import ModuleType
-
     from dexsim.kit.motion_policy.controllers import ControlHub
+
+    import embodichain.extensions.models.policy.microduck_actor as actor_mod
 
     actor = tmp_path / "alpha_stand.onnx"
     actor.write_bytes(b"onnx")
+    created_actors: list[Any] = []
 
-    class _FakeOnnxSession:
-        def get_inputs(self) -> list[Any]:
-            return [SimpleNamespace(name="obs", shape=(1, 61))]
+    class _FakeMicroDuckActor:
+        def __init__(
+            self, checkpoint: Path | str, fallback: Path | str | None = None
+        ) -> None:
+            self.checkpoint = Path(checkpoint)
+            self.fallback = None if fallback is None else Path(fallback)
+            self.reset_calls = 0
+            self.step_calls = 0
+            self.closed = False
+            created_actors.append(self)
 
-        def get_outputs(self) -> list[Any]:
-            return [SimpleNamespace(name="actions", shape=(1, 14))]
+        def reset(self) -> None:
+            self.reset_calls += 1
 
-        def run(self, outputs: list[str], feeds: dict[str, Any]) -> list[np.ndarray]:
-            del outputs, feeds
-            return [np.zeros((1, 14), dtype=np.float32)]
+        def step(
+            self, observation: np.ndarray, *, use_fallback: bool = False
+        ) -> np.ndarray:
+            del observation, use_fallback
+            self.step_calls += 1
+            return np.zeros((14,), dtype=np.float32)
 
-    fake_ort = ModuleType("onnxruntime")
-    fake_ort.SessionOptions = lambda: SimpleNamespace(  # type: ignore[attr-defined]
-        intra_op_num_threads=1, inter_op_num_threads=1
-    )
-    fake_ort.InferenceSession = lambda *a, **kw: _FakeOnnxSession()  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+        def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr(actor_mod, "MicroDuckActor", _FakeMicroDuckActor)
 
     class _FakeHandle:
         path = "/duck"
@@ -710,3 +753,8 @@ def test_microduck_standup_runs_full_200_updates_under_real_control_hub(
     assert failed_status["control_step"] == 0
     assert "Link velocities" in str(failed_status["reason"])
     hub.close()
+    assert len(created_actors) == 1
+    assert created_actors[0].checkpoint == actor.resolve()
+    assert created_actors[0].step_calls == 200
+    assert created_actors[0].reset_calls >= 2
+    assert created_actors[0].closed is True

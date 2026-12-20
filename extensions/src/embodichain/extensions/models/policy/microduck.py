@@ -33,7 +33,7 @@ from dexsim.kit.motion_policy import (
 )
 
 if TYPE_CHECKING:
-    from onnxruntime import InferenceSession
+    from embodichain.extensions.models.policy.microduck_actor import MicroDuckActor
 
 __all__ = [
     "MICRODUCK_HOME",
@@ -126,41 +126,14 @@ class MicroDuckSessionAdapter:
         self._total_steps = max(1, round(self.duration_s * _CONTROL_HZ))
 
         self.joints: JointMap | None = None
-        self.session: InferenceSession | None = None
-        self.fallback_session: InferenceSession | None = None
-        self.recurrent_state: dict[str, np.ndarray] = {}
+        self.actor: MicroDuckActor | None = None
         self.previous_action = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
         self.step_count = 0
         self._terminated_reason: str | None = None
         self._last_metrics: dict[str, float] = {}
 
-    @staticmethod
-    def _validate_session(session: Any) -> dict[str, np.ndarray]:
-        inputs = {item.name: tuple(item.shape) for item in session.get_inputs()}
-        outputs = {item.name: tuple(item.shape) for item in session.get_outputs()}
-        if inputs.pop("obs", None) != (1, 61) or outputs.pop("actions", None) != (
-            1,
-            14,
-        ):
-            raise ValueError("MicroDuck ONNX requires obs [1, 61] and actions [1, 14].")
-        if not inputs and not outputs:
-            return {}
-        if inputs.keys() != {"h_in", "c_in"} or outputs.keys() != {"h_out", "c_out"}:
-            raise ValueError("Unrecognized recurrent MicroDuck ONNX signature.")
-        return {
-            name: np.zeros(shape, dtype=np.float32) for name, shape in inputs.items()
-        }
-
     def setup(self, context: PolicyContext) -> None:
-        """Bind 14 MicroDuck joints, validate 50 Hz cadence, and open ONNX sessions."""
-        try:
-            import onnxruntime as ort
-        except ImportError as exc:
-            raise ImportError(
-                "MicroDuck ONNX policies require onnxruntime. "
-                "Install with: pip install 'embodichain[policy-deploy]'"
-            ) from exc
-
+        """Bind 14 MicroDuck joints, validate 50 Hz cadence, and open the actor."""
         if context.robot is None:
             raise ValueError("MicroDuckSessionAdapter requires a bound robot.")
         if not math.isclose(float(context.policy_dt), 1.0 / _CONTROL_HZ, rel_tol=1e-3):
@@ -170,21 +143,19 @@ class MicroDuckSessionAdapter:
         self.joints = JointMap.from_joint_names(
             context.robot.joint_names, MICRODUCK_JOINTS
         )
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 1
-        opts.inter_op_num_threads = 1
-        self.session = ort.InferenceSession(
-            str(self.checkpoint), sess_options=opts, providers=["CPUExecutionProvider"]
-        )
-        self.recurrent_state = self._validate_session(self.session)
-        if self.fallback_path is not None:
-            self.fallback_session = ort.InferenceSession(
-                str(self.fallback_path),
-                sess_options=opts,
-                providers=["CPUExecutionProvider"],
-            )
-            if self._validate_session(self.fallback_session):
-                raise ValueError("MicroDuck fallback actor must be feed-forward.")
+        if self.actor is not None:
+            self.actor.close()
+            self.actor = None
+
+        from embodichain.extensions.models.policy.microduck_actor import MicroDuckActor
+
+        try:
+            self.actor = MicroDuckActor(self.checkpoint, self.fallback_path)
+        except ImportError as exc:
+            raise ImportError(
+                "MicroDuck ONNX policies require onnxruntime. "
+                "Install with: pip install 'embodichain[policy-deploy]'"
+            ) from exc
 
     def reset(self, frame: EvaluationFrame) -> None:
         """Clear previous action, recurrent state, and step counter."""
@@ -192,8 +163,8 @@ class MicroDuckSessionAdapter:
         self.previous_action.fill(0.0)
         self.step_count = 0
         self._terminated_reason = None
-        for buf in self.recurrent_state.values():
-            buf.fill(0.0)
+        if self.actor is not None:
+            self.actor.reset()
         self._last_metrics = {}
 
     def build_observation(self, frame: EvaluationFrame) -> tuple[np.ndarray, bool]:
@@ -233,29 +204,18 @@ class MicroDuckSessionAdapter:
 
     def infer(self, frame: EvaluationFrame) -> PolicyOutput:
         """Run one 50 Hz ONNX inference step and return 14 joint targets."""
-        if self.session is None or self.joints is None:
+        if self.actor is None or self.joints is None:
             raise RuntimeError("Call setup() before infer().")
         if self.execution_mode == "episodic" and self.step_count >= self._total_steps:
             self._terminated_reason = "behavior complete"
             return PolicyOutput(None, termination_reason=self._terminated_reason)
 
         obs, use_fallback = self.build_observation(frame)
-        obs_2d = obs.reshape(1, 61)
-        if use_fallback and self.fallback_session is not None:
-            action = self.fallback_session.run(["actions"], {"obs": obs_2d})[0][0]
-        else:
-            output_names = [
-                "actions",
-                *(name.replace("_in", "_out") for name in self.recurrent_state),
-            ]
-            result = self.session.run(
-                output_names, {"obs": obs_2d, **self.recurrent_state}
-            )
-            action = result[0][0]
-            for key, value in zip(self.recurrent_state, result[1:], strict=True):
-                self.recurrent_state[key] = value
         action = require_finite(
-            "MicroDuck action", np.asarray(action, dtype=np.float32)
+            "MicroDuck action",
+            np.asarray(
+                self.actor.step(obs, use_fallback=use_fallback), dtype=np.float32
+            ),
         )
         self.previous_action = action.copy()
         self.step_count += 1
@@ -297,6 +257,7 @@ class MicroDuckSessionAdapter:
         return dict(self._last_metrics)
 
     def close(self) -> None:
-        """Release ONNX Runtime sessions."""
-        self.session = None
-        self.fallback_session = None
+        """Release the underlying MicroDuck actor."""
+        if self.actor is not None:
+            self.actor.close()
+            self.actor = None
