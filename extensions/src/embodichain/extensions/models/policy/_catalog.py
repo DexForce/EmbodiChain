@@ -27,32 +27,6 @@ _RL_BUNDLE_PROVIDER = (
     "embodichain.extensions.models.policy._providers.rl_bundle:RLBundleProvider"
 )
 
-_POLLEN_MODELS_REV = "236d1835b03ac7b45d962efbf2fe3a6940206112"
-_POLLEN_POLICY_URL = (
-    "https://huggingface.co/pollen-robotics/microduck-policies/resolve/"
-    f"{_POLLEN_MODELS_REV}"
-)
-_MICRODUCK_FALLBACK_SHA256 = (
-    "ce894d30b3343036d499bfac1102bdaa58d59a21c1b58401ecb70fb6a2f63e0a"
-)
-
-_MICRODUCK_JOINTS = (
-    "left_hip_yaw",
-    "left_hip_roll",
-    "left_hip_pitch",
-    "left_knee",
-    "left_ankle",
-    "neck_pitch",
-    "head_pitch",
-    "head_yaw",
-    "head_roll",
-    "right_hip_yaw",
-    "right_hip_roll",
-    "right_hip_pitch",
-    "right_knee",
-    "right_ankle",
-)
-
 _ANYMAL_C_JOINTS = (
     "LF_HAA",
     "LF_HFE",
@@ -82,226 +56,6 @@ _ANYMAL_C_DEFAULT_POSITIONS: dict[str, float] = {
     "RH_HFE": -0.4,
     "RH_KFE": 0.8,
 }
-
-_MICRODUCK_OFFICIAL: tuple[dict[str, Any], ...] = (
-    {
-        "policy_id": "microduck-walking",
-        "title": "MicroDuck Walking (Pollen ONNX)",
-        "description": "Pollen Robotics 50 Hz walking ONNX locomotion policy for MicroDuck.",
-        "file": "alpha_walking.onnx",
-        "motion": "walk",
-        "seconds": 4.0,
-        "sha256": "e36332d383997d51401897734cd3e79cf5038406feddb18b4d57ecfb141daa6c",
-        "execution_mode": "continuous",
-        "interface_kind": "velocity_command",
-        "default_for_robot": True,
-        "tags": ("locomotion", "biped", "walking", "onnx"),
-    },
-    {
-        "policy_id": "microduck-velstand",
-        "title": "MicroDuck Velocity Stand (Pollen ONNX)",
-        "description": "Pollen Robotics 50 Hz velocity-commanded standing and walking policy for MicroDuck.",
-        "file": "velstand.onnx",
-        "motion": "velstand",
-        "seconds": 7.0,
-        "sha256": _MICRODUCK_FALLBACK_SHA256,
-        "execution_mode": "continuous",
-        "interface_kind": "velocity_command",
-        "default_for_robot": False,
-        "tags": ("locomotion", "biped", "velocity", "onnx"),
-    },
-    {
-        "policy_id": "microduck-standup",
-        "title": "MicroDuck Stand-Up Recovery (Pollen ONNX)",
-        "description": "Pollen Robotics supine stand-up recovery ONNX policy for MicroDuck.",
-        "file": "alpha_stand.onnx",
-        "motion": "getup",
-        "seconds": 4.0,
-        "sha256": "1569268713e40deea795dd2922dba50d3621e15a872855408b6b1b125b1c094b",
-        "execution_mode": "episodic",
-        "interface_kind": "autonomous_skill",
-        "default_for_robot": False,
-        "tags": ("locomotion", "biped", "recovery", "onnx"),
-    },
-    {
-        "policy_id": "microduck-sitstand",
-        "title": "MicroDuck Sit & Rise (Pollen ONNX)",
-        "description": "Pollen Robotics commanded sit-and-rise ONNX policy for MicroDuck.",
-        "file": "alpha_sitstand.onnx",
-        "motion": "sit",
-        "seconds": 7.0,
-        "sha256": "a6f102d9fd655782ba85bfffe18175c34621da719cffcdd673be7982a06fc254",
-        "execution_mode": "episodic",
-        "interface_kind": "autonomous_skill",
-        "default_for_robot": False,
-        "tags": ("locomotion", "biped", "posture", "onnx"),
-    },
-    {
-        "policy_id": "microduck-roulade",
-        "title": "MicroDuck Front Roll (Pollen ONNX)",
-        "description": "Pollen Robotics front-roll (roulade) acrobatic ONNX policy for MicroDuck.",
-        "file": "roulade.onnx",
-        "motion": "roll",
-        "seconds": 4.5,
-        "sha256": "3d60da08fc13f29c1b57f41977aa898132c0d60042100149d8e775affcbca32b",
-        "execution_mode": "episodic",
-        "interface_kind": "autonomous_skill",
-        "default_for_robot": False,
-        "tags": ("locomotion", "biped", "acrobatic", "onnx"),
-    },
-    {
-        "policy_id": "microduck-kick-left",
-        "title": "MicroDuck Left Kick (Pollen ONNX)",
-        "description": "Pollen Robotics left-foot kick ONNX policy for MicroDuck.",
-        "file": "ball_kick_left.onnx",
-        "motion": "kick-left",
-        "seconds": 2.5,
-        "sha256": "d6928284dccd3dd61e08bf2f760effa74309fbefd97b2b31afb2a60f526d196a",
-        "execution_mode": "episodic",
-        "interface_kind": "autonomous_skill",
-        "default_for_robot": False,
-        "tags": ("locomotion", "biped", "kick", "onnx"),
-    },
-    {
-        "policy_id": "microduck-kick-right",
-        "title": "MicroDuck Right Kick (Pollen ONNX)",
-        "description": "Pollen Robotics right-foot kick ONNX policy for MicroDuck.",
-        "file": "ball_kick_right.onnx",
-        "motion": "kick-right",
-        "seconds": 2.5,
-        "sha256": "147a32c388c6b19111b3ac3b550a9a6dc8b8bf267118af4d8c3712522eedb5af",
-        "execution_mode": "episodic",
-        "interface_kind": "autonomous_skill",
-        "default_for_robot": False,
-        "tags": ("locomotion", "biped", "kick", "onnx"),
-    },
-    {
-        "policy_id": "microduck-ground-pick",
-        "title": "MicroDuck Ground Pick (Pollen ONNX)",
-        "description": "Pollen Robotics ground-pick crouch-and-rise ONNX policy for MicroDuck.",
-        "file": "alpha_ground_pick.onnx",
-        "motion": "pick",
-        "seconds": 4.0,
-        "sha256": "ffbf5109982ff999b0ba53afe86b9ae731bbec679d67fb7f8ab4c52152c88872",
-        "execution_mode": "episodic",
-        "interface_kind": "autonomous_skill",
-        "default_for_robot": False,
-        "tags": ("locomotion", "biped", "pick", "onnx"),
-    },
-)
-
-
-def _microduck_entry(item: dict[str, Any]) -> dict[str, Any]:
-    is_velocity = item["interface_kind"] == "velocity_command"
-    commands: dict[str, Any] = (
-        {
-            "velocity": {
-                "fields": ["vx_mps", "vy_mps", "yaw_rate_radps"],
-                "control_key": "command",
-            }
-        }
-        if is_velocity
-        else {
-            "play": {
-                "fields": ["vx_mps", "vy_mps", "yaw_rate_radps"],
-                "control_key": "command",
-            }
-        }
-    )
-    files: dict[str, dict[str, str]] = {
-        "actor": {
-            "file": item["file"],
-            "url": f"{_POLLEN_POLICY_URL}/{item['file']}",
-            "sha256": item["sha256"],
-        }
-    }
-    if item["motion"] in ("pick", "roll", "kick-left", "kick-right"):
-        files["fallback"] = {
-            "file": "velstand.onnx",
-            "url": f"{_POLLEN_POLICY_URL}/velstand.onnx",
-            "sha256": _MICRODUCK_FALLBACK_SHA256,
-        }
-    return {
-        "policy_id": item["policy_id"],
-        "title": item["title"],
-        "description": item["description"],
-        "family": "onnx_controller",
-        "provider_path": _MOTION_POLICY_PROVIDER,
-        "robot": {
-            "robot_id": "MicroDuck",
-            "control_parts": ("locomotion",),
-            "required_dof": 14,
-            "required_joints": _MICRODUCK_JOINTS,
-        },
-        "runtime": {
-            "physics_backends": ("newton",),
-            "default_physics_backend": "newton",
-            "physics_dt": 0.005,
-            "sim_steps_per_control": 4,
-            "supports_viewer": True,
-            "supports_web": True,
-            "supports_headless": True,
-            "supports_session_attach": True,
-            "apply_drive_control": False,
-            "scene_mode": "playground",
-        },
-        "interface": {
-            "kind": item["interface_kind"],
-            "execution_mode": item["execution_mode"],
-            "roles": {"robot": "articulation"},
-            "commands": commands,
-            "command_fields": (
-                ("vx_mps", "vy_mps", "yaw_rate_radps") if is_velocity else ()
-            ),
-            "default_command": (0.2, 0.0, 0.0) if is_velocity else None,
-            "command_bounds": (
-                ((-0.25, -0.15, -0.5), (0.35, 0.15, 0.5)) if is_velocity else None
-            ),
-            "keymap_support": False,
-            "default_duration_s": float(item["seconds"]),
-            "supports_dry_run": False,
-            "supports_outcome": True,
-        },
-        "artifacts": {
-            "requires_prepare": True,
-            "cache_subdir": f"microduck/{item['policy_id']}",
-            "optional_extras": ("policy-deploy",),
-            "license": "Apache-2.0",
-            "provenance": {
-                "repo": "pollen-robotics/microduck-policies",
-                "revision": _POLLEN_MODELS_REV,
-                "url": f"{_POLLEN_POLICY_URL}/{item['file']}",
-                "sha256": item["sha256"],
-            },
-        },
-        "tags": item["tags"],
-        "source": "official",
-        "status": "verified",
-        "default_for_robot": item["default_for_robot"],
-        "provider_config": {
-            "session_backend": "simulation",
-            "adapter_entrypoint": (
-                "embodichain.extensions.models.policy.microduck_actor:"
-                "MicroDuckSessionAdapter"
-            ),
-            "include_execution_mode": True,
-            "adapter_config": {
-                "motion": item["motion"],
-                "seconds": float(item["seconds"]),
-            },
-            "session_capability": {
-                "include_execution_mode": True,
-                "model_keys": ("actor", "fallback"),
-            },
-            "artifact_source": {
-                "kind": "http",
-                "cache_root": "microduck/models",
-                "files": files,
-                "metadata": {"motion": item["motion"], "file": item["file"]},
-            },
-        },
-    }
-
 
 POLICY_SPECS: dict[str, dict[str, Any]] = {
     "g1-flat-ppo-newton": {
@@ -607,17 +361,15 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "provider_config": {
             "session_backend": "simulation",
             "adapter_entrypoint": (
-                "embodichain.extensions.models.policy.partymimic:"
-                "PartyMimicSessionAdapter"
+                "embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter"
+            ),
+            "required_resources": ("reference_clip", "reference_mjcf"),
+            "missing_resource_hint": (
+                "Supply them via policy_overrides or prepare the "
+                "'rp1_loaded_step_up' capability."
             ),
             "session_capability": {
-                "entrypoint": "embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter",
                 "model_keys": ("actor",),
-                "required_resources": ("reference_clip", "reference_mjcf"),
-                "missing_resource_hint": (
-                    "Supply them via policy_overrides or prepare the "
-                    "'rp1_loaded_step_up' capability."
-                ),
                 "config": {"crate": "$crate", "platform": "$platform"},
             },
             "artifact_source": {
@@ -638,7 +390,6 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             },
         },
     },
-    **{item["policy_id"]: _microduck_entry(item) for item in _MICRODUCK_OFFICIAL},
 }
 
 __all__ = ["POLICY_SPECS"]

@@ -262,11 +262,11 @@ embodichain playground info g1-flat-ppo-newton
 
 # Pre-download and verify local weights
 embodichain playground prepare g1-flat-ppo-newton
-embodichain playground prepare --robot MicroDuck
+embodichain playground prepare --robot ANYmalC
 
 # Run in interactive viewer (default), WebRTC (--web), or --headless mode
 embodichain playground run g1-flat-ppo-newton
-embodichain playground run --robot MicroDuck
+embodichain playground run --robot ANYmalC
 embodichain playground run anymal-c-newton-velocity --headless --command 0.8 0.0 0.0 --control-steps 200
 embodichain playground run --config my_robot_policy.yaml
 ```

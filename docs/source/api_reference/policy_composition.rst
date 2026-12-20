@@ -15,10 +15,9 @@ inference backends.
   :class:`~embodichain.lab.policy.controller.RobotPolicyController` facade,
   decodes declarative ``RobotPolicyCfg`` YAML files, and launches unified
   Playground sessions.
-* :mod:`embodichain.extensions.models.policy.flat_velocity_rl` and
-  :mod:`embodichain.extensions.models.policy.microduck_actor` supply reusable
-  DexSim ``ControlHub`` session adapters shared by the Playground and DexPilot
-  MCP.
+* :mod:`embodichain.extensions.models.policy.flat_velocity_rl` supplies a
+  reusable DexSim ``ControlHub`` session adapter shared by the Playground and
+  DexPilot MCP for flat-velocity RL checkpoints.
 
 See :doc:`/guides/policy_playground` for CLI commands, YAML examples, and
 DexPilot MCP workflows.

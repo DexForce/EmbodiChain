@@ -585,11 +585,10 @@ def test_list_robot_with_policies_filters_to_policy_enabled_robots(
         output = capsys.readouterr().out
         assert "UnitreeG1" in output
         assert "ANYmalC" in output
-        assert "MicroDuck" in output
         assert "RoboPartyRP1" in output
+        assert "MicroDuck" not in output
         assert "SharpaWave" not in output
         assert "1*" in _column_text(output, 7)
-        assert "8*" in _column_text(output, 7)
     finally:
         policy_registry.clear_policy_registry_cache()
 

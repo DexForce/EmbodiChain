@@ -21,15 +21,12 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import os
-import shutil
 import subprocess
 from collections.abc import Mapping
 from copy import deepcopy
 from hashlib import file_digest
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Any
-from urllib.request import Request, urlopen
 
 from embodichain.lab.policy.controller import (
     MotionPolicyAdapterController,
@@ -73,32 +70,6 @@ _EXTRA_DEPENDENCY_MAP: dict[str, tuple[str, str]] = {
 def _sha256(path: Path) -> str:
     with path.open("rb") as stream:
         return file_digest(stream, "sha256").hexdigest()
-
-
-def _download_http_verified(
-    url: str, dest: Path, expected_sha: str, *, offline: bool
-) -> Path:
-    if dest.is_file() and _sha256(dest) == expected_sha:
-        return dest
-    if offline:
-        raise FileNotFoundError(f"Missing cached policy file {dest} in --offline mode.")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path: Path | None = None
-    try:
-        req = Request(url, headers={"User-Agent": "EmbodiChain Policy Playground"})
-        with (
-            urlopen(req, timeout=60) as resp,
-            NamedTemporaryFile(dir=dest.parent, delete=False) as handle,
-        ):
-            tmp_path = Path(handle.name)
-            shutil.copyfileobj(resp, handle)
-        if _sha256(tmp_path) != expected_sha:
-            raise ValueError(f"Checksum mismatch for {url}.")
-        tmp_path.replace(dest)
-    finally:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-    return dest
 
 
 def _git(checkout: Path, *args: str, capture: bool = False) -> str:
@@ -229,23 +200,6 @@ class MotionPolicyProvider:
         if kind == "none":
             return ArtifactStatus(ready=True, cache_dir=root, paths={})
 
-        if kind == "http":
-            missing: list[str] = []
-            paths: dict[str, Path] = {}
-            for key, entry in (source.get("files") or {}).items():
-                rel = str(entry["file"])
-                path = root / rel
-                if path.is_file():
-                    paths[str(key)] = path
-                else:
-                    missing.append(rel)
-            return ArtifactStatus(
-                ready=not missing,
-                cache_dir=root,
-                missing=tuple(missing),
-                paths=paths,
-            )
-
         if kind == "hf_hub":
             files_cfg = source.get("files") or {}
             missing = []
@@ -300,22 +254,6 @@ class MotionPolicyProvider:
         root = self._artifact_root(spec, cache_dir)
         if kind == "none":
             return PreparedArtifacts(cache_dir=root, paths={})
-
-        if kind == "http":
-            paths: dict[str, Path] = {}
-            for key, entry in (source.get("files") or {}).items():
-                dest = _download_http_verified(
-                    str(entry["url"]),
-                    root / str(entry["file"]),
-                    str(entry["sha256"]),
-                    offline=offline,
-                )
-                paths[str(key)] = dest
-            return PreparedArtifacts(
-                cache_dir=root,
-                paths=paths,
-                metadata=deepcopy(dict(source.get("metadata") or {})),
-            )
 
         if kind == "hf_hub":
             from huggingface_hub import hf_hub_download
@@ -420,6 +358,48 @@ class MotionPolicyProvider:
             adapter_cfg.update(deepcopy(dict(extra_config)))
         return rendered
 
+    def _resolve_required_resources(
+        self,
+        spec: PolicySpec,
+        *,
+        composed: ComposedRobotPolicy,
+        artifacts: PreparedArtifacts,
+        extra_overrides: Mapping[str, Any] | None = None,
+        section_cfg: Mapping[str, Any] | None = None,
+    ) -> dict[str, Path]:
+        cfg = spec.provider_config
+        section = section_cfg or {}
+        required_resources = tuple(
+            section.get("required_resources") or cfg.get("required_resources") or ()
+        )
+        resolved: dict[str, Path] = {}
+        missing_names: list[str] = []
+        overrides = dict(composed.policy_overrides)
+        if extra_overrides:
+            overrides.update(extra_overrides)
+        for name in required_resources:
+            raw = overrides.get(name) or artifacts.paths.get(name)
+            if raw is None:
+                missing_names.append(str(name))
+                continue
+            path = Path(raw).expanduser().resolve()
+            if not path.is_file():
+                raise FileNotFoundError(
+                    f"Policy {spec.policy_id!r} {name} file does not exist: {path}"
+                )
+            resolved[str(name)] = path
+        if missing_names:
+            hint = str(
+                section.get("missing_resource_hint")
+                or cfg.get("missing_resource_hint")
+                or ""
+            )
+            raise ValueError(
+                f"Policy {spec.policy_id!r} requires {', '.join(required_resources)} "
+                f"(missing: {', '.join(missing_names)})." + (f" {hint}" if hint else "")
+            )
+        return resolved
+
     def build_session_capability(
         self,
         composed: ComposedRobotPolicy,
@@ -463,26 +443,13 @@ class MotionPolicyProvider:
                 files=artifacts.paths,
             )
 
-        required_resources = tuple(cap_cfg.get("required_resources") or ())
-        resolved_resources: dict[str, str] = {}
-        missing_names: list[str] = []
-        for name in required_resources:
-            raw = composed.policy_overrides.get(name) or artifacts.paths.get(name)
-            if raw is None:
-                missing_names.append(str(name))
-                continue
-            path = Path(raw).expanduser().resolve()
-            if not path.is_file():
-                raise FileNotFoundError(
-                    f"Capability {spec.policy_id!r} {name} file does not exist: {path}"
-                )
-            resolved_resources[str(name)] = str(path)
-        if missing_names:
-            hint = str(cap_cfg.get("missing_resource_hint") or "")
-            raise ValueError(
-                f"Capability {spec.policy_id!r} requires {', '.join(required_resources)} "
-                f"(missing: {', '.join(missing_names)})." + (f" {hint}" if hint else "")
-            )
+        resolved_paths = self._resolve_required_resources(
+            spec,
+            composed=composed,
+            artifacts=artifacts,
+            section_cfg=cap_cfg,
+        )
+        resolved_resources = {key: str(path) for key, path in resolved_paths.items()}
 
         model_keys = tuple(cap_cfg.get("model_keys") or ("actor", "fallback"))
         models = {
@@ -528,11 +495,20 @@ class MotionPolicyProvider:
         cfg = spec.provider_config
         adapter_cls = _import_symbol(str(cfg["adapter_entrypoint"]))
 
+        resolved_required = self._resolve_required_resources(
+            spec,
+            composed=composed,
+            artifacts=artifacts,
+            extra_overrides=config_overrides,
+        )
+
         merged_overrides: dict[str, Any] = {
             **deepcopy(dict(cfg.get("adapter_config") or {})),
             **deepcopy(dict(composed.policy_overrides)),
             **deepcopy(dict(config_overrides or {})),
         }
+        for key in resolved_required:
+            merged_overrides.pop(key, None)
         if cfg.get("inject_device", False):
             merged_overrides.setdefault("device", str(device))
         if cfg.get("include_execution_mode", False):
@@ -554,7 +530,7 @@ class MotionPolicyProvider:
         asset_key = str(cfg.get("asset_path_key", "robot_asset"))
         asset_path = Path(artifacts.paths.get(asset_key, primary_path))
 
-        resources: dict[str, Path] = {}
+        resources: dict[str, Path] = dict(resolved_required)
         for key in tuple(cfg.get("resource_keys") or ()):
             if key in artifacts.paths:
                 resources[str(key)] = Path(artifacts.paths[key])

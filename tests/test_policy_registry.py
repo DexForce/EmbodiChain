@@ -76,14 +76,12 @@ def test_official_policy_catalog_matches_installed_robot_catalog(
 ) -> None:
     """Every official policy must bind to a valid robot, variant, control part, and DOF."""
     specs = pr.list_policy_specs()
-    assert len(specs) >= 11
+    assert len(specs) >= 3
     policy_ids = {spec.policy_id for spec in specs}
     assert {
         "g1-flat-ppo-newton",
         "anymal-c-newton-velocity",
         "rp1-partymimic-sparse5",
-        "microduck-walking",
-        "microduck-roulade",
     } <= policy_ids
 
     robot_specs = rr._robot_specs()
@@ -113,10 +111,9 @@ def test_find_policies_for_robot_and_index(
     isolated_registries: dict[str, list[Any]],
 ) -> None:
     """Robot-centric discovery returns default policies first and indexes cleanly."""
-    microduck = pr.find_policies_for_robot("MicroDuck")
-    assert len(microduck) == 8
-    assert microduck[0].policy_id == "microduck-walking"
-    assert microduck[0].default_for_robot is True
+    anymal = pr.find_policies_for_robot("ANYmalC")
+    assert [s.policy_id for s in anymal] == ["anymal-c-newton-velocity"]
+    assert anymal[0].default_for_robot is True
 
     g1 = pr.find_policies_for_robot("UnitreeG1", physics_backend="newton")
     assert [s.policy_id for s in g1] == ["g1-flat-ppo-newton"]
@@ -128,7 +125,7 @@ def test_find_policies_for_robot_and_index(
     assert [s.policy_id for s in rp1_28] == ["rp1-partymimic-sparse5"]
 
     index = pr.robot_policy_index(session_attachable=True)
-    assert set(index) == {"ANYmalC", "MicroDuck", "UnitreeG1"}
+    assert set(index) == {"ANYmalC", "UnitreeG1"}
 
 
 def test_compatibility_rejects_mismatched_robot_variant_and_physics(
@@ -322,7 +319,7 @@ assert [s.policy_id for s in specs] == ["g1-flat-ppo-newton"]
 compat = pr.check_robot_policy_compatibility("UnitreeG1", "g1-flat-ppo-newton")
 assert compat.compatible
 index = pr.robot_policy_index()
-assert "MicroDuck" in index and len(index["MicroDuck"]) == 8
+assert {"ANYmalC", "RoboPartyRP1", "UnitreeG1"} <= set(index)
 """
     env = {"PYTHONPATH": f"{root}:{root / 'extensions' / 'src'}"}
     result = subprocess.run(

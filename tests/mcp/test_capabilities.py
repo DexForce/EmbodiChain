@@ -140,7 +140,6 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
     assert g1["source"] == "policy_registry"
 
     assert "anymal-c-newton-velocity" in by_id
-    assert "microduck-walking" in by_id
     # RP1 registry entry is not advertised as session-ready without reference resources;
     # the bundled rp1_loaded_step_up capability owns self-preparing RP1 step-up.
     assert "rp1-partymimic-sparse5" not in by_id
@@ -502,7 +501,7 @@ metadata.entry_points = lambda *, group=None: (
 )
 import embodichain.mcp.capabilities as cap_mod
 from embodichain.policy_registry import list_policy_specs
-assert len(list_policy_specs(session_attachable=True)) >= 4
+assert len(list_policy_specs(session_attachable=True)) >= 2
 print("OK")
 """
     env = dict(os.environ)

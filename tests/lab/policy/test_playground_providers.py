@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Unit tests for built-in official policy providers and MicroDuckSessionAdapter."""
+"""Unit tests for built-in official policy providers."""
 
 from __future__ import annotations
 
@@ -28,25 +28,12 @@ from typing import Any
 import numpy as np
 import pytest
 
-from dexsim.kit.motion_policy import (
-    AdapterRequest,
-    EvaluationFrame,
-    PolicyContext,
-    RobotDescription,
-    RobotState,
-)
-
 from embodichain import policy_registry as pr
 from embodichain import robot_registry as rr
 from embodichain.extensions.models.policy._providers.motion_policy import (
     MotionPolicyProvider,
 )
 from embodichain.extensions.models.policy._providers.rl_bundle import RLBundleProvider
-from embodichain.extensions.models.policy.microduck_actor import (
-    MICRODUCK_JOINTS,
-    MicroDuckSessionAdapter,
-)
-from embodichain.extensions.models.policy.partymimic import PartyMimicSessionAdapter
 from embodichain.lab.policy.composition import ComposedRobotPolicy
 from embodichain.lab.policy.playground import (
     MotionPolicyPlaygroundSession,
@@ -128,7 +115,6 @@ def test_all_official_providers_resolve_and_report_cold_status(
         "g1-flat-ppo-newton": RLBundleProvider,
         "anymal-c-newton-velocity": MotionPolicyProvider,
         "rp1-partymimic-sparse5": MotionPolicyProvider,
-        "microduck-walking": MotionPolicyProvider,
     }
     for policy_id, provider_cls in expected_types.items():
         spec = pr.get_policy_spec(policy_id)
@@ -137,8 +123,6 @@ def test_all_official_providers_resolve_and_report_cold_status(
         status = provider.artifact_status(spec, cache_dir=tmp_path)
         assert status.ready is False
         assert status.missing
-    assert pr.get_policy_spec("microduck-walking").interface.keymap_support is False
-    assert pr.get_policy_spec("microduck-velstand").interface.keymap_support is False
 
 
 def test_rl_bundle_provider_capability_and_playground_session(
@@ -444,7 +428,7 @@ def test_simulation_playground_webrtc_builds_valid_visualization_cfg(
     """SimulationPlaygroundSession --web uses visualization_cfg_from_args cleanly."""
     from embodichain.lab.sim import sim_manager as sim_manager_mod
 
-    composed = _fake_composed("microduck-standup", tmp_path)
+    composed = _fake_composed("g1-flat-ppo-newton", tmp_path)
     captured_sim_cfgs: list[Any] = []
 
     class _FakeSimManager:
@@ -495,10 +479,12 @@ def test_simulation_playground_webrtc_builds_valid_visualization_cfg(
     assert vis.web.fps == 20.0
 
 
-def test_partymimic_requires_both_reference_resources_for_session_capability(
-    official_registries: None, tmp_path: Path
+def test_partymimic_requires_both_reference_resources_and_uses_rp1_clip_adapter(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RP1 is not advertised as session-ready without validated clip and MJCF files."""
+    """RP1 requires validated clip and MJCF resources and delegates directly to RP1ClipAdapter."""
+    from embodichain.lab.sim.dexsim_session import rp1 as rp1_session_mod
+
     spec = pr.get_policy_spec("rp1-partymimic-sparse5")
     assert spec.runtime.supports_session_attach is False
 
@@ -510,6 +496,8 @@ def test_partymimic_requires_both_reference_resources_for_session_capability(
     composed_empty = _fake_composed("rp1-partymimic-sparse5", tmp_path)
     with pytest.raises(ValueError, match="reference_clip.*reference_mjcf"):
         provider.build_session_capability(composed_empty, artifacts=artifacts)
+    with pytest.raises(ValueError, match="reference_clip.*reference_mjcf"):
+        provider.create_controller(composed_empty, artifacts=artifacts)
 
     clip = tmp_path / "step_up.npz"
     mjcf = tmp_path / "rp1_28dof.xml"
@@ -523,44 +511,52 @@ def test_partymimic_requires_both_reference_resources_for_session_capability(
         physics_backend=composed_empty.physics_backend,
         control_timing=composed_empty.control_timing,
         compatibility=composed_empty.compatibility,
-        policy_overrides={"reference_clip": str(clip), "reference_mjcf": str(mjcf)},
+        policy_overrides={
+            "reference_clip": str(clip),
+            "reference_mjcf": str(mjcf),
+            "crate": "/crate",
+            "platform": "/platform",
+        },
         cache_dir=tmp_path,
     )
     cap_spec = provider.build_session_capability(composed_ready, artifacts=artifacts)
+    assert cap_spec.capability["entrypoint"] == (
+        "embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter"
+    )
     assert cap_spec.capability["resources"] == {
         "reference_clip": str(clip.resolve()),
         "reference_mjcf": str(mjcf.resolve()),
     }
 
-    # Verify PartyMimicSessionAdapter receives composed.policy_overrides (reference_clip)
-    # through MotionPolicyProvider.create_playground_session() and releases actor on close().
-    import embodichain.extensions.models.policy.partymimic as pm_mod
+    # Verify create_playground_session() resolves reference resources into AdapterRequest
+    # and delegates directly to RP1ClipAdapter (without a duplicate PartyMimic adapter).
+    captured_requests: list[Any] = []
 
-    closed_actors: list[bool] = []
+    class _FakeRP1ClipAdapter:
+        def __init__(self, request: Any) -> None:
+            captured_requests.append(request)
 
-    class _FakePartyMimicActor:
         def close(self) -> None:
-            closed_actors.append(True)
+            return None
 
-    orig_from_onnx = pm_mod.PartyMimicPolicy.from_onnx
-    try:
-        pm_mod.PartyMimicPolicy.from_onnx = classmethod(
-            lambda cls, path: _FakePartyMimicActor()
-        )
-        pg = provider.create_playground_session(
-            composed_ready,
-            artifacts=artifacts,
-            options=PlaygroundRunOptions(headless=True),
-        )
-        assert isinstance(pg, SimulationPlaygroundSession)
-        adapter = pg._controller._adapter
-        assert isinstance(adapter, PartyMimicSessionAdapter)
-        assert adapter.clip_poses is not None
-        assert adapter.clip_poses.shape == (15, 6, 7)
-        adapter.close()
-    finally:
-        pm_mod.PartyMimicPolicy.from_onnx = orig_from_onnx
-    assert closed_actors == [True]
+    monkeypatch.setattr(rp1_session_mod, "RP1ClipAdapter", _FakeRP1ClipAdapter)
+    pg = provider.create_playground_session(
+        composed_ready,
+        artifacts=artifacts,
+        options=PlaygroundRunOptions(headless=True),
+    )
+    assert isinstance(pg, SimulationPlaygroundSession)
+    assert len(captured_requests) == 1
+    req = captured_requests[0]
+    assert req.models["actor"] == actor
+    assert req.resources == {
+        "reference_clip": clip.resolve(),
+        "reference_mjcf": mjcf.resolve(),
+    }
+    assert req.config["crate"] == "/crate"
+    assert req.config["platform"] == "/platform"
+    assert "reference_clip" not in req.config
+    assert "reference_mjcf" not in req.config
 
 
 def test_anymal_c_provider_capability_spec_and_playground_session(
@@ -589,251 +585,3 @@ def test_anymal_c_provider_capability_spec_and_playground_session(
         composed, artifacts=artifacts, options=PlaygroundRunOptions(headless=True)
     )
     assert isinstance(pg, MotionPolicyPlaygroundSession)
-
-
-def test_microduck_provider_and_session_adapter_with_fake_onnx(
-    official_registries: None, tmp_path: Path
-) -> None:
-    """MotionPolicyProvider exports MicroDuck capability YAML and runs 61-D obs."""
-    actor = tmp_path / "alpha_walking.onnx"
-    actor.write_bytes(b"onnx")
-    composed = _fake_composed("microduck-walking", tmp_path)
-    provider = MotionPolicyProvider()
-    artifacts = PreparedArtifacts(cache_dir=tmp_path, paths={"actor": actor})
-    session_cap = provider.build_session_capability(composed, artifacts=artifacts)
-    written = session_cap.write(tmp_path / "md_cap")
-    loaded = load_capability(written)
-    assert loaded["id"] == "microduck-walking"
-    assert loaded["entrypoint"].endswith("MicroDuckSessionAdapter")
-
-    pg = provider.create_playground_session(
-        composed, artifacts=artifacts, options=PlaygroundRunOptions(headless=True)
-    )
-    assert isinstance(pg, SimulationPlaygroundSession)
-
-    # Exercise MicroDuckSessionAdapter directly with a synthetic MicroDuckActor double.
-    class _FakeMicroDuckActor:
-        def __init__(self) -> None:
-            self.reset_calls = 0
-            self.fallback_flags: list[bool] = []
-            self.closed = False
-
-        def reset(self) -> None:
-            self.reset_calls += 1
-
-        def step(
-            self, observation: np.ndarray, *, use_fallback: bool = False
-        ) -> np.ndarray:
-            assert np.asarray(observation).shape == (61,)
-            self.fallback_flags.append(bool(use_fallback))
-            return np.full((14,), 0.1, dtype=np.float32)
-
-        def close(self) -> None:
-            self.closed = True
-
-    adapter = MicroDuckSessionAdapter(
-        AdapterRequest(
-            asset_path=actor,
-            models={"actor": actor},
-            resources={},
-            config={"motion": "roll", "seconds": 0.04, "execution_mode": "episodic"},
-        )
-    )
-    from dexsim.kit.motion_policy import JointMap
-
-    fake_actor = _FakeMicroDuckActor()
-    adapter.joints = JointMap.from_joint_names(MICRODUCK_JOINTS, MICRODUCK_JOINTS)
-    adapter.actor = fake_actor
-
-    state = RobotState(
-        joint_names=MICRODUCK_JOINTS,
-        qpos=np.zeros(14, dtype=np.float32),
-        qvel=np.zeros(14, dtype=np.float32),
-        target_qpos=np.zeros(14, dtype=np.float32),
-        target_qvel=np.zeros(14, dtype=np.float32),
-        joint_effort=np.zeros(14, dtype=np.float32),
-        root_name="trunk_base",
-        root_pose=np.eye(4, dtype=np.float32),
-        root_velocity=np.zeros(6, dtype=np.float32),
-        link_names=(),
-        link_poses=np.zeros((0, 4, 4), dtype=np.float32),
-        link_velocities=np.zeros((0, 6), dtype=np.float32),
-    )
-    frame = EvaluationFrame(
-        control_step=0,
-        policy_time=0.0,
-        simulation_time=0.0,
-        simulation_step=0,
-        robot_state=state,
-        controls={},
-    )
-    adapter.reset(frame)
-    assert fake_actor.reset_calls == 1
-    assert adapter.busy() is True
-    assert adapter.report()["state"] == "running"
-    obs, _ = adapter.build_observation(frame)
-    assert obs.shape == (61,)
-    step1 = adapter.infer(frame)
-    assert step1.termination_reason is None
-    assert step1.action.position.shape == (14,)
-    assert adapter.busy() is True
-    step2 = adapter.infer(frame)
-    assert step2.termination_reason is None
-    assert fake_actor.fallback_flags == [True, True]
-    step3 = adapter.infer(frame)
-    assert step3.termination_reason == "behavior complete"
-    assert adapter.busy() is False
-    assert adapter.report()["state"] == "done"
-    adapter.close()
-    assert fake_actor.closed is True
-    assert adapter.actor is None
-
-
-def test_microduck_standup_runs_full_200_updates_under_real_control_hub(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Real ControlHub steps microduck-standup through all 200 updates under controllers_idle."""
-    from dexsim.kit.motion_policy.controllers import ControlHub
-
-    import embodichain.extensions.models.policy.microduck_actor as actor_mod
-
-    actor = tmp_path / "alpha_stand.onnx"
-    actor.write_bytes(b"onnx")
-    created_actors: list[Any] = []
-
-    class _FakeMicroDuckActor:
-        def __init__(
-            self, checkpoint: Path | str, fallback: Path | str | None = None
-        ) -> None:
-            self.checkpoint = Path(checkpoint)
-            self.fallback = None if fallback is None else Path(fallback)
-            self.reset_calls = 0
-            self.step_calls = 0
-            self.closed = False
-            created_actors.append(self)
-
-        def reset(self) -> None:
-            self.reset_calls += 1
-
-        def step(
-            self, observation: np.ndarray, *, use_fallback: bool = False
-        ) -> np.ndarray:
-            del observation, use_fallback
-            self.step_calls += 1
-            return np.zeros((14,), dtype=np.float32)
-
-        def close(self) -> None:
-            self.closed = True
-
-    monkeypatch.setattr(actor_mod, "MicroDuckActor", _FakeMicroDuckActor)
-
-    class _FakeHandle:
-        path = "/duck"
-        arena_name = "arena_0"
-        desc = SimpleNamespace(urdf_path="", path="/duck")
-        joint_dof_layout = [
-            SimpleNamespace(name=name, dof_index=idx, dof_count=1)
-            for idx, name in enumerate(MICRODUCK_JOINTS)
-        ]
-
-        def __init__(self, *, non_finite_vel: bool = False) -> None:
-            self.qpos = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
-            self.qvel = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
-            self.target_qpos = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
-            self.target_qvel = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
-            self.non_finite_vel = non_finite_vel
-
-        def get_actived_joint_names(self, active_only: bool = True) -> list[str]:
-            del active_only
-            return list(MICRODUCK_JOINTS)
-
-        def get_link_names(self, active_only: bool = True) -> list[str]:
-            del active_only
-            return ["trunk_base"]
-
-        def get_root_link_name(self) -> str:
-            return "trunk_base"
-
-        def get_current_qpos(self) -> np.ndarray:
-            return self.qpos.copy()
-
-        def get_current_qvel(self) -> np.ndarray:
-            return self.qvel.copy()
-
-        def get_target_qpos(self) -> np.ndarray:
-            return self.target_qpos.copy()
-
-        def get_target_qvel(self) -> np.ndarray:
-            return self.target_qvel.copy()
-
-        def get_current_qf(self) -> np.ndarray:
-            return np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
-
-        def get_link_pose(self, name: str) -> np.ndarray:
-            del name
-            return np.eye(4, dtype=np.float32)
-
-        def get_link_general_velocities(self) -> np.ndarray:
-            if self.non_finite_vel:
-                return np.full((1, 6), np.nan, dtype=np.float32)
-            return np.zeros((1, 6), dtype=np.float32)
-
-        def set_target_qpos(self, qpos: np.ndarray) -> None:
-            self.target_qpos = np.asarray(qpos, dtype=np.float32)
-
-        def set_target_qvel(self, qvel: np.ndarray) -> None:
-            self.target_qvel = np.asarray(qvel, dtype=np.float32)
-
-        def set_qpos_target(self, qpos: np.ndarray) -> None:
-            self.target_qpos = np.asarray(qpos, dtype=np.float32)
-
-        def set_qvel_target(self, qvel: np.ndarray) -> None:
-            self.target_qvel = np.asarray(qvel, dtype=np.float32)
-
-    handle = _FakeHandle()
-    world_steps = 0
-
-    class _FakeWorld:
-        def update(self, dt: float) -> None:
-            nonlocal world_steps
-            del dt
-            world_steps += 1
-
-    scene = SimpleNamespace(get_articulation=lambda path: handle)
-    hub = ControlHub(_FakeWorld(), scene)
-    attached = hub.attach(
-        "/duck",
-        entrypoint=(
-            "embodichain.extensions.models.policy.microduck_actor:MicroDuckSessionAdapter"
-        ),
-        models={"actor": str(actor)},
-        config={"motion": "getup", "seconds": 4.0, "execution_mode": "episodic"},
-        physics_dt=0.005,
-        sim_steps_per_control=4,
-    )
-    assert attached["busy"] is True
-
-    stepped = hub.step(0.005, steps=20000, until="controllers_idle")
-    final_status = hub.status("/duck")
-    assert stepped["until_reached"] is True
-    assert final_status["control_step"] == 200
-    assert world_steps >= 800
-    assert final_status["state"] == "paused"
-    assert final_status["reason"] == "behavior complete"
-    assert final_status["busy"] is False
-    assert final_status["adapter_report"]["state"] == "done"
-
-    # Also verify non-finite link velocity fails cleanly on first tick in real ControlHub.
-    hub.reset("/duck")
-    handle.non_finite_vel = True
-    hub.step(0.005, steps=10)
-    failed_status = hub.status("/duck")
-    assert failed_status["state"] == "failed"
-    assert failed_status["control_step"] == 0
-    assert "Link velocities" in str(failed_status["reason"])
-    hub.close()
-    assert len(created_actors) == 1
-    assert created_actors[0].checkpoint == actor.resolve()
-    assert created_actors[0].step_calls == 200
-    assert created_actors[0].reset_calls >= 2
-    assert created_actors[0].closed is True
