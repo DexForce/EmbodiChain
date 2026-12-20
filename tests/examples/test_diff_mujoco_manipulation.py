@@ -1184,6 +1184,28 @@ def test_gear_exposure_counts_substeps_and_keeps_the_original_deadline() -> None
     assert gap[0] == gap[1] == 0 and 0 < gap[2] < gap[3]
 
 
+def test_gear_credit_penalizes_pending_demand_and_preserves_release_margin() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import (
+        _approach_cost,
+        _clearance_cost,
+        _release_gap_cost,
+    )
+
+    # In two steps, half demand requests another 0.2 mm of travel.
+    command = torch.tensor([0.0002, 0.0002, 0.0002], dtype=torch.float64)
+    drive = torch.tensor([-0.5, 0.0, 0.5], dtype=torch.float64, requires_grad=True)
+    cost = _approach_cost(command, drive)
+    assert cost[0] == cost[1] and cost[1] < cost[2]
+    assert cost[2].item() == pytest.approx(0.5 * np.log(2.0))
+    grad = torch.autograd.grad(cost.sum(), drive)[0]
+    assert grad[0] == 0 and grad[2] > 0
+    assert torch.autograd.gradcheck(_approach_cost, (command[2:], drive[2:]))
+    h = torch.full((3,), 0.00006)
+    gap = _clearance_cost(h, torch.tensor([151, 230, 250]))
+    assert gap[0] == 0 < gap[1] < gap[2]
+    assert gap[-1] == _release_gap_cost(h[-1])
+
+
 def test_fixed_gear_controller_holds_eccentric_start_and_reverses() -> None:
     from examples.learning.diff_mujoco_rl.tasks.precision_assembly import PrecisionGear
 

@@ -79,12 +79,36 @@ def _release_gap_cost(height: torch.Tensor) -> torch.Tensor:
     return 1.5 * gap / (0.0002 + gap)
 
 
+def _approach_cost(command: torch.Tensor, request: torch.Tensor) -> torch.Tensor:
+    """Estimate excess travel if positive demand persists through 20 ms of lag.
+
+    The measured servo delay spans two control steps. Extrapolation uses
+    commanded stroke as an upper bound. It never changes the physical input
+    and never requires a particular action, contact time or finger pose.
+    """
+    pending = 2.0 * 0.00020 * request.relu()
+    # A linear tail keeps the gradient finite during severe overshoots.
+    return 0.50 * torch.nn.functional.softplus((pending - command) / 0.00012)
+
+
+def _clearance_cost(height: torch.Tensor, step: torch.Tensor) -> torch.Tensor:
+    """Avoid driving the carrier against the seat for the entire hold.
+
+    Leave 80 micrometres of unpenalized clearance at the start of the hold.
+    Tighten the release margin over the last 40 steps. The independent
+    measured-pose, overload and free-support tests stay unchanged.
+    """
+    remaining = ((250 - step) / 40.0).clamp(0, 1)
+    return _release_gap_cost(height - 0.00008 * remaining)
+
+
 class PrecisionGear(CADAssembly):
     """Separate explicit load gradients from the rest of the CAD force graph."""
 
     load_gradient = True
     brake = False
     impulse = False
+    credit = False
 
     def __init__(
         self,
@@ -95,6 +119,7 @@ class PrecisionGear(CADAssembly):
         condition: str = "nominal",
         brake: bool = False,
         impulse: bool = False,
+        credit: bool = False,
     ) -> None:
         if controller not in ("c0", "c1"):
             raise ValueError(controller)
@@ -111,6 +136,9 @@ class PrecisionGear(CADAssembly):
         super().__init__("forge_gear", num_envs, variant="r13", seed=seed)
         self.brake = brake
         self.impulse = impulse
+        if credit and not (brake and impulse):
+            raise ValueError("Gear credit study requires braking and exposure costs")
+        self.credit = credit
         # Validation and held-out episodes retain the 150-step deadline.
         # Only training sees the extra 100 closed-loop steps before release.
         if impulse and condition == "train":
@@ -212,7 +240,12 @@ class PrecisionGear(CADAssembly):
             reward = reward - cost
         if self.impulse:
             height = next_state[:, self.j + 2] - self.goal[2]
-            reward = reward - (step_count > 150) * _release_gap_cost(height)
+            if self.credit:
+                reward = reward - _approach_cost(self.command[:, 0], action[:, 2])
+                gap = _clearance_cost(height, step_count)
+            else:
+                gap = _release_gap_cost(height)
+            reward = reward - (step_count > 150) * gap
         return reward, terminated, truncated, info
 
     def _contact_cost(self, peak_load: torch.Tensor) -> torch.Tensor:
@@ -237,6 +270,7 @@ def precision_pair(
     *,
     brake: bool = False,
     impulse: bool = False,
+    credit: bool = False,
 ) -> tuple:
     """Create independent training and nominal evaluation worlds."""
     if task == "forge_gear":
@@ -248,8 +282,11 @@ def precision_pair(
                 condition="train",
                 brake=brake,
                 impulse=impulse,
+                credit=credit,
             ),
-            PrecisionGear(m, controller=controller, brake=brake, impulse=impulse),
+            PrecisionGear(
+                m, controller=controller, brake=brake, impulse=impulse, credit=credit
+            ),
         )
     if task == "pin":
         from .precision_pin import PrecisionPin

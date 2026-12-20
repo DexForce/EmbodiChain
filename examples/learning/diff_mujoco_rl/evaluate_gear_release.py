@@ -137,6 +137,7 @@ def main() -> None:
         controller=data["controller"],
         brake=data.get("gear_brake", False),
         impulse=data.get("gear_impulse", False),
+        credit=data.get("gear_credit", False),
     )
     try:
         _order_contacts(env)

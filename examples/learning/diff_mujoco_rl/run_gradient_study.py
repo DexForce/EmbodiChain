@@ -76,6 +76,9 @@ def _run(args, train, ev, folder):
         holdout = 1400121
     revised = args.variant != "original"
     horizon = 64 if _threaded(args) else 16
+    if args.gear_credit:
+        holdout = 1400122
+        horizon = 32
     segment = 4 if method in ("short", "state_short") else horizon
     if args.variant in ("r11", "r12") and method == "short":
         segment = 16
@@ -91,6 +94,7 @@ def _run(args, train, ev, folder):
         freeze_update_norm=args.variant
         in ("r9", "r10", "r10_control", "r11", "r12", "r13", "r14"),
         ppo_horizon=horizon,
+        apg_beta1=0.50 if args.gear_credit else 0.90,
         seed=args.seed,
         hidden=(128, 64),
         actor_lr=(
@@ -115,6 +119,8 @@ def _run(args, train, ev, folder):
         holdout=holdout,
         gear_brake=args.gear_brake,
         gear_impulse=args.gear_impulse,
+        gear_credit=args.gear_credit,
+        apg_beta1=cfg.apg_beta1 if cfg.algo == "apg" else None,
         training_episode_steps=train.max_episode_steps,
         controller=getattr(args, "controller", None),
         load_gradient=(
@@ -184,6 +190,7 @@ def _run(args, train, ev, folder):
             or ref["holdout"] != holdout
             or ref.get("gear_brake", False) != args.gear_brake
             or ref.get("gear_impulse", False) != args.gear_impulse
+            or ref.get("gear_credit", False) != args.gear_credit
         ):
             raise ValueError("Different controller in time reference")
         time_limit = ref["validations"][-1]["train_seconds"]
@@ -487,7 +494,14 @@ def main() -> None:
         action="store_true",
         help="Train through the gear hold with integrated impulse, contact duration and release gap costs",
     )
+    parser.add_argument(
+        "--gear-credit",
+        action="store_true",
+        help="Use the paired 32-step gear study with predicted preload and terminal clearance",
+    )
     args = parser.parse_args()
+    if args.gear_credit and not args.gear_impulse:
+        parser.error("--gear-credit requires --gear-impulse")
     if args.gear_impulse and not args.gear_brake:
         parser.error("--gear-impulse requires --gear-brake")
     if args.gear_brake and (args.variant != "r14" or args.task != "forge_gear"):
@@ -613,6 +627,7 @@ def main() -> None:
             args.controller,
             brake=args.gear_brake,
             impulse=args.gear_impulse,
+            credit=args.gear_credit,
         )
         if args.method == "no_load":
             train.load_gradient = False

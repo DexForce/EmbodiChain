@@ -329,6 +329,7 @@ class BenchConfig:
     shac_critic_epochs: int = 8
     shac_critic_minibatches: int = 4
     action_adjoint_max_norm: float = 10.0
+    apg_beta1: float = 0.9
     ahac_min_segment: int = 4
     ahac_contact_threshold: float | None = None
     hidden: tuple[int, ...] = (256, 128)
@@ -531,7 +532,11 @@ def run_benchmark(
             algo = APG(
                 APGCfg(
                     device=str(device),
-                    optimizer=OptimizerCfg(name="adam", learning_rate=cfg.actor_lr),
+                    optimizer=OptimizerCfg(
+                        name="adam",
+                        learning_rate=cfg.actor_lr,
+                        kwargs={"betas": (cfg.apg_beta1, 0.999)},
+                    ),
                     gamma=cfg.gamma,
                     max_grad_norm=1.0,
                     ent_coef=cfg.shac_ent_coef,

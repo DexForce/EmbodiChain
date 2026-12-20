@@ -834,3 +834,23 @@ Report the actual integral of normal loads, including static support, and
 the full peak and penetration percentiles. Keep both the 250-step and
 350-step results. Soft occupancy is a training signal only. Keep the original
 acceptance thresholds and count all trials, including failures.
+
+### R14 gear braking and credit assignment
+
+Use `--gear-credit --gear-impulse --gear-brake --num-envs 256` for each of
+`apg`, `no_load` and `ppo`, with the previous C0 action map, 4,194,304
+interactions and seed 11. Use separate output paths from earlier studies.
+Include `--match` on PPO after APG completes. Both APG variants differentiate
+through 32 control steps and use Adam with beta1 0.50. PPO collects 32 steps
+per batch. Each batch still contains 8,192 transitions. Use the same
+256-scene holdout stream (1400122) for all checkpoints and keep the original
+150-step deadline, continuous hold through step 250 and independent release
+through step 350.
+
+The additional reward charges predicted excess travel if positive axial
+demand persists for 20 ms. This prediction only affects scoring. The gap
+cost allows up to 80 micrometres of clearance at the beginning of the hold
+and returns to its original form over the last 40 steps. Both algorithms
+receive identical rewards. Only the explicit load loss is detached in
+`no_load`. Comparisons across study versions combine changes to the window,
+optimizer and reward. Use the within-study ablation for gradient attribution.
