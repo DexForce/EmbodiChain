@@ -14,8 +14,31 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Compatibility modules for the original planner import paths."""
+"""Load and evaluate verified physical-input NMG bundles without a simulator."""
 
 from __future__ import annotations
 
-__all__: list[str] = []
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ._bundle import ModelBundle
+    from ._model import NMGCommand, NMGState, NeuralMotionGenerator, TaskConfig
+
+__all__ = [
+    "ModelBundle",
+    "NeuralMotionGenerator",
+    "NMGCommand",
+    "NMGState",
+    "TaskConfig",
+]
+
+
+def __getattr__(name: str) -> Any:
+    """Keep pretrained discovery independent of Torch and the simulator."""
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module = "._bundle" if name == "ModelBundle" else "._model"
+    value = getattr(import_module(module, __name__), name)
+    globals()[name] = value
+    return value

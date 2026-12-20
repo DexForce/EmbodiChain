@@ -30,6 +30,7 @@ are owned by :doc:`embodichain.compute`.
       cfg
       configclass
       config_paths
+      cuda_graph
       device_utils
       file
       img_utils
@@ -123,6 +124,14 @@ Device Utilities
 ----------------
 
 .. automodule:: embodichain.utils.device_utils
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+CUDA Graph Utilities
+--------------------
+
+.. automodule:: embodichain.utils.cuda_graph
    :members:
    :undoc-members:
    :show-inheritance:

@@ -758,7 +758,7 @@ def _model_spec(
     modalities=("joint", "position", "orientation", "pose"),
     batch_size_range=(1, 8),
 ):
-    from embodichain.neural_planning import NeuralModelSpec
+    from embodichain.learning.inference.neural_planning import NeuralModelSpec
 
     return NeuralModelSpec(
         identity="a" * 64,
@@ -836,7 +836,9 @@ def test_nmg_build_uses_the_adapters_motion_policy_planner(monkeypatch):
     generator = Mock()
     monkeypatch.setattr(nmg_onnx, "MotionGenerator", generator)
     adapter.build()
-    assert generator.call_args.args[0].planner_cfg.planner_type == "custom_neural"
+    cfg = generator.call_args.args[0].planner_cfg
+    assert cfg.planner_type == "custom_neural"
+    assert cfg.provider_config["trajectory"]["constraints"] is None
 
 
 def test_nmg_retimes_against_the_same_limits_the_metrics_check():

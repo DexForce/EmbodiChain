@@ -23,7 +23,7 @@ import torch
 
 from embodichain.lab.sim.physics.newton import is_newton_gradient_mode
 
-from .newton import is_newton_scene
+from .newton import _requires_mujoco_reset, is_newton_scene
 
 __all__ = [
     "destroy_articulation_entities",
@@ -92,9 +92,8 @@ def finalize_articulation_spawn(articulation: object, result: object) -> None:
         return
 
     if articulation._data.is_newton_backend:
-        # Newton finalization already authored the initial state. Clearing one
-        # facade would select only part of a multi-articulation world.
-        articulation.reset(clear_dynamics=False)
+        # Sparse multi-articulation scenes are batched by SpawnScene.bind.
+        articulation.reset(clear_dynamics=_requires_mujoco_reset(result))
     else:
         articulation.reset()
 

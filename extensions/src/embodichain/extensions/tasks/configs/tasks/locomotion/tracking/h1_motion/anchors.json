@@ -1,0 +1,108 @@
+{
+  "dance1_subject1": {
+    "length": 6574,
+    "frames": [
+      5360,
+      5806
+    ]
+  },
+  "dance2_subject4": {
+    "length": 11284,
+    "frames": [
+      2992
+    ]
+  },
+  "fallAndGetUp1_subject1": {
+    "length": 8411,
+    "frames": [
+      472,
+      1481,
+      1773,
+      2731,
+      3934,
+      4483,
+      4950,
+      5443,
+      5843,
+      6454,
+      7204,
+      8174
+    ]
+  },
+  "fallAndGetUp1_subject4": {
+    "length": 8411,
+    "frames": [
+      456,
+      1267,
+      2986,
+      3404,
+      4960,
+      5628,
+      6781
+    ]
+  },
+  "fallAndGetUp1_subject5": {
+    "length": 8411,
+    "frames": [
+      1530,
+      2805,
+      3140,
+      5578,
+      6925,
+      7513
+    ]
+  },
+  "fallAndGetUp2_subject2": {
+    "length": 8196,
+    "frames": [
+      686,
+      752,
+      2086,
+      4220,
+      4292,
+      6726,
+      7101,
+      7391
+    ]
+  },
+  "fallAndGetUp2_subject3": {
+    "length": 8196,
+    "frames": [
+      1468,
+      2085,
+      2654,
+      4284,
+      5995,
+      7077
+    ]
+  },
+  "fight1_subject3": {
+    "length": 12244,
+    "frames": [
+      10186,
+      10857
+    ]
+  },
+  "jumps1_subject2": {
+    "length": 12222,
+    "frames": [
+      11578,
+      11718,
+      11806,
+      12022
+    ]
+  },
+  "sprint1_subject2": {
+    "length": 13656,
+    "frames": [
+      9967
+    ]
+  },
+  "walk3_subject4": {
+    "length": 12331,
+    "frames": [
+      10550,
+      10884
+    ]
+  }
+}

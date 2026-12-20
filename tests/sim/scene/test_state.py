@@ -185,6 +185,9 @@ def test_boundary_positions_round_trip_through_production_articulation_setter(
         apply_state=lambda rows, columns, **fields: port_write(env_ids=rows, **fields)
     )
     articulation._data = articulation.body_data
+    articulation._record_written_targets = MethodType(
+        Articulation._record_written_targets, articulation
+    )
     articulation.set_state = MethodType(Articulation.set_state, articulation)
     view = SceneView(sim)
     saved = capture_state(view)

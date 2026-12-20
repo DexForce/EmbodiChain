@@ -1,76 +1,76 @@
 # NMG bundle examples
 
-These examples require an explicitly supplied NMG model bundle and the NMG
-integration package. No trained weights are bundled or downloaded. Published
-v1 ONNX files do not implement this contract.
+These examples use Neural Motion Generator (NMG) for waypoint planning and
+online tracking. See [Yang et al. (2026), arXiv:2612.18506](https://arxiv.org/abs/2612.18506)
+for the method and the [NMG guide](../../../../../docs/source/resources/models/policy/nmg.md#references)
+for the BibTeX entry.
 
-A bundle contains its manifest, physical control specification and one or more
-weights/PT2/ONNX artifacts. Its controlled joints, limits and named frames must
-match the selected robot. Franka uses seven FR3 joints; PiPER needs a separately
-trained or authored six-joint bundle matching the assembly in `_robots.py`.
+Install the paired SDK and extensions with
+`python -m pip install -e . -e ./extensions` from the checkout, or use
+`python -m pip install 'embodichain[extensions]'` for a packaged release.
+The official extension supplies `embodichain.extensions.models.policy.nmg`,
+the `provider="nmg"` entry point and the robot presets. No private `nmg`
+package is needed.
 
-```bash
-embodichain run-example sim/motion/planners/nmg/franka --bundle-path /path/to/franka-bundle --format weights --check-only
-embodichain run-example sim/motion/planners/nmg/franka --bundle-path /path/to/franka-bundle --format pt2 --headless --device cpu
-embodichain run-example sim/motion/planners/nmg/piper --bundle-path /path/to/piper-bundle --format weights --headless --device cpu
-```
-
-The examples explicitly register NMG's provider. `--format onnx` additionally
-needs a compatible ONNX Runtime installation; native weights and PT2 use Torch.
-`--expected-manifest-sha256` accepts an independently trusted manifest digest.
-The bundle reader verifies the artifact hashes. `--check-only` checks the bundle
-without creating a simulator; provider/backend errors remain explicit at use.
-
-The free-motion scenario plans the complete heterogeneous target sequence and
-uses arrival-preserving retiming under `--velocity-limit` and
-`--acceleration-limit`. Each accepts one scalar or one value per arm joint.
-Reports distinguish geometric arrival, solved timing and measured playback.
-These authored targets are integration examples, not a training distribution,
-benchmark population or success-rate estimate.
+By default each example downloads a pinned Franka FR3
+or PiPER V100 v2 bundle from [GS-World/nmg](https://huggingface.co/GS-World/nmg)
+and checks the SHA-256 digests. Install ONNX Runtime for the default ONNX
+backend or select `--format pt2` with PyTorch 2.11. To use a local bundle,
+pass `--bundle-path` with a directory containing `manifest.json` and the selected
+`policy.onnx` or `policy.pt2` file.
 
 ```bash
-embodichain run-example sim/motion/planners/nmg/franka --bundle-path /path/to/franka-bundle --velocity-limit 0.4 --acceleration-limit 1.0 --headless --device cpu
-embodichain run-example sim/motion/planners/nmg/franka --bundle-path /path/to/franka-bundle --scenario closed-loop-perturbation --headless --device cpu
+embodichain run-example sim/motion/planners/nmg/franka --check-only
+embodichain run-example sim/motion/planners/nmg/franka --headless --device cpu
+embodichain run-example sim/motion/planners/nmg/piper --headless --device cpu
+embodichain run-example sim/motion/planners/nmg/franka --scenario closed-loop-perturbation --headless --device cpu
+embodichain run-example sim/motion/planners/nmg/piper --scenario closed-loop-perturbation --headless --device cpu
+embodichain run-example sim/motion/planners/nmg/dual_franka_free_space --headless --device cpu
+embodichain run-example sim/motion/planners/nmg/dual_franka_interlock --headless --device cpu
+embodichain run-example sim/motion/planners/neural_planner --headless
 ```
 
-The feedback scenario uses `nmg.deployment.NeuralMotionGenerator` directly.
-It acknowledges each command with a fresh observation; the runtime alone owns
-progress, previous actions, deadlines and arrival decisions. An authored joint
-disturbance is applied while the second goal remains active, when reached.
-The report records whether that disturbance occurred and whether the goal was
-subsequently reached. Online commands are raw policy commands and do not receive
-the offline trajectory retimer's velocity/acceleration guarantee.
-
-For paired demonstrations, one compatible single-arm model serves explicit
-`left_arm`/`right_arm` scene bindings. The provider advances matching goals
-through a shared barrier. Both arms use one timing law and shared completion
-indices; individual first arrivals remain available for the waiting history.
+## Moving targets with one shared model
 
 ```bash
-embodichain run-example sim/motion/planners/nmg/dual_franka_free_space --bundle-path /path/to/franka-bundle --headless --device cpu
-embodichain run-example sim/motion/planners/nmg/dual_franka_interlock --bundle-path /path/to/franka-bundle --headless --device cpu
+embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot franka --format pt2 --output tracking.json
+embodichain run-example sim/motion/planners/nmg/dynamic_tracking --robot piper --format onnx --modality joint
 ```
 
-The interlock demonstrates task-owned staging and proximity checks. It does
-not add collision or shared-payload constraints to the NMG policy. Physical
-success is reported separately from the planning result.
+`NeuralMotionGenerator.step()` takes a new pose or joint target every 50 ms.
+Two identical arms share one graph and have a 0.5 s phase difference.
+The example uses differentiable FK and ideal command following without a
+simulator. Use `--urdf` for a local robot description. The JSON compares
+the moving-phase TCP position error, peak speed and acceleration for both
+values of `stop_required`. Each run requests settling for the final 2 s.
+PT2 also reports gradients of the difference in TCP y positions with respect
+to the reference amplitude and both arm delays after eight ticks.
 
-`--no-playback` reports only the generated plan. `--output report.json` retains
-the report, including the verified manifest identity. `--video output.mp4`
-records playback; a renderer is required. For a browser viewer use
-`--web --keep-open`; native viewing uses `--keep-open` without `--headless`.
-Automatic rendering selects no-render for headless runs without recording or
-web viewing. Ctrl+C closes a kept-open viewer.
+See the [tracking guide](../../../../../docs/source/resources/models/policy/nmg.md#track-moving-targets)
+for the named inputs and measurements. The planner calls `rollout()` to
+advance fixed goals and synchronize paired arrivals. For the perturbation
+examples, the live control loop calls `planner.provider.step()` on the measured
+state with `stop_required=True`. It switches goals after settling and carries
+the returned `NMGState` across goals and injected disturbances.
 
-The generic example also accepts an explicit bundle:
+## Joint limits and PT2 gradients
+
+Free-motion plans use arrival-preserving retiming. Compare the default demo
+limits (0.6 rad/s and 1.5 rad/s²) with tighter bounds on the same eight goals.
 
 ```bash
-embodichain run-example sim/motion/planners/neural_planner --bundle-path /path/to/franka-bundle --format weights --headless
+embodichain run-example sim/motion/planners/nmg/franka --format pt2 --headless --device cpu --no-playback --output baseline.json
+embodichain run-example sim/motion/planners/nmg/franka --format pt2 --headless --device cpu --no-playback --velocity-limit 0.4 --acceleration-limit 1.0 --output limited.json
 ```
 
-The generic single-step graph host remains
-`embodichain.learning.inference.TensorGraphExecutor`; complete NMG planning
-uses the registered provider and the NMG runtime. Tests for those production
-contracts live in `tests/learning/inference/test_executor.py`,
-`tests/sim/motion/planners/test_neural_provider.py`, and NMG's bundle/runtime/
-integration suites.
+Compare `duration_s`, `planned_peak_velocity_rad_s` and
+`planned_peak_acceleration_rad_s2` in the two reports. Each flag accepts a
+scalar or one number per arm joint. These bounds affect offline timing.
+The feedback scenario uses the model's own control limits for live commands.
+
+For PT2 input gradients, see the [NMG integration guide](../../../../../docs/source/resources/models/policy/nmg.md#pt2-input-gradients).
+The simulation demos use inference mode by default.
+
+Tests live in `tests/learning/inference/test_executor.py`,
+`tests/sim/motion/planners/test_neural_provider.py`, and
+`tests/sim/motion/planners/test_nmg_onnx_provider.py`.
