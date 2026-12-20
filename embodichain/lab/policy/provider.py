@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from importlib import import_module
@@ -27,7 +27,8 @@ from pathlib import Path
 from threading import RLock
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from embodichain.policy_registry import PolicySpec
+from embodichain.policy_registry import PolicySpec, list_policy_specs
+from embodichain.utils import configclass
 
 if TYPE_CHECKING:
     from .composition import ComposedRobotPolicy
@@ -36,11 +37,13 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ArtifactStatus",
+    "LocalRunResolver",
     "PlaygroundRunOptions",
     "PolicyProvider",
     "PreparedArtifacts",
     "SessionCapabilitySpec",
     "default_policy_cache_dir",
+    "iter_registered_providers",
     "resolve_policy_provider",
 ]
 
@@ -125,7 +128,7 @@ class SessionCapabilitySpec:
         return cap_path
 
 
-@dataclass(frozen=True)
+@configclass
 class PlaygroundRunOptions:
     """Normalized execution options shared by Python callers and Playground CLI."""
 
@@ -155,20 +158,25 @@ class PlaygroundRunOptions:
     auto_prepare: bool = True
     web_host: str | None = None
     web_port: int | None = None
-    extra: Mapping[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
+    explicit_fields: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.web:
-            object.__setattr__(self, "viewer", True)
-            object.__setattr__(self, "headless", False)
+            self.viewer = True
+            self.headless = False
         elif self.headless:
-            object.__setattr__(self, "viewer", False)
+            self.viewer = False
         if self.command is not None and not isinstance(self.command, tuple):
-            object.__setattr__(self, "command", tuple(float(v) for v in self.command))
+            self.command = tuple(float(v) for v in self.command)
         for attr in ("output_dir", "record_video", "checkpoint_override", "cache_dir"):
             value = getattr(self, attr)
             if value is not None and not isinstance(value, Path):
-                object.__setattr__(self, attr, Path(value).expanduser())
+                setattr(self, attr, Path(value).expanduser())
+        if not isinstance(self.extra, dict):
+            self.extra = dict(self.extra)
+        if not isinstance(self.explicit_fields, tuple):
+            self.explicit_fields = tuple(str(name) for name in self.explicit_fields)
 
 
 @runtime_checkable
@@ -221,13 +229,30 @@ class PolicyProvider(Protocol):
         """Construct a runnable Playground session for this composed robot+policy."""
 
 
+@runtime_checkable
+class LocalRunResolver(Protocol):
+    """Optional extension hook implemented by providers that can compose local runs."""
+
+    def compose_local_run(
+        self,
+        run_dir: Path,
+        *,
+        robot: str | None,
+        variant: str | None,
+        robot_overrides: Mapping[str, Any] | None,
+        policy_overrides: Mapping[str, Any] | None,
+        options: PlaygroundRunOptions,
+    ) -> ComposedRobotPolicy | None:
+        """Compose a local training run directory when supported, or return ``None``."""
+
+
 _PROVIDER_LOCK = RLock()
 _PROVIDER_CACHE: dict[str, PolicyProvider] = {}
 
 
-def resolve_policy_provider(spec: PolicySpec) -> PolicyProvider:
-    """Lazily import and cache the :class:`PolicyProvider` for ``spec``."""
-    target = spec.provider_path
+def _resolve_provider_path(
+    target: str, *, context_label: str | None = None
+) -> PolicyProvider:
     with _PROVIDER_LOCK:
         cached = _PROVIDER_CACHE.get(target)
         if cached is not None:
@@ -239,10 +264,31 @@ def resolve_policy_provider(spec: PolicySpec) -> PolicyProvider:
         obj = getattr(obj, attr)
     provider = obj() if isinstance(obj, type) else obj
     if not isinstance(provider, PolicyProvider):
+        label = f" for {context_label!r}" if context_label else ""
         raise TypeError(
-            f"Policy provider {target!r} for {spec.policy_id!r} does not implement "
+            f"Policy provider {target!r}{label} does not implement "
             "the PolicyProvider protocol."
         )
     with _PROVIDER_LOCK:
         _PROVIDER_CACHE[target] = provider
     return provider
+
+
+def resolve_policy_provider(spec: PolicySpec) -> PolicyProvider:
+    """Lazily import and cache the :class:`PolicyProvider` for ``spec``."""
+    return _resolve_provider_path(spec.provider_path, context_label=spec.policy_id)
+
+
+def iter_registered_providers() -> tuple[PolicyProvider, ...]:
+    """Resolve unique provider instances referenced by registered policy specs."""
+    seen: set[str] = set()
+    providers: list[PolicyProvider] = []
+    for spec in list_policy_specs():
+        if spec.provider_path in seen:
+            continue
+        seen.add(spec.provider_path)
+        try:
+            providers.append(resolve_policy_provider(spec))
+        except ImportError:
+            continue
+    return tuple(providers)

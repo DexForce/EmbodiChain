@@ -15,7 +15,7 @@ installed; ACT additionally needs the Python 3.12 profile with
 |---|---|---|---|
 | Motion Profile policy | `policies` | Policy Spec + adapter from a registered Motion Profile | the profile adapter's joint targets |
 | Flat-Velocity RL bundle | `embodichain.extensions.models.policy.flat_velocity_rl:FlatVelocityRLSessionAdapter` | trained flat-velocity RL checkpoint + velocity command | joint position targets for `g1_flat`, `go1_flat`, `go2_flat`, `h1_2_flat`, `anymal_c_flat`, or `microduck_flat` |
-| MicroDuck ONNX behaviors | `embodichain.extensions.models.policy.microduck:MicroDuckSessionAdapter` | MicroDuck ONNX model + 7-D command | 14-joint target positions |
+| MicroDuck ONNX behaviors | `embodichain.extensions.models.policy.microduck_actor:MicroDuckSessionAdapter` | MicroDuck ONNX model + 7-D command | 14-joint target positions |
 | Atomic Skills | `skills:AtomicSkillAdapter` | skill commands sent with `command` | one planned trajectory sample per control period |
 | Visual ACT | `act:ACTAdapter` | session camera RGB + measured joints | arm joint targets + parallel-gripper opening |
 | RP1 reference carry | `rp1:RP1ClipAdapter` | sparse5 reference clip + measured state | named whole-body joint targets |

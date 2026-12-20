@@ -32,6 +32,7 @@ from prettytable import PrettyTable, TableStyle
 
 from embodichain.cli._visualization import add_viewer_args_to_parser
 from embodichain.policy_registry import (
+    VALID_POLICY_FAMILIES,
     PolicySpec,
     check_robot_policy_compatibility,
     get_policy_spec,
@@ -453,15 +454,7 @@ def _add_list_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--family",
         default=None,
-        choices=(
-            "rl_bundle",
-            "motion_profile",
-            "onnx_controller",
-            "act",
-            "motion_tracking",
-            "atomic_skill",
-            "custom",
-        ),
+        choices=VALID_POLICY_FAMILIES,
         help="Filter by policy family.",
     )
     parser.add_argument(
@@ -703,12 +696,19 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
     if args.headless and (args.viewer or args.web):
         parser.error("--headless cannot be combined with --viewer or --web.")
 
+    explicit_fields: list[str] = []
     if args.web:
-        viewer = False
+        viewer = True
         headless = False
+        explicit_fields.extend(("web", "viewer", "headless"))
     elif args.headless:
         viewer = False
         headless = True
+        explicit_fields.extend(("web", "viewer", "headless"))
+    elif args.viewer:
+        viewer = True
+        headless = False
+        explicit_fields.extend(("web", "viewer", "headless"))
     else:
         viewer = True
         headless = False
@@ -726,6 +726,36 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
     extra: dict[str, Any] = {}
     if getattr(args, "web_fps", None) is not None:
         extra["web_fps"] = args.web_fps
+        explicit_fields.append("extra")
+
+    for cli_attr, opt_field in (
+        ("renderer", "renderer"),
+        ("device", "device"),
+        ("sim_device", "sim_device"),
+        ("gpu_id", "gpu_id"),
+        ("physics", "physics_backend"),
+        ("seed", "seed"),
+        ("episodes", "episodes"),
+        ("num_envs", "num_envs"),
+        ("control_steps", "control_steps"),
+        ("duration", "duration"),
+        ("command", "command"),
+        ("scenario", "scenario"),
+        ("keymap", "keymap"),
+        ("termination_behavior", "termination_behavior"),
+        ("output", "output_dir"),
+        ("record_video", "record_video"),
+        ("checkpoint", "checkpoint_override"),
+        ("cache_dir", "cache_dir"),
+        ("revision", "revision"),
+        ("web_port", "web_port"),
+    ):
+        if getattr(args, cli_attr, None) is not None:
+            explicit_fields.append(opt_field)
+    if args.offline:
+        explicit_fields.append("offline")
+    if args.no_auto_prepare:
+        explicit_fields.append("auto_prepare")
 
     options = PlaygroundRunOptions(
         viewer=viewer,
@@ -734,7 +764,7 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         renderer=args.renderer,
         device=args.device,
         sim_device=args.sim_device,
-        gpu_id=args.gpu_id,
+        gpu_id=0 if args.gpu_id is None else args.gpu_id,
         physics_backend=args.physics,
         seed=args.seed,
         episodes=args.episodes,
@@ -743,7 +773,7 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         duration=args.duration,
         command=tuple(args.command) if args.command is not None else None,
         scenario=args.scenario,
-        keymap=args.keymap,
+        keymap="wasd" if args.keymap is None else args.keymap,
         termination_behavior=args.termination_behavior,
         output_dir=args.output,
         record_video=args.record_video,
@@ -754,6 +784,7 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         auto_prepare=not args.no_auto_prepare,
         web_port=getattr(args, "web_port", None),
         extra=extra,
+        explicit_fields=tuple(dict.fromkeys(explicit_fields)),
     )
 
     try:
@@ -995,7 +1026,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument(
         "--gpu-id",
         type=int,
-        default=0,
+        default=None,
         help="GPU index for simulation and rendering (default: 0).",
     )
     run_parser.add_argument(
@@ -1028,7 +1059,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_parser.add_argument(
         "--keymap",
-        default="wasd",
+        default=None,
         help="Interactive keyboard preset (default: wasd).",
     )
     run_parser.add_argument(

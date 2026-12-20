@@ -651,11 +651,15 @@ assembles observation histories and maps actor output into joint targets.
 .. autosummary::
 
    PartyMimicPolicy
+   PartyMimicSessionAdapter
    PartyMimicState
    sparse5_window
 
 .. autoclass:: PartyMimicPolicy
    :members: from_onnx, joint_indices, reset, step, close
+
+.. autoclass:: PartyMimicSessionAdapter
+   :members:
 
 embodichain.extensions.models.policy.anymal_c
 ---------------------------------------------

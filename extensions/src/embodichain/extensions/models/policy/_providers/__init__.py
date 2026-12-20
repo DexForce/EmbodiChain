@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Lazy-loaded official policy providers for EmbodiChain."""
+"""Official built-in runtime providers for EmbodiChain policies."""
 
 from __future__ import annotations
 

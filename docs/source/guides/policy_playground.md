@@ -112,9 +112,9 @@ with composed.create_playground(
 ```
 
 To embed a policy inside your own `SimulationManager` loop without using a
-Playground session, call `composed.build_controller(device="cpu")` or
-`attach_policy_to_robot(robot, policy_id)` to obtain a `RobotPolicyController`
-(`reset`, `set_command`, `step`, `close`).
+Playground session, call `composed.attach(robot, sim=sim, device="cpu")` or
+`attach_policy_to_robot(sim, robot, policy_id)` to obtain a bound and reset
+`RobotPolicyController` (`reset`, `set_command`, `step`, `close`).
 
 ## Declarative YAML Composition
 
@@ -125,15 +125,15 @@ task deployment configs:
 ```yaml
 schema_version: 1
 robot:
-  robot_id: UnitreeG1
+  class_type: UnitreeG1
   overrides:
     uid: g1_playground
 policy:
-  policy_id: g1-flat-ppo-newton
-runtime:
-  physics_backend: newton
-  viewer: true
+  id: g1-flat-ppo-newton
   command: [0.5, 0.0, 0.0]
+runtime:
+  physics: newton
+  viewer: true
   duration: 10.0
 ```
 

@@ -20,10 +20,20 @@ from __future__ import annotations
 
 from typing import Any
 
+_MOTION_POLICY_PROVIDER = (
+    "embodichain.extensions.models.policy._providers.motion_policy:MotionPolicyProvider"
+)
+_RL_BUNDLE_PROVIDER = (
+    "embodichain.extensions.models.policy._providers.rl_bundle:RLBundleProvider"
+)
+
 _POLLEN_MODELS_REV = "236d1835b03ac7b45d962efbf2fe3a6940206112"
 _POLLEN_POLICY_URL = (
     "https://huggingface.co/pollen-robotics/microduck-policies/resolve/"
     f"{_POLLEN_MODELS_REV}"
+)
+_MICRODUCK_FALLBACK_SHA256 = (
+    "ce894d30b3343036d499bfac1102bdaa58d59a21c1b58401ecb70fb6a2f63e0a"
 )
 
 _MICRODUCK_JOINTS = (
@@ -42,6 +52,36 @@ _MICRODUCK_JOINTS = (
     "right_knee",
     "right_ankle",
 )
+
+_ANYMAL_C_JOINTS = (
+    "LF_HAA",
+    "LF_HFE",
+    "LF_KFE",
+    "LH_HAA",
+    "LH_HFE",
+    "LH_KFE",
+    "RF_HAA",
+    "RF_HFE",
+    "RF_KFE",
+    "RH_HAA",
+    "RH_HFE",
+    "RH_KFE",
+)
+
+_ANYMAL_C_DEFAULT_POSITIONS: dict[str, float] = {
+    "LF_HAA": 0.0,
+    "LF_HFE": 0.4,
+    "LF_KFE": -0.8,
+    "LH_HAA": 0.0,
+    "LH_HFE": -0.4,
+    "LH_KFE": 0.8,
+    "RF_HAA": 0.0,
+    "RF_HFE": 0.4,
+    "RF_KFE": -0.8,
+    "RH_HAA": 0.0,
+    "RH_HFE": -0.4,
+    "RH_KFE": 0.8,
+}
 
 _MICRODUCK_OFFICIAL: tuple[dict[str, Any], ...] = (
     {
@@ -64,7 +104,7 @@ _MICRODUCK_OFFICIAL: tuple[dict[str, Any], ...] = (
         "file": "velstand.onnx",
         "motion": "velstand",
         "seconds": 7.0,
-        "sha256": "ce894d30b3343036d499bfac1102bdaa58d59a21c1b58401ecb70fb6a2f63e0a",
+        "sha256": _MICRODUCK_FALLBACK_SHA256,
         "execution_mode": "continuous",
         "interface_kind": "velocity_command",
         "default_for_robot": False,
@@ -168,14 +208,25 @@ def _microduck_entry(item: dict[str, Any]) -> dict[str, Any]:
             }
         }
     )
+    files: dict[str, dict[str, str]] = {
+        "actor": {
+            "file": item["file"],
+            "url": f"{_POLLEN_POLICY_URL}/{item['file']}",
+            "sha256": item["sha256"],
+        }
+    }
+    if item["motion"] in ("pick", "roll", "kick-left", "kick-right"):
+        files["fallback"] = {
+            "file": "velstand.onnx",
+            "url": f"{_POLLEN_POLICY_URL}/velstand.onnx",
+            "sha256": _MICRODUCK_FALLBACK_SHA256,
+        }
     return {
         "policy_id": item["policy_id"],
         "title": item["title"],
         "description": item["description"],
         "family": "onnx_controller",
-        "provider_path": (
-            "embodichain.extensions.models.policy._providers.microduck:MicroDuckProvider"
-        ),
+        "provider_path": _MOTION_POLICY_PROVIDER,
         "robot": {
             "robot_id": "MicroDuck",
             "control_parts": ("locomotion",),
@@ -206,7 +257,7 @@ def _microduck_entry(item: dict[str, Any]) -> dict[str, Any]:
             "command_bounds": (
                 ((-0.25, -0.15, -0.5), (0.35, 0.15, 0.5)) if is_velocity else None
             ),
-            "keymap_support": is_velocity,
+            "keymap_support": False,
             "default_duration_s": float(item["seconds"]),
             "supports_dry_run": False,
             "supports_outcome": True,
@@ -228,16 +279,26 @@ def _microduck_entry(item: dict[str, Any]) -> dict[str, Any]:
         "status": "verified",
         "default_for_robot": item["default_for_robot"],
         "provider_config": {
-            "file": item["file"],
-            "motion": item["motion"],
-            "seconds": float(item["seconds"]),
-            "sha256": item["sha256"],
-            "url": f"{_POLLEN_POLICY_URL}/{item['file']}",
-            "needs_fallback": item["motion"]
-            in ("pick", "roll", "kick-left", "kick-right"),
-            "fallback_file": "velstand.onnx",
-            "fallback_sha256": "ce894d30b3343036d499bfac1102bdaa58d59a21c1b58401ecb70fb6a2f63e0a",
-            "fallback_url": f"{_POLLEN_POLICY_URL}/velstand.onnx",
+            "session_backend": "simulation",
+            "adapter_entrypoint": (
+                "embodichain.extensions.models.policy.microduck_actor:"
+                "MicroDuckSessionAdapter"
+            ),
+            "include_execution_mode": True,
+            "adapter_config": {
+                "motion": item["motion"],
+                "seconds": float(item["seconds"]),
+            },
+            "session_capability": {
+                "include_execution_mode": True,
+                "model_keys": ("actor", "fallback"),
+            },
+            "artifact_source": {
+                "kind": "http",
+                "cache_root": "microduck/models",
+                "files": files,
+                "metadata": {"motion": item["motion"], "file": item["file"]},
+            },
         },
     }
 
@@ -251,9 +312,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "yaw-rate commands on Unitree G1 (29 DOF) using Newton physics."
         ),
         "family": "rl_bundle",
-        "provider_path": (
-            "embodichain.extensions.models.policy._providers.rl_bundle:RLBundleProvider"
-        ),
+        "provider_path": _RL_BUNDLE_PROVIDER,
         "robot": {
             "robot_id": "UnitreeG1",
             "control_parts": ("locomotion",),
@@ -341,27 +400,12 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "walking at commanded body velocity."
         ),
         "family": "motion_profile",
-        "provider_path": (
-            "embodichain.extensions.models.policy._providers.anymal_c:AnymalCProvider"
-        ),
+        "provider_path": _MOTION_POLICY_PROVIDER,
         "robot": {
             "robot_id": "ANYmalC",
             "control_parts": ("locomotion",),
             "required_dof": 12,
-            "required_joints": (
-                "LF_HAA",
-                "LF_HFE",
-                "LF_KFE",
-                "LH_HAA",
-                "LH_HFE",
-                "LH_KFE",
-                "RF_HAA",
-                "RF_HFE",
-                "RF_KFE",
-                "RH_HAA",
-                "RH_HFE",
-                "RH_KFE",
-            ),
+            "required_joints": _ANYMAL_C_JOINTS,
         },
         "runtime": {
             "physics_backends": ("default",),
@@ -410,8 +454,95 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "default_for_robot": True,
         "provider_config": {
             "profile_id": "newton-anymal-c-velocity",
-            "upstream_url": "https://github.com/newton-physics/newton-assets.git",
-            "upstream_revision": "261cd1f429619d8ef4f546bd788ab9dea906b5e1",
+            "session_backend": "motion_policy",
+            "primary_model_key": "checkpoint",
+            "asset_path_key": "robot_asset",
+            "inject_device": True,
+            "adapter_entrypoint": (
+                "embodichain.extensions.models.policy.anymal_c:AnymalCVelocityAdapter"
+            ),
+            "adapter_config": {"joint_names": list(_ANYMAL_C_JOINTS)},
+            "artifact_source": {
+                "kind": "git_sparse",
+                "url": "https://github.com/newton-physics/newton-assets.git",
+                "revision": "261cd1f429619d8ef4f546bd788ab9dea906b5e1",
+                "checkout_subdir": "upstream",
+                "includes": (
+                    "/anybotics_anymal_c/rl_policies/mjw_anymal.pt",
+                    "/anybotics_anymal_c/rl_policies/anymal.yaml",
+                    "/anybotics_anymal_c/rl_policies/LICENSE",
+                    "/anybotics_anymal_c/LICENSE",
+                    "/anybotics_anymal_c/urdf/**",
+                    "/anybotics_anymal_c/meshes/**",
+                ),
+                "verify": {
+                    "anybotics_anymal_c/rl_policies/mjw_anymal.pt": "00765c1c07e497be3825672b05f9cefff9238f2df72fb0bcb5ac9541155b945f",
+                    "anybotics_anymal_c/rl_policies/anymal.yaml": "b5a463ac418c7f40ebe494c7bcf0d8031f021db70a0625dbcc28a718de8ee817",
+                    "anybotics_anymal_c/urdf/anymal.urdf": "d6bd20292cdd4873ffdeeb6f8ca3f96c4a0096565d78d8b6204f6edf0d19fb83",
+                    "anybotics_anymal_c/meshes/base.dae": "785bea9b33831f8c741fc0ca070162e73cbf560ea9b03c53abf8978be877fc48",
+                },
+                "paths": {
+                    "checkpoint": "anybotics_anymal_c/rl_policies/mjw_anymal.pt",
+                    "robot_asset": "anybotics_anymal_c/urdf/anymal.urdf",
+                    "resource_root": ".",
+                },
+            },
+            "policy_spec_template": {
+                "schema_version": 1,
+                "kind": "policy",
+                "id": "newton-anymal-c-velocity",
+                "metadata": {
+                    "title": "Newton ANYmal-C velocity policy",
+                    "description": "Public 48-D command locomotion TorchScript policy.",
+                    "status": "verified",
+                    "tags": ["external", "quadruped", "velocity", "torchscript"],
+                },
+                "robot": {
+                    "asset": {"path": "${robot_asset}"},
+                    "use_urdf_material": True,
+                    "initial": {
+                        "root_height": 0.76,
+                        "joint_positions": {
+                            "default": 0.0,
+                            "overrides": _ANYMAL_C_DEFAULT_POSITIONS,
+                        },
+                    },
+                    "control": {
+                        "defaults": {
+                            "stiffness": 300.0,
+                            "damping": 10.0,
+                            "effort_limit": 80.0,
+                            "armature": 0.06,
+                        }
+                    },
+                },
+                "policy": {
+                    "models": {"actor": {"path": "${checkpoint}"}},
+                    "adapter": {
+                        "type": "python",
+                        "entrypoint": (
+                            "embodichain.extensions.models.policy.anymal_c:"
+                            "AnymalCVelocityAdapter"
+                        ),
+                        "config": {
+                            "device": "${device}",
+                            "joint_names": list(_ANYMAL_C_JOINTS),
+                        },
+                    },
+                },
+                "evaluation": {
+                    "initial_command": [0.0, 0.0, 0.0],
+                    "termination": {"behavior": "pause"},
+                },
+                "runtime": {
+                    "physics_dt": 0.005,
+                    "sim_steps_per_control": 4,
+                    "physics_backend": "${physics_backend}",
+                    "simulation_device": "cpu",
+                    "inference_provider": "${inference_provider}",
+                    "renderer": "${renderer}",
+                },
+            },
         },
     },
     "rp1-partymimic-sparse5": {
@@ -422,9 +553,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "(walking and carrying a crate onto a step)."
         ),
         "family": "onnx_controller",
-        "provider_path": (
-            "embodichain.extensions.models.policy._providers.partymimic:PartyMimicProvider"
-        ),
+        "provider_path": _MOTION_POLICY_PROVIDER,
         "robot": {
             "robot_id": "RoboPartyRP1",
             "variants": ("28dof", "hand", "hand_fixed"),
@@ -476,9 +605,37 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "status": "verified",
         "default_for_robot": True,
         "provider_config": {
-            "hub_repo": "DexForceAI/embodichain_model",
-            "hub_revision": "0a5bf9a5ad1e89061bf68d25d769407f79ca5492",
-            "subpath": "policies/rp1-partymimic-sparse5",
+            "session_backend": "simulation",
+            "adapter_entrypoint": (
+                "embodichain.extensions.models.policy.partymimic:"
+                "PartyMimicSessionAdapter"
+            ),
+            "session_capability": {
+                "entrypoint": "embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter",
+                "model_keys": ("actor",),
+                "required_resources": ("reference_clip", "reference_mjcf"),
+                "missing_resource_hint": (
+                    "Supply them via policy_overrides or prepare the "
+                    "'rp1_loaded_step_up' capability."
+                ),
+                "config": {"crate": "$crate", "platform": "$platform"},
+            },
+            "artifact_source": {
+                "kind": "hf_hub",
+                "repo_id": "DexForceAI/embodichain_model",
+                "revision": "0a5bf9a5ad1e89061bf68d25d769407f79ca5492",
+                "subpath": "policies/rp1-partymimic-sparse5",
+                "files": {
+                    "actor": {
+                        "file": "rp1_sparse5.onnx",
+                        "sha256": "aa30fd54a1a2601aa9e4c9b6e81fb4700cac2810a00f5e133c1710c8f2213688",
+                    },
+                    "deployment_yaml": {
+                        "file": "rp1_sparse5.yaml",
+                        "sha256": "5ac442ce2ec67ad323d91afbdc4f0fc2b684c432b962669ed31173a1da21cc26",
+                    },
+                },
+            },
         },
     },
     **{item["policy_id"]: _microduck_entry(item) for item in _MICRODUCK_OFFICIAL},

@@ -43,6 +43,7 @@ __all__ = [
     "PolicyRuntimeSpec",
     "PolicySpec",
     "RobotBindingSpec",
+    "VALID_POLICY_FAMILIES",
     "check_robot_policy_compatibility",
     "clear_policy_registry_cache",
     "find_policies_for_robot",
@@ -56,17 +57,16 @@ __all__ = [
 ]
 
 _POLICY_ENTRY_POINT_GROUP = "embodichain.policies"
-_VALID_FAMILIES = frozenset(
-    {
-        "rl_bundle",
-        "motion_profile",
-        "onnx_controller",
-        "act",
-        "motion_tracking",
-        "atomic_skill",
-        "custom",
-    }
+VALID_POLICY_FAMILIES: tuple[str, ...] = (
+    "act",
+    "atomic_skill",
+    "custom",
+    "motion_profile",
+    "motion_tracking",
+    "onnx_controller",
+    "rl_bundle",
 )
+_VALID_FAMILIES = frozenset(VALID_POLICY_FAMILIES)
 _VALID_SOURCES = frozenset({"official", "community", "local", "custom"})
 _VALID_STATUSES = frozenset({"verified", "example", "experimental"})
 _VALID_EXECUTION_MODES = frozenset({"continuous", "episodic"})

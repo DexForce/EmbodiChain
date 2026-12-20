@@ -399,6 +399,26 @@ def test_playground_run_forwards_options_and_validates_conflicts(
     assert opts.control_steps == 50
     assert opts.offline is True
     assert opts.auto_prepare is False
+    assert {"headless", "command", "control_steps", "offline", "auto_prepare"} <= set(
+        opts.explicit_fields
+    )
+
+    # Explicit default-valued flags are recorded in explicit_fields so they override YAML values.
+    captured.clear()
+    cli.main(
+        [
+            "playground",
+            "run",
+            "g1-flat-ppo-newton",
+            "--viewer",
+            "--gpu-id",
+            "0",
+            "--keymap",
+            "wasd",
+        ]
+    )
+    explicit_opts = captured["options"]
+    assert {"viewer", "gpu_id", "keymap"} <= set(explicit_opts.explicit_fields)
 
     # Conflicting presentation flags.
     with pytest.raises(SystemExit) as exc_info:

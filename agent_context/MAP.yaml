@@ -212,7 +212,7 @@ topics:
   - extensions/src/embodichain/extensions/robots/
   - extensions/src/embodichain/extensions/models/policy/_catalog.py
   - extensions/src/embodichain/extensions/models/policy/flat_velocity_rl.py
-  - extensions/src/embodichain/extensions/models/policy/microduck.py
+  - extensions/src/embodichain/extensions/models/policy/microduck_actor.py
   - embodichain/lab/sim/cfg/
   - embodichain/lab/gym/envs/embodied_env.py
   watch_paths: [tests/sim/robots/, tests/test_robot_registry.py, tests/test_policy_registry.py, tests/lab/policy/, tests/cli/test_list_robot.py, tests/cli/test_playground_cli.py, tests/mcp/test_capabilities.py, tests/lab/scripts/test_preview_robot.py,

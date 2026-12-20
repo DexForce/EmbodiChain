@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,7 @@ from embodichain.data.assets.policy_assets import (
     download_pretrained_policy,
     get_pretrained_policy_cache_path,
 )
+from embodichain.lab.policy.composition import compose_robot_policy
 from embodichain.lab.policy.controller import (
     MotionPolicyAdapterController,
     RobotPolicyController,
@@ -42,7 +44,12 @@ from embodichain.lab.policy.provider import (
     SessionCapabilitySpec,
 )
 from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
-from embodichain.policy_registry import PolicySpec
+from embodichain.policy_registry import (
+    PolicyInterfaceSpec,
+    PolicyRuntimeSpec,
+    PolicySpec,
+    RobotBindingSpec,
+)
 
 if TYPE_CHECKING:
     from embodichain.lab.policy.composition import ComposedRobotPolicy
@@ -81,6 +88,15 @@ def _load_bundle_physics_config(
     return None
 
 
+def _extract_saved_robot_overrides(robot_block: Mapping[str, Any]) -> dict[str, Any]:
+    """Preserve saved Gym robot settings (init_pos, init_qpos, drives, etc.)."""
+    return {
+        str(k): deepcopy(v)
+        for k, v in robot_block.items()
+        if k not in ("class_type", "variant")
+    }
+
+
 class RLBundleProvider:
     """Serve official ``DexForceAI/embodichain_model`` and local RL run bundles."""
 
@@ -93,6 +109,140 @@ class RLBundleProvider:
         if isinstance(raw, str) and raw:
             return Path(raw).expanduser().resolve()
         return None
+
+    def compose_local_run(
+        self,
+        run_dir: Path,
+        *,
+        robot: str | None,
+        variant: str | None,
+        robot_overrides: Mapping[str, Any] | None,
+        policy_overrides: Mapping[str, Any] | None,
+        options: PlaygroundRunOptions,
+    ) -> ComposedRobotPolicy | None:
+        """Compose a local flat-velocity RL run for single-env headless command rollouts."""
+        if not (
+            options.headless
+            and options.episodes is None
+            and options.num_envs in (None, 1)
+            and any(
+                value is not None
+                for value in (options.command, options.control_steps, options.duration)
+            )
+        ):
+            return None
+
+        from embodichain.extensions.models.policy.flat_velocity_rl import (
+            ENV_ID_TO_TASK_KEY,
+        )
+        from embodichain.utils.utility import load_config
+
+        manifest = RunManifest.load(run_dir)
+        gym_path = manifest.configs.get("gym")
+        train_path = manifest.configs.get("train")
+        if gym_path is None or train_path is None or not gym_path.is_file():
+            return None
+        gym_cfg = load_config(gym_path)
+        if not isinstance(gym_cfg, Mapping):
+            return None
+        env_id = gym_cfg.get("id")
+        if not isinstance(env_id, str) or env_id not in ENV_ID_TO_TASK_KEY:
+            return None
+
+        saved_physics = str(gym_cfg.get("physics", "default"))
+        if (
+            options.physics_backend is not None
+            and options.physics_backend != saved_physics
+        ):
+            raise ValueError(
+                f"Local run {run_dir} declares physics backend {saved_physics!r}; "
+                f"--physics may confirm the file-owned backend but cannot switch it "
+                f"to {options.physics_backend!r}."
+            )
+
+        physics_block = gym_cfg.get("physics_config")
+        physics_dt = (
+            float(physics_block.get("physics_dt", 0.005))
+            if isinstance(physics_block, Mapping)
+            else 0.005
+        )
+        env_block = gym_cfg.get("env")
+        sim_steps_per_control = (
+            int(env_block.get("sim_steps_per_control", 4))
+            if isinstance(env_block, Mapping)
+            else 4
+        )
+        robot_block = gym_cfg.get("robot")
+        inferred_robot = (
+            str(robot_block["class_type"])
+            if isinstance(robot_block, Mapping) and robot_block.get("class_type")
+            else None
+        )
+        saved_variant = (
+            str(robot_block["variant"])
+            if isinstance(robot_block, Mapping) and robot_block.get("variant")
+            else None
+        )
+        saved_robot_overrides = (
+            _extract_saved_robot_overrides(robot_block)
+            if isinstance(robot_block, Mapping)
+            else {}
+        )
+        effective_robot = robot or inferred_robot
+        if not effective_robot:
+            return None
+
+        merged_robot_overrides = {
+            **saved_robot_overrides,
+            **deepcopy(dict(robot_overrides or {})),
+        }
+
+        provider_config: dict[str, Any] = {
+            "run_dir": str(run_dir),
+            "task_key": ENV_ID_TO_TASK_KEY[env_id],
+            "env_id": env_id,
+        }
+        if isinstance(physics_block, Mapping):
+            provider_config["physics_config"] = deepcopy(dict(physics_block))
+
+        spec = PolicySpec(
+            policy_id=run_dir.name,
+            title=f"Local RL Run ({run_dir.name})",
+            description=f"Local flat-velocity RL run for {env_id}.",
+            family="rl_bundle",
+            provider_path=f"{type(self).__module__}:{type(self).__qualname__}",
+            robot=RobotBindingSpec(robot_id=effective_robot),
+            runtime=PolicyRuntimeSpec(
+                physics_backends=(saved_physics,),
+                default_physics_backend=saved_physics,
+                physics_dt=physics_dt,
+                sim_steps_per_control=sim_steps_per_control,
+                supports_viewer=True,
+                supports_web=True,
+                supports_headless=True,
+                supports_session_attach=True,
+                scene_mode="task_env",
+                default_task_id=env_id,
+            ),
+            interface=PolicyInterfaceSpec(
+                kind="velocity_command",
+                execution_mode="continuous",
+                command_fields=("vx_mps", "vy_mps", "yaw_rate_radps"),
+                default_duration_s=10.0,
+            ),
+            source="local",
+            status="experimental",
+            provider_config=provider_config,
+        )
+        return compose_robot_policy(
+            effective_robot,
+            spec,
+            variant=variant if variant is not None else saved_variant,
+            physics_backend=saved_physics,
+            robot_overrides=merged_robot_overrides or None,
+            policy_overrides=policy_overrides,
+            cache_dir=options.cache_dir,
+        )
 
     def artifact_status(self, spec: PolicySpec, *, cache_dir: Path) -> ArtifactStatus:
         local_run = self._local_run_override(spec)
@@ -199,6 +349,7 @@ class RLBundleProvider:
             adapter_cfg["env_id"] = spec.provider_config["env_id"]
         if spec.interface.default_command is not None:
             adapter_cfg["default_command"] = list(spec.interface.default_command)
+        adapter_cfg.update(deepcopy(dict(composed.policy_overrides)))
 
         capability: dict[str, Any] = {
             "schema_version": 1,
@@ -239,7 +390,10 @@ class RLBundleProvider:
         )
 
         spec = composed.policy_spec
-        overrides = dict(config_overrides or {})
+        overrides: dict[str, Any] = {
+            **deepcopy(dict(composed.policy_overrides)),
+            **deepcopy(dict(config_overrides or {})),
+        }
         checkpoint = overrides.pop("checkpoint", artifacts.paths["checkpoint"])
         resources = {"train_config": Path(artifacts.paths["train_config"])}
         if "env_config" in artifacts.paths:
@@ -286,7 +440,7 @@ class RLBundleProvider:
                 for value in (options.command, options.control_steps, options.duration)
             )
         ):
-            overrides: dict[str, Any] = {}
+            overrides = deepcopy(dict(composed.policy_overrides))
             if options.checkpoint_override is not None:
                 overrides["checkpoint"] = options.checkpoint_override
             controller = self.create_controller(
@@ -301,6 +455,9 @@ class RLBundleProvider:
                 options=options,
                 physics_config=_load_bundle_physics_config(artifacts),
             )
+        checkpoint = options.checkpoint_override
+        if checkpoint is None and "checkpoint" in composed.policy_overrides:
+            checkpoint = Path(str(composed.policy_overrides["checkpoint"]))
         return NativeGymPlaygroundSession(
             policy_id=composed.policy_spec.policy_id,
             robot_id=composed.robot_id,
@@ -308,9 +465,11 @@ class RLBundleProvider:
             physics_backend=composed.physics_backend,
             run_dir=artifacts.paths["run_dir"],
             options=options,
-            checkpoint=options.checkpoint_override,
+            checkpoint=checkpoint,
             pretrained_source={
                 k: str(v) for k, v in artifacts.metadata.items() if isinstance(v, str)
             }
             or None,
+            robot_overrides=composed.robot_overrides,
+            has_custom_robot_cfg=composed.has_custom_robot_cfg,
         )

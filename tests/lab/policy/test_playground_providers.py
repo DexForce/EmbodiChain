@@ -38,16 +38,15 @@ from dexsim.kit.motion_policy import (
 
 from embodichain import policy_registry as pr
 from embodichain import robot_registry as rr
-from embodichain.extensions.models.policy._providers.anymal_c import AnymalCProvider
-from embodichain.extensions.models.policy._providers.microduck import MicroDuckProvider
-from embodichain.extensions.models.policy._providers.partymimic import (
-    PartyMimicProvider,
+from embodichain.extensions.models.policy._providers.motion_policy import (
+    MotionPolicyProvider,
 )
 from embodichain.extensions.models.policy._providers.rl_bundle import RLBundleProvider
-from embodichain.extensions.models.policy.microduck import (
+from embodichain.extensions.models.policy.microduck_actor import (
     MICRODUCK_JOINTS,
     MicroDuckSessionAdapter,
 )
+from embodichain.extensions.models.policy.partymimic import PartyMimicSessionAdapter
 from embodichain.lab.policy.composition import ComposedRobotPolicy
 from embodichain.lab.policy.playground import (
     MotionPolicyPlaygroundSession,
@@ -124,12 +123,12 @@ def _fake_composed(policy_id: str, cache_dir: Path) -> ComposedRobotPolicy:
 def test_all_official_providers_resolve_and_report_cold_status(
     official_registries: None, tmp_path: Path
 ) -> None:
-    """Every official catalog policy resolves its lazy provider cleanly."""
+    """Every official catalog policy resolves its generic runtime provider cleanly."""
     expected_types = {
         "g1-flat-ppo-newton": RLBundleProvider,
-        "anymal-c-newton-velocity": AnymalCProvider,
-        "rp1-partymimic-sparse5": PartyMimicProvider,
-        "microduck-walking": MicroDuckProvider,
+        "anymal-c-newton-velocity": MotionPolicyProvider,
+        "rp1-partymimic-sparse5": MotionPolicyProvider,
+        "microduck-walking": MotionPolicyProvider,
     }
     for policy_id, provider_cls in expected_types.items():
         spec = pr.get_policy_spec(policy_id)
@@ -138,6 +137,8 @@ def test_all_official_providers_resolve_and_report_cold_status(
         status = provider.artifact_status(spec, cache_dir=tmp_path)
         assert status.ready is False
         assert status.missing
+    assert pr.get_policy_spec("microduck-walking").interface.keymap_support is False
+    assert pr.get_policy_spec("microduck-velstand").interface.keymap_support is False
 
 
 def test_rl_bundle_provider_capability_and_playground_session(
@@ -151,7 +152,14 @@ def test_rl_bundle_provider_capability_and_playground_session(
     train_cfg = run_dir / "configs" / "train.yaml"
     train_cfg.write_text("policy: {}\n", encoding="utf-8")
     env_cfg = run_dir / "configs" / "env.yaml"
-    env_cfg.write_text("id: UnitreeG1FlatRL-v1\n", encoding="utf-8")
+    env_cfg.write_text(
+        "id: UnitreeG1FlatRL-v1\n"
+        "physics: newton\n"
+        "robot:\n"
+        "  class_type: UnitreeG1\n"
+        "  init_pos: [0.0, 0.0, 0.78]\n",
+        encoding="utf-8",
+    )
     (run_dir / "run-manifest.json").write_text(
         json.dumps(
             {
@@ -236,6 +244,49 @@ def test_rl_bundle_provider_capability_and_playground_session(
     assert summary.simulation_time is None
     assert summary.metrics["episode_return"] == 12.5
 
+    # NativeGymPlaygroundSession honors robot_overrides by writing a merged temp Gym config.
+    composed_override = ComposedRobotPolicy(
+        robot_id=composed.robot_id,
+        variant=composed.variant,
+        robot_cfg=composed.robot_cfg,
+        policy_spec=composed.policy_spec,
+        physics_backend=composed.physics_backend,
+        control_timing=composed.control_timing,
+        compatibility=composed.compatibility,
+        robot_overrides={"init_pos": [0.0, 0.0, 0.90]},
+        cache_dir=tmp_path,
+    )
+    pg_override = provider.create_playground_session(
+        composed_override,
+        artifacts=artifacts,
+        options=PlaygroundRunOptions(headless=True),
+    )
+    merged_robot_seen: dict[str, Any] = {}
+    orig_run = eval_cli.run
+    try:
+
+        def _capture_override_gym(args: Any) -> Path:
+            assert args.gym_config is not None
+            merged = json.loads(Path(args.gym_config).read_text(encoding="utf-8"))
+            merged_robot_seen.update(merged["robot"])
+            return report_file
+
+        eval_cli.run = _capture_override_gym  # type: ignore[assignment]
+        pg_override.run(episodes=1)
+    finally:
+        eval_cli.run = orig_run  # type: ignore[assignment]
+    assert merged_robot_seen["init_pos"] == [0.0, 0.0, 0.90]
+    assert merged_robot_seen["class_type"] == "UnitreeG1"
+
+    # Unsupported --record-video fails explicitly instead of silently writing no file.
+    pg_video = provider.create_playground_session(
+        composed,
+        artifacts=artifacts,
+        options=PlaygroundRunOptions(headless=True, record_video=tmp_path / "out.mp4"),
+    )
+    with pytest.raises(ValueError, match="--record-video"):
+        pg_video.run(episodes=1)
+
 
 def test_g1_standalone_session_preserves_newton_constraint_budget(
     official_registries: None, tmp_path: Path
@@ -311,6 +362,8 @@ def test_local_flat_velocity_run_dir_honors_headless_steps_and_command(
         "physics: newton\n"
         "robot:\n"
         "  class_type: UnitreeG1\n"
+        "  init_pos: [0.0, 0.0, 0.81]\n"
+        "  uid: saved_g1\n"
         "physics_config:\n"
         "  physics_dt: 0.005\n"
         "  num_substeps: 1\n"
@@ -335,28 +388,47 @@ def test_local_flat_velocity_run_dir_honors_headless_steps_and_command(
 
     from embodichain.lab.policy import composition as comp_mod
 
-    monkeypatch.setattr(
-        comp_mod,
-        "resolve_robot_cfg",
-        lambda robot_id, overrides=None, *, variant=None: SimpleNamespace(
-            uid="robot", validate=lambda: None
-        ),
-    )
+    seen_robot_overrides: list[dict[str, Any]] = []
 
-    session = pg_mod._try_build_local_flat_velocity_session(
+    def _capture_resolve(
+        robot_id: str,
+        overrides: dict[str, Any] | None = None,
+        *,
+        variant: str | None = None,
+    ) -> Any:
+        del robot_id, variant
+        seen_robot_overrides.append(dict(overrides or {}))
+        return SimpleNamespace(
+            uid=(overrides or {}).get("uid", "robot"), validate=lambda: None
+        )
+
+    monkeypatch.setattr(comp_mod, "resolve_robot_cfg", _capture_resolve)
+
+    # Confirming the saved backend works; switching it is rejected.
+    with pytest.raises(ValueError, match="cannot switch"):
+        pg_mod._validate_local_run_physics(run_dir, "default")
+
+    opts = PlaygroundRunOptions(
+        viewer=False,
+        headless=True,
+        physics_backend="newton",
+        num_envs=1,
+        control_steps=1,
+        command=(0.7, 0.0, 0.0),
+    )
+    composed_local = pg_mod._try_compose_local_run(
         run_dir,
         robot=None,
         variant=None,
-        robot_overrides=None,
-        policy_overrides=None,
-        options=PlaygroundRunOptions(
-            viewer=False,
-            headless=True,
-            num_envs=1,
-            control_steps=1,
-            command=(0.7, 0.0, 0.0),
-        ),
+        robot_overrides={"uid": "caller_g1"},
+        policy_overrides={"device": "cpu"},
+        options=opts,
     )
+    assert composed_local is not None
+    assert seen_robot_overrides[-1]["init_pos"] == [0.0, 0.0, 0.81]
+    assert seen_robot_overrides[-1]["uid"] == "caller_g1"
+
+    session = composed_local.create_playground(opts)
     assert isinstance(session, SimulationPlaygroundSession)
     sim_cfg = session._composed.build_sim_cfg(
         headless=True, sim_device="cpu", physics_config=session._physics_config
@@ -433,7 +505,7 @@ def test_partymimic_requires_both_reference_resources_for_session_capability(
     actor = tmp_path / "rp1_sparse5.onnx"
     actor.write_bytes(b"onnx")
     artifacts = PreparedArtifacts(cache_dir=tmp_path, paths={"actor": actor})
-    provider = PartyMimicProvider()
+    provider = MotionPolicyProvider()
 
     composed_empty = _fake_composed("rp1-partymimic-sparse5", tmp_path)
     with pytest.raises(ValueError, match="reference_clip.*reference_mjcf"):
@@ -441,7 +513,7 @@ def test_partymimic_requires_both_reference_resources_for_session_capability(
 
     clip = tmp_path / "step_up.npz"
     mjcf = tmp_path / "rp1_28dof.xml"
-    clip.write_bytes(b"npz")
+    np.savez(clip, poses=np.zeros((15, 6, 7), dtype=np.float32))
     mjcf.write_text("<mujoco/>", encoding="utf-8")
     composed_ready = ComposedRobotPolicy(
         robot_id=composed_empty.robot_id,
@@ -460,10 +532,8 @@ def test_partymimic_requires_both_reference_resources_for_session_capability(
         "reference_mjcf": str(mjcf.resolve()),
     }
 
-    # Verify standalone adapter releases its owned PartyMimicPolicy executor on close().
-    from embodichain.extensions.models.policy._providers.partymimic import (
-        _StandalonePartyMimicAdapter,
-    )
+    # Verify PartyMimicSessionAdapter receives composed.policy_overrides (reference_clip)
+    # through MotionPolicyProvider.create_playground_session() and releases actor on close().
     import embodichain.extensions.models.policy.partymimic as pm_mod
 
     closed_actors: list[bool] = []
@@ -477,8 +547,17 @@ def test_partymimic_requires_both_reference_resources_for_session_capability(
         pm_mod.PartyMimicPolicy.from_onnx = classmethod(
             lambda cls, path: _FakePartyMimicActor()
         )
-        standalone = _StandalonePartyMimicAdapter(actor)
-        standalone.close()
+        pg = provider.create_playground_session(
+            composed_ready,
+            artifacts=artifacts,
+            options=PlaygroundRunOptions(headless=True),
+        )
+        assert isinstance(pg, SimulationPlaygroundSession)
+        adapter = pg._controller._adapter
+        assert isinstance(adapter, PartyMimicSessionAdapter)
+        assert adapter.clip_poses is not None
+        assert adapter.clip_poses.shape == (15, 6, 7)
+        adapter.close()
     finally:
         pm_mod.PartyMimicPolicy.from_onnx = orig_from_onnx
     assert closed_actors == [True]
@@ -487,14 +566,14 @@ def test_partymimic_requires_both_reference_resources_for_session_capability(
 def test_anymal_c_provider_capability_spec_and_playground_session(
     official_registries: None, tmp_path: Path
 ) -> None:
-    """AnymalCProvider exports Policy Spec capability YAML and MotionPolicyPlaygroundSession."""
+    """MotionPolicyProvider exports ANYmal-C Policy Spec YAML and MotionPolicyPlaygroundSession."""
     ckpt = tmp_path / "mjw_anymal.pt"
     urdf = tmp_path / "anymal.urdf"
     ckpt.write_bytes(b"pt")
     urdf.write_text("<robot name='anymal'/>", encoding="utf-8")
 
     composed = _fake_composed("anymal-c-newton-velocity", tmp_path)
-    provider = AnymalCProvider()
+    provider = MotionPolicyProvider()
     artifacts = PreparedArtifacts(
         cache_dir=tmp_path,
         paths={"checkpoint": ckpt, "robot_asset": urdf, "resource_root": tmp_path},
@@ -515,11 +594,11 @@ def test_anymal_c_provider_capability_spec_and_playground_session(
 def test_microduck_provider_and_session_adapter_with_fake_onnx(
     official_registries: None, tmp_path: Path
 ) -> None:
-    """MicroDuckProvider exports capability YAML and MicroDuckSessionAdapter runs 61-D obs."""
+    """MotionPolicyProvider exports MicroDuck capability YAML and runs 61-D obs."""
     actor = tmp_path / "alpha_walking.onnx"
     actor.write_bytes(b"onnx")
     composed = _fake_composed("microduck-walking", tmp_path)
-    provider = MicroDuckProvider()
+    provider = MotionPolicyProvider()
     artifacts = PreparedArtifacts(cache_dir=tmp_path, paths={"actor": actor})
     session_cap = provider.build_session_capability(composed, artifacts=artifacts)
     written = session_cap.write(tmp_path / "md_cap")
@@ -725,7 +804,7 @@ def test_microduck_standup_runs_full_200_updates_under_real_control_hub(
     attached = hub.attach(
         "/duck",
         entrypoint=(
-            "embodichain.extensions.models.policy.microduck:MicroDuckSessionAdapter"
+            "embodichain.extensions.models.policy.microduck_actor:MicroDuckSessionAdapter"
         ),
         models={"actor": str(actor)},
         config={"motion": "getup", "seconds": 4.0, "execution_mode": "episodic"},

@@ -126,7 +126,9 @@ class ComposedRobotPolicy:
     physics_backend: str
     control_timing: ControlTiming
     compatibility: CompatibilityResult
+    robot_overrides: Mapping[str, Any] = field(default_factory=dict)
     policy_overrides: Mapping[str, Any] = field(default_factory=dict)
+    has_custom_robot_cfg: bool = False
     cache_dir: Path = field(default_factory=default_policy_cache_dir)
 
     @property
@@ -290,8 +292,12 @@ class ComposedRobotPolicy:
             config_overrides=merged_overrides,
         )
         controller.bind(robot, sim=sim, env=env)
-        if command is not None:
-            controller.reset(command=command)
+        effective_command = (
+            command
+            if command is not None
+            else self.policy_spec.interface.default_command
+        )
+        controller.reset(command=effective_command)
         return controller
 
     def create_playground(
@@ -454,7 +460,9 @@ def compose_robot_policy(
         or spec.runtime.default_physics_backend,
         control_timing=timing,
         compatibility=compat,
+        robot_overrides=deepcopy(dict(robot_overrides or {})),
         policy_overrides=deepcopy(dict(policy_overrides or {})),
+        has_custom_robot_cfg=provided_cfg is not None,
         cache_dir=default_policy_cache_dir(cache_dir),
     )
 

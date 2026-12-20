@@ -16,7 +16,7 @@ inference backends.
   decodes declarative ``RobotPolicyCfg`` YAML files, and launches unified
   Playground sessions.
 * :mod:`embodichain.extensions.models.policy.flat_velocity_rl` and
-  :mod:`embodichain.extensions.models.policy.microduck` supply reusable
+  :mod:`embodichain.extensions.models.policy.microduck_actor` supply reusable
   DexSim ``ControlHub`` session adapters shared by the Playground and DexPilot
   MCP.
 
@@ -39,6 +39,7 @@ validation, and manifest loading.
    PolicyArtifactSpec
    PolicySpec
    CompatibilityResult
+   VALID_POLICY_FAMILIES
    list_policy_ids
    list_policy_specs
    get_policy_spec
@@ -67,6 +68,8 @@ validation, and manifest loading.
 
 .. autoclass:: CompatibilityResult
    :members:
+
+.. autodata:: VALID_POLICY_FAMILIES
 
 .. autofunction:: list_policy_ids
 
@@ -102,6 +105,7 @@ sessions. Detailed signatures appear in the submodule sections below.
    ArtifactStatus
    ComposedRobotPolicy
    JointOrderBridge
+   LocalRunResolver
    MotionPolicyAdapterController
    MotionPolicyPlaygroundSession
    NativeGymPlaygroundSession
@@ -124,6 +128,7 @@ sessions. Detailed signatures appear in the submodule sections below.
    compose_from_yaml
    compose_robot_policy
    default_policy_cache_dir
+   iter_registered_providers
    load_robot_policy_config
    resolve_policy_provider
    run_playground
@@ -143,7 +148,9 @@ and lazy provider resolution.
    SessionCapabilitySpec
    PlaygroundRunOptions
    PolicyProvider
+   LocalRunResolver
    default_policy_cache_dir
+   iter_registered_providers
    resolve_policy_provider
 
 .. autoclass:: ArtifactStatus
@@ -160,7 +167,12 @@ and lazy provider resolution.
 .. autoclass:: PolicyProvider
    :members:
 
+.. autoclass:: LocalRunResolver
+   :members:
+
 .. autofunction:: default_policy_cache_dir
+
+.. autofunction:: iter_registered_providers
 
 .. autofunction:: resolve_policy_provider
 
@@ -297,30 +309,6 @@ checkpoints across ``g1_flat``, ``go1_flat``, ``go2_flat``, ``h1_2_flat``,
 .. autodata:: ENV_ID_TO_TASK_KEY
 
 .. autoclass:: FlatVelocityRLSessionAdapter
-   :members:
-
-embodichain.extensions.models.policy.microduck
-----------------------------------------------
-
-Shared DexSim ``ControlHub`` session adapter and command helpers for Pollen
-Robotics MicroDuck ONNX locomotion and trick behaviors.
-
-.. currentmodule:: embodichain.extensions.models.policy.microduck
-
-.. autosummary::
-
-   MICRODUCK_JOINTS
-   MICRODUCK_HOME
-   microduck_command_at
-   MicroDuckSessionAdapter
-
-.. autodata:: MICRODUCK_JOINTS
-
-.. autodata:: MICRODUCK_HOME
-
-.. autofunction:: microduck_command_at
-
-.. autoclass:: MicroDuckSessionAdapter
    :members:
 
 .. currentmodule:: None

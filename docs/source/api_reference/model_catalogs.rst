@@ -79,10 +79,23 @@ covers CPU execution, recurrent memory, fallback and reset.
 
 .. autosummary::
 
+   MICRODUCK_HOME
+   MICRODUCK_JOINTS
    MicroDuckActor
+   MicroDuckSessionAdapter
+   microduck_command_at
+
+.. autodata:: MICRODUCK_HOME
+
+.. autodata:: MICRODUCK_JOINTS
+
+.. autofunction:: microduck_command_at
 
 .. autoclass:: MicroDuckActor
    :members: step, reset, close
+
+.. autoclass:: MicroDuckSessionAdapter
+   :members:
 
 NeRD public entry points
 -------------------------

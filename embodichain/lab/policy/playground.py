@@ -21,9 +21,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from copy import deepcopy
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
@@ -36,7 +38,11 @@ from embodichain.policy_registry import (
 
 from .composition import ComposedRobotPolicy, compose_robot_policy
 from .config import compose_from_yaml
-from .provider import PlaygroundRunOptions
+from .provider import (
+    LocalRunResolver,
+    PlaygroundRunOptions,
+    iter_registered_providers,
+)
 
 if TYPE_CHECKING:
     from embodichain.learning.rl.policy_evaluation.profile import MotionProfile
@@ -154,6 +160,28 @@ def _flush_simulator_cleanup() -> None:
         pass
 
 
+def _reject_unsupported_video_recording(
+    options: PlaygroundRunOptions, *, backend_name: str
+) -> None:
+    if options.record_video is not None:
+        raise ValueError(
+            f"Video recording (--record-video={options.record_video}) is not "
+            f"supported by {backend_name}. Omit --record-video to run this session."
+        )
+
+
+def _deep_merge_mapping(
+    base: Mapping[str, Any], overrides: Mapping[str, Any]
+) -> dict[str, Any]:
+    merged = deepcopy(dict(base))
+    for key, value in overrides.items():
+        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
+            merged[key] = _deep_merge_mapping(merged[key], value)
+        else:
+            merged[key] = deepcopy(value)
+    return merged
+
+
 class NativeGymPlaygroundSession:
     """Playground session wrapping EmbodiChain's native RL Gym evaluation runtime."""
 
@@ -168,6 +196,8 @@ class NativeGymPlaygroundSession:
         options: PlaygroundRunOptions,
         checkpoint: str | Path | None = None,
         pretrained_source: Mapping[str, str] | None = None,
+        robot_overrides: Mapping[str, Any] | None = None,
+        has_custom_robot_cfg: bool = False,
     ) -> None:
         self._policy_id = policy_id
         self._robot_id = robot_id
@@ -177,6 +207,8 @@ class NativeGymPlaygroundSession:
         self._options = options
         self._checkpoint = checkpoint
         self._pretrained_source = pretrained_source
+        self._robot_overrides = deepcopy(dict(robot_overrides or {}))
+        self._has_custom_robot_cfg = has_custom_robot_cfg
         self._command = options.command
         self._closed = False
 
@@ -204,6 +236,41 @@ class NativeGymPlaygroundSession:
             "for manual per-step loops."
         )
 
+    def _prepare_gym_config_override(self, temp_dir: Path) -> str | None:
+        if self._has_custom_robot_cfg:
+            raise ValueError(
+                "NativeGymPlaygroundSession cannot accept an already-constructed "
+                "custom RobotCfg; pass robot_overrides or run a standalone session."
+            )
+        if not self._robot_overrides:
+            return None
+        from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
+        from embodichain.utils.utility import load_config
+
+        manifest = RunManifest.load(self._run_dir)
+        gym_path = manifest.configs.get("gym")
+        if gym_path is None or not gym_path.is_file():
+            raise ValueError(
+                f"Cannot apply robot_overrides for {self._policy_id!r}: run "
+                f"{self._run_dir} has no packaged Gym config."
+            )
+        gym_cfg = load_config(gym_path)
+        if not isinstance(gym_cfg, Mapping) or not isinstance(
+            gym_cfg.get("robot"), Mapping
+        ):
+            raise ValueError(
+                f"Cannot apply robot_overrides for {self._policy_id!r}: packaged "
+                "Gym config does not declare an inline robot mapping."
+            )
+        updated = deepcopy(dict(gym_cfg))
+        updated["robot"] = _deep_merge_mapping(gym_cfg["robot"], self._robot_overrides)
+        override_path = temp_dir / "gym_override.json"
+        override_path.write_text(
+            json.dumps(updated, indent=2, sort_keys=False) + "\n",
+            encoding="utf-8",
+        )
+        return str(override_path)
+
     def run(
         self,
         *,
@@ -215,6 +282,9 @@ class NativeGymPlaygroundSession:
         from embodichain.learning.rl.policy_evaluation import cli as eval_cli
 
         opts = self._options
+        _reject_unsupported_video_recording(
+            opts, backend_name="NativeGymPlaygroundSession"
+        )
         effective_command = (
             tuple(float(v) for v in command) if command is not None else self._command
         )
@@ -259,51 +329,53 @@ class NativeGymPlaygroundSession:
                 else opts.termination_behavior
             )
 
-        eval_args = argparse.Namespace(
-            run=str(self._run_dir),
-            profile=None,
-            pretrained=None,
-            revision=None,
-            checkpoint=(
-                str(self._checkpoint)
-                if self._checkpoint is not None
-                else (
-                    str(opts.checkpoint_override)
-                    if opts.checkpoint_override is not None
-                    else "latest"
-                )
-            ),
-            config=None,
-            gym_config=None,
-            resource_root=None,
-            episodes=effective_episodes,
-            num_envs=opts.num_envs,
-            episode_allocation="first_completed",
-            control_steps=effective_steps,
-            duration=effective_duration,
-            command=(
-                list(effective_command) if effective_command is not None else None
-            ),
-            keymap=opts.keymap if is_viewer else None,
-            device=opts.device,
-            sim_device=opts.sim_device,
-            seed=opts.seed,
-            physics_backend=None,
-            renderer=opts.renderer,
-            gpu_id=opts.gpu_id,
-            scene_config=None,
-            termination_behavior=term_behavior,
-            viewer=is_viewer,
-            web=opts.web,
-            web_host=opts.web_host,
-            web_port=opts.web_port,
-            web_fps=opts.extra.get("web_fps"),
-            cache_dir=None,
-            offline=False,
-            output=str(opts.output_dir) if opts.output_dir is not None else None,
-        )
-        report_path = eval_cli.run(eval_args)
-        payload = json.loads(report_path.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="embodichain_playground_") as tmp_dir:
+            gym_config_override = self._prepare_gym_config_override(Path(tmp_dir))
+            eval_args = argparse.Namespace(
+                run=str(self._run_dir),
+                profile=None,
+                pretrained=None,
+                revision=None,
+                checkpoint=(
+                    str(self._checkpoint)
+                    if self._checkpoint is not None
+                    else (
+                        str(opts.checkpoint_override)
+                        if opts.checkpoint_override is not None
+                        else "latest"
+                    )
+                ),
+                config=None,
+                gym_config=gym_config_override,
+                resource_root=None,
+                episodes=effective_episodes,
+                num_envs=opts.num_envs,
+                episode_allocation="first_completed",
+                control_steps=effective_steps,
+                duration=effective_duration,
+                command=(
+                    list(effective_command) if effective_command is not None else None
+                ),
+                keymap=opts.keymap if is_viewer else None,
+                device=opts.device,
+                sim_device=opts.sim_device,
+                seed=opts.seed,
+                physics_backend=None,
+                renderer=opts.renderer,
+                gpu_id=opts.gpu_id,
+                scene_config=None,
+                termination_behavior=term_behavior,
+                viewer=is_viewer,
+                web=opts.web,
+                web_host=opts.web_host,
+                web_port=opts.web_port,
+                web_fps=opts.extra.get("web_fps"),
+                cache_dir=None,
+                offline=False,
+                output=str(opts.output_dir) if opts.output_dir is not None else None,
+            )
+            report_path = eval_cli.run(eval_args)
+            payload = json.loads(report_path.read_text(encoding="utf-8"))
         res = payload.get("result", {})
         report_mode = payload.get("mode")
         metrics = {
@@ -428,6 +500,9 @@ class MotionPolicyPlaygroundSession:
         )
 
         opts = self._options
+        _reject_unsupported_video_recording(
+            opts, backend_name="MotionPolicyPlaygroundSession"
+        )
         if opts.web:
             raise ValueError(
                 f"Policy {self._composed.policy_spec.policy_id!r} uses Motion Policy Kit, "
@@ -609,6 +684,9 @@ class SimulationPlaygroundSession:
         command: Sequence[float] | None = None,
     ) -> PlaygroundResult:
         del episodes
+        _reject_unsupported_video_recording(
+            self._options, backend_name="SimulationPlaygroundSession"
+        )
         if self._sim is None:
             self._start()
         if command is not None:
@@ -708,7 +786,21 @@ def _infer_local_run_metadata(run_dir: Path) -> tuple[str, str, str]:
     return run_dir.name, robot_id, physics
 
 
-def _try_build_local_flat_velocity_session(
+def _validate_local_run_physics(
+    run_dir: Path, requested_physics: str | None
+) -> tuple[str, str, str]:
+    """Read local run metadata and verify ``--physics`` does not switch backends."""
+    policy_id, inferred_robot, saved_physics = _infer_local_run_metadata(run_dir)
+    if requested_physics is not None and requested_physics != saved_physics:
+        raise ValueError(
+            f"Local run {run_dir} declares physics backend {saved_physics!r}; "
+            f"--physics may confirm the file-owned backend but cannot switch it "
+            f"to {requested_physics!r}."
+        )
+    return policy_id, inferred_robot, saved_physics
+
+
+def _try_compose_local_run(
     run_dir: Path,
     *,
     robot: str | None,
@@ -716,119 +808,21 @@ def _try_build_local_flat_velocity_session(
     robot_overrides: Mapping[str, Any] | None,
     policy_overrides: Mapping[str, Any] | None,
     options: PlaygroundRunOptions,
-) -> PlaygroundSession | None:
-    """Route single-env headless flat-velocity local runs to SimulationPlaygroundSession."""
-    if not (
-        options.headless
-        and options.episodes is None
-        and options.num_envs in (None, 1)
-        and any(
-            value is not None
-            for value in (options.command, options.control_steps, options.duration)
-        )
-    ):
-        return None
-
-    from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
-    from embodichain.policy_registry import (
-        PolicyInterfaceSpec,
-        PolicyRuntimeSpec,
-        PolicySpec,
-        RobotBindingSpec,
-    )
-    from embodichain.utils.utility import load_config
-
-    try:
-        from embodichain.extensions.models.policy.flat_velocity_rl import (
-            ENV_ID_TO_TASK_KEY,
-        )
-    except ImportError:
-        return None
-
-    manifest = RunManifest.load(run_dir)
-    gym_path = manifest.configs.get("gym")
-    train_path = manifest.configs.get("train")
-    if gym_path is None or train_path is None or not gym_path.is_file():
-        return None
-    gym_cfg = load_config(gym_path)
-    if not isinstance(gym_cfg, Mapping):
-        return None
-    env_id = gym_cfg.get("id")
-    if not isinstance(env_id, str) or env_id not in ENV_ID_TO_TASK_KEY:
-        return None
-
-    physics_backend = options.physics_backend or str(gym_cfg.get("physics", "default"))
-    physics_block = gym_cfg.get("physics_config")
-    physics_dt = (
-        float(physics_block.get("physics_dt", 0.005))
-        if isinstance(physics_block, Mapping)
-        else 0.005
-    )
-    env_block = gym_cfg.get("env")
-    sim_steps_per_control = (
-        int(env_block.get("sim_steps_per_control", 4))
-        if isinstance(env_block, Mapping)
-        else 4
-    )
-    robot_block = gym_cfg.get("robot")
-    inferred_robot = (
-        str(robot_block["class_type"])
-        if isinstance(robot_block, Mapping) and robot_block.get("class_type")
-        else None
-    )
-    effective_robot = robot or inferred_robot
-    if not effective_robot:
-        return None
-
-    provider_config: dict[str, Any] = {
-        "run_dir": str(run_dir),
-        "task_key": ENV_ID_TO_TASK_KEY[env_id],
-        "env_id": env_id,
-    }
-    if isinstance(physics_block, Mapping):
-        provider_config["physics_config"] = dict(physics_block)
-
-    spec = PolicySpec(
-        policy_id=run_dir.name,
-        title=f"Local RL Run ({run_dir.name})",
-        description=f"Local flat-velocity RL run for {env_id}.",
-        family="rl_bundle",
-        provider_path=(
-            "embodichain.extensions.models.policy._providers.rl_bundle:RLBundleProvider"
-        ),
-        robot=RobotBindingSpec(robot_id=effective_robot),
-        runtime=PolicyRuntimeSpec(
-            physics_backends=(physics_backend,),
-            default_physics_backend=physics_backend,
-            physics_dt=physics_dt,
-            sim_steps_per_control=sim_steps_per_control,
-            supports_viewer=True,
-            supports_web=True,
-            supports_headless=True,
-            supports_session_attach=True,
-            scene_mode="task_env",
-            default_task_id=env_id,
-        ),
-        interface=PolicyInterfaceSpec(
-            kind="velocity_command",
-            execution_mode="continuous",
-            command_fields=("vx_mps", "vy_mps", "yaw_rate_radps"),
-            default_duration_s=10.0,
-        ),
-        source="local",
-        status="experimental",
-        provider_config=provider_config,
-    )
-    composed = compose_robot_policy(
-        effective_robot,
-        spec,
-        variant=variant,
-        physics_backend=physics_backend,
-        robot_overrides=robot_overrides,
-        policy_overrides=policy_overrides,
-        cache_dir=options.cache_dir,
-    )
-    return composed.create_playground(options)
+) -> ComposedRobotPolicy | None:
+    """Delegate local-run composition to any registered provider implementing LocalRunResolver."""
+    for provider in iter_registered_providers():
+        if isinstance(provider, LocalRunResolver):
+            composed = provider.compose_local_run(
+                run_dir,
+                robot=robot,
+                variant=variant,
+                robot_overrides=robot_overrides,
+                policy_overrides=policy_overrides,
+                options=options,
+            )
+            if composed is not None:
+                return composed
+    return None
 
 
 def _merge_options(
@@ -837,12 +831,34 @@ def _merge_options(
     if override is None:
         return base
     defaults = PlaygroundRunOptions()
+    explicit = set(override.explicit_fields)
     updates: dict[str, Any] = {}
-    for field_name in base.__dataclass_fields__:
+    for field_info in fields(base):
+        field_name = field_info.name
+        if field_name == "explicit_fields":
+            continue
         val = getattr(override, field_name)
-        if val != getattr(defaults, field_name):
-            updates[field_name] = val
-    return replace(base, **updates)
+        if field_name in explicit or val != getattr(defaults, field_name):
+            updates[field_name] = deepcopy(val)
+    if "extra" in updates and base.extra:
+        updates["extra"] = {**dict(base.extra), **dict(updates["extra"])}
+    merged_kwargs = {
+        field_info.name: deepcopy(getattr(base, field_info.name))
+        for field_info in fields(base)
+        if field_info.name != "explicit_fields"
+    }
+    merged_kwargs.update(updates)
+    if explicit & {"viewer", "web", "headless"}:
+        if override.web:
+            merged_kwargs.update(web=True, viewer=True, headless=False)
+        elif override.headless:
+            merged_kwargs.update(web=False, viewer=False, headless=True)
+        elif override.viewer:
+            merged_kwargs.update(web=False, viewer=True, headless=False)
+    merged_kwargs["explicit_fields"] = tuple(
+        sorted(set(base.explicit_fields) | explicit)
+    )
+    return PlaygroundRunOptions(**merged_kwargs)
 
 
 def run_playground(
@@ -868,6 +884,7 @@ def run_playground(
     - ``run_dir`` (local ``train-rl`` run directory with ``run-manifest.json``).
     """
     opts = options if options is not None else PlaygroundRunOptions()
+    _reject_unsupported_video_recording(opts, backend_name="run_playground")
 
     if run_dir is not None:
         if any(x is not None for x in (config, manifest, policy)):
@@ -875,7 +892,10 @@ def run_playground(
                 "run_dir cannot be combined with config, manifest, or policy."
             )
         resolved_run = Path(run_dir).expanduser().resolve()
-        standalone = _try_build_local_flat_velocity_session(
+        policy_id, inferred_robot, physics = _validate_local_run_physics(
+            resolved_run, opts.physics_backend
+        )
+        composed_local = _try_compose_local_run(
             resolved_run,
             robot=robot,
             variant=variant,
@@ -883,17 +903,17 @@ def run_playground(
             policy_overrides=policy_overrides,
             options=opts,
         )
-        if standalone is not None:
-            with standalone as session:
+        if composed_local is not None:
+            with composed_local.create_playground(opts) as session:
                 return session.run()
-        policy_id, inferred_robot, physics = _infer_local_run_metadata(resolved_run)
         with NativeGymPlaygroundSession(
             policy_id=policy_id,
             robot_id=robot or inferred_robot,
             variant=variant,
-            physics_backend=opts.physics_backend or physics,
+            physics_backend=physics,
             run_dir=resolved_run,
             options=opts,
+            robot_overrides=robot_overrides,
         ) as session:
             return session.run()
 

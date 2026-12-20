@@ -286,3 +286,105 @@ runtime:
     assert composed.robot_cfg.custom_gain == 88.0
     assert composed.policy_overrides["command"] == (0.5, 0.0, 0.1)
     assert composed.cache_dir == (tmp_path / "local_cache").resolve()
+
+
+def test_attach_always_resets_controller_and_options_configclass_merge(
+    fake_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """attach() resets even when command=None; PlaygroundRunOptions is @configclass and preserves explicit CLI defaults."""
+    import re
+    from types import SimpleNamespace
+
+    from embodichain.lab.policy.playground import _merge_options
+    from embodichain.lab.policy.provider import (
+        ArtifactStatus,
+        PlaygroundRunOptions,
+        PreparedArtifacts,
+    )
+    from embodichain.utils.configclass import is_configclass
+
+    assert is_configclass(PlaygroundRunOptions)
+
+    # Explicit default-valued CLI flags (gpu_id=0, keymap='wasd', viewer=True) beat YAML settings.
+    yaml_opts = PlaygroundRunOptions(
+        viewer=False, headless=True, gpu_id=1, keymap="arrows"
+    )
+    cli_opts = PlaygroundRunOptions(
+        viewer=True,
+        headless=False,
+        gpu_id=0,
+        keymap="wasd",
+        explicit_fields=("viewer", "headless", "web", "gpu_id", "keymap"),
+    )
+    merged = _merge_options(yaml_opts, cli_opts)
+    assert merged.viewer is True
+    assert merged.headless is False
+    assert merged.gpu_id == 0
+    assert merged.keymap == "wasd"
+
+    # attach() always calls reset() after bind(), preserving default_command when command=None.
+    events: list[tuple[str, Any]] = []
+
+    class _FakeController:
+        def bind(self, robot: Any, *, sim: Any = None, env: Any = None) -> None:
+            del robot, sim, env
+            events.append(("bind", None))
+
+        def reset(self, *, command: Any = None) -> None:
+            events.append(("reset", command))
+
+    class _FakeProvider:
+        def check_dependencies(self, spec: Any) -> tuple[str, ...]:
+            del spec
+            return ()
+
+        def artifact_status(self, spec: Any, *, cache_dir: Path) -> ArtifactStatus:
+            del spec
+            return ArtifactStatus(ready=True, cache_dir=cache_dir)
+
+        def prepare(
+            self,
+            spec: Any,
+            *,
+            cache_dir: Path,
+            revision: Any = None,
+            offline: bool = False,
+        ) -> PreparedArtifacts:
+            del spec, revision, offline
+            return PreparedArtifacts(cache_dir=cache_dir)
+
+        def create_controller(
+            self,
+            composed: Any,
+            *,
+            artifacts: Any,
+            device: str = "cpu",
+            config_overrides: Any = None,
+        ) -> Any:
+            del composed, artifacts, device, config_overrides
+            return _FakeController()
+
+    import embodichain.lab.policy.composition as comp_mod
+
+    monkeypatch.setattr(
+        comp_mod, "resolve_policy_provider", lambda spec: _FakeProvider()
+    )
+    composed = compose_robot_policy("FakeQuad", "fake-sit")
+    composed.attach(SimpleNamespace(), auto_prepare=False)
+    assert events == [("bind", None), ("reset", None)]
+
+    # Verify the YAML snippet documented in docs/source/guides/policy_playground.md loads cleanly.
+    guide_path = (
+        Path(__file__).resolve().parents[3] / "docs/source/guides/policy_playground.md"
+    )
+    yaml_blocks = re.findall(
+        r"```yaml\n(.*?)\n```", guide_path.read_text(encoding="utf-8"), flags=re.DOTALL
+    )
+    assert yaml_blocks
+    guide_yaml = tmp_path / "guide_example.yaml"
+    guide_yaml.write_text(yaml_blocks[0], encoding="utf-8")
+    loaded = load_robot_policy_config(guide_yaml)
+    assert loaded.robot.class_type == "UnitreeG1"
+    assert loaded.policy.id == "g1-flat-ppo-newton"
+    assert loaded.policy.command == [0.5, 0.0, 0.0]
+    assert loaded.runtime.physics == "newton"

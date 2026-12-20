@@ -36,9 +36,15 @@ from embodichain.learning.inference import (
 )
 
 if TYPE_CHECKING:
+    from dexsim.kit.motion_policy import AdapterRequest
     from onnxruntime import InferenceSession
 
-__all__ = ["PartyMimicPolicy", "PartyMimicState", "sparse5_window"]
+__all__ = [
+    "PartyMimicPolicy",
+    "PartyMimicSessionAdapter",
+    "PartyMimicState",
+    "sparse5_window",
+]
 
 _HISTORY = 10
 _JOINTS = 28
@@ -306,3 +312,116 @@ class PartyMimicPolicy:
         root_wxyz = orientation.as_quat()[[3, 0, 1, 2]]
         root_pair = np.concatenate((root_wxyz, reference[0, 0, 3:]), dtype=np.float32)
         return proprio, root_pair
+
+
+class PartyMimicSessionAdapter:
+    """DexSim / SimulationManager adapter wrapping :class:`PartyMimicPolicy`.
+
+    Uses an explicit ``reference_clip`` NPZ when supplied via ``request.resources``
+    or ``request.config["reference_clip"]``, or synthesizes a nominal standing/walk
+    6-keypoint reference window around the robot's initial root pose.
+    """
+
+    def __init__(self, request: AdapterRequest) -> None:
+        cfg = dict(request.config)
+        actor_path = Path(request.models["actor"]).expanduser().resolve()
+        clip_raw = cfg.get("reference_clip") or request.resources.get("reference_clip")
+        clip_path = None if clip_raw is None else Path(clip_raw).expanduser().resolve()
+        self.scenario = str(cfg.get("scenario", "walk"))
+        self.actor = PartyMimicPolicy.from_onnx(actor_path)
+        self.clip_poses: np.ndarray | None = None
+        try:
+            if clip_path is not None:
+                if not clip_path.is_file():
+                    raise FileNotFoundError(
+                        f"PartyMimic reference_clip does not exist: {clip_path}"
+                    )
+                with np.load(clip_path) as data:
+                    self.clip_poses = np.asarray(data["poses"], dtype=np.float32)
+        except Exception:
+            self.actor.close()
+            raise
+        self.order: np.ndarray | None = None
+        self.index = 0
+        self._default_reference: np.ndarray | None = None
+
+    def setup(self, context: Any) -> None:
+        """Validate and bind the 28 RP1 policy joints from ``context.robot``."""
+        if context.robot is None:
+            raise ValueError("PartyMimic requires a bound robot in PolicyContext.")
+        self.order = self.actor.joint_indices(context.robot.joint_names)
+
+    def _build_default_reference(self, root_pose: np.ndarray) -> np.ndarray:
+        """Synthesize a nominal forward-walk or standing 6-keypoint reference window."""
+        frames = 400
+        poses = np.zeros((frames, 6, 7), dtype=np.float32)
+        root_pos = np.asarray(root_pose[:3, 3], dtype=np.float32)
+        root_quat = (
+            Rotation.from_matrix(np.asarray(root_pose[:3, :3], dtype=np.float64))
+            .as_quat()
+            .astype(np.float32)
+        )
+        offsets = np.asarray(
+            (
+                (0.0, 0.0, 0.0),
+                (0.0, 0.0, 0.52),
+                (0.18, 0.22, 0.12),
+                (0.18, -0.22, 0.12),
+                (0.0, 0.10, -root_pos[2] + 0.05),
+                (0.0, -0.10, -root_pos[2] + 0.05),
+            ),
+            dtype=np.float32,
+        )
+        vx = 0.45 if self.scenario == "walk" else 0.25
+        for idx in range(frames):
+            shift = np.asarray((vx * idx * 0.02, 0.0, 0.0), dtype=np.float32)
+            poses[idx, :, :3] = root_pos[None] + offsets + shift[None]
+            poses[idx, :, 3:] = root_quat[None]
+        return poses
+
+    def _state(self, frame: Any) -> PartyMimicState:
+        robot = frame.robot_state
+        quat = Rotation.from_matrix(
+            np.asarray(robot.root_pose[:3, :3], dtype=np.float64)
+        ).as_quat()
+        return PartyMimicState(
+            joint_position=robot.qpos[self.order],
+            joint_velocity=robot.qvel[self.order],
+            root_quaternion=quat,
+            root_angular_velocity=robot.root_velocity[3:],
+        )
+
+    def reset(self, frame: Any) -> None:
+        """Reset clip cursor and refill PartyMimic history buffers."""
+        self.index = 0
+        if self.clip_poses is None:
+            self._default_reference = self._build_default_reference(
+                frame.robot_state.root_pose
+            )
+        ref = (
+            self.clip_poses if self.clip_poses is not None else self._default_reference
+        )
+        assert ref is not None
+        self.actor.reset(self._state(frame), sparse5_window(ref, 0))
+
+    def infer(self, frame: Any) -> Any:
+        """Advance one 50 Hz control step and emit named RP1 joint position targets."""
+        from dexsim.kit.motion_policy import JointCommand, PolicyOutput
+
+        ref = (
+            self.clip_poses if self.clip_poses is not None else self._default_reference
+        )
+        assert ref is not None
+        if self.index >= len(ref) - 1:
+            return PolicyOutput(None, termination_reason="reference complete")
+        target = self.actor.step(self._state(frame), sparse5_window(ref, self.index))
+        self.index += 1
+        return PolicyOutput(JointCommand(self.actor.joint_names, position=target))
+
+    def metrics(self) -> dict[str, float]:
+        """Return executed control-step count."""
+        return {"commands": float(self.index)}
+
+    def close(self) -> None:
+        """Release the owned PartyMimic actor executor."""
+        self.actor.close()
