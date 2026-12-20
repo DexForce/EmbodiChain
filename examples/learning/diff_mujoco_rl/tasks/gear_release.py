@@ -121,7 +121,7 @@ def _impact_cost(
     rest = torch.log1p(
         (height[-30:] / 0.0001).square() + (vz[-30:] / 0.005).square()
     ).mean(0)
-    return 6.0 * energy + 0.25 * impact + 2.0 * support_cost + rest
+    return 6.0 * energy + 0.05 * impact + 2.0 * support_cost + rest
 
 
 def _training_release(
