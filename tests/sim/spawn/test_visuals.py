@@ -1309,15 +1309,25 @@ def test_rigid_render_ids_preserve_physical_ids_and_environment_selection(bound)
     expected = torch.tensor([[2], [6]], dtype=torch.int32)
     if bound:
         owner._visual_binding = SimpleNamespace(
-            elements=[SimpleNamespace(gaussian=False), SimpleNamespace(gaussian=True)],
+            elements=[
+                SimpleNamespace(gaussian=False),
+                SimpleNamespace(gaussian=True),
+                SimpleNamespace(gaussian=True),
+            ],
             handles=[
                 tuple(
                     SimpleNamespace(get_user_id=lambda uid=uid: uid) for uid in [3, 7]
                 ),
-                (object(), object()),  # Gaussian handles have no mesh mask IDs.
+                tuple(
+                    SimpleNamespace(
+                        native=SimpleNamespace(get_user_id=lambda uid=uid: uid)
+                    )
+                    for uid in [11, 15]
+                ),
+                (object(), object()),  # Handles without Entity IDs are skipped.
             ],
         )
-        expected = torch.tensor([[2, 3], [6, 7]], dtype=torch.int32)
+        expected = torch.tensor([[2, 3, 11], [6, 7, 15]], dtype=torch.int32)
     torch.testing.assert_close(owner.get_render_ids(), expected)
     torch.testing.assert_close(owner.get_render_ids([1, 0]), expected[[1, 0]])
     torch.testing.assert_close(owner.get_render_ids([]), expected[:0])
@@ -1326,6 +1336,162 @@ def test_rigid_render_ids_preserve_physical_ids_and_environment_selection(bound)
         owner.get_render_ids([-1])
     with pytest.raises(ValueError):
         owner.get_render_ids([0, 0])
+
+
+def test_visual_object_render_ids_and_usd_gaussian_ids():
+    from embodichain.lab.sim.objects import RigidObject, VisualObject
+
+    visual = object.__new__(VisualObject)
+    visual.device = torch.device("cpu")
+    visual._declared_num_instances = 2
+    visual._entities = [object(), object()]
+    visual._spawn_result = object()
+    visual._pose_view = SimpleNamespace(
+        user_ids=torch.tensor([4, 8], dtype=torch.int32)
+    )
+    visual._visual_binding = SimpleNamespace(
+        elements=[SimpleNamespace(gaussian=True)],
+        handles=[
+            tuple(
+                SimpleNamespace(native=SimpleNamespace(get_user_id=lambda uid=uid: uid))
+                for uid in [12, 16]
+            )
+        ],
+    )
+    torch.testing.assert_close(
+        visual.get_render_ids(), torch.tensor([[4, 12], [8, 16]], dtype=torch.int32)
+    )
+    torch.testing.assert_close(
+        visual.get_user_ids([1]), torch.tensor([8], dtype=torch.int32)
+    )
+
+    usd_rigid = object.__new__(RigidObject)
+    usd_rigid.device = torch.device("cpu")
+    usd_rigid._all_indices = [0, 1]
+    usd_rigid.user_ids = torch.tensor([1, 5], dtype=torch.int32)
+    usd_rigid._entities = [
+        SimpleNamespace(
+            _gaussian_visuals=(SimpleNamespace(get_user_id=lambda uid=uid: uid),)
+        )
+        for uid in [2, 6]
+    ]
+    torch.testing.assert_close(
+        usd_rigid.get_render_ids(), torch.tensor([[1, 2], [5, 6]], dtype=torch.int32)
+    )
+
+
+def test_gaussian_camera_validation_sort_mode_and_capture_metadata_v07():
+    from embodichain.lab.sim.cfg import GaussianRenderCfg, RenderCfg
+    from embodichain.lab.sim.sensors import CameraCfg
+
+    assert CameraCfg(gaussian_sort_mode="radial").gaussian_sort_mode == "radial"
+    with pytest.raises(ValueError, match="gaussian_sort_mode"):
+        CameraCfg(gaussian_sort_mode="auto")
+
+    sim = object.__new__(SimulationManager)
+    sim._world = SimpleNamespace(
+        get_gaussian_effective_config=lambda: {
+            "normalized": {
+                "approach": SimpleNamespace(name="RAY_TRACING"),
+                "shading_mode": SimpleNamespace(name="APPROXIMATE_LAMBERT"),
+            },
+            "effective": {"approach_available": True},
+        },
+        get_gaussian_frame_status=lambda: {
+            "valid": True,
+            "completed": True,
+            "outcome": "SUCCESS",
+            "group_id": 3,
+            "frame_index": 9,
+        },
+        get_gaussian_output_contract=lambda: {
+            "depth": {"definition": "view-Z", "opacity_threshold": 0.4},
+            "group_id": 3,
+            "frame_index": 9,
+            "completed": True,
+            "same_frame_identity": True,
+        },
+        get_renderer_type=lambda: SimpleNamespace(name="FASTRT"),
+    )
+    sim._visualization_sim_time = 0.5
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg.for_gaussian(
+            gaussian={
+                "approach": "ray_tracing",
+                "shading_mode": "approximate_lambert",
+                "depth_opacity_threshold": 0.4,
+            }
+        )
+    )
+    sim._spawn_scene = SimpleNamespace(_gaussian_capture_state=lambda: {})
+
+    # DexSim 0.7.0+ allows mask & normal, rejects position and RTX radial sort.
+    sim._validate_gaussian_camera(
+        CameraCfg(enable_mask=True, enable_normal=True, enable_depth=True)
+    )
+    with pytest.raises(ValueError, match="position"):
+        sim._validate_gaussian_camera(CameraCfg(enable_position=True))
+    with pytest.raises(ValueError, match="radial"):
+        sim._validate_gaussian_camera(CameraCfg(gaussian_sort_mode="radial"))
+
+    snapshot = sim._capture_gaussian_status(3)
+    assert snapshot["gaussian_approach"] == "RAY_TRACING"
+    assert snapshot["gaussian_shading_mode"] == "APPROXIMATE_LAMBERT"
+    assert snapshot["depth_opacity_threshold"] == pytest.approx(0.4)
+
+
+def test_bind_gaussian_capture_resolves_visual_object_and_rejects_invalid_targets():
+    from embodichain.lab.sim.cfg import GaussianRenderCfg, RenderCfg
+    from embodichain.lab.sim.objects import RigidObject, VisualObject
+
+    sentinel_handle = SimpleNamespace(path="default/scan__visual_0_appearance")
+    scene = SimpleNamespace(
+        handles={sentinel_handle.path: sentinel_handle},
+        bind_gaussian_capture=MagicMock(return_value="capture-binding"),
+        bind_gaussian_poses=MagicMock(return_value="pose-binding"),
+    )
+    visual = object.__new__(VisualObject)
+    visual.uid = "scan"
+    visual._declared_num_instances = 1
+    visual._entities = [object()]
+    visual._spawn_result = scene
+    visual._visual_binding = SimpleNamespace(
+        elements=[
+            SimpleNamespace(gaussian=True, config=SimpleNamespace(id="appearance"))
+        ],
+        handles=[(sentinel_handle,)],
+    )
+    rigid = object.__new__(RigidObject)
+    rigid.uid = "cube"
+
+    sim = object.__new__(SimulationManager)
+    sim._spawn_scene = SimpleNamespace(builder=SimpleNamespace(result=scene))
+    sim._visual_objects = {"scan": visual}
+    sim._rigid_objects = {"cube": rigid}
+    sim._articulations = {}
+    sim._robots = {}
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim.sync_render_state = MagicMock()
+
+    assert sim.bind_gaussian_capture(["scan"]) == "capture-binding"
+    scene.bind_gaussian_capture.assert_called_once_with((sentinel_handle,))
+    assert sim.bind_gaussian_poses([visual]) == "pose-binding"
+    scene.bind_gaussian_poses.assert_called_once_with((sentinel_handle,))
+
+    with pytest.raises(ValueError, match="physics-free VisualObject"):
+        sim.bind_gaussian_capture(["cube"])
+    with pytest.raises(ValueError, match="physics-free VisualObject"):
+        sim.bind_gaussian_capture([rigid])
+    with pytest.raises(ValueError, match="at least one target"):
+        sim.bind_gaussian_poses([])
+
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg.for_gaussian(gaussian={"approach": "ray_tracing"})
+    )
+    with pytest.raises(NotImplementedError, match="splatting"):
+        sim.bind_gaussian_capture([visual])
 
 
 @pytest.mark.requires_sim

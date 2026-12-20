@@ -2165,18 +2165,18 @@ class RigidObject(BatchEntity):
     def get_render_ids(
         self, env_ids: Sequence[int] | torch.Tensor | None = None
     ) -> torch.Tensor:
-        """Return mesh instance IDs belonging to this logical rigid object.
+        """Return render instance IDs belonging to this logical rigid object.
 
-        Camera segmentation can contain IDs from separate appearance actors.
-        These IDs supplement the owner ID here; :meth:`get_user_ids` continues
-        to return only physical body IDs. Gaussian splats do not expose mesh
-        instance-mask IDs and are excluded.
+        Camera segmentation can contain IDs from separate mesh or Gaussian
+        companion actors as well as USD-native Gaussian visuals. These IDs
+        supplement the owner ID here; :meth:`get_user_ids` continues to return
+        only physical body IDs.
 
         Args:
             env_ids: Environment indices, or None for all environments.
 
         Returns:
-            Int32 IDs of shape (B, K), with the physical owner in column zero.
+            Int32 IDs of shape ``(B, K)``, with the physical owner in column zero.
 
         Raises:
             IndexError: If an environment index is invalid.
@@ -2184,24 +2184,57 @@ class RigidObject(BatchEntity):
         """
         from ..common import _validated_env_ids
 
+        def _handle_user_id(handle: Any) -> int | None:
+            getter = getattr(handle, "get_user_id", None)
+            if callable(getter):
+                return int(getter())
+            native = getattr(handle, "native", None)
+            native_getter = getattr(native, "get_user_id", None)
+            if callable(native_getter):
+                return int(native_getter())
+            return None
+
         ids = _validated_env_ids(env_ids, self.num_instances)
         owner_ids = self.get_user_ids(ids).unsqueeze(1)
         binding = getattr(self, "_visual_binding", None)
-        if binding is None:
+        if binding is not None:
+            companion_groups = [
+                handles
+                for handles in binding.handles
+                if handles and _handle_user_id(handles[0]) is not None
+            ]
+            if not companion_groups:
+                return owner_ids
+            companion_ids = torch.tensor(
+                [
+                    [_handle_user_id(handles[i]) for handles in companion_groups]
+                    for i in ids
+                ],
+                dtype=owner_ids.dtype,
+                device=self.device,
+            ).reshape(len(ids), len(companion_groups))
+            return torch.cat((owner_ids, companion_ids), dim=1)
+
+        if not self._entities:
             return owner_ids
-        mesh_handles = [
-            handles
-            for element, handles in zip(binding.elements, binding.handles)
-            if not element.gaussian
-        ]
-        if not mesh_handles:
+        first_visuals = getattr(self._entities[0], "_gaussian_visuals", ()) or ()
+        if not first_visuals or not callable(
+            getattr(first_visuals[0], "get_user_id", None)
+        ):
             return owner_ids
-        companion_ids = torch.tensor(
-            [[handles[i].get_user_id() for handles in mesh_handles] for i in ids],
+        num_visuals = len(first_visuals)
+        gaussian_ids = torch.tensor(
+            [
+                [
+                    int(visual.get_user_id())
+                    for visual in getattr(self._entities[i], "_gaussian_visuals", ())
+                ]
+                for i in ids
+            ],
             dtype=owner_ids.dtype,
             device=self.device,
-        ).reshape(len(ids), len(mesh_handles))
-        return torch.cat((owner_ids, companion_ids), dim=1)
+        ).reshape(len(ids), num_visuals)
+        return torch.cat((owner_ids, gaussian_ids), dim=1)
 
     def enable_collision(
         self, enable: torch.Tensor, env_ids: Sequence[int] | None = None

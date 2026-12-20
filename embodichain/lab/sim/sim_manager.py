@@ -2440,7 +2440,16 @@ class SimulationManager:
                 for group_id in group_ids:
                     self._invalidate_gaussian_captures(group_id)
                     self._world.render_camera_group([group_id])
-                    self._capture_gaussian_status(group_id)
+                    group_camera = next(
+                        (sensor for sensor in cameras if sensor.group_id == group_id),
+                        None,
+                    )
+                    if (
+                        group_camera is None
+                        or not hasattr(group_camera, "_gaussian_active_on_target")
+                        or group_camera._gaussian_active_on_target()
+                    ):
+                        self._capture_gaussian_status(group_id, camera=group_camera)
                     for sensor in cameras:
                         if sensor.group_id == group_id:
                             sensor._snapshot_render_metadata()
@@ -2533,36 +2542,297 @@ class SimulationManager:
             raise RuntimeError(
                 "Gaussian output contract changed between capture queries; render a fresh frame."
             )
+        sensors = (
+            [camera]
+            if camera is not None
+            else list(getattr(self, "_sensors", {}).values())
+        )
+        matched_camera = next(
+            (
+                sensor
+                for sensor in sensors
+                if isinstance(sensor, Camera) and sensor.group_id == group_id
+            ),
+            None,
+        )
+        renderer_name = self._world.get_renderer_type().name
+        approach_name: str | None = None
+        shading_mode_name: str | None = None
+        pipeline_state: dict[str, Any] | None = None
+        if matched_camera is not None and hasattr(
+            matched_camera, "get_render_pipeline_state"
+        ):
+            try:
+                pipeline_state = matched_camera.get_render_pipeline_state()
+            except Exception:
+                pipeline_state = None
+        if pipeline_state is not None:
+            mode = pipeline_state.get("mode")
+            if getattr(mode, "name", None):
+                renderer_name = str(mode.name)
+            approach = pipeline_state.get("gaussian_approach")
+            if getattr(approach, "name", None):
+                approach_name = str(approach.name)
+        effective_getter = getattr(self._world, "get_gaussian_effective_config", None)
+        if callable(effective_getter):
+            try:
+                normalized = effective_getter().get("normalized", {})
+            except Exception:
+                normalized = {}
+            if approach_name is None:
+                norm_approach = normalized.get("approach")
+                if getattr(norm_approach, "name", None):
+                    approach_name = str(norm_approach.name)
+            norm_shading = normalized.get("shading_mode")
+            if getattr(norm_shading, "name", None):
+                shading_mode_name = str(norm_shading.name)
+        gaussian_cfg = getattr(self.sim_config.render_cfg, "gaussian", None)
+        if approach_name is None:
+            configured_approach = getattr(gaussian_cfg, "approach", "splatting")
+            approach_name = str(configured_approach).upper()
+        if shading_mode_name is None:
+            configured_shading = getattr(gaussian_cfg, "shading_mode", "captured_sh")
+            shading_mode_name = str(configured_shading).upper()
         snapshot = {
             "status": status,
             "output_contract": contract,
             "frame_id": status.get("frame_index"),
             "simulation_time": self._visualization_sim_time,
-            "renderer": self._world.get_renderer_type().name,
+            "renderer": renderer_name,
             "configured_offscreen_denoising": self.sim_config.render_cfg.denoising.offscreen,
-            "gaussian_approach": "RASTER_CUDA",
+            "gaussian_approach": approach_name,
+            "gaussian_shading_mode": shading_mode_name,
             "gaussian_instances": self._spawn_scene._gaussian_capture_state(),
             "camera_pose_convention": "opengl",
             "length_unit": "meter",
             "tone_mapping_enabled": self.sim_config.render_cfg.tone_mapping_enabled,
             "exposure": self.sim_config.render_cfg.tone_mapping_exposure,
         }
-        sensors = (
-            [camera] if camera is not None else getattr(self, "_sensors", {}).values()
-        )
-        for sensor in sensors:
-            if isinstance(sensor, Camera) and sensor.group_id == group_id:
-                snapshot["camera_id"] = sensor.uid
-                snapshot["outputs"] = tuple(sensor.cfg.get_data_types())
-                snapshot["intrinsics"] = sensor.get_intrinsics().detach().clone()
-                snapshot["arena_poses"] = (
-                    sensor.get_arena_pose(to_matrix=True).detach().clone()
-                )
-                snapshot["env_ids"] = tuple(range(sensor.num_instances))
+        depth_contract = contract.get("depth")
+        if (
+            isinstance(depth_contract, Mapping)
+            and "opacity_threshold" in depth_contract
+        ):
+            snapshot["depth_opacity_threshold"] = depth_contract["opacity_threshold"]
+        if matched_camera is not None:
+            snapshot["camera_id"] = matched_camera.uid
+            snapshot["outputs"] = tuple(matched_camera.cfg.get_data_types())
+            snapshot["intrinsics"] = matched_camera.get_intrinsics().detach().clone()
+            snapshot["arena_poses"] = (
+                matched_camera.get_arena_pose(to_matrix=True).detach().clone()
+            )
+            snapshot["env_ids"] = tuple(range(matched_camera.num_instances))
+            if hasattr(matched_camera, "get_gaussian_sort_mode"):
+                try:
+                    snapshot["gaussian_sort_modes"] = (
+                        matched_camera.get_gaussian_sort_mode()
+                    )
+                except Exception:
+                    pass
         if not hasattr(self, "_gaussian_captures"):
             self._gaussian_captures = {}
         self._gaussian_captures[group_id] = snapshot
         return deepcopy(snapshot)
+
+    def _resolve_gaussian_capture_targets(
+        self,
+        targets: Sequence[VisualObject | str | Any],
+        *,
+        env_ids: Sequence[int] | None = None,
+        element_id: str | None = None,
+    ) -> tuple[Any, ...]:
+        """Resolve EmbodiChain visual facades or native handles for differentiable capture."""
+        scene = self._spawn_scene.builder.result
+        if scene is None:
+            raise RuntimeError(
+                "Gaussian differentiable capture requires SimulationManager.prepare()."
+            )
+        from dexsim.scene import SpawnedGaussianSplat
+        from dexsim.scene.objects import SpawnedRigidBody
+
+        resolved: list[Any] = []
+        for target in targets:
+            asset: Any = target
+            if isinstance(target, str):
+                if target in self._visual_objects:
+                    asset = self._visual_objects[target]
+                elif (
+                    target in self._rigid_objects
+                    or target in self._articulations
+                    or target in self._robots
+                ):
+                    raise ValueError(
+                        f"Gaussian differentiable capture target {target!r} must be a "
+                        "physics-free VisualObject, not a physical RigidObject or Articulation."
+                    )
+                elif target in scene.handles:
+                    resolved.append(scene.handles[target])
+                    continue
+                else:
+                    raise ValueError(f"Unknown Gaussian capture target {target!r}.")
+            if isinstance(asset, (RigidObject, Articulation)):
+                raise ValueError(
+                    f"Gaussian differentiable capture target {asset.uid!r} must be a "
+                    "physics-free VisualObject, not a physical RigidObject or Articulation."
+                )
+            if isinstance(asset, (SpawnedGaussianSplat, SpawnedRigidBody)):
+                resolved.append(asset)
+                continue
+            if isinstance(asset, VisualObject):
+                asset._require_bound()
+                rows = asset._indices(env_ids)
+                binding = getattr(asset, "_visual_binding", None)
+                if binding is not None:
+                    matched_groups = [
+                        handles
+                        for element, handles in zip(binding.elements, binding.handles)
+                        if element.gaussian
+                        and (element_id is None or element.config.id == element_id)
+                    ]
+                    if not matched_groups:
+                        raise ValueError(
+                            f"VisualObject {asset.uid!r} has no matching Gaussian visual element"
+                            + (f" {element_id!r}." if element_id is not None else ".")
+                        )
+                    for handles in matched_groups:
+                        for row in rows:
+                            resolved.append(handles[row])
+                else:
+                    if element_id is not None:
+                        raise ValueError(
+                            f"USD-native Gaussian VisualObject {asset.uid!r} does not use explicit element_id selection."
+                        )
+                    for row in rows:
+                        entity = asset._entities[row]
+                        if not getattr(entity, "_gaussian_visuals", ()):
+                            raise ValueError(
+                                f"VisualObject {asset.uid!r} contains no Gaussian visuals."
+                            )
+                        resolved.append(entity)
+                continue
+            raise TypeError(
+                f"Unsupported Gaussian capture target type: {type(target).__name__}."
+            )
+        return tuple(resolved)
+
+    def bind_gaussian_capture(
+        self,
+        targets: Sequence[VisualObject | str | Any] = (),
+        *,
+        env_ids: Sequence[int] | None = None,
+        element_id: str | None = None,
+    ) -> Any:
+        """Bind Gaussian visuals (or cameras only) for differentiable CUDA capture.
+
+        Wraps DexSim 0.7.0+'s ``Scene.bind_gaussian_capture()`` so callers can
+        pass EmbodiChain :class:`VisualObject` facades (or their UIDs) directly
+        instead of looking up internal native handles. Synchronizes staged
+        visual transforms before creating the binding.
+
+        .. attention::
+            Differentiable capture requires DexSim 0.7.0+ with CUDA PyTorch and
+            ``GaussianRenderCfg(enabled=True, approach="splatting")``. Pass
+            ``targets=()`` for camera-only optimization.
+
+        Args:
+            targets: Ordered physics-free :class:`VisualObject` facades, their
+                UIDs, or native DexSim Gaussian handles/paths. Empty sequence
+                selects camera-only differentiable rendering.
+            env_ids: Optional environment indices to bind for each
+                :class:`VisualObject` target (defaults to all environments).
+            element_id: Optional visual element ID when a :class:`VisualObject`
+                owns multiple Gaussian elements.
+
+        Returns:
+            DexSim ``GaussianCaptureBinding`` supporting ``capture(...)``,
+            ``snapshot()``, ``layout``, ``capabilities``, and
+            ``initial_object_to_world(...)``.
+
+        Raises:
+            RuntimeError: If the scene is unprepared or Gaussian rendering is disabled.
+            NotImplementedError: If the installed DexSim SDK lacks differentiable
+                capture or the active approach is not ``"splatting"``.
+            ValueError: If any target is invalid or owns physics.
+        """
+        scene = self._spawn_scene.builder.result
+        if scene is None:
+            raise RuntimeError(
+                "bind_gaussian_capture() requires SimulationManager.prepare()."
+            )
+        binder = getattr(scene, "bind_gaussian_capture", None)
+        if not callable(binder):
+            raise NotImplementedError(
+                "Differentiable Gaussian capture requires DexSim 0.7.0+."
+            )
+        if not self.sim_config.render_cfg.gaussian.enabled:
+            raise RuntimeError(
+                "bind_gaussian_capture() requires render_cfg.gaussian.enabled=True."
+            )
+        if self.sim_config.render_cfg.gaussian.uses_ray_tracing:
+            raise NotImplementedError(
+                "Differentiable Gaussian capture currently requires approach='splatting'."
+            )
+        self.sync_render_state()
+        resolved = self._resolve_gaussian_capture_targets(
+            targets, env_ids=env_ids, element_id=element_id
+        )
+        return binder(resolved)
+
+    def bind_gaussian_poses(
+        self,
+        targets: Sequence[VisualObject | str | Any],
+        *,
+        env_ids: Sequence[int] | None = None,
+        element_id: str | None = None,
+    ) -> Any:
+        """Bind Gaussian-only visual roots for differentiable pose fitting.
+
+        Wraps DexSim 0.7.0+'s ``Scene.bind_gaussian_poses()``. Use the returned
+        binding's ``capture(...)`` during optimization and
+        ``apply_object_poses(...)`` to publish fitted detached transforms.
+
+        Args:
+            targets: Nonempty sequence of physics-free :class:`VisualObject`
+                facades, their UIDs, or native DexSim Gaussian handles/paths.
+            env_ids: Optional environment indices to bind for each
+                :class:`VisualObject` target (defaults to all environments).
+            element_id: Optional visual element ID when a :class:`VisualObject`
+                owns multiple Gaussian elements.
+
+        Returns:
+            DexSim ``GaussianPoseBinding`` instance.
+
+        Raises:
+            RuntimeError: If the scene is unprepared or Gaussian rendering is disabled.
+            NotImplementedError: If the installed DexSim SDK lacks differentiable
+                pose binding or the active approach is not ``"splatting"``.
+            ValueError: If ``targets`` is empty, invalid, or owns physics.
+        """
+        scene = self._spawn_scene.builder.result
+        if scene is None:
+            raise RuntimeError(
+                "bind_gaussian_poses() requires SimulationManager.prepare()."
+            )
+        binder = getattr(scene, "bind_gaussian_poses", None)
+        if not callable(binder):
+            raise NotImplementedError(
+                "Differentiable Gaussian pose binding requires DexSim 0.7.0+."
+            )
+        if not self.sim_config.render_cfg.gaussian.enabled:
+            raise RuntimeError(
+                "bind_gaussian_poses() requires render_cfg.gaussian.enabled=True."
+            )
+        if self.sim_config.render_cfg.gaussian.uses_ray_tracing:
+            raise NotImplementedError(
+                "Differentiable Gaussian pose binding currently requires approach='splatting'."
+            )
+        self.sync_render_state()
+        resolved = self._resolve_gaussian_capture_targets(
+            targets, env_ids=env_ids, element_id=element_id
+        )
+        if not resolved:
+            raise ValueError("bind_gaussian_poses() requires at least one target.")
+        return binder(resolved)
 
     def update(
         self,
@@ -3400,23 +3670,37 @@ class SimulationManager:
             raise NotImplementedError(
                 "USD Gaussian visuals currently require physics='default' in EmbodiChain."
             )
-        if self._world.get_renderer_type() != Renderer.HYBRID:
-            raise NotImplementedError(
-                "DexSim USD Gaussian visuals currently require the Hybrid renderer."
-            )
         if not self.sim_config.render_cfg.gaussian.enabled:
             raise ValueError(
                 "USD Gaussian visuals require render_cfg.gaussian.enabled=True before World construction."
             )
         effective_config = getattr(self._world, "get_gaussian_effective_config", None)
-        if (
-            not callable(effective_config)
-            or not effective_config()["normalized"]["enabled"]
-        ):
+        effective_data = effective_config() if callable(effective_config) else None
+        if not effective_data or not effective_data["normalized"]["enabled"]:
             raise RuntimeError("The native renderer has Gaussian composition disabled.")
+        renderer_type = self._world.get_renderer_type()
+        effective_info = effective_data.get("effective", {})
+        if "approach_available" in effective_info:
+            if renderer_type not in (
+                Renderer.HYBRID,
+                Renderer.FASTRT,
+                Renderer.OFFLINERT,
+            ) or not effective_info.get("approach_available", False):
+                raise NotImplementedError(
+                    "USD Gaussian visuals require a supported ray-tracing renderer "
+                    "(Hybrid, FastRT, or OfflineRT)."
+                )
+        elif renderer_type != Renderer.HYBRID:
+            raise NotImplementedError(
+                "DexSim USD Gaussian visuals currently require the Hybrid renderer."
+            )
         render = self.sim_config.render_cfg
-        if "nrd" in (render.denoising.window, render.denoising.offscreen):
+        if renderer_type == Renderer.HYBRID and "nrd" in (
+            render.denoising.window,
+            render.denoising.offscreen,
+        ):
             raise ValueError("Hybrid standalone NRD omits Gaussian composition.")
+        render._validate_gaussian_pipeline_modes(_renderer_name(renderer_type))
         if getattr(self, "_window_record_state", None) is not None:
             raise NotImplementedError(
                 "Gaussian recording requires a managed Camera, not the native viewer recorder."
@@ -3581,9 +3865,12 @@ class SimulationManager:
                 "Explicit visual composition is not yet supported by Viser; use native cameras or a native window."
             )
         has_gaussian = False
+        gaussian_resources: list[GaussianSplatCfg] = []
         for elements in groups.values():
             for element in _visual_elements(elements) or ():
-                has_gaussian |= isinstance(element.representation, GaussianSplatCfg)
+                if isinstance(element.representation, GaussianSplatCfg):
+                    has_gaussian = True
+                    gaussian_resources.append(element.representation)
         if not has_gaussian or self.sim_config.render_cfg.renderer == "no-render":
             return
         from dexsim import spawn as native_spawn
@@ -3630,13 +3917,34 @@ class SimulationManager:
                 "The native renderer has Gaussian composition disabled; configure it before World startup."
             )
         render = self.sim_config.render_cfg
-        if self._world.get_renderer_type() == Renderer.HYBRID and "nrd" in (
+        renderer_type = self._world.get_renderer_type()
+        if renderer_type == Renderer.HYBRID and "nrd" in (
             render.denoising.window,
             render.denoising.offscreen,
         ):
             raise ValueError("Hybrid standalone NRD omits Gaussian composition.")
+        render._validate_gaussian_pipeline_modes(_renderer_name(renderer_type))
+        if render.gaussian.uses_ray_tracing:
+            for resource in gaussian_resources:
+                if resource.lod_path or resource.file_path.lower().endswith(".gsq"):
+                    raise ValueError(
+                        "Gaussian RTX approaches require flat, uncompressed .ply "
+                        "assets without LoD sidecars."
+                    )
         for sensor in self._sensors.values():
             self._validate_gaussian_camera(sensor.cfg, type(sensor))
+
+    def _gaussian_supports_geometry_outputs(self) -> bool:
+        """Whether the active DexSim SDK publishes Gaussian normal and mask AOVs."""
+        effective_getter = getattr(self._world, "get_gaussian_effective_config", None)
+        if callable(effective_getter):
+            try:
+                effective = effective_getter().get("effective", {})
+                if "approach_available" in effective:
+                    return bool(effective.get("approach_available", False))
+            except Exception:
+                pass
+        return hasattr(dexsim, "GaussianSortMode")
 
     def _validate_gaussian_camera(
         self, cfg: object, sensor_factory: object = None
@@ -3648,12 +3956,19 @@ class SimulationManager:
             raise NotImplementedError(
                 "Gaussian capture metadata is currently qualified for Camera; StereoCamera is not yet supported."
             )
-        if any(
-            getattr(cfg, name, False)
-            for name in ("enable_mask", "enable_normal", "enable_position")
+        if getattr(cfg, "enable_position", False):
+            raise ValueError("Gaussian scenes do not support position camera outputs.")
+        if any(getattr(cfg, name, False) for name in ("enable_mask", "enable_normal")):
+            if not self._gaussian_supports_geometry_outputs():
+                raise NotImplementedError(
+                    "Gaussian mask and normal camera outputs require DexSim 0.7.0+."
+                )
+        if (
+            getattr(cfg, "gaussian_sort_mode", "depth") == "radial"
+            and self.sim_config.render_cfg.gaussian.uses_ray_tracing
         ):
             raise ValueError(
-                "Gaussian scenes do not support complete mask, normal or position camera outputs."
+                "CameraCfg.gaussian_sort_mode='radial' requires Gaussian approach='splatting'."
             )
 
     def add_visual_object(self, cfg: VisualObjectCfg) -> VisualObject:
