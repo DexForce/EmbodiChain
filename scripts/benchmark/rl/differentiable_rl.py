@@ -105,6 +105,41 @@ BENCHMARK_TASKS: dict[str, DifferentiableTaskSpec] = {
         algorithms=("shac", "shac_eager", "ahac", "ppo"),
         supports_ood_corners=False,
     ),
+    "diff_peg_insert": DifferentiableTaskSpec(
+        name="diff_peg_insert",
+        env_id="DiffPegInsert-v1",
+        config_dir="embodichain/extensions/tasks/configs/tasks/manipulation/diff_peg_insert",
+        algorithms=("shac", "shac_eager", "ahac", "ppo"),
+        supports_ood_corners=False,
+    ),
+    "diff_inhand_cube": DifferentiableTaskSpec(
+        name="diff_inhand_cube",
+        env_id="DiffDexInHandCube-v1",
+        config_dir="embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/diff_inhand_cube",
+        algorithms=("shac", "shac_eager", "ahac", "ppo"),
+        supports_ood_corners=False,
+    ),
+    "diff_bimanual_flip": DifferentiableTaskSpec(
+        name="diff_bimanual_flip",
+        env_id="DiffBimanualFlip-v1",
+        config_dir="embodichain/extensions/tasks/configs/tasks/manipulation/diff_bimanual_flip",
+        algorithms=("shac", "shac_eager", "ahac", "ppo"),
+        supports_ood_corners=False,
+    ),
+    "diff_cartpole": DifferentiableTaskSpec(
+        name="diff_cartpole",
+        env_id="DiffCartPole-v1",
+        config_dir="embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole",
+        algorithms=("shac", "shac_eager", "ahac", "ppo"),
+        supports_ood_corners=False,
+    ),
+    "diff_openarm_drawer": DifferentiableTaskSpec(
+        name="diff_openarm_drawer",
+        env_id="DiffOpenArmDrawer-v1",
+        config_dir="embodichain/extensions/tasks/configs/tasks/manipulation/diff_openarm_drawer",
+        algorithms=("shac", "shac_eager", "ahac", "ppo"),
+        supports_ood_corners=False,
+    ),
 }
 
 
