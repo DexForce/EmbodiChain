@@ -1321,13 +1321,13 @@ def _compose_panel_1(results: list[dict[str, Any]], out_dir: Path) -> Path:
 
 
 def _compose_panel_2(
-    res_low: dict[str, Any], res_def: dict[str, Any], out_dir: Path
+    res_low: dict[str, Any], res_def: dict[str, Any], work_dir: Path, out_dir: Path
 ) -> Path:
-    rgb = np.asarray(Image.open(out_dir / f"_stage2_rgb_{res_def['tag']}.png"))
-    normal = np.asarray(Image.open(out_dir / f"_stage2_normal_{res_def['tag']}.png"))
-    mask = np.asarray(Image.open(out_dir / f"_stage2_mask_{res_def['tag']}.png"))
-    d_low = np.load(out_dir / f"_stage2_depth_{res_low['tag']}.npy")
-    d_def = np.load(out_dir / f"_stage2_depth_{res_def['tag']}.npy")
+    rgb = np.asarray(Image.open(work_dir / f"_stage2_rgb_{res_def['tag']}.png"))
+    normal = np.asarray(Image.open(work_dir / f"_stage2_normal_{res_def['tag']}.png"))
+    mask = np.asarray(Image.open(work_dir / f"_stage2_mask_{res_def['tag']}.png"))
+    d_low = np.load(work_dir / f"_stage2_depth_{res_low['tag']}.npy")
+    d_def = np.load(work_dir / f"_stage2_depth_{res_def['tag']}.npy")
 
     invalid_low = (~np.isfinite(d_low)) | (d_low <= 0.0) | (d_low > 10.0)
     invalid_def = (~np.isfinite(d_def)) | (d_def <= 0.0) | (d_def > 10.0)
@@ -1481,7 +1481,7 @@ def main() -> None:
                     "--ply",
                     str(sculpture_ply),
                     "--output",
-                    str(args.output),
+                    str(tmp_dir),
                 ],
                 tmp_dir / f"approach_{name}.json",
             )
@@ -1511,7 +1511,7 @@ def main() -> None:
                 "--usd-orb",
                 str(usd_orb),
                 "--output",
-                str(args.output),
+                str(tmp_dir),
             ],
             tmp_dir / "geom_10.json",
         )
@@ -1528,11 +1528,11 @@ def main() -> None:
                 "--usd-orb",
                 str(usd_orb),
                 "--output",
-                str(args.output),
+                str(tmp_dir),
             ],
             tmp_dir / "geom_50.json",
         )
-        panel_2 = _compose_panel_2(geom_low, geom_def, args.output)
+        panel_2 = _compose_panel_2(geom_low, geom_def, tmp_dir, args.output)
 
         print(
             "[3/4] Rendering Depth vs Radial per-camera Gaussian sort modes...",
@@ -1570,10 +1570,6 @@ def main() -> None:
 
         overview = _compose_overview([panel_1, panel_2, panel_3, panel_4], args.output)
 
-        # Clean up temporary intermediate tiles inside output dir.
-        for temp_file in args.output.glob("_stage*"):
-            temp_file.unlink(missing_ok=True)
-
         report = {
             "overview": str(overview.resolve()),
             "panels": {
@@ -1582,7 +1578,10 @@ def main() -> None:
                 "sort_mode_depth_vs_radial": str(panel_3.resolve()),
                 "differentiable_fitting": str(panel_4.resolve()),
             },
-            "stage1_approaches": approach_results,
+            "stage1_approaches": [
+                {k: v for k, v in item.items() if k != "image"}
+                for item in approach_results
+            ],
             "stage2_geometry": {"threshold_010": geom_low, "threshold_050": geom_def},
             "stage3_sorting": sort_result,
             "stage4_differentiable": diff_result,

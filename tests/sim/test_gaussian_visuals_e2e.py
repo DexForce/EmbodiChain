@@ -992,6 +992,7 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
 
         camera.set_gaussian_sort_mode("radial")
         assert camera.get_gaussian_sort_mode() == ("radial",)
+        assert camera.get_gaussian_sort_mode(env_ids=[0]) == ("radial",)
         sim.render_camera_group([camera.group_id])
         camera.update(fetch_only=True)
         assert camera.capture_metadata["gaussian_sort_modes"] == ("radial",)
@@ -1036,6 +1037,27 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
             loss.backward()
             assert pose.grad is not None and torch.isfinite(pose.grad).all()
             assert float(pose.grad.abs().sum().item()) > 0.0
+
+            # Applied fitted poses must update the managed VisualObject and survive
+            # subsequent render_camera_group() / sync_render_state() calls.
+            pose_binding = sim.bind_gaussian_poses([visual])
+            shifted = pose.detach().clone()
+            shifted[0, 0, 3] += 0.15
+            shifted[0, 2, 3] -= 0.08
+            pose_binding.apply_object_poses(shifted)
+            sim.render_camera_group([camera.group_id])
+            camera.update(fetch_only=True)
+            expected = shifted[0].cpu().numpy()
+            np.testing.assert_allclose(
+                visual.get_local_pose(to_matrix=True)[0].cpu().numpy(),
+                expected,
+                atol=1e-4,
+            )
+            np.testing.assert_allclose(
+                visual._visual_binding.handles[0][0].get_world_pose(),
+                expected,
+                atol=1e-4,
+            )
     finally:
         visual = camera = None
         sim.destroy(exit_process=False)

@@ -479,17 +479,26 @@ class Camera(BaseSensor):
             self._gaussian_sort_modes[index] = value
         self._capture_metadata = None
 
-    def get_gaussian_sort_mode(self) -> tuple[Literal["depth", "radial"], ...]:
-        """Return applied Gaussian sort modes in environment order.
+    def get_gaussian_sort_mode(
+        self,
+        env_ids: Sequence[int] | torch.Tensor | None = None,
+    ) -> tuple[Literal["depth", "radial"], ...]:
+        """Return applied Gaussian sort modes for selected environments.
+
+        Args:
+            env_ids: Environment indices, or all instances when omitted.
 
         Returns:
-            Tuple of ``"depth"`` or ``"radial"`` with length ``num_instances``.
+            Tuple of ``"depth"`` or ``"radial"`` matching the selected
+            environments (or all environments when ``env_ids`` is ``None``).
 
         Raises:
+            ValueError: If environment indices are invalid.
             RuntimeError: If the camera is destroyed.
         """
         if self._is_destroyed:
             raise RuntimeError("Camera is destroyed")
+        rows, _ = _normalize_render_rows(env_ids, self.num_instances)
         batch = self._batch
         if hasattr(batch, "fetch_gaussian_sort_mode"):
             raw = batch.fetch_gaussian_sort_mode()
@@ -498,18 +507,22 @@ class Camera(BaseSensor):
                 if isinstance(raw, torch.Tensor)
                 else list(raw)
             )
-            return tuple(
+            all_modes: tuple[Literal["depth", "radial"], ...] = tuple(
                 "radial" if int(v) == 1 else "depth"
                 for v in values[: self.num_instances]
             )
-        if self._camera_handles and hasattr(
+        elif self._camera_handles and hasattr(
             self._camera_handles[0], "get_gaussian_sort_mode"
         ):
-            return tuple(
+            all_modes = tuple(
                 self._camera_handles[i].get_gaussian_sort_mode().name.lower()
                 for i in range(self.num_instances)
             )
-        return tuple(self._gaussian_sort_modes)
+        else:
+            all_modes = tuple(self._gaussian_sort_modes)
+        if rows is None:
+            return all_modes
+        return tuple(all_modes[int(i)] for i in rows)
 
     def set_render_pipeline(
         self,

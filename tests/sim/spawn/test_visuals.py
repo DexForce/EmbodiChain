@@ -1477,7 +1477,8 @@ def test_bind_gaussian_capture_resolves_visual_object_and_rejects_invalid_target
 
     assert sim.bind_gaussian_capture(["scan"]) == "capture-binding"
     scene.bind_gaussian_capture.assert_called_once_with((sentinel_handle,))
-    assert sim.bind_gaussian_poses([visual]) == "pose-binding"
+    pose_binding = sim.bind_gaussian_poses([visual])
+    assert pose_binding.native_binding == "pose-binding"
     scene.bind_gaussian_poses.assert_called_once_with((sentinel_handle,))
 
     with pytest.raises(ValueError, match="physics-free VisualObject"):
@@ -1492,6 +1493,257 @@ def test_bind_gaussian_capture_resolves_visual_object_and_rejects_invalid_target
     )
     with pytest.raises(NotImplementedError, match="splatting"):
         sim.bind_gaussian_capture([visual])
+
+
+def test_bind_gaussian_poses_apply_persists_across_sync_for_single_multi_and_usd(
+    tmp_path,
+):
+    from embodichain.lab.sim import SimulationManager
+    from embodichain.lab.sim.cfg import RenderCfg
+    from embodichain.lab.sim.objects import VisualObject
+
+    # 1. Single-element VisualObject with non-zero arena origin and local element offset.
+    binding, scene, batch, roots, base_pose = _binding(tmp_path)
+    owner_poses = np.repeat(base_pose[None, ...].astype(np.float32), 4, axis=0)
+    elem_offset = np.eye(4, dtype=np.float32)
+    elem_offset[:3, 3] = [0.2, -0.1, 0.3]
+    binding.gaussian_local_poses[0][:] = elem_offset
+    binding.initial_gaussian_local_poses[0][:] = elem_offset
+    binding.sync()
+
+    visual = object.__new__(VisualObject)
+    visual.uid = "scan"
+    visual.device = torch.device("cpu")
+    visual._declared_num_instances = 4
+    visual._entities = [object() for _ in range(4)]
+    visual._spawn_result = scene
+    visual._visual_binding = binding
+
+    def _set_local_pose(pose: torch.Tensor, env_ids=None) -> None:
+        ids = list(range(4)) if env_ids is None else list(env_ids)
+        for idx, env in enumerate(ids):
+            owner_poses[env] = pose[idx].detach().cpu().numpy()
+
+    visual.get_local_pose = lambda to_matrix=False, env_ids=None: torch.as_tensor(
+        owner_poses[list(range(4)) if env_ids is None else list(env_ids)],
+        dtype=torch.float32,
+    )
+    visual.set_local_pose = MagicMock(side_effect=_set_local_pose)
+    binding.owner.get_local_pose = visual.get_local_pose
+
+    native_binding = SimpleNamespace(
+        apply_object_poses=MagicMock(
+            side_effect=lambda poses: SimpleNamespace(
+                world_poses=np.asarray(poses, dtype=np.float32)
+            )
+        )
+    )
+    scene.bind_gaussian_poses = MagicMock(return_value=native_binding)
+
+    sim = object.__new__(SimulationManager)
+    sim._spawn_scene = SimpleNamespace(
+        builder=SimpleNamespace(result=scene),
+        arena_names=binding.spawn.arena_names,
+    )
+    sim._visual_objects = {"scan": visual}
+    sim._rigid_objects = {}
+    sim._articulations = {}
+    sim._robots = {}
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim.sync_render_state = MagicMock(side_effect=binding.sync)
+
+    pose_binding = sim.bind_gaussian_poses([visual], env_ids=[2])
+    fitted_world = np.eye(4, dtype=np.float32)
+    fitted_world[:3, :3] = np.array(
+        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32
+    )
+    fitted_world[:3, 3] = [2.4, -0.6, 1.25]
+    pose_binding.apply_object_poses(fitted_world[None, ...])
+    visual.set_local_pose.assert_called_once()
+    # A subsequent sync_render_state() must preserve the exact fitted world pose.
+    batch.apply.reset_mock()
+    sim.sync_render_state()
+    published = batch.apply.call_args.kwargs["world_poses"]
+    np.testing.assert_allclose(published[2], fitted_world, atol=1e-5)
+
+    # Native failure must not mutate the owning VisualObject pose.
+    visual.set_local_pose.reset_mock()
+    native_binding.apply_object_poses.side_effect = ValueError("detached required")
+    with pytest.raises(ValueError, match="detached required"):
+        pose_binding.apply_object_poses(fitted_world[None, ...])
+    visual.set_local_pose.assert_not_called()
+
+    # 2. Multi-element VisualObject updates only the bound element without moving siblings.
+    splat = tmp_path / "scan.ply"
+    multi_owner = SimpleNamespace(
+        uid="multi",
+        num_instances=2,
+        device=torch.device("cpu"),
+        cfg=VisualObjectCfg(
+            uid="multi",
+            visuals=[
+                VisualElementCfg(
+                    id="first", representation=GaussianSplatCfg(file_path=str(splat))
+                ),
+                VisualElementCfg(
+                    id="second", representation=GaussianSplatCfg(file_path=str(splat))
+                ),
+            ],
+        ),
+        _entities=[SimpleNamespace(path=f"arena_{i}/multi") for i in range(2)],
+    )
+    multi_poses = np.repeat(np.eye(4, dtype=np.float32)[None], 2, axis=0)
+    multi_poses[:, :3, 3] = [[0.0, 0.0, 0.5], [0.0, 0.0, 0.8]]
+    multi_owner.get_local_pose = lambda to_matrix=False, env_ids=None: torch.as_tensor(
+        multi_poses[list(range(2)) if env_ids is None else list(env_ids)],
+        dtype=torch.float32,
+    )
+    multi_batch = SimpleNamespace(apply=MagicMock())
+    multi_roots = np.repeat(np.eye(4, dtype=np.float32)[None], 2, axis=0)
+    multi_roots[1, 0, 3] = 3.0
+    multi_scene = SimpleNamespace(
+        topology_revision=1,
+        handles={},
+        clear_visual_meshes=MagicMock(),
+        create_gaussian_splat_batch=MagicMock(return_value=multi_batch),
+        get_arena=lambda arena: SimpleNamespace(
+            get_root_node=lambda: SimpleNamespace(
+                get_world_pose=lambda: multi_roots[int(arena[-1])]
+            )
+        ),
+        bind_gaussian_poses=MagicMock(
+            return_value=SimpleNamespace(
+                apply_object_poses=lambda poses: SimpleNamespace(
+                    world_poses=np.asarray(poses, dtype=np.float32)
+                )
+            )
+        ),
+    )
+    multi_spawn = SimpleNamespace(
+        arena_names=("arena_0", "arena_1"),
+        builder=SimpleNamespace(result=multi_scene),
+    )
+    multi_binding = _VisualBinding(multi_owner, multi_spawn)
+    for elem in multi_binding.elements:
+        for arena in multi_spawn.arena_names:
+            path = f"{arena}/{elem.name}"
+            multi_scene.handles[path] = SimpleNamespace(
+                path=path, get_resource_id=lambda: 7
+            )
+    multi_binding.sync()
+
+    multi_visual = object.__new__(VisualObject)
+    multi_visual.uid = "multi"
+    multi_visual.device = torch.device("cpu")
+    multi_visual._declared_num_instances = 2
+    multi_visual._entities = multi_owner._entities
+    multi_visual._spawn_result = multi_scene
+    multi_visual._visual_binding = multi_binding
+    multi_visual.get_local_pose = multi_owner.get_local_pose
+    multi_visual.set_local_pose = MagicMock()
+
+    sim_multi = object.__new__(SimulationManager)
+    sim_multi._spawn_scene = multi_spawn
+    sim_multi._visual_objects = {"multi": multi_visual}
+    sim_multi._rigid_objects = {}
+    sim_multi._articulations = {}
+    sim_multi._robots = {}
+    sim_multi.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim_multi.sync_render_state = MagicMock(side_effect=multi_binding.sync)
+
+    multi_pose_binding = sim_multi.bind_gaussian_poses(
+        [multi_visual], env_ids=[1], element_id="first"
+    )
+    fitted_elem = np.eye(4, dtype=np.float32)
+    fitted_elem[:3, 3] = [3.5, 0.25, 1.4]
+    multi_pose_binding.apply_object_poses(fitted_elem[None, ...])
+    multi_visual.set_local_pose.assert_not_called()
+    multi_batch.apply.reset_mock()
+    sim_multi.sync_render_state()
+    published_multi = multi_batch.apply.call_args.kwargs["world_poses"]
+    # gaussian_rows order: (0, 0), (0, 1), (1, 0), (1, 1)
+    np.testing.assert_allclose(published_multi[1], fitted_elem, atol=1e-5)
+    # Sibling element (1, 1) stays at arena_1 root + owner pose.
+    np.testing.assert_allclose(
+        published_multi[3], multi_roots[1] @ multi_poses[1], atol=1e-5
+    )
+    # Resetting restores the element's initial transform.
+    multi_binding.reset([1])
+    sim_multi.sync_render_state()
+    restored_multi = multi_batch.apply.call_args.kwargs["world_poses"]
+    np.testing.assert_allclose(
+        restored_multi[1], multi_roots[1] @ multi_poses[1], atol=1e-5
+    )
+
+    # 3. USD-native VisualObject (no _visual_binding) updates owner local pose directly.
+    usd_entity = SimpleNamespace(path="arena_0/usd_scan", _gaussian_visuals=(object(),))
+    usd_scene = SimpleNamespace(
+        handles={usd_entity.path: usd_entity},
+        get_arena=lambda arena: SimpleNamespace(
+            get_root_node=lambda: SimpleNamespace(
+                get_world_pose=lambda: np.eye(4, dtype=np.float32)
+            )
+        ),
+        bind_gaussian_poses=MagicMock(
+            return_value=SimpleNamespace(
+                apply_object_poses=lambda poses: SimpleNamespace(
+                    world_poses=np.asarray(poses, dtype=np.float32)
+                )
+            )
+        ),
+    )
+    usd_visual = object.__new__(VisualObject)
+    usd_visual.uid = "usd_scan"
+    usd_visual.device = torch.device("cpu")
+    usd_visual._declared_num_instances = 1
+    usd_visual._entities = [usd_entity]
+    usd_visual._spawn_result = usd_scene
+    usd_visual._visual_binding = None
+    usd_visual.set_local_pose = MagicMock()
+
+    sim_usd = object.__new__(SimulationManager)
+    sim_usd._spawn_scene = SimpleNamespace(
+        builder=SimpleNamespace(result=usd_scene),
+        arena_names=("arena_0",),
+    )
+    sim_usd._visual_objects = {"usd_scan": usd_visual}
+    sim_usd._rigid_objects = {}
+    sim_usd._articulations = {}
+    sim_usd._robots = {}
+    sim_usd.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim_usd.sync_render_state = MagicMock()
+
+    usd_pose = np.eye(4, dtype=np.float32)
+    usd_pose[:3, 3] = [0.3, -0.2, 0.9]
+    sim_usd.bind_gaussian_poses([usd_visual]).apply_object_poses(usd_pose[None, ...])
+    usd_visual.set_local_pose.assert_called_once()
+    applied_arg, applied_kwargs = usd_visual.set_local_pose.call_args
+    assert applied_kwargs["env_ids"] == [0]
+    np.testing.assert_allclose(applied_arg[0][0].numpy(), usd_pose, atol=1e-5)
+
+
+def test_camera_get_gaussian_sort_mode_supports_env_ids():
+    from embodichain.lab.sim.sensors import Camera
+
+    cam = object.__new__(Camera)
+    cam._is_destroyed = False
+    cam._num_instances = 3
+    cam._scene = SimpleNamespace(topology_revision=1)
+    cam._batch_revision = 1
+    cam._camera_batch = SimpleNamespace(fetch_gaussian_sort_mode=lambda: [0, 1, 0])
+    cam._camera_handles = ()
+    cam._gaussian_sort_modes = ["depth", "radial", "depth"]
+
+    assert cam.get_gaussian_sort_mode() == ("depth", "radial", "depth")
+    assert cam.get_gaussian_sort_mode(env_ids=[1]) == ("radial",)
+    assert cam.get_gaussian_sort_mode(env_ids=[2, 1]) == ("depth", "radial")
+    assert cam.get_gaussian_sort_mode(env_ids=[]) == ()
 
 
 @pytest.mark.requires_sim
