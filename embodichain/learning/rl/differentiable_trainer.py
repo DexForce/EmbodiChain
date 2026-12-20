@@ -79,6 +79,7 @@ class DifferentiableTrainerCfg:
     deterministic_actions: bool = False
     clip_actions_to_space: bool = False
     action_adjoint_max_norm: float = 0.0
+    action_adjoint_clip_quantile: float = 0.0
     normalize_observations: bool = False
     rollout_seed: int | None = None
     checkpoint_dir: str = "outputs/checkpoints"
@@ -206,6 +207,8 @@ class DifferentiableTrainer:
         strategy.validate_env(env)
         if cfg.action_adjoint_max_norm < 0.0:
             raise ValueError("action_adjoint_max_norm cannot be negative.")
+        if not 0.0 <= cfg.action_adjoint_clip_quantile < 1.0:
+            raise ValueError("action_adjoint_clip_quantile must be in [0, 1).")
         if cfg.save_frequency_updates < 0:
             raise ValueError("save_frequency_updates cannot be negative.")
         if cfg.eval_frequency_steps < 0:
@@ -245,6 +248,7 @@ class DifferentiableTrainer:
             observation_normalizer=observation_normalizer,
             clip_actions_to_space=cfg.clip_actions_to_space,
             action_adjoint_max_norm=cfg.action_adjoint_max_norm,
+            action_adjoint_clip_quantile=cfg.action_adjoint_clip_quantile,
         )
         self.global_step = 0
         self.num_updates = 0

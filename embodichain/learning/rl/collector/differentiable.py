@@ -162,15 +162,19 @@ class DifferentiableCollector:
         observation_normalizer: RunningObservationNormalizer | None = None,
         clip_actions_to_space: bool = False,
         action_adjoint_max_norm: float = 0.0,
+        action_adjoint_clip_quantile: float = 0.0,
     ) -> None:
         if action_adjoint_max_norm < 0.0:
             raise ValueError("action_adjoint_max_norm cannot be negative.")
+        if not 0.0 <= action_adjoint_clip_quantile < 1.0:
+            raise ValueError("action_adjoint_clip_quantile must be in [0, 1).")
         self.env = env
         self.policy = policy
         self.device = device
         self.observation_normalizer = observation_normalizer
         self.clip_actions_to_space = bool(clip_actions_to_space)
         self.action_adjoint_max_norm = float(action_adjoint_max_norm)
+        self.action_adjoint_clip_quantile = float(action_adjoint_clip_quantile)
         self._observation: DifferentiableObservation | None = None
         self._action_lower: torch.Tensor | None = None
         self._action_upper: torch.Tensor | None = None
@@ -229,6 +233,7 @@ class DifferentiableCollector:
         gradient_stats = (
             BatchedGradientNormStats(self.device)
             if self.action_adjoint_max_norm > 0.0
+            or self.action_adjoint_clip_quantile > 0.0
             else None
         )
         sample_action = getattr(
@@ -274,6 +279,7 @@ class DifferentiableCollector:
                         gradient,
                         self.action_adjoint_max_norm,
                         stats,
+                        quantile=self.action_adjoint_clip_quantile,
                     )
                 )
             next_observation, reward, terminated, truncated, info = self.env.step(

@@ -257,6 +257,31 @@ def test_action_adjoint_clip_is_per_environment_and_overflow_safe() -> None:
     assert stats.dropped_rows == 1
 
 
+def test_action_adjoint_quantile_clip_bounds_rows_by_batch_quantile() -> None:
+    gradient = torch.tensor(
+        [[1.0, 0.0], [0.0, 2.0], [3.0, 0.0], [0.0, 40.0], [float("nan"), 0.0]]
+    )
+    stats = BatchedGradientNormStats("cpu")
+
+    clipped = clip_batched_gradient_norm(gradient, 0.0, stats, quantile=0.5)
+
+    # Usable norms are 1, 2, 3 and 40; the 0.5 quantile rank selects 2.
+    torch.testing.assert_close(clipped[:2], gradient[:2])
+    torch.testing.assert_close(clipped[2], torch.tensor([2.0, 0.0]))
+    torch.testing.assert_close(clipped[3], torch.tensor([0.0, 2.0]))
+    torch.testing.assert_close(clipped[4], torch.zeros(2))
+    assert stats.clipped_rows == 2
+    assert stats.dropped_rows == 1
+
+    # A fixed limit below the quantile still applies.
+    clipped = clip_batched_gradient_norm(gradient, 1.5, quantile=0.5)
+    torch.testing.assert_close(clipped[3], torch.tensor([0.0, 1.5]))
+    # Both limits off leaves the gradient untouched, as before.
+    assert clip_batched_gradient_norm(gradient, 0.0) is gradient
+    with pytest.raises(ValueError, match="quantile"):
+        clip_batched_gradient_norm(gradient, 1.0, quantile=1.0)
+
+
 def test_action_adjoint_clip_row_loss_scale_decouples_units_and_prevents_underflow() -> (
     None
 ):
