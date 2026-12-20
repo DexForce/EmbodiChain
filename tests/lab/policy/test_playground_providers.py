@@ -263,33 +263,77 @@ def test_rl_bundle_provider_capability_and_playground_session(
     assert merged_robot_seen["class_type"] == "UnitreeG1"
 
     # Legacy bundles missing both class_type and joint_drive_props backfill class_type
-    # automatically so calibrated robot preset drives are preserved.
+    # automatically so calibrated robot preset drives are preserved, and default Newton
+    # sessions to dexuni instead of legacy mujoco_warp.
     legacy_env = run_dir / "configs" / "env.yaml"
     legacy_env.write_text(
         "id: UnitreeG1FlatRL-v1\n"
         "physics: newton\n"
+        "physics_config:\n"
+        "  num_substeps: 1\n"
+        "  physics_dt: 0.005\n"
+        "  solver_cfg:\n"
+        "    solver_type: mujoco_warp\n"
+        "    njmax: 1024\n"
+        "    nconmax: 256\n"
+        "    iterations: 10\n"
+        "    ls_iterations: 50\n"
         "robot:\n"
         "  uid: robot\n"
         "  fpath: UnitreeG1Locomotion/g1.usda\n"
         "  init_pos: [0.0, 0.0, 0.8]\n",
         encoding="utf-8",
     )
-    legacy_robot_seen: dict[str, Any] = {}
+    legacy_cfg_seen: dict[str, Any] = {}
     orig_run = eval_cli.run
     try:
 
         def _capture_legacy_gym(args: Any) -> Path:
             assert args.gym_config is not None
             merged = json.loads(Path(args.gym_config).read_text(encoding="utf-8"))
-            legacy_robot_seen.update(merged["robot"])
+            legacy_cfg_seen.update(merged)
             return report_file
 
         eval_cli.run = _capture_legacy_gym  # type: ignore[assignment]
         pg.run(episodes=1)
     finally:
         eval_cli.run = orig_run  # type: ignore[assignment]
-    assert legacy_robot_seen["class_type"] == "UnitreeG1"
-    assert legacy_robot_seen["init_pos"] == [0.0, 0.0, 0.8]
+    assert legacy_cfg_seen["robot"]["class_type"] == "UnitreeG1"
+    assert legacy_cfg_seen["robot"]["init_pos"] == [0.0, 0.0, 0.8]
+    assert legacy_cfg_seen["physics_config"]["solver_cfg"]["solver_type"] == "dexuni"
+    assert (
+        legacy_cfg_seen["physics_config"]["solver_cfg"]["mujoco_options"]["iterations"]
+        >= 20
+    )
+
+    # Also verify standalone local legacy mujoco_warp run upgrades cleanly to dexuni.
+    pg_local_legacy = NativeGymPlaygroundSession(
+        policy_id="local-legacy-g1",
+        robot_id="UnitreeG1",
+        variant=None,
+        physics_backend="newton",
+        run_dir=run_dir,
+        options=PlaygroundRunOptions(headless=True),
+    )
+    local_legacy_seen: dict[str, Any] = {}
+    orig_run = eval_cli.run
+    try:
+
+        def _capture_local_legacy_gym(args: Any) -> Path:
+            assert args.gym_config is not None
+            local_legacy_seen.update(
+                json.loads(Path(args.gym_config).read_text(encoding="utf-8"))
+            )
+            return report_file
+
+        eval_cli.run = _capture_local_legacy_gym  # type: ignore[assignment]
+        pg_local_legacy.run(episodes=1)
+    finally:
+        eval_cli.run = orig_run  # type: ignore[assignment]
+    solver_seen = local_legacy_seen["physics_config"]["solver_cfg"]
+    assert solver_seen["solver_type"] == "dexuni"
+    assert solver_seen["mujoco_options"]["njmax"] == 1024
+    assert solver_seen["mujoco_options"]["iterations"] == 20
 
     # Unsupported --record-video fails explicitly instead of silently writing no file.
     pg_video = provider.create_playground_session(

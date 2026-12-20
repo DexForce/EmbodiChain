@@ -182,6 +182,54 @@ def _deep_merge_mapping(
     return merged
 
 
+def _upgrade_legacy_newton_physics_config(
+    physics_cfg: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Convert legacy ``mujoco_warp`` Newton solver dicts to ``dexuni``."""
+    solver_cfg = physics_cfg.get("solver_cfg")
+    if not isinstance(solver_cfg, Mapping):
+        return None
+    solver_type = solver_cfg.get("solver_type") or solver_cfg.get("class_type")
+    if str(solver_type).lower() != "mujoco_warp":
+        return None
+    mujoco_options: dict[str, Any] = {
+        str(k): deepcopy(v)
+        for k, v in solver_cfg.items()
+        if k not in ("solver_type", "class_type")
+    }
+    iterations = mujoco_options.get("iterations")
+    if isinstance(iterations, int) and iterations < 20:
+        mujoco_options["iterations"] = 20
+    mujoco_options.setdefault("cone", "pyramidal")
+    mujoco_options.setdefault("impratio", 1.0)
+    mujoco_options.setdefault("ls_parallel", False)
+    mujoco_options.setdefault("use_mujoco_cpu", False)
+    updated = deepcopy(dict(physics_cfg))
+    updated["solver_cfg"] = {
+        "solver_type": "dexuni",
+        "joint_mode": "dynamic",
+        "contact_mode": "auto",
+        "mujoco_options": mujoco_options,
+    }
+    return updated
+
+
+def _apply_physics_config_override(
+    base_physics: Mapping[str, Any] | None,
+    override_physics: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Merge ``override_physics`` onto ``base_physics``, replacing ``solver_cfg`` cleanly."""
+    merged = deepcopy(dict(base_physics or {}))
+    for key, value in override_physics.items():
+        if key == "solver_cfg":
+            merged["solver_cfg"] = deepcopy(value)
+        elif isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
+            merged[key] = _deep_merge_mapping(merged[key], value)
+        else:
+            merged[key] = deepcopy(value)
+    return merged
+
+
 class NativeGymPlaygroundSession:
     """Playground session wrapping EmbodiChain's native RL Gym evaluation runtime."""
 
@@ -198,6 +246,7 @@ class NativeGymPlaygroundSession:
         pretrained_source: Mapping[str, str] | None = None,
         robot_overrides: Mapping[str, Any] | None = None,
         has_custom_robot_cfg: bool = False,
+        physics_config: Mapping[str, Any] | None = None,
     ) -> None:
         self._policy_id = policy_id
         self._robot_id = robot_id
@@ -209,6 +258,11 @@ class NativeGymPlaygroundSession:
         self._pretrained_source = pretrained_source
         self._robot_overrides = deepcopy(dict(robot_overrides or {}))
         self._has_custom_robot_cfg = has_custom_robot_cfg
+        self._physics_config = (
+            deepcopy(dict(physics_config))
+            if isinstance(physics_config, Mapping)
+            else None
+        )
         self._command = options.command
         self._closed = False
 
@@ -260,38 +314,63 @@ class NativeGymPlaygroundSession:
                 )
             return None
         gym_cfg = load_config(gym_path)
-        if not isinstance(gym_cfg, Mapping) or not isinstance(
-            gym_cfg.get("robot"), Mapping
-        ):
+        if not isinstance(gym_cfg, Mapping):
             if self._robot_overrides:
                 raise ValueError(
                     f"Cannot apply robot_overrides for {self._policy_id!r}: packaged "
-                    "Gym config does not declare an inline robot mapping."
+                    "Gym config is not a mapping."
                 )
             return None
 
-        robot_cfg = gym_cfg["robot"]
+        robot_cfg = gym_cfg.get("robot")
+        if self._robot_overrides and not isinstance(robot_cfg, Mapping):
+            raise ValueError(
+                f"Cannot apply robot_overrides for {self._policy_id!r}: packaged "
+                "Gym config does not declare an inline robot mapping."
+            )
+
         # Legacy RL bundles exported raw RobotCfg dicts without ``class_type``
         # or ``joint_drive_props``, which otherwise fall back to generic
         # stiffness=10000 / damping=1000 defaults instead of the robot preset's
         # calibrated locomotion drives.
         needs_preset_backfill = (
-            bool(self._robot_id)
+            isinstance(robot_cfg, Mapping)
+            and bool(self._robot_id)
             and "class_type" not in robot_cfg
             and "joint_drive_props" not in robot_cfg
         )
-        if not self._robot_overrides and not needs_preset_backfill:
+
+        raw_physics = gym_cfg.get("physics_config")
+        updated_physics: dict[str, Any] | None = None
+        if self._physics_config is not None:
+            updated_physics = _apply_physics_config_override(
+                raw_physics if isinstance(raw_physics, Mapping) else None,
+                self._physics_config,
+            )
+        elif self._physics_backend == "newton" and isinstance(raw_physics, Mapping):
+            updated_physics = _upgrade_legacy_newton_physics_config(raw_physics)
+
+        if (
+            not self._robot_overrides
+            and not needs_preset_backfill
+            and updated_physics is None
+        ):
             return None
 
         updated = deepcopy(dict(gym_cfg))
-        merged_robot = deepcopy(dict(robot_cfg))
-        if needs_preset_backfill:
-            merged_robot["class_type"] = self._robot_id
-            if self._variant is not None and "variant" not in merged_robot:
-                merged_robot["variant"] = self._variant
-        if self._robot_overrides:
-            merged_robot = _deep_merge_mapping(merged_robot, self._robot_overrides)
-        updated["robot"] = merged_robot
+        if isinstance(robot_cfg, Mapping) and (
+            self._robot_overrides or needs_preset_backfill
+        ):
+            merged_robot = deepcopy(dict(robot_cfg))
+            if needs_preset_backfill:
+                merged_robot["class_type"] = self._robot_id
+                if self._variant is not None and "variant" not in merged_robot:
+                    merged_robot["variant"] = self._variant
+            if self._robot_overrides:
+                merged_robot = _deep_merge_mapping(merged_robot, self._robot_overrides)
+            updated["robot"] = merged_robot
+        if updated_physics is not None:
+            updated["physics_config"] = updated_physics
         override_path = temp_dir / "gym_override.json"
         override_path.write_text(
             json.dumps(updated, indent=2, sort_keys=False) + "\n",

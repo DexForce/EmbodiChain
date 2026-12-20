@@ -36,6 +36,7 @@ from embodichain.lab.policy.playground import (
     NativeGymPlaygroundSession,
     PlaygroundSession,
     SimulationPlaygroundSession,
+    _upgrade_legacy_newton_physics_config,
 )
 from embodichain.lab.policy.provider import (
     ArtifactStatus,
@@ -73,6 +74,8 @@ def _resolve_bundle_files(run_dir: Path) -> dict[str, Path]:
 
 def _load_bundle_physics_config(
     artifacts: PreparedArtifacts,
+    *,
+    physics_backend: str = "newton",
 ) -> Mapping[str, Any] | None:
     """Extract ``physics_config`` from a bundle's packaged Gym env config if present."""
     env_cfg_path = artifacts.paths.get("env_config")
@@ -84,6 +87,10 @@ def _load_bundle_physics_config(
     if isinstance(loaded, Mapping):
         physics_cfg = loaded.get("physics_config")
         if isinstance(physics_cfg, Mapping):
+            if physics_backend == "newton":
+                upgraded = _upgrade_legacy_newton_physics_config(physics_cfg)
+                if upgraded is not None:
+                    return upgraded
             return dict(physics_cfg)
     return None
 
@@ -203,7 +210,14 @@ class RLBundleProvider:
             "env_id": env_id,
         }
         if isinstance(physics_block, Mapping):
-            provider_config["physics_config"] = deepcopy(dict(physics_block))
+            upgraded = (
+                _upgrade_legacy_newton_physics_config(physics_block)
+                if saved_physics == "newton"
+                else None
+            )
+            provider_config["physics_config"] = (
+                upgraded if upgraded is not None else deepcopy(dict(physics_block))
+            )
 
         spec = PolicySpec(
             policy_id=run_dir.name,
@@ -431,6 +445,7 @@ class RLBundleProvider:
         artifacts: PreparedArtifacts,
         options: PlaygroundRunOptions,
     ) -> PlaygroundSession:
+        explicit_physics = composed.policy_overrides.get("physics_config")
         if (
             options.headless
             and options.episodes is None
@@ -453,11 +468,22 @@ class RLBundleProvider:
                 composed=composed,
                 controller=controller,
                 options=options,
-                physics_config=_load_bundle_physics_config(artifacts),
+                physics_config=(
+                    explicit_physics
+                    if explicit_physics is not None
+                    else _load_bundle_physics_config(
+                        artifacts, physics_backend=composed.physics_backend
+                    )
+                ),
             )
         checkpoint = options.checkpoint_override
         if checkpoint is None and "checkpoint" in composed.policy_overrides:
             checkpoint = Path(str(composed.policy_overrides["checkpoint"]))
+        native_physics = (
+            explicit_physics
+            if isinstance(explicit_physics, Mapping)
+            else composed.policy_spec.provider_config.get("physics_config")
+        )
         return NativeGymPlaygroundSession(
             policy_id=composed.policy_spec.policy_id,
             robot_id=composed.robot_id,
@@ -472,4 +498,7 @@ class RLBundleProvider:
             or None,
             robot_overrides=composed.robot_overrides,
             has_custom_robot_cfg=composed.has_custom_robot_cfg,
+            physics_config=(
+                native_physics if isinstance(native_physics, Mapping) else None
+            ),
         )
