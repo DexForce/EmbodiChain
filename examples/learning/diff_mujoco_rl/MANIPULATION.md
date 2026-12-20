@@ -854,3 +854,9 @@ and returns to its original form over the last 40 steps. Both algorithms
 receive identical rewards. Only the explicit load loss is detached in
 `no_load`. Comparisons across study versions combine changes to the window,
 optimizer and reward. Use the within-study ablation for gradient attribution.
+
+The same option saturates the reward multiplier for secure bilateral
+grip. The original per-pad factor is retained through 2 N. It approaches
+7/8 smoothly at 5 N and stays constant above that load. The measured
+finger forces, the original bilateral contact test and the independent
+free-carrier release test remain in force.

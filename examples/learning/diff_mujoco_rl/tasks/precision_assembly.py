@@ -248,6 +248,19 @@ class PrecisionGear(CADAssembly):
             reward = reward - (step_count > 150) * gap
         return reward, terminated, truncated, info
 
+    def _grip_score(self, force: torch.Tensor) -> torch.Tensor:
+        """Stop rewarding stronger grips after both pads have secure contact.
+
+        Preserve the original score and slope through 2 N per pad. A cubic
+        Hermite segment reaches the nominal 7 N score at 5 N with zero
+        slope. This changes neither the actual forces nor the grip test.
+        """
+        if not self.credit:
+            return super()._grip_score(force)
+        t = ((force - 2.0) / 3.0).clamp(0, 1)
+        bridge = 2.0 / 3.0 + t * (1.0 / 3.0 - t * (1.0 / 24.0 + t / 12.0))
+        return torch.where(force <= 2.0, force / (force + 1.0), bridge).prod(1)
+
     def _contact_cost(self, peak_load: torch.Tensor) -> torch.Tensor:
         # Only this explicit loss is cut. Loads used in observations, support
         # forces and CAD wrenches keep their original treatment.

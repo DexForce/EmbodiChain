@@ -544,6 +544,9 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             cols.append(torch.stack((self.load, self.limit), 1) * 0.1)
         return torch.cat(cols, 1)
 
+    def _grip_score(self, force: torch.Tensor) -> torch.Tensor:
+        return (force / (force + 1)).prod(1)
+
     def _contact_cost(self, peak_load: torch.Tensor) -> torch.Tensor:
         if self.profiled:
             return _load_cost(peak_load, self.limit)
@@ -586,7 +589,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         grip = (f > 0.05).all(1)
         if not self.force_grad:
             f = f.detach()
-        support = (f / (f + 1)).prod(1)
+        support = self._grip_score(f)
         angle = torch.where(
             p.thread, ((self.turn - 2 * pi) / (2 * pi)).abs(), _wrap(self.turn).abs()
         )

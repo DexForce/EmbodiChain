@@ -1206,6 +1206,27 @@ def test_gear_credit_penalizes_pending_demand_and_preserves_release_margin() -> 
     assert gap[-1] == _release_gap_cost(h[-1])
 
 
+def test_gear_secure_grip_stops_increasing_the_pose_reward() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import PrecisionGear
+
+    env = PrecisionGear.__new__(PrecisionGear)
+    f = torch.tensor(
+        [[0.0, 7.0], [1.0, 2.0], [3.0, 4.0], [5.0, 7.0], [10.0, 9.0]],
+        dtype=torch.float64,
+        requires_grad=True,
+    )
+    original = env._grip_score(f)
+    env.credit = True
+    score = env._grip_score(f)
+    assert torch.equal(score[:2], original[:2])
+    assert score[2] < score[3] == score[4] == (7 / 8) ** 2
+    assert original[4] > original[3]
+    grad = torch.autograd.grad(score.sum(), f)[0]
+    assert (grad[1:3] > 0).all() and not grad[4].any()
+    torch.testing.assert_close(grad[3], torch.zeros_like(grad[3]), rtol=0, atol=1e-15)
+    assert torch.autograd.gradcheck(env._grip_score, (f,))
+
+
 def test_fixed_gear_controller_holds_eccentric_start_and_reverses() -> None:
     from examples.learning.diff_mujoco_rl.tasks.precision_assembly import PrecisionGear
 
