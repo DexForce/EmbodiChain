@@ -18,4 +18,8 @@
 
 from __future__ import annotations
 
+from embodichain.learning.rl._workflows import register_workflow
+
 __all__: list[str] = []
+
+register_workflow("motion_tracking", f"{__name__}._training.workflow")

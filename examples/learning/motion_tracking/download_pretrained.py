@@ -14,33 +14,43 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Download the G1 motion-tracking policy and world-model inference bundle."""
+"""Download a versioned G1 or DexForce H1 motion-tracking inference bundle."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
 
 from huggingface_hub import HfApi, snapshot_download
 
+__all__: list[str] = []
+
 _REPOSITORY = "DexForceAI/embodichain_model"
-_BUNDLE = "neural_dynamics/motion_tracking/g1/v1"
+# The first H1 release predates the native policies layout.
+_LEGACY_H1_REVISION = "283aab0997edfd0c6ccddaa137c4b623e7203160"
+_H1_POLICY = "policies/dexforce-h1-motion-rwm-dexuni"
 _FILES = (
-    "weights.pt",
     "manifest.json",
     "evaluation.json",
     "README.md",
     "NOTICE",
-    "robot-LICENSE.txt",
     "configs/env.yaml",
     "configs/train.yaml",
 )
 
 
 def main() -> None:
+    """Save a robot-specific bundle and record the resolved paths."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--robot",
+        choices=("g1", "h1"),
+        default="g1",
+        help="G1 RWM or DexForce H1 policy.",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--revision",
@@ -57,28 +67,58 @@ def main() -> None:
         )
     if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise ValueError("The requested model revision did not resolve to a commit.")
+    if args.robot == "h1" and revision != _LEGACY_H1_REVISION:
+        # Keep the original native release usable by its pinned revision.
+        folder = (
+            "policies/dexforce-h1-motion-rwm-newton"
+            if revision == "fa045f13d14835bc702b1866b139d0ba6f69d81e"
+            else _H1_POLICY
+        )
+        checkpoint = "checkpoint.pt"
+        files = (*_FILES, checkpoint, "policy.onnx", "run-manifest.json")
+    else:
+        folder = f"neural_dynamics/motion_tracking/{args.robot}/v1"
+        checkpoint = "weights.pt"
+        files = (
+            *_FILES,
+            checkpoint,
+            "policy.onnx" if args.robot == "h1" else "robot-LICENSE.txt",
+        )
     destination = args.output.expanduser().resolve() / revision
     snapshot_download(
         repo_id=_REPOSITORY,
         revision=revision,
-        allow_patterns=[f"{_BUNDLE}/{name}" for name in _FILES],
+        allow_patterns=[f"{folder}/{name}" for name in files],
         local_dir=destination,
         endpoint="https://huggingface.co",
         token=False,
     )
-    bundle = destination / _BUNDLE
-    missing = [name for name in _FILES if not (bundle / name).is_file()]
+    bundle = destination / folder
+    missing = [name for name in files if not (bundle / name).is_file()]
     if missing:
         raise FileNotFoundError(f"Incomplete model bundle: {missing}")
     manifest = json.loads((bundle / "manifest.json").read_text())
     if manifest.get("format") != "embodichain-motion-inference-v1":
         raise ValueError("Unsupported motion-tracking inference bundle format.")
+    task = "DexForceH1MotionRL-v1" if args.robot == "h1" else "UnitreeG1MotionRL-v1"
+    if manifest.get("task") != task or manifest.get("checkpoint") != checkpoint:
+        raise ValueError(f"Expected the {task} inference checkpoint.")
+    if args.robot == "h1":
+        for name in files:
+            if name == "manifest.json":
+                continue
+            with (bundle / name).open("rb") as stream:
+                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            if actual != manifest["sha256"].get(name):
+                raise ValueError(f"Invalid SHA-256 for {name}")
     source = {
         "repo_id": _REPOSITORY,
         "revision": revision,
-        "bundle": _BUNDLE,
-        "checkpoint": str(bundle / "weights.pt"),
+        "bundle": folder,
+        "checkpoint": str(bundle / checkpoint),
     }
+    if args.robot == "h1":
+        source["onnx"] = str(bundle / "policy.onnx")
     (args.output.expanduser() / "download.json").write_text(
         json.dumps(source, indent=2) + "\n"
     )

@@ -29,7 +29,7 @@ from torch import nn
 from torch.nn.parallel import DistributedDataParallel
 
 from .distributed import _DistributedContext
-from .types import SupervisedBatch, SupervisedObjective
+from .types import LossResult, SupervisedBatch, SupervisedObjective
 
 __all__ = ["SupervisedLearner"]
 
@@ -132,20 +132,8 @@ class SupervisedLearner:
             return self._distributed_update(batch, context)
         self.model.train()
         self.optimizer.zero_grad(set_to_none=True)
-        parameter = next(self.model.parameters())
-        autocast = (
-            torch.autocast(parameter.device.type, dtype=self.amp_dtype)
-            if self.amp_dtype is not None
-            else nullcontext()
-        )
         with self.numerical_context():
-            with autocast:
-                result = self.objective.compute_loss(self.model, batch)
-            if result.loss.ndim != 0:
-                raise ValueError("A supervised objective must return a scalar loss")
-            if not math.isfinite(float(result.weight)) or result.weight <= 0:
-                raise ValueError("Objective weight must be finite and positive")
-            result.loss.backward()
+            result = self._loss_and_backward(batch)
             parameters = list(self.model.parameters())
             if self.clip_grad is not None:
                 norm = self.clip_grad(parameters, self.max_grad_norm)
@@ -177,6 +165,23 @@ class SupervisedLearner:
             num_updates=self.num_updates,
         )
         return metrics
+
+    def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
+        """Compute local gradients separately from clipping and committing the update."""
+        device = next(self.model.parameters()).device
+        autocast = (
+            torch.autocast(device.type, dtype=self.amp_dtype)
+            if self.amp_dtype is not None
+            else nullcontext()
+        )
+        with autocast:
+            result = self.objective.compute_loss(self.model, batch)
+        if result.loss.ndim != 0:
+            raise ValueError("A supervised objective must return a scalar loss")
+        if not math.isfinite(float(result.weight)) or result.weight <= 0:
+            raise ValueError("Objective weight must be finite and positive")
+        result.loss.backward()
+        return result
 
     def _distributed_update(
         self, batch: SupervisedBatch, context: _DistributedContext
