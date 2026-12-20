@@ -89,70 +89,18 @@ class DiffCartPoleEnv(DifferentiableEnv):
         )
         return self.robot
 
-    @staticmethod
-    def _resolve_mj_id(mj_model: Any, obj_type: int, count: int, name: str) -> int:
-        import mujoco
-
-        exact = int(mujoco.mj_name2id(mj_model, obj_type, name))
-        if exact >= 0:
-            return exact
-        matches = [
-            idx
-            for idx in range(count)
-            if (full := mujoco.mj_id2name(mj_model, obj_type, idx) or "") == name
-            or full.endswith(f"_{name}")
-            or full.endswith(f"/{name}")
-            or f"/{name}_" in full
-        ]
-        if len(matches) != 1:
-            names = [mujoco.mj_id2name(mj_model, obj_type, i) for i in range(count)]
-            raise KeyError(
-                f"Expected unique match for {name!r}, found {matches} in {names}"
-            )
-        return matches[0]
-
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
-        import mujoco
-
-        service = self._executor.service
-        assert service is not None
-        mj_model = service.adjoint._model
-        self._nq = int(mj_model.nq)
-        self._nv = int(mj_model.nv)
-        self._nu = int(mj_model.nu)
-        self._n_mov_bodies = int(mj_model.nbody) - 1
-
-        j_cart = self._resolve_mj_id(
-            mj_model, mujoco.mjtObj.mjOBJ_JOINT, int(mj_model.njnt), "slider_to_cart"
-        )
-        j_pole = self._resolve_mj_id(
-            mj_model, mujoco.mjtObj.mjOBJ_JOINT, int(mj_model.njnt), "cart_to_pole"
-        )
-        self._q_cart = int(mj_model.jnt_qposadr[j_cart])
-        self._q_pole = int(mj_model.jnt_qposadr[j_pole])
-        self._v_cart = int(mj_model.jnt_dofadr[j_cart])
-        self._v_pole = int(mj_model.jnt_dofadr[j_pole])
-
-        cart_body = self._resolve_mj_id(
-            mj_model, mujoco.mjtObj.mjOBJ_BODY, int(mj_model.nbody), "cart"
-        )
-        self._cart_wrench_slot = cart_body - 1
+    def _setup_differentiation(self) -> None:
+        view = self.dynamics_view
+        self._q_cart = view.joint_qpos_index("slider_to_cart")
+        self._q_pole = view.joint_qpos_index("cart_to_pole")
+        self._v_cart = view.joint_dof_index("slider_to_cart")
+        self._v_pole = view.joint_dof_index("cart_to_pole")
+        self._cart_wrench_slot = view.body_wrench_slot("cart")
         self._init_span = torch.tensor(
             [1.0, math.pi / 4.0, 0.5, math.pi / 4.0],
             dtype=torch.float32,
             device=self.device,
         )
-
-        with torch.no_grad():
-            preview_rng = torch.Generator(device=self.device).manual_seed(0)
-            custom_phys = self._initial_physical_state(
-                self._all_env_ids, preview_rng, self._executor.initial
-            )
-            if custom_phys is not None:
-                self._state = custom_phys
-            self._task_state = self._initial_task_state(self._all_env_ids, preview_rng)
-            self._obs = self._observe(self._state, self._task_state)
 
     def _initial_physical_state(
         self,
@@ -160,57 +108,41 @@ class DiffCartPoleEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not hasattr(self, "_q_cart"):
-            return None
         del ids, base
+        view = self.dynamics_view
         samples = (
             torch.empty(
                 (self.num_envs, 4), dtype=torch.float32, device=self.device
             ).uniform_(-1.0, 1.0, generator=rng)
             * self._init_span
         )
-        st = torch.zeros(
-            (self.num_envs, self._nq + self._nv),
-            dtype=torch.float32,
-            device=self.device,
-        )
+        st = view.empty_mujoco_state()
         st[:, self._q_cart] = samples[:, 0]
         st[:, self._q_pole] = samples[:, 1]
-        st[:, self._nq + self._v_cart] = samples[:, 2]
-        st[:, self._nq + self._v_pole] = samples[:, 3]
+        st[:, view.nq + self._v_cart] = samples[:, 2]
+        st[:, view.nq + self._v_pole] = samples[:, 3]
         return self._functional_state_from_mujoco(st)
 
     def _map_action(
         self, state: FunctionalSolverState, action: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         del state
+        view = self.dynamics_view
         fy = (self.FORCE_SCALE * action[:, 0]).clamp(-self.MAX_FORCE, self.MAX_FORCE)
         zeros = torch.zeros_like(fy)
         cart_wrench = torch.stack((zeros, fy, zeros, zeros, zeros, zeros), dim=-1)
-        wrench = torch.zeros(
-            (self.num_envs, self._n_mov_bodies, 6),
-            dtype=action.dtype,
-            device=action.device,
-        )
-        wrench[:, self._cart_wrench_slot, :] = cart_wrench
-        target = torch.zeros(
-            (self.num_envs, self._nu),
-            dtype=action.dtype,
-            device=action.device,
-        )
-        return {"target": target, "wrench": wrench}
+        return {
+            "target": view.zero_targets(dtype=action.dtype),
+            "wrench": view.body_wrench_tensor(self._cart_wrench_slot, cart_wrench),
+        }
 
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
         del task
-        if not hasattr(self, "_nq"):
-            return torch.zeros(
-                (self.num_envs, 4), dtype=torch.float32, device=self.device
-            )
-        mj = state.history["mujoco_state"]
-        qpos = mj[:, : self._nq]
-        qvel = mj[:, self._nq :]
+        view = self.dynamics_view
+        qpos = view.qpos(state)
+        qvel = view.qvel(state)
         return torch.stack(
             (
                 qpos[:, self._q_cart],
@@ -235,9 +167,9 @@ class DiffCartPoleEnv(DifferentiableEnv):
         dict[str, Any],
     ]:
         del previous, action
-        mj = successor.history["mujoco_state"]
-        qpos = mj[:, : self._nq]
-        qvel = mj[:, self._nq :]
+        view = self.dynamics_view
+        qpos = view.qpos(successor)
+        qvel = view.qvel(successor)
         x = qpos[:, self._q_cart]
         raw_angle = qpos[:, self._q_pole]
         speed = qvel[:, self._v_cart]

@@ -36,6 +36,7 @@ from embodichain.lab.sim.cfg import (
     RobotCfg,
 )
 from embodichain.lab.sim.objects import Robot
+from embodichain.utils.math import matrix_from_quat
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
@@ -50,28 +51,6 @@ _BIMANUAL_URDF = (
     / "diff_bimanual_flip"
     / "bimanual_piper.urdf"
 )
-
-
-def _quat_xyzw_to_mat(q: torch.Tensor) -> torch.Tensor:
-    qn = q / torch.linalg.vector_norm(q, dim=-1, keepdim=True).clamp_min(1.0e-8)
-    x, y, z, w = qn.unbind(dim=-1)
-    xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y * z
-    wx, wy, wz = w * x, w * y, w * z
-    return torch.stack(
-        (
-            torch.stack(
-                (1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)), dim=-1
-            ),
-            torch.stack(
-                (2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)), dim=-1
-            ),
-            torch.stack(
-                (2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)), dim=-1
-            ),
-        ),
-        dim=-2,
-    )
 
 
 @register_env("DiffBimanualFlip-v1", supports_rl=True, supports_handwritten_demo=False)
@@ -146,28 +125,6 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
             low=-np.inf, high=np.inf, shape=(55,), dtype=np.float32
         )
         return self.robot
-
-    @staticmethod
-    def _resolve_mj_id(mj_model: Any, obj_type: int, count: int, name: str) -> int:
-        import mujoco
-
-        exact = int(mujoco.mj_name2id(mj_model, obj_type, name))
-        if exact >= 0:
-            return exact
-        matches = [
-            idx
-            for idx in range(count)
-            if (full := mujoco.mj_id2name(mj_model, obj_type, idx) or "") == name
-            or full.endswith(f"_{name}")
-            or full.endswith(f"/{name}")
-            or f"/{name}_" in full
-        ]
-        if len(matches) != 1:
-            names = [mujoco.mj_id2name(mj_model, obj_type, i) for i in range(count)]
-            raise KeyError(
-                f"Expected unique match for {name!r}, found {matches} in {names}"
-            )
-        return matches[0]
 
     @classmethod
     def _parcel_y_band_bounds(
@@ -254,165 +211,32 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
         high = torch.tensor(cls.JNT_LIMITS_HIGH, dtype=q.dtype, device=q.device) - 0.03
         return q.clamp(min=low, max=high)
 
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
-        import mujoco
-
-        service = self._executor.service
-        assert service is not None
-        adjoint = service.adjoint
-        inner = adjoint._inner
-        mj_model = adjoint._model
-        self._nq = int(mj_model.nq)
-        self._nv = int(mj_model.nv)
-        self._bodies_per_world = int(inner.model.body_count) // self.num_envs
-        body_to_nw = inner.mjc_body_to_newton.numpy()[0]
-
-        left_arm_names = [f"left_j{i}" for i in range(1, 7)]
-        right_arm_names = [f"right_j{i}" for i in range(1, 7)]
-        left_finger_names = ["left_fpos", "left_fneg"]
-        right_finger_names = ["right_fpos", "right_fneg"]
+    def _setup_differentiation(self) -> None:
+        view = self.dynamics_view
+        left_arm_names = tuple(f"left_j{i}" for i in range(1, 7))
+        right_arm_names = tuple(f"right_j{i}" for i in range(1, 7))
+        left_finger_names = ("left_fpos", "left_fneg")
+        right_finger_names = ("right_fpos", "right_fneg")
         all_art_names = (
             left_arm_names + left_finger_names + right_arm_names + right_finger_names
         )
 
-        jnt_id = {
-            nm: self._resolve_mj_id(
-                mj_model, mujoco.mjtObj.mjOBJ_JOINT, int(mj_model.njnt), nm
-            )
-            for nm in all_art_names
-        }
-        free_jids = [
-            j
-            for j in range(int(mj_model.njnt))
-            if int(mj_model.jnt_type[j]) == int(mujoco.mjtJoint.mjJNT_FREE)
-        ]
-        if len(free_jids) != 1:
-            raise RuntimeError(
-                f"DiffBimanualFlip-v1 expected 1 freejoint (parcel), found {len(free_jids)}."
-            )
-        parcel_jid = free_jids[0]
-        self._parcel_qadr = int(mj_model.jnt_qposadr[parcel_jid])
-        self._parcel_dadr = int(mj_model.jnt_dofadr[parcel_jid])
-        parcel_mj_bid = int(mj_model.jnt_bodyid[parcel_jid])
-        self._parcel_body_local = (
-            int(body_to_nw[parcel_mj_bid]) % self._bodies_per_world
+        self._parcel_qadr, self._parcel_dadr, self._parcel_body_local = (
+            view.free_joint_addresses()
         )
+        self._left_arm_qadr = view.joint_qpos_indices(left_arm_names)
+        self._right_arm_qadr = view.joint_qpos_indices(right_arm_names)
+        self._left_finger_qadr = view.joint_qpos_indices(left_finger_names)
+        self._right_finger_qadr = view.joint_qpos_indices(right_finger_names)
+        self._art_qadr = view.joint_qpos_indices(all_art_names)
+        self._art_dadr = view.joint_dof_indices(all_art_names)
+        self._arm12_dadr = view.joint_dof_indices(left_arm_names + right_arm_names)
 
-        self._left_arm_qadr = torch.tensor(
-            [int(mj_model.jnt_qposadr[jnt_id[nm]]) for nm in left_arm_names],
-            dtype=torch.long,
-            device=self.device,
-        )
-        self._right_arm_qadr = torch.tensor(
-            [int(mj_model.jnt_qposadr[jnt_id[nm]]) for nm in right_arm_names],
-            dtype=torch.long,
-            device=self.device,
-        )
-        self._left_finger_qadr = torch.tensor(
-            [int(mj_model.jnt_qposadr[jnt_id[nm]]) for nm in left_finger_names],
-            dtype=torch.long,
-            device=self.device,
-        )
-        self._right_finger_qadr = torch.tensor(
-            [int(mj_model.jnt_qposadr[jnt_id[nm]]) for nm in right_finger_names],
-            dtype=torch.long,
-            device=self.device,
-        )
-        self._art_qadr = torch.tensor(
-            [int(mj_model.jnt_qposadr[jnt_id[nm]]) for nm in all_art_names],
-            dtype=torch.long,
-            device=self.device,
-        )
-        self._art_dadr = torch.tensor(
-            [int(mj_model.jnt_dofadr[jnt_id[nm]]) for nm in all_art_names],
-            dtype=torch.long,
-            device=self.device,
-        )
-        self._arm12_dadr = torch.tensor(
-            [
-                int(mj_model.jnt_dofadr[jnt_id[nm]])
-                for nm in (left_arm_names + right_arm_names)
-            ],
-            dtype=torch.long,
-            device=self.device,
-        )
-
-        # Map position-drive actuator slots to canonical [L6, Lf2, R6, Rf2] columns.
-        declared = self.cfg.differentiation.actuator_names
-        model_act_names = service.param_spec.actuator_names
-        jid_to_pos_slot: dict[int, int] = {}
-        for slot_idx, act_name in enumerate(declared):
-            a = model_act_names.index(act_name)
-            if float(mj_model.actuator_biasprm[a, 1]) >= 0.0:
-                continue
-            jid = int(mj_model.actuator_trnid[a, 0])
-            jid_to_pos_slot[jid] = slot_idx
-
-        self._slot_to_canon: dict[int, int] = {}
-        for canon_i, nm in enumerate(all_art_names):
-            self._slot_to_canon[jid_to_pos_slot[jnt_id[nm]]] = canon_i
-
-        # Finger pad body indices for differentiable fingertip midpoints.
-        self._lfpos_local = (
-            int(
-                body_to_nw[
-                    self._resolve_mj_id(
-                        mj_model,
-                        mujoco.mjtObj.mjOBJ_BODY,
-                        int(mj_model.nbody),
-                        "left_finger_pos",
-                    )
-                ]
-            )
-            % self._bodies_per_world
-        )
-        self._lfneg_local = (
-            int(
-                body_to_nw[
-                    self._resolve_mj_id(
-                        mj_model,
-                        mujoco.mjtObj.mjOBJ_BODY,
-                        int(mj_model.nbody),
-                        "left_finger_neg",
-                    )
-                ]
-            )
-            % self._bodies_per_world
-        )
-        self._rfpos_local = (
-            int(
-                body_to_nw[
-                    self._resolve_mj_id(
-                        mj_model,
-                        mujoco.mjtObj.mjOBJ_BODY,
-                        int(mj_model.nbody),
-                        "right_finger_pos",
-                    )
-                ]
-            )
-            % self._bodies_per_world
-        )
-        self._rfneg_local = (
-            int(
-                body_to_nw[
-                    self._resolve_mj_id(
-                        mj_model,
-                        mujoco.mjtObj.mjOBJ_BODY,
-                        int(mj_model.nbody),
-                        "right_finger_neg",
-                    )
-                ]
-            )
-            % self._bodies_per_world
-        )
-
-        # Arena offsets in Newton world order from the fixed bimanual_base mocap root.
-        self._world_offsets = torch.as_tensor(
-            inner.mjw_data.mocap_pos.numpy()[:, 0],
-            dtype=torch.float32,
-            device=self.device,
-        )
+        self._lfpos_local = view.body_local_index("left_finger_pos")
+        self._lfneg_local = view.body_local_index("left_finger_neg")
+        self._rfpos_local = view.body_local_index("right_finger_pos")
+        self._rfneg_local = view.body_local_index("right_finger_neg")
+        self._world_offsets = view.world_origins(0)
 
         left_ready_xyz = torch.tensor(
             [[self.PARCEL_NOMINAL_X, +0.215, 0.058]],
@@ -454,24 +278,12 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
             + self.PAD_HALF_Z * abs(math.sin(math.pi - self.READY_TOOL_PITCH))
         )
 
-        with torch.no_grad():
-            preview_rng = torch.Generator(device=self.device).manual_seed(0)
-            custom_phys = self._initial_physical_state(
-                self._all_env_ids, preview_rng, self._executor.initial
-            )
-            if custom_phys is not None:
-                self._state = custom_phys
-            self._task_state = self._initial_task_state(self._all_env_ids, preview_rng)
-            self._obs = self._observe(self._state, self._task_state)
-
     def _initial_physical_state(
         self,
         ids: torch.Tensor,
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not hasattr(self, "_art_qadr"):
-            return None
         del ids, base
         count = self.num_envs
         dev = self.device
@@ -576,7 +388,7 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
         )
         jaw = torch.full((count,), self.READY_JAW_OPEN, dtype=torch.float32, device=dev)
 
-        st = torch.zeros((count, self._nq + self._nv), dtype=torch.float32, device=dev)
+        st = self.dynamics_view.empty_mujoco_state()
         st[:, self._left_arm_qadr] = left_q
         st[:, self._left_finger_qadr[0]] = jaw
         st[:, self._left_finger_qadr[1]] = -jaw
@@ -625,34 +437,23 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
         canon = torch.cat(
             (left_q_t, left_jaw, -left_jaw, right_q_t, right_jaw, -right_jaw), dim=-1
         )
-        zeros = torch.zeros((a.shape[0],), dtype=a.dtype, device=a.device)
-        n_slots = len(self.cfg.differentiation.actuator_names)
-        cols = [
-            canon[:, self._slot_to_canon[s]] if s in self._slot_to_canon else zeros
-            for s in range(n_slots)
-        ]
-        return {"target": torch.stack(cols, dim=-1)}
+        return {"target": canon}
 
     def _scene_features(
         self, state: FunctionalSolverState
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        from dexsim.engine.newton_physics import DifferentiableContactView
-
-        body_q = state.physical["body_q"].reshape(
-            self.num_envs, self._bodies_per_world, 7
+        view = self.dynamics_view
+        parcel_pos, parcel_quat = view.body_poses(
+            state, self._parcel_body_local, origin=self._world_offsets
         )
-        parcel_q = body_q[:, self._parcel_body_local]
-        parcel_pos = parcel_q[:, :3] - self._world_offsets
-        parcel_mat = _quat_xyzw_to_mat(parcel_q[:, 3:7])
-        left_tip = (
-            0.5 * (body_q[:, self._lfpos_local, :3] + body_q[:, self._lfneg_local, :3])
-            - self._world_offsets
-        )
-        right_tip = (
-            0.5 * (body_q[:, self._rfpos_local, :3] + body_q[:, self._rfneg_local, :3])
-            - self._world_offsets
-        )
-        contacts = DifferentiableContactView.from_state(state)
+        parcel_mat = matrix_from_quat(parcel_quat)
+        lfpos, _ = view.body_poses(state, self._lfpos_local, origin=self._world_offsets)
+        lfneg, _ = view.body_poses(state, self._lfneg_local, origin=self._world_offsets)
+        rfpos, _ = view.body_poses(state, self._rfpos_local, origin=self._world_offsets)
+        rfneg, _ = view.body_poses(state, self._rfneg_local, origin=self._world_offsets)
+        left_tip = 0.5 * (lfpos + lfneg)
+        right_tip = 0.5 * (rfpos + rfneg)
+        contacts = view.contacts(state)
         f_tot = contacts.normal_force.abs().sum(dim=-1)
         return parcel_pos, parcel_mat, left_tip, right_tip, f_tot
 
@@ -660,13 +461,9 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
         del task
-        if not hasattr(self, "_art_qadr"):
-            return torch.zeros(
-                (self.num_envs, 55), dtype=torch.float32, device=self.device
-            )
-        mj_state = state.history["mujoco_state"]
-        qpos = mj_state[:, : self._nq]
-        qvel = mj_state[:, self._nq :]
+        view = self.dynamics_view
+        qpos = view.qpos(state)
+        qvel = view.qvel(state)
 
         art_q = qpos[:, self._art_qadr] - self._art_qref.unsqueeze(0)
         art_qd = qvel[:, self._art_dadr] * 0.2
@@ -716,8 +513,7 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
     ]:
         del previous
         a = action.clamp(-1.0, 1.0)
-        mj_state = successor.history["mujoco_state"]
-        qvel = mj_state[:, self._nq :]
+        qvel = self.dynamics_view.qvel(successor)
 
         parcel_pos, p_mat, left_tip, right_tip, f_tot = self._scene_features(successor)
         parcel_x = parcel_pos[:, 0]
