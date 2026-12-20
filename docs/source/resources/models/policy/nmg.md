@@ -29,6 +29,46 @@ function downloads a single file and returns its path. It defaults to
 `v2/franka/policy.onnx` and still accepts custom repositories, filenames,
 revisions and offline cache lookups.
 
+## Discover and prepare a bundle
+
+Read the pinned catalog to find the joint order, control interval, available
+formats and checksums. This step and the cache probe use no Torch, ONNX Runtime
+or Hugging Face client. A probe never creates a cache directory. It returns
+`None` if the manifest or the selected export is missing or corrupt.
+
+```python
+from embodichain.extensions.models.policy.nmg.pretrained import (
+    PRETRAINED_BUNDLES,
+    download_pretrained_bundle,
+    get_cached_bundle_path,
+)
+
+name, fmt = "franka", "pt2"
+spec = PRETRAINED_BUNDLES[name]
+print(spec.joint_names, spec.control_dt_s, tuple(spec.export_sha256))
+directory = get_cached_bundle_path(name, format=fmt)
+if directory is None:
+    directory = download_pretrained_bundle(name, format=fmt)
+```
+
+Pass the same `cache_dir` to the probe, preparation and loader if an application
+owns the cache. Otherwise they use `EMBODICHAIN_NMG_CACHE_DIR` or the default
+NMG cache. `download_pretrained_bundle(..., local_files_only=True)` can stage
+an export already present in the Hub cache. This operation writes verified
+files but never loads the model. Open the prepared model only when needed.
+
+```python
+from embodichain.extensions.models.policy.nmg import NeuralMotionGenerator
+
+with NeuralMotionGenerator.from_pretrained(
+    name, format=fmt, local_files_only=True
+) as model:
+    print(model.model_spec.joint_names)
+```
+
+The catalog describes model inputs. The application still selects a compatible
+robot and maps scene joints and coordinate frames.
+
 ## One policy for tracking and planning
 
 `NeuralMotionGenerator` owns one verified graph and the model's physical

@@ -45,6 +45,45 @@ covers retiming, input gradients and the optional simulation examples.
 
 .. autoclass:: TaskConfig
 
+Pretrained NMG artifacts
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Read catalog metadata and check the selected export before loading Torch
+or starting a simulator. Only explicit preparation can download files.
+
+.. currentmodule:: embodichain.extensions.models.policy.nmg.pretrained
+
+.. autosummary::
+
+   PretrainedBundleSpec
+   PRETRAINED_BUNDLES
+   get_cached_bundle_path
+   download_pretrained_bundle
+
+.. autoclass:: PretrainedBundleSpec
+
+.. autodata:: PRETRAINED_BUNDLES
+   :no-value:
+
+.. autofunction:: get_cached_bundle_path
+
+.. autofunction:: download_pretrained_bundle
+
+Locomotion actors
+-----------------
+
+The :doc:`locomotion deployment guide </resources/models/policy/locomotion>`
+covers CPU execution, recurrent memory, fallback and reset.
+
+.. currentmodule:: embodichain.extensions.models.policy.microduck_actor
+
+.. autosummary::
+
+   MicroDuckActor
+
+.. autoclass:: MicroDuckActor
+   :members: step, reset, close
+
 NeRD public entry points
 -------------------------
 

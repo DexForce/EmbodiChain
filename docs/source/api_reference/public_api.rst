@@ -660,6 +660,9 @@ assembles observation histories and maps actor output into joint targets.
    PartyMimicState
    sparse5_window
 
+.. autoclass:: PartyMimicPolicy
+   :members: from_onnx, joint_indices, reset, step, close
+
 embodichain.extensions.models.policy.anymal_c
 ---------------------------------------------
 
@@ -5242,9 +5245,14 @@ embodichain.learning.inference
 ------------------------------
 
 Execute a validated ONNX or torch.export graph with named tensor inputs and
-outputs. ``TensorSignature`` declares exact names, dtypes and shapes, including
+outputs. ``TensorSignature`` declares names, dtypes and shapes including
 shared symbolic dimensions. The executor validates these against the artifact
-and each call. The model adapter owns observations, normalization and action
+and each call. For ONNX, omitting the signature reads it from the loaded graph.
+Check the resulting signature against your policy before issuing commands.
+PT2 requires an explicit signature. Use ``run_numpy()`` for named arrays on CPU
+and tensor calls for CUDA or differentiable PT2 execution.
+
+The model adapter owns observations, normalization and action
 scaling. A recurrent locomotion policy can pass hidden states as named
 tensors and retain the returned states until the next control tick. Reset
 these states at episode boundaries. TorchScript modules and training

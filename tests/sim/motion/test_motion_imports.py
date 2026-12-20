@@ -28,9 +28,18 @@ import sys
 from embodichain import planner_registry
 assert "neural" in planner_registry.planner_type_names()
 assert "nmg" in planner_registry.neural_provider_names()
-assert "torch" not in sys.modules
-from embodichain import neural_planning
 assert "embodichain.extensions" not in sys.modules
+from embodichain.extensions.models.policy.nmg.pretrained import PRETRAINED_BUNDLES, get_cached_bundle_path
+from tempfile import TemporaryDirectory
+from pathlib import Path
+with TemporaryDirectory() as tmp:
+    root = Path(tmp) / "unprepared"
+    for name, spec in PRETRAINED_BUNDLES.items():
+        assert spec.joint_names and spec.control_dt_s > 0
+        assert get_cached_bundle_path(name, cache_dir=root) is None
+    assert not root.exists()
+assert not {"torch", "onnxruntime", "huggingface_hub", "embodichain.lab"}.intersection(sys.modules)
+from embodichain import neural_planning
 from embodichain.extensions.models.policy.nmg import ModelBundle, NeuralMotionGenerator
 assert not any(
     name.startswith(("embodichain.lab", "dexsim", "nmg", "onnxruntime", "warp", "newton"))

@@ -237,7 +237,10 @@ model, bundle and factory. It accepts `pretrained` identifiers
 (`franka`, `piper`) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
-The NMG provider is `NeuralMotionGenerator`. Dynamic `step()` accepts one
+For discovery use `embodichain.extensions.models.policy.nmg.pretrained`.
+Its `PRETRAINED_BUNDLES` and read-only `get_cached_bundle_path()` avoid loading
+Torch or starting downloads. Explicit preparation and model loading share
+the same verified cache. The NMG provider is `NeuralMotionGenerator`. Dynamic `step()` accepts one
 target per row at each tick and carries explicit `NMGState` across calls.
 For live feedback the host decides when to advance from the measured state.
 `plan()` delegates to `rollout()` for fixed sequences. The rollout owns its

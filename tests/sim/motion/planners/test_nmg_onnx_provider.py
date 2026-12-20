@@ -58,7 +58,7 @@ def test_pretrained_download_rejects_corrupt_public_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A mismatched Hub response must never populate the verified cache."""
-    from embodichain.extensions.models.policy.nmg import _bundle
+    import huggingface_hub
 
     corrupt = tmp_path / "corrupt.json"
     corrupt.write_bytes(b"{}")
@@ -71,7 +71,7 @@ def test_pretrained_download_rejects_corrupt_public_manifest(
         assert filename == "v2/piper/manifest.json"
         return str(corrupt)
 
-    monkeypatch.setattr(_bundle, "hf_hub_download", download)
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
     cache = tmp_path / "cache"
     with pytest.raises(ValueError, match="SHA256 mismatch"):
         ModelBundle.from_pretrained("piper", format="pt2", cache_dir=cache)
@@ -765,7 +765,8 @@ def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
 
 def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
     """A cached ONNX sibling must not replace an explicitly requested PT2 graph."""
-    from embodichain.extensions.models.policy.nmg import _bundle
+    import huggingface_hub
+    from embodichain.extensions.models.policy.nmg import pretrained
 
     root, _ = _write_proportional_bundle(tmp_path / "both", fmt="pt2")
     manifest = root / "manifest.json"
@@ -780,12 +781,50 @@ def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
     }
     manifest.write_text(json.dumps(data))
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
-    monkeypatch.setattr(_bundle, "download_pretrained_bundle", lambda *args, **kw: root)
-    monkeypatch.setattr(
-        _bundle, "PRETRAINED_BUNDLES", {"fixture": ("fixture", digest, {})}
+    spec = pretrained.PretrainedBundleSpec(
+        subfolder="v2/fixture",
+        joint_names=tuple(data["control"]["joint_names"]),
+        manifest_sha256=digest,
+        export_sha256={
+            key: entry["sha256"] for key, entry in data["artifacts"].items()
+        },
     )
+    monkeypatch.setattr(pretrained, "PRETRAINED_BUNDLES", {"fixture": spec})
+    downloads = []
 
-    bundle = ModelBundle.from_pretrained("fixture", format="pt2")
+    def download(*, filename, local_files_only, **kwargs):
+        assert local_files_only
+        downloads.append(filename)
+        return str(root / Path(filename).name)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    cache = tmp_path / "cache"
+    for fmt in ("onnx", "pt2"):
+        assert (
+            pretrained.get_cached_bundle_path("fixture", format=fmt, cache_dir=cache)
+            is None
+        )
+        directory = pretrained.download_pretrained_bundle(
+            "fixture", format=fmt, cache_dir=cache, local_files_only=True
+        )
+        assert (
+            pretrained.get_cached_bundle_path("fixture", format=fmt, cache_dir=cache)
+            == directory
+        )
+    assert downloads == [
+        "v2/fixture/manifest.json",
+        "v2/fixture/policy.onnx",
+        "v2/fixture/policy.pt2",
+    ]
+    (directory / "policy.pt2").write_bytes(b"damaged")
+    assert (
+        pretrained.get_cached_bundle_path("fixture", format="pt2", cache_dir=cache)
+        is None
+    )
+    bundle = ModelBundle.from_pretrained(
+        "fixture", format="pt2", cache_dir=cache, local_files_only=True
+    )
+    assert len(downloads) == 4 and downloads[-1] == "v2/fixture/policy.pt2"
     with bundle.load_executor() as policy:
         assert policy.capabilities.supports_autograd
         inputs = {

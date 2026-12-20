@@ -23,17 +23,13 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 import math
-import os
 from pathlib import Path, PurePosixPath
 import re
-import shutil
 from types import MappingProxyType
 from typing import Any, cast
 
-from huggingface_hub import hf_hub_download
 import torch
 
-from embodichain.data.constants import _NMG_REPO_ID
 from embodichain.learning.inference import (
     TensorGraphExecutor,
     TensorSignature,
@@ -41,54 +37,12 @@ from embodichain.learning.inference import (
 )
 from embodichain.neural_planning import NeuralModelSpec
 
-_HF_ENDPOINT = "https://huggingface.co"
-_REVISION = "a6849fe3bbfc788242ad9a827916a6b6a6dfc3c5"
+from . import pretrained
+from .pretrained import _sha256
+
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _EXPORT_FORMATS = {"onnx": ".onnx", "pt2": ".pt2"}
 _MODALITIES = ("joint", "position", "orientation", "pose")
-
-PRETRAINED_BUNDLES: Mapping[str, tuple[str, str, Mapping[str, tuple[str, str]]]] = (
-    MappingProxyType(
-        {
-            "franka": (
-                "v2/franka",
-                "e6072df1d2e9a5917841fc9c2769bb38c9347c8d3c0427dd562e3c0ef9a588ff",
-                MappingProxyType(
-                    {
-                        "onnx": (
-                            "policy.onnx",
-                            "91fa39ecfd9bace9911e14b9c5bd792d5d55d0d69059dcb291024b152e993b93",
-                        ),
-                        "pt2": (
-                            "policy.pt2",
-                            "013d716a2edb6ace5f6a9ac6e0d419142d120bb14be936224053b22266ce428a",
-                        ),
-                    }
-                ),
-            ),
-            "piper": (
-                "v2/piper",
-                "a5d415d4ebb30ffc57068fa845c24138ac435a0e6b859c4e4c46efb8c1d26393",
-                MappingProxyType(
-                    {
-                        "onnx": (
-                            "policy.onnx",
-                            "61f65ff3284f15bfd31c628267f7e162f98447502a52269bd7208584542059a9",
-                        ),
-                        "pt2": (
-                            "policy.pt2",
-                            "5679cfa6db6d27638954cc850248fdfdc62acd17cad368e1533062d26ed1de1a",
-                        ),
-                    }
-                ),
-            ),
-        }
-    )
-)
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _check_digest(value: Any, name: str) -> str:
@@ -110,71 +64,6 @@ def _safe_bundle_file(root: Path, name: Any, *, must_exist: bool) -> Path:
             raise ValueError("Bundle artifact file must exist inside the bundle")
         return resolved
     return candidate
-
-
-def download_pretrained_bundle(
-    name: str,
-    *,
-    format: str = "onnx",
-    cache_dir: str | Path | None = None,
-    endpoint: str | None = None,
-    token: str | None = None,
-    local_files_only: bool = False,
-) -> Path:
-    """Download and SHA256-verify an official pretrained ONNX/PT2 bundle."""
-    if name not in PRETRAINED_BUNDLES:
-        raise ValueError(
-            f"Unknown pretrained bundle {name!r}; available: {sorted(PRETRAINED_BUNDLES)}"
-        )
-    if format not in _EXPORT_FORMATS:
-        raise ValueError("format must be 'onnx' or 'pt2'")
-    prefix, manifest_sha, format_files = PRETRAINED_BUNDLES[name]
-    art_file, art_sha = format_files[format]
-    base = (
-        Path(cache_dir).expanduser()
-        if cache_dir is not None
-        else Path(
-            os.environ.get("EMBODICHAIN_NMG_CACHE_DIR")
-            or (
-                Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-                / "embodichain"
-                / "nmg"
-            )
-        ).expanduser()
-    )
-    target_dir = base / "pretrained" / name / _REVISION[:12]
-    target_dir.mkdir(parents=True, exist_ok=True)
-    resolved_endpoint = (
-        endpoint or os.environ.get("HF_ENDPOINT") or _HF_ENDPOINT
-    ).rstrip("/")
-    resolved_token = (
-        token if token is not None else (os.environ.get("HF_TOKEN") or None)
-    )
-
-    for filename, expected_sha in (
-        ("manifest.json", manifest_sha),
-        (art_file, art_sha),
-    ):
-        dest = target_dir / filename
-        if dest.is_file() and _sha256(dest) == expected_sha:
-            continue
-        cached = Path(
-            hf_hub_download(
-                repo_id=_NMG_REPO_ID,
-                filename=f"{prefix}/{filename}",
-                revision=_REVISION,
-                token=resolved_token,
-                endpoint=resolved_endpoint,
-                cache_dir=base / ".hub",
-                local_files_only=local_files_only,
-            )
-        )
-        if _sha256(cached) != expected_sha:
-            raise ValueError(f"SHA256 mismatch for downloaded {prefix}/{filename}")
-        tmp = target_dir / f".{filename}.{os.getpid()}.part"
-        shutil.copyfile(cached, tmp)
-        os.replace(tmp, dest)
-    return target_dir
 
 
 def _policy_signature(dof: int, window_capacity: int) -> TensorSignature:
@@ -238,7 +127,7 @@ class ModelBundle:
         local_files_only: bool = False,
     ) -> ModelBundle:
         """Verify a pinned export and retain the selected format for later loads."""
-        directory = download_pretrained_bundle(
+        directory = pretrained.download_pretrained_bundle(
             name,
             format=format,
             cache_dir=cache_dir,
@@ -246,9 +135,15 @@ class ModelBundle:
             token=token,
             local_files_only=local_files_only,
         )
-        bundle = cls.load(
-            directory, expected_manifest_sha256=PRETRAINED_BUNDLES[name][1]
-        )
+        spec = pretrained.PRETRAINED_BUNDLES[name]
+        bundle = cls.load(directory, expected_manifest_sha256=spec.manifest_sha256)
+        if (
+            bundle.joint_names != spec.joint_names
+            or bundle.control_dt_s != spec.control_dt_s
+        ):
+            raise ValueError(
+                "NMG bundle joint order or control interval differs from the catalog"
+            )
         return replace(bundle, preferred_format=format)
 
     @classmethod

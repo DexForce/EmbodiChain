@@ -311,6 +311,8 @@ assert Path(planner_registry.__file__).is_relative_to(target)
 assert "neural" in planner_registry.planner_type_names()
 assert "nmg" in planner_registry.neural_provider_names()
 assert "embodichain.extensions.models.policy.nmg" not in sys.modules
+from embodichain.extensions.models.policy.nmg.pretrained import PRETRAINED_BUNDLES
+assert {"franka", "piper"} <= PRETRAINED_BUNDLES.keys()
 assert "torch" not in sys.modules
 import embodichain.extensions.benchmarks.motion_generation as benchmark
 from embodichain.extensions.benchmarks.motion_generation import load_suite, run_benchmark
@@ -503,6 +505,8 @@ sys.meta_path.insert(0, NoSimulation())
 import torch
 from tensordict import TensorDict
 from embodichain.extensions.models.policy.nmg import ModelBundle, NeuralMotionGenerator
+from embodichain.extensions.models.policy.microduck_actor import MicroDuckActor
+from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
 from embodichain.planner_registry import create_neural_provider
 try:
     create_neural_provider("nmg", {}, device="cpu")
@@ -514,7 +518,7 @@ from embodichain.learning.rl.policies import ActorCritic, ContactPrediction, Tem
 from embodichain.compute.geometry import signed_distance_to_polygon
 from embodichain.compute.kinematics import URDFGravityCompensation
 from embodichain.data.resources import snapshot_urdf_resources
-for cls in (ModelBundle, NeuralMotionGenerator, ActorCritic, ContactPrediction, TemporalActor, signed_distance_to_polygon, URDFGravityCompensation, snapshot_urdf_resources):
+for cls in (ModelBundle, NeuralMotionGenerator, MicroDuckActor, PartyMimicPolicy, ActorCritic, ContactPrediction, TemporalActor, signed_distance_to_polygon, URDFGravityCompensation, snapshot_urdf_resources):
     assert Path(inspect.getfile(cls)).is_relative_to(target)
 policy = build_policy({
     'name': 'actor_critic',

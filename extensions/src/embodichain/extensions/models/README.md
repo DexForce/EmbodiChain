@@ -35,6 +35,7 @@ Use the following canonical packages for the current model directions:
 | Visual ACT | `embodichain.extensions.models.policy.act` | Official LeRobot ACT configuration, provenance and simulator inference. |
 | Neural Motion Generator (NMG) | `embodichain.extensions.models.policy.nmg` | Franka and PiPER tracking and waypoint planning from ONNX or PT2 exports. |
 | Motion tracking | `embodichain.extensions.models.policy.motion_tracking` | Goal-conditioned tracking policy and critic. |
+| MicroDuck | `embodichain.extensions.models.policy.microduck_actor` | Feed-forward and recurrent ONNX actors with optional standby handoff. |
 | PartyMimic | `embodichain.extensions.models.policy.partymimic` | Official RP1 sparse5 policy inference. |
 | NeRD | `embodichain.extensions.models.dynamics.nerd` | Network/codec, shared SL, independent transition/geometry and learning-env consumers. |
 | Robot world model (RWM) | `embodichain.extensions.models.dynamics.rwm` | Implemented. |
