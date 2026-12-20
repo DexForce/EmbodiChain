@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from functools import cached_property
 
-from embodichain.neural_planning import NeuralModelSpec
+from embodichain.learning.inference.neural_planning import NeuralModelSpec
 from embodichain.planner_registry import create_neural_provider
 from embodichain.lab.sim.motion.motion_generator import (
     MotionGenCfg,

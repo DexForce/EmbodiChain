@@ -24,6 +24,7 @@ import pytest
 
 def test_planning_contracts_import_without_simulator() -> None:
     script = """
+from importlib.util import find_spec
 import sys
 from embodichain import planner_registry
 assert "neural" in planner_registry.planner_type_names()
@@ -39,7 +40,8 @@ with TemporaryDirectory() as tmp:
         assert get_cached_bundle_path(name, cache_dir=root) is None
     assert not root.exists()
 assert not {"torch", "onnxruntime", "huggingface_hub", "embodichain.lab"}.intersection(sys.modules)
-from embodichain import neural_planning
+from embodichain.learning.inference.neural_planning import NeuralPlanningProvider
+assert find_spec("embodichain.neural_planning") is None
 from embodichain.extensions.models.policy.nmg import ModelBundle, NeuralMotionGenerator
 assert not any(
     name.startswith(("embodichain.lab", "dexsim", "nmg", "onnxruntime", "warp", "newton"))

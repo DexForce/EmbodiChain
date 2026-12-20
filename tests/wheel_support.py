@@ -30,6 +30,7 @@ from filelock import FileLock
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 STALE_WHEEL_MODULES = (
+    "embodichain/neural_planning.py",
     "embodichain/_json_contract.py",
     "embodichain/_material_catalog.py",
 )

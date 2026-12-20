@@ -320,7 +320,7 @@ topics:
   source_of_truth:
   - embodichain/lab/sim/motion/planners/base_planner.py
   - embodichain/lab/sim/motion/motion_generator.py
-  - embodichain/neural_planning.py
+  - embodichain/learning/inference/neural_planning.py
   - extensions/src/embodichain/extensions/models/policy/nmg/
   - examples/sim/motion/planners/nmg/
   - embodichain/planner_registry.py

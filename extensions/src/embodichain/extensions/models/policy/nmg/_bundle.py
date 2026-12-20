@@ -35,7 +35,7 @@ from embodichain.learning.inference import (
     TensorSignature,
     TensorSpec,
 )
-from embodichain.neural_planning import NeuralModelSpec
+from embodichain.learning.inference.neural_planning import NeuralModelSpec
 
 from . import pretrained
 from .pretrained import _sha256

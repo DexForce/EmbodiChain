@@ -704,7 +704,7 @@ risk = "medium"
 id = "planning-contracts"
 paths = [
   "embodichain/planner_registry.py",
-  "embodichain/neural_planning.py",
+  "embodichain/learning/inference/neural_planning.py",
   "extensions/src/embodichain/extensions/models/policy/nmg/**",
 ]
 tests = [

@@ -208,6 +208,7 @@ sys.path.insert(0, sys.argv[1])
 from embodichain.robot_registry import list_robot_cfgs
 assert list_robot_cfgs() == ("DualArmRobot",)
 assert find_spec("embodichain.extensions") is None
+assert find_spec("embodichain.neural_planning") is None
 from embodichain import planner_registry
 assert "nmg" not in planner_registry.neural_provider_names()
 try:
@@ -341,7 +342,7 @@ from embodichain.extensions.benchmarks.motion_generation.scenarios.atomic_grasps
 assert parallel_jaw_sampler(2)
 from embodichain.extensions.benchmarks.motion_generation.scenarios._placement_geometry import build_support_object_target_pose
 import torch
-from embodichain import neural_planning
+from embodichain.learning.inference import neural_planning
 assert Path(neural_planning.__file__).is_relative_to(target)
 assert build_support_object_target_pose(torch.eye(4), torch.device("cpu")).shape == (4, 4)
 from embodichain.extensions.benchmarks.motion_generation.artifacts import environment_metadata

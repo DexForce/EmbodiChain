@@ -24,7 +24,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from embodichain.neural_planning import (
+from embodichain.learning.inference.neural_planning import (
     NeuralModelSpec,
     NeuralPlanOutput,
     NeuralSceneBinding,

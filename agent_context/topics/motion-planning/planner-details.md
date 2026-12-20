@@ -220,10 +220,10 @@ heterogeneous limits. Validate reports, geometry and padding together in
 
 `NeuralPlannerCfg` contains an explicit provider name and `provider_config`.
 MotionGenerator and Task Program share the registry in `embodichain/planner_registry.py`.
-Provider contracts in `embodichain/neural_planning.py` define physical tensor requests,
+Provider contracts in `embodichain/learning/inference/neural_planning.py` define physical tensor requests,
 owned outputs, model capabilities, named scene bindings and trajectory settings.
 External providers use the public imports `embodichain.planner_registry` and
-`embodichain.neural_planning`.
+`embodichain.learning.inference.neural_planning`.
 Missing providers fail explicitly. The old flat observation and policy loader
 are removed; no v1 artifact compatibility is promised.
 

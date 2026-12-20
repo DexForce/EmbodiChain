@@ -758,7 +758,7 @@ def _model_spec(
     modalities=("joint", "position", "orientation", "pose"),
     batch_size_range=(1, 8),
 ):
-    from embodichain.neural_planning import NeuralModelSpec
+    from embodichain.learning.inference.neural_planning import NeuralModelSpec
 
     return NeuralModelSpec(
         identity="a" * 64,

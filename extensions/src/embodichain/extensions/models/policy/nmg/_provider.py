@@ -24,7 +24,7 @@ from typing import Any, cast
 
 import torch
 
-from embodichain.neural_planning import (
+from embodichain.learning.inference.neural_planning import (
     NeuralSceneBinding,
     NeuralTrajectoryOptions,
 )

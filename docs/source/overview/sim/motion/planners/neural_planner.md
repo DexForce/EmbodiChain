@@ -6,6 +6,20 @@ then converts provider output to `PlanResult`. A provider owns model loading,
 features and closed-loop task progression. The official NMG provider runs
 verified ONNX or PT2 bundles for planning and closed-loop feedback.
 
+Providers implement `NeuralPlanningProvider`. Import the protocol, request,
+result and model types from `embodichain.learning.inference.neural_planning`.
+The previous `embodichain.neural_planning` import has been removed.
+Register the factory through `embodichain.planner_registry`.
+
+```python
+from embodichain.learning.inference.neural_planning import (
+    NeuralPlanningProvider,
+    NeuralPlanRequest,
+    NeuralPlanOutput,
+)
+from embodichain.planner_registry import register_neural_provider
+```
+
 ## Configure an explicit provider
 
 ```python

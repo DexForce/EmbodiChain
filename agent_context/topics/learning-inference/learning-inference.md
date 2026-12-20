@@ -10,6 +10,10 @@ model-specific contract. `run_numpy()` accepts named CPU arrays for inference.
 Use tensor calls for CUDA and gradients. Callers own manifest parsing, model
 factories, input preprocessing and robot/task state.
 
+The SDK module `embodichain.learning.inference.neural_planning` defines the
+scene-independent provider protocol and tensor contracts. Planner and provider
+registration stays in `embodichain.planner_registry` for lightweight discovery.
+
 The official extension `embodichain.extensions.models.policy.nmg` uses this
 executor without importing the simulator. Model-specific bundle handling,
 tracking history, integration and waypoint logic stay in the extension.

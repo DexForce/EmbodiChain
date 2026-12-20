@@ -4306,51 +4306,6 @@ embodichain.lab.sim.motion.planners.curobo.curobo_yaml
    visualize_curobo_robot_collision_model
    visualize_curobo_world_collision_model
 
-embodichain.neural_planning
----------------------------
-
-.. currentmodule:: embodichain.neural_planning
-
-Physical tensor contracts for registered neural planning providers. Requests
-carry explicit scene-row identities, synchronized groups and injected FK;
-providers own model semantics and task progression. Model capabilities
-separate complete goal capacity from visible window capacity and expose batch
-limits. Scene bindings name joints and links, while trajectory options select
-nominal sampling or arrival-preserving retiming.
-
-.. autosummary::
-
-   NeuralModelSpec
-   NeuralSceneBinding
-   NeuralTrajectoryOptions
-   NeuralPlanRequest
-   NeuralPlanOutput
-   NeuralPlanningProvider
-
-.. autoclass:: NeuralModelSpec
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralSceneBinding
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralTrajectoryOptions
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanRequest
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanOutput
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanningProvider
-   :members:
-   :exclude-members: __init__
-
 embodichain.planner_registry
 ----------------------------
 
@@ -5297,6 +5252,51 @@ embodichain.learning.inference.executor
 
    TensorGraphExecutor
 
+
+embodichain.learning.inference.neural_planning
+----------------------------------------------
+
+.. currentmodule:: embodichain.learning.inference.neural_planning
+
+Physical tensor contracts for registered neural planning providers. Requests
+carry explicit scene-row identities, synchronized groups and injected FK.
+Providers own model semantics and task progression. Model capabilities
+separate complete goal capacity from visible window capacity and expose batch
+limits. Scene bindings name joints and links, while trajectory options select
+nominal sampling or arrival-preserving retiming.
+
+.. autosummary::
+
+   NeuralModelSpec
+   NeuralSceneBinding
+   NeuralTrajectoryOptions
+   NeuralPlanRequest
+   NeuralPlanOutput
+   NeuralPlanningProvider
+
+.. autoclass:: NeuralModelSpec
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralSceneBinding
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralTrajectoryOptions
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanRequest
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanOutput
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanningProvider
+   :members:
+   :exclude-members: __init__
 
 embodichain.learning.inference.types
 ------------------------------------

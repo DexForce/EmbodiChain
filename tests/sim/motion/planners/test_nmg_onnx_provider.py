@@ -508,7 +508,7 @@ class HidePackages(importlib.abc.MetaPathFinder):
 sys.meta_path[:] = [HidePackages()]
 
 from embodichain.planner_registry import create_neural_provider, neural_provider_names
-from embodichain.neural_planning import NeuralPlanRequest
+from embodichain.learning.inference.neural_planning import NeuralPlanRequest
 
 assert "nmg" in neural_provider_names()
 assert "embodichain.extensions.models.policy.nmg" not in sys.modules

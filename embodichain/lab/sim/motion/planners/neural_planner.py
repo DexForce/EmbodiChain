@@ -29,7 +29,7 @@ from embodichain.compute.trajectory import (
     retime_joint_paths_at_arrivals,
     retime_synchronized_joint_paths,
 )
-from embodichain.neural_planning import (
+from embodichain.learning.inference.neural_planning import (
     NeuralModelSpec,
     NeuralPlanRequest,
     NeuralSceneBinding,

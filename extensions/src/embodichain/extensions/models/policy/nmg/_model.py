@@ -27,7 +27,7 @@ from typing import Concatenate, ParamSpec, TypeVar
 import torch
 from torch import nn
 
-from embodichain.neural_planning import (
+from embodichain.learning.inference.neural_planning import (
     NeuralPlanOutput,
     NeuralPlanRequest,
     NeuralSceneBinding,
