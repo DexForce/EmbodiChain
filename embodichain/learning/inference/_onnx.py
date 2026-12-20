@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .types import TensorSignature, _validate_artifact_specs
+from .types import TensorSignature, TensorSpec, _validate_artifact_specs
 
 _DTYPES = {
     "tensor(float16)": torch.float16,
@@ -48,7 +48,7 @@ class _OnnxGraph:
     def __init__(
         self,
         source: Path | bytes,
-        signature: TensorSignature,
+        signature: TensorSignature | None,
         device: torch.device,
         stream: torch.cuda.Stream | None,
         *,
@@ -102,24 +102,47 @@ class _OnnxGraph:
                 raise RuntimeError(
                     "ONNX Runtime did not bind the requested CUDA execution stream"
                 )
+        # Inspect the session we will run. In particular a recurrent actor can
+        # advertise additional inputs whose widths vary across exports.
         symbols: dict[str, int | str] = {}
-        for label, specs, actual in (
-            ("inputs", signature.inputs, self._session.get_inputs()),
-            ("outputs", signature.outputs, self._session.get_outputs()),
-        ):
-            if any(value.type not in _DTYPES for value in actual):
-                raise ValueError("ONNX signature contains an unsupported tensor dtype")
-            _validate_artifact_specs(
-                specs,
-                {
-                    value.name: (_DTYPES[value.type], tuple(value.shape))
-                    for value in actual
-                },
-                label=label,
-                symbols=symbols,
-            )
+
+        def inspect_values(
+            values: list[ort.NodeArg], label: str
+        ) -> dict[str, TensorSpec]:
+            specs = {}
+            for value in values:
+                if value.type not in _DTYPES:
+                    raise ValueError(
+                        "ONNX signature contains an unsupported tensor dtype"
+                    )
+                if value.shape is None:
+                    raise ValueError(
+                        f"ONNX {label} {value.name!r} has no declared rank"
+                    )
+                shape = tuple(None if axis == "" else axis for axis in value.shape)
+                specs[value.name] = TensorSpec(_DTYPES[value.type], shape)
+            return specs
+
+        stored = TensorSignature(
+            inputs=inspect_values(self._session.get_inputs(), "inputs"),
+            outputs=inspect_values(self._session.get_outputs(), "outputs"),
+        )
+        if signature is not None:
+            for label, declared, actual in (
+                ("inputs", signature.inputs, stored.inputs),
+                ("outputs", signature.outputs, stored.outputs),
+            ):
+                _validate_artifact_specs(
+                    declared,
+                    {
+                        name: (value.dtype, value.shape)
+                        for name, value in actual.items()
+                    },
+                    label=label,
+                    symbols=symbols,
+                )
         self._ort = ort
-        self._signature = signature
+        self.signature = signature or stored
         self._device = device
         self._stream = stream
         self.batch_size_range = None
@@ -159,7 +182,7 @@ class _OnnxGraph:
             )
         outputs: dict[str, torch.Tensor] = {}
         unresolved = False
-        for name, spec in self._signature.outputs.items():
+        for name, spec in self.signature.outputs.items():
             shape = tuple(
                 symbols.get(axis) if isinstance(axis, str) else axis
                 for axis in spec.shape
@@ -194,7 +217,7 @@ class _OnnxGraph:
         self._session.run_with_iobinding(binding)
         ort_values = binding.get_outputs()
         for (name, spec), value in zip(
-            self._signature.outputs.items(), ort_values, strict=True
+            self.signature.outputs.items(), ort_values, strict=True
         ):
             if name not in outputs:
                 if device_type == "cpu":

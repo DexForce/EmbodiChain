@@ -3,8 +3,22 @@
 `NeuralPlanner` is a scene facade for explicitly registered neural planning
 providers. It routes named control parts, physical target poses and joint order,
 then converts provider output to `PlanResult`. A provider owns model loading,
-features and closed-loop task progression. The optional NMG provider uses the
-same runtime for deployment and differentiable training task semantics.
+features and closed-loop task progression. The official NMG provider runs
+verified ONNX or PT2 bundles for planning and closed-loop feedback.
+
+Providers implement `NeuralPlanningProvider`. Import the protocol, request,
+result and model types from `embodichain.learning.inference.neural_planning`.
+The previous `embodichain.neural_planning` import has been removed.
+Register the factory through `embodichain.planner_registry`.
+
+```python
+from embodichain.learning.inference.neural_planning import (
+    NeuralPlanningProvider,
+    NeuralPlanRequest,
+    NeuralPlanOutput,
+)
+from embodichain.planner_registry import register_neural_provider
+```
 
 ## Configure an explicit provider
 
@@ -38,13 +52,22 @@ finally:
     generator.planner.close()
 ```
 
-EmbodiChain includes a built-in exported-graph (`ONNX` / `PT2`) `ModelBundle` provider
-for `provider="nmg"` with no external `nmg` package dependency (`format="onnx"` uses
-ONNX Runtime; `format="pt2"` uses `torch.export`). Pass `pretrained`
-(`"franka"` or `"piper"`) to download and SHA256-verify official Hugging Face
-bundles, or `bundle_path` for an explicit local bundle. See the
-[NMG guide](../../../../resources/models/policy/nmg.md). Missing providers and
-invalid bundles fail rather than invoking another planner.
+The official extensions register `provider="nmg"` through the
+`embodichain.neural_providers` entry point group. Install
+`embodichain[extensions]` for the `NeuralMotionGenerator` implementation.
+It uses ONNX Runtime for `format="onnx"` and PyTorch for `format="pt2"`.
+The external `nmg` package is unnecessary. Select a pinned `pretrained` bundle
+(`"franka"` or `"piper"`) or provide a local `bundle_path`. Missing providers
+and invalid bundles raise errors.
+
+The planner uses `rollout()` for fixed sequences. To refresh a target every
+control tick, use the same loaded model via `planner.provider.step()` in
+model coordinates. Carry the returned state between observations.
+See [moving targets](../../../../resources/models/policy/nmg.md#track-moving-targets)
+for the coordinate and timing requirements. For a fixed sequence with live
+feedback, keep calling `step()` on the current goal with `stop_required=True`
+until the measured pose and speed meet the task tolerances. Keep the state
+when advancing to the next goal.
 
 `planner.model_spec` exposes complete goal capacity, visible window capacity,
 modalities, joint names and batch limits. Complete target sequences are never
@@ -62,11 +85,19 @@ fixed joints in the assembled robot URDF; a moving relative link is rejected.
 
 ## Timing and synchronized parts
 
-Without constraints, policy-step timestamps are nominal. Add velocity and
-acceleration limits to `NeuralPlanOptions.constraints` or the provider's
-`trajectory.constraints` to select arrival-preserving retiming. Robot speed
-caps remain authoritative. Durations and padding retain their ordinary
-`PlanResult` contracts.
+The official `nmg` provider defaults to arrival-preserving retiming. The model
+rolls out with its published physical limits. The planner uses the bundle
+limits as timing defaults, reordered to match the scene joints. Set
+`NeuralPlanOptions.constraints` or `provider_config["trajectory"]["constraints"]`
+to override velocity or acceleration. If both specify the same quantity, the
+stricter bounds apply. Robot speed caps remain authoritative.
+
+For nominal policy timing, set `provider_config["trajectory"] = {"constraints": None}`
+and omit request constraints. The benchmark uses this explicitly for its raw
+rows. Other providers still opt into retiming by supplying constraints.
+The original policy path remains available as `result.policy_rollout_positions`.
+See the [PT2 gradient example](../../../../resources/models/policy/nmg.md#pt2-input-gradients)
+for differentiation through a rollout.
 
 `MotionGenerator.generate_multi_part()` routes independent named parts through
 the facade's packed multi-part capability with singleton groups, independent

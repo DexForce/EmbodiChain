@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "e17bbb46cb357fe2eb72e3aab0993c81638bd61a",
+  "revision": "3f2e5c98c2da420935d3fac8186bc1f851e372a2",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -2094,13 +2094,13 @@
         "motion-planning"
       ],
       "summary": "Shares lazy planner and optional neural-provider discovery across motion frontends.",
-      "details": "MotionGenerator and Task Program resolve planner/config pairs through this public registry. A neural provider can be explicitly registered, discovered through its matching installed entry point, or resolved to a built-in ONNX bundle provider without eagerly importing a simulator or unrelated provider.",
+      "details": "MotionGenerator and Task Program resolve planner/config pairs through this public registry. Explicit neural provider registrations take precedence over matching installed entry points. The official extensions register NMG. Listing providers imports neither the simulator nor model implementations.",
       "boundaries": [
         "Registration and discovery do not load or interpret model artifacts."
       ],
       "evidence": [
         {
-          "path": "embodichain/planning/_registry.py",
+          "path": "embodichain/planner_registry.py",
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 17,
@@ -7382,7 +7382,7 @@
           "symbol": "<module>",
           "start_line": 53,
           "end_line": 53,
-          "excerpt": "from embodichain.planning._registry import register_planner_type, resolve_planner_type"
+          "excerpt": "from embodichain.planner_registry import register_planner_type, resolve_planner_type"
         }
       ]
     },
@@ -8498,7 +8498,7 @@
           "symbol": "<module>",
           "start_line": 37,
           "end_line": 37,
-          "excerpt": "from embodichain.planning._registry import create_neural_provider"
+          "excerpt": "from embodichain.planner_registry import create_neural_provider"
         }
       ]
     },

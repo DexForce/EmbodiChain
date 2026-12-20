@@ -25,8 +25,9 @@ Choose a planner
      - Collision-aware planning against an explicit world.
      - Joint or Cartesian goals; requires CUDA and cuRobo V2.
    * - :doc:`neural_planner`
-     - Experimental learned end-effector waypoint rollout.
-     - Cartesian goals; requires an NMG ONNX policy, validated on Franka Panda.
+     - Following ordered joint and end-effector goals with a learned policy.
+     - The :doc:`NMG provider </resources/models/policy/nmg>` supports ONNX and
+       PT2 bundles for Franka FR3 and PiPER V100.
 
 For joint-only planners, ``MotionGenerator`` can convert Cartesian targets
 through IK when ``is_interpolate=True``. Only cuRobo provides collision-aware

@@ -9,6 +9,10 @@ Each crate has its prescribed mass and inertia and two wrist welds.
 The recordings use a low third-person camera at 1280 × 720 and 50 fps, with
 a checkerboard floor, a brown crate and a gray platform.
 
+The [standalone policy](../../../docs/source/resources/models/policy/locomotion.md)
+uses the shared tensor graph executor for CPU inference and manages RP1 histories
+and action scaling in the official extensions.
+
 ## Prepare and run
 
 Use an EmbodiChain Python environment with DexSim's Newton and USD support.

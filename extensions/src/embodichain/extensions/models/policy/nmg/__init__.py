@@ -14,12 +14,31 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Compatibility import for the planner and provider registry."""
+"""Load and evaluate verified physical-input NMG bundles without a simulator."""
 
 from __future__ import annotations
 
-import sys
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
 
-from embodichain.planning import _registry
+if TYPE_CHECKING:
+    from ._bundle import ModelBundle
+    from ._model import NMGCommand, NMGState, NeuralMotionGenerator, TaskConfig
 
-sys.modules[__name__] = _registry
+__all__ = [
+    "ModelBundle",
+    "NeuralMotionGenerator",
+    "NMGCommand",
+    "NMGState",
+    "TaskConfig",
+]
+
+
+def __getattr__(name: str) -> Any:
+    """Keep pretrained discovery independent of Torch and the simulator."""
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module = "._bundle" if name == "ModelBundle" else "._model"
+    value = getattr(import_module(module, __name__), name)
+    globals()[name] = value
+    return value

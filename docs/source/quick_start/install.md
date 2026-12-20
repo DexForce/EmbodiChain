@@ -324,11 +324,21 @@ For an editable checkout, use `-e ".[policy-deploy]" -e ./extensions` in the sec
 
 ## NMG exported graph deployment
 
-Built-in NMG planning executes verified `manifest.json` + `policy.onnx` or
-`policy.pt2` bundles through `embodichain.learning.inference.TensorGraphExecutor`
-without requiring external model source packages. `format="onnx"` (default) uses
-ONNX Runtime (`embodichain[policy-deploy]` installs GPU ORT); `format="pt2"`
-uses `torch.export` and preserves autograd through supported Torch operations.
+Install `embodichain[extensions]` to use the official NMG provider, including
+standalone PT2 inference. The matching extension package supplies
+`embodichain.extensions.models.policy.nmg` and registers the `nmg` provider.
+A source checkout needs both editable projects so the entry point is visible.
+
+```bash
+python -m pip install -e . -e ./extensions
+```
+
+The core `embodichain.learning.inference.TensorGraphExecutor` runs the
+verified `policy.onnx` or `policy.pt2` export. The private training package is
+unnecessary. The default ONNX format uses ONNX Runtime. The
+`embodichain[policy-deploy]` extra includes both GPU ONNX Runtime and the
+official extensions. For PT2 input gradients, set `enable_grad=True` in
+`provider_config` or when constructing `NeuralMotionGenerator`.
 
 See the [NMG integration guide](../resources/models/policy/nmg.md) for bundle
 configuration and [planner guide](../overview/sim/motion/planners/neural_planner.md)

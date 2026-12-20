@@ -39,7 +39,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class NeuralModelSpec:
-    """Provider-owned model identity and physical semantics, independent of a scene."""
+    """Scene-independent capabilities and optional timing defaults in model joint order."""
 
     identity: str
     joint_names: tuple[str, ...]
@@ -53,8 +53,21 @@ class NeuralModelSpec:
     window_capacity: int
     goal_capacity: int
     batch_size_range: tuple[int, int | None] | None = None
+    velocity_limit_rad_s: tuple[float, ...] | None = None
+    acceleration_limit_rad_s2: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
+        import math
+
+        for name in ("velocity_limit_rad_s", "acceleration_limit_rad_s2"):
+            values = getattr(self, name)
+            if values is not None and (
+                len(values) != len(self.joint_names)
+                or not all(math.isfinite(value) and value > 0 for value in values)
+            ):
+                raise ValueError(
+                    f"{name} must have one positive finite value per model joint"
+                )
         if self.batch_size_range is not None:
             if (
                 not isinstance(self.batch_size_range, tuple)
