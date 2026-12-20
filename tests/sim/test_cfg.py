@@ -1388,11 +1388,119 @@ def test_gaussian_preset_preserves_explicit_nested_objects() -> None:
         ({"preset": "gaussian", "gaussian": {"enabled": False}}, "enabled"),
         ({"preset": "gaussian", "renderer": "no-render"}, "renderer"),
         ({"preset": "gaussian", "denoising": {"window": "nrd"}}, "NRD"),
+        (
+            {
+                "preset": "gaussian",
+                "gaussian": {"approach": "ray_tracing"},
+                "denoising": {"offscreen": "nrd"},
+            },
+            "NRD",
+        ),
+        (
+            {
+                "preset": "gaussian",
+                "renderer": "hybrid",
+                "gaussian": {"approach": "hybrid_ray_tracing"},
+                "denoising": {"offscreen": "optix"},
+            },
+            "Hybrid RTX",
+        ),
     ],
 )
 def test_gaussian_preset_rejects_explicit_conflicts(data, message) -> None:
     with pytest.raises(ValueError, match=message):
         RenderCfg.from_dict(data)
+
+
+def test_gaussian_rtx_render_cfg_applies_v07_fields_and_roundtrips() -> None:
+    cfg = RenderCfg.for_gaussian(
+        spp=2,
+        gaussian={
+            "approach": "ray_tracing",
+            "shading_mode": "approximate_lambert",
+            "indirect_lighting_enabled": True,
+            "depth_opacity_threshold": 0.35,
+            "min_projected_radius_px": 0.25,
+            "capture_memory_limit_bytes": 16 * 1024 * 1024,
+            "relighting_intensity": 1.5,
+            "relighting_ambient": 0.1,
+            "relighting_blend": 0.8,
+            "use_normal_confidence": False,
+            "relighting_min_confidence": 0.4,
+            "proxy_sigma_scale": 1.25,
+            "proxy_min_opacity": 0.08,
+            "split_glass_paths": False,
+            "use_shadow_threshold": True,
+            "num_shadow_bounce": 3,
+            "use_trace_threshold": False,
+            "num_primary_bounce": 4,
+            "num_secondary_bounce": 2,
+            "use_first_splat_ray_origin": True,
+        },
+    )
+    assert cfg.renderer == "fast-rt"
+    assert cfg.denoising.window == "off"
+    assert cfg.denoising.offscreen == "dlss"
+    restored = RenderCfg.from_dict(cfg.to_dict())
+    assert restored.gaussian.approach == "ray_tracing"
+    assert restored.gaussian.shading_mode == "approximate_lambert"
+    assert restored.gaussian.depth_opacity_threshold == pytest.approx(0.35)
+    assert restored.gaussian.use_first_splat_ray_origin is True
+
+    world_config = dexsim.WorldConfig()
+    cfg.apply_to_dexsim_config(world_config)
+    native = world_config.gaussian_config
+    assert native.enabled is True
+    assert native.approach == dexsim.GaussianRenderApproach.RAY_TRACING
+    assert native.shading_mode == dexsim.GaussianShadingMode.APPROXIMATE_LAMBERT
+    assert native.indirect_lighting_enabled is True
+    assert native.depth_opacity_threshold == pytest.approx(0.35)
+    assert native.min_projected_radius_px == pytest.approx(0.25)
+    assert native.capture_memory_limit_bytes == 16 * 1024 * 1024
+    assert native.relighting_intensity == pytest.approx(1.5)
+    assert native.relighting_ambient == pytest.approx(0.1)
+    assert native.relighting_blend == pytest.approx(0.8)
+    assert native.use_normal_confidence is False
+    assert native.relighting_min_confidence == pytest.approx(0.4)
+    assert native.proxy_sigma_scale == pytest.approx(1.25)
+    assert native.proxy_min_opacity == pytest.approx(0.08)
+    assert native.split_glass_paths is False
+    assert native.use_shadow_threshold is True
+    assert native.num_shadow_bounce == 3
+    assert native.use_trace_threshold is False
+    assert native.num_primary_bounce == 4
+    assert native.num_secondary_bounce == 2
+    assert native.use_first_splat_ray_origin is True
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"approach": "unknown"}, "approach"),
+        ({"shading_mode": "unknown"}, "shading_mode"),
+        ({"depth_opacity_threshold": 0.0}, "depth_opacity_threshold"),
+        ({"depth_opacity_threshold": 1.0}, "depth_opacity_threshold"),
+        ({"shading_mode": "approximate_lambert"}, "approximate_lambert"),
+        ({"indirect_lighting_enabled": True}, "indirect_lighting_enabled"),
+        (
+            {"approach": "ray_tracing", "lod_mode": "dynamic_hierarchy"},
+            "lod_mode",
+        ),
+        (
+            {"approach": "ray_tracing", "raster_proxy_fraction": 0.5},
+            "raster_proxy_fraction",
+        ),
+        (
+            {"approach": "hybrid_ray_tracing", "use_first_splat_ray_origin": True},
+            "use_first_splat_ray_origin",
+        ),
+    ],
+)
+def test_gaussian_render_cfg_validates_v07_constraints(
+    kwargs: dict[str, object], match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        sim_cfg.GaussianRenderCfg(enabled=True, **kwargs)
 
 
 @pytest.mark.parametrize("substeps", [0, True, 1.5])
