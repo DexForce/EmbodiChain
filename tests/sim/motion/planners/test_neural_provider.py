@@ -378,6 +378,22 @@ def test_provider_discovery_loads_only_requested_entry_point(monkeypatch):
     assert loaded == ["requested"]
 
 
+def test_neural_provider_name_conflicts_require_an_explicit_choice(monkeypatch):
+    """Two installed providers with the same key cannot silently shadow each other."""
+    import embodichain.planner_registry as registry
+
+    def unexpected_load():
+        pytest.fail("An ambiguous provider should not be imported")
+
+    candidates = [SimpleNamespace(name="nmg", load=unexpected_load) for _ in range(2)]
+    monkeypatch.setattr(registry, "_PROVIDERS", {})
+    monkeypatch.setattr(registry.metadata, "entry_points", lambda **kw: candidates)
+    with pytest.raises(ValueError, match="Multiple entry points"):
+        create_neural_provider("nmg", {}, device="cpu")
+    register_neural_provider("nmg", lambda cfg, *, device: device)
+    assert create_neural_provider("nmg", {}, device="cpu") == "cpu"
+
+
 def test_tcp_links_accept_only_proven_fixed_joint_transforms(scene, tmp_path):
     import math
 

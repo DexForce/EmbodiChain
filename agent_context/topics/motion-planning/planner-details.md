@@ -227,12 +227,17 @@ External providers use the public imports `embodichain.planner_registry` and
 Missing providers fail explicitly. The old flat observation and policy loader
 are removed; no v1 artifact compatibility is promised.
 
-`learning/inference/nmg/` provides the built-in `nmg` provider unless explicitly
-overridden via `register_neural_provider()`. It accepts `pretrained` identifiers
+The official `embodichain-extensions` wheel registers `nmg` through the
+`embodichain.neural_providers` entry point group in `extensions/pyproject.toml`.
+Explicit `register_neural_provider()` registrations take precedence. Discovery
+reads metadata and only loads the requested factory. Install both editable
+projects after changing entry points. The core SDK keeps the protocol and
+generic graph executor. `embodichain.extensions.models.policy.nmg` owns the
+model, bundle and factory. It accepts `pretrained` identifiers
 (`franka`, `piper`) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
-The built-in provider is `NeuralMotionGenerator`. Dynamic `step()` accepts one
+The NMG provider is `NeuralMotionGenerator`. Dynamic `step()` accepts one
 target per row at each tick and carries explicit `NMGState` across calls.
 For live feedback the host decides when to advance from the measured state.
 `plan()` delegates to `rollout()` for fixed sequences. The rollout owns its
@@ -265,7 +270,7 @@ counts, and independent per-part retiming, falling back to sequential calls if
 one shared time law through `compute.trajectory`. Collision and payload
 constraints remain task-owned.
 
-The built-in NMG provider defaults to retiming. It uses an empty trajectory
+The official NMG provider defaults to retiming. It uses an empty trajectory
 constraints mapping to select per-joint model defaults for unspecified limits.
 The planner reorders those defaults into scene order. Request and provider
 limits already use scene order and intersect valid Robot speed caps. These

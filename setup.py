@@ -55,6 +55,7 @@ class BuildPy(build_py):
                 "embodichain_tasks",
                 "embodichain/_json_contract.py",
                 "embodichain/_material_catalog.py",
+                "embodichain/learning/inference/nmg",
                 "embodichain/planning",
                 "embodichain/lab/_scene_config",
                 "embodichain/lab/sim/atomic_actions",

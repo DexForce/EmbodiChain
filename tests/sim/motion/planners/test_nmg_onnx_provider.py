@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Built-in exported-graph (ONNX / PT2) NMG bundle provider and tracking contract tests."""
+"""Official exported-graph (ONNX / PT2) NMG bundle provider and tracking contract tests."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ from embodichain.lab.sim.motion.planners import (
     PlanState,
 )
 from embodichain.lab.sim.sim_manager import SimulationManager
-from embodichain.learning.inference.nmg import (
+from embodichain.extensions.models.policy.nmg import (
     ModelBundle,
     NeuralMotionGenerator,
     TaskConfig,
@@ -58,7 +58,7 @@ def test_pretrained_download_rejects_corrupt_public_manifest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A mismatched Hub response must never populate the verified cache."""
-    from embodichain.learning.inference.nmg import _bundle
+    from embodichain.extensions.models.policy.nmg import _bundle
 
     corrupt = tmp_path / "corrupt.json"
     corrupt.write_bytes(b"{}")
@@ -385,14 +385,13 @@ class _FakeDualRobot:
         return pose
 
 
-def test_builtin_provider_plans_single_and_synchronized_arms(
+def test_extension_provider_plans_single_and_synchronized_arms(
     bundle_fixture, monkeypatch
 ):
     import embodichain.planner_registry as registry
 
     bundle_dir, manifest_sha, fmt = bundle_fixture
     monkeypatch.setattr(registry, "_PROVIDERS", {})
-    monkeypatch.setattr(registry.metadata, "entry_points", lambda **kw: [])
     robot = _FakeDualRobot()
     monkeypatch.setattr(
         SimulationManager,
@@ -478,7 +477,7 @@ def test_builtin_provider_plans_single_and_synchronized_arms(
         gen.planner.close()
 
 
-def test_builtin_nmg_provider_runs_in_subprocess_without_nmg_package(bundle_fixture):
+def test_extension_provider_runs_without_private_nmg_package(bundle_fixture):
     bundle_dir, manifest_sha, fmt = bundle_fixture
     script = """
 import importlib.abc
@@ -512,6 +511,7 @@ from embodichain.planner_registry import create_neural_provider, neural_provider
 from embodichain.neural_planning import NeuralPlanRequest
 
 assert "nmg" in neural_provider_names()
+assert "embodichain.extensions.models.policy.nmg" not in sys.modules
 provider = create_neural_provider(
     "nmg",
     {
@@ -523,6 +523,8 @@ provider = create_neural_provider(
     device="cpu",
 )
 try:
+    from embodichain.extensions.models.policy.nmg import NeuralMotionGenerator
+    assert isinstance(provider, NeuralMotionGenerator)
     q0 = torch.zeros(1, 2, dtype=torch.float32)
     goal_q = torch.tensor([[[0.2, -0.15]]], dtype=torch.float32)
     goal_p = torch.zeros(1, 1, 3, dtype=torch.float32)
@@ -553,28 +555,13 @@ finally:
     assert res.returncode == 0, res.stdout + res.stderr
 
 
-def test_builtin_provider_selection_and_bundle_validation(
+def test_extension_provider_selection_and_bundle_validation(
     bundle_fixture, monkeypatch, tmp_path
 ):
     import embodichain.planner_registry as registry
 
     bundle_dir, manifest_sha, fmt = bundle_fixture
     monkeypatch.setattr(registry, "_PROVIDERS", {})
-    # Built-in "nmg" takes precedence over any external entry point named "nmg".
-    monkeypatch.setattr(
-        registry.metadata,
-        "entry_points",
-        lambda **kw: [
-            SimpleNamespace(
-                name="nmg",
-                load=lambda: (_ for _ in ()).throw(
-                    AssertionError(
-                        "External nmg entry point must not override built-in"
-                    )
-                ),
-            )
-        ],
-    )
     bundle = ModelBundle.load(bundle_dir, expected_manifest_sha256=manifest_sha)
     assert bundle.resolve_format() == fmt
 
@@ -589,8 +576,7 @@ def test_builtin_provider_selection_and_bundle_validation(
     with pytest.raises(ValueError, match="exactly one"):
         create_neural_provider("nmg", {}, device="cpu")
 
-    # Explicit register_neural_provider("nmg", ...) overrides built-in fallback cleanly.
-    monkeypatch.setattr(registry, "_PROVIDERS", {})
+    # Discovery does not reserve a name against an explicit application override.
     register_neural_provider("nmg", lambda cfg, *, device: ("custom", cfg, device))
     assert create_neural_provider("nmg", {"k": 1}, device="cpu") == (
         "custom",
@@ -779,7 +765,7 @@ def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
 
 def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
     """A cached ONNX sibling must not replace an explicitly requested PT2 graph."""
-    from embodichain.learning.inference.nmg import _bundle
+    from embodichain.extensions.models.policy.nmg import _bundle
 
     root, _ = _write_proportional_bundle(tmp_path / "both", fmt="pt2")
     manifest = root / "manifest.json"

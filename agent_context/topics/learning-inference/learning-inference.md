@@ -7,13 +7,11 @@ while `_onnx.py` and `_torch_export.py` own backend adaptation. The executor acc
 resolved graph file and a generic tensor signature. Callers own manifest parsing,
 model factories, input preprocessing and robot/task state.
 
-The opt-in submodule `embodichain.learning.inference.nmg` owns NMG deployment
-without importing the simulator or official extensions. `NeuralMotionGenerator`
-owns the verified graph, physical limits and single-step integration. It accepts
-per-tick targets and caller-owned `NMGState` via `step()`. Each `rollout()`
-keeps waypoint progress local to the call and shares the same graph and
-integration path. See [neural provider routing](../motion-planning/planner-details.md#neural-provider-adapter)
-for scene binding and retiming.
+The official extension `embodichain.extensions.models.policy.nmg` uses this
+executor without importing the simulator. Model-specific bundle handling,
+tracking history, integration and waypoint logic stay in the extension.
+See [neural provider routing](../motion-planning/planner-details.md#neural-provider-adapter)
+for discovery, scene binding and retiming.
 
 Inputs and outputs are flat named tensor mappings. Signature validation checks
 exact names, supported dtypes, ranks, fixed dimensions and shared symbolic axes;

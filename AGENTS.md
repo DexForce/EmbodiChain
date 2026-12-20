@@ -34,7 +34,7 @@ Keep the shared `VERSION`, plugin entry points, and installed data paths aligned
 | Online datasets and depth video | `embodichain/data_pipeline/` |
 | Scene Engine and SimReady generation | `embodichain/gen_sim/` |
 | Simulator-independent planner registration and neural provider contracts | `embodichain/planner_registry.py`, `embodichain/neural_planning.py` |
-| Exported NMG policy loading and runtime | `embodichain/learning/inference/nmg/` |
+| Exported NMG policy loading and runtime | `extensions/src/embodichain/extensions/models/policy/nmg/` |
 | Simulation world, objects, sensors, solvers, planning | `embodichain/lab/sim/` |
 | Gym environments and manager functors | `embodichain/lab/gym/` |
 | Task Program language, semantics, compiler, runtime and integrations | `embodichain/lab/task_program/` |

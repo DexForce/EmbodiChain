@@ -48,7 +48,7 @@ __all__ = ["NeuralPlanner", "NeuralPlannerCfg", "NeuralPlanOptions"]
 
 @configclass
 class NeuralPlannerCfg(BasePlannerCfg):
-    """Select a built-in or external provider and pass its configuration unchanged.
+    """Select a registered or installed provider and pass its configuration unchanged.
 
     Model loading, features, action semantics, and goal advancement belong to
     the provider. Legacy flat ONNX paths and policy feature switches are not

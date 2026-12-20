@@ -93,6 +93,7 @@ def build_shared_wheel(
                 for name in (
                     "embodichain_tasks",
                     "embodichain/extensions",
+                    "embodichain/learning/inference/nmg",
                     "embodichain/planning",
                 ):
                     stale = staging / name

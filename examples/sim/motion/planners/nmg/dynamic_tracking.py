@@ -27,7 +27,7 @@ import torch
 
 from embodichain.compute.kinematics.serial_chain import SerialChainKinematics
 from embodichain.data import get_data_path
-from embodichain.learning.inference.nmg import NeuralMotionGenerator
+from embodichain.extensions.models.policy.nmg import NeuralMotionGenerator
 from embodichain.learning.layers.fk import DifferentiableFKLayer
 from embodichain.utils.math import quat_from_matrix, xyz_quat_to_4x4_matrix
 

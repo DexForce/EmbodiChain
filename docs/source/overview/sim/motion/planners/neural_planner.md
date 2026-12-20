@@ -3,7 +3,7 @@
 `NeuralPlanner` is a scene facade for explicitly registered neural planning
 providers. It routes named control parts, physical target poses and joint order,
 then converts provider output to `PlanResult`. A provider owns model loading,
-features and closed-loop task progression. The built-in NMG provider runs
+features and closed-loop task progression. The official NMG provider runs
 verified ONNX or PT2 bundles for planning and closed-loop feedback.
 
 ## Configure an explicit provider
@@ -38,14 +38,16 @@ finally:
     generator.planner.close()
 ```
 
-The built-in `provider="nmg"` creates a `NeuralMotionGenerator` from the core SDK.
+The official extensions register `provider="nmg"` through the
+`embodichain.neural_providers` entry point group. Install
+`embodichain[extensions]` for the `NeuralMotionGenerator` implementation.
 It uses ONNX Runtime for `format="onnx"` and PyTorch for `format="pt2"`.
 The external `nmg` package is unnecessary. Select a pinned `pretrained` bundle
 (`"franka"` or `"piper"`) or provide a local `bundle_path`. Missing providers
 and invalid bundles raise errors.
 
 The planner uses `rollout()` for fixed sequences. To refresh a target every
-control tick, use the same built-in model via `planner.provider.step()` in
+control tick, use the same loaded model via `planner.provider.step()` in
 model coordinates. Carry the returned state between observations.
 See [moving targets](../../../../resources/models/policy/nmg.md#track-moving-targets)
 for the coordinate and timing requirements. For a fixed sequence with live
@@ -69,7 +71,7 @@ fixed joints in the assembled robot URDF; a moving relative link is rejected.
 
 ## Timing and synchronized parts
 
-The built-in `nmg` provider defaults to arrival-preserving retiming. The model
+The official `nmg` provider defaults to arrival-preserving retiming. The model
 rolls out with its published physical limits. The planner uses the bundle
 limits as timing defaults, reordered to match the scene joints. Set
 `NeuralPlanOptions.constraints` or `provider_config["trajectory"]["constraints"]`

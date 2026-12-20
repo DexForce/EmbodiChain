@@ -66,7 +66,7 @@ def create_provider(
     fmt = config.get("format")
     if fmt not in (None, "onnx", "pt2"):
         raise ValueError(
-            f"Built-in NMG provider supports format='onnx' or 'pt2' (received {fmt!r})"
+            f"NMG provider supports format='onnx' or 'pt2' (received {fmt!r})"
         )
     enable_grad = cast(bool, config.get("enable_grad", False))
     selected_fmt = _select_format(cast(str | None, fmt), enable_grad)

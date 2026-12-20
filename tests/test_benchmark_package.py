@@ -102,6 +102,10 @@ def _install_benchmark(workspace: Path, wheel: Path, extension_wheel: Path) -> P
         )
         assert not any(name.startswith("embodichain/extensions/") for name in entries)
         assert not any(name.startswith("embodichain/planning/") for name in entries)
+        assert not any(
+            name.startswith("embodichain/learning/inference/nmg/") for name in entries
+        )
+        assert "embodichain/learning/inference/executor.py" in entries
         assert "embodichain/cli/benchmark.py" in entries
         assert "embodichain/toolkits/assembly/native.py" in entries
         assert not any(
@@ -135,6 +139,7 @@ def _install_benchmark(workspace: Path, wheel: Path, extension_wheel: Path) -> P
             for name in entries
         )
         assert "embodichain/extensions/benchmarks/__init__.py" in entries
+        assert "embodichain/extensions/models/policy/nmg/__init__.py" in entries
         for resource in (
             "suite.yaml",
             "visual_check.yaml",
@@ -204,7 +209,13 @@ from embodichain.robot_registry import list_robot_cfgs
 assert list_robot_cfgs() == ("DualArmRobot",)
 assert find_spec("embodichain.extensions") is None
 from embodichain import planner_registry
-assert "nmg" in planner_registry.neural_provider_names()
+assert "nmg" not in planner_registry.neural_provider_names()
+try:
+    planner_registry.create_neural_provider("nmg", {}, device="cpu")
+except RuntimeError as exc:
+    assert "embodichain[extensions]" in str(exc)
+else:
+    raise AssertionError("Core alone must not supply the official NMG provider")
 assert "torch" not in sys.modules
 assert not metadata.entry_points(group="embodichain.tasks")
 assert not metadata.entry_points(group="dexsim.newton_solvers")
@@ -298,6 +309,8 @@ assert not any(name == "embodichain.extensions.benchmarks" or name.startswith("e
 from embodichain import planner_registry
 assert Path(planner_registry.__file__).is_relative_to(target)
 assert "neural" in planner_registry.planner_type_names()
+assert "nmg" in planner_registry.neural_provider_names()
+assert "embodichain.extensions.models.policy.nmg" not in sys.modules
 assert "torch" not in sys.modules
 import embodichain.extensions.benchmarks.motion_generation as benchmark
 from embodichain.extensions.benchmarks.motion_generation import load_suite, run_benchmark
@@ -489,7 +502,14 @@ class NoSimulation(importlib.abc.MetaPathFinder):
 sys.meta_path.insert(0, NoSimulation())
 import torch
 from tensordict import TensorDict
-from embodichain.learning.inference.nmg import ModelBundle, NeuralMotionGenerator
+from embodichain.extensions.models.policy.nmg import ModelBundle, NeuralMotionGenerator
+from embodichain.planner_registry import create_neural_provider
+try:
+    create_neural_provider("nmg", {}, device="cpu")
+except ValueError as exc:
+    assert "exactly one" in str(exc)
+else:
+    raise AssertionError("Installed provider did not validate its bundle selection")
 from embodichain.learning.rl.policies import ActorCritic, ContactPrediction, TemporalActor, build_policy
 from embodichain.compute.geometry import signed_distance_to_polygon
 from embodichain.compute.kinematics import URDFGravityCompensation

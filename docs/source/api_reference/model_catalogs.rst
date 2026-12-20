@@ -17,12 +17,13 @@ generation and original-repository comparison runners belong to the
 Neural Motion Generator
 -----------------------
 
-The built-in ``nmg`` provider runs verified NMG v2 graphs without the external
-training package. Use :mod:`embodichain.learning.inference.nmg` to load a policy without
+The official ``embodichain-extensions`` wheel registers the ``nmg`` provider.
+It runs verified NMG v2 graphs without the private training package.
+Use :mod:`embodichain.extensions.models.policy.nmg` to load a policy without
 a scene. The :doc:`NMG integration guide </resources/models/policy/nmg>`
 covers retiming, input gradients and the optional simulation examples.
 
-.. currentmodule:: embodichain.learning.inference.nmg
+.. currentmodule:: embodichain.extensions.models.policy.nmg
 
 .. autosummary::
 

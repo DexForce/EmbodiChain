@@ -689,7 +689,7 @@ id = "planning-contracts"
 paths = [
   "embodichain/planner_registry.py",
   "embodichain/neural_planning.py",
-  "embodichain/learning/inference/nmg/**",
+  "extensions/src/embodichain/extensions/models/policy/nmg/**",
 ]
 tests = [
   "tests/sim/motion/test_motion_imports.py",

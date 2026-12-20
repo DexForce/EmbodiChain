@@ -1,10 +1,21 @@
 # Neural Motion Generator integration
 
-The built-in `provider="nmg"` runs the public Franka FR3 and PiPER V100 policies
-without installing an external `nmg` package. The core SDK includes
-`embodichain.learning.inference.nmg`. Standalone PT2 inference uses PyTorch.
-For ONNX, install ONNX Runtime. The simulation demos also use the official
-robot presets from `embodichain-extensions`.
+The official `embodichain-extensions` package supplies
+`embodichain.extensions.models.policy.nmg` for Franka FR3 and PiPER V100.
+Install the matching SDK and extensions together.
+
+```bash
+python -m pip install 'embodichain[extensions]'
+```
+
+For a checkout, use `python -m pip install -e . -e ./extensions` from the
+repository root. Reinstall after updating the extension entry points.
+The extension registers `provider="nmg"` through `embodichain.neural_providers`.
+The core SDK supplies the provider protocol and graph executor. A core-only
+installation can still use other registered providers.
+
+Standalone PT2 inference uses PyTorch. For ONNX, install ONNX Runtime.
+Neither path requires the private `nmg` package or a running simulator.
 
 Set `pretrained` to `"franka"` or `"piper"` to download a pinned v2 bundle from
 [GS-World/nmg](https://huggingface.co/GS-World/nmg). The provider verifies
@@ -21,7 +32,7 @@ revisions and offline cache lookups.
 ## One policy for tracking and planning
 
 `NeuralMotionGenerator` owns one verified graph and the model's physical
-limits. It is also the built-in provider returned by `NeuralPlanner` for
+limits. It is also the official provider returned by `NeuralPlanner` for
 `"nmg"`. Choose the interface according to who supplies the next target.
 
 | Interface | Target selection | History and timing |
@@ -50,7 +61,7 @@ control tick, and `send_command` applies the command. The complete
 `dynamic_tracking` example below supplies these values using differentiable FK.
 
 ```python
-from embodichain.learning.inference.nmg import NeuralMotionGenerator
+from embodichain.extensions.models.policy.nmg import NeuralMotionGenerator
 
 with NeuralMotionGenerator.from_pretrained("franka", format="pt2") as model:
     state = None
@@ -134,7 +145,7 @@ wait for each other at each stop. A new call starts from `initial_q` at
 rest and leaves any live tracking states untouched.
 
 ```python
-from embodichain.learning.inference.nmg import NeuralMotionGenerator
+from embodichain.extensions.models.policy.nmg import NeuralMotionGenerator
 
 with NeuralMotionGenerator.from_pretrained("franka", device=q.device) as model:
     result = model.rollout(
@@ -222,7 +233,7 @@ The same loaded executor can serve gradient and inference calls.
 
 ```python
 import torch
-from embodichain.learning.inference.nmg import ModelBundle
+from embodichain.extensions.models.policy.nmg import ModelBundle
 
 bundle = ModelBundle.from_pretrained("franka", format="pt2")
 with bundle.load_executor(device="cpu") as policy:

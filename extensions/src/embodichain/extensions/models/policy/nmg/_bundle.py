@@ -387,7 +387,7 @@ class ModelBundle:
             raise ValueError("Bundle has no local onnx or pt2 artifact")
         if format not in _EXPORT_FORMATS:
             raise ValueError(
-                f"Built-in NMG provider supports format='onnx' or 'pt2' (received {format!r})"
+                f"NMG provider supports format='onnx' or 'pt2' (received {format!r})"
             )
         if format not in self.artifacts:
             raise ValueError(f"Bundle does not declare {format!r} artifact")

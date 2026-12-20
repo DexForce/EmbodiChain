@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.objects import Robot
-    from embodichain.learning.inference.nmg import ModelBundle
+    from embodichain.extensions.models.policy.nmg import ModelBundle
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
 _FPS = 25
@@ -125,7 +125,7 @@ def _requested_joint_limits(args: argparse.Namespace) -> dict[str, float | list[
 
 
 def _load_bundle(robot_name: str, args: argparse.Namespace) -> ModelBundle:
-    from embodichain.learning.inference.nmg import ModelBundle
+    from embodichain.extensions.models.policy.nmg import ModelBundle
 
     if args.bundle_path is not None and args.pretrained is not None:
         raise ValueError("Pass at most one of --bundle-path or --pretrained.")

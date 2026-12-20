@@ -4354,8 +4354,10 @@ embodichain.planner_registry
 .. currentmodule:: embodichain.planner_registry
 
 The shared, simulator-free factory registry serves MotionGenerator, Task Program
-and optional neural providers. A missing provider raises an actionable error;
-registration does not supply a model or a legacy artifact fallback.
+and optional neural providers. Explicit registrations take precedence over
+installed ``embodichain.neural_providers`` entry points. The official extensions
+register ``nmg``. Discovery lists provider names without loading model code.
+Missing or ambiguous providers raise an error when requested.
 
 .. autosummary::
 
@@ -5242,7 +5244,11 @@ embodichain.learning.inference
 Execute a validated ONNX or torch.export graph with named tensor inputs and
 outputs. ``TensorSignature`` declares exact names, dtypes and shapes, including
 shared symbolic dimensions. The executor validates these against the artifact
-and each call; it owns no robot, normalization or task-manifest semantics.
+and each call. The model adapter owns observations, normalization and action
+scaling. A recurrent locomotion policy can pass hidden states as named
+tensors and retain the returned states until the next control tick. Reset
+these states at episode boundaries. TorchScript modules and training
+checkpoints use their own loaders.
 
 Outputs own storage and remain valid across later calls. ONNX inference does
 not provide autograd; PT2 execution preserves Torch's graph for supported

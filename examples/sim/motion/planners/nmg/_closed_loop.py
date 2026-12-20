@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Follow measured robot state with the built-in NMG single-step API."""
+"""Follow measured robot state with the official NMG single-step API."""
 
 from __future__ import annotations
 
@@ -50,11 +50,11 @@ def play_closed_loop(
     markers: TrajectoryMarkers | None,
 ) -> dict[str, object]:
     """Step the exported policy online against live simulator measurements."""
-    from embodichain.learning.inference.nmg import NeuralMotionGenerator
+    from embodichain.extensions.models.policy.nmg import NeuralMotionGenerator
 
     model = planner.provider
     if not isinstance(model, NeuralMotionGenerator):
-        raise TypeError("The feedback example requires the built-in NMG provider")
+        raise TypeError("The feedback example requires the official NMG provider")
     bundle = model.bundle
     scene_names = tuple(robot.joint_names[index] for index in joint_ids)
     if scene_names != bundle.joint_names:
