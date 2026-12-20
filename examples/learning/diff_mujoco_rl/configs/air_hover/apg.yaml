@@ -1,0 +1,54 @@
+# Run from repository root:
+#   embodichain run-example learning/diff_mujoco_rl train-config --config examples/learning/diff_mujoco_rl/configs/air_hover/apg.yaml
+trainer:
+  exp_name: air_hover_apg
+  learning_env:
+    name: DiffMuJoCoFreeHover-v1
+    cfg:
+      precision_mode: fp32_refined
+      seed: 42
+  seed: 42
+  device: cuda:0
+  num_envs: 256
+  iterations: 500
+  total_timesteps: 2048000
+  segment_length: 16
+  update_horizon: 16
+  rollout_mode: segmented
+  deterministic_actions: false
+  clip_actions_to_space: false
+  action_adjoint_max_norm: 10.0
+  normalize_observations: true
+  enable_eval: true
+  eval_freq: 2048000
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 10042
+  best_eval_metric: eval/avg_reward
+  best_eval_mode: max
+  save_frequency_updates: 0
+  use_wandb: false
+policy:
+  name: actor_only
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+      last_activation: tanh
+algorithm:
+  name: apg
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0008
+    gamma: 0.99
+    max_grad_norm: 1.0
+    ent_coef: 0.0
+    skip_nonfinite_updates: true
+    lr_scheduler:
+      name: cosine
+      kwargs:
+        eta_min: 6.4e-05

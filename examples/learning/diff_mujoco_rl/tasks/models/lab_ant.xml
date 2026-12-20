@@ -1,0 +1,58 @@
+<!-- Adapted from IsaacGymEnvs assets/mjcf/nv_ant.xml. See IsaacGymEnvs_LICENSE. -->
+<mujoco model="lab_ant">
+  <compiler angle="degree" autolimits="true" />
+  <option timestep="0.008333333333333333" iterations="100" ls_iterations="50" integrator="implicitfast" cone="pyramidal" gravity="0 0 -9.81" />
+  <worldbody>
+    <geom name="floor" type="plane" size="100 100 .1" friction="1 .005 .0001" contype="1" conaffinity="1" />
+    <body name="torso" pos="0 0 .5">
+      <freejoint name="root" />
+      <geom name="torso_geom" pos="0 0 0" size="0.25" type="sphere" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+      <geom fromto="0.0 0.0 0.0 0.2 0.2 0.0" name="aux_1_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+      <geom fromto="0.0 0.0 0.0 -0.2 0.2 0.0" name="aux_2_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+      <geom fromto="0.0 0.0 0.0 -0.2 -0.2 0.0" name="aux_3_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+      <geom fromto="0.0 0.0 0.0 0.2 -0.2 0.0" name="aux_4_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+      <body name="front_left_leg" pos="0.2 0.2 0">
+        <joint axis="0 0 1" name="hip_1" pos="0.0 0.0 0.0" range="-40 40" type="hinge" limited="true" armature=".05" stiffness="0" damping="0.1" actuatorfrcrange="-15 15" />
+        <geom fromto="0.0 0.0 0.0 0.2 0.2 0.0" name="left_leg_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+        <body pos="0.2 0.2 0" name="front_left_foot">
+          <joint axis="-1 1 0" name="ankle_1" pos="0.0 0.0 0.0" range="30 100" type="hinge" limited="true" armature=".05" stiffness="0" damping="0.1" actuatorfrcrange="-15 15" />
+          <geom fromto="0.0 0.0 0.0 0.4 0.4 0.0" name="left_ankle_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+        </body>
+      </body>
+      <body name="front_right_leg" pos="-0.2 0.2 0">
+        <joint axis="0 0 1" name="hip_2" pos="0.0 0.0 0.0" range="-40 40" type="hinge" limited="true" armature=".05" stiffness="0" damping="0.1" actuatorfrcrange="-15 15" />
+        <geom fromto="0.0 0.0 0.0 -0.2 0.2 0.0" name="right_leg_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+        <body pos="-0.2 0.2 0" name="front_right_foot">
+          <joint axis="1 1 0" name="ankle_2" pos="0.0 0.0 0.0" range="-100 -30" type="hinge" limited="true" armature=".05" stiffness="0" damping="0.1" actuatorfrcrange="-15 15" />
+          <geom fromto="0.0 0.0 0.0 -0.4 0.4 0.0" name="right_ankle_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+        </body>
+      </body>
+      <body name="left_back_leg" pos="-0.2 -0.2 0">
+        <joint axis="0 0 1" name="hip_3" pos="0.0 0.0 0.0" range="-40 40" type="hinge" limited="true" armature=".05" stiffness="0" damping="0.1" actuatorfrcrange="-15 15" />
+        <geom fromto="0.0 0.0 0.0 -0.2 -0.2 0.0" name="back_leg_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+        <body pos="-0.2 -0.2 0" name="left_back_foot">
+          <joint axis="-1 1 0" name="ankle_3" pos="0.0 0.0 0.0" range="-100 -30" type="hinge" limited="true" armature=".05" stiffness="0" damping="0.1" actuatorfrcrange="-15 15" />
+          <geom fromto="0.0 0.0 0.0 -0.4 -0.4 0.0" name="third_ankle_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+        </body>
+      </body>
+      <body name="right_back_leg" pos="0.2 -0.2 0">
+        <joint axis="0 0 1" name="hip_4" pos="0.0 0.0 0.0" range="-40 40" type="hinge" limited="true" armature=".05" stiffness="0" damping="0.1" actuatorfrcrange="-15 15" />
+        <geom fromto="0.0 0.0 0.0 0.2 -0.2 0.0" name="rightback_leg_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+        <body pos="0.2 -0.2 0" name="right_back_foot">
+          <joint axis="1 1 0" name="ankle_4" pos="0.0 0.0 0.0" range="30 100" type="hinge" limited="true" armature=".05" stiffness="0" damping="0.1" actuatorfrcrange="-15 15" />
+          <geom fromto="0.0 0.0 0.0 0.4 -0.4 0.0" name="fourth_ankle_geom" size="0.08" type="capsule" density="5" friction="1 .005 .0001" condim="3" contype="0" conaffinity="1" />
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="hip_1" joint="hip_1" gear="7.5" ctrlrange="-1 1" />
+    <motor name="ankle_1" joint="ankle_1" gear="7.5" ctrlrange="-1 1" />
+    <motor name="hip_2" joint="hip_2" gear="7.5" ctrlrange="-1 1" />
+    <motor name="ankle_2" joint="ankle_2" gear="7.5" ctrlrange="-1 1" />
+    <motor name="hip_3" joint="hip_3" gear="7.5" ctrlrange="-1 1" />
+    <motor name="ankle_3" joint="ankle_3" gear="7.5" ctrlrange="-1 1" />
+    <motor name="hip_4" joint="hip_4" gear="7.5" ctrlrange="-1 1" />
+    <motor name="ankle_4" joint="ankle_4" gear="7.5" ctrlrange="-1 1" />
+  </actuator>
+</mujoco>

@@ -1,0 +1,72 @@
+# Run from repository root:
+#   embodichain run-example learning/diff_mujoco_rl train-config --config examples/learning/diff_mujoco_rl/configs/s5_force_slide/shac.yaml
+trainer:
+  exp_name: s5_force_slide_shac
+  learning_env:
+    name: DiffMuJoCoForceSlide-v1
+    cfg:
+      precision_mode: fp32_refined
+  seed: 0
+  device: cuda:0
+  num_envs: 64
+  iterations: 244
+  total_timesteps: 250000
+  segment_length: 16
+  update_horizon: 16
+  rollout_mode: segmented
+  deterministic_actions: false
+  clip_actions_to_space: true
+  action_adjoint_max_norm: 10.0
+  normalize_observations: true
+  enable_eval: true
+  eval_freq: 20000
+  num_eval_envs: 64
+  num_eval_episodes: 64
+  eval_seed: 777
+  best_eval_metric: eval/avg_reward
+  best_eval_mode: max
+  save_frequency_updates: 0
+  use_wandb: false
+policy:
+  name: actor_critic
+  actor_obs_normalization: false
+  critic_obs_normalization: false
+  initial_action_std: 0.3
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+      last_activation: tanh
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+algorithm:
+  name: apg_actor_critic
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.001
+    critic_optimizer:
+      name: adam
+      learning_rate: 0.002
+    gamma: 0.99
+    gae_lambda: 0.95
+    max_grad_norm: 1.0
+    critic_max_grad_norm: 1.0
+    critic_epochs: 8
+    critic_minibatches: 4
+    ent_coef: 0.0
+    normalize_return: true
+    update_critic_normalization: false
+    skip_nonfinite_updates: true
+    lr_scheduler:
+      name: cosine
+      kwargs:
+        eta_min: 8.0e-05
