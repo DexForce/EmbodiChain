@@ -782,6 +782,8 @@ def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
     manifest.write_text(json.dumps(data))
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
     spec = pretrained.PretrainedBundleSpec(
+        repo_id="example/fixture",
+        revision="d" * 40,
         subfolder="v2/fixture",
         joint_names=tuple(data["control"]["joint_names"]),
         manifest_sha256=digest,
@@ -792,7 +794,8 @@ def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
     monkeypatch.setattr(pretrained, "PRETRAINED_BUNDLES", {"fixture": spec})
     downloads = []
 
-    def download(*, filename, local_files_only, **kwargs):
+    def download(*, repo_id, revision, filename, local_files_only, **kwargs):
+        assert (repo_id, revision) == (spec.repo_id, spec.revision)
         assert local_files_only
         downloads.append(filename)
         return str(root / Path(filename).name)

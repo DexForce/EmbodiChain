@@ -30,6 +30,7 @@ from filelock import FileLock
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 STALE_WHEEL_MODULES = (
+    "embodichain/data/assets/planner_assets.py",
     "embodichain/neural_planning.py",
     "embodichain/_json_contract.py",
     "embodichain/_material_catalog.py",
@@ -101,7 +102,9 @@ def build_shared_wheel(
                     stale.mkdir(parents=True)
                     (stale / "__init__.py").touch()
                 for name in STALE_WHEEL_MODULES:
-                    (staging / name).touch()
+                    stale = staging / name
+                    stale.parent.mkdir(parents=True, exist_ok=True)
+                    stale.touch()
 
             dist_dir = workspace / "dist"
             built = subprocess.run(

@@ -24,10 +24,9 @@ Use `format="pt2"` for a PyTorch export.
 
 For offline use, pass `bundle_path` with a directory containing `manifest.json`
 and `policy.onnx` or `policy.pt2`. Choose one of `pretrained` and `bundle_path`.
-The existing `embodichain.data.assets.download_neural_planner_checkpoint()`
-function downloads a single file and returns its path. It defaults to
-`v2/franka/policy.onnx` and still accepts custom repositories, filenames,
-revisions and offline cache lookups.
+Use the extension's `download_pretrained_bundle()` to prepare both files.
+It returns the directory you can pass to `bundle_path` or
+`NeuralMotionGenerator.from_bundle()`.
 
 ## Discover and prepare a bundle
 

@@ -27,8 +27,6 @@ import shutil
 from tempfile import NamedTemporaryFile
 from types import MappingProxyType
 
-from embodichain.data.constants import _NMG_REPO_ID
-
 __all__ = [
     "PretrainedBundleSpec",
     "PRETRAINED_BUNDLES",
@@ -50,7 +48,7 @@ class PretrainedBundleSpec:
     manifest_sha256: str
     export_sha256: Mapping[str, str]
     control_dt_s: float = 0.05
-    repo_id: str = _NMG_REPO_ID
+    repo_id: str = "GS-World/nmg"
     revision: str = "a6849fe3bbfc788242ad9a827916a6b6a6dfc3c5"
 
 

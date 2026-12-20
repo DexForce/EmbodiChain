@@ -26,8 +26,6 @@ __all__ = [
     "EMBODICHAIN_DEFAULT_DATABASE_ROOT",
 ]
 
-_NMG_REPO_ID = "GS-World/nmg"
-
 EMBODICHAIN_DOWNLOAD_PREFIX = (
     os.environ.get("EMBODICHAIN_DOWNLOAD_PREFIX")
     or "https://hf-mirror.com/datasets/DexForceAI/embodichain_data/resolve/main/"

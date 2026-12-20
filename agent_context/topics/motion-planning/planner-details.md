@@ -239,9 +239,11 @@ or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
 For discovery use `embodichain.extensions.models.policy.nmg.pretrained`.
 Its `PRETRAINED_BUNDLES` and read-only `get_cached_bundle_path()` avoid loading
-Torch or starting downloads. Explicit preparation and model loading share
-the same verified cache. The NMG provider is `NeuralMotionGenerator`. Dynamic `step()` accepts one
-target per row at each tick and carries explicit `NMGState` across calls.
+Torch or starting downloads. The extension owns the repository ID, revisions,
+checksums and `download_pretrained_bundle()`. Preparation and model loading
+share the same verified cache. The NMG provider is `NeuralMotionGenerator`.
+Dynamic `step()` accepts one target per row at each tick and carries explicit
+`NMGState` across calls.
 For live feedback the host decides when to advance from the measured state.
 `plan()` delegates to `rollout()` for fixed sequences. The rollout owns its
 progress, paired waits and deadlines locally. Both paths reuse the graph and
@@ -249,8 +251,7 @@ second-order integration. A standalone PT2 executor follows PyTorch grad mode
 with frozen weights. The model and planner require `enable_grad=True` for input
 gradients and still respect `torch.no_grad()`. Goal switches, active constraints
 and sample counts remain discrete. See the [NMG guide](../../../docs/source/resources/models/policy/nmg.md).
-The single-file `download_neural_planner_checkpoint()` API remains in
-`embodichain/data/assets/planner_assets.py`.
+
 EC's facade owns world/reference transforms, TCP transforms and joint/scene-row
 mapping. A position-only target cannot imply orientation for a translated TCP;
 the scene boundary rejects that ambiguity.
