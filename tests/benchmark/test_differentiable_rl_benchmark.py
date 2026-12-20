@@ -159,3 +159,81 @@ def test_aggregate_and_markdown_report_rendering() -> None:
     assert "Table 2 — Physics-Corner OOD Robustness" in report
     assert "2.50x" in report
     assert "box_mass=1.2,box_friction=0.12" in report
+
+
+def test_aggregate_multi_seed_worst_corner_matches_cross_seed_mean() -> None:
+    """When seeds fail at different corners, worst_corner_* selects the worst cross-seed corner."""
+    regimes_seed0 = [
+        {
+            "regime": "nominal",
+            "is_corner": False,
+            "metrics": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0},
+        },
+        {
+            "regime": "corner_a",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 50.0, "eval/success_rate": 0.5},
+        },
+        {
+            "regime": "corner_b",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 90.0, "eval/success_rate": 0.9},
+        },
+    ]
+    regimes_seed1 = [
+        {
+            "regime": "nominal",
+            "is_corner": False,
+            "metrics": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0},
+        },
+        {
+            "regime": "corner_a",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 90.0, "eval/success_rate": 0.9},
+        },
+        {
+            "regime": "corner_b",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 40.0, "eval/success_rate": 0.3},
+        },
+    ]
+    records = [
+        {
+            "task": "force_slide",
+            "env_id": "ForceSlide-v1",
+            "algorithm": "shac",
+            "seed": 0,
+            "total_steps": 1000,
+            "wall_time_s": 1.0,
+            "sps": 1000.0,
+            "peak_vram_mb": 100.0,
+            "eval": {
+                "nominal": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0},
+                "ood_regimes": regimes_seed0,
+                "ood_summary": summarize_ood_regimes(regimes_seed0),
+            },
+        },
+        {
+            "task": "force_slide",
+            "env_id": "ForceSlide-v1",
+            "algorithm": "shac",
+            "seed": 1,
+            "total_steps": 1000,
+            "wall_time_s": 1.0,
+            "sps": 1000.0,
+            "peak_vram_mb": 100.0,
+            "eval": {
+                "nominal": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0},
+                "ood_regimes": regimes_seed1,
+                "ood_summary": summarize_ood_regimes(regimes_seed1),
+            },
+        },
+    ]
+
+    agg = aggregate_records(records)
+    ood = agg[0]["ood"]
+    # corner_a cross-seed mean = 70.0; corner_b cross-seed mean = 65.0.
+    assert ood["worst_corner_regime"] == "corner_b"
+    assert ood["worst_corner_return_mean"] == pytest.approx(65.0)
+    assert ood["worst_corner_success_mean"] == pytest.approx(0.6)
+    assert ood["per_seed_worst_corner_regimes"] == ["corner_a", "corner_b"]

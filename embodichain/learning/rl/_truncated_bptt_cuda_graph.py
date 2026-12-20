@@ -44,6 +44,8 @@ from embodichain.learning.rl.gradients import (
     BatchedGradientNormStats,
     clip_batched_gradient_norm,
 )
+from embodichain.learning.rl.policies.actor_critic import ActorCritic
+from embodichain.learning.rl.policies.actor_only import ActorOnly
 from embodichain.utils.cuda_graph import (
     GraphSafeIndexMode,
     acquire_capture_lock,
@@ -71,13 +73,49 @@ _LOG_SQRT_2PI_PLUS_HALF = 0.5 + 0.5 * math.log(2.0 * math.pi)
 # --------------------------------------------------------------------------- #
 # Policy & split helpers for graph-captured truncated BPTT
 # --------------------------------------------------------------------------- #
+def _uses_standard_critic_value(policy: nn.Module) -> bool:
+    """Return True iff direct ``policy.critic(critic_obs_normalizer(obs))`` is exact."""
+    return (
+        isinstance(policy, ActorCritic)
+        and getattr(policy.get_value, "__func__", None) is ActorCritic.get_value
+        and getattr(policy._value, "__func__", None) is ActorCritic._value
+        and getattr(policy._critic_observation, "__func__", None)
+        is ActorCritic._critic_observation
+        and not bool(getattr(policy, "uses_separate_critic_obs", False))
+    )
+
+
+def _uses_standard_gaussian_actor(policy: nn.Module) -> bool:
+    """Return True iff the direct Gaussian shortcut matches ``policy`` exactly."""
+    if isinstance(policy, ActorCritic):
+        return (
+            getattr(policy.get_differentiable_action, "__func__", None)
+            is ActorCritic.get_differentiable_action
+            and getattr(policy._sample_action, "__func__", None)
+            is ActorCritic._sample_action
+            and getattr(policy._distribution, "__func__", None)
+            is ActorCritic._distribution
+            and getattr(policy._actor_outputs, "__func__", None)
+            is ActorCritic._actor_outputs
+        )
+    if isinstance(policy, ActorOnly):
+        return (
+            getattr(policy.get_differentiable_action, "__func__", None)
+            is ActorOnly.get_differentiable_action
+            and getattr(policy._sample_action, "__func__", None)
+            is ActorOnly._sample_action
+            and getattr(policy._distribution, "__func__", None)
+            is ActorOnly._distribution
+        )
+    return False
+
+
 def _eval_critic_value(policy: nn.Module, obs: torch.Tensor) -> torch.Tensor:
-    """Evaluate critic value without per-call TensorDict allocation."""
-    critic = getattr(policy, "critic", None)
-    if critic is not None:
+    """Evaluate critic value, delegating to ``policy.get_value`` for custom policies."""
+    if _uses_standard_critic_value(policy):
         critic_norm = getattr(policy, "critic_obs_normalizer", None)
         critic_in = critic_norm(obs) if critic_norm is not None else obs
-        return critic(critic_in).squeeze(-1)
+        return policy.critic(critic_in).squeeze(-1)
     fields = TensorDict(
         {"obs": obs, "critic_obs": obs},
         batch_size=obs.shape[:-1],
@@ -90,31 +128,56 @@ def _actor_action_and_entropy(
     policy: nn.Module,
     obs_in: torch.Tensor,
     *,
+    critic_obs: torch.Tensor | None = None,
     deterministic: bool,
     compute_entropy: bool,
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
-    """Graph-safe actor forward pass matching ``ActorCritic`` / ``ActorOnly``."""
-    actor_norm = getattr(policy, "actor_obs_normalizer", None)
-    actor_in = actor_norm(obs_in) if actor_norm is not None else obs_in
-    mean = policy.actor(actor_in)
+    """Graph-safe actor forward pass preserving custom policy overrides."""
+    if _uses_standard_gaussian_actor(policy):
+        actor_norm = getattr(policy, "actor_obs_normalizer", None)
+        actor_in = actor_norm(obs_in) if actor_norm is not None else obs_in
+        mean = policy.actor(actor_in)
 
-    if hasattr(policy, "action_std"):
-        std = policy.action_std.expand(mean.shape[0], -1)
-    elif hasattr(policy, "log_std"):
-        lo = float(getattr(policy, "log_std_min", -5.0))
-        hi = float(getattr(policy, "log_std_max", 2.0))
-        std = policy.log_std.clamp(lo, hi).exp().expand(mean.shape[0], -1)
-    else:
-        std = None
+        if hasattr(policy, "action_std"):
+            std = policy.action_std.expand(mean.shape[0], -1)
+        elif hasattr(policy, "log_std"):
+            lo = float(getattr(policy, "log_std_min", -5.0))
+            hi = float(getattr(policy, "log_std_max", 2.0))
+            std = policy.log_std.clamp(lo, hi).exp().expand(mean.shape[0], -1)
+        else:
+            std = None
 
-    if deterministic or std is None:
-        action = mean
-    else:
-        action = mean + std * torch.randn_like(mean)
+        if deterministic or std is None:
+            action = mean
+        else:
+            action = mean + std * torch.randn_like(mean)
 
-    entropy: torch.Tensor | None = None
-    if compute_entropy and std is not None:
-        entropy = (_LOG_SQRT_2PI_PLUS_HALF + torch.log(std)).sum(dim=-1)
+        entropy: torch.Tensor | None = None
+        if compute_entropy and std is not None:
+            entropy = (_LOG_SQRT_2PI_PLUS_HALF + torch.log(std)).sum(dim=-1)
+        return action, entropy
+
+    sample_action = getattr(
+        policy,
+        "_collect_differentiable_action",
+        getattr(policy, "get_differentiable_action", None),
+    )
+    if not callable(sample_action):
+        raise TypeError(
+            "TruncatedBPTTStrategy(use_cuda_graph=True) requires a policy "
+            "implementing get_differentiable_action()."
+        )
+    policy_input = TensorDict(
+        {
+            "obs": obs_in,
+            "critic_obs": obs_in if critic_obs is None else critic_obs,
+        },
+        batch_size=obs_in.shape[:-1],
+        device=obs_in.device,
+    )
+    policy_output = sample_action(policy_input, deterministic=deterministic)
+    action = policy_output["action"]
+    entropy = policy_output.get("entropy", None) if compute_entropy else None
     return action, entropy
 
 
@@ -187,7 +250,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_cont_buf: torch.Tensor | None = None
         self._g_done_buf: torch.Tensor | None = None
         self._g_critic_w_buf: torch.Tensor | None = None
-        self._has_valid_mask: bool = False
+        self._has_weighted_critic: bool = False
 
         # Static scalar metric buffers (filled inside actor CUDA graph)
         self._g_loss: torch.Tensor | None = None
@@ -216,7 +279,12 @@ class _TruncatedBPTTCUDAGraphRunner:
         cfg: DifferentiableTrainerCfg,
         update_horizon: int,
     ) -> None:
-        del update_horizon
+        if update_horizon != cfg.segment_length:
+            raise ValueError(
+                "TruncatedBPTTStrategy(use_cuda_graph=True) requires "
+                f"update_horizon == segment_length (got update_horizon={update_horizon}, "
+                f"segment_length={cfg.segment_length})."
+            )
         if cfg.adversarial_dr is not None and cfg.adversarial_dr.enabled:
             raise ValueError(
                 "TruncatedBPTTStrategy(use_cuda_graph=True) does not support "
@@ -271,6 +339,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._critic_prev_bufs = ()
         self._g_critic_lrs = ()
         self._grad_stats = None
+        self._has_weighted_critic = False
 
     def _resolve_stream(self, env: Any, device: torch.device) -> torch.cuda.Stream:
         stream, warp_stream = resolve_capture_stream(
@@ -434,7 +503,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_loss = torch.zeros((), dtype=torch.float32, device=device)
         self._g_obj = torch.zeros((), dtype=torch.float32, device=device)
         self._g_ent = torch.zeros((), dtype=torch.float32, device=device)
-        self._g_metrics_pack = torch.zeros(10, dtype=torch.float32, device=device)
+        self._g_metrics_pack = torch.zeros(11, dtype=torch.float32, device=device)
         self._g_critic_metrics_pack = torch.zeros(5, dtype=torch.float32, device=device)
 
         self._grad_stats = (
@@ -442,7 +511,7 @@ class _TruncatedBPTTCUDAGraphRunner:
             if trainer.cfg.action_adjoint_max_norm > 0.0
             else None
         )
-        self._has_valid_mask = False
+        self._has_weighted_critic = False
 
     def _zero_captured_grads_inplace(self) -> None:
         if self._captured_grad_bufs:
@@ -458,6 +527,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         stats.rows.zero_()
         stats.clipped_rows.zero_()
         stats.nonfinite_rows.zero_()
+        stats.dropped_rows.zero_()
 
     def _rollout_and_backward(
         self,
@@ -520,14 +590,14 @@ class _TruncatedBPTTCUDAGraphRunner:
         for t in range(horizon):
             obs_raw = obs
             obs_norm = self._normalize_obs_static(obs_raw)
+            critic_in_t = obs_raw if use_separate_critic_obs else obs_norm
             self._g_obs_raw_buf[t].copy_(obs_raw.detach())
-            self._g_critic_in_buf[t].copy_(
-                obs_raw.detach() if use_separate_critic_obs else obs_norm.detach()
-            )
+            self._g_critic_in_buf[t].copy_(critic_in_t.detach())
 
             action, step_ent = _actor_action_and_entropy(
                 policy,
                 obs_norm,
+                critic_obs=critic_in_t,
                 deterministic=deterministic,
                 compute_entropy=True,
             )
@@ -566,8 +636,8 @@ class _TruncatedBPTTCUDAGraphRunner:
             soft = info.get("continuation")
             valid_t = info.get("valid")
             next_valid_t = info.get("next_valid")
-            if valid_t is not None:
-                self._has_valid_mask = True
+            if valid_t is not None or soft is not None or next_valid_t is not None:
+                self._has_weighted_critic = True
 
             not_term = (~term).to(rew.dtype)
             cont_t = not_term if soft is None else soft.to(rew.dtype) * not_term
@@ -670,7 +740,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         if not (
             self.capture_critic_update
             and isinstance(algo, APGActorCritic)
-            and not self._has_valid_mask
+            and not self._has_weighted_critic
             and not algo.cfg.update_critic_normalization
             and isinstance(algo.critic_optimizer, torch.optim.Adam)
         ):
@@ -700,8 +770,20 @@ class _TruncatedBPTTCUDAGraphRunner:
         gae_lambda = float(algo.cfg.gae_lambda)
         opt = algo.critic_optimizer
 
-        # Back up critic parameters so warmup does not perturb initial weights.
+        # Back up critic parameters and buffers (e.g. BatchNorm stats) so
+        # warmup does not perturb initial weights or running statistics.
         param_backups = tuple(p.detach().clone() for p in critic_params)
+        critic_buffers_list: list[torch.Tensor] = []
+        seen_buf_ids: set[int] = set()
+        for mod_name in ("critic", "critic_obs_normalizer"):
+            mod = getattr(policy, mod_name, None)
+            if isinstance(mod, nn.Module):
+                for buf in mod.buffers():
+                    if isinstance(buf, torch.Tensor) and id(buf) not in seen_buf_ids:
+                        seen_buf_ids.add(id(buf))
+                        critic_buffers_list.append(buf)
+        critic_buffers = tuple(critic_buffers_list)
+        buffer_backups = tuple(b.detach().clone() for b in critic_buffers)
         had_opt_state = len(opt.state) > 0
         state_backups: dict[nn.Parameter, dict[str, torch.Tensor]] = {}
         if had_opt_state:
@@ -752,8 +834,9 @@ class _TruncatedBPTTCUDAGraphRunner:
             guard_tensors: tuple[torch.Tensor, ...] | None,
             prev_bufs: tuple[torch.Tensor, ...] | None,
         ) -> None:
-            with torch.no_grad():
-                # Frozen-critic target computation (matches APGActorCritic.finish_update).
+            with torch.no_grad(), algo._frozen_critic():
+                # Frozen-critic target computation (matches APGActorCritic.finish_update):
+                # eval mode freezes BatchNorm running stats and disables Dropout.
                 next_vals = _eval_critic_value(policy, succ_flat).reshape(horizon, B)
                 targets_flat = differentiable_lambda_returns(
                     rew_hb,
@@ -777,6 +860,10 @@ class _TruncatedBPTTCUDAGraphRunner:
                 perm = torch.randperm(N, device=device)
                 for sl in slices:
                     b_idx = perm[sl]
+                    if guard_tensors is not None and prev_bufs is not None:
+                        with torch.no_grad():
+                            for dst, src in zip(prev_bufs, guard_tensors, strict=True):
+                                dst.copy_(src)
                     preds = _eval_critic_value(policy, inputs_flat[b_idx])
                     loss = (preds - safe_targets[b_idx]).square().mean()
                     if grad_bufs is not None:
@@ -800,10 +887,6 @@ class _TruncatedBPTTCUDAGraphRunner:
                                     torch.zeros_like(p.grad),
                                     out=p.grad,
                                 )
-                    if guard_tensors is not None and prev_bufs is not None:
-                        with torch.no_grad():
-                            for dst, src in zip(prev_bufs, guard_tensors, strict=True):
-                                dst.copy_(src)
                     opt.step()
                     if guard_tensors is not None and prev_bufs is not None:
                         with torch.no_grad():
@@ -831,7 +914,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._critic_zero_bufs = tuple(
             torch.zeros_like(buf) for buf in self._critic_grad_bufs
         )
-        guard_list: list[torch.Tensor] = list(critic_params)
+        guard_list: list[torch.Tensor] = [*critic_params, *critic_buffers]
         for p in critic_params:
             st = opt.state.get(p)
             if isinstance(st, dict):
@@ -845,10 +928,12 @@ class _TruncatedBPTTCUDAGraphRunner:
         if self._critic_grad_bufs:
             torch._foreach_zero_(self._critic_grad_bufs)
 
-        # Restore exact pre-warmup critic weights and optimizer states IN-PLACE.
+        # Restore exact pre-warmup critic weights, buffers, and optimizer states IN-PLACE.
         with torch.no_grad():
             for p, bkp in zip(critic_params, param_backups, strict=True):
                 p.copy_(bkp)
+            for b, bkp in zip(critic_buffers, buffer_backups, strict=True):
+                b.copy_(bkp)
             for p, st in opt.state.items():
                 if p in state_backups:
                     for k, bkp_t in state_backups[p].items():
@@ -1084,14 +1169,11 @@ class _TruncatedBPTTCUDAGraphRunner:
         target_mean_t = targets_flat.mean()
         weight_mean_t = weights_flat.mean()
 
-        if self._has_valid_mask:
-            active = weights_flat > 0
-            inputs_flat = inputs_flat[active]
-            targets_flat = targets_flat[active]
-            weights_flat = weights_flat[active]
-            n_active = int(inputs_flat.shape[0])
-        else:
-            n_active = N
+        active = weights_flat > 0
+        inputs_flat = inputs_flat[active]
+        targets_flat = targets_flat[active]
+        weights_flat = weights_flat[active]
+        n_active = int(inputs_flat.shape[0])
 
         totals = inputs_flat.new_zeros(3)
         updates = 0
@@ -1100,32 +1182,28 @@ class _TruncatedBPTTCUDAGraphRunner:
         n_epochs = algo.cfg.critic_epochs if n_active > 0 else 0
         n_mb = min(algo.cfg.critic_minibatches, max(n_active, 1))
 
-        if n_epochs > 0 and bool(torch.isfinite(targets_flat).all()):
-            for _ in range(n_epochs):
-                indices = torch.randperm(n_active, device=device)
-                for batch in indices.tensor_split(n_mb):
-                    preds = _eval_critic_value(policy, inputs_flat[batch])
-                    diff_sq = (preds - targets_flat[batch]).square()
-                    if self._has_valid_mask:
-                        wb = weights_flat[batch]
-                        loss = (diff_sq * wb).sum() / wb.sum().clamp_min(1.0)
-                    else:
-                        loss = diff_sq.mean()
+        for _ in range(n_epochs):
+            indices = torch.randperm(n_active, device=device)
+            for batch in indices.tensor_split(n_mb):
+                preds = _eval_critic_value(policy, inputs_flat[batch])
+                diff_sq = (preds - targets_flat[batch]).square()
+                wb = weights_flat[batch]
+                loss = (diff_sq * wb).sum() / wb.sum().clamp_min(1.0)
+                algo.critic_optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                norm = torch.nn.utils.clip_grad_norm_(critic_params, max_gn)
+                if bool(torch.isfinite(loss) & torch.isfinite(norm)):
+                    algo.critic_optimizer.step()
+                    totals[0] += loss.detach()
+                    totals[1] += norm.detach()
+                    updates += 1
+                else:
                     algo.critic_optimizer.zero_grad(set_to_none=True)
-                    loss.backward()
-                    norm = torch.nn.utils.clip_grad_norm_(critic_params, max_gn)
-                    if bool(torch.isfinite(loss) & torch.isfinite(norm)):
-                        algo.critic_optimizer.step()
-                        totals[0] += loss.detach()
-                        totals[1] += norm.detach()
-                        updates += 1
-                    else:
-                        algo.critic_optimizer.zero_grad(set_to_none=True)
-                        totals[2] += 1
-                        if not algo.cfg.skip_nonfinite_updates:
-                            raise FloatingPointError(
-                                "APGActorCritic produced non-finite critic gradients."
-                            )
+                    totals[2] += 1
+                    if not algo.cfg.skip_nonfinite_updates:
+                        raise FloatingPointError(
+                            "APGActorCritic produced non-finite critic gradients."
+                        )
 
         t_vals = torch.stack(
             (totals[0], totals[1], totals[2], target_mean_t, weight_mean_t)
@@ -1240,6 +1318,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                     self._g_metrics_pack[7].copy_(self._grad_stats.rows)
                     self._g_metrics_pack[8].copy_(self._grad_stats.clipped_rows)
                     self._g_metrics_pack[9].copy_(self._grad_stats.nonfinite_rows)
+                    self._g_metrics_pack[10].copy_(self._grad_stats.dropped_rows)
                     packed_vals = self._g_metrics_pack.tolist()
                     loss_val, obj_val, ent_val, grad_norm_val = packed_vals[:4]
                     (
@@ -1249,17 +1328,26 @@ class _TruncatedBPTTCUDAGraphRunner:
                         gs_rows,
                         gs_clipped_rows,
                         gs_nonfinite_rows,
-                    ) = packed_vals[4:10]
+                        gs_dropped_rows,
+                    ) = packed_vals[4:11]
                 else:
                     loss_val, obj_val, ent_val, grad_norm_val = self._g_metrics_pack[
                         :4
                     ].tolist()
+                    gs_rows = 0.0
+                    gs_dropped_rows = 0.0
 
                 loss_finite = math.isfinite(loss_val)
                 grad_finite = math.isfinite(grad_norm_val)
                 max_before = float(algo.cfg.max_grad_norm_before_clip)
                 excessive_grad = (not grad_finite) or (
                     max_before > 0.0 and grad_norm_val > max_before
+                )
+                dropped_all = bool(
+                    self._grad_stats is not None
+                    and grad_norm_val == 0.0
+                    and gs_rows > 0.0
+                    and gs_dropped_rows == gs_rows
                 )
 
                 skipped_update = 0.0
@@ -1271,11 +1359,15 @@ class _TruncatedBPTTCUDAGraphRunner:
                         raise FloatingPointError(
                             "TruncatedBPTTStrategy(use_cuda_graph=True) produced a non-finite loss."
                         )
-                elif excessive_grad:
+                elif excessive_grad or dropped_all:
                     self._zero_captured_grads_inplace()
                     skipped_update = 1.0
-                    skipped_excessive = 1.0
+                    skipped_excessive = float(excessive_grad)
                     if not algo.cfg.skip_nonfinite_updates:
+                        if dropped_all:
+                            raise FloatingPointError(
+                                "TruncatedBPTTStrategy(use_cuda_graph=True) discarded all non-finite action adjoints."
+                            )
                         raise FloatingPointError(
                             "TruncatedBPTTStrategy(use_cuda_graph=True) produced non-finite or excessive actor gradients."
                         )

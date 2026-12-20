@@ -260,7 +260,8 @@ class TruncatedBPTTStrategy(BPTTStrategy):
     Args:
         use_cuda_graph: Whether to capture and replay each ``segment_length``
             rollout and backward pass (plus optional critic regression) using
-            CUDA Graphs.
+            CUDA Graphs (requires ``update_horizon == segment_length``, the
+            default when ``update_horizon`` is unset).
         warmup_steps: Number of eager warmup rollouts before CUDA Graph
             capture (requires ``use_cuda_graph=True``; must be at least ``1``).
         capture_critic_update: Whether to capture the ``APGActorCritic``
@@ -403,12 +404,20 @@ class TruncatedBPTTStrategy(BPTTStrategy):
         steps = trainer.update_horizon if update_steps is None else int(update_steps)
         if steps <= 0:
             raise ValueError("num_steps must be positive.")
-        if (
-            self._cuda_graph_runner is not None
-            and steps == int(trainer.cfg.segment_length)
-            and trainer.adversarial_dr is None
-        ):
-            return self._cuda_graph_runner.run_update(trainer, segment_length=steps)
+        if self._cuda_graph_runner is not None:
+            if trainer.adversarial_dr is not None:
+                raise ValueError(
+                    "TruncatedBPTTStrategy(use_cuda_graph=True) does not support "
+                    "adversarial_dr; disable use_cuda_graph when running Grad-AdvDR."
+                )
+            if steps > int(trainer.cfg.segment_length):
+                raise ValueError(
+                    "TruncatedBPTTStrategy(use_cuda_graph=True) requires "
+                    f"update_steps <= segment_length (got update_steps={steps}, "
+                    f"segment_length={trainer.cfg.segment_length})."
+                )
+            if steps == int(trainer.cfg.segment_length):
+                return self._cuda_graph_runner.run_update(trainer, segment_length=steps)
         return self._run_update_eager(trainer, steps)
 
 

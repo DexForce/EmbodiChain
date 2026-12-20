@@ -325,22 +325,13 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
             mc_ret_mean, mc_ret_std = _mean_std(
                 [_finite_float(s.get("mean_corner_return")) for s in ood_summaries]
             )
-            wc_ret_mean, wc_ret_std = _mean_std(
-                [_finite_float(s.get("worst_corner_return")) for s in ood_summaries]
-            )
             mc_succ_mean, mc_succ_std = _mean_std(
                 [
                     _finite_float(s.get("mean_corner_success_rate"))
                     for s in ood_summaries
                 ]
             )
-            wc_succ_mean, wc_succ_std = _mean_std(
-                [
-                    _finite_float(s.get("worst_corner_success_rate"))
-                    for s in ood_summaries
-                ]
-            )
-            worst_regimes = [
+            per_seed_worst_regimes = [
                 str(s["worst_corner_regime"])
                 for s in ood_summaries
                 if s.get("worst_corner_regime")
@@ -348,12 +339,16 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
             # Aggregate per-regime breakdown across seeds.
             per_regime_returns: dict[str, list[float]] = defaultdict(list)
             per_regime_successes: dict[str, list[float]] = defaultdict(list)
+            per_regime_is_corner: dict[str, bool] = {}
             regime_order: list[str] = []
             for r in items:
                 for entry in r.get("eval", {}).get("ood_regimes") or ():
                     rname = str(entry["regime"])
                     if rname not in per_regime_returns:
                         regime_order.append(rname)
+                        per_regime_is_corner[rname] = bool(
+                            entry.get("is_corner", rname != "nominal")
+                        )
                     per_regime_returns[rname].append(
                         _finite_float(entry["metrics"].get("eval/avg_reward"))
                     )
@@ -363,6 +358,7 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
             per_regime = [
                 {
                     "regime": rname,
+                    "is_corner": per_regime_is_corner[rname],
                     "return_mean": _mean_std(per_regime_returns[rname])[0],
                     "return_std": _mean_std(per_regime_returns[rname])[1],
                     "success_mean": _mean_std(per_regime_successes[rname])[0],
@@ -370,6 +366,34 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
                 }
                 for rname in regime_order
             ]
+            corner_per_regime = [
+                entry
+                for entry in per_regime
+                if entry["is_corner"] and math.isfinite(entry["return_mean"])
+            ]
+            if corner_per_regime:
+                # Choose the worst corner after averaging each corner across seeds
+                # so the reported regime label matches the reported return/success.
+                worst_corner = min(corner_per_regime, key=lambda e: e["return_mean"])
+                wc_ret_mean = worst_corner["return_mean"]
+                wc_ret_std = worst_corner["return_std"]
+                wc_succ_mean = worst_corner["success_mean"]
+                wc_succ_std = worst_corner["success_std"]
+                worst_corner_regime: str | None = str(worst_corner["regime"])
+            else:
+                wc_ret_mean, wc_ret_std = _mean_std(
+                    [_finite_float(s.get("worst_corner_return")) for s in ood_summaries]
+                )
+                wc_succ_mean, wc_succ_std = _mean_std(
+                    [
+                        _finite_float(s.get("worst_corner_success_rate"))
+                        for s in ood_summaries
+                    ]
+                )
+                unique_regimes = list(dict.fromkeys(per_seed_worst_regimes))
+                worst_corner_regime = (
+                    unique_regimes[0] if len(unique_regimes) == 1 else None
+                )
             ood_agg = {
                 "mean_corner_return_mean": mc_ret_mean,
                 "mean_corner_return_std": mc_ret_std,
@@ -379,7 +403,8 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
                 "mean_corner_success_std": mc_succ_std,
                 "worst_corner_success_mean": wc_succ_mean,
                 "worst_corner_success_std": wc_succ_std,
-                "worst_corner_regime": worst_regimes[0] if worst_regimes else None,
+                "worst_corner_regime": worst_corner_regime,
+                "per_seed_worst_corner_regimes": per_seed_worst_regimes,
                 "per_regime": per_regime,
             }
 
