@@ -1376,3 +1376,46 @@ def test_release_samples_impact_and_preserves_motion_gradient() -> None:
     assert (
         _impact_cost(load, unsupported, height, vz, load_gradient=False) > cut
     ).all()
+
+
+def test_handover_preserves_impulse_and_changes_low_load_incentive() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import PrecisionGear
+
+    env = PrecisionGear.__new__(PrecisionGear)
+    env.impulse = env.transfer = True
+    env.dt = 0.001
+    env.limit = torch.full((3,), 5.0)
+    env._step_count = torch.tensor([200, 249, 249])
+    force = torch.tensor([0.05, 0.05, 0.5], requires_grad=True)
+    env.loads = [force] * 10
+    cost = env._contact_cost(force)
+    grad = torch.autograd.grad(cost.sum(), force)[0]
+    assert grad[0] > 0 and grad[1] < 0 and grad[2] > 0
+    env.load_gradient = False
+    cut = env._contact_cost(force)
+    assert torch.equal(cost, cut) and not cut.requires_grad
+
+
+def test_release_transfer_uses_physical_time_and_retains_shocks() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.gear_release import _impact_cost
+
+    # Same mean force before the shock. One trace has an additional 1 ms spike.
+    force = torch.full((100, 2), 0.5886, dtype=torch.float64)
+    force[:30] = 0.10
+    force[38, 1] = 4.0
+    force.requires_grad_()
+    h = torch.full_like(force, 2e-6, requires_grad=True)
+    v = torch.zeros_like(force)
+    args = (force, force, h, v)
+    full = _impact_cost(*args, load_gradient=True, transfer=True)
+    fine = _impact_cost(
+        *(x.repeat_interleave(4, 0) for x in args), load_gradient=True, transfer=True
+    )
+    torch.testing.assert_close(full, fine)
+    assert full[1] > full[0]
+    grad = torch.autograd.grad(full.sum(), force)[0]
+    assert grad[0, 0] < 0 and grad[38, 1] > 0
+    cut = _impact_cost(*args, load_gradient=False, transfer=True)
+    assert torch.equal(full, cut)
+    g, dz = torch.autograd.grad(cut.sum(), (force, h), allow_unused=True)
+    assert g is None and (dz[:30] > 0).all()

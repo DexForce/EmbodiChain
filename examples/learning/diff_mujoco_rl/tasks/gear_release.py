@@ -92,6 +92,49 @@ def _open_target(ctrl: torch.Tensor, i: int, opening: float = 0.016) -> torch.Te
     return u
 
 
+def _handover_load(force: torch.Tensor) -> torch.Tensor:
+    """Prefer brief partial support near 25 percent of the free carrier weight."""
+    target = 0.25 * 0.060 * 9.81
+    return torch.log1p(((force - target) / 0.12).square())
+
+
+def _transfer_impact(
+    load: torch.Tensor, fz: torch.Tensor, height: torch.Tensor, vz: torch.Tensor
+) -> torch.Tensor:
+    """Score a 100 ms release at a fixed physical time scale.
+
+    Average across 10 ms intervals before measuring steady motion. This
+    limits sensitivity to alternating velocity noise. Penalize transient
+    loading by both excess impulse and a short time average of the force.
+    The separate evaluator still checks every unsmoothed 1 ms sample.
+    """
+    weight = 0.060 * 9.81
+    block = load.shape[0] // 10
+    dt = 0.10 / load.shape[0]
+    first = slice(0, 3 * block)
+    last = slice(-3 * block, None)
+    gap = (height[first].relu().square() + 0.00002**2).sqrt() - 0.00002
+    fall = gap + (-vz[first]).relu().square() / (2 * 9.81)
+    energy = torch.log1p(fall.mean(0) / 0.00005)
+    # Support is measured during opening, before the fingers separate.
+    blocks = fz.unflatten(0, (10, block)).mean(1)
+    handover = _handover_load(blocks[:3]).mean(0)
+    excess = (load - 1.5 * weight).relu().sum(0) * dt
+    width = block // 2
+    envelope = load.unfold(0, width, 1).mean(-1).amax(0)
+    shock = torch.log1p((envelope / weight).square()) + torch.log1p(excess / 0.002)
+    support = torch.log1p((blocks[-3:] / weight - 1).square()).mean(0)
+    v = vz[last].unflatten(0, (3, block)).mean(1)
+    # Include a dead band for harmless substep motion while retaining a
+    # penalty for oscillations that a block average alone could hide.
+    vibration = (vz[last].abs() - 0.002).relu().square().mean(0)
+    rest = torch.log1p(
+        (height[last] / 0.0001).square().mean(0)
+        + (v.square().mean(0) + vibration) / 0.005**2
+    )
+    return 6.0 * energy + 1.5 * handover + 0.10 * shock + 2.0 * support + rest
+
+
 def _impact_cost(
     load: torch.Tensor,
     fz: torch.Tensor,
@@ -99,6 +142,7 @@ def _impact_cost(
     vz: torch.Tensor,
     *,
     load_gradient: bool,
+    transfer: bool = False,
 ) -> torch.Tensor:
     """Score the first 100 one-millisecond samples, independently of acceptance.
 
@@ -110,6 +154,8 @@ def _impact_cost(
     """
     if not load_gradient:
         load, fz = load.detach(), fz.detach()
+    if transfer:
+        return _transfer_impact(load, fz, height, vz)
     weight = 0.060 * 9.81
     gap = (height[:31].relu().square() + 0.00004**2).sqrt() - 0.00004
     fall = gap + (-vz[:31]).relu().square() / (2 * 9.81)
@@ -145,7 +191,9 @@ def _training_release(
             st, _ = env.adjoint.step(st, u, w, params=params)
     series = torch.stack(rows)
     return (
-        _impact_cost(*series.unbind(-1), load_gradient=env.load_gradient),
+        _impact_cost(
+            *series.unbind(-1), load_gradient=env.load_gradient, transfer=env.transfer
+        ),
         series.detach(),
     )
 

@@ -883,3 +883,25 @@ Run the independent evaluation for all 350 steps, including a full second
 of free seating. The checkpoint selects the clock so older runs retain
 their original timing. Only the existing release and continuous hold tests
 determine acceptance.
+
+### Gear support transfer
+
+Add `--gear-transfer` to all three release runs in a fresh directory.
+Stream 1400124 is reserved for paired evaluation. Use the same 250 policy
+steps, 100 training release ticks and 1000 evaluation ticks as above.
+
+The hold loss discourages early compression within 25 micrometres of the
+seat. This term fades between steps 220 and 240. Normal impulse is charged
+throughout. Over the final 80 ms the low-force duration and peak terms
+gradually give way to a cost on pulse amplitude and partial support around
+one quarter of the carrier weight. This target applies to measured support,
+without prescribed actions or a change to the controller.
+
+The opening cost uses three 10 ms vertical support averages before finger
+separation, incoming energy, the largest 5 ms moving mean of normal force,
+excess impulse above 1.5 times weight and three late support checks.
+Residual velocity uses block means and a separate vibration penalty.
+The moving mean reduces sensitivity to the timing of a single contact tick.
+It cannot establish convergence of the simulator. Repeat the release from
+the same states at a smaller time step to assess sensitivity. Keep the
+original 1 ms peak, full impulse and independent seating test for admission.

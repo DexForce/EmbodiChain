@@ -20,7 +20,7 @@ import torch
 import os
 from pathlib import Path
 from .cad_assembly import CADAssembly, _load_cost
-from .gear_release import _training_release
+from .gear_release import _training_release, _handover_load
 
 __all__ = ["PrecisionGear", "precision_pair"]
 
@@ -115,6 +115,27 @@ def _drift_cost(
     )
 
 
+def _transfer_cost(load: torch.Tensor, step: torch.Tensor, dt: float) -> torch.Tensor:
+    """Separate long exposure from brief, low-force support before opening.
+
+    Step numbers start at one. The final 80 ms still count toward impulse.
+    Blend the light-contact penalty into a cost on the mean measured force,
+    so that leaving the seat at opening is no longer locally optimal.
+    """
+    ramp = ((step - 242) / 8.0).clamp(0, 1)
+    mean = load.mean(0)
+    dose = 50.0 * load.sum(0) * dt
+    light = 4.0 * (load / (0.1 + load)).sum(0) * dt
+    peak = 0.65 * torch.log1p(load.amax(0).square())
+    # Continue charging for heavy or intermittent contact inside the ramp.
+    pulse = 0.65 * torch.log1p((load.amax(0) - mean).square())
+    return (
+        dose
+        + (1 - ramp) * (light + peak)
+        + ramp * (pulse + 0.30 * _handover_load(mean))
+    )
+
+
 class PrecisionGear(CADAssembly):
     """Separate explicit load gradients from the rest of the CAD force graph."""
 
@@ -124,6 +145,7 @@ class PrecisionGear(CADAssembly):
     credit = False
     release = False
     train_release = False
+    transfer = False
 
     def __init__(
         self,
@@ -136,6 +158,7 @@ class PrecisionGear(CADAssembly):
         impulse: bool = False,
         credit: bool = False,
         release: bool = False,
+        transfer: bool = False,
     ) -> None:
         if controller not in ("c0", "c1"):
             raise ValueError(controller)
@@ -157,6 +180,9 @@ class PrecisionGear(CADAssembly):
         self.credit = credit
         if release and not credit:
             raise ValueError("Gear release requires the credit study")
+        if transfer and not release:
+            raise ValueError("Gear transfer requires release")
+        self.transfer = transfer
         self.release = release
         self.train_release = release and condition == "train"
         self.release_batches = 0
@@ -282,6 +308,12 @@ class PrecisionGear(CADAssembly):
                     approach = approach * (step_count <= 150)
                 reward = reward - approach
                 gap = _clearance_cost(height, step_count)
+                if self.transfer:
+                    # Taper the near-seat potential before handover. Otherwise
+                    # the dense axial progress term pays for early compression.
+                    reserve = ((240 - step_count) / 20.0).clamp(0, 1)
+                    near = (0.000025 - height).relu() / 0.000025
+                    gap = gap + 0.08 * reserve * torch.log1p(near.square())
             else:
                 gap = _release_gap_cost(height)
             reward = reward - (step_count > 150) * gap
@@ -322,6 +354,10 @@ class PrecisionGear(CADAssembly):
             load = torch.stack(self.loads)
             if not self.load_gradient:
                 load = load.detach()
+            if self.transfer:
+                return _load_cost(peak, self.limit) + _transfer_cost(
+                    load, self._step_count + 1, self.dt
+                )
             cost = cost + _exposure_cost(load, self.dt)
         return cost
 
@@ -337,6 +373,7 @@ def precision_pair(
     impulse: bool = False,
     credit: bool = False,
     release: bool = False,
+    transfer: bool = False,
 ) -> tuple:
     """Create independent training and nominal evaluation worlds."""
     if task == "forge_gear":
@@ -350,6 +387,7 @@ def precision_pair(
                 impulse=impulse,
                 credit=credit,
                 release=release,
+                transfer=transfer,
             ),
             PrecisionGear(
                 m,
@@ -358,6 +396,7 @@ def precision_pair(
                 impulse=impulse,
                 credit=credit,
                 release=release,
+                transfer=transfer,
             ),
         )
     if task == "pin":
