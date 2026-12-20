@@ -98,7 +98,7 @@ profile:
       grasp_settle_steps: 0
       grasp_commit_fraction: 1.0
       target_axis: [0.0, 0.0, 1.0]
-      approach_direction: [-0.71033, -0.14063, -0.68968]
+      approach_direction: [-0.46159, -0.19633, -0.86509]
     simulation.move_held_object: {kind: move_held_object}
   effect_monitors:
     pick: &place_1
@@ -273,6 +273,7 @@ runtime_services:
       duration: 3.0
   grasp_pose_generator_overrides:
     left_eef:
+      closing_mode: fixed
       max_candidates: 104
       point_spacing: 0.0065
       validation_approach_directions:

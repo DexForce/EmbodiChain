@@ -226,6 +226,7 @@ runtime_services:
   grasp_pose_generator_overrides:
     # These label inputs are shared only if the CLI recomputes the exact cache keys.
     left_eef:
+      closing_mode: fixed
       sample_count: 4096
       max_candidates: 128
       validation_approach_directions:
@@ -240,5 +241,5 @@ runtime_services:
       - [-0.612, -0.612, -0.5]
       - [0.0, 0.5, -0.866]
       - [0.0, -0.5, -0.866]
-    right_eef: {sample_count: 4096, max_candidates: 128, validation_approach_directions: [[0.0, 0.0, -1.0],
+    right_eef: {closing_mode: fixed, sample_count: 4096, max_candidates: 128, validation_approach_directions: [[0.0, 0.0, -1.0],
         [0.087, 0.0, -0.996], [-0.087, 0.0, -0.996], [0.0, 0.087, -0.996], [0.0, -0.087, -0.996]]}

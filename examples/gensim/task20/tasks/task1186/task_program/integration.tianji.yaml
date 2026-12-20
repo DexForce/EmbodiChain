@@ -51,7 +51,7 @@ profile:
       pre_grasp_distance: 0.1
       lift_height: 0.1
       approach_alignment_max_angle: 0.4
-      hand_interp_steps: 12
+      hand_interp_steps: 22
       grasp_settle_steps: 6
       grasp_commit_fraction: 1.0
     place:
@@ -61,7 +61,7 @@ profile:
       lift_height: 0.09
       cartesian_waypoint_count: 2
       preserve_current_object_orientation: false
-      approach_lift_height: 0.075
+      approach_lift_height: 0.095
     simulation.park: {kind: move_joints}
     simulation.coordinated_transport:
       kind: coordinated_pickment
@@ -227,6 +227,7 @@ runtime_services:
       support_sensor: {uid: task1186_orange_001_support}
   grasp_pose_generator_overrides:
     left_eef: &right_eef_1
+      closing_mode: fixed
       max_candidates: 48
       validation_approach_directions:
       - [0.0, 0.0, -1.0]

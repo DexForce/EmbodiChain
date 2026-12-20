@@ -223,5 +223,5 @@ runtime_services:
       com_tolerance: 0.03
       support_contract_revision: 1
       support_sensor: {uid: task1173_return_support}
-  grasp_pose_generator_overrides: {left_eef: {validation_approach_directions: [[0, 0, -1]], sample_count: 4200,
+  grasp_pose_generator_overrides: {left_eef: {validation_support_up_axis: [0, 0, 1], validation_approach_directions: [[0, 0, -1]], sample_count: 4200,
       max_candidates: 256}}

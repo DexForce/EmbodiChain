@@ -182,6 +182,7 @@ runtime_services:
       support_sensor: {uid: task1183_spoon_001_terminal}
   grasp_pose_generator_overrides:
     left_eef:
+      closing_mode: fixed
       max_candidates: 146
       validation_approach_directions:
       - [0.06669468, -0.03959748, -0.99698739]
@@ -191,6 +192,7 @@ runtime_services:
       - [0.06611603, -0.11360322, -0.99132385]
       - [0.06650536, 0.03530203, -0.99716137]
     right_eef:
+      closing_mode: fixed
       max_candidates: 165
       point_spacing: 0.006
       validation_approach_directions:

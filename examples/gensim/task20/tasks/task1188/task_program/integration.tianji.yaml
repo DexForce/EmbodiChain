@@ -56,7 +56,7 @@ profile:
     hand_over:
       receive_approach_tolerance_deg: 36
       kind: hand_over
-      pre_grasp_distance: 0.05
+      pre_grasp_distance: 0.085
       lift_height: 0.0
       hand_interp_steps: 16
       hold_steps: 8
@@ -73,7 +73,7 @@ profile:
       cartesian_waypoint_count: 2
       preserve_current_object_orientation: true
       approach_lift_height: 0.075
-    simulation.pour: {kind: pour, dwell_duration: 0.24, rotate_angle: 1.0471975512}
+    simulation.pour: {kind: pour, approach_distance: 0.024, rotation_duration: 2.12, max_rotation_step: 0.035, dwell_duration: 0.24, rotate_angle: 1.0471975512}
     simulation.park: {kind: move_joints}
     simulation.move_held_object: {kind: move_held_object}
     place:

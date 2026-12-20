@@ -36,20 +36,25 @@ executable code or configuration templates. Each task has **one** scene ZIP.
 The manifest maps shared and variant models to the correct deployments, including
 the smaller Tianji block and support in Task1190. Robot meshes come from pinned
 official packages. The separate robot variant ZIP contains only three derived
-URDFs. The optional frozen input ZIP contains collision meshes and sampled labels,
-not recorded commands.
+URDFs. The frozen input ZIP contains 900 collision meshes and 78 physically
+validated grasp-label files, not recorded trajectories. The revision 12 labels
+pair poses with tested gripper commands: 64 files use width-aware closing and
+14 use fixed closing. Keep the per-deployment selections separate; two robots
+can use the same label filename with different contents.
 
 Start at the repository root with a writable copy of the suite, Python 3.12
 and EmbodiChain's pinned py312 dependencies. The preparation tool downloads
-missing files from the [Task20 release on Hugging Face](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/9ee56c1da9e28797da63f612effb6d074c5b0f8a/gen_sim_assets/task20)
+missing files from the [Task20 release on Hugging Face](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/c7e300a4ae81feeb4fd789b51db0a07893fe831b/gen_sim_assets/task20)
 and the official robot and simulator packages from their own pinned revisions.
 It verifies the [manifest lock](sources.yaml), archive sizes and SHA-256 digests,
 selected members and all six configuration files. When switching releases,
-use a fresh cache and a suite without previously staged assets.
+use a fresh cache and a suite without previously staged assets. The manifest
+and frozen ZIP reuse the previous filenames. The tool rejects stale files
+instead of overwriting them.
 
 ```bash
 suite=examples/gensim/task20
-mirror="${TASK20_DATASET:-$HOME/.cache/task20}"
+mirror="${TASK20_DATASET:-$HOME/.cache/task20-c7e300a4}"
 task=1172
 robot=tianji
 state="$(mktemp -d /tmp/t20.XXXXXX)"
@@ -114,17 +119,31 @@ transfer.
 
 ## Standalone Docker checks
 
-All 60 deployments met the demonstration criteria on their first attempt in
-60 separate offline containers. The run used the standalone configurations
-with the runtime from `f2ef5d5f8`, Python 3.12.14, DexSim 0.7.0rc1, Newton
-1.8.0 and Torch 2.11.0+cu128, with default physics, seed 0 and 25 Hz.
-We checked 1,152 segments and 197 post-policy holds. Of the 60 episodes,
-31 reported native `success=true` and 57 had at least one unavailable
-historical outcome. These groups overlap.
+**60/60 deployments met the demonstration criteria cumulatively**, 20 per
+robot. This is not a first-attempt success rate. The tested runtime was
+[EmbodiChain main `cdecb49ea`](https://github.com/DexForce/EmbodiChain/commit/cdecb49eab8a9d7962715a9a85f5faa64ff54719)
+with Python 3.12.14, DexSim 0.7.0, Newton 1.8.0 and Torch 2.11.0+cu128.
+Runs used default physics, seed 0 and 25 Hz.
 
-The simulation used a local mirror before publication. An anonymous download
-from the pinned Hub revision subsequently matched the tested inputs byte for
-byte. The download check was not another simulation run.
+After regenerating incompatible labels, 35/60 deployments passed. The other
+25 failed again on an unchanged retry. We retained the 35 passing runs,
+adjusted 16 integrations and changed only label selections for the other nine.
+The first cold recheck passed 22/25. The three remaining Tianji deployments
+(1182, 1186 and 1188) required further tuning. Each of the 25 repairs has two
+passing reset runs with matching final inputs in separate offline containers.
+The task programs, physical environments and acceptance criteria did not change.
+
+The 60 selected episodes cover 1,152 segments and 197 post-policy checks.
+Only 31 reported native `success=true`; 57 had at least one unavailable
+historical outcome. These groups overlap. Task1181/Tianji also passed the
+independent contact checks for both handovers. Task1186/Franka passed the
+arm-clearance and support checks, not the historical 64 s qualification.
+
+After publication, an anonymous download into an empty cache verified all
+28 files, including five separately pinned dependencies. In a network-disabled
+container, all 60 deployments restored successfully, passed strict inspection
+and matched the recorded program hashes. This was an input check, not a new
+physics run. The videos and earlier Conda results below are historical.
 
 ## Paired reset checks
 

@@ -51,8 +51,8 @@ profile:
       pre_grasp_distance: 0.08
       lift_height: 0.16
       approach_alignment_max_angle: 0.1
-      hand_interp_steps: 18
-      grasp_settle_steps: 0
+      hand_interp_steps: 14
+      grasp_settle_steps: 14
       grasp_commit_fraction: 1.0
     hand_over:
       kind: hand_over
@@ -186,25 +186,21 @@ runtime_services:
     - object_id: cup_001
       target_id: right_hold_lift
       pose: {kind: pose, position: [0.1444784033298, 0.0442519569397, 0.9581073474884033],
-          quaternion_xyzw: &quaternion_xyzw_1 [
-          0.6283167226702, 0.400444013698, -0.3733607922847, 0.5526883449928]}
+          quaternion_xyzw: &quaternion_xyzw_1 [0.734834534092, 0.123107756047, -0.127727880645, 0.654635987716]}
     - object_id: cup_001
       target_id: right_transport_horizontal_high
       pose: {kind: pose, position: [0.2, 0.28, 0.9581073474884033], quaternion_xyzw: *quaternion_xyzw_1}
     - object_id: cup_001
       target_id: right_upright_rotate_one
-      pose: {kind: pose, position: [0.2, 0.28, 0.9581073474884033], quaternion_xyzw: [0.4486913798014, 0.2859637035853,
-          -0.4382819887962, 0.7244375088443]}
+      pose: {kind: pose, position: [0.2, 0.28, 0.9581073474884033], quaternion_xyzw: [0.524757513418, 0.087913287888, -0.120380412517, 0.838098658993]}
     - object_id: cup_001
       target_id: right_upright_rotate_two
-      pose: {kind: pose, position: [0.2, 0.28, 0.9581073474884033], quaternion_xyzw: [0.2335819332433, 0.1488683708397,
-          -0.4685422931317, 0.8388955883617]}
+      pose: {kind: pose, position: [0.2, 0.28, 0.9581073474884033], quaternion_xyzw: [0.273180809764, 0.045766325513, -0.10351283495, 0.955281519567]}
     - object_id: cup_001
       target_id: right_upright_center
-      pose: {kind: pose, position: [0.2, 0.28, 0.9581073474884033], quaternion_xyzw: [-0.0, -0.0, -0.461748613235,
-          0.8870108331782]}
+      pose: {kind: pose, position: [0.2, 0.28, 0.9581073474884033], quaternion_xyzw: [0, 0, -0.078459095728, 0.996917333733]}
     - {object_id: cup_001, target_id: right_service_high, pose: {kind: pose, position: [0.36, 0.56, 0.85],
-        quaternion_xyzw: [0.0, 0.0, -0.461748613235, 0.8870108331782]}}
+        quaternion_xyzw: [0, 0, -0.078459095728, 0.996917333733]}}
   - kind: move_end_effector
     routes:
     - target_id: handover_right_receive_ready

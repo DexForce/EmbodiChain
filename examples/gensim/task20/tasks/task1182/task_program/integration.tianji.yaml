@@ -57,17 +57,17 @@ profile:
       pre_grasp_distance: 0.001
       lift_height: 0.16
       approach_alignment_max_angle: 0.1
-      hand_interp_steps: 18
-      grasp_settle_steps: 0
+      hand_interp_steps: 14
+      grasp_settle_steps: 16
       grasp_commit_fraction: 1.0
       fixed_object_to_eef: [-1.6081226229577292e-16, 0, 1, -0.075, 1, 0, 1.6081226229577292e-16, -0.014768743000000018,
-        0, 1, 0, 0.046, 0, 0, 0, 1]
+        0, 1, 0, 0.052, 0, 0, 0, 1]
       approach_along_grasp_axis: false
     simulation.axis_align:
-      approach_direction: [0.75, -0.426, -0.506]
+      approach_direction: [0.674, -0.41, -0.614]
       kind: axis_align
       pick_object_part: center
-      pre_grasp_distance: 0.12
+      pre_grasp_distance: 0.108
       lift_height: 0.16
       hand_interp_steps: 12
       target_axis: [0.0, 0.0, 1.0]
@@ -320,6 +320,7 @@ runtime_services:
       support_sensor: {uid: task1182_return_support}
   grasp_pose_generator_overrides:
     right_eef:
+      validation_support_up_axis: [0, 0, 1]
       sample_count: 26000
       max_candidates: 160
       validation_approach_directions:

@@ -72,8 +72,8 @@ profile:
       grasp_commit_fraction: 1.0
     place:
       kind: place
-      hand_interp_steps: 12
-      release_settle_steps: 16
+      hand_interp_steps: 18
+      release_settle_steps: 20
       lift_height: 0.065
       cartesian_waypoint_count: 2
       preserve_current_object_orientation: true
@@ -100,7 +100,7 @@ profile:
       grasp_settle_steps: 0
       grasp_commit_fraction: 1.0
       target_axis: [0, 0, 1]
-      approach_direction: [-0.4314, 0.8643, -0.2588]
+      approach_direction: [-0.39851, 0.88834, -0.22813]
   effect_monitors:
     pick: &simulation_move_held_ob_1
       monitor_id: builtin.composite_effect
@@ -226,5 +226,5 @@ runtime_services:
       com_tolerance: 0.005
       support_contract_revision: 1
       support_sensor: {uid: task1171_can_table_contact}
-  grasp_pose_generator_overrides: {left_eef: {sample_count: 3000, max_candidates: 6}, right_eef: {sample_count: 3000,
+  grasp_pose_generator_overrides: {left_eef: {closing_mode: fixed, sample_count: 3000, max_candidates: 6}, right_eef: {closing_mode: fixed, sample_count: 3000,
       max_candidates: 6}}

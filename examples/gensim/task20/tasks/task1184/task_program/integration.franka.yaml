@@ -76,7 +76,7 @@ profile:
       approach_lift_height: 0.075
     simulation.park: {kind: move_joints}
     simulation.axis_align:
-      approach_direction: [-0.32245, 0.92502, -0.20093]
+      approach_direction: [-0.84302, 0.52444, -0.11951]
       kind: axis_align
       pick_object_part: center
       pre_grasp_distance: 0.06

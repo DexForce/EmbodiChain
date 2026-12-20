@@ -66,8 +66,8 @@ profile:
     simulation.coordinated_transport:
       kind: coordinated_pickment
       object_motion_keyframes: 8
-      pre_grasp_distance: 0.1
-      lift_height: 0.085
+      pre_grasp_distance: 0.065
+      lift_height: 0.09
       hand_interp_steps: 18
       hold_steps: 4
       release: true

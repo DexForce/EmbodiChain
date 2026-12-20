@@ -96,7 +96,7 @@ profile:
       pre_grasp_distance: 0.15
       lift_height: 0.0
       hand_interp_steps: 12
-      hold_steps: 8
+      hold_steps: 24
       retreat_steps: 20
       retreat_distance: 0.1
       receive_pick_object_part: bottom
@@ -333,6 +333,7 @@ runtime_services:
       tolerance: 0.012, duration: 0.5, timeout: 4.0, position_drift: 0.003}
   grasp_pose_generator_overrides:
     left_eef: &right_eef_1
+      validation_support_up_axis: [0, 0, 1]
       max_candidates: 80
       validation_approach_directions:
       - [0.0, 0.0, -1.0]
