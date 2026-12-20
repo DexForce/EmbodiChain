@@ -33,53 +33,13 @@ from embodichain.lab.sim.cfg import (
     NewtonRigidBodyMaterialCfg,
     RigidBodyPhysicsCfg,
 )
+from embodichain.utils.math import matrix_from_quat, quat_wxyz_to_xyzw
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
     from embodichain.lab.sim.objects import Robot
 
 __all__ = ["ForceSlideEnv"]
-
-
-def _resolve_mj_body_id(mj_model: Any, name: str) -> int:
-    """Resolve a MuJoCo body index by exact name or path-prefixed suffix."""
-    import mujoco
-
-    obj_type = mujoco.mjtObj.mjOBJ_BODY
-    exact = int(mujoco.mj_name2id(mj_model, obj_type, name))
-    if exact >= 0:
-        return exact
-    matches: list[int] = []
-    for idx in range(int(mj_model.nbody)):
-        full = mujoco.mj_id2name(mj_model, obj_type, idx) or ""
-        if (
-            full == name
-            or full.endswith(f"_{name}")
-            or full.endswith(f"/{name}")
-            or f"/{name}_" in full
-        ):
-            matches.append(idx)
-    if len(matches) != 1:
-        names = [
-            mujoco.mj_id2name(mj_model, obj_type, i) for i in range(int(mj_model.nbody))
-        ]
-        raise KeyError(
-            f"Expected unique MuJoCo body matching {name!r}, found {matches} in {names}"
-        )
-    return matches[0]
-
-
-def _quat_wxyz_to_rotmat(quat_wxyz: torch.Tensor) -> torch.Tensor:
-    """Differentiably convert batched WXYZ quaternions to 3x3 rotation matrices."""
-    q = quat_wxyz / quat_wxyz.norm(dim=-1, keepdim=True).clamp_min(1.0e-12)
-    w, x, y, z = q.unbind(-1)
-    xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y * z
-    wx, wy, wz = w * x, w * y, w * z
-    row0 = torch.stack((1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)), -1)
-    row1 = torch.stack((2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)), -1)
-    row2 = torch.stack((2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)), -1)
-    return torch.stack((row0, row1, row2), dim=-2)
 
 
 def _soft_clamp(
@@ -151,25 +111,11 @@ class ForceSlideEnv(DifferentiableEnv):
         )
         return self.robot
 
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
-        service = self._executor.service
-        assert service is not None
-        mj_model = service.adjoint._model
-        self._nq = int(mj_model.nq)
-        self._nv = int(mj_model.nv)
-        self._n_mov_bodies = int(mj_model.nbody) - 1
-
-        self._tip_mj_body = _resolve_mj_body_id(mj_model, "pusher_tip")
-        self._box_mj_body = _resolve_mj_body_id(mj_model, "box")
-        self._tip_wrench_slot = self._tip_mj_body - 1
-
-        jnt_tip = int(mj_model.body_jntadr[self._tip_mj_body])
-        jnt_box = int(mj_model.body_jntadr[self._box_mj_body])
-        self._qtip = int(mj_model.jnt_qposadr[jnt_tip])
-        self._qbox = int(mj_model.jnt_qposadr[jnt_box])
-        self._dtip = int(mj_model.jnt_dofadr[jnt_tip])
-        self._dbox = int(mj_model.jnt_dofadr[jnt_box])
+    def _setup_differentiation(self) -> None:
+        view = self.dynamics_view
+        self._qtip, self._dtip, _ = view.free_joint_addresses("pusher_tip")
+        self._qbox, self._dbox, _ = view.free_joint_addresses("box")
+        self._tip_wrench_slot = view.body_wrench_slot("pusher_tip")
 
         self._pusher_kp = torch.tensor(
             self.PUSHER_KP, dtype=torch.float32, device=self.device
@@ -184,23 +130,9 @@ class ForceSlideEnv(DifferentiableEnv):
         obs_norm_mask[20:22] = True
         self.observation_normalize_mask = obs_norm_mask
 
-        # Refresh preview state/obs now that MuJoCo indices are resolved.
-        with torch.no_grad():
-            preview_rng = torch.Generator(device=self.device).manual_seed(0)
-            custom_phys = self._initial_physical_state(
-                self._all_env_ids, preview_rng, self._executor.initial
-            )
-            if custom_phys is not None:
-                self._state = custom_phys
-            self._task_state = self._initial_task_state(self._all_env_ids, preview_rng)
-            self._obs = self._observe(self._state, self._task_state)
-
-    @staticmethod
-    def _extract_tip_normal_force(state: FunctionalSolverState) -> torch.Tensor:
+    def _extract_tip_normal_force(self, state: FunctionalSolverState) -> torch.Tensor:
         """Differentiable, permutation-invariant tip-on-box normal contact force."""
-        from dexsim.engine.newton_physics import DifferentiableContactView
-
-        contacts = DifferentiableContactView.from_state(state)
+        contacts = self.dynamics_view.contacts(state)
         return 0.5 * (contacts.normal_force - contacts.force[..., 2]).sum(dim=-1)
 
     def _initial_physical_state(
@@ -209,14 +141,8 @@ class ForceSlideEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not hasattr(self, "_qbox"):
-            return None
         del ids, base
-        st = torch.zeros(
-            (self.num_envs, self._nq + self._nv),
-            dtype=torch.float32,
-            device=self.device,
-        )
+        st = self.dynamics_view.empty_mujoco_state()
         noise = torch.rand(
             (self.num_envs, 4),
             dtype=torch.float32,
@@ -255,11 +181,13 @@ class ForceSlideEnv(DifferentiableEnv):
     def _map_action(
         self, state: FunctionalSolverState, action: torch.Tensor
     ) -> dict[str, torch.Tensor]:
+        view = self.dynamics_view
         a = action.clamp(-1.0, 1.0)
-        mj_state = state.history["mujoco_state"]
-        tip_pos = mj_state[:, self._qtip : self._qtip + 3]
-        tip_vel = mj_state[:, self._nq + self._dtip : self._nq + self._dtip + 3]
-        tip_omega = mj_state[:, self._nq + self._dtip + 3 : self._nq + self._dtip + 6]
+        qpos = view.qpos(state)
+        qvel = view.qvel(state)
+        tip_pos = qpos[:, self._qtip : self._qtip + 3]
+        tip_vel = qvel[:, self._dtip : self._dtip + 3]
+        tip_omega = qvel[:, self._dtip + 3 : self._dtip + 6]
 
         u_x = _soft_clamp(tip_pos[:, 0] + self.XY_DELTA_SCALE * a[:, 0], *self.X_BOUNDS)
         u_y = _soft_clamp(tip_pos[:, 1] + self.XY_DELTA_SCALE * a[:, 1], *self.Y_BOUNDS)
@@ -274,34 +202,28 @@ class ForceSlideEnv(DifferentiableEnv):
         ).clamp(-self.PUSHER_MAX_FORCE, self.PUSHER_MAX_FORCE)
         torque = -self.PUSHER_ROT_DAMPING * tip_omega
         tip_wrench = torch.cat((force, torque), dim=-1)
-
-        zeros = torch.zeros_like(tip_wrench)
-        slots = [
-            tip_wrench if slot == self._tip_wrench_slot else zeros
-            for slot in range(self._n_mov_bodies)
-        ]
-        return {"wrench": torch.stack(slots, dim=1)}
+        return {"wrench": view.body_wrench_tensor(self._tip_wrench_slot, tip_wrench)}
 
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
-        if not hasattr(self, "_qbox"):
-            return torch.zeros(
-                (self.num_envs, 30), dtype=torch.float32, device=self.device
-            )
-        mj_state = state.history["mujoco_state"]
+        view = self.dynamics_view
+        qpos = view.qpos(state)
+        qvel = view.qvel(state)
 
-        tip_xyz = mj_state[:, self._qtip : self._qtip + 3]
-        tip_v = mj_state[:, self._nq + self._dtip : self._nq + self._dtip + 3]
+        tip_xyz = qpos[:, self._qtip : self._qtip + 3]
+        tip_v = qvel[:, self._dtip : self._dtip + 3]
 
-        box_xyz = mj_state[:, self._qbox : self._qbox + 3]
-        box_rot = _quat_wxyz_to_rotmat(mj_state[:, self._qbox + 3 : self._qbox + 7])
+        box_xyz = qpos[:, self._qbox : self._qbox + 3]
+        box_rot = matrix_from_quat(
+            quat_wxyz_to_xyzw(qpos[:, self._qbox + 3 : self._qbox + 7])
+        )
         box_up = box_rot[:, :, 2]
         box_x_xy = box_rot[:, :2, 0]
         box_x_norm = torch.sqrt((box_x_xy * box_x_xy).sum(dim=-1, keepdim=True) + 1e-8)
         yaw_cs = box_x_xy / box_x_norm
 
-        box_vel = mj_state[:, self._nq + self._dbox : self._nq + self._dbox + 6]
+        box_vel = qvel[:, self._dbox : self._dbox + 6]
 
         target_rel = task["target_xy"] - box_xyz[:, :2]
         tip_rel = tip_xyz - box_xyz
@@ -342,9 +264,9 @@ class ForceSlideEnv(DifferentiableEnv):
     ]:
         del previous
         a = action.clamp(-1.0, 1.0)
-        mj_state = successor.history["mujoco_state"]
-        box_xyz = mj_state[:, self._qbox : self._qbox + 3]
-        tip_xyz = mj_state[:, self._qtip : self._qtip + 3]
+        qpos = self.dynamics_view.qpos(successor)
+        box_xyz = qpos[:, self._qbox : self._qbox + 3]
+        tip_xyz = qpos[:, self._qtip : self._qtip + 3]
         box_xy = box_xyz[:, :2]
         tip_xy = tip_xyz[:, :2]
         fn_tip = self._extract_tip_normal_force(successor)

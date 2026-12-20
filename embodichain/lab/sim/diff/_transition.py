@@ -26,6 +26,7 @@ import torch
 from embodichain.lab.differentiation import DifferentiationCfg
 from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
 from ._newton_fk import _newton_fk
+from .dynamics_view import DifferentiableDynamicsView
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
@@ -102,6 +103,11 @@ class _SceneTransition:
         self.mode = cfg.mode
         self.binding = None
         self.service = None
+        self._dynamics_view: DifferentiableDynamicsView | None = None
+        self._controlled_joints: tuple[str, ...] = tuple(cfg.controlled_joints)
+        self._controlled_slot_to_col: dict[int, int] | None = None
+        self._controlled_num_joints: int = 0
+        self._num_actuators: int = 0
         self._target_indices = None
         self._compute_impulse = (
             self.mode == "dynamics" and sim.sim_config.physics_cfg.num_substeps == 1
@@ -141,17 +147,29 @@ class _SceneTransition:
             if not isinstance(self.service, PureMuJoCoFunctionalDynamics):
                 raise ValueError("dynamics requires the DexUni pure_mujoco adjoint.")
             self.binding = DiffMuJoCoParamBinding(self.service, cfg)
-            # The task explicitly declares target column order. No implicit DOF mapping.
+            # Bind either high-level controlled_joints (position actuators only,
+            # auto-zeroing paired velocity-damping slots) or exact actuator_names.
             names = self.service.param_spec.actuator_names
-            if len(names) != len(set(names)) or set(cfg.actuator_names) != set(names):
-                raise ValueError(
-                    f"actuator_names must cover the exact actuator names {names}."
-                )
-            if names and tuple(names) != cfg.actuator_names:
-                self._target_indices = torch.tensor(
-                    [cfg.actuator_names.index(name) for name in names],
-                    device=self.service.device,
-                )
+            self._num_actuators = len(names)
+            if cfg.controlled_joints:
+                view = self.dynamics_view
+                slots = view.position_actuator_indices(cfg.controlled_joints)
+                self._controlled_slot_to_col = {
+                    slot: col for col, slot in enumerate(slots)
+                }
+                self._controlled_num_joints = len(slots)
+            else:
+                if len(names) != len(set(names)) or set(cfg.actuator_names) != set(
+                    names
+                ):
+                    raise ValueError(
+                        f"actuator_names must cover the exact actuator names {names}."
+                    )
+                if names and tuple(names) != cfg.actuator_names:
+                    self._target_indices = torch.tensor(
+                        [cfg.actuator_names.index(name) for name in names],
+                        device=self.service.device,
+                    )
         elif cfg.mode == "ndm":
             if tuple(scene.dynamics_capabilities().supported_control_fields or ()) != (
                 "joint_f",
@@ -227,6 +245,22 @@ class _SceneTransition:
         ):
             raise RuntimeError("Newton model changed. Recreate the environment.")
 
+    @property
+    def dynamics_view(self) -> DifferentiableDynamicsView:
+        """Lazily construct and return the read-only differentiable dynamics view."""
+        self.check_current()
+        if self.mode != "dynamics" or self.service is None:
+            raise RuntimeError(
+                "dynamics_view requires managed dynamics mode with DexUni pure_mujoco."
+            )
+        if self._dynamics_view is None:
+            self._dynamics_view = DifferentiableDynamicsView(
+                self.service,
+                self.sim.num_envs,
+                controlled_joints=self._controlled_joints,
+            )
+        return self._dynamics_view
+
     def _fk(
         self, state: FunctionalSolverState, control: Mapping[str, torch.Tensor]
     ) -> FunctionalSolverState:
@@ -249,7 +283,23 @@ class _SceneTransition:
         if self.mode == "dynamics" and not set(control) <= {"target", "wrench"}:
             raise ValueError("Dynamics expects target and/or wrench controls.")
         target = control.get("target")
-        if self._target_indices is not None and target is not None:
+        if self._controlled_slot_to_col is not None and target is not None:
+            if target.ndim < 1 or target.shape[-1] != self._controlled_num_joints:
+                raise ValueError(
+                    f"Dynamics target must end with {self._controlled_num_joints} "
+                    f"controlled_joints columns, got shape {tuple(target.shape)}."
+                )
+            zero_col = torch.zeros_like(target[..., 0])
+            cols = [
+                (
+                    target[..., self._controlled_slot_to_col[slot]]
+                    if slot in self._controlled_slot_to_col
+                    else zero_col
+                )
+                for slot in range(self._num_actuators)
+            ]
+            control = dict(control, target=torch.stack(cols, dim=-1))
+        elif self._target_indices is not None and target is not None:
             expected_actuators = int(self._target_indices.numel())
             if target.ndim < 1 or target.shape[-1] != expected_actuators:
                 raise ValueError(

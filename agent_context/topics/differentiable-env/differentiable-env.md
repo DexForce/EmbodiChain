@@ -13,15 +13,20 @@ independent. Validate capabilities before collection.
 
 Registered `DifferentiableEnv(EmbodiedEnv)` tasks accept `env.differentiation`
 through `config_to_cfg`. Use `physics: newton`, `requires_grad: true`, headless
-NoRender and an explicit solver. The Gym host owns reset, observation, step
-and close. It calls task hooks `_initial_physical_state` (optional),
-`_initial_task_state`, `_map_action`, `_observe` and `_evaluate_transition` on
-functional tensors, plus `_functional_state_from_mujoco` for MuJoCo-coordinate
-resets. Setting `graph_capture_mode = True` switches `_functional_step` to
-branchless on-device `torch.where` auto-resets and skips host RNG copies so
-CUDA Graph mode (`TruncatedBPTTStrategy(use_cuda_graph=True)` built on
-`embodichain/utils/cuda_graph.py`) can capture full rollouts. Do not run
-live controller writes, ordinary manager terms, native sensors, recording or a
+NoRender and an explicit solver. The Gym host owns reset, observation, step,
+and close. It calls `_setup_differentiation()` once after binding the functional
+transition (and before the initial preview reset) so subclasses can cache
+indices from `self.dynamics_view`
+(`embodichain.lab.sim.diff.DifferentiableDynamicsView`) without reaching into
+private DexSim/MuJoCo solver handles. It then invokes task hooks
+`_initial_physical_state` (optional), `_initial_task_state`, `_map_action`,
+`_observe` and `_evaluate_transition` on functional tensors, plus
+`_functional_state_from_mujoco` for MuJoCo-coordinate resets. Setting
+`graph_capture_mode = True` switches `_functional_step` to branchless on-device
+`torch.where` auto-resets and skips host RNG copies so CUDA Graph mode
+(`TruncatedBPTTStrategy(use_cuda_graph=True)` built on
+`embodichain/utils/cuda_graph.py`) can capture full rollouts. Do not run live
+controller writes, ordinary manager terms, native sensors, recording or a
 second `sim.update` in a functional trajectory.
 
 The Scene binding in `lab/sim/diff/_transition.py` selects:
@@ -29,9 +34,13 @@ The Scene binding in `lab/sim/diff/_transition.py` selects:
 - `kinematics` uses `semi_implicit` for model preparation and owned Warp FK
   for the control step. No native integration runs.
 - `dynamics` uses the CUDA DexUni `composed` kernel with the pure MuJoCo
-  adjoint. DexUniCHA requires gradients disabled. Declare the complete
-  target actuator order. Named parameters patch only selected
-  rows. External body wrenches are explicit step inputs.
+  adjoint. DexUniCHA requires gradients disabled. Bind actuated models either
+  with `env.differentiation.controlled_joints` (preferred: resolves each named
+  joint's native position actuator and zeroes paired velocity-damping slots
+  automatically) or with the complete `env.differentiation.actuator_names`
+  list (mutually exclusive). Named parameters patch only selected rows.
+  External body wrenches are explicit step inputs (helper:
+  `self.dynamics_view.body_wrench_tensor(body, wrench)`).
 - `ndm` uses a functional effort provider such as NeRD. Match the export
   time step, set `num_substeps=1` and disable the external collision
   pipeline. Provider history and valid lengths belong to the state.

@@ -47,11 +47,15 @@ class DifferentiationCfg:
 
     ``mode`` selects kinematics, differentiable physics (``dynamics``), or
     learned dynamics (``ndm``). NewtonPhysicsCfg owns the solver.
-    Actuator names specify the order of target columns returned by the task.
+    Use either ``controlled_joints`` (recommended for position-driven joints;
+    automatically binds each joint's native position actuator and zeroes paired
+    velocity-damping slots) or raw ``actuator_names`` (explicit full native
+    actuator column order).
     """
 
     mode: _Mode = MISSING
     actuator_names: tuple[str, ...] = ()
+    controlled_joints: tuple[str, ...] = ()
     params: tuple[DiffPhysicsParamSpec, ...] = ()
 
     def _validate_invariants(self, *, require_mode: bool = False) -> None:
@@ -66,6 +70,17 @@ class DifferentiationCfg:
         self.actuator_names = tuple(self.actuator_names)
         if len(set(self.actuator_names)) != len(self.actuator_names):
             raise ValueError("Duplicate actuator_names.")
+        if not isinstance(self.controlled_joints, (tuple, list)) or not all(
+            isinstance(x, str) and x for x in self.controlled_joints
+        ):
+            raise TypeError("controlled_joints must be a sequence of joint names.")
+        self.controlled_joints = tuple(self.controlled_joints)
+        if len(set(self.controlled_joints)) != len(self.controlled_joints):
+            raise ValueError("Duplicate controlled_joints.")
+        if self.actuator_names and self.controlled_joints:
+            raise ValueError(
+                "Specify either actuator_names or controlled_joints, not both."
+            )
         if not isinstance(self.params, (list, tuple)):
             raise TypeError("params must be a sequence of physics parameter specs.")
         params = []
@@ -92,7 +107,7 @@ class DifferentiationCfg:
         if (
             self.mode is not MISSING
             and self.mode != "dynamics"
-            and (self.params or self.actuator_names)
+            and (self.params or self.actuator_names or self.controlled_joints)
         ):
             raise ValueError(
                 "Named physics parameters and actuators require dynamics mode."
