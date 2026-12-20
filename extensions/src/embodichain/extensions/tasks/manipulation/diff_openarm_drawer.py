@@ -36,6 +36,7 @@ from embodichain.lab.sim.cfg import (
     RobotCfg,
 )
 from embodichain.lab.sim.objects import Robot
+from embodichain.utils.math import matrix_from_quat
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
@@ -51,29 +52,6 @@ _TASK_CONFIG_DIR = (
 )
 _OPENARM_URDF = _TASK_CONFIG_DIR / "openarm.urdf"
 _SEKTION_URDF = _TASK_CONFIG_DIR / "sektion_cabinet.urdf"
-
-
-def _quat_xyzw_to_mat(q: torch.Tensor) -> torch.Tensor:
-    """Convert `(..., 4)` XYZW quaternions into `(..., 3, 3)` rotation matrices."""
-    qn = q / torch.linalg.vector_norm(q, dim=-1, keepdim=True).clamp_min(1.0e-8)
-    x, y, z, w = qn.unbind(dim=-1)
-    xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y * z
-    wx, wy, wz = w * x, w * y, w * z
-    return torch.stack(
-        (
-            torch.stack(
-                (1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)), dim=-1
-            ),
-            torch.stack(
-                (2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)), dim=-1
-            ),
-            torch.stack(
-                (2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)), dim=-1
-            ),
-        ),
-        dim=-2,
-    )
 
 
 def _soft_gate(
@@ -107,12 +85,6 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         "openarm_joint7",
         "openarm_finger_joint1",
         "openarm_finger_joint2",
-    )
-    _CABINET_JOINT_NAMES: tuple[str, ...] = (
-        "drawer_bottom_joint",
-        "drawer_top_joint",
-        "door_left_joint",
-        "door_right_joint",
     )
     _HOME_VALUES: tuple[float, ...] = (
         1.57,
@@ -187,110 +159,26 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         )
         return self.robot
 
-    @staticmethod
-    def _resolve_mj_id(mj_model: Any, obj_type: int, count: int, name: str) -> int:
-        import mujoco
-
-        exact = int(mujoco.mj_name2id(mj_model, obj_type, name))
-        if exact >= 0:
-            return exact
-        matches = [
-            idx
-            for idx in range(count)
-            if (full := mujoco.mj_id2name(mj_model, obj_type, idx) or "") == name
-            or full.endswith(f"_{name}")
-            or full.endswith(f"/{name}")
-            or f"/{name}_" in full
-        ]
-        if len(matches) != 1:
-            names = [mujoco.mj_id2name(mj_model, obj_type, i) for i in range(count)]
-            raise KeyError(
-                f"Expected unique match for {name!r}, found {matches} in {names}"
-            )
-        return matches[0]
-
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
-        import mujoco
-
-        service = self._executor.service
-        assert service is not None
-        adjoint = service.adjoint
-        inner = adjoint._inner
-        mj_model = adjoint._model
-        self._nq = int(mj_model.nq)
-        self._nv = int(mj_model.nv)
-        self._nu = int(mj_model.nu)
-        self._bodies_per_world = int(inner.model.body_count) // self.num_envs
-        body_to_nw = inner.mjc_body_to_newton.numpy()[0]
-
-        all_joint_names = self._ARM_JOINT_NAMES + self._CABINET_JOINT_NAMES
-        jids = {
-            nm: self._resolve_mj_id(
-                mj_model, mujoco.mjtObj.mjOBJ_JOINT, int(mj_model.njnt), nm
-            )
-            for nm in all_joint_names
-        }
-        arm_qadrs = [
-            int(mj_model.jnt_qposadr[jids[nm]]) for nm in self._ARM_JOINT_NAMES
-        ]
-        arm_dadrs = [int(mj_model.jnt_dofadr[jids[nm]]) for nm in self._ARM_JOINT_NAMES]
-        self._arm_qadr = torch.tensor(arm_qadrs, dtype=torch.long, device=self.device)
-        self._arm_dadr = torch.tensor(arm_dadrs, dtype=torch.long, device=self.device)
-        self._drawer_qadr = int(mj_model.jnt_qposadr[jids["drawer_bottom_joint"]])
-        self._drawer_dadr = int(mj_model.jnt_dofadr[jids["drawer_bottom_joint"]])
+    def _setup_differentiation(self) -> None:
+        view = self.dynamics_view
+        self._arm_qadr = view.joint_qpos_indices(self._ARM_JOINT_NAMES)
+        self._arm_dadr = view.joint_dof_indices(self._ARM_JOINT_NAMES)
+        self._drawer_qadr = view.joint_qpos_index("drawer_bottom_joint")
+        self._drawer_dadr = view.joint_dof_index("drawer_bottom_joint")
 
         self._home = torch.tensor(
             self._HOME_VALUES, dtype=torch.float32, device=self.device
         )
-        arm_ranges = torch.as_tensor(
-            np.asarray(
-                [mj_model.jnt_range[jids[nm]] for nm in self._ARM_JOINT_NAMES],
-                dtype=np.float32,
-            ),
-            device=self.device,
-        )
-        lo, hi = arm_ranges.unbind(dim=-1)
+        lo, hi = view.joint_limits(self._ARM_JOINT_NAMES)
         mid = 0.5 * (lo + hi)
         span = self._RESET_SOFT_SCALE * (hi - lo)
         self._reset_lo = mid - span
         self._reset_hi = mid + span
 
-        # Resolve declared actuator slots for each position-driven joint.
-        declared = self.cfg.differentiation.actuator_names
-        model_act_names = service.param_spec.actuator_names
-        jid_to_pos_slot: dict[int, int] = {}
-        for slot_idx, act_name in enumerate(declared):
-            a = model_act_names.index(act_name)
-            if float(mj_model.actuator_biasprm[a, 1]) >= 0.0:
-                continue
-            jid = int(mj_model.actuator_trnid[a, 0])
-            jid_to_pos_slot[jid] = slot_idx
-        self._arm_pos_slots = tuple(
-            jid_to_pos_slot[jids[nm]] for nm in self._ARM_JOINT_NAMES
-        )
-
-        # Resolve local Newton body indices for hand, fingers, and lower drawer.
-        def _local_body(name: str) -> int:
-            mj_bid = self._resolve_mj_id(
-                mj_model, mujoco.mjtObj.mjOBJ_BODY, int(mj_model.nbody), name
-            )
-            return int(body_to_nw[mj_bid]) % self._bodies_per_world
-
-        self._hand_body = _local_body("openarm_link7")
-        self._left_body = _local_body("openarm_left_finger")
-        self._right_body = _local_body("openarm_right_finger")
-        self._drawer_body = _local_body("drawer_bottom")
-
-        with torch.no_grad():
-            preview_rng = torch.Generator(device=self.device).manual_seed(0)
-            custom_phys = self._initial_physical_state(
-                self._all_env_ids, preview_rng, self._executor.initial
-            )
-            if custom_phys is not None:
-                self._state = custom_phys
-            self._task_state = self._initial_task_state(self._all_env_ids, preview_rng)
-            self._obs = self._observe(self._state, self._task_state)
+        self._hand_body = view.body_local_index("openarm_link7")
+        self._left_body = view.body_local_index("openarm_left_finger")
+        self._right_body = view.body_local_index("openarm_right_finger")
+        self._drawer_body = view.body_local_index("drawer_bottom")
 
     def _initial_physical_state(
         self,
@@ -298,18 +186,12 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not hasattr(self, "_arm_qadr"):
-            return None
         del ids, base
         delta = torch.empty(
             (self.num_envs, 9), dtype=torch.float32, device=self.device
         ).uniform_(-0.1, 0.1, generator=rng)
         q_arm = (self._home + delta).clamp(min=self._reset_lo, max=self._reset_hi)
-        st = torch.zeros(
-            (self.num_envs, self._nq + self._nv),
-            dtype=torch.float32,
-            device=self.device,
-        )
+        st = self.dynamics_view.empty_mujoco_state()
         st[:, self._arm_qadr] = q_arm
         return self._functional_state_from_mujoco(st)
 
@@ -329,20 +211,13 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         del state
         arm_cmd = self._home[:7] + action[:, :7]
         fingers = 0.5 * self._OPENING * (1.0 + action[:, 7:8].clamp(-1.0, 1.0))
-        arm9 = torch.cat((arm_cmd, fingers, fingers), dim=-1)
-
-        zeros = torch.zeros((self.num_envs,), dtype=action.dtype, device=action.device)
-        slot_map = {slot: arm9[:, idx] for idx, slot in enumerate(self._arm_pos_slots)}
-        cols = [slot_map.get(s, zeros) for s in range(self._nu)]
-        return {"target": torch.stack(cols, dim=-1)}
+        return {"target": torch.cat((arm_cmd, fingers, fingers), dim=-1)}
 
     def _body_pos_rot(
         self, state: FunctionalSolverState, local_body: int
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        bq = state.physical["body_q"].view(self.num_envs, self._bodies_per_world, 7)[
-            :, local_body
-        ]
-        return bq[:, :3], _quat_xyzw_to_mat(bq[:, 3:7])
+        pos, quat = self.dynamics_view.body_poses(state, local_body)
+        return pos, matrix_from_quat(quat)
 
     def _handle_offset(
         self,
@@ -362,13 +237,9 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
-        if not hasattr(self, "_arm_qadr"):
-            return torch.zeros(
-                (self.num_envs, 31), dtype=torch.float32, device=self.device
-            )
-        mj = state.history["mujoco_state"]
-        qpos = mj[:, : self._nq]
-        qvel = mj[:, self._nq :]
+        view = self.dynamics_view
+        qpos = view.qpos(state)
+        qvel = view.qvel(state)
         hand_p, hand_r = self._body_pos_rot(state, self._hand_body)
         drawer_p, drawer_r = self._body_pos_rot(state, self._drawer_body)
         offset = self._handle_offset(hand_p, hand_r, drawer_p, drawer_r)
@@ -398,9 +269,9 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         dict[str, Any],
     ]:
         del previous
-        mj = successor.history["mujoco_state"]
-        qpos = mj[:, : self._nq]
-        qvel = mj[:, self._nq :]
+        view = self.dynamics_view
+        qpos = view.qpos(successor)
+        qvel = view.qvel(successor)
         drawer = qpos[:, self._drawer_qadr]
         q_arm = qpos[:, self._arm_qadr]
         v_arm = qvel[:, self._arm_dadr]

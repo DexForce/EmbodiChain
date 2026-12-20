@@ -30,6 +30,7 @@ from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
 from embodichain.lab.gym.utils.registration import register_env
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.lab.sim.objects import Robot
+from embodichain.utils.math import matrix_from_quat
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
@@ -44,32 +45,6 @@ _PEG_WRIST_URDF = (
     / "diff_peg_insert"
     / "peg_wrist.urdf"
 )
-
-
-def _quat_xyzw_to_mat(q: torch.Tensor) -> torch.Tensor:
-    """Convert `(..., 4)` XYZW quaternions into `(..., 3, 3)` rotation matrices."""
-    qn = q / torch.linalg.vector_norm(q, dim=-1, keepdim=True).clamp_min(1.0e-8)
-    x, y, z, w = qn.unbind(dim=-1)
-    xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y * z
-    wx, wy, wz = w * x, w * y, w * z
-    r00 = 1.0 - 2.0 * (yy + zz)
-    r01 = 2.0 * (xy - wz)
-    r02 = 2.0 * (xz + wy)
-    r10 = 2.0 * (xy + wz)
-    r11 = 1.0 - 2.0 * (xx + zz)
-    r12 = 2.0 * (yz - wx)
-    r20 = 2.0 * (xz - wy)
-    r21 = 2.0 * (yz + wx)
-    r22 = 1.0 - 2.0 * (xx + yy)
-    return torch.stack(
-        (
-            torch.stack((r00, r01, r02), dim=-1),
-            torch.stack((r10, r11, r12), dim=-1),
-            torch.stack((r20, r21, r22), dim=-1),
-        ),
-        dim=-2,
-    )
 
 
 def _soft_clamp(
@@ -115,6 +90,7 @@ class DiffPegInsertEnv(DifferentiableEnv):
         "hinge_pitch",
         "hinge_yaw",
     )
+    _Z_SUBTREE_BODIES: tuple[str, ...] = ("ee_z", "ee_yaw", "ee_pitch", "ee_peg")
 
     def _declare_robot(self, **kwargs: Any) -> Robot:
         if not self._managed or self.cfg.differentiation.mode != "dynamics":
@@ -143,120 +119,23 @@ class DiffPegInsertEnv(DifferentiableEnv):
         )
         return self.robot
 
-    @staticmethod
-    def _resolve_mj_id(mj_model: Any, obj_type: int, count: int, name: str) -> int:
-        import mujoco
-
-        exact = int(mujoco.mj_name2id(mj_model, obj_type, name))
-        if exact >= 0:
-            return exact
-        matches = [
-            idx
-            for idx in range(count)
-            if (full := mujoco.mj_id2name(mj_model, obj_type, idx) or "") == name
-            or full.endswith(f"_{name}")
-            or full.endswith(f"/{name}")
-            or f"/{name}_" in full
-        ]
-        if len(matches) != 1:
-            names = [mujoco.mj_id2name(mj_model, obj_type, i) for i in range(count)]
-            raise KeyError(
-                f"Expected unique match for {name!r}, found {matches} in {names}"
-            )
-        return matches[0]
-
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
-        import mujoco
-
-        service = self._executor.service
-        assert service is not None
-        adjoint = service.adjoint
-        inner = adjoint._inner
-        mj_model = adjoint._model
-        self._nq = int(mj_model.nq)
-        self._nv = int(mj_model.nv)
-        self._nu = int(mj_model.nu)
-        self._bodies_per_world = int(inner.model.body_count) // self.num_envs
-
-        jids = [
-            self._resolve_mj_id(
-                mj_model, mujoco.mjtObj.mjOBJ_JOINT, int(mj_model.njnt), nm
-            )
-            for nm in self._JOINT_NAMES
-        ]
-        (
-            self._jnt_x,
-            self._jnt_y,
-            self._jnt_z,
-            self._jnt_r,
-            self._jnt_p,
-            self._jnt_yw,
-        ) = jids
-        qadrs = [int(mj_model.jnt_qposadr[j]) for j in jids]
-        dadrs = [int(mj_model.jnt_dofadr[j]) for j in jids]
-        self._qx, self._qy, self._qz, self._qr, self._qp, self._qyw = qadrs
-        self._dadr_vec = torch.tensor(dadrs, dtype=torch.long, device=self.device)
-
-        declared = self.cfg.differentiation.actuator_names
-        model_act_names = service.param_spec.actuator_names
-        jid_to_pos_slot: dict[int, int] = {}
-        jid_to_pos_act: dict[int, int] = {}
-        for slot_idx, act_name in enumerate(declared):
-            a = model_act_names.index(act_name)
-            if float(mj_model.actuator_biasprm[a, 1]) >= 0.0:
-                continue
-            jid = int(mj_model.actuator_trnid[a, 0])
-            jid_to_pos_slot[jid] = slot_idx
-            jid_to_pos_act[jid] = a
-
-        self._slot_x = jid_to_pos_slot[self._jnt_x]
-        self._slot_y = jid_to_pos_slot[self._jnt_y]
-        self._slot_z = jid_to_pos_slot[self._jnt_z]
-        self._slot_r = jid_to_pos_slot[self._jnt_r]
-        self._slot_p = jid_to_pos_slot[self._jnt_p]
-        self._slot_yw = jid_to_pos_slot[self._jnt_yw]
-
-        peg_mj_bid = self._resolve_mj_id(
-            mj_model, mujoco.mjtObj.mjOBJ_BODY, int(mj_model.nbody), "ee_peg"
+    def _setup_differentiation(self) -> None:
+        view = self.dynamics_view
+        self._qx, self._qy, self._qz, self._qr, self._qp, self._qyw = (
+            view.joint_qpos_indices(self._JOINT_NAMES).tolist()
         )
-        self._peg_body_local = (
-            int(inner.mjc_body_to_newton.numpy()[0, peg_mj_bid])
-            % self._bodies_per_world
-        )
-        # Per-world arena origins from the fixed wrist_mount mocap root.
-        mpos = inner.mjw_data.mocap_pos.numpy()[:, 0]
-        self._world_offsets = torch.as_tensor(
-            mpos, dtype=torch.float32, device=self.device
-        )
+        self._dadr_vec = view.joint_dof_indices(self._JOINT_NAMES)
+        self._peg_body_local = view.body_local_index("ee_peg")
+        self._world_offsets = view.world_origins(0)
 
         # Exact gravity compensation offset along slide_z so action=0 hovers compliantly.
-        z_bid = int(mj_model.jnt_bodyid[self._jnt_z])
-        z_subtree_mass = 0.0
-        for b in range(1, int(mj_model.nbody)):
-            cur = b
-            while cur > 0:
-                if cur == z_bid:
-                    z_subtree_mass += float(mj_model.body_mass[b])
-                    break
-                cur = int(mj_model.body_parentid[cur])
-        kp_z = float(mj_model.actuator_gainprm[jid_to_pos_act[self._jnt_z], 0])
-        g_z = abs(float(mj_model.opt.gravity[2]))
+        z_subtree_mass = sum(view.body_mass(b) for b in self._Z_SUBTREE_BODIES)
+        kp_z = view.joint_position_stiffness("slide_z")
+        g_z = abs(float(self.sim_cfg.physics_cfg.gravity[2]))
         self._z_grav_comp: float = (z_subtree_mass * g_z / kp_z) if kp_z > 0.0 else 0.0
-
         self._hole_bottom = torch.tensor(
             [0.0, 0.0, self.HOLE_BOTTOM_Z], dtype=torch.float32, device=self.device
         )
-
-        with torch.no_grad():
-            preview_rng = torch.Generator(device=self.device).manual_seed(0)
-            custom_phys = self._initial_physical_state(
-                self._all_env_ids, preview_rng, self._executor.initial
-            )
-            if custom_phys is not None:
-                self._state = custom_phys
-            self._task_state = self._initial_task_state(self._all_env_ids, preview_rng)
-            self._obs = self._observe(self._state, self._task_state)
 
     @classmethod
     def _peg_z_half_extent(
@@ -278,13 +157,9 @@ class DiffPegInsertEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not hasattr(self, "_qx"):
-            return None
         del ids, base
         count = self.num_envs
-        st = torch.zeros(
-            (count, self._nq + self._nv), dtype=torch.float32, device=self.device
-        )
+        st = self.dynamics_view.empty_mujoco_state()
 
         n_above = int(round(0.45 * count))
         n_rim = int(round(0.35 * count))
@@ -394,54 +269,40 @@ class DiffPegInsertEnv(DifferentiableEnv):
         self, state: FunctionalSolverState, action: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         a = action.clamp(-1.0, 1.0)
-        mj_state = state.history["mujoco_state"]
+        qpos = self.dynamics_view.qpos(state)
         u_x = _soft_clamp(
-            mj_state[:, self._qx] + self.DELTA_XY * a[:, 0], *self.XY_BOUNDS, beta=120.0
+            qpos[:, self._qx] + self.DELTA_XY * a[:, 0], *self.XY_BOUNDS, beta=120.0
         )
         u_y = _soft_clamp(
-            mj_state[:, self._qy] + self.DELTA_XY * a[:, 1], *self.XY_BOUNDS, beta=120.0
+            qpos[:, self._qy] + self.DELTA_XY * a[:, 1], *self.XY_BOUNDS, beta=120.0
         )
         u_z = _soft_clamp(
-            mj_state[:, self._qz] + self.DELTA_Z * a[:, 2] + self._z_grav_comp,
+            qpos[:, self._qz] + self.DELTA_Z * a[:, 2] + self._z_grav_comp,
             *self.Z_BOUNDS,
             beta=120.0,
         )
         u_r = _soft_clamp(
-            mj_state[:, self._qr] + self.DELTA_RPY * a[:, 3], *self.RP_BOUNDS, beta=25.0
+            qpos[:, self._qr] + self.DELTA_RPY * a[:, 3], *self.RP_BOUNDS, beta=25.0
         )
         u_p = _soft_clamp(
-            mj_state[:, self._qp] + self.DELTA_RPY * a[:, 4], *self.RP_BOUNDS, beta=25.0
+            qpos[:, self._qp] + self.DELTA_RPY * a[:, 4], *self.RP_BOUNDS, beta=25.0
         )
         u_yw = _soft_clamp(
-            mj_state[:, self._qyw] + self.DELTA_RPY * a[:, 5],
+            qpos[:, self._qyw] + self.DELTA_RPY * a[:, 5],
             *self.YAW_BOUNDS,
             beta=25.0,
         )
-
-        zeros = torch.zeros_like(u_x)
-        n_slots = len(self.cfg.differentiation.actuator_names)
-        cols = [zeros] * n_slots
-        cols[self._slot_x] = u_x
-        cols[self._slot_y] = u_y
-        cols[self._slot_z] = u_z
-        cols[self._slot_r] = u_r
-        cols[self._slot_p] = u_p
-        cols[self._slot_yw] = u_yw
-        return {"target": torch.stack(cols, dim=-1)}
+        return {"target": torch.stack((u_x, u_y, u_z, u_r, u_p, u_yw), dim=-1)}
 
     def _peg_pose_and_contacts(
         self, state: FunctionalSolverState
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        from dexsim.engine.newton_physics import DifferentiableContactView
-
-        body_q = state.physical["body_q"].reshape(
-            self.num_envs, self._bodies_per_world, 7
+        view = self.dynamics_view
+        peg_pos, peg_quat = view.body_poses(
+            state, self._peg_body_local, origin=self._world_offsets
         )
-        peg_q = body_q[:, self._peg_body_local]
-        peg_pos = peg_q[:, :3] - self._world_offsets
-        peg_R = _quat_xyzw_to_mat(peg_q[:, 3:7])
-
-        contacts = DifferentiableContactView.from_state(state)
+        peg_R = matrix_from_quat(peg_quat)
+        contacts = view.contacts(state)
         fn_tot = contacts.normal_force.abs().sum(dim=-1)
         f_net = contacts.force.sum(dim=1)
         return peg_pos, peg_R, fn_tot, f_net
@@ -451,17 +312,12 @@ class DiffPegInsertEnv(DifferentiableEnv):
         state: FunctionalSolverState,
         task_state: dict[str, torch.Tensor],
     ) -> torch.Tensor:
-        if not hasattr(self, "_bodies_per_world"):
-            return torch.zeros(
-                (self.num_envs, 28), dtype=torch.float32, device=self.device
-            )
-        mj_state = state.history["mujoco_state"]
         peg_pos, peg_R, fn_tot, f_net = self._peg_pose_and_contacts(state)
         rot_c0 = peg_R[:, :, 0]
         rot_c2 = peg_R[:, :, 2]
         tip_pos = peg_pos - self.PEG_HALF_Z * rot_c2
         tip_rel = tip_pos - self._hole_bottom.unsqueeze(0)
-        qvel = mj_state[:, self._nq + self._dadr_vec]
+        qvel = self.dynamics_view.qvel(state)[:, self._dadr_vec]
         return torch.cat(
             (
                 peg_pos,
