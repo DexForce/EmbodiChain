@@ -20,6 +20,7 @@ import torch
 import os
 from pathlib import Path
 from .cad_assembly import CADAssembly, _load_cost
+from .gear_release import _training_release
 
 __all__ = ["PrecisionGear", "precision_pair"]
 
@@ -102,6 +103,18 @@ def _clearance_cost(height: torch.Tensor, step: torch.Tensor) -> torch.Tensor:
     return _release_gap_cost(height - 0.00008 * remaining)
 
 
+def _drift_cost(
+    height: torch.Tensor, change: torch.Tensor, request: torch.Tensor
+) -> torch.Tensor:
+    """Charge outward drive and measured retreat without restricting corrections."""
+    side = (height / 0.00004).clamp(-1, 1)
+    away = (-side * request).relu()
+    drift = (side * change).relu()
+    return 0.65 * torch.log1p((away / 0.035).square()) + 0.35 * torch.log1p(
+        (drift / 0.000008).square()
+    )
+
+
 class PrecisionGear(CADAssembly):
     """Separate explicit load gradients from the rest of the CAD force graph."""
 
@@ -109,6 +122,8 @@ class PrecisionGear(CADAssembly):
     brake = False
     impulse = False
     credit = False
+    release = False
+    train_release = False
 
     def __init__(
         self,
@@ -120,6 +135,7 @@ class PrecisionGear(CADAssembly):
         brake: bool = False,
         impulse: bool = False,
         credit: bool = False,
+        release: bool = False,
     ) -> None:
         if controller not in ("c0", "c1"):
             raise ValueError(controller)
@@ -139,6 +155,12 @@ class PrecisionGear(CADAssembly):
         if credit and not (brake and impulse):
             raise ValueError("Gear credit study requires braking and exposure costs")
         self.credit = credit
+        if release and not credit:
+            raise ValueError("Gear release requires the credit study")
+        self.release = release
+        self.train_release = release and condition == "train"
+        self.release_batches = 0
+        self.release_metrics = []
         # Validation and held-out episodes retain the 150-step deadline.
         # Only training sees the extra 100 closed-loop steps before release.
         if impulse and condition == "train":
@@ -149,6 +171,8 @@ class PrecisionGear(CADAssembly):
         self.scales = self.command.new_ones(num_envs, 3)
 
     def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
+        if self.release:
+            return clock / 150
         if self.impulse:
             return clock.clamp_max(150) / 150
         return super()._observation_phase(clock)
@@ -201,6 +225,12 @@ class PrecisionGear(CADAssembly):
         self._set_material()
 
     def _action_to_ctrl(self, action):
+        ctrl = self._gear_targets(action)
+        if self.train_release:
+            self._release_ctrl = ctrl
+        return ctrl
+
+    def _gear_targets(self, action):
         if self.controller == "c1":
             return super()._action_to_ctrl(action)
         if self.brake:
@@ -237,15 +267,37 @@ class PrecisionGear(CADAssembly):
             cost = _braking_cost(
                 after - self.goal[2], before - after, self.command[:, 0], action[:, 2]
             )
+            if self.release:
+                cost = torch.where(
+                    step_count > 150,
+                    _drift_cost(after - self.goal[2], after - before, action[:, 2]),
+                    cost,
+                )
             reward = reward - cost
         if self.impulse:
             height = next_state[:, self.j + 2] - self.goal[2]
             if self.credit:
-                reward = reward - _approach_cost(self.command[:, 0], action[:, 2])
+                approach = _approach_cost(self.command[:, 0], action[:, 2])
+                if self.release:
+                    approach = approach * (step_count <= 150)
+                reward = reward - approach
                 gap = _clearance_cost(height, step_count)
             else:
                 gap = _release_gap_cost(height)
             reward = reward - (step_count > 150) * gap
+        if self.train_release:
+            ctrl, self._release_ctrl = self._release_ctrl, None
+            release_mask = step_count == 250
+            if bool(release_mask.any()):
+                impact, trace = _training_release(self, next_state, ctrl)
+                reward = reward - torch.where(release_mask, impact, 0.0)
+                self.release_batches += 1
+                self.release_metrics.append(
+                    torch.stack(
+                        (release_mask.float(), impact.detach(), trace[:, :, 0].amax(0)),
+                        1,
+                    )
+                )
         return reward, terminated, truncated, info
 
     def _grip_score(self, force: torch.Tensor) -> torch.Tensor:
@@ -284,6 +336,7 @@ def precision_pair(
     brake: bool = False,
     impulse: bool = False,
     credit: bool = False,
+    release: bool = False,
 ) -> tuple:
     """Create independent training and nominal evaluation worlds."""
     if task == "forge_gear":
@@ -296,9 +349,15 @@ def precision_pair(
                 brake=brake,
                 impulse=impulse,
                 credit=credit,
+                release=release,
             ),
             PrecisionGear(
-                m, controller=controller, brake=brake, impulse=impulse, credit=credit
+                m,
+                controller=controller,
+                brake=brake,
+                impulse=impulse,
+                credit=credit,
+                release=release,
             ),
         )
     if task == "pin":

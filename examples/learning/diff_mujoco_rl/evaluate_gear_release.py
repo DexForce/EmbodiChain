@@ -59,15 +59,17 @@ def _assess(e: _EvaluationGear, data: dict, out: Path) -> dict:
     initial = e._phys_state.clone()
     valid = []
     peaks = []
+    if e.release:
+        e.max_episode_steps = 251
     for step in range(1, 251):
         x = norm.normalize(obs) if norm is not None else obs
         td = TensorDict({"obs": x}, batch_size=[len(x)], device=e.device)
         action = policy.get_action(td, deterministic=True)["action"]
         # Suppress reset but preserve the original observation clock at 150.
-        if step >= 150:
+        if not e.release and step >= 150:
             e._step_count.fill_(148)
         obs, *_ = e.step(action.clamp(-1, 1))
-        if step >= 150:
+        if not e.release and step >= 150:
             e._step_count.fill_(150)
             obs = e._compute_obs(e._phys_state, None, None, None)
         valid.append(e.held > 0)
@@ -138,6 +140,7 @@ def main() -> None:
         brake=data.get("gear_brake", False),
         impulse=data.get("gear_impulse", False),
         credit=data.get("gear_credit", False),
+        release=data.get("gear_release", False),
     )
     try:
         _order_contacts(env)

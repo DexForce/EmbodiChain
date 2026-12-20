@@ -860,3 +860,26 @@ grip. The original per-pad factor is retained through 2 N. It approaches
 7/8 smoothly at 5 N and stays constant above that load. The measured
 finger forces, the original bilateral contact test and the independent
 free-carrier release test remain in force.
+
+### Gear hold clock and impact training
+
+Add `--gear-release` to the gear credit run for all three arms. Use a new
+output folder. The held-out scene stream is 1400123. The observation clock
+continues past 150 to 250 using the same units as before. During the hold,
+a measured drift and outward demand cost replaces the approach and preload
+costs. The command limits and physical control law stay fixed.
+
+Before reset, the last held reward includes a differentiable 100 ms rollout
+of the actual opening motion at 1 ms resolution. Its largest term measures
+positive fall height and downward kinetic energy through 30 ms. Separate
+terms measure peak normal load, impulse above twice the carrier weight,
+support in the final three 10 ms blocks and residual height and velocity.
+The full unadjusted impulse remains the evaluation metric. `no_load`
+detaches the explicit normal load and vertical support terms while retaining
+the applied CAD wrench and gradients through motion. The 100 physics ticks
+per completed episode are additional simulation work with no new actions.
+
+Run the independent evaluation for all 350 steps, including a full second
+of free seating. The checkpoint selects the clock so older runs retain
+their original timing. Only the existing release and continuous hold tests
+determine acceptance.

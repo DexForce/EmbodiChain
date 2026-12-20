@@ -82,6 +82,74 @@ def seat_checks(
     )
 
 
+def _open_target(ctrl: torch.Tensor, i: int, opening: float = 0.016) -> torch.Tensor:
+    """Keep the seven joint targets and smoothly open both fingers over 100 ms."""
+    t = min(1.0, (i + 1) / 10)
+    u = ctrl.clone()
+    u[:, 7:] = torch.lerp(
+        ctrl[:, 7:], torch.full_like(ctrl[:, 7:], opening), t * t * (3 - 2 * t)
+    )
+    return u
+
+
+def _impact_cost(
+    load: torch.Tensor,
+    fz: torch.Tensor,
+    height: torch.Tensor,
+    vz: torch.Tensor,
+    *,
+    load_gradient: bool,
+) -> torch.Tensor:
+    """Score the first 100 one-millisecond samples, independently of acceptance.
+
+    A discrete peak can decrease when a delayed collision moves within one
+    tick. Use the incident mechanical energy before typical first contact
+    as the main signal. Divide by mg to express energy as fall height. Keep
+    a smaller, real impulse and peak term, and check late support in blocks
+    so that delaying impact beyond the prefix is not a cheap solution.
+    """
+    if not load_gradient:
+        load, fz = load.detach(), fz.detach()
+    weight = 0.060 * 9.81
+    gap = (height[:31].relu().square() + 0.00004**2).sqrt() - 0.00004
+    fall = gap + (-vz[:31]).relu().square() / (2 * 9.81)
+    energy = torch.log1p(fall.mean(0) / 0.00005)
+    excess = (load - 2 * weight).relu().sum(0) * 0.001
+    impact = torch.log1p((load.amax(0) / 2.0).square()) + torch.log1p(excess / 0.004)
+    support = fz[-30:].unflatten(0, (3, 10)).mean(1) / weight
+    support_cost = torch.log1p((support - 1).square()).mean(0)
+    rest = torch.log1p(
+        (height[-30:] / 0.0001).square() + (vz[-30:] / 0.005).square()
+    ).mean(0)
+    return 6.0 * energy + 0.25 * impact + 2.0 * support_cost + rest
+
+
+def _training_release(
+    env: PrecisionGear, st: torch.Tensor, ctrl: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Differentiable release prefix from live terminal state before auto-reset."""
+    rows = []
+    params = env._step_params()
+    for i in range(10):
+        u = _open_target(ctrl, i)
+        for _ in range(10):
+            f, load, _, _ = env.parts.contact(
+                st[:, env.j : env.nq], st[:, -6:], env.goal
+            )
+            rows.append(
+                torch.stack(
+                    (load, f[:, 2], st[:, env.j + 2] - env.goal[2], st[:, -4]), 1
+                )
+            )
+            w = torch.cat((env.blank, f[:, None, :]), 1)
+            st, _ = env.adjoint.step(st, u, w, params=params)
+    series = torch.stack(rows)
+    return (
+        _impact_cost(*series.unbind(-1), load_gradient=env.load_gradient),
+        series.detach(),
+    )
+
+
 @torch.no_grad()
 def release_gear(
     env: PrecisionGear, ctrl: torch.Tensor, *, opening: float = 0.016
@@ -120,11 +188,7 @@ def release_gear(
     env.adjoint.record_contact_geoms = True
     try:
         for i in range(100):
-            t = min(1.0, (i + 1) / 10)
-            u = ctrl.clone()
-            u[:, 7:] = torch.lerp(
-                ctrl[:, 7:], torch.full_like(ctrl[:, 7:], opening), t * t * (3 - 2 * t)
-            )
+            u = _open_target(ctrl, i, opening)
             targets.append(u)
             for _ in range(10):
                 f, load, depth, _ = env.parts.contact(

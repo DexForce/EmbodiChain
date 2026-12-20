@@ -77,7 +77,7 @@ def _run(args, train, ev, folder):
     revised = args.variant != "original"
     horizon = 64 if _threaded(args) else 16
     if args.gear_credit:
-        holdout = 1400122
+        holdout = 1400123 if args.gear_release else 1400122
         horizon = 32
     segment = 4 if method in ("short", "state_short") else horizon
     if args.variant in ("r11", "r12") and method == "short":
@@ -120,6 +120,7 @@ def _run(args, train, ev, folder):
         gear_brake=args.gear_brake,
         gear_impulse=args.gear_impulse,
         gear_credit=args.gear_credit,
+        gear_release=args.gear_release,
         apg_beta1=cfg.apg_beta1 if cfg.algo == "apg" else None,
         training_episode_steps=train.max_episode_steps,
         controller=getattr(args, "controller", None),
@@ -191,6 +192,7 @@ def _run(args, train, ev, folder):
             or ref.get("gear_brake", False) != args.gear_brake
             or ref.get("gear_impulse", False) != args.gear_impulse
             or ref.get("gear_credit", False) != args.gear_credit
+            or ref.get("gear_release", False) != args.gear_release
         ):
             raise ValueError("Different controller in time reference")
         time_limit = ref["validations"][-1]["train_seconds"]
@@ -428,6 +430,17 @@ def _run(args, train, ev, folder):
         or meta["test"]["sha"] == rows[0]["sha"]
     ):
         raise RuntimeError("Evaluation failed coverage checks")
+    if args.gear_release:
+        meta["release_batches"] = train.release_batches
+        if train.release_metrics:
+            values = torch.stack(train.release_metrics).cpu().numpy()
+            np.savez_compressed(
+                folder / "release.npz",
+                mask=values[..., 0],
+                cost=values[..., 1],
+                peak_n=values[..., 2],
+            )
+            meta["release_worlds"] = int(values[..., 0].sum())
     _put(
         folder / "complete.json",
         dict(
@@ -499,7 +512,14 @@ def main() -> None:
         action="store_true",
         help="Use the paired 32-step gear study with predicted preload and terminal clearance",
     )
+    parser.add_argument(
+        "--gear-release",
+        action="store_true",
+        help="Train with the continuous hold clock and 100 ms of free release",
+    )
     args = parser.parse_args()
+    if args.gear_release and not args.gear_credit:
+        parser.error("--gear-release requires --gear-credit")
     if args.gear_credit and not args.gear_impulse:
         parser.error("--gear-credit requires --gear-impulse")
     if args.gear_impulse and not args.gear_brake:
@@ -628,6 +648,7 @@ def main() -> None:
             brake=args.gear_brake,
             impulse=args.gear_impulse,
             credit=args.gear_credit,
+            release=args.gear_release,
         )
         if args.method == "no_load":
             train.load_gradient = False

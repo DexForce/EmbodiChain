@@ -1326,3 +1326,53 @@ def test_gear_seat_rejects_false_support_and_transient_overload() -> None:
     trace["yaw"][-1, 6] = 0.06
     masks = seat_checks(trace, torch.full((7,), 5.0), 0.5886)
     assert torch.stack(list(masks.values())).all(0).tolist() == [True] + [False] * 6
+
+
+def test_release_clock_and_axial_corrections() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import (
+        PrecisionGear,
+        _drift_cost,
+    )
+
+    env = PrecisionGear.__new__(PrecisionGear)
+    env.impulse = env.release = True
+    phase = env._observation_phase(torch.tensor([150, 200, 250]))
+    assert phase.tolist() == pytest.approx([1, 4 / 3, 5 / 3])
+    h = torch.tensor([0.0001, -0.0001])
+    request = torch.tensor([-0.02, 0.02], requires_grad=True)
+    drift = _drift_cost(h, h / 10, request)
+    assert (drift > 0).all()
+    assert (torch.autograd.grad(drift.sum(), request)[0] * request > 0).all()
+    assert (_drift_cost(h, -h / 10, -request) == 0).all()
+
+
+def test_release_samples_impact_and_preserves_motion_gradient() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.gear_release import (
+        _impact_cost,
+        _open_target,
+    )
+
+    ctrl = torch.zeros(2, 9, requires_grad=True)
+    u = _open_target(ctrl, 9)
+    assert torch.equal(u[:, :7], ctrl[:, :7])
+    assert (u[:, 7:] == 0.016).all() and not ctrl.any()
+    assert (torch.autograd.grad(u.sum(), ctrl)[0][:, :7] == 1).all()
+    load = torch.zeros(100, 2)
+    load[41, 1] = 6.0
+    load[70:] = 0.5886
+    load.requires_grad_()
+    height = torch.full_like(load, 0.0001, requires_grad=True)
+    vz = torch.full_like(load, -0.01, requires_grad=True)
+    full = _impact_cost(load, load, height, vz, load_gradient=True)
+    cut = _impact_cost(load, load, height, vz, load_gradient=False)
+    assert torch.equal(full, cut) and full[1] > full[0]
+    assert torch.autograd.grad(full.sum(), load)[0][41, 1] > 0
+    force, dz, dv = torch.autograd.grad(
+        cut.sum(), (load, height, vz), allow_unused=True
+    )
+    assert force is None and (dz[:31] > 0).all() and (dv[:31] < 0).all()
+    unsupported = load.detach().clone()
+    unsupported[80:90] = 0
+    assert (
+        _impact_cost(load, unsupported, height, vz, load_gradient=False) > cut
+    ).all()
