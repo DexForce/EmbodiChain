@@ -141,10 +141,18 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
 
     assert "anymal-c-newton-velocity" in by_id
     assert "microduck-walking" in by_id
+    # RP1 registry entry is not advertised as session-ready without reference resources;
+    # the bundled rp1_loaded_step_up capability owns self-preparing RP1 step-up.
+    assert "rp1-partymimic-sparse5" not in by_id
+    assert "rp1_loaded_step_up" in by_id
+    assert by_id["rp1_loaded_step_up"]["robot_id"] == "RoboPartyRP1"
 
     # Filtering by robot_id / variant / family
     g1_only = _call_tool(server, "list_capabilities", {"robot_id": "UnitreeG1"})
     assert [c["id"] for c in g1_only] == ["g1-flat-ppo-newton"]
+
+    rp1_only = _call_tool(server, "list_capabilities", {"robot_id": "RoboPartyRP1"})
+    assert [c["id"] for c in rp1_only] == ["rp1_loaded_step_up"]
 
     fr3_only = _call_tool(
         server, "list_capabilities", {"robot_id": "Franka", "variant": "fr3"}
@@ -338,6 +346,124 @@ def test_execute_episodic_capability_waits_for_controllers_idle_and_checks_outco
     assert step_calls == [
         {"action": "step", "dt": 0.005, "steps": 5000, "until": "controllers_idle"}
     ]
+
+
+def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_without_busy(
+    tmp_path: Path,
+) -> None:
+    """ControlHub failed/paused states propagate without silent 'done', and finite
+    episodic adapters without busy() step to their declared horizon."""
+    pytest.importorskip("mcp.server")
+    from embodichain.mcp import capabilities as mcp_caps
+
+    caps_dir = tmp_path / "caps"
+    caps_dir.mkdir()
+    (caps_dir / "vel_policy.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "id": "vel_policy",
+                "execution_mode": "continuous",
+                "default_duration_s": 2.0,
+                "entrypoint": "pkg:VelAdapter",
+                "roles": {"robot": "articulation"},
+                "commands": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (caps_dir / "finite_clip.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "id": "finite_clip",
+                "execution_mode": "episodic",
+                "default_duration_s": 4.0,
+                "entrypoint": "pkg:FiniteClipAdapter",
+                "roles": {"robot": "articulation"},
+                "commands": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # Case 1: Continuous policy fails on tick 0 with adapter_report=None.
+    session_fail = Mock()
+
+    def invoke_fail(module: str, **kwargs: Any) -> dict[str, Any]:
+        if module == mcp_caps._CONTROL:
+            if kwargs["action"] == "status" and kwargs.get("robot") is None:
+                return {
+                    "physics_dt": 0.005,
+                    "controllers": [{"robot": "/g1", "state": "running", "busy": None}],
+                }
+            if kwargs["action"] == "step":
+                return {"steps": 400}
+            if kwargs["action"] == "status" and kwargs.get("robot") == "/g1":
+                return {
+                    "state": "failed",
+                    "reason": "ValueError: non-finite link velocity",
+                    "control_step": 0,
+                    "adapter_report": None,
+                    "metrics": {},
+                }
+        return {"ok": True}
+
+    session_fail.invoke.side_effect = invoke_fail
+    server_fail = mcp_caps.create_server(
+        session_fail, caps_dir, tmp_path / "data1", include_registry=False
+    )
+    failed_res = _call_tool(
+        server_fail,
+        "execute_capability",
+        {"capability": "vel_policy", "robot": "/g1", "duration_s": 2.0},
+    )
+    assert failed_res["state"] == "failed"
+    assert failed_res["error"] == "ValueError: non-finite link velocity"
+    assert failed_res["control_steps"] == 0
+
+    # Case 2: Finite episodic adapter without busy() (busy=None) steps to declared 4.0s horizon.
+    session_finite = Mock()
+
+    def invoke_finite(module: str, **kwargs: Any) -> dict[str, Any]:
+        if module == mcp_caps._CONTROL:
+            if kwargs["action"] == "status" and kwargs.get("robot") is None:
+                return {
+                    "physics_dt": 0.005,
+                    "controllers": [
+                        {"robot": "/duck", "state": "running", "busy": None}
+                    ],
+                }
+            if kwargs["action"] == "step":
+                return {"steps": kwargs["steps"]}
+            if kwargs["action"] == "status" and kwargs.get("robot") == "/duck":
+                return {
+                    "state": "paused",
+                    "reason": "behavior complete",
+                    "control_step": 200,
+                    "adapter_report": None,
+                    "metrics": {},
+                }
+        return {"ok": True}
+
+    session_finite.invoke.side_effect = invoke_finite
+    server_finite = mcp_caps.create_server(
+        session_finite, caps_dir, tmp_path / "data2", include_registry=False
+    )
+    finite_res = _call_tool(
+        server_finite,
+        "execute_capability",
+        {"capability": "finite_clip", "robot": "/duck"},
+    )
+    assert finite_res["state"] == "done"
+    assert finite_res["steps"] == 800
+    assert finite_res["control_steps"] == 200
+    step_calls = [
+        call.kwargs
+        for call in session_finite.invoke.call_args_list
+        if call.args == (mcp_caps._CONTROL,) and call.kwargs.get("action") == "step"
+    ]
+    assert step_calls == [{"action": "step", "dt": 0.005, "steps": 800}]
 
 
 def test_mcp_capabilities_module_stays_simulation_free() -> None:

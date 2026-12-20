@@ -180,20 +180,37 @@ class ComposedRobotPolicy:
         gpu_id: int = 0,
         enable_ground_plane: bool = True,
         visualization: Any | None = None,
+        physics_config: Mapping[str, Any] | Any | None = None,
     ) -> SimulationManagerCfg:
         """Build a :class:`SimulationManagerCfg` aligned with this policy's physics."""
+        from embodichain.lab.gym.utils.gym_utils import _physics_cfg_from_dict
         from embodichain.lab.sim import SimulationManagerCfg
         from embodichain.lab.sim.cfg import (
             DefaultPhysicsCfg,
             NewtonPhysicsCfg,
+            PhysicsBackendCfg,
             RenderCfg,
         )
 
-        physics_cfg = (
-            NewtonPhysicsCfg(physics_dt=self.control_timing.physics_dt)
-            if self.physics_backend == "newton"
-            else DefaultPhysicsCfg(physics_dt=self.control_timing.physics_dt)
-        )
+        resolved_physics = physics_config
+        if resolved_physics is None:
+            resolved_physics = self.policy_overrides.get("physics_config")
+        if resolved_physics is None:
+            resolved_physics = self.policy_spec.provider_config.get("physics_config")
+
+        if isinstance(resolved_physics, PhysicsBackendCfg):
+            physics_cfg: PhysicsBackendCfg = deepcopy(resolved_physics)
+            physics_cfg.physics_dt = self.control_timing.physics_dt
+        elif isinstance(resolved_physics, Mapping):
+            raw_physics = deepcopy(dict(resolved_physics))
+            raw_physics["physics_dt"] = self.control_timing.physics_dt
+            physics_cfg = _physics_cfg_from_dict(self.physics_backend, raw_physics)
+        else:
+            physics_cfg = (
+                NewtonPhysicsCfg(physics_dt=self.control_timing.physics_dt)
+                if self.physics_backend == "newton"
+                else DefaultPhysicsCfg(physics_dt=self.control_timing.physics_dt)
+            )
         kwargs: dict[str, Any] = {
             "headless": headless,
             "sim_device": sim_device,

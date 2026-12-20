@@ -39,7 +39,7 @@ Installing `embodichain[extensions]` registers official policies via the
 |---|---|---|---|---|---|---|
 | `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Yes |
 | `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Yes |
-| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |
+| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Via `rp1_loaded_step_up` |
 | `microduck-walking`* | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
 | `microduck-velstand` | `MicroDuck` | `onnx_controller` | `continuous` | `newton` | 50 Hz | Yes |
 | `microduck-standup` | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Yes |

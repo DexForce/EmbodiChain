@@ -63,9 +63,9 @@ class PlaygroundResult:
     mode: str
     reason: str
     physics_backend: str
-    simulation_time: float = 0.0
-    simulation_steps: int = 0
-    control_steps: int = 0
+    simulation_time: float | None = 0.0
+    simulation_steps: int | None = 0
+    control_steps: int | None = 0
     episodes: tuple[Mapping[str, Any], ...] = ()
     metrics: Mapping[str, float] = field(default_factory=dict)
     report_path: Path | None = None
@@ -232,6 +232,25 @@ class NativeGymPlaygroundSession:
             effective_duration = 20.0
 
         is_viewer = (opts.viewer and not opts.headless) or opts.web
+        if not is_viewer:
+            unsupported = [
+                flag
+                for flag, val in (
+                    ("--control-steps", effective_steps),
+                    ("--duration", effective_duration),
+                    ("--command", effective_command),
+                    ("--termination-behavior", opts.termination_behavior),
+                )
+                if val is not None
+            ]
+            if unsupported:
+                raise ValueError(
+                    f"{', '.join(unsupported)} are not supported by headless native "
+                    "Gym evaluation (which runs episode-based rollouts via --episodes). "
+                    "Use --viewer / --web, or omit --episodes with --num-envs 1 on a "
+                    "supported flat-velocity RL run."
+                )
+
         term_behavior: str | None = None
         if is_viewer and opts.termination_behavior is not None:
             term_behavior = (
@@ -260,12 +279,10 @@ class NativeGymPlaygroundSession:
             episodes=effective_episodes,
             num_envs=opts.num_envs,
             episode_allocation="first_completed",
-            control_steps=effective_steps if is_viewer else None,
-            duration=effective_duration if is_viewer else None,
+            control_steps=effective_steps,
+            duration=effective_duration,
             command=(
-                list(effective_command)
-                if (is_viewer and effective_command is not None)
-                else None
+                list(effective_command) if effective_command is not None else None
             ),
             keymap=opts.keymap if is_viewer else None,
             device=opts.device,
@@ -288,15 +305,47 @@ class NativeGymPlaygroundSession:
         report_path = eval_cli.run(eval_args)
         payload = json.loads(report_path.read_text(encoding="utf-8"))
         res = payload.get("result", {})
-        raw_episodes = res.get("episodes")
-        ep_tuple: tuple[Mapping[str, Any], ...] = (
-            tuple(raw_episodes) if isinstance(raw_episodes, list) else ()
-        )
+        report_mode = payload.get("mode")
         metrics = {
             k: float(v)
             for k, v in (res.get("metrics") or {}).items()
             if isinstance(v, (int, float)) and not isinstance(v, bool)
         }
+        if report_mode == "headless" or "episode_outcomes" in res:
+            raw_outcomes = res.get("episode_outcomes")
+            ep_tuple: tuple[Mapping[str, Any], ...] = (
+                tuple(raw_outcomes) if isinstance(raw_outcomes, list) else ()
+            )
+            ep_count = res.get("episodes")
+            default_reason = (
+                f"{ep_count} episodes completed"
+                if isinstance(ep_count, int)
+                else "completed"
+            )
+            sim_time = (
+                float(res["simulation_time"]) if "simulation_time" in res else None
+            )
+            sim_steps = (
+                int(res["simulation_steps"]) if "simulation_steps" in res else None
+            )
+            ctrl_steps = int(res["control_steps"]) if "control_steps" in res else None
+            return PlaygroundResult(
+                policy_id=self._policy_id,
+                robot_id=self._robot_id,
+                variant=self._variant,
+                mode=_mode_label(opts),
+                reason=str(res.get("reason", default_reason)),
+                physics_backend=self._physics_backend,
+                simulation_time=sim_time,
+                simulation_steps=sim_steps,
+                control_steps=ctrl_steps,
+                episodes=ep_tuple,
+                metrics=metrics,
+                report_path=report_path,
+            )
+
+        raw_episodes = res.get("episodes")
+        ep_tuple = tuple(raw_episodes) if isinstance(raw_episodes, list) else ()
         return PlaygroundResult(
             policy_id=self._policy_id,
             robot_id=self._robot_id,
@@ -304,9 +353,15 @@ class NativeGymPlaygroundSession:
             mode=_mode_label(opts),
             reason=str(res.get("reason", "completed")),
             physics_backend=self._physics_backend,
-            simulation_time=float(res.get("simulation_time", 0.0)),
-            simulation_steps=int(res.get("simulation_steps", 0)),
-            control_steps=int(res.get("control_steps", 0)),
+            simulation_time=(
+                float(res["simulation_time"]) if "simulation_time" in res else None
+            ),
+            simulation_steps=(
+                int(res["simulation_steps"]) if "simulation_steps" in res else None
+            ),
+            control_steps=(
+                int(res["control_steps"]) if "control_steps" in res else None
+            ),
             episodes=ep_tuple,
             metrics=metrics,
             report_path=report_path,
@@ -439,11 +494,13 @@ class SimulationPlaygroundSession:
         controller: RobotPolicyController,
         options: PlaygroundRunOptions,
         scene_setup: Callable[[Any, Any], None] | None = None,
+        physics_config: Mapping[str, Any] | Any | None = None,
     ) -> None:
         self._composed = composed
         self._controller = controller
         self._options = options
         self._scene_setup = scene_setup
+        self._physics_config = physics_config
         self._sim: Any | None = None
         self._robot: Any | None = None
         self._command = (
@@ -474,17 +531,20 @@ class SimulationPlaygroundSession:
         opts = self._options
         visualization = None
         if opts.web:
-            from embodichain.lab.visualization import DexSimWebCfg, VisualizationCfg
+            from embodichain.lab.visualization.cli import visualization_cfg_from_args
 
-            web_kwargs: dict[str, Any] = {}
             if opts.web_host is not None:
-                web_kwargs["host"] = opts.web_host
-            if opts.web_port is not None:
-                web_kwargs["port"] = opts.web_port
-            visualization = VisualizationCfg(
-                backend="dexsim_web",
-                dexsim_web=DexSimWebCfg(**web_kwargs),
+                raise ValueError(
+                    "WebRTC (--web) does not support overriding web_host; "
+                    "configure --web-port and --web-fps instead."
+                )
+            vis_args = argparse.Namespace(
+                web=True,
+                viser=False,
+                web_port=opts.web_port,
+                web_fps=opts.extra.get("web_fps"),
             )
+            visualization = visualization_cfg_from_args(vis_args)
         sim_device = (
             "cuda:0" if opts.sim_device == "gpu" else (opts.sim_device or "cpu")
         )
@@ -496,6 +556,7 @@ class SimulationPlaygroundSession:
             sim_device=sim_device,
             gpu_id=opts.gpu_id,
             visualization=visualization,
+            physics_config=self._physics_config,
         )
         sim = SimulationManager(sim_cfg)
         try:
@@ -647,6 +708,129 @@ def _infer_local_run_metadata(run_dir: Path) -> tuple[str, str, str]:
     return run_dir.name, robot_id, physics
 
 
+def _try_build_local_flat_velocity_session(
+    run_dir: Path,
+    *,
+    robot: str | None,
+    variant: str | None,
+    robot_overrides: Mapping[str, Any] | None,
+    policy_overrides: Mapping[str, Any] | None,
+    options: PlaygroundRunOptions,
+) -> PlaygroundSession | None:
+    """Route single-env headless flat-velocity local runs to SimulationPlaygroundSession."""
+    if not (
+        options.headless
+        and options.episodes is None
+        and options.num_envs in (None, 1)
+        and any(
+            value is not None
+            for value in (options.command, options.control_steps, options.duration)
+        )
+    ):
+        return None
+
+    from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
+    from embodichain.policy_registry import (
+        PolicyInterfaceSpec,
+        PolicyRuntimeSpec,
+        PolicySpec,
+        RobotBindingSpec,
+    )
+    from embodichain.utils.utility import load_config
+
+    try:
+        from embodichain.extensions.models.policy.flat_velocity_rl import (
+            ENV_ID_TO_TASK_KEY,
+        )
+    except ImportError:
+        return None
+
+    manifest = RunManifest.load(run_dir)
+    gym_path = manifest.configs.get("gym")
+    train_path = manifest.configs.get("train")
+    if gym_path is None or train_path is None or not gym_path.is_file():
+        return None
+    gym_cfg = load_config(gym_path)
+    if not isinstance(gym_cfg, Mapping):
+        return None
+    env_id = gym_cfg.get("id")
+    if not isinstance(env_id, str) or env_id not in ENV_ID_TO_TASK_KEY:
+        return None
+
+    physics_backend = options.physics_backend or str(gym_cfg.get("physics", "default"))
+    physics_block = gym_cfg.get("physics_config")
+    physics_dt = (
+        float(physics_block.get("physics_dt", 0.005))
+        if isinstance(physics_block, Mapping)
+        else 0.005
+    )
+    env_block = gym_cfg.get("env")
+    sim_steps_per_control = (
+        int(env_block.get("sim_steps_per_control", 4))
+        if isinstance(env_block, Mapping)
+        else 4
+    )
+    robot_block = gym_cfg.get("robot")
+    inferred_robot = (
+        str(robot_block["class_type"])
+        if isinstance(robot_block, Mapping) and robot_block.get("class_type")
+        else None
+    )
+    effective_robot = robot or inferred_robot
+    if not effective_robot:
+        return None
+
+    provider_config: dict[str, Any] = {
+        "run_dir": str(run_dir),
+        "task_key": ENV_ID_TO_TASK_KEY[env_id],
+        "env_id": env_id,
+    }
+    if isinstance(physics_block, Mapping):
+        provider_config["physics_config"] = dict(physics_block)
+
+    spec = PolicySpec(
+        policy_id=run_dir.name,
+        title=f"Local RL Run ({run_dir.name})",
+        description=f"Local flat-velocity RL run for {env_id}.",
+        family="rl_bundle",
+        provider_path=(
+            "embodichain.extensions.models.policy._providers.rl_bundle:RLBundleProvider"
+        ),
+        robot=RobotBindingSpec(robot_id=effective_robot),
+        runtime=PolicyRuntimeSpec(
+            physics_backends=(physics_backend,),
+            default_physics_backend=physics_backend,
+            physics_dt=physics_dt,
+            sim_steps_per_control=sim_steps_per_control,
+            supports_viewer=True,
+            supports_web=True,
+            supports_headless=True,
+            supports_session_attach=True,
+            scene_mode="task_env",
+            default_task_id=env_id,
+        ),
+        interface=PolicyInterfaceSpec(
+            kind="velocity_command",
+            execution_mode="continuous",
+            command_fields=("vx_mps", "vy_mps", "yaw_rate_radps"),
+            default_duration_s=10.0,
+        ),
+        source="local",
+        status="experimental",
+        provider_config=provider_config,
+    )
+    composed = compose_robot_policy(
+        effective_robot,
+        spec,
+        variant=variant,
+        physics_backend=physics_backend,
+        robot_overrides=robot_overrides,
+        policy_overrides=policy_overrides,
+        cache_dir=options.cache_dir,
+    )
+    return composed.create_playground(options)
+
+
 def _merge_options(
     base: PlaygroundRunOptions, override: PlaygroundRunOptions | None
 ) -> PlaygroundRunOptions:
@@ -691,6 +875,17 @@ def run_playground(
                 "run_dir cannot be combined with config, manifest, or policy."
             )
         resolved_run = Path(run_dir).expanduser().resolve()
+        standalone = _try_build_local_flat_velocity_session(
+            resolved_run,
+            robot=robot,
+            variant=variant,
+            robot_overrides=robot_overrides,
+            policy_overrides=policy_overrides,
+            options=opts,
+        )
+        if standalone is not None:
+            with standalone as session:
+                return session.run()
         policy_id, inferred_robot, physics = _infer_local_run_metadata(resolved_run)
         with NativeGymPlaygroundSession(
             policy_id=policy_id,

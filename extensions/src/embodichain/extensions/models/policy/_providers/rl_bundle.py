@@ -64,6 +64,23 @@ def _resolve_bundle_files(run_dir: Path) -> dict[str, Path]:
     return paths
 
 
+def _load_bundle_physics_config(
+    artifacts: PreparedArtifacts,
+) -> Mapping[str, Any] | None:
+    """Extract ``physics_config`` from a bundle's packaged Gym env config if present."""
+    env_cfg_path = artifacts.paths.get("env_config")
+    if env_cfg_path is None or not env_cfg_path.is_file():
+        return None
+    from embodichain.utils.utility import load_config
+
+    loaded = load_config(env_cfg_path)
+    if isinstance(loaded, Mapping):
+        physics_cfg = loaded.get("physics_config")
+        if isinstance(physics_cfg, Mapping):
+            return dict(physics_cfg)
+    return None
+
+
 class RLBundleProvider:
     """Serve official ``DexForceAI/embodichain_model`` and local RL run bundles."""
 
@@ -263,6 +280,7 @@ class RLBundleProvider:
         if (
             options.headless
             and options.episodes is None
+            and options.num_envs in (None, 1)
             and any(
                 value is not None
                 for value in (options.command, options.control_steps, options.duration)
@@ -281,6 +299,7 @@ class RLBundleProvider:
                 composed=composed,
                 controller=controller,
                 options=options,
+                physics_config=_load_bundle_physics_config(artifacts),
             )
         return NativeGymPlaygroundSession(
             policy_id=composed.policy_spec.policy_id,

@@ -257,13 +257,40 @@ class PartyMimicProvider:
     ) -> SessionCapabilitySpec:
         del device, output_dir
         spec = composed.policy_spec
-        resources: dict[str, str] = {}
-        clip = composed.policy_overrides.get("reference_clip")
-        mjcf = composed.policy_overrides.get("reference_mjcf")
-        if clip is not None:
-            resources["reference_clip"] = str(Path(clip).expanduser().resolve())
-        if mjcf is not None:
-            resources["reference_mjcf"] = str(Path(mjcf).expanduser().resolve())
+        clip_raw = composed.policy_overrides.get(
+            "reference_clip"
+        ) or artifacts.paths.get("reference_clip")
+        mjcf_raw = composed.policy_overrides.get(
+            "reference_mjcf"
+        ) or artifacts.paths.get("reference_mjcf")
+        missing_names = [
+            name
+            for name, value in (
+                ("reference_clip", clip_raw),
+                ("reference_mjcf", mjcf_raw),
+            )
+            if value is None
+        ]
+        if missing_names:
+            raise ValueError(
+                "RP1ClipAdapter requires both reference_clip and reference_mjcf "
+                f"(missing: {', '.join(missing_names)}). Supply them via "
+                "policy_overrides or prepare the 'rp1_loaded_step_up' capability."
+            )
+        clip_path = Path(clip_raw).expanduser().resolve()
+        mjcf_path = Path(mjcf_raw).expanduser().resolve()
+        for name, path in (
+            ("reference_clip", clip_path),
+            ("reference_mjcf", mjcf_path),
+        ):
+            if not path.is_file():
+                raise FileNotFoundError(
+                    f"RP1ClipAdapter {name} file does not exist: {path}"
+                )
+        resources = {
+            "reference_clip": str(clip_path),
+            "reference_mjcf": str(mjcf_path),
+        }
         capability = {
             "schema_version": 1,
             "id": spec.policy_id,

@@ -775,11 +775,19 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         print(json.dumps(result.to_dict(), indent=2))
         return
 
+    sim_time_text = (
+        f"{result.simulation_time:.2f}s"
+        if result.simulation_time is not None
+        else "n/a"
+    )
+    ctrl_steps_text = (
+        str(result.control_steps) if result.control_steps is not None else "n/a"
+    )
     print(
         f"Playground finished: policy={result.policy_id}, robot={result.robot_id}, "
         f"mode={result.mode}, physics={result.physics_backend}, "
-        f"reason={result.reason}, sim_time={result.simulation_time:.2f}s, "
-        f"control_steps={result.control_steps}"
+        f"reason={result.reason}, sim_time={sim_time_text}, "
+        f"control_steps={ctrl_steps_text}"
     )
     if result.report_path is not None:
         print(f"  report: {result.report_path}")

@@ -273,44 +273,102 @@ def create_server(
 
         status = call(_CONTROL, action="status")
         dt = float(status["physics_dt"])
-        if execution_mode == "continuous":
-            if steps is not None:
-                step_budget = min(int(steps), max_steps)
-            else:
-                target_s = float(
-                    duration_s if duration_s is not None else (default_dur or 5.0)
-                )
-                step_budget = min(max(1, math.ceil(target_s / dt)), max_steps)
-            stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
-        else:
-            step_budget = min(int(steps), max_steps) if steps is not None else max_steps
-            stepped = call(
-                _CONTROL,
-                action="step",
-                dt=dt,
-                steps=step_budget,
-                until="controllers_idle",
+        controllers_list = status.get("controllers")
+        target_pre: Mapping[str, Any] | None = None
+        if isinstance(controllers_list, Sequence):
+            target_pre = next(
+                (
+                    entry
+                    for entry in controllers_list
+                    if isinstance(entry, Mapping) and entry.get("robot") == robot
+                ),
+                None,
             )
 
+        def _horizon_budget(fallback_s: float | None) -> int:
+            if steps is not None:
+                return min(max(1, int(steps)), max_steps)
+            target_s = duration_s if duration_s is not None else default_dur
+            if target_s is None:
+                target_s = fallback_s
+            if target_s is None:
+                return max_steps
+            return min(max(1, math.ceil(float(target_s) / dt)), max_steps)
+
+        if execution_mode == "continuous":
+            step_budget = _horizon_budget(fallback_s=5.0)
+            stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
+        else:
+            # Adapters without a ``busy()`` hook report ``busy: None`` in ControlHub
+            # and would cause ``until="controllers_idle"`` to exit after one physics
+            # step. Advance them to their declared horizon instead.
+            adapter_has_busy = (target_pre is None) or (
+                target_pre.get("busy") is not None
+            )
+            if adapter_has_busy:
+                if steps is not None:
+                    step_budget = min(max(1, int(steps)), max_steps)
+                elif duration_s is not None:
+                    step_budget = min(
+                        max(1, math.ceil(float(duration_s) / dt)), max_steps
+                    )
+                else:
+                    step_budget = max_steps
+                stepped = call(
+                    _CONTROL,
+                    action="step",
+                    dt=dt,
+                    steps=step_budget,
+                    until="controllers_idle",
+                )
+            else:
+                step_budget = _horizon_budget(fallback_s=None)
+                stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
+
         robot_status = call(_CONTROL, action="status", robot=robot)
+        hub_state = robot_status.get("state")
+        hub_reason = robot_status.get("reason")
         report = robot_status.get("adapter_report") or {}
         outcome = report.get("outcome") or robot_status.get("metrics") or {}
-        state = report.get("state") or (
-            "done" if execution_mode == "continuous" else "running"
-        )
+        error = report.get("error")
+        report_state = report.get("state")
+
+        if hub_state == "failed":
+            state = "failed"
+            error = error or hub_reason or "controller failed"
+        elif hub_state == "paused" and execution_mode == "continuous":
+            state = "paused"
+            error = error or hub_reason
+        elif report_state == "failed":
+            state = "failed"
+            error = error or hub_reason
+        elif execution_mode == "continuous":
+            state = "done"
+        elif report_state:
+            state = str(report_state)
+        elif hub_state == "paused":
+            state = "done"
+        else:
+            state = "running"
+
         if (
             state == "done"
             and isinstance(outcome, Mapping)
             and outcome.get("grasped") is False
         ):
             state = "failed"
-        return {
+        result: dict[str, Any] = {
             "state": state,
             "execution_mode": execution_mode,
             "steps": stepped.get("steps", step_budget),
-            "error": report.get("error"),
+            "error": error,
             "outcome": outcome,
         }
+        if hub_reason is not None:
+            result["reason"] = hub_reason
+        if "control_step" in robot_status:
+            result["control_steps"] = robot_status["control_step"]
+        return result
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
     def controller_status(robot: str | None = None) -> dict[str, Any]:

@@ -187,11 +187,28 @@ def test_rl_bundle_provider_capability_and_playground_session(
     )
     assert isinstance(pg, NativeGymPlaygroundSession)
 
-    # Headless native eval must not forward viewer-only keymap to eval_cli.
+    # Headless native eval must reject viewer-only limits/commands instead of dropping them.
+    with pytest.raises(ValueError, match="--control-steps.*--command"):
+        pg.run(control_steps=1, command=(0.7, 0.0, 0.0))
+
+    # Headless native eval must preserve episode_outcomes and distinguish unavailable counters.
     captured_args: dict[str, Any] = {}
     report_file = tmp_path / "evaluation.json"
     report_file.write_text(
-        json.dumps({"result": {"reason": "completed"}}), encoding="utf-8"
+        json.dumps(
+            {
+                "mode": "headless",
+                "result": {
+                    "episodes": 2,
+                    "metrics": {"episode_return": 12.5},
+                    "episode_outcomes": [
+                        {"terminated": False, "truncated": True},
+                        {"terminated": True, "truncated": False},
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
     )
 
     from embodichain.learning.rl.policy_evaluation import cli as eval_cli
@@ -204,14 +221,244 @@ def test_rl_bundle_provider_capability_and_playground_session(
             return report_file
 
         eval_cli.run = _fake_eval_run  # type: ignore[assignment]
-        pg.run(episodes=1)
+        summary = pg.run(episodes=2)
     finally:
         eval_cli.run = orig_run  # type: ignore[assignment]
 
     assert captured_args["viewer"] is False
     assert captured_args["keymap"] is None
     assert captured_args["termination_behavior"] is None
-    assert captured_args["episodes"] == 1
+    assert captured_args["episodes"] == 2
+    assert len(summary.episodes) == 2
+    assert summary.episodes[0]["truncated"] is True
+    assert summary.control_steps is None
+    assert summary.simulation_steps is None
+    assert summary.simulation_time is None
+    assert summary.metrics["episode_return"] == 12.5
+
+
+def test_g1_standalone_session_preserves_newton_constraint_budget(
+    official_registries: None, tmp_path: Path
+) -> None:
+    """Standalone G1 sessions keep num_substeps=1 and njmax=1024 from catalog & bundle."""
+    composed = _fake_composed("g1-flat-ppo-newton", tmp_path)
+    sim_cfg = composed.build_sim_cfg(headless=True, sim_device="cpu")
+    assert sim_cfg.physics_cfg.num_substeps == 1
+    assert sim_cfg.physics_cfg.solver_cfg["mujoco_options"]["njmax"] == 1024
+    dex_cfg = sim_cfg.physics_cfg.to_dexsim_cfg(0)
+    assert dex_cfg.num_substeps == 1
+    assert dex_cfg.solver_cfg.mujoco_options["njmax"] == 1024
+
+    # Bundle env_config physics_config overrides flow into SimulationPlaygroundSession.
+    run_dir = tmp_path / "g1_run"
+    (run_dir / "configs").mkdir(parents=True)
+    ckpt = run_dir / "checkpoint.pt"
+    ckpt.write_bytes(b"weights")
+    train_cfg = run_dir / "configs" / "train.yaml"
+    train_cfg.write_text("policy: {}\n", encoding="utf-8")
+    env_cfg = run_dir / "configs" / "env.yaml"
+    env_cfg.write_text(
+        "id: UnitreeG1FlatRL-v1\n"
+        "physics: newton\n"
+        "physics_config:\n"
+        "  num_substeps: 1\n"
+        "  solver_cfg:\n"
+        "    solver_type: dexuni\n"
+        "    mujoco_options:\n"
+        "      njmax: 2048\n",
+        encoding="utf-8",
+    )
+    provider = RLBundleProvider()
+    artifacts = PreparedArtifacts(
+        cache_dir=run_dir,
+        paths={
+            "run_dir": run_dir,
+            "checkpoint": ckpt,
+            "train_config": train_cfg,
+            "env_config": env_cfg,
+        },
+    )
+    pg = provider.create_playground_session(
+        composed,
+        artifacts=artifacts,
+        options=PlaygroundRunOptions(
+            headless=True,
+            viewer=False,
+            control_steps=10,
+            command=(0.7, 0.0, 0.0),
+        ),
+    )
+    assert isinstance(pg, SimulationPlaygroundSession)
+    bundle_sim_cfg = composed.build_sim_cfg(
+        headless=True, sim_device="cpu", physics_config=pg._physics_config
+    )
+    assert bundle_sim_cfg.physics_cfg.solver_cfg["mujoco_options"]["njmax"] == 2048
+
+
+def test_local_flat_velocity_run_dir_honors_headless_steps_and_command(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """run_playground(run_dir=...) routes single-env flat-velocity headless limits cleanly."""
+    from embodichain.lab.policy import playground as pg_mod
+
+    run_dir = tmp_path / "local_g1"
+    (run_dir / "configs").mkdir(parents=True)
+    ckpt = run_dir / "model_100.pt"
+    ckpt.write_bytes(b"weights")
+    (run_dir / "configs" / "train.yaml").write_text("policy: {}\n", encoding="utf-8")
+    (run_dir / "configs" / "env.yaml").write_text(
+        "id: UnitreeG1FlatRL-v1\n"
+        "physics: newton\n"
+        "robot:\n"
+        "  class_type: UnitreeG1\n"
+        "physics_config:\n"
+        "  physics_dt: 0.005\n"
+        "  num_substeps: 1\n"
+        "  solver_cfg:\n"
+        "    solver_type: dexuni\n"
+        "    mujoco_options:\n"
+        "      njmax: 1024\n"
+        "env:\n"
+        "  sim_steps_per_control: 4\n",
+        encoding="utf-8",
+    )
+    (run_dir / "run-manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "configs": {"train": "configs/train.yaml", "gym": "configs/env.yaml"},
+                "checkpoints": {"latest": "model_100.pt"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    from embodichain.lab.policy import composition as comp_mod
+
+    monkeypatch.setattr(
+        comp_mod,
+        "resolve_robot_cfg",
+        lambda robot_id, overrides=None, *, variant=None: SimpleNamespace(
+            uid="robot", validate=lambda: None
+        ),
+    )
+
+    session = pg_mod._try_build_local_flat_velocity_session(
+        run_dir,
+        robot=None,
+        variant=None,
+        robot_overrides=None,
+        policy_overrides=None,
+        options=PlaygroundRunOptions(
+            viewer=False,
+            headless=True,
+            num_envs=1,
+            control_steps=1,
+            command=(0.7, 0.0, 0.0),
+        ),
+    )
+    assert isinstance(session, SimulationPlaygroundSession)
+    sim_cfg = session._composed.build_sim_cfg(
+        headless=True, sim_device="cpu", physics_config=session._physics_config
+    )
+    assert sim_cfg.physics_cfg.solver_cfg["mujoco_options"]["njmax"] == 1024
+    assert session._options.control_steps == 1
+    assert session._command == (0.7, 0.0, 0.0)
+
+
+def test_simulation_playground_webrtc_builds_valid_visualization_cfg(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SimulationPlaygroundSession --web uses visualization_cfg_from_args cleanly."""
+    from embodichain.lab.sim import sim_manager as sim_manager_mod
+
+    composed = _fake_composed("microduck-standup", tmp_path)
+    captured_sim_cfgs: list[Any] = []
+
+    class _FakeSimManager:
+        def __init__(self, cfg: Any) -> None:
+            captured_sim_cfgs.append(cfg)
+            self.is_viewer_open = False
+
+        def add_robot(self, *, cfg: Any) -> Any:
+            return SimpleNamespace(cfg=cfg)
+
+        def prepare(self) -> None:
+            return None
+
+        def open_viewer(self) -> None:
+            return None
+
+        def destroy(self, *, exit_process: bool = False) -> None:
+            del exit_process
+
+    class _FakeController:
+        def bind(self, robot: Any, *, sim: Any = None, env: Any = None) -> None:
+            del robot, sim, env
+
+        def reset(self, *, command: Any = None) -> None:
+            del command
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(sim_manager_mod, "SimulationManager", _FakeSimManager)
+
+    opts = PlaygroundRunOptions(
+        viewer=False,
+        web=True,
+        headless=False,
+        web_port=8899,
+        extra={"web_fps": 20.0},
+    )
+    with SimulationPlaygroundSession(
+        composed=composed, controller=_FakeController(), options=opts
+    ):
+        pass
+
+    assert len(captured_sim_cfgs) == 1
+    vis = captured_sim_cfgs[0].visualization
+    assert vis.backend == "dexsim-web"
+    assert vis.web.port == 8899
+    assert vis.web.fps == 20.0
+
+
+def test_partymimic_requires_both_reference_resources_for_session_capability(
+    official_registries: None, tmp_path: Path
+) -> None:
+    """RP1 is not advertised as session-ready without validated clip and MJCF files."""
+    spec = pr.get_policy_spec("rp1-partymimic-sparse5")
+    assert spec.runtime.supports_session_attach is False
+
+    actor = tmp_path / "rp1_sparse5.onnx"
+    actor.write_bytes(b"onnx")
+    artifacts = PreparedArtifacts(cache_dir=tmp_path, paths={"actor": actor})
+    provider = PartyMimicProvider()
+
+    composed_empty = _fake_composed("rp1-partymimic-sparse5", tmp_path)
+    with pytest.raises(ValueError, match="reference_clip.*reference_mjcf"):
+        provider.build_session_capability(composed_empty, artifacts=artifacts)
+
+    clip = tmp_path / "step_up.npz"
+    mjcf = tmp_path / "rp1_28dof.xml"
+    clip.write_bytes(b"npz")
+    mjcf.write_text("<mujoco/>", encoding="utf-8")
+    composed_ready = ComposedRobotPolicy(
+        robot_id=composed_empty.robot_id,
+        variant=composed_empty.variant,
+        robot_cfg=composed_empty.robot_cfg,
+        policy_spec=composed_empty.policy_spec,
+        physics_backend=composed_empty.physics_backend,
+        control_timing=composed_empty.control_timing,
+        compatibility=composed_empty.compatibility,
+        policy_overrides={"reference_clip": str(clip), "reference_mjcf": str(mjcf)},
+        cache_dir=tmp_path,
+    )
+    cap_spec = provider.build_session_capability(composed_ready, artifacts=artifacts)
+    assert cap_spec.capability["resources"] == {
+        "reference_clip": str(clip.resolve()),
+        "reference_mjcf": str(mjcf.resolve()),
+    }
 
 
 def test_anymal_c_provider_capability_spec_and_playground_session(
@@ -311,13 +558,155 @@ def test_microduck_provider_and_session_adapter_with_fake_onnx(
         controls={},
     )
     adapter.reset(frame)
+    assert adapter.busy() is True
+    assert adapter.report()["state"] == "running"
     obs, _ = adapter.build_observation(frame)
     assert obs.shape == (61,)
     step1 = adapter.infer(frame)
     assert step1.termination_reason is None
     assert step1.action.position.shape == (14,)
+    assert adapter.busy() is True
     step2 = adapter.infer(frame)
     assert step2.termination_reason is None
     step3 = adapter.infer(frame)
     assert step3.termination_reason == "behavior complete"
+    assert adapter.busy() is False
+    assert adapter.report()["state"] == "done"
     adapter.close()
+
+
+def test_microduck_standup_runs_full_200_updates_under_real_control_hub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real ControlHub steps microduck-standup through all 200 updates under controllers_idle."""
+    import sys
+    from types import ModuleType
+
+    from dexsim.kit.motion_policy.controllers import ControlHub
+
+    actor = tmp_path / "alpha_stand.onnx"
+    actor.write_bytes(b"onnx")
+
+    class _FakeOnnxSession:
+        def get_inputs(self) -> list[Any]:
+            return [SimpleNamespace(name="obs", shape=(1, 61))]
+
+        def get_outputs(self) -> list[Any]:
+            return [SimpleNamespace(name="actions", shape=(1, 14))]
+
+        def run(self, outputs: list[str], feeds: dict[str, Any]) -> list[np.ndarray]:
+            del outputs, feeds
+            return [np.zeros((1, 14), dtype=np.float32)]
+
+    fake_ort = ModuleType("onnxruntime")
+    fake_ort.SessionOptions = lambda: SimpleNamespace(  # type: ignore[attr-defined]
+        intra_op_num_threads=1, inter_op_num_threads=1
+    )
+    fake_ort.InferenceSession = lambda *a, **kw: _FakeOnnxSession()  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+
+    class _FakeHandle:
+        path = "/duck"
+        arena_name = "arena_0"
+        desc = SimpleNamespace(urdf_path="", path="/duck")
+        joint_dof_layout = [
+            SimpleNamespace(name=name, dof_index=idx, dof_count=1)
+            for idx, name in enumerate(MICRODUCK_JOINTS)
+        ]
+
+        def __init__(self, *, non_finite_vel: bool = False) -> None:
+            self.qpos = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
+            self.qvel = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
+            self.target_qpos = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
+            self.target_qvel = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
+            self.non_finite_vel = non_finite_vel
+
+        def get_actived_joint_names(self, active_only: bool = True) -> list[str]:
+            del active_only
+            return list(MICRODUCK_JOINTS)
+
+        def get_link_names(self, active_only: bool = True) -> list[str]:
+            del active_only
+            return ["trunk_base"]
+
+        def get_root_link_name(self) -> str:
+            return "trunk_base"
+
+        def get_current_qpos(self) -> np.ndarray:
+            return self.qpos.copy()
+
+        def get_current_qvel(self) -> np.ndarray:
+            return self.qvel.copy()
+
+        def get_target_qpos(self) -> np.ndarray:
+            return self.target_qpos.copy()
+
+        def get_target_qvel(self) -> np.ndarray:
+            return self.target_qvel.copy()
+
+        def get_current_qf(self) -> np.ndarray:
+            return np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
+
+        def get_link_pose(self, name: str) -> np.ndarray:
+            del name
+            return np.eye(4, dtype=np.float32)
+
+        def get_link_general_velocities(self) -> np.ndarray:
+            if self.non_finite_vel:
+                return np.full((1, 6), np.nan, dtype=np.float32)
+            return np.zeros((1, 6), dtype=np.float32)
+
+        def set_target_qpos(self, qpos: np.ndarray) -> None:
+            self.target_qpos = np.asarray(qpos, dtype=np.float32)
+
+        def set_target_qvel(self, qvel: np.ndarray) -> None:
+            self.target_qvel = np.asarray(qvel, dtype=np.float32)
+
+        def set_qpos_target(self, qpos: np.ndarray) -> None:
+            self.target_qpos = np.asarray(qpos, dtype=np.float32)
+
+        def set_qvel_target(self, qvel: np.ndarray) -> None:
+            self.target_qvel = np.asarray(qvel, dtype=np.float32)
+
+    handle = _FakeHandle()
+    world_steps = 0
+
+    class _FakeWorld:
+        def update(self, dt: float) -> None:
+            nonlocal world_steps
+            del dt
+            world_steps += 1
+
+    scene = SimpleNamespace(get_articulation=lambda path: handle)
+    hub = ControlHub(_FakeWorld(), scene)
+    attached = hub.attach(
+        "/duck",
+        entrypoint=(
+            "embodichain.extensions.models.policy.microduck:MicroDuckSessionAdapter"
+        ),
+        models={"actor": str(actor)},
+        config={"motion": "getup", "seconds": 4.0, "execution_mode": "episodic"},
+        physics_dt=0.005,
+        sim_steps_per_control=4,
+    )
+    assert attached["busy"] is True
+
+    stepped = hub.step(0.005, steps=20000, until="controllers_idle")
+    final_status = hub.status("/duck")
+    assert stepped["until_reached"] is True
+    assert final_status["control_step"] == 200
+    assert world_steps >= 800
+    assert final_status["state"] == "paused"
+    assert final_status["reason"] == "behavior complete"
+    assert final_status["busy"] is False
+    assert final_status["adapter_report"]["state"] == "done"
+
+    # Also verify non-finite link velocity fails cleanly on first tick in real ControlHub.
+    hub.reset("/duck")
+    handle.non_finite_vel = True
+    hub.step(0.005, steps=10)
+    failed_status = hub.status("/duck")
+    assert failed_status["state"] == "failed"
+    assert failed_status["control_step"] == 0
+    assert "Link velocities" in str(failed_status["reason"])
+    hub.close()

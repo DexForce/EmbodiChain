@@ -128,7 +128,7 @@ def test_find_policies_for_robot_and_index(
     assert [s.policy_id for s in rp1_28] == ["rp1-partymimic-sparse5"]
 
     index = pr.robot_policy_index(session_attachable=True)
-    assert set(index) == {"ANYmalC", "MicroDuck", "RoboPartyRP1", "UnitreeG1"}
+    assert set(index) == {"ANYmalC", "MicroDuck", "UnitreeG1"}
 
 
 def test_compatibility_rejects_mismatched_robot_variant_and_physics(

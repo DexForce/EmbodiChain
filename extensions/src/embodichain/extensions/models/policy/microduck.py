@@ -123,6 +123,7 @@ class MicroDuckSessionAdapter:
         self.duration_s = float(cfg.get("seconds", 4.0))
         self.execution_mode = str(cfg.get("execution_mode", "continuous"))
         self.action_scale = float(cfg.get("action_scale", 1.0))
+        self._total_steps = max(1, round(self.duration_s * _CONTROL_HZ))
 
         self.joints: JointMap | None = None
         self.session: InferenceSession | None = None
@@ -130,6 +131,7 @@ class MicroDuckSessionAdapter:
         self.recurrent_state: dict[str, np.ndarray] = {}
         self.previous_action = np.zeros(len(MICRODUCK_JOINTS), dtype=np.float32)
         self.step_count = 0
+        self._terminated_reason: str | None = None
         self._last_metrics: dict[str, float] = {}
 
     @staticmethod
@@ -189,6 +191,7 @@ class MicroDuckSessionAdapter:
         del frame
         self.previous_action.fill(0.0)
         self.step_count = 0
+        self._terminated_reason = None
         for buf in self.recurrent_state.values():
             buf.fill(0.0)
         self._last_metrics = {}
@@ -232,10 +235,9 @@ class MicroDuckSessionAdapter:
         """Run one 50 Hz ONNX inference step and return 14 joint targets."""
         if self.session is None or self.joints is None:
             raise RuntimeError("Call setup() before infer().")
-        if self.execution_mode == "episodic" and self.step_count >= round(
-            self.duration_s * _CONTROL_HZ
-        ):
-            return PolicyOutput(None, termination_reason="behavior complete")
+        if self.execution_mode == "episodic" and self.step_count >= self._total_steps:
+            self._terminated_reason = "behavior complete"
+            return PolicyOutput(None, termination_reason=self._terminated_reason)
 
         obs, use_fallback = self.build_observation(frame)
         obs_2d = obs.reshape(1, 61)
@@ -267,6 +269,28 @@ class MicroDuckSessionAdapter:
         return PolicyOutput(
             action=self.joints.command(position=targets.astype(np.float32))
         )
+
+    def busy(self) -> bool:
+        """Return whether an episodic MicroDuck behavior still has steps remaining."""
+        return self.execution_mode == "episodic" and self._terminated_reason is None
+
+    def report(self) -> dict[str, Any]:
+        """Return structured progress for ControlHub and DexPilot callers."""
+        if self.execution_mode != "episodic":
+            return {
+                "state": "running",
+                "step_count": self.step_count,
+                "outcome": dict(self._last_metrics),
+            }
+        done = self._terminated_reason is not None
+        return {
+            "state": "done" if done else "running",
+            "step_count": self.step_count,
+            "total_steps": self._total_steps,
+            "progress": min(1.0, self.step_count / self._total_steps),
+            "reason": self._terminated_reason,
+            "outcome": dict(self._last_metrics),
+        }
 
     def metrics(self) -> dict[str, float]:
         """Return latest MicroDuck height and step count."""
