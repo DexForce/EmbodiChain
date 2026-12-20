@@ -505,6 +505,9 @@ class CADAssembly(DiffMuJoCoBaseEnv):
     def _compute_obs(self, phys_state, xpos, xmat, con_out):
         return self._features(phys_state, self._prev_action, self._step_count)
 
+    def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
+        return clock / self.max_episode_steps
+
     def _features(self, phys_state, previous, clock):
         delta = phys_state[:, self.j : self.j + 3] - self.goal
         command = torch.stack(
@@ -515,7 +518,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             delta * 100,
             command,
             previous,
-            clock[:, None] / self.max_episode_steps,
+            self._observation_phase(clock[:, None]),
             self.features,
         ]
         if self.r9 or self.profiled:

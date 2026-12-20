@@ -57,11 +57,34 @@ def _braking_cost(
     return risk * (2.0 * closing.square() + 3.0 * push) + preload * (2.0 + 3.0 * push)
 
 
+def _exposure_cost(load: torch.Tensor, dt: float) -> torch.Tensor:
+    """Integrate normal impulse and smooth contact duration over physics substeps.
+
+    The load is in newtons with time on axis zero. A 10 ms contact at
+    0.1 N contributes 0.05 from impulse and 0.02 from soft occupancy.
+    The latter gives light, persistent contact a finite marginal cost.
+    """
+    impulse = load.sum(0) * dt
+    duration = (load / (0.1 + load)).sum(0) * dt
+    return 50.0 * impulse + 4.0 * duration
+
+
+def _release_gap_cost(height: torch.Tensor) -> torch.Tensor:
+    """Penalize stored drop height during the hold without commanding a pose.
+
+    Use the free body's measured distance above the seat. Smooth the first
+    40 micrometres and bound the cost far outside the seating tolerance.
+    """
+    gap = torch.sqrt(height.relu().square() + 0.00004**2) - 0.00004
+    return 1.5 * gap / (0.0002 + gap)
+
+
 class PrecisionGear(CADAssembly):
     """Separate explicit load gradients from the rest of the CAD force graph."""
 
     load_gradient = True
     brake = False
+    impulse = False
 
     def __init__(
         self,
@@ -71,6 +94,7 @@ class PrecisionGear(CADAssembly):
         controller: str = "c0",
         condition: str = "nominal",
         brake: bool = False,
+        impulse: bool = False,
     ) -> None:
         if controller not in ("c0", "c1"):
             raise ValueError(controller)
@@ -86,10 +110,20 @@ class PrecisionGear(CADAssembly):
             raise ValueError(condition)
         super().__init__("forge_gear", num_envs, variant="r13", seed=seed)
         self.brake = brake
+        self.impulse = impulse
+        # Validation and held-out episodes retain the 150-step deadline.
+        # Only training sees the extra 100 closed-loop steps before release.
+        if impulse and condition == "train":
+            self.max_episode_steps = 250
         self.controller = controller
         self.condition = condition
         self.origin = torch.zeros_like(self.command)
         self.scales = self.command.new_ones(num_envs, 3)
+
+    def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
+        if self.impulse:
+            return clock.clamp_max(150) / 150
+        return super()._observation_phase(clock)
 
     def _sample_initial_state(self, count, generator=None):
         x = super()._sample_initial_state(count, generator)
@@ -176,25 +210,46 @@ class PrecisionGear(CADAssembly):
                 after - self.goal[2], before - after, self.command[:, 0], action[:, 2]
             )
             reward = reward - cost
+        if self.impulse:
+            height = next_state[:, self.j + 2] - self.goal[2]
+            reward = reward - (step_count > 150) * _release_gap_cost(height)
         return reward, terminated, truncated, info
 
     def _contact_cost(self, peak_load: torch.Tensor) -> torch.Tensor:
         # Only this explicit loss is cut. Loads used in observations, support
         # forces and CAD wrenches keep their original treatment.
         peak = peak_load if self.load_gradient else peak_load.detach()
-        return _load_cost(peak, self.limit) + 0.65 * torch.log1p(peak.square())
+        cost = _load_cost(peak, self.limit) + 0.65 * torch.log1p(peak.square())
+        if self.impulse:
+            load = torch.stack(self.loads)
+            if not self.load_gradient:
+                load = load.detach()
+            cost = cost + _exposure_cost(load, self.dt)
+        return cost
 
 
 def precision_pair(
-    task: str, n: int, m: int, seed: int, controller: str, *, brake: bool = False
+    task: str,
+    n: int,
+    m: int,
+    seed: int,
+    controller: str,
+    *,
+    brake: bool = False,
+    impulse: bool = False,
 ) -> tuple:
     """Create independent training and nominal evaluation worlds."""
     if task == "forge_gear":
         return (
             PrecisionGear(
-                n, seed=seed, controller=controller, condition="train", brake=brake
+                n,
+                seed=seed,
+                controller=controller,
+                condition="train",
+                brake=brake,
+                impulse=impulse,
             ),
-            PrecisionGear(m, controller=controller, brake=brake),
+            PrecisionGear(m, controller=controller, brake=brake, impulse=impulse),
         )
     if task == "pin":
         from .precision_pin import PrecisionPin

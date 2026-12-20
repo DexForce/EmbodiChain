@@ -1152,6 +1152,38 @@ def test_gear_load_ablation_preserves_forward_and_other_force_gradients() -> Non
     assert gf[0] < 0.9
 
 
+def test_gear_exposure_counts_substeps_and_keeps_the_original_deadline() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import (
+        PrecisionGear,
+        _exposure_cost,
+        _release_gap_cost,
+    )
+
+    # Same 0.1 N peak, but the second trial stays in contact for 10 ms.
+    loads = torch.zeros(10, 2, dtype=torch.float64)
+    loads[0, 0] = 0.1
+    loads[:, 1] = 0.1
+    loads.requires_grad_()
+    cost = _exposure_cost(loads, 0.001)
+    assert cost.tolist() == pytest.approx([0.007, 0.07])
+    assert torch.allclose(cost, _exposure_cost(loads.repeat_interleave(2, 0), 0.0005))
+    env = PrecisionGear.__new__(PrecisionGear)
+    env.impulse = True
+    env.dt = 0.001
+    env.limit = torch.tensor([5.0, 5.0])
+    env.loads = list(loads.unbind())
+    peak = loads.amax(0)
+    full = env._contact_cost(peak)
+    env.load_gradient = False
+    cut = env._contact_cost(peak)
+    assert torch.equal(full, cut) and not cut.requires_grad
+    assert torch.autograd.grad(full.sum(), loads)[0][1:, 1].min() > 0
+    phase = env._observation_phase(torch.tensor([0, 75, 150, 200, 250]))
+    assert phase.tolist() == [0, 0.5, 1, 1, 1]
+    gap = _release_gap_cost(torch.tensor([-1e-4, 0.0, 1e-5, 1e-4]))
+    assert gap[0] == gap[1] == 0 and 0 < gap[2] < gap[3]
+
+
 def test_fixed_gear_controller_holds_eccentric_start_and_reverses() -> None:
     from examples.learning.diff_mujoco_rl.tasks.precision_assembly import PrecisionGear
 

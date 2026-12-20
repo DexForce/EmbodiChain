@@ -810,3 +810,27 @@ RMS speeds must be at most 2 mm/s and 0.2 rad/s, with at most 0.1 mm net
 translation. Report both 250- and 350-step load percentiles across all
 scenes to expose any peak during release. These are simulation criteria
 for the free carrier and sampled contact field.
+
+### R14 held contact and impulse
+
+For the impulse study, add both `--gear-brake --gear-impulse` to **all three**
+gear runs above and choose an empty output directory. Use seed 11 and the
+same interaction budget. Training extends through step 250, with the
+observation clock capped at the original step 150. In-training validation
+and the held-out test retain their 150-step deadline. Use the independent
+release evaluator above for the continuous hold and opening. The fresh
+paired scene stream is 1400121.
+
+Each physics substep contributes the normal load F in N multiplied by dt
+in seconds to the impulse. The added cost sums `dt * (50*F + 4*F/(0.1+F))`
+over the substeps. The second term approximates the duration of light
+contact. The no_load run detaches both terms along with the original peak
+cost. The measured positive axial gap incurs a separate bounded cost
+during steps 151–250, so a hovering part remains costly even at zero load.
+Its gradient remains active in both APG runs. The limiter and the opening
+trajectory remain unchanged.
+
+Report the actual integral of normal loads, including static support, and
+the full peak and penetration percentiles. Keep both the 250-step and
+350-step results. Soft occupancy is a training signal only. Keep the original
+acceptance thresholds and count all trials, including failures.

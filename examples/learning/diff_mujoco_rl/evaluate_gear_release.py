@@ -133,7 +133,10 @@ def main() -> None:
         parser.error("Expected an ordered R14 FORGE gear checkpoint")
     torch.manual_seed(data["seed"])
     env = _EvaluationGear(
-        256, controller=data["controller"], brake=data.get("gear_brake", False)
+        256,
+        controller=data["controller"],
+        brake=data.get("gear_brake", False),
+        impulse=data.get("gear_impulse", False),
     )
     try:
         _order_contacts(env)
