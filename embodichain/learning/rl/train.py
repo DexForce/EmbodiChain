@@ -218,6 +218,9 @@ def _differentiable_config(
         deterministic_actions=bool(trainer_cfg.get("deterministic_actions", False)),
         clip_actions_to_space=bool(trainer_cfg.get("clip_actions_to_space", False)),
         action_adjoint_max_norm=float(trainer_cfg.get("action_adjoint_max_norm", 0.0)),
+        action_adjoint_clip_quantile=float(
+            trainer_cfg.get("action_adjoint_clip_quantile", 0.0)
+        ),
         normalize_observations=bool(trainer_cfg.get("normalize_observations", False)),
         rollout_seed=seed,
         checkpoint_dir=str(checkpoint_dir),

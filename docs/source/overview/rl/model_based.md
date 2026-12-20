@@ -150,6 +150,10 @@ trainer:
   termination keeps its final reward and zeroes its bootstrap; time-limit
   truncation bootstraps from `info["terminal_observation"]`. Critic regression
   uses detached inputs, TD(lambda) targets, and positive-weight rows only.
+  Setting `target_critic_alpha` makes a slowly updated copy of the critic supply
+  the actor bootstrap and the regression targets (`alpha * target + (1 - alpha) *
+  critic` after each critic fit); `schedule_critic_learning_rate` scales the
+  critic learning rate by the actor scheduler's decay. Both are off by default.
 - **AHAC chunk scaling**: When `ahac` cuts a rollout of length `H = update_horizon`
   into variable chunks for `apg_actor_critic`, all chunks share
   `return_horizon=H` (with `accumulation_scale=1.0`) so shrinking the cap or
@@ -178,6 +182,9 @@ trainer:
   and `action_adjoint_clipped_fraction`. If clipping drops every row and no
   actor gradient remains, both APG variants skip the optimizer and scheduler
   step so Adam momentum does not drift.
+  `trainer.action_adjoint_clip_quantile` (eager rollouts only) additionally
+  bounds each row by that quantile of the batch's usable row norms, so the limit
+  follows the gradient scale of the task; the smaller of the two limits applies.
 - **Checkpointed replay state.** During `checkpointed_bptt`, each block
   snapshots the environment's connected continuous state, discrete counters,
   private reset generator, and the policy's registered module buffers
