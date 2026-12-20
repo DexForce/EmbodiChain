@@ -53,7 +53,11 @@ def _clearance(env: PrecisionGear, q: torch.Tensor) -> torch.Tensor:
 
 
 def seat_checks(
-    trace: dict[str, torch.Tensor], limit: torch.Tensor, weight: float
+    trace: dict[str, torch.Tensor],
+    limit: torch.Tensor,
+    weight: float,
+    *,
+    ticks_per_ms: int = 1,
 ) -> dict[str, torch.Tensor]:
     """Test separation, pose, support and rest during the last 320 ms.
 
@@ -61,21 +65,25 @@ def seat_checks(
         trace: Physical substep measurements returned by release_gear.
         limit: Per-world peak normal load budget in newtons.
         weight: Free carrier weight in newtons.
+        ticks_per_ms: Physical samples per millisecond, including refined replays.
 
     Returns:
         One mask per criterion. Combine these with the preceding hold result.
     """
-    x = trace["offset"][-320:]
-    speed = trace["velocity"][-320:]
+    window = 320 * ticks_per_ms
+    if ticks_per_ms < 1 or trace["offset"].shape[0] < window:
+        raise ValueError("Need at least 320 ms of synchronous release data")
+    x = trace["offset"][-window:]
+    speed = trace["velocity"][-window:]
     return dict(
         safe=(trace["load"] <= limit).all(0) & (trace["depth"] < 0.0008).all(0),
-        clear=(trace["other"][-320:] < 0.01).all(0)
-        & (trace["gap"][-320:] > 0.001).all(0),
+        clear=(trace["other"][-window:] < 0.01).all(0)
+        & (trace["gap"][-window:] > 0.001).all(0),
         aligned=(x[..., :2].norm(dim=-1) < 0.00065).all(0)
         & (x[..., 2].abs() < 0.0008).all(0)
-        & (trace["tilt"][-320:] < 0.045).all(0)
-        & (trace["yaw"][-320:].abs() < 0.05).all(0),
-        supported=(trace["fz"][-320:].mean(0) - weight).abs() <= weight * 0.10,
+        & (trace["tilt"][-window:] < 0.045).all(0)
+        & (trace["yaw"][-window:].abs() < 0.05).all(0),
+        supported=(trace["fz"][-window:].mean(0) - weight).abs() <= weight * 0.10,
         stable=(speed[..., :3].square().sum(-1).mean(0) <= 0.002**2)
         & (speed[..., 3:].square().sum(-1).mean(0) <= 0.2**2)
         & ((x[-1] - x[0]).norm(dim=-1) <= 0.0001),
@@ -210,7 +218,7 @@ def release_gear(
         opening: Final per-finger target in metres. Use 0.0065 for the negative control.
 
     Returns:
-        Synchronized measurements per 1 ms substep and applied controls per 10 ms.
+        Synchronized measurements per physics substep and applied controls per 10 ms.
         The caller's physical state and episode counters are not advanced.
     """
     m = env.mj_model
@@ -218,10 +226,13 @@ def release_gear(
         env.task != "forge_gear"
         or ctrl.shape != (env.num_envs, 9)
         or not 0 <= opening <= 0.04
-        or env.control_substeps != 10
-        or abs(env.dt - 0.001) > 1e-9
+        or env._ticks_per_ms not in (1, 4)
+        or env.control_substeps != 10 * env._ticks_per_ms
+        or abs(env.dt * env._ticks_per_ms - 0.001) > 1e-9
     ):
-        raise ValueError("Expected 1 ms Panda gear scene and legal finger targets")
+        raise ValueError(
+            "Expected a 10 ms Panda gear control interval and legal finger targets"
+        )
     if (
         m.ngeom != 5
         or (m.geom_quat[:, 0] != 1).any()
@@ -238,7 +249,7 @@ def release_gear(
         for i in range(100):
             u = _open_target(ctrl, i, opening)
             targets.append(u)
-            for _ in range(10):
+            for _ in range(env.control_substeps):
                 f, load, depth, _ = env.parts.contact(
                     st[:, env.j : env.nq], st[:, -6:], env.goal
                 )
@@ -267,5 +278,7 @@ def release_gear(
         tilt=2 * q[:, :, 1:3].norm(dim=-1),
         yaw=_yaw(q.flatten(0, 1)).reshape_as(fz),
         ctrl=torch.stack(targets),
-        states=torch.cat((x[::10, :, : env.nq], st[None, :, : env.nq])),
+        states=torch.cat(
+            (x[:: env.control_substeps, :, : env.nq], st[None, :, : env.nq])
+        ),
     )

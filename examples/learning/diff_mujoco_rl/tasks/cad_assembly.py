@@ -211,6 +211,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
     action_dim = 5
     obs_dim = 1
     robot = "cad"
+    _ticks_per_ms = 1
     use_end_contacts = True
     wrench_grad = True
     force_grad = True
@@ -264,8 +265,8 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         super().__init__(
             xml=assembly_scene(arm, self.rotary),
             num_envs=num_envs,
-            dt=0.001,
-            control_substeps=10,
+            dt=0.001 / self._ticks_per_ms,
+            control_substeps=10 * self._ticks_per_ms,
             max_episode_steps=ASSEMBLY_TASKS[task],
             nconmax=32,
             njmax=160,

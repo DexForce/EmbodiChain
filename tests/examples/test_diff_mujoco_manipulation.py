@@ -1323,9 +1323,16 @@ def test_gear_seat_rejects_false_support_and_transient_overload() -> None:
     trace["gap"][-1, 3] = 0.0
     trace["load"][1, 4] = 6.0
     trace["velocity"][:, 5, 2] = 0.003
-    trace["yaw"][-1, 6] = 0.06
+    trace["yaw"][-300, 6] = 0.06
+    trace["other"][-321, 0] = 0.5
     masks = seat_checks(trace, torch.full((7,), 5.0), 0.5886)
     assert torch.stack(list(masks.values())).all(0).tolist() == [True] + [False] * 6
+    # The same events at 0.25 ms must land inside and outside the same 320 ms window.
+    refined = {k: v.repeat_interleave(4, 0) for k, v in trace.items()}
+    fine = seat_checks(refined, torch.full((7,), 5.0), 0.5886, ticks_per_ms=4)
+    assert all(torch.equal(fine[k], v) for k, v in masks.items())
+    with pytest.raises(ValueError, match="320 ms"):
+        seat_checks(trace, torch.full((7,), 5.0), 0.5886, ticks_per_ms=4)
 
 
 def test_release_clock_and_axial_corrections() -> None:

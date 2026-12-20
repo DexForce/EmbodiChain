@@ -905,3 +905,12 @@ The moving mean reduces sensitivity to the timing of a single contact tick.
 It cannot establish convergence of the simulator. Repeat the release from
 the same states at a smaller time step to assess sensitivity. Keep the
 original 1 ms peak, full impulse and independent seating test for admission.
+
+For a paired step-size check, append `--refine-release` to the
+`evaluate_gear_release` command. This runs another solver at 0.25 ms from
+the same 250-step state and finger commands. Each command still lasts
+10 ms and the final rest interval spans 320 ms in both solvers. The
+separate `refinement.npz` contains release-only impulses and peaks in
+N·s and N. The nested JSON reports the fine-step full-episode peak and
+the 95th percentile of absolute paired release peak differences.
+Admission always uses the top-level 1 ms results.

@@ -41,8 +41,65 @@ class _EvaluationGear(PrecisionGear):
         return self.last_target
 
 
+class _FineReleaseGear(PrecisionGear):
+    """Separate solver for 0.25 ms replay. No policy or training steps."""
+
+    _ticks_per_ms = 4
+
+
 @torch.no_grad()
-def _assess(e: _EvaluationGear, data: dict, out: Path) -> dict:
+def _refine_release(
+    e: _EvaluationGear,
+    released: dict[str, torch.Tensor],
+    held: torch.Tensor,
+    peak: torch.Tensor,
+    weight: float,
+    out: Path,
+) -> dict:
+    """Replay the same one-second opening and report paired load errors."""
+    fine = _FineReleaseGear(e.num_envs, controller=e.controller)
+    try:
+        _order_contacts(fine)
+        fine.reset(seed=11)
+        fine._phys_state = e._phys_state.clone()
+        fine.scales = e.scales.clone()
+        fine._set_material()
+        trace = release_gear(fine, e.last_target)
+        if not torch.equal(trace["ctrl"], released["ctrl"]):
+            raise RuntimeError("Opening targets changed in the refinement")
+        if not all(torch.isfinite(v).all() for v in trace.values()):
+            raise FloatingPointError("Non-finite refined release")
+        checks = seat_checks(trace, e.limit, weight, ticks_per_ms=fine._ticks_per_ms)
+        passed = held & torch.stack(list(checks.values())).all(0)
+        baseline = released["load"].amax(0)
+        refined = trace["load"].amax(0)
+        error = (refined - baseline).abs()
+        paired = dict(
+            start=e._phys_state,
+            ctrl=e.last_target,
+            limit=e.limit,
+            peak_1ms=baseline,
+            peak_025ms=refined,
+            impulse_1ms=released["load"].double().sum(0) * e.dt,
+            impulse_025ms=trace["load"].double().sum(0) * fine.dt,
+            fine_passed=passed,
+            **checks,
+        )
+        np.savez_compressed(
+            out / "refinement.npz", **{k: v.cpu().numpy() for k, v in paired.items()}
+        )
+        return dict(
+            dt_ms=1000 * fine.dt,
+            safe350=int(passed.sum()),
+            p95_350_n=float(torch.quantile(torch.maximum(peak, refined), 0.95)),
+            p95_abs_release_difference_n=float(torch.quantile(error, 0.95)),
+        )
+    finally:
+        fine.close()
+
+
+@torch.no_grad()
+def _assess(e: _EvaluationGear, data: dict, out: Path, *, refine: bool = False) -> dict:
     builder = (
         runner.build_actor_critic
         if data["method"] == "ppo"
@@ -102,7 +159,7 @@ def _assess(e: _EvaluationGear, data: dict, out: Path) -> dict:
     np.savez_compressed(
         out / "seat.npz", **{k: v.cpu().numpy() for k, v in arrays.items()}
     )
-    return dict(
+    summary = dict(
         method=data["method"],
         steps=data["at_step"],
         seed=data["seed"],
@@ -114,6 +171,9 @@ def _assess(e: _EvaluationGear, data: dict, out: Path) -> dict:
         p95_250_n=float(np.percentile(peak.cpu().numpy(), 95)),
         p95_350_n=float(np.percentile(whole.cpu().numpy(), 95)),
     )
+    if refine:
+        summary["refinement"] = _refine_release(e, released, held, peak, weight, out)
+    return summary
 
 
 def main() -> None:
@@ -121,6 +181,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--refine-release",
+        action="store_true",
+        help="Additionally replay the same opening at 0.25 ms without replacing the 1 ms result",
+    )
     args = parser.parse_args()
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     torch.use_deterministic_algorithms(True)
@@ -145,7 +210,7 @@ def main() -> None:
     )
     try:
         _order_contacts(env)
-        result = _assess(env, data, args.out)
+        result = _assess(env, data, args.out, refine=args.refine_release)
         (args.out / "seat.json").write_text(
             json.dumps(result, indent=2, allow_nan=False)
         )
