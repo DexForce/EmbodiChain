@@ -242,28 +242,56 @@ class NativeGymPlaygroundSession:
                 "NativeGymPlaygroundSession cannot accept an already-constructed "
                 "custom RobotCfg; pass robot_overrides or run a standalone session."
             )
-        if not self._robot_overrides:
-            return None
         from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
         from embodichain.utils.utility import load_config
 
-        manifest = RunManifest.load(self._run_dir)
+        try:
+            manifest = RunManifest.load(self._run_dir)
+        except Exception:
+            if self._robot_overrides:
+                raise
+            return None
         gym_path = manifest.configs.get("gym")
         if gym_path is None or not gym_path.is_file():
-            raise ValueError(
-                f"Cannot apply robot_overrides for {self._policy_id!r}: run "
-                f"{self._run_dir} has no packaged Gym config."
-            )
+            if self._robot_overrides:
+                raise ValueError(
+                    f"Cannot apply robot_overrides for {self._policy_id!r}: run "
+                    f"{self._run_dir} has no packaged Gym config."
+                )
+            return None
         gym_cfg = load_config(gym_path)
         if not isinstance(gym_cfg, Mapping) or not isinstance(
             gym_cfg.get("robot"), Mapping
         ):
-            raise ValueError(
-                f"Cannot apply robot_overrides for {self._policy_id!r}: packaged "
-                "Gym config does not declare an inline robot mapping."
-            )
+            if self._robot_overrides:
+                raise ValueError(
+                    f"Cannot apply robot_overrides for {self._policy_id!r}: packaged "
+                    "Gym config does not declare an inline robot mapping."
+                )
+            return None
+
+        robot_cfg = gym_cfg["robot"]
+        # Legacy RL bundles exported raw RobotCfg dicts without ``class_type``
+        # or ``joint_drive_props``, which otherwise fall back to generic
+        # stiffness=10000 / damping=1000 defaults instead of the robot preset's
+        # calibrated locomotion drives.
+        needs_preset_backfill = (
+            bool(self._robot_id)
+            and "class_type" not in robot_cfg
+            and "joint_drive_props" not in robot_cfg
+        )
+        if not self._robot_overrides and not needs_preset_backfill:
+            return None
+
         updated = deepcopy(dict(gym_cfg))
-        updated["robot"] = _deep_merge_mapping(gym_cfg["robot"], self._robot_overrides)
+        merged_robot = deepcopy(dict(robot_cfg))
+        if needs_preset_backfill:
+            merged_robot["class_type"] = self._robot_id
+            if self._variant is not None and "variant" not in merged_robot:
+                merged_robot["variant"] = self._variant
+        if self._robot_overrides:
+            merged_robot = _deep_merge_mapping(merged_robot, self._robot_overrides)
+        updated["robot"] = merged_robot
         override_path = temp_dir / "gym_override.json"
         override_path.write_text(
             json.dumps(updated, indent=2, sort_keys=False) + "\n",

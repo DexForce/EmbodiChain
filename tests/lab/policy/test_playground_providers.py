@@ -262,6 +262,35 @@ def test_rl_bundle_provider_capability_and_playground_session(
     assert merged_robot_seen["init_pos"] == [0.0, 0.0, 0.90]
     assert merged_robot_seen["class_type"] == "UnitreeG1"
 
+    # Legacy bundles missing both class_type and joint_drive_props backfill class_type
+    # automatically so calibrated robot preset drives are preserved.
+    legacy_env = run_dir / "configs" / "env.yaml"
+    legacy_env.write_text(
+        "id: UnitreeG1FlatRL-v1\n"
+        "physics: newton\n"
+        "robot:\n"
+        "  uid: robot\n"
+        "  fpath: UnitreeG1Locomotion/g1.usda\n"
+        "  init_pos: [0.0, 0.0, 0.8]\n",
+        encoding="utf-8",
+    )
+    legacy_robot_seen: dict[str, Any] = {}
+    orig_run = eval_cli.run
+    try:
+
+        def _capture_legacy_gym(args: Any) -> Path:
+            assert args.gym_config is not None
+            merged = json.loads(Path(args.gym_config).read_text(encoding="utf-8"))
+            legacy_robot_seen.update(merged["robot"])
+            return report_file
+
+        eval_cli.run = _capture_legacy_gym  # type: ignore[assignment]
+        pg.run(episodes=1)
+    finally:
+        eval_cli.run = orig_run  # type: ignore[assignment]
+    assert legacy_robot_seen["class_type"] == "UnitreeG1"
+    assert legacy_robot_seen["init_pos"] == [0.0, 0.0, 0.8]
+
     # Unsupported --record-video fails explicitly instead of silently writing no file.
     pg_video = provider.create_playground_session(
         composed,
