@@ -87,8 +87,15 @@ def test_physics_corner_grid_and_ood_summary() -> None:
 
 
 def test_aggregate_and_markdown_report_rendering() -> None:
-    assert "force_slide" in BENCHMARK_TASKS
-    assert "diff_quadruped" in BENCHMARK_TASKS
+    assert {
+        "force_slide",
+        "diff_quadruped",
+        "diff_peg_insert",
+        "diff_inhand_cube",
+        "diff_bimanual_flip",
+        "diff_cartpole",
+        "diff_openarm_drawer",
+    } <= set(BENCHMARK_TASKS)
 
     ood_regimes = [
         {
