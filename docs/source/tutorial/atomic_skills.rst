@@ -44,13 +44,17 @@ Keep the same object goal and switch robots from the command line.
 
 .. code-block:: bash
 
-   python -m scripts.tutorials.atomic_skill.embodiment_switching --robot ur5 --headless
-   python -m scripts.tutorials.atomic_skill.embodiment_switching --robot franka --headless
+   python -m scripts.tutorials.atomic_skill.embodiment_switching --robot ur5 --headless --renderer no-render
+   python -m scripts.tutorials.atomic_skill.embodiment_switching --robot franka --headless --renderer no-render
 
-Which pieces changed? Look at the control bindings, gripper commands and
-TCP calibration. Compare the final placement error with the planner’s success mask.
-Check the measured lift and release in the log. Compare with the
-:doc:`recorded runs </examples/embodiments>`.
+Both fixtures describe the grasp relative to the same 40 mm cube. The
+Pika and Panda fingers reach different distances beyond their tool frames.
+The fixture supplies the grasp depth and jaw commands. The object
+goal and the order of skills stay the same.
+
+Compare measured lift, placement error and drift after release. Can the
+planner succeed while the object slips during transport? Check the
+:doc:`recorded runs </examples/embodiments>` for other tools.
 
 .. dropdown:: Complete walkthrough
 

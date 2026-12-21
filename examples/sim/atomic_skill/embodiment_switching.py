@@ -17,7 +17,7 @@
 """Reuse the same Atomic Skills with six robots and interchangeable grippers.
 
 Change --robot and --gripper; neither task recipe branches on hardware.
-Physical calibration is owned by examples/sim/atomic_skill/embodiments.py.
+The official robot extension supplies the calibration for each tool.
 """
 
 from __future__ import annotations
@@ -77,6 +77,7 @@ def pick_place(
             control_parts=cfg.binding,
             motion_policy=policy,
             skill_options=PickUpOptions(
+                fixed_object_to_eef=cfg.fixed_object_to_eef,
                 pre_grasp_distance=0.10,
                 lift_height=0.12,
                 hand_interp_steps=60,

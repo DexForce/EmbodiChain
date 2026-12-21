@@ -341,7 +341,12 @@ and replays their trajectory:
 4. **Playback:** the host dispatches commands and reads actual object and finger
    state to check acquisition, transfer, release and stable placement.
 
-.. dropdown:: Read the unchanged skill invocation code
+For the known 40 mm cube, the UR5 with Pika and the Panda use calibrated
+object-relative grasps. This lets you compare the same placement goal
+without preparing grasp labels on the first run. Other tools use the
+configured grasp generator. The physical acceptance checks apply to both.
+
+.. dropdown:: Read the skill invocation code
 
    .. literalinclude:: ../../../scripts/tutorials/atomic_skill/embodiment_switching.py
       :language: python

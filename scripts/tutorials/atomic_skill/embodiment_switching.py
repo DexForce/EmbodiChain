@@ -113,6 +113,7 @@ def pick_place(
             control_parts=cfg.binding,
             motion_policy=policy,
             skill_options=PickUpOptions(
+                fixed_object_to_eef=cfg.fixed_object_to_eef,
                 pre_grasp_distance=0.10,
                 lift_height=0.12,
                 hand_interp_steps=60,

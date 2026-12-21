@@ -207,7 +207,9 @@ and must equal N; `--no-expansion` requires N = 1. The old fixed-bank
 
 The same two invocations move a cube using interchangeable motion and grasp
 bindings. Use the measured task outcome and final placement error in the log.
-The first run prepares grasp labels. The independent source walkthroughs in
+The UR5 with Pika and the Panda use object-relative grasps calibrated for the
+40 mm cube. Other combinations prepare grasp labels on the first run.
+The independent source walkthroughs in
 `scripts/tutorials/atomic_skill/` use the same calibrated robot presets.
 
 ```bash

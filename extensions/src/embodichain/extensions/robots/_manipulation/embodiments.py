@@ -75,6 +75,9 @@ class EmbodimentCfg:
     object_size: tuple[float, float, float] = (0.04, 0.04, 0.04)
     # Per-robot task-frame placement, shared by both mounted-gripper choices.
     task_origin: tuple[float, float, float] = (-0.32, 0.0, 0.20)
+    # The same known cube can be grasped at a different depth by each tool.
+    # Leave this unset for an affordance-selected grasp.
+    fixed_object_to_eef: torch.Tensor | None = None
     ready_clearance: float = 0.27
     task_yaw_degrees: float = 0.0
     handover_lift_height: float = 0.10
@@ -245,6 +248,14 @@ def create_embodiment(robot: str, gripper: str, task: str) -> EmbodimentCfg:
     cfg = EmbodimentCfg()
     if robot in ("ur5", "w1_030"):
         _mount_grippers(robot, gripper, cfg)
+        if robot == "ur5" and gripper == "pika":
+            # The Pika TCP is just beyond the tips. Keep it 6 mm above the
+            # tabletop so both pads overlap the sides of the 40 mm cube.
+            cfg.fixed_object_to_eef = torch.diag(torch.tensor([1.0, -1.0, -1.0, 1.0]))
+            cfg.fixed_object_to_eef[2, 3] = -0.014
+            # Each jaw contacts this cube near 23 mm of travel. Use a
+            # bounded preload to retain the cube during the transfer.
+            cfg.commands["eef"]["grasp"] = (0.017, 0.017)
     elif robot == "franka":
         from embodichain.extensions.tasks.configs import get_config_path
         from embodichain.lab.gym.utils.composition import resolve_gym_components
@@ -257,9 +268,17 @@ def create_embodiment(robot: str, gripper: str, task: str) -> EmbodimentCfg:
         values = dict(component.config["robot"])
         values["init_rot"] = (0, 0, 180)
         cfg.robot_cfg = resolve_robot_cfg(values.pop("class_type"), values)
-        # Start in the sampled cube grasp's equivalent yaw, keeping the wrist
-        # away from its limit and the redundant elbow on one continuous branch.
+        # Align the ready pose and grasp with the same faces of the cube.
+        # This keeps the wrist away from its limit along the whole approach.
         cfg.ready_yaws = {"primary": 90.0}
+        cfg.fixed_object_to_eef = torch.tensor(
+            [
+                [0.0, 1.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 0.0, -1.0, 0.005],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+        )
         cfg.robot_cfg.root_props.self_collision_enabled = True
         cfg.models = {"eef": resolve_gripper_defaults("FrankaPandaHand")}
         cfg.commands = {"eef": {"open": (0.04, 0.04), "grasp": (0.0, 0.0)}}

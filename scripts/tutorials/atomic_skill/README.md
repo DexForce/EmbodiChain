@@ -37,6 +37,9 @@ python scripts/tutorials/atomic_skill/embodiment_switching.py
 ```
 
 默认使用 UR5 + PikaGripper，将小方块从起点搬到目标承载面。
+UR5 + Pika 和 Franka 针对边长 40 mm 的方块标定了抓取深度与朝向。
+这两组直接使用物体坐标系中的抓取位姿，无需首次生成抓取标签。
+其他组合按抓取模型采样。所有组合都会检查回放中的实际物体状态。
 省略 `--headless` 可以查看原生窗口，并在规划前暂停检查场景。
 使用 `--headless --renderer no-render` 可执行无窗口、无录像的物理验证。
 
