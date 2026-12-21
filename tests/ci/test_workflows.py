@@ -77,6 +77,7 @@ def _eligible_jobs(
                     "packaging": "true" if packaging else "false",
                     "needs_tests": "true",
                     "needs_gpu": "true",
+                    "split_gpu": "true" if event_name != "pull_request" else "false",
                     "needs_docs": "true",
                 },
             }
@@ -115,7 +116,9 @@ def test_ready_pr_triggers_and_runs_ci(workflow_name: str) -> None:
     assert {"opened", "synchronize", "reopened", "ready_for_review"} <= set(
         workflow["on"]["pull_request"]["types"]
     )
-    assert _eligible_jobs(workflow_name, "pull_request") == set(workflow["jobs"])
+    assert _eligible_jobs(workflow_name, "pull_request") == set(workflow["jobs"]) - {
+        "test_gpu"
+    }
 
 
 def test_package_build_is_selective_and_only_tags_upload() -> None:
@@ -424,7 +427,42 @@ def test_gpu_test_job_prepares_headless_sdl_runtime() -> None:
         assert 'install -d -m 0700 "$XDG_RUNTIME_DIR"' in selected["run"]
 
 
-def test_accelerator_lane_runs_in_parallel_sharded_job() -> None:
+@pytest.mark.parametrize(
+    "event,mode,slow_only,split",
+    [
+        ("pull_request", "full-pr", False, False),
+        ("pull_request", "partial", True, False),
+        ("schedule", "full", False, True),
+        ("workflow_dispatch", "partial", False, False),
+    ],
+)
+def test_accelerator_job_selection(
+    tmp_path: Path, event: str, mode: str, slow_only: bool, split: bool
+) -> None:
+    jobs = _load_workflow("main.yml")["jobs"]
+    plan = next(step for step in jobs["test_plan"]["steps"] if step.get("id") == "plan")
+    script = (
+        plan["run"].split("python - <<'PY'")[1].split("\n", 1)[1].rsplit("\nPY", 1)[0]
+    )
+    lanes = (
+        {"slow_lanes": {"slow-gpu": ["tests/test_a.py"]}}
+        if slow_only
+        else {"lanes": {"gpu": ["tests"]}}
+    )
+    (tmp_path / "test-plan.json").write_text(json.dumps({"mode": mode, **lanes}))
+    lines = subprocess.check_output(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "EVENT_NAME": event},
+        text=True,
+    )
+    output = dict(line.split("=", 1) for line in lines.splitlines())
+    assert output["needs_gpu"] == "true"
+    assert output["split_gpu"] == str(split).lower()
+    assert json.loads(output["gpu_shards"]) == ([1, 2] if split else [1])
+
+
+def test_accelerator_lane_has_one_owner_and_required_coverage_evidence() -> None:
     jobs = _load_workflow("main.yml")["jobs"]
     test_run = next(
         step["run"]
@@ -436,7 +474,7 @@ def test_accelerator_lane_runs_in_parallel_sharded_job() -> None:
         for step in jobs["test_gpu"]["steps"]
         if step.get("name") == "Run GPU tests"
     )
-    assert "--lane gpu" not in test_run
+    assert "--lane gpu" in test_run and "SPLIT_GPU" in test_run
     assert "--lane fast" in test_run and "--lane sim" in test_run
     assert "--lane gpu" in gpu_run
     assert "--shard-index" in gpu_run and "--shard-total" in gpu_run
@@ -446,6 +484,22 @@ def test_accelerator_lane_runs_in_parallel_sharded_job() -> None:
     )
     assert "needs_gpu" in jobs["test_plan"]["outputs"]
     assert "gpu_shards" in jobs["test_plan"]["outputs"]
+    assert "split_gpu" in jobs["test_gpu"]["if"]
+    for job, run in (("test", test_run), ("test_gpu", gpu_run)):
+        proof = next(
+            step
+            for step in jobs[job]["steps"]
+            if step.get("name") == "Publish required test coverage"
+        )
+        assert "--coverage-output " + proof["with"]["path"] in run
+        assert proof["with"]["if-no-files-found"] == "error"
+        assert proof.get("continue-on-error", "false") == "false"
+    assert not any(
+        "cache/restore" in step.get("uses", "") for step in jobs["test_gpu"]["steps"]
+    )
+    assert any(
+        "coverage_audit.py" in s.get("run", "") for s in jobs["test_gate"]["steps"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -494,6 +548,7 @@ def test_metrics_upload_is_optional_but_required_checks_block(
     gate = jobs["test_gate"]["steps"][0]
     assert gate["env"]["TEST_RESULT"] == "${{ needs.test.result }}"
     assert gate["env"]["TEST_GPU_RESULT"] == "${{ needs.test_gpu.result }}"
+    assert gate["env"]["GPU_NEEDED"] == "${{ needs.test_plan.outputs.split_gpu }}"
     result = subprocess.run(
         ["bash", "-c", gate["run"]],
         env={

@@ -138,6 +138,7 @@ class TestPlan:
     topics: list[str] = field(default_factory=list)
     fallback_reason: str | None = None
     graph_warnings: list[str] = field(default_factory=list)
+    deferred_gpu: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a stable JSON representation consumed by CI runners."""
@@ -157,6 +158,7 @@ class TestPlan:
             "topics": self.topics,
             "fallback_reason": self.fallback_reason,
             "graph_warnings": self.graph_warnings,
+            "deferred_gpu": self.deferred_gpu,
         }
 
 
@@ -178,7 +180,7 @@ def path_matches(path: str, pattern: str) -> bool:
     """Match a repository path against a file, directory, or glob pattern."""
     path = _normalize_path(path)
     pattern = _normalize_path(pattern)
-    if pattern.endswith("/**"):
+    if pattern.endswith("/**") and "**" not in pattern[:-3]:
         prefix = pattern[:-3].rstrip("/")
         return path == prefix or path.startswith(f"{prefix}/")
     if pattern.endswith("/"):
@@ -280,18 +282,21 @@ def load_manifest(path: str | Path) -> dict[str, Any]:
         raise RuntimeError("impact manifest 'rules' must be an array of tables")
     if not isinstance(data.get("topics", {}), dict):
         raise RuntimeError("impact manifest 'topics' must be a table")
-    slow_tests_if = data.get("slow_tests_if", {})
-    if not isinstance(slow_tests_if, dict):
-        raise RuntimeError("impact manifest 'slow_tests_if' must be a table")
-    for selector, patterns in slow_tests_if.items():
-        if not _is_test_path(_normalize_path(selector)) or not selector.endswith(".py"):
-            raise RuntimeError(f"expected a slow test file under tests/: {selector!r}")
-        if (
-            not isinstance(patterns, list)
-            or not patterns
-            or not all(isinstance(pattern, str) and pattern for pattern in patterns)
-        ):
-            raise RuntimeError(f"slow test {selector!r} requires source path patterns")
+    for key in ("slow_tests_if", "gpu_tests_if"):
+        mapping = data.get(key, {})
+        if not isinstance(mapping, dict):
+            raise RuntimeError(f"impact manifest {key!r} must be a table")
+        for selector, patterns in mapping.items():
+            if not _is_test_path(_normalize_path(selector)) or not selector.endswith(
+                ".py"
+            ):
+                raise RuntimeError(f"expected a test file under tests/: {selector!r}")
+            if (
+                not isinstance(patterns, list)
+                or not patterns
+                or not all(isinstance(pattern, str) and pattern for pattern in patterns)
+            ):
+                raise RuntimeError(f"test {selector!r} requires source path patterns")
     for field_name in ("always", "full_pr_if"):
         value = data.get(field_name, [])
         if not isinstance(value, list) or any(
@@ -1146,12 +1151,15 @@ def _slow_resource_hints(root: Path, selector: str) -> set[str]:
         nonlocal saw_slow
         active = set(inherited)
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if _contains_gpu_token(node.name):
+                active.add("gpu")
             for decorator in node.decorator_list:
-                active.update(
-                    marker
-                    for expression in ast.walk(decorator)
-                    if (marker := _marker_name(expression)) is not None
-                )
+                direct, parameter, gpu_param = _node_param_markers_and_gpu(decorator)
+                active.update(direct)
+                if "slow" in parameter:
+                    active.add("slow")
+                if "gpu" in parameter or gpu_param:
+                    active.add("gpu_param")
             for statement in node.body:
                 if isinstance(statement, (ast.Assign, ast.AnnAssign)):
                     targets = (
@@ -1169,16 +1177,23 @@ def _slow_resource_hints(root: Path, selector: str) -> set[str]:
             "slow" in active
         ):
             saw_slow = True
-            node_resources: set[str] = set()
             if "distributed" in active or path_distributed:
-                node_resources.add("distributed")
+                resources.add("distributed")
             elif "gpu" in active or path_gpu:
-                node_resources.add("gpu")
-            elif "requires_sim" in active or "sim" in active or path_sim:
-                node_resources.add("sim")
-            if not node_resources.intersection({"gpu", "sim", "distributed"}):
-                node_resources.add("fast")
-            resources.update(node_resources)
+                resources.add("gpu")
+            else:
+                # A GPU parameter does not apply to every row. A sim path alone
+                # also cannot establish that the slow rows need a native world.
+                if "gpu_param" in active:
+                    resources.add("gpu")
+                if "requires_sim" in active or "sim" in active:
+                    resources.add("sim")
+                else:
+                    resources.add("fast")
+                    if path_sim and not active.intersection(
+                        {"no_sim", "subprocess_sim"}
+                    ):
+                        resources.add("sim")
             return
 
         if isinstance(node, ast.ClassDef):
@@ -1318,6 +1333,163 @@ def _full_plan(
         topics=list(topics),
         fallback_reason=reason,
         graph_warnings=list(graph_warnings),
+    )
+
+
+def _local_rl_registration(
+    root: Path, changed: Sequence[ChangedPath], risk_reasons: Sequence[str]
+) -> bool:
+    """Bound the GPU exception to new RL tasks with their own configs and tests."""
+    if list(risk_reasons) != ["high-risk tokens (register_env)"]:
+        return False
+    task_root = "extensions/src/embodichain/extensions/tasks/"
+    configs = task_root + "configs/tasks/"
+    tasks = set()
+    new_configs = set()
+    registered: set[str] = set()
+    tested: set[str] = set()
+    for change in changed:
+        path = change.path
+        if _is_doc_path(path):
+            continue
+        if _is_test_path(path):
+            if path.startswith("tests/gym/envs/tasks/"):
+                try:
+                    tree = ast.parse((root / path).read_text(encoding="utf-8"))
+                except (OSError, SyntaxError, UnicodeError):
+                    return False
+                tested.update(
+                    node.value
+                    for node in ast.walk(tree)
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                )
+            continue
+        if path == configs + "portfolio.yaml":
+            continue
+        if path.startswith(configs) and change.status == "A":
+            new_configs.add(path.removeprefix(configs))
+            continue
+        if path.startswith(task_root) and change.status == "A" and path.endswith(".py"):
+            try:
+                tree = ast.parse((root / path).read_text(encoding="utf-8"))
+            except (OSError, SyntaxError, UnicodeError):
+                return False
+            decorators = [
+                node
+                for cls in tree.body
+                if isinstance(cls, ast.ClassDef)
+                for node in cls.decorator_list
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "register_env"
+            ]
+            if len(decorators) != 1:
+                return False
+            registration = decorators[0]
+            if not (
+                registration.args
+                and isinstance(registration.args[0], ast.Constant)
+                and isinstance(registration.args[0].value, str)
+                and any(
+                    kw.arg == "supports_rl"
+                    and isinstance(kw.value, ast.Constant)
+                    and kw.value.value is True
+                    for kw in registration.keywords
+                )
+            ):
+                return False
+            registered.add(registration.args[0].value)
+            tasks.add(path.removeprefix(task_root).removesuffix(".py"))
+            continue
+        if not _patterns_match(
+            path,
+            (
+                "embodichain/learning/rl/**",
+                "embodichain/lab/sim/diff/**",
+                "embodichain/lab/differentiation.py",
+                "embodichain/lab/gym/envs/differentiable_env.py",
+                "scripts/benchmark/rl/**",
+            ),
+        ):
+            return False
+    return (
+        registered <= tested
+        and bool(tasks)
+        and all(f"{task}/env.yaml" in new_configs for task in tasks)
+        and all(any(p.startswith(task + "/") for task in tasks) for p in new_configs)
+    )
+
+
+def _touches_grasp(root: Path, path: str) -> bool:
+    """Keep physical outcomes for direct or imported grasp dependencies."""
+    tokens = ("grasp", "atomic_skill", "gripper")
+    if any(token in path.lower() for token in tokens):
+        return True
+    if not path.endswith(".py"):
+        return False
+    try:
+        tree = ast.parse((root / path).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeError):
+        return True
+    imports = _literal_imports(
+        tree,
+        path.removesuffix(".py").replace("/", "."),
+        current_is_package=path.endswith("/__init__.py"),
+    )
+    return any(token in module.lower() for module in imports for token in tokens)
+
+
+def _deferred_gpu_files(
+    root: Path,
+    changed: Sequence[ChangedPath],
+    manifest: Mapping[str, Any],
+    reasons: Mapping[str, set[str]],
+    mode: str,
+    risk_reasons: Sequence[str],
+    slow_selectors: Sequence[str],
+) -> list[str]:
+    """Keep direct tests, contracts, graph edges and all explicit domain triggers."""
+    eligible = set(manifest.get("gpu_tests_if", {})) - set(slow_selectors)
+    if not eligible or any(
+        change.status not in {"A", "M"}
+        or change.old_path
+        or (_is_test_path(change.path) and not _is_test_file(Path(change.path)))
+        for change in changed
+    ):
+        return []
+    paths = {p for change in changed for p in change.paths}
+    broad: set[str] = set()
+    if mode == "full-pr" and _local_rl_registration(root, changed, risk_reasons):
+        # Adding a local RL benchmark or task reaches these recursive globs.
+        broad = {
+            "rule:benchmark-scripts",
+            "rule:environment-framework",
+            "rule:task-program",
+            "rule:sim-core-helpers",
+        }
+    elif mode == "partial":
+        # Unrelated example trees share launch contracts, not physical grasps.
+        if (
+            any(p.startswith(("examples/learning/", "examples/gensim/")) for p in paths)
+            and all(
+                p.startswith(("examples/learning/", "examples/gensim/"))
+                or _is_doc_path(p)
+                or _is_test_path(p)
+                for p in paths
+            )
+            and not any(_touches_grasp(root, p) for p in paths)
+        ):
+            broad.add("rule:runnable-examples")
+        if any(p.startswith("scripts/benchmark/rl/") for p in paths) and all(
+            p.startswith("scripts/benchmark/rl/") or _is_doc_path(p) or _is_test_path(p)
+            for p in paths
+        ):
+            broad.add("rule:benchmark-scripts")
+        eligible.intersection_update(reasons)
+    if not broad:
+        return []
+    return sorted(
+        f for f in eligible if f not in paths and reasons.get(f, set()) <= broad
     )
 
 
@@ -1535,6 +1707,18 @@ def build_plan(
                     "changed-test",
                     selector_hints=selector_hints,
                 )
+
+    for selector, patterns in manifest.get("gpu_tests_if", {}).items():
+        if any(_patterns_match(path, patterns) for path in changed_paths):
+            _add_selector(
+                selectors,
+                reasons,
+                repository_root,
+                selector,
+                "gpu-impact",
+                selector_hints=selector_hints,
+                resource_hints=("gpu",),
+            )
 
     for index, rule in enumerate(manifest.get("rules", [])):
         if not isinstance(rule, Mapping) or not _rule_matches(rule, changed):
@@ -1779,6 +1963,21 @@ def build_plan(
         # Avoid spinning up Playwright/Chromium docs browser tests on full-pr
         # code runs that did not touch any documentation or frontend files.
         lanes.pop("docs", None)
+    deferred_gpu = _deferred_gpu_files(
+        repository_root,
+        changed,
+        manifest,
+        reasons,
+        mode,
+        risk_reasons,
+        slow_selectors,
+    )
+    if deferred_gpu and mode == "partial":
+        gpu = [f for f in lanes.get("gpu", []) if f not in deferred_gpu]
+        if gpu:
+            lanes["gpu"] = gpu
+        else:
+            lanes.pop("gpu", None)
     install = _install_requirements(
         sorted(selectors),
         changed,
@@ -1804,6 +2003,7 @@ def build_plan(
         topics=topic_ids,
         fallback_reason=fallback_reason,
         graph_warnings=graph_warnings,
+        deferred_gpu=deferred_gpu,
     )
 
 

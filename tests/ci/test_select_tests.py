@@ -26,7 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.ci.run_test_plan import build_commands
-from scripts.ci import run_test_plan, select_tests
+from scripts.ci import coverage_audit, run_test_plan, select_tests
 from scripts.ci.select_tests import (
     ChangedPath,
     build_plan,
@@ -67,6 +67,7 @@ def test_repository_manifest_selectors_resolve() -> None:
     manifest = load_manifest(root / ".ci/test-impact.toml")
     configured = list(manifest.get("always", []))
     configured.extend(manifest.get("slow_tests_if", {}))
+    configured.extend(manifest.get("gpu_tests_if", {}))
     for entry in (*manifest.get("rules", []), *manifest.get("topics", {}).values()):
         configured.extend(entry.get("tests", []))
         configured.extend(entry.get("contracts", []))
@@ -214,6 +215,67 @@ def test_skill_only_change_selects_measured_grasp_regressions(with_map: bool) ->
         "tests/benchmark/task_program/test_demo_success_cube_sim.py",
     } <= set(plan.lanes["gpu"])
     assert not plan.slow_lanes
+
+
+def test_unrelated_example_defers_only_physical_outcomes() -> None:
+    root = Path(__file__).resolve().parents[2]
+    manifest = load_manifest(root / ".ci/test-impact.toml")
+    outcomes = "tests/examples/atomic_skill/test_grasp_outcomes.py"
+    example = ChangedPath("examples/learning/partymimic/prepare.py")
+    plan = build_plan(root, [example], manifest)
+    assert plan.deferred_gpu == [outcomes]
+    assert outcomes in plan.lanes["fast"] and outcomes not in plan.lanes["gpu"]
+    for extra in (
+        outcomes,
+        "embodichain/cli/run_example.py",
+        "embodichain/lab/sim/atomic_skills/primitives/slide.py",
+    ):
+        protected = build_plan(root, [example, ChangedPath(extra)], manifest)
+        assert not protected.deferred_gpu
+        assert outcomes in protected.lanes["gpu"]
+
+
+def test_new_rl_registration_preserves_direct_and_impacted_coverage(
+    tmp_path: Path,
+) -> None:
+    source = "extensions/src/embodichain/extensions/tasks/control/slide.py"
+    config = "extensions/src/embodichain/extensions/tasks/configs/tasks/control/slide/env.yaml"
+    test = "tests/gym/envs/tasks/test_slide.py"
+    other = "tests/test_drawer.py"
+    video = "tests/test_video.py"
+    train = "embodichain/learning/rl/train.py"
+    _write(
+        tmp_path,
+        source,
+        "@register_env('Slide-v1', supports_rl=True)\nclass Slide: pass\n",
+    )
+    for f in [other, video]:
+        _write(tmp_path, f, "def test_cuda(): pass\n")
+    _write(tmp_path, test, "def test_cuda(): assert launch('Slide-v1')\n")
+    manifest = _manifest(
+        rules=[dict(paths=["extensions/**", train], tests=[test])],
+        full_pr_if=["pyproject.toml"],
+    )
+    manifest["gpu_tests_if"] = {other: ["embodichain/drawer.py"], video: [train]}
+    changed = [ChangedPath(p, status="A") for p in (source, config, test, train)]
+
+    def plan(*extra: str) -> select_tests.TestPlan:
+        return build_plan(
+            tmp_path,
+            [*changed, *(ChangedPath(p) for p in extra)],
+            manifest,
+            diff_text=f"+++ b/{source}\n+@register_env('Slide-v1', supports_rl=True)",
+        )
+
+    result = plan()
+    assert result.mode == "full-pr"
+    assert result.to_dict()["deferred_gpu"] == [other]
+    assert f"--ignore={other}" in dict(build_commands(result.to_dict()))["gpu"]
+    for path in [other, "pyproject.toml", "tests/helpers.py", "embodichain/unknown.py"]:
+        assert not plan(path).deferred_gpu
+    assert not build_plan(tmp_path, changed, manifest, force_full=True).deferred_gpu
+    _write(tmp_path, test, "def test_cuda(): assert launch('Unrelated-v1')\n")
+    assert not plan().deferred_gpu
 
 
 @pytest.mark.parametrize(
@@ -632,6 +694,27 @@ def test_sim_gpu_slow_case_skips_irrelevant_fast_lane(tmp_path: Path) -> None:
     plan = build_plan(tmp_path, [ChangedPath(selector)], _manifest())
 
     assert plan.slow_lanes == {"slow-gpu": [selector]}
+
+
+def test_slow_rows_in_sim_directory_reach_all_resource_lanes(tmp_path: Path) -> None:
+    file = "tests/sim/test_mixed.py"
+    _write(
+        tmp_path,
+        file,
+        """import pytest
+@pytest.mark.no_sim
+@pytest.mark.slow
+def test_cpu(): pass
+@pytest.mark.requires_sim
+@pytest.mark.slow
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_placement(device): pass
+""",
+    )
+    plan = build_plan(tmp_path, [ChangedPath(file)], _manifest())
+    assert plan.slow_lanes == {
+        lane: [file] for lane in ["slow-fast", "slow-gpu", "slow-sim"]
+    }
 
 
 def test_changed_slow_docs_test_stays_in_docs_lane(tmp_path: Path) -> None:
@@ -1914,3 +1997,115 @@ def test_duration_history_records_resource_file_durations_without_polluting_cpu_
     assert saved["phases"] == []
     assert saved["file_durations"]["gpu"] == {"tests/g.py": 20.0}
     assert saved["file_durations"]["sim"] == {"tests/s.py": 4.0}
+
+
+def test_sharded_results_are_complete_despite_diverging_local_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise the real manifest, skip reporting, and aggregate gate on tiny files."""
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    _write(tmp_path, "tests/conftest.py", (root / "tests/conftest.py").read_text())
+    files = ["tests/test_a.py", "tests/test_b.py", "tests/test_c.py"]
+    for file in files:
+        _write(
+            tmp_path, file, "import pytest\n@pytest.mark.gpu\ndef test_one(): pass\n"
+        )
+    _write(
+        tmp_path,
+        "tests/test_d.py",
+        "import pytest\n@pytest.mark.gpu\n@pytest.mark.skip(reason='optional')\ndef test_skip(): pass\n",
+    )
+    plan = {
+        "version": 1,
+        "mode": "full",
+        "lanes": {"fast": ["tests"], "gpu": ["tests"]},
+        "gpu_file_durations": {files[0]: 100.0},
+    }
+    reports = tmp_path / "reports"
+    for name, lanes, shard in (
+        ("main", ["fast", "sim"], 1),
+        ("gpu-1", ["gpu"], 1),
+        ("gpu-2", ["gpu"], 2),
+    ):
+        directory = reports / ("test-coverage-" + name)
+        directory.mkdir(parents=True)
+        cache = tmp_path / ("cache-" + name)
+        _write(
+            cache,
+            "history.json",
+            json.dumps({"file_durations": {"gpu": {files[shard]: 100.0}}}),
+        )
+        assert (
+            run_test_plan.run_plan(
+                plan,
+                root=tmp_path,
+                lanes=lanes,
+                cpu_duration_history=cache,
+                shard_index=shard,
+                shard_total=2 if name != "main" else 1,
+                metrics_dir=tmp_path / ("metrics-" + name),
+                coverage_output=directory / "coverage.json",
+            )
+            == 0
+        )
+    history = tmp_path / "combined.json"
+    coverage_audit.merge_reports(reports, 2, history)
+    assert set(json.loads(history.read_text())) == set(files) | {"tests/test_d.py"}
+    first = json.loads((reports / "test-coverage-gpu-1/coverage.json").read_text())
+    assert first["completed"] == [files[0] + "::test_one"]
+    second = reports / "test-coverage-gpu-2/coverage.json"
+    payload = json.loads(second.read_text())
+    # Equal counts can hide both an omission and a duplicate.
+    payload["completed"][0] = first["completed"][0]
+    second.write_text(json.dumps(payload))
+    with pytest.raises(RuntimeError, match="missing=1, unexpected=0, duplicate=1"):
+        coverage_audit.merge_reports(reports, 2, history)
+    payload["signature"] = "another checkout"
+    second.write_text(json.dumps(payload))
+    with pytest.raises(RuntimeError, match="different plans or inventories"):
+        coverage_audit.merge_reports(reports, 2, history)
+
+
+def test_incomplete_process_cannot_supply_pass_evidence(tmp_path: Path) -> None:
+    node = "tests/test_a.py::test_case"
+    with pytest.raises(RuntimeError, match="missing=1"):
+        coverage_audit.audit_lane(tmp_path, [node])
+    phases = [
+        dict(nodeid=node, phase=k, outcome="passed", seconds=0.1)
+        for k in ["setup", "call"]
+    ]
+    _write(tmp_path, "main-1.json", json.dumps({"exitstatus": 0, "phases": phases}))
+    with pytest.raises(RuntimeError, match="teardown coverage mismatch"):
+        coverage_audit.audit_lane(tmp_path, [node])
+    phases.append(dict(nodeid=node, phase="teardown", outcome="passed", seconds=0.1))
+    report = dict(exitstatus=0, phases=phases, native_final_resources={"worlds": 1})
+    _write(tmp_path, "main-1.json", json.dumps(report))
+    with pytest.raises(RuntimeError, match="Unclean native teardown"):
+        coverage_audit.audit_lane(tmp_path, [node])
+
+
+def test_live_markers_partition_mixed_rows_before_deferral() -> None:
+    file = "tests/sim/test_mixed.py"
+    plan = {
+        "mode": "partial",
+        "lanes": {"fast": [file]},
+        "slow_lanes": {"slow-sim": [file]},
+        "deferred_gpu": [file],
+    }
+    nodes = [file + "::test_parameter[" + str(i) + "]" for i in range(5)]
+    tags = [
+        ["gpu"],
+        ["no_sim"],
+        ["slow", "no_sim"],
+        ["slow", "requires_sim"],
+        ["slow", "gpu", "requires_sim"],
+    ]
+    assert coverage_audit.partition(
+        plan, dict(zip(nodes, tags)), "tests/test_dist.py"
+    ) == {
+        "fast": [nodes[1]],
+        "slow-fast": [nodes[2]],
+        "slow-sim": [nodes[3]],
+        "slow-gpu": [nodes[4]],
+    }

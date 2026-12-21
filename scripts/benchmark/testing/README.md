@@ -25,6 +25,43 @@ The separate docs interpreter avoids conflicts between documentation and SDK
 dependencies. CPU workers are configurable; GPU and simulation tests stay serial.
 CI uses `EMBODICHAIN_CPU_TEST_WORKERS` to override its default of eight workers.
 
+## Reproduce the PR test gate
+
+From a configured checkout, generate the plan from the PR merge base and
+use a fresh output directory. This runs the non-documentation lanes in one
+job with the same inventory and result checks as CI.
+
+```bash
+out="$(mktemp -d)"
+mkdir -p "$out/reports/test-coverage-main"
+python scripts/ci/select_tests.py --base "$(git merge-base origin/main HEAD)" \
+  --head HEAD --output "$out/plan.json"
+CUDA_VISIBLE_DEVICES=0 python scripts/ci/run_test_plan.py \
+  --plan "$out/plan.json" --cpu-workers 8 --metrics-dir "$out/metrics" \
+  --lane fast --lane distributed --lane gpu --lane sim \
+  --no-finalize-resource-lanes --freeze-native-imports \
+  --coverage-output "$out/reports/test-coverage-main/coverage.json"
+python scripts/ci/coverage_audit.py --reports "$out/reports" --gpu-shards 0
+```
+
+For a docs-only plan, run just `run_test_plan.py --plan "$out/plan.json" --lane docs`
+with the documentation interpreter. Run that lane separately for mixed plans
+that include docs.
+
+The selector keeps the normal CPU checks for files in `deferred_gpu`.
+The [impact manifest](../../../.ci/test-impact.toml) names integration files
+and their trigger paths. Only isolated example or RL benchmark edits and
+bounded new RL registrations can defer unrelated GPU work. A changed test,
+an explicit contract or a matched trigger takes precedence. Unknown impact
+and global changes keep the conservative PR selection.
+
+For scheduled or manual full plans, both GPU workers use the same duration
+snapshot from the plan artifact. On a cache miss they both use module sizes.
+The gate compares the revision, runtime versions, plan and inventory across jobs
+and checks the union of completed nodes for gaps and duplicates before
+publishing the next GPU history. CPU ordering hints remain local to the CPU
+job. Neither a duration estimate nor a time limit removes tests.
+
 `--freeze-native-imports` applies only to the owned native test processes that
 already exit without interpreter finalization. Static dependencies are frozen
 before importing project or test modules; lifecycle collection stays active for

@@ -45,6 +45,17 @@ We welcome pull requests for bug fixes, new features, and documentation improvem
     *   Include a summary of the changes and link to any relevant issues (e.g., `Fixes #123`).
     *   Ensure all checks pass.
 
+### How CI selects tests
+
+Ready PRs run the selected Python tests on one GPU runner. Python documentation
+tests have a separate job. The test plan records why files were selected and
+lists any deferred GPU integrations. Editing a test or a mapped dependency
+restores the corresponding checks, including explicitly affected slow cases.
+Scheduled and manually requested full runs include the slow matrix.
+
+The test gate requires every selected node to have exactly one result. A skip
+is recorded separately from a pass. See the [test runner guide](scripts/benchmark/testing/README.md)
+for local reproduction and the full-run sharding policy.
 
 ## Contribute specific robots
 
