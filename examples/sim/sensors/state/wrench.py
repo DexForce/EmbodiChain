@@ -40,7 +40,7 @@ LOAD_ARM = np.array([0.10, 0.0, 0.0])
 
 def run_wrench(output: Path, device: str, video: bool) -> None:
     """Show the reaction and measurement point from a completed solver step."""
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -57,10 +57,9 @@ def run_wrench(output: Path, device: str, video: bool) -> None:
                 solver_cfg={"solver_type": "mujoco_warp", "rne_mode": "last_substep"},
             ),
         )
-    )
-    times, valid, forces, torques, frames = [], [], [], [], []
-    images = []
-    try:
+    ) as sim:
+        times, valid, forces, torques, frames = [], [], [], [], []
+        images = []
         sim.add_articulation(
             ArticulationCfg(
                 uid="chain",
@@ -117,9 +116,6 @@ def run_wrench(output: Path, device: str, video: bool) -> None:
                 record()
             sim.update(step=1, render_final_step=False)
             record()
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
     if not (
         np.allclose(forces[-1], EXPECTED_FORCE, atol=0.03)

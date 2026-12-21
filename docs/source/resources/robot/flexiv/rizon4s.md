@@ -15,15 +15,11 @@ settings are recorded in the [render manifest](../../_static/robots/flexiv_rizon
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.extensions.robots import FlexivRizon4SCfg
 
-sim = SimulationManager(SimulationManagerCfg(headless=True))
-try:
+with SimulationManager(SimulationManagerCfg(headless=True)) as sim:
     cfg = FlexivRizon4SCfg.from_dict({})
     robot = sim.add_robot(cfg=cfg)
     sim.prepare()
     sim.update(step=1)
-finally:
-    sim.destroy(exit_process=False)
-SimulationManager.flush_cleanup_queue()
 ```
 
 The shared catalog also accepts `resolve_robot_cfg("FlexivRizon4S")`, or

@@ -269,7 +269,11 @@ def register_press_trajectory(
 def main(args: argparse.Namespace | None = None) -> None:
     """Create the scene, settle the cow, and execute the pressing motion."""
     args = parse_arguments() if args is None else args
-    sim = initialize_simulation(args)
+    with initialize_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     try:
         robot = create_robot(sim)
@@ -291,8 +295,6 @@ def main(args: argparse.Namespace | None = None) -> None:
             sim.update(step=10)
     except KeyboardInterrupt:
         logger.log_info("\nExit")
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

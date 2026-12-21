@@ -65,7 +65,7 @@ def _parse_args() -> argparse.Namespace:
 
 
 def _build_engine(args: argparse.Namespace) -> OnlineDataEngine:
-    """Construct and start an OnlineDataEngine from the given CLI args."""
+    """Configure an OnlineDataEngine from the given CLI args."""
     from embodichain.utils.config_paths import resolve_config_path
 
     config_path = resolve_config_path(
@@ -115,10 +115,7 @@ def _build_engine(args: argparse.Namespace) -> OnlineDataEngine:
         gym_config=gym_config,
         buffer_device=args.device,
     )
-    engine = OnlineDataEngine(cfg)
-    engine.start()
-
-    return engine
+    return OnlineDataEngine(cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -252,16 +249,12 @@ def _demo_gmm_dynamic(engine: OnlineDataEngine, num_batches: int) -> None:
 
 def main() -> None:
     args = _parse_args()
-    engine = _build_engine(args)
-
-    try:
+    with _build_engine(args) as engine:
         _demo_item_mode(engine, chunk_size=32, num_batches=5)
         _demo_batch_mode(engine, chunk_size=32, num_batches=5)
         _demo_uniform_dynamic(engine, num_batches=5)
         _demo_gmm_dynamic(engine, num_batches=5)
-    finally:
-        engine.stop()
-        log_info("[Demo] Engine stopped.", color="green")
+    log_info("[Demo] Engine stopped.", color="green")
 
 
 if __name__ == "__main__":

@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import argparse
-import gc
 import importlib.metadata
 import json
 import os
@@ -324,10 +323,12 @@ def _collect(
         }
     finally:
         try:
-            if capture is not None:
-                capture.close()
-            if env is not None:
-                env.unwrapped.close(exit_process=False)
+            try:
+                if capture is not None:
+                    capture.close()
+            finally:
+                if env is not None:
+                    env.close()
         except BaseException:
             cleanup_error = traceback.format_exc()
             failure = (failure or "") + cleanup_error
@@ -366,7 +367,6 @@ def main() -> None:
     if args.episodes < 1:
         parser.error("--episodes must be positive")
     args.data_root = args.data_root.expanduser().resolve()
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     if not args.viewer:
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     directory = args.output.expanduser().resolve() / uuid4().hex
@@ -392,10 +392,6 @@ def main() -> None:
         return
     failure = _collect(cfg, args, directory, report)
     # All native scene locals and caught exception tracebacks have unwound.
-    gc.collect()
-    from embodichain.lab.sim import SimulationManager
-
-    SimulationManager.flush_cleanup_queue()
     if failure is not None:
         raise RuntimeError(failure)
     from verify import verify_run

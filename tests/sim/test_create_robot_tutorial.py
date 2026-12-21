@@ -40,6 +40,7 @@ def test_main_cleans_up_without_suppressing_errors(
         headless=True,
     )
     sim = MagicMock()
+    sim.__enter__.return_value = sim
     robot = SimpleNamespace(dof=16)
     create = MagicMock(return_value=robot)
     run = MagicMock()
@@ -59,7 +60,7 @@ def test_main_cleans_up_without_suppressing_errors(
         with pytest.raises(RuntimeError, match="simulation failed"):
             tutorial.main()
 
-    sim.destroy.assert_called_once_with(exit_process=False)
+    sim.__exit__.assert_called_once()
 
 
 def test_run_simulation_propagates_step_error_to_scene_owner(

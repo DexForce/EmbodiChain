@@ -29,7 +29,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -57,32 +56,15 @@ PLAN_POSITION_TOLERANCE_M = 0.004
 __all__ = ["main"]
 
 
-def _scene(render: bool) -> tuple[Any, Any, list[Any]]:
+def _scene(sim: Any) -> tuple[Any, list[Any]]:
     """Create the calibrated robot and a physical, collision-checked fixture."""
-    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-    from embodichain.lab.sim.cfg import RenderCfg, RigidBodyPhysicsCfg, RigidObjectCfg
+    from embodichain.lab.sim.cfg import RigidBodyPhysicsCfg, RigidObjectCfg
     from embodichain.lab.sim.material import VisualMaterialCfg
     from embodichain.lab.sim.shapes import CubeCfg
-    from embodichain.lab.visualization import VisualizationCfg
     from embodichain_benchmarks.motion_generation._atomic_fixtures import (
         _create_franka_native_hand_cfg,
     )
 
-    sim = SimulationManager(
-        SimulationManagerCfg(
-            headless=True,
-            visualization=VisualizationCfg(backend="none"),
-            sim_device="cuda",
-            width=WIDTH,
-            height=HEIGHT,
-            render_cfg=RenderCfg(
-                renderer="hybrid" if render else "no-render",
-                tone_mapping_enabled=True,
-                tone_mapping_exposure=0.8,
-            ),
-            startup_summary="off",
-        )
-    )
     robot = sim.add_robot(
         cfg=_create_franka_native_hand_cfg(
             {
@@ -122,7 +104,7 @@ def _scene(render: bool) -> tuple[Any, Any, list[Any]]:
             )
         )
     sim.prepare()
-    return sim, robot, fixture
+    return robot, fixture
 
 
 def _plan(robot: Any, fixture: list[Any], output: Path) -> tuple[Any, dict, dict]:
@@ -560,26 +542,40 @@ def main() -> None:
         help="Render one comparison pose instead of a full video.",
     )
     args = parser.parse_args()
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     import torch
-    from embodichain.lab.sim import SimulationManager
+    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+    from embodichain.lab.sim.cfg import RenderCfg
+    from embodichain.lab.visualization import VisualizationCfg
     from embodichain.utils import logger
 
     logger.set_log_level("WARNING")
     torch.manual_seed(0)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    sim, robot, fixture = _scene(not args.plan_only)
-    generator = None
-    try:
-        generator, plans, metrics = _plan(robot, fixture, args.output_dir)
-        if not args.plan_only:
-            _render(sim, robot, plans, metrics, args.output_dir, args.probe)
-        print("Showcase outputs:", args.output_dir, flush=True)
-    finally:
-        if generator is not None:
-            generator.planner.close()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+    with SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            visualization=VisualizationCfg(backend="none"),
+            sim_device="cuda",
+            width=WIDTH,
+            height=HEIGHT,
+            render_cfg=RenderCfg(
+                renderer="hybrid" if not args.plan_only else "no-render",
+                tone_mapping_enabled=True,
+                tone_mapping_exposure=0.8,
+            ),
+            startup_summary="off",
+        )
+    ) as sim:
+        robot, fixture = _scene(sim)
+        generator = None
+        try:
+            generator, plans, metrics = _plan(robot, fixture, args.output_dir)
+            if not args.plan_only:
+                _render(sim, robot, plans, metrics, args.output_dir, args.probe)
+            print("Showcase outputs:", args.output_dir, flush=True)
+        finally:
+            if generator is not None:
+                generator.planner.close()
 
 
 if __name__ == "__main__":

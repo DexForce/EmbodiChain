@@ -40,7 +40,6 @@ from embodichain.lab.scripts.run_task import (
     discover_task_packages,
     execute_init_hooks,
 )
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.cfg import VisualObjectCfg
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.sensors import CameraCfg
@@ -654,12 +653,13 @@ def render(
             ),
         )
     finally:
-        if process is not None:
-            if process.stdin and not process.stdin.closed:
-                process.stdin.close()
-            process.wait()
-        environment.unwrapped.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if process is not None:
+                if process.stdin and not process.stdin.closed:
+                    process.stdin.close()
+                process.wait()
+        finally:
+            environment.close()
     return target_file
 
 

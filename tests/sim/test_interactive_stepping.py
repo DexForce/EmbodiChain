@@ -35,7 +35,7 @@ pytestmark = pytest.mark.no_sim
     ],
 )
 @pytest.mark.parametrize("step_cost", [0.003, 0.02])
-def test_gizmo_loops_step_before_pacing_and_close(
+def test_gizmo_loops_step_before_pacing_and_leave_cleanup_to_owner(
     module_name: str, step_cost: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     module = importlib.import_module(module_name)
@@ -65,7 +65,7 @@ def test_gizmo_loops_step_before_pacing_and_close(
         is_use_gpu_physics=False,
         update=update,
         has_gizmo=lambda _uid: False,
-        destroy=Mock(),
+        close=Mock(),
     )
     monkeypatch.setattr(
         module,
@@ -85,4 +85,4 @@ def test_gizmo_loops_step_before_pacing_and_close(
     assert sleep_durations == pytest.approx(
         [max(0.0, physics_dt - step_cost)] * loop_count
     )
-    sim.destroy.assert_called_once_with()
+    sim.close.assert_not_called()

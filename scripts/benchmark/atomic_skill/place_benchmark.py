@@ -664,100 +664,105 @@ def run_all_benchmarks(args: argparse.Namespace | None = None) -> Path:
         f"x {repeat} repeat(s)"
     )
 
-    sim = initialize_simulation(args)
-    robot = create_robot(sim)
-    initial_qpos = robot.get_qpos().clone()
-    motion_gen = MotionGenerator(
-        cfg=MotionGenCfg(planner_cfg=ToppraPlannerCfg(robot_uid=robot.uid))
-    )
-    object_pool = {}
-    for object_index, object_preset in enumerate(object_presets):
-        obj = create_benchmark_object(
-            sim=sim,
-            preset=object_preset,
-            position_case=position_cases[0],
-            uid_suffix="pool",
+    with initialize_simulation(args) as sim:
+        robot = create_robot(sim)
+        initial_qpos = robot.get_qpos().clone()
+        motion_gen = MotionGenerator(
+            cfg=MotionGenCfg(planner_cfg=ToppraPlannerCfg(robot_uid=robot.uid))
         )
-        base_pose = obj.get_local_pose(to_matrix=True).clone()
-        park_rigid_object(obj, base_pose, index=object_index, sim=sim)
-        object_pool[object_preset.object_type] = (obj, base_pose)
+        object_pool = {}
+        for object_index, object_preset in enumerate(object_presets):
+            obj = create_benchmark_object(
+                sim=sim,
+                preset=object_preset,
+                position_case=position_cases[0],
+                uid_suffix="pool",
+            )
+            base_pose = obj.get_local_pose(to_matrix=True).clone()
+            park_rigid_object(obj, base_pose, index=object_index, sim=sim)
+            object_pool[object_preset.object_type] = (obj, base_pose)
 
-    results: list[dict[str, object]] = []
-    video_paths: list[str] = []
-    print("\n=== Place Object/Position/Target Sweep ===")
-    for object_preset in object_presets:
-        obj, base_pose = object_pool[object_preset.object_type]
-        for parked_index, parked_preset in enumerate(object_presets):
-            if parked_preset.object_type == object_preset.object_type:
-                continue
-            parked_obj, parked_base_pose = object_pool[parked_preset.object_type]
-            park_rigid_object(parked_obj, parked_base_pose, index=parked_index, sim=sim)
-        for position_case in position_cases:
-            for pickup_approach in approaches:
-                for case in cases:
-                    for repeat_index in range(repeat):
-                        result = _run_case(
-                            sim,
-                            robot,
-                            motion_gen,
-                            initial_qpos,
-                            args,
-                            obj,
-                            base_pose,
-                            object_preset,
-                            position_case,
-                            pickup_approach,
-                            case,
-                            repeat_index,
-                            len(video_paths),
-                            profile,
-                        )
-                        results.append(result)
-                        if result["video_path"]:
-                            video_paths.append(str(result["video_path"]))
-                        print(
-                            f"  {result['case_id']:<48} "
-                            f"time={result['cost_time_ms']:>10.2f} ms | "
-                            f"success={result['success']}"
-                        )
+        results: list[dict[str, object]] = []
+        video_paths: list[str] = []
+        print("\n=== Place Object/Position/Target Sweep ===")
+        for object_preset in object_presets:
+            obj, base_pose = object_pool[object_preset.object_type]
+            for parked_index, parked_preset in enumerate(object_presets):
+                if parked_preset.object_type == object_preset.object_type:
+                    continue
+                parked_obj, parked_base_pose = object_pool[parked_preset.object_type]
+                park_rigid_object(
+                    parked_obj, parked_base_pose, index=parked_index, sim=sim
+                )
+            for position_case in position_cases:
+                for pickup_approach in approaches:
+                    for case in cases:
+                        for repeat_index in range(repeat):
+                            result = _run_case(
+                                sim,
+                                robot,
+                                motion_gen,
+                                initial_qpos,
+                                args,
+                                obj,
+                                base_pose,
+                                object_preset,
+                                position_case,
+                                pickup_approach,
+                                case,
+                                repeat_index,
+                                len(video_paths),
+                                profile,
+                            )
+                            results.append(result)
+                            if result["video_path"]:
+                                video_paths.append(str(result["video_path"]))
+                            print(
+                                f"  {result['case_id']:<48} "
+                                f"time={result['cost_time_ms']:>10.2f} ms | "
+                                f"success={result['success']}"
+                            )
 
-    perf_rows, metric_rows = _build_rows(results)
-    leaderboard_rows = build_single_skill_leaderboard("place", metric_rows)
-    report_path = write_markdown_report(
-        benchmark_name="atomic_skill_place",
-        perf_rows=perf_rows,
-        metric_rows=metric_rows,
-        leaderboard_rows=leaderboard_rows,
-        notes=[
-            "Timed block includes Place only; PickUp precondition is prepared "
-            "outside timing.",
-            f"Profile: {profile}",
-            "Object presets: "
-            + ", ".join(describe_object_preset(preset) for preset in object_presets),
-            "Position cases: "
-            + ", ".join(
-                f"{case.name}/{case.quadrant}/xy={case.xy}" for case in position_cases
-            ),
-            "PickUp approach cases: " + ", ".join(approaches),
-            "Place target cases: " + ", ".join(case.name for case in cases),
-            f"CPU memory backend: {CPU_MEMORY_BACKEND}",
-            f"n_sample: {1000 if profile == 'smoke' else args.n_sample}",
-            (
-                "Side grasp opening-axis rule: prefer candidates with "
-                f"abs(opening_axis_z) <= {SIDE_GRASP_MAX_OPEN_AXIS_ABS_Z:.2f}; "
-                "fallback cost += "
-                f"abs(opening_axis_z) * {SIDE_GRASP_OPEN_AXIS_Z_COST_WEIGHT:.2f}."
-            ),
-            (
-                "Physical success rule: PickUp precondition lift delta >= "
-                f"{PHYSICAL_PICK_MIN_LIFT_M:.3f} m, Place released the object, "
-                f"and final object XY error <= {PHYSICAL_PLACE_XY_TOLERANCE_M:.3f} m."
-            ),
-            *summarize_video_recording(args, results, video_paths),
-        ],
-    )
-    print(f"Markdown report saved: {report_path}")
-    return report_path
+        perf_rows, metric_rows = _build_rows(results)
+        leaderboard_rows = build_single_skill_leaderboard("place", metric_rows)
+        report_path = write_markdown_report(
+            benchmark_name="atomic_skill_place",
+            perf_rows=perf_rows,
+            metric_rows=metric_rows,
+            leaderboard_rows=leaderboard_rows,
+            notes=[
+                "Timed block includes Place only; PickUp precondition is prepared "
+                "outside timing.",
+                f"Profile: {profile}",
+                "Object presets: "
+                + ", ".join(
+                    describe_object_preset(preset) for preset in object_presets
+                ),
+                "Position cases: "
+                + ", ".join(
+                    f"{case.name}/{case.quadrant}/xy={case.xy}"
+                    for case in position_cases
+                ),
+                "PickUp approach cases: " + ", ".join(approaches),
+                "Place target cases: " + ", ".join(case.name for case in cases),
+                f"CPU memory backend: {CPU_MEMORY_BACKEND}",
+                f"n_sample: {1000 if profile == 'smoke' else args.n_sample}",
+                (
+                    "Side grasp opening-axis rule: prefer candidates with "
+                    f"abs(opening_axis_z) <= {SIDE_GRASP_MAX_OPEN_AXIS_ABS_Z:.2f}; "
+                    "fallback cost += "
+                    f"abs(opening_axis_z) * {SIDE_GRASP_OPEN_AXIS_Z_COST_WEIGHT:.2f}."
+                ),
+                (
+                    "Physical success rule: PickUp precondition lift delta >= "
+                    f"{PHYSICAL_PICK_MIN_LIFT_M:.3f} m, Place released the object, "
+                    f"and final object XY error <= {PHYSICAL_PLACE_XY_TOLERANCE_M:.3f} m."
+                ),
+                *summarize_video_recording(args, results, video_paths),
+            ],
+        )
+        print(f"Markdown report saved: {report_path}")
+        return report_path
 
 
 def main() -> None:
@@ -769,9 +774,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    from examples.sim.atomic_skill.support import run_tutorial
-
-    run_tutorial(main)
+    main()
 
 
 __all__ = ["add_benchmark_args", "run_all_benchmarks"]

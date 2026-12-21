@@ -2040,8 +2040,8 @@ def test_execution_commits_only_success_and_always_closes(
         }
     assert env.reset.call_args_list[0].kwargs == {"options": {"save_data": False}}
     assert native_cfg.sim_cfg.device == "cuda:0"
-    env.close.assert_called_once_with(exit_process=False)
-    cleanup.assert_called_once_with()
+    env.close.assert_called_once_with()
+    cleanup.assert_not_called()
 
 
 def test_run_cli_propagates_native_failure_as_nonzero_exit(

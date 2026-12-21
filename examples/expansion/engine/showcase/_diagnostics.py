@@ -54,8 +54,7 @@ def physics_probe(backend: str) -> dict:
         visualization=VisualizationCfg(backend="none"),
     )
     cfg.render_cfg.renderer = "no-render"
-    sim = SimulationManager(cfg)
-    try:
+    with SimulationManager(cfg) as sim:
         cube = sim.add_rigid_object(
             RigidObjectCfg(
                 uid="cube", shape=CubeCfg(size=(0.05, 0.05, 0.05)), init_pos=(0, 0, 0.5)
@@ -121,9 +120,6 @@ def physics_probe(backend: str) -> dict:
             "baseline_restored": True,
             "untouched_rows_preserved": True,
         }
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def install_fault(name: str, root: Path) -> None:
@@ -374,7 +370,6 @@ def mixed_row_probe(root: Path, deployment: Path) -> dict:
     import torch
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.expansion.program import TaskProgramBatchExecutor
     from embodichain.utils.utility import load_config
     from embodichain.data_pipeline.recording.media import _digest
@@ -388,8 +383,7 @@ def mixed_row_probe(root: Path, deployment: Path) -> dict:
     cfg.dataset = None
     cfg.init_rollout_buffer = cfg.record_trajectory = cfg.trajectory_auto_save = False
     cfg.seed = 7
-    env = REGISTERED_ENVS[raw["id"]].make(cfg=cfg).unwrapped
-    try:
+    with REGISTERED_ENVS[raw["id"]].make(cfg=cfg).unwrapped as env:
         env.reset(options={"save_data": False})
         program = env.compile_task_program(cfg.task_program)
         bridges = {
@@ -440,6 +434,3 @@ def mixed_row_probe(root: Path, deployment: Path) -> dict:
             "reasons": list(result.reasons),
             "trace": {"path": path.name, "sha256": _digest(path)},
         }
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()

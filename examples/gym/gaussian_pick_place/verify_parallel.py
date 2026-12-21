@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import argparse
-import gc
 import json
 import os
 import traceback
@@ -84,7 +83,7 @@ def _collect(cfg: Any, report: dict[str, Any], root: Path) -> dict[str, Any]:
     previous = {name: -1 for name in CAMERAS}
     fixed_pose = None
     frame_count = 0
-    try:
+    with env:
         env.reset(seed=cfg.seed, options={"save_data": False})
         report["isolation"] = _isolation(host)
         observation, _ = env.reset(seed=cfg.seed, options={"save_data": False})
@@ -219,8 +218,6 @@ def _collect(cfg: Any, report: dict[str, Any], root: Path) -> dict[str, Any]:
             "frames": frame_count,
             "lengths": list(result.lengths),
         }
-    finally:
-        host.close(exit_process=False)
 
 
 def main() -> None:
@@ -235,7 +232,6 @@ def main() -> None:
     args = parser.parse_args()
     if args.num_envs < 2:
         parser.error("--num-envs must be at least two for the isolation check")
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S")
     root = args.output.resolve() / f"{args.scene}-{stamp}-{uuid4().hex[:8]}"
@@ -252,10 +248,6 @@ def main() -> None:
     write_json(root / "run.json", report)
     try:
         captured = _collect(cfg, report, root)
-        gc.collect()
-        from embodichain.lab.sim import SimulationManager
-
-        SimulationManager.flush_cleanup_queue()
         from _export import export_video
         from _bundle import _video_integrity
 

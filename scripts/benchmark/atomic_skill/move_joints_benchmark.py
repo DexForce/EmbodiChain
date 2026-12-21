@@ -271,60 +271,61 @@ def run_all_benchmarks(args: argparse.Namespace | None = None) -> Path:
         f"{repeat} repeat(s)"
     )
 
-    sim = initialize_simulation(args)
-    robot = create_robot(sim)
-    initial_qpos = robot.get_qpos().clone()
-    motion_gen = MotionGenerator(
-        cfg=MotionGenCfg(planner_cfg=ToppraPlannerCfg(robot_uid=robot.uid))
-    )
-    ready_qpos = _qpos(READY_QPOS, sim.device)
-    atomic_engine = AtomicSkillEngine(
-        motion_generator=motion_gen,
-        control_profiles={
-            "arm": ControlPartCommandProfile.joint_positions(ready=ready_qpos),
-        },
-    )
-    results: list[dict[str, object]] = []
-    video_paths: list[str] = []
-    print("\n=== MoveJoints Sequence Sweep ===")
-    for case in cases:
-        for repeat_index in range(repeat):
-            result = _run_case(
-                sim,
-                robot,
-                atomic_engine,
-                initial_qpos,
-                case,
-                repeat_index,
-                args,
-                len(video_paths),
-            )
-            results.append(result)
-            if result["video_path"]:
-                video_paths.append(str(result["video_path"]))
-            print(
-                f"  {result['case_id']:<24} "
-                f"time={result['cost_time_ms']:>10.2f} ms | "
-                f"success={result['target_reached']} "
-                f"err={format_float(result['final_error_rad'], precision=6)}"
-            )
+    with initialize_simulation(args) as sim:
+        robot = create_robot(sim)
+        initial_qpos = robot.get_qpos().clone()
+        motion_gen = MotionGenerator(
+            cfg=MotionGenCfg(planner_cfg=ToppraPlannerCfg(robot_uid=robot.uid))
+        )
+        ready_qpos = _qpos(READY_QPOS, sim.device)
+        atomic_engine = AtomicSkillEngine(
+            motion_generator=motion_gen,
+            control_profiles={
+                "arm": ControlPartCommandProfile.joint_positions(ready=ready_qpos),
+            },
+        )
+        results: list[dict[str, object]] = []
+        video_paths: list[str] = []
+        print("\n=== MoveJoints Sequence Sweep ===")
+        for case in cases:
+            for repeat_index in range(repeat):
+                result = _run_case(
+                    sim,
+                    robot,
+                    atomic_engine,
+                    initial_qpos,
+                    case,
+                    repeat_index,
+                    args,
+                    len(video_paths),
+                )
+                results.append(result)
+                if result["video_path"]:
+                    video_paths.append(str(result["video_path"]))
+                print(
+                    f"  {result['case_id']:<24} "
+                    f"time={result['cost_time_ms']:>10.2f} ms | "
+                    f"success={result['target_reached']} "
+                    f"err={format_float(result['final_error_rad'], precision=6)}"
+                )
 
-    perf_rows, metric_rows = _build_rows(results)
-    leaderboard_rows = build_single_skill_leaderboard("move_joints", metric_rows)
-    report_path = write_markdown_report(
-        benchmark_name="atomic_skill_move_joints",
-        perf_rows=perf_rows,
-        metric_rows=metric_rows,
-        leaderboard_rows=leaderboard_rows,
-        notes=[
-            f"Profile: {profile}",
-            f"CPU memory backend: {CPU_MEMORY_BACKEND}",
-            f"Success tolerance: {SUCCESS_TOLERANCE_RAD} rad joint error.",
-            "Replay videos: " + (", ".join(video_paths) if video_paths else "disabled"),
-        ],
-    )
-    print(f"Markdown report saved: {report_path}")
-    return report_path
+        perf_rows, metric_rows = _build_rows(results)
+        leaderboard_rows = build_single_skill_leaderboard("move_joints", metric_rows)
+        report_path = write_markdown_report(
+            benchmark_name="atomic_skill_move_joints",
+            perf_rows=perf_rows,
+            metric_rows=metric_rows,
+            leaderboard_rows=leaderboard_rows,
+            notes=[
+                f"Profile: {profile}",
+                f"CPU memory backend: {CPU_MEMORY_BACKEND}",
+                f"Success tolerance: {SUCCESS_TOLERANCE_RAD} rad joint error.",
+                "Replay videos: "
+                + (", ".join(video_paths) if video_paths else "disabled"),
+            ],
+        )
+        print(f"Markdown report saved: {report_path}")
+        return report_path
 
 
 def main() -> None:
@@ -336,9 +337,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    from examples.sim.atomic_skill.support import run_tutorial
-
-    run_tutorial(main)
+    main()
 
 
 __all__ = ["add_benchmark_args", "run_all_benchmarks"]

@@ -258,7 +258,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager, VisualMaterialCfg
+    from embodichain.lab.sim import VisualMaterialCfg
     from embodichain.utils.utility import load_config
 
     output.mkdir(parents=True, exist_ok=True)
@@ -317,7 +317,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     env = REGISTERED_ENVS[data["id"]].make(cfg=cfg)
     recording = False
-    try:
+    with env:
         env.reset(seed=_SEED)
         if not args.no_video:
             recording = env.sim.start_window_record(
@@ -335,15 +335,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = _verify(episode, timeline, args.mode)
         (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2), flush=True)
-    finally:
-        try:
-            if recording:
-                if env.sim.is_window_recording():
-                    env.sim.stop_window_record()
-                env.sim.wait_window_record_saves()
-        finally:
-            env.close(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
     if recording and not (output / "native.mp4").is_file():
         raise RuntimeError("The native recorder did not save the stack clip.")
     return 0

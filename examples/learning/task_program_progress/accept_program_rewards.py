@@ -31,7 +31,6 @@ import json
 import math
 from pathlib import Path
 import time
-import os
 
 import torch
 import yaml
@@ -107,7 +106,7 @@ def _collect(args, root):
     cfg.init_rollout_buffer = False
     env = gym.make(config["id"], cfg=cfg).unwrapped
     targets = []
-    try:
+    with env:
         env.reset(seed=args.seed)
         initial_qpos = env.robot.get_qpos().clone()
 
@@ -146,8 +145,6 @@ def _collect(args, root):
             ),
             flush=True,
         )
-    finally:
-        env.close()
 
 
 def _configuration(args, root):
@@ -637,9 +634,9 @@ def _replay(args, root):
                 "Task Program reward acceptance failed; inspect reward trace"
             )
     finally:
-        if recorder:
-            recorder.close()
-        env.close()
+        with env:
+            if recorder:
+                recorder.close()
 
 
 def _report(args, root):
@@ -926,7 +923,6 @@ def _report(args, root):
 
 def main() -> None:
     """Collect planning commands or audit Task Program rewards on native physics."""
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     torch.set_num_threads(1)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

@@ -150,7 +150,7 @@ def render(
         tone_mapping_type="aces",
         tone_mapping_exposure=0.50,
     )
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -161,8 +161,7 @@ def render(
             enable_entity_gizmo=False,
             render_cfg=cfg,
         )
-    )
-    try:
+    ) as sim:
         room = sim.add_usd(
             UsdImportCfg(
                 name="room",
@@ -326,6 +325,3 @@ def render(
                 raise RuntimeError("ffmpeg encoding failed")
         temp.replace(dest)
         print(dest, len(indices), flush=True)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()

@@ -85,14 +85,17 @@ sim_manager/rendering/index
 
 ## Initialization
 
-Initialize the manager with the configuration object:
+Use a context manager for standalone scripts. The script controls each physics
+step. Leaving the block closes the simulation on return, on an exception and
+on Ctrl+C.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 
-# User can customize the config as needed.
-sim_config = SimulationManagerCfg()
-sim = SimulationManager(sim_config)
+with SimulationManager(SimulationManagerCfg(headless=True)) as sim:
+    sim.prepare()
+    sim.update(step=1)
+    print(sim.physics_step_index)
 ```
 
 ### Declare, prepare, then step
@@ -118,6 +121,49 @@ The compatibility methods `init_gpu_physics()` and
 the shared method. See {doc}`sim_manager/physics/default` for a complete minimal loop and
 {doc}`sim_manager/physics/newton` for the matching backend configuration.
 
+### Closing a simulation
+
+Use one owner per manager. A failed constructor rolls back its own World
+before propagating the original error. Closing one manager leaves other
+managers, including pending legacy cleanup requests, alone. The process-wide
+renderer remains selected across Worlds.
+
+Keep borrowed native handles, callbacks and views inside a function called from
+the `with` block. A Python block does not create a new scope. Let that function
+return before closing, and copy any data you need afterwards. For example,
+return a scalar using `.item()` or an independent tensor using
+`.detach().cpu().clone()`. See the {doc}`falling cube example <sim_manager/physics/default>`.
+
+If an application must store a manager across calls, use
+{meth}`SimulationManager.close` in its shutdown path. This releases the
+manager synchronously and returns to Python. Repeating a successful close is
+safe. Do not step, prepare or re-enter a closed manager.
+
+```python
+sim = SimulationManager(sim_config)
+try:
+    sim.prepare()
+    sim.update(step=1)
+finally:
+    sim.close()
+```
+
+A cleanup error propagates on normal exit. When the body already failed, the
+original exception remains primary and carries a note about the cleanup failure.
+Completed traceback frames can lose their local variables during native cleanup.
+
+A Gym environment owns its simulation. Use `with gym.make(...) as env:` or
+`env.close()`. The environment finalizes recording and releases its own manager.
+See {doc}`/overview/gym/env`.
+
+**Legacy hosts.** Outside a manager context, {meth}`SimulationManager.destroy`
+still honors `EMBODICHAIN_SIM_EXIT_PROCESS` and by default terminates the
+process immediately. Hosts that call `destroy(exit_process=False)` can finish
+that instance with `sim.close()`. The process-wide
+{meth}`SimulationManager.flush_cleanup_queue` remains available to hosts that
+own all deferred requests. Standalone scripts using `with` or `close()` need
+no environment override or queue flush.
+
 ## Profiling simulation updates
 
 Configure {class}`ProfilerCfg` directly on the simulation manager when using
@@ -126,13 +172,13 @@ the simulation without a Gym environment:
 ```python
 from embodichain.lab.sim import ProfilerCfg, SimulationManager, SimulationManagerCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         profiler=ProfilerCfg(enable_time=True, warmup_steps=0),
     )
-)
-sim.update(step=4)
-sim.profiler.report()
+) as sim:
+    sim.update(step=4)
+    sim.profiler.report()
 ```
 
 Each standalone {meth}`SimulationManager.update` call creates a `sim_update`
@@ -156,7 +202,7 @@ Simulation sections compose below `step.sim_update` without adding another
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.visualization import VisualizationCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         visualization=VisualizationCfg(
@@ -164,14 +210,15 @@ sim = SimulationManager(
             env_ids=[0],
         ),
     )
-)
-print(sim.visualization_health.endpoint)
+) as sim:
+    print(sim.visualization_health.endpoint)
+    sim.update(step=1)
 ```
 
 When `backend="viser"`, the manager starts the server during construction.
 Assets added or removed later are published automatically on the next
 {meth}`SimulationManager.update`. The runtime is stopped by
-{meth}`SimulationManager.destroy`, or explicitly with
+{meth}`SimulationManager.close`, or explicitly with
 {meth}`SimulationManager.stop_visualization`.
 
 The browser supports rigid objects and groups, robot and articulation links,

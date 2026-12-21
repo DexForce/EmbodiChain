@@ -98,8 +98,12 @@ def main(args: argparse.Namespace | None = None) -> None:
         visualization=visualization_cfg_from_args(args),
     )
 
-    # Create the simulation instance
-    sim = SimulationManager(sim_cfg)
+    # The manager owns the scene, viewer, and recording.
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # Add cube object to the scene
     cube: RigidObject = sim.add_rigid_object(
@@ -215,13 +219,6 @@ def run_simulation(
 
     except KeyboardInterrupt:
         print("\n[INFO]: Stopping simulation...")
-    finally:
-        if sim.is_window_recording():
-            sim.stop_window_record()
-            sim.wait_window_record_saves()
-
-        # Clean up resources
-        sim.destroy()
 
 
 if __name__ == "__main__":

@@ -345,12 +345,6 @@ def _create_environment(
     return env
 
 
-def _flush_cleanup() -> None:
-    from embodichain.lab.sim import SimulationManager
-
-    SimulationManager.flush_cleanup_queue()
-
-
 def _collect_batch(
     env: EmbodiedEnv,
     deployment: MaterializedAssetDeployment,
@@ -495,7 +489,7 @@ def _collect_shared_environment(
         raise
     finally:
         try:
-            target.close(exit_process=False)
+            env.close()
             for item in report["batches"]:
                 item["close_finalized"] = True
         except BaseException as close_error:
@@ -587,8 +581,6 @@ def collect_asset_batches(
             measured_validator=measured_validator,
             report=report,
         )
-        # No native-bearing helper frame remains on the successful path.
-        _flush_cleanup()
         report["status"] = "completed"
         return outcomes
     except BaseException as error:

@@ -144,8 +144,7 @@ def main() -> None:
     config["num_envs"] = args.num_envs
     cfg = config_to_cfg(config)
     cfg.init_rollout_buffer = False
-    env = UnitreeG1MotionEnv(cfg)
-    try:
+    with UnitreeG1MotionEnv(cfg) as env:
         env.reset(seed=args.seed)
         task = env.task
         wm_cfg = KinematicWorldModelCfg(
@@ -323,8 +322,6 @@ def main() -> None:
         print(json.dumps(report, indent=2), flush=True)
         if not report["improved_over_identity"] or not report["improved_over_initial"]:
             raise RuntimeError("Held-out eight-step prediction did not improve")
-    finally:
-        env.close(exit_process=False)
 
 
 if __name__ == "__main__":

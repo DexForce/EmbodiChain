@@ -633,8 +633,7 @@ def diagnostic_output_path(
 def main() -> None:
     """Create a robot, plan a trajectory, and replay it."""
     args = parse_args()
-    figures: list[Figure] = []
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=args.headless,
             sim_device=args.device,
@@ -642,7 +641,12 @@ def main() -> None:
             physics_cfg=physics_cfg_for_backend(args.physics),
             visualization=visualization_cfg_from_args(args),
         )
-    )
+    ) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    figures: list[Figure] = []
     try:
         robot = sim.add_robot(CobotMagicCfg.from_dict({"uid": "CobotMagic"}))
         if sim.is_use_gpu_physics:
@@ -809,7 +813,6 @@ def main() -> None:
     finally:
         for figure in figures:
             plt.close(figure)
-        sim.destroy()
 
 
 if __name__ == "__main__":

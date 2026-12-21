@@ -103,7 +103,11 @@ def main(args: argparse.Namespace | None = None) -> None:
     )
 
     # Create the simulation instance
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     print("[INFO]: Scene setup complete!")
 
@@ -180,10 +184,6 @@ def run_simulation(sim: SimulationManager, soft_obj: VolumeDeformableObject) -> 
 
     except KeyboardInterrupt:
         print("\n[INFO]: Stopping simulation...")
-    finally:
-        # Clean up resources
-        sim.destroy()
-        print("[INFO]: Simulation terminated successfully")
 
 
 if __name__ == "__main__":

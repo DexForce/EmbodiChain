@@ -78,10 +78,7 @@ def environment_contract(env: Any, config: dict[str, Any]) -> dict[str, Any]:
 
 
 def close_env(env: Any) -> None:
-    from embodichain.lab.sim import SimulationManager
-
-    env.unwrapped.sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
+    env.close()
 
 
 def frame(obs: Any) -> np.ndarray:

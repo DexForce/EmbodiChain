@@ -388,4 +388,4 @@ class _WujiPhysics:
         self.robot = self.object = None
         manager, self.sim = self.sim, None
         if manager is not None:
-            manager.destroy(exit_process=False)
+            manager.close()

@@ -441,14 +441,13 @@ class ODSDaggerCollector:
     def close(self) -> None:
         """Stop the owned worker, including after failed collection."""
         if self.engine is not None:
-            try:
-                self.engine.stop()
-            finally:
-                self.engine = None
-                self._generation = 0
-                self._remaining = 0
-                self._inflight = False
-                self._unacknowledged.clear()
+            # Retain ownership if shutdown fails so a caller can retry stop().
+            self.engine.stop()
+            self.engine = None
+            self._generation = 0
+            self._remaining = 0
+            self._inflight = False
+            self._unacknowledged.clear()
 
 
 def fill_dagger_group(

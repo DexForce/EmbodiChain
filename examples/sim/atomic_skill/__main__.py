@@ -196,9 +196,7 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
 
 
 def _run_sample(cfg: AtomicSkillRunCfg, cli_args: argparse.Namespace, run: Any) -> None:
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils import set_seed
-    from examples.sim.atomic_skill.support import run_tutorial
 
     scene_args = _scene_args(cfg)
     scene_args.run = run
@@ -206,30 +204,9 @@ def _run_sample(cfg: AtomicSkillRunCfg, cli_args: argparse.Namespace, run: Any) 
         if key in {"viser", "web"} or key.startswith(("viser_", "web_")):
             setattr(scene_args, key, value)
     scene = importlib.import_module(f"examples.sim.atomic_skill.{cfg.skill}")
-    error = None
-
-    def run_scene() -> None:
-        nonlocal error
-        try:
-            set_seed(cfg.seed)
-            scene.run(scene_args)
-            run.validate_variants()
-            if cli_args.keep_alive:
-                sim = SimulationManager.get_instance()
-                try:
-                    while True:
-                        sim.update(step=1)
-                except KeyboardInterrupt:
-                    pass
-        except Exception as exc:
-            # Unwind native scene wrappers before run_tutorial destroys the world.
-            import traceback
-
-            error = traceback.format_exc()
-
-    run_tutorial(run_scene)
-    if error is not None:
-        raise RuntimeError(error)
+    scene_args.keep_alive = cli_args.keep_alive
+    set_seed(cfg.seed)
+    scene.run(scene_args)
 
 
 def cli(argv: Sequence[str] | None = None) -> None:

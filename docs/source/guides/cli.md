@@ -482,7 +482,7 @@ In environment code, set
 ``cfg.sim_cfg.profiler`` is configured directly). The profiler remains
 available as ``env._profiler``; call
 ``env._profiler.report()`` to print mid-run. The report is flushed in
-``close()`` **before** ``sim.destroy()`` (which exits the process).
+``env.close()`` before the environment releases its simulation and returns to Python.
 
 The profiler is owned by the simulation layer and can also be used without a
 Gym environment:

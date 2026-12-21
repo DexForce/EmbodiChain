@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import argparse
-import gc
 import json
 import os
 import time
@@ -131,10 +130,12 @@ def collect(cfg: Any, report: dict[str, Any], root: Path, seed: int) -> str | No
             except Exception:
                 report["diagnostic_error"] = traceback.format_exc()
     finally:
-        if capture is not None:
-            capture.close()
-        if env is not None:
-            env.unwrapped.close(exit_process=False)
+        try:
+            if capture is not None:
+                capture.close()
+        finally:
+            if env is not None:
+                env.close()
         write_json(root / "run.json", report)
     return failure
 
@@ -150,7 +151,6 @@ def main() -> None:
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--viewer", action="store_true")
     args = parser.parse_args()
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     if not args.viewer:
         os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M%S")
@@ -174,10 +174,6 @@ def main() -> None:
         print("PREPARED " + str(root / "resolved" / report["task_config"]), flush=True)
         return
     failure = collect(cfg, report, root, args.seed)
-    gc.collect()
-    from embodichain.lab.sim import SimulationManager
-
-    SimulationManager.flush_cleanup_queue()
     if failure:
         raise RuntimeError(failure)
     episode = root / report["episode"]

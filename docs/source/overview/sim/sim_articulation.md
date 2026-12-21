@@ -33,14 +33,13 @@ commands the hinge from its measured state.
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import ArticulationCfg, JointDrivePropertiesCfg, RenderCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         device="cpu",
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     articulation = sim.add_articulation(
         ArticulationCfg(
             uid="hinged_arm",
@@ -60,9 +59,6 @@ try:
     target = qpos + 0.2  # radians for the revolute joint
     articulation.set_qpos(target, target=True)
     sim.update(step=1, render_final_step=False)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ### USD Import

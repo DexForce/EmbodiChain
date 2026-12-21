@@ -270,7 +270,6 @@ from embodichain.lab.gym.utils.registration import (
     discover_task_packages,
     execute_init_hooks,
 )
-from embodichain.lab.sim import SimulationManager
 from embodichain.learning.rl.evaluation import evaluate_episodes
 from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
 from embodichain.learning.rl.runtime import build_gym_policy_runtime
@@ -308,7 +307,6 @@ try:
         print(kg, scores["eval/avg_reward"], scores["eval/avg_length"])
 finally:
     runtime.close()
-    SimulationManager.flush_cleanup_queue()
 ```
 :::
 

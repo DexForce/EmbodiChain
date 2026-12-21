@@ -45,14 +45,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 from typing import Any
 
-os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -627,7 +625,7 @@ def _run_approach_case(
         },
     }
     spec = cases[case_name]
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -638,8 +636,7 @@ def _run_approach_case(
             startup_summary="off",
             render_cfg=spec["render_cfg"],
         )
-    )
-    try:
+    ) as sim:
         # Dramatic dual-tone studio lighting (warm amber left key + cool cobalt right rim).
         sim.add_light(
             LightCfg(
@@ -751,9 +748,6 @@ def _run_approach_case(
             "renderer": meta["renderer"],
             "mean_rgb": [round(float(x), 2) for x in rgb.mean(axis=(0, 1))],
         }
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 # ---------------------------------------------------------------------------
@@ -769,7 +763,7 @@ def _run_geometry_case(
     out_dir: Path,
 ) -> dict[str, Any]:
     """Capture color, depth, world normal, and Entity ID mask at one threshold."""
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -791,8 +785,7 @@ def _run_geometry_case(
                 ),
             ),
         )
-    )
-    try:
+    ) as sim:
         sim.add_light(
             LightCfg(
                 uid="sun",
@@ -915,9 +908,6 @@ def _run_geometry_case(
             ),
             "render_ids": {label: ids for label, ids, _ in id_groups},
         }
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 # ---------------------------------------------------------------------------
@@ -927,7 +917,7 @@ def _run_geometry_case(
 
 def _run_sort_stage(sort_ply: Path, out_dir: Path) -> dict[str, Any]:
     """Compare view-Z depth sorting against radial sorting on off-axis overlapping splats."""
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -943,8 +933,7 @@ def _run_sort_stage(sort_ply: Path, out_dir: Path) -> dict[str, Any]:
                 gaussian=GaussianRenderCfg(enabled=True, approach="splatting"),
             ),
         )
-    )
-    try:
+    ) as sim:
         sim.add_visual_object(
             VisualObjectCfg(
                 uid="sort_pair",
@@ -1028,9 +1017,6 @@ def _run_sort_stage(sort_ply: Path, out_dir: Path) -> dict[str, Any]:
             "max_diff": round(float(diff.max()), 2),
             "mean_diff": round(float(diff.mean()), 3),
         }
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 # ---------------------------------------------------------------------------
@@ -1050,7 +1036,7 @@ def _run_differentiable_stage(sculpture_ply: Path, out_dir: Path) -> dict[str, A
     if not torch.cuda.is_available():
         raise RuntimeError("Differentiable Gaussian capture requires CUDA.")
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -1070,8 +1056,7 @@ def _run_differentiable_stage(sculpture_ply: Path, out_dir: Path) -> dict[str, A
                 ),
             ),
         )
-    )
-    try:
+    ) as sim:
         sculpture = sim.add_visual_object(
             VisualObjectCfg(
                 uid="fit_target",
@@ -1272,9 +1257,6 @@ def _run_differentiable_stage(sculpture_ply: Path, out_dir: Path) -> dict[str, A
             "fitted_color_gain": final_gain,
             "differentiable_fields": list(binding.capabilities.differentiable_fields),
         }
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 # ---------------------------------------------------------------------------

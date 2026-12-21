@@ -219,9 +219,7 @@ def test_host_preserves_restored_identity_on_write_error_or_rollout_exhaustion(
     from embodichain.lab.task_program.integrations.scene_expansion import (
         ScenePreparationResult,
     )
-    from embodichain.lab.sim import SimulationManager
 
-    monkeypatch.setattr(SimulationManager, "flush_cleanup_queue", lambda: None)
     checks = ValidationResult(
         (ValidationCheck("semantics", "passed"), ValidationCheck("geometry", "passed"))
     )
@@ -251,7 +249,7 @@ def test_host_preserves_restored_identity_on_write_error_or_rollout_exhaustion(
             self.resets += 1
             return {"camera": {"rgb": torch.full((1, 2, 2, 3), float(self.resets))}}, {}
 
-        def close(self, exit_process):
+        def close(self):
             self.closed += 1
 
     env = Env()

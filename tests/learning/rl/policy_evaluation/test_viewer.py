@@ -227,7 +227,7 @@ def test_viewer_reuses_task_actions_resets_and_metrics():
     assert env.action_manager.calls == 0
     torch.testing.assert_close(env.actions[0], torch.tensor([[-1.0]]))
     assert env.reset_seeds == [17, None]
-    assert env.exit_process_values == [False]
+    assert env.exit_process_values == [None]
 
 
 def test_backspace_requests_one_reset_per_key_press():
@@ -308,7 +308,7 @@ def test_viewer_closes_resources_when_evaluator_creation_fails(
             duration=None,
         )
 
-    assert env.exit_process_values == [False]
+    assert env.exit_process_values == [None]
     assert policy.training is True
     assert not policy.normalizer.training
 
@@ -446,4 +446,4 @@ def test_camera_initialization_failure_closes_original_environment():
         evaluate_native_viewer(
             _runtime(env), seed=1, episodes=1, control_steps=None, duration=None
         )
-    assert env.exit_process_values == [False]
+    assert env.exit_process_values == [None]

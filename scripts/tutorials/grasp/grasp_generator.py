@@ -101,18 +101,7 @@ def initialize_simulation(args) -> SimulationManager:
         arena_space=2.5,
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(config)
-
-    light = sim.add_light(
-        cfg=LightCfg(
-            uid="main_light",
-            color=(0.6, 0.6, 0.6),
-            intensity=30.0,
-            init_pos=(1.0, 0, 3.0),
-        )
-    )
-
-    return sim
+    return SimulationManager(config)
 
 
 def create_robot(sim: SimulationManager, position=[0.0, 0.0, 0.0]) -> Robot:
@@ -235,11 +224,16 @@ def get_grasp_traj(sim: SimulationManager, robot: Robot, grasp_xpos: torch.Tenso
     return interp_trajectory
 
 
-if __name__ == "__main__":
-    import time
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    sim.add_light(
+        cfg=LightCfg(
+            uid="main_light",
+            color=(0.6, 0.6, 0.6),
+            intensity=30.0,
+            init_pos=(1.0, 0, 3.0),
+        )
+    )
 
-    args = _cli_args
-    sim = initialize_simulation(args)
     robot = create_robot(sim, position=[0.0, 0.0, 0.0])
     obj = create_obj(sim)
     sim.prepare()
@@ -311,3 +305,8 @@ if __name__ == "__main__":
         sim.update(step=4)
         time.sleep(1e-2)
     sim.wait_for_input("Press Enter to exit the simulation...")
+
+
+if __name__ == "__main__":
+    with initialize_simulation(_cli_args) as sim:
+        _simulate(sim, _cli_args)

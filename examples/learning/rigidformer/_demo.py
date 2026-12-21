@@ -460,10 +460,9 @@ def run_demo(args: argparse.Namespace) -> None:
             if writer is not None:
                 writer.close()
         finally:
-            if sim is not None:
-                sim.destroy(exit_process=False)
             bodies.clear()
             visuals.clear()
             camera = None
             window = None
-            SimulationManager.flush_cleanup_queue()
+            if sim is not None:
+                sim.close()

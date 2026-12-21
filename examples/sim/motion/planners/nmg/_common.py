@@ -359,7 +359,6 @@ def run(
 
     import torch
 
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.motion.motion_generator import (
         MotionGenCfg,
         MotionGenOptions,
@@ -585,10 +584,8 @@ def run(
                 sim.update()
                 time.sleep(0.02)
     finally:
-        if generator is not None:
-            generator.planner.close()
-        if sim.is_window_recording():
-            sim.stop_window_record()
-        sim.wait_window_record_saves()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if generator is not None:
+                generator.planner.close()
+        finally:
+            sim.close()

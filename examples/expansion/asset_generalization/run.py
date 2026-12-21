@@ -260,7 +260,7 @@ def _execute_batch(
         raise
     finally:
         try:
-            target.close(exit_process=False)
+            env.close()
             report["close_finalized"] = True
         except BaseException as close_error:
             report["close_error"] = str(close_error)
@@ -307,7 +307,6 @@ def main() -> None:
     report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({"deployments": report["deployments"]}, indent=2))
     if args.execute:
-        from embodichain.lab.sim import SimulationManager
 
         report["status"] = "executing"
         try:
@@ -324,8 +323,6 @@ def main() -> None:
                     episodes=args.episodes,
                     report=batch,
                 )
-                # Drain only after the closed environment's helper frame unwinds.
-                SimulationManager.flush_cleanup_queue()
             report["status"] = "completed"
         except BaseException as error:
             report["status"] = "failed"

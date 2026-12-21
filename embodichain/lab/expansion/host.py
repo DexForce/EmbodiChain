@@ -31,7 +31,6 @@ from .contracts import (
 
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.scene import SceneView
 from embodichain.lab.sim.scene.physics import (
     capture_physics_properties,
@@ -361,13 +360,9 @@ class GymExpansionHost:
         if env is not None:
             try:
                 env._active_task_program_bridge = None
-                env.close(exit_process=False)
+                env.close()
             except BaseException as error:
                 errors.append(error)
-        try:
-            SimulationManager.flush_cleanup_queue()
-        except BaseException as error:
-            errors.append(error)
         if errors:
             fatal = next(
                 (error for error in errors if not isinstance(error, Exception)), None

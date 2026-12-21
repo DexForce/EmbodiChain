@@ -280,10 +280,9 @@ def _run_placement(device: str) -> list[dict]:
     sys.argv.extend(["--device", device, "--no_vis_eef_axis"])
     observations = []
 
-    def measure():
-        scene.main()
-        sim = scene.SimulationManager.get_instance()
-        robot = sim.get_robot(sim.get_robot_uid_list()[0])
+    def measure(sim):
+        robot = scene.create_dual_robot(sim, args.robot)
+        scene.run_coordinated_placement_demo(args, sim, robot)
         pan = sim.get_rigid_object("pan")
         bread = sim.get_rigid_object("bread")
         left_open, _ = scene.get_hand_open_close_qpos(
@@ -326,7 +325,9 @@ def _run_placement(device: str) -> list[dict]:
             }
         )
 
-    scene.run_tutorial(measure)
+    args = scene.parse_arguments()
+    with scene._placement_simulation(args) as sim:
+        measure(sim)
     return observations
 
 

@@ -260,7 +260,6 @@ def _run(args: argparse.Namespace) -> Path:
         discover_task_packages,
         execute_init_hooks,
     )
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.config_paths import resolve_config_path
 
     if args.num_envs not in (None, 1):
@@ -414,18 +413,9 @@ def _run(args: argparse.Namespace) -> Path:
         failure = error
         _release_error_tracebacks(error)
 
-    # Drain only after the failed constructor and its exception handler have
-    # unwound. A traceback may otherwise keep unregistered native wrappers alive.
     try:
         if env is not None:
-            env.close(exit_process=False)
-    except BaseException as error:
-        report.setdefault("cleanup_errors", []).append(_error_snapshot(error))
-        if failure is None:
-            failure = error
-        _release_error_tracebacks(error)
-    try:
-        SimulationManager.flush_cleanup_queue()
+            env.close()
     except BaseException as error:
         report.setdefault("cleanup_errors", []).append(_error_snapshot(error))
         if failure is None:

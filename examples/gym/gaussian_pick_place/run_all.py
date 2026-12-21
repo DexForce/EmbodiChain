@@ -49,7 +49,6 @@ def main() -> None:
         CUDA_VISIBLE_DEVICES=str(args.gpu),
         PYTHONDONTWRITEBYTECODE="1",
         SDL_VIDEODRIVER="dummy",
-        EMBODICHAIN_SIM_EXIT_PROCESS="0",
     )
     attempts, runs = [], []
     for scene in ["discoverse", "office", "robosimgs"]:

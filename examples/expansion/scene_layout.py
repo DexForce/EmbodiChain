@@ -557,13 +557,14 @@ def _run(output: Path, seed: int) -> dict[str, Any]:
             raise RuntimeError("Native layout checks failed; inspect report.json")
         return report
     finally:
-        if preview is not None:
-            preview.close()
-        (output / "report.json").write_text(
-            json.dumps(report, indent=2, allow_nan=False) + "\n"
-        )
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if preview is not None:
+                preview.close()
+            (output / "report.json").write_text(
+                json.dumps(report, indent=2, allow_nan=False) + "\n"
+            )
+        finally:
+            sim.close()
 
 
 def main() -> None:

@@ -635,10 +635,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sim.stop_window_record()
                 sim.wait_window_record_saves()
         finally:
-            if motion is not None:
-                close = getattr(motion.planner, "close", None)
-                if close is not None:
-                    close()
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            try:
+                if motion is not None:
+                    close = getattr(motion.planner, "close", None)
+                    if close is not None:
+                        close()
+            finally:
+                sim.close()
     return 0

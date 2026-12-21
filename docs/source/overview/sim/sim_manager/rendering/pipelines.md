@@ -63,7 +63,7 @@ from dexsim.types import Renderer
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import DenoisingCfg, RenderCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         render_cfg=RenderCfg(
@@ -72,8 +72,7 @@ sim = SimulationManager(
             denoising=DenoisingCfg(window="optix", offscreen="optix"),
         ),
     )
-)
-try:
+) as sim:
     sim.prepare()
     if not sim.open_window():
         raise RuntimeError("The native window could not open.")
@@ -81,9 +80,6 @@ try:
     if not window.set_render_pipeline(Renderer.OFFLINERT):
         raise RuntimeError("The window could not switch to OfflineRT.")
     print(window.get_render_pipeline_state()["mode"])
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 Use `Renderer.FASTRT`, `Renderer.OFFLINERT`, or `Renderer.RASTER` with this

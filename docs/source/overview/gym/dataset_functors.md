@@ -356,7 +356,7 @@ The sync stall grows **linearly** with ``num_envs`` (each reset saves N envs ser
   result: encoder-close or metadata-write failures are surfaced even when the
   corresponding LeRobot episode has already committed, and its episode index
   is never reused by a later queued write.
-- ``env.close()`` calls ``sim.destroy()``, which exits the process without returning to Python. In scripts that build multiple envs, run each in its own subprocess and write results before closing.
+- Use `with gym.make(...) as env:` or call `env.close()`. Gym discards pending data, finalizes committed writes, closes the simulation and returns to Python. Check any finalization error before using a dataset.
 ```
 
 ## Usage Example
