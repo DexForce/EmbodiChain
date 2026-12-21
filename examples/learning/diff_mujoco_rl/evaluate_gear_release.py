@@ -208,6 +208,7 @@ def main() -> None:
         release=data.get("gear_release", False),
         transfer=data.get("gear_transfer", False),
         seat=data.get("gear_seat", False),
+        soft_feedback=data.get("gear_feedback", False),
     )
     try:
         _order_contacts(env)

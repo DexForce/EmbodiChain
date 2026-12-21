@@ -81,7 +81,7 @@ def _run(args, train, ev, folder):
         if args.gear_transfer:
             holdout = 1400125 if args.gear_stable else 1400124
             if args.gear_seat:
-                holdout = 1400126
+                holdout = 1400127 if args.gear_feedback else 1400126
         horizon = 32
     segment = 4 if method in ("short", "state_short") else horizon
     if args.variant in ("r11", "r12") and method == "short":
@@ -109,6 +109,10 @@ def _run(args, train, ev, folder):
         ppo_ent_coef=0.005 if args.task in (*INSERTIONS, *ASSEMBLY_TASKS) else 0.0,
         out_dir=str(folder),
     )
+    if args.gear_feedback and cfg.algo == "apg":
+        # Keep the per-row guard for runaway contact adjoints. Ordinary
+        # contributions are summed before the actor-wide norm clip at 1.
+        cfg.action_adjoint_max_norm = 128.0
     helper = (
         PhysicalUpdate(train, folder, force_grad=method == "force")
         if method in ("state", "force")
@@ -128,6 +132,7 @@ def _run(args, train, ev, folder):
         gear_transfer=args.gear_transfer,
         gear_stable=args.gear_stable,
         gear_seat=args.gear_seat,
+        gear_feedback=args.gear_feedback,
         apg_beta1=cfg.apg_beta1 if cfg.algo == "apg" else None,
         training_episode_steps=train.max_episode_steps,
         controller=getattr(args, "controller", None),
@@ -202,6 +207,7 @@ def _run(args, train, ev, folder):
             or ref.get("gear_release", False) != args.gear_release
             or ref.get("gear_transfer", False) != args.gear_transfer
             or ref.get("gear_seat", False) != args.gear_seat
+            or ref.get("gear_feedback", False) != args.gear_feedback
             or ref.get("gear_stable", False) != args.gear_stable
         ):
             raise ValueError("Different controller in time reference")
@@ -542,7 +548,14 @@ def main() -> None:
         action="store_true",
         help="Keep load observation gradients and refine 25–50 ms of training release",
     )
+    parser.add_argument(
+        "--gear-feedback",
+        action="store_true",
+        help="Use low-gain seating feedback and guard only unusually large APG adjoints",
+    )
     args = parser.parse_args()
+    if args.gear_feedback and not args.gear_seat:
+        parser.error("--gear-feedback requires --gear-seat")
     if args.gear_seat and not args.gear_stable:
         parser.error("--gear-seat requires --gear-stable")
     if args.gear_stable and not args.gear_transfer:
@@ -683,6 +696,7 @@ def main() -> None:
             transfer=args.gear_transfer,
             stable=args.gear_stable,
             seat=args.gear_seat,
+            soft_feedback=args.gear_feedback,
         )
         if args.method == "no_load":
             train.load_gradient = False

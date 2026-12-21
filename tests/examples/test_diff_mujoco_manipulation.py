@@ -1478,3 +1478,32 @@ def test_release_transfer_uses_physical_time_and_retains_shocks() -> None:
     assert torch.equal(full, cut)
     g, dz = torch.autograd.grad(cut.sum(), (force, h), allow_unused=True)
     assert g is None and (dz[:30] > 0).all()
+
+
+def test_gear_feedback_preserves_raw_load_and_local_derivatives() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import PrecisionGear
+
+    env = PrecisionGear.__new__(PrecisionGear)
+    env.seat = env.sensed = env.profiled = env.release = True
+    env.r9 = False
+    env.j = 9
+    env.goal = torch.zeros(3)
+    env.features = torch.zeros(6, 4)
+    env.parts = SimpleNamespace(thread=torch.zeros(6, dtype=torch.bool))
+    env.turn = env.held = torch.zeros(6)
+    env.limit = torch.full((6,), 6.5)
+    env.command = torch.zeros(6, 2)
+    env.load = torch.tensor([0.08, 0.08, 0.08, 0.10, 0.30, 8.0], requires_grad=True)
+    clock = torch.tensor([220, 227, 234, 250, 250, 250])
+    states, previous = torch.zeros(6, 31), torch.zeros(6, 5)
+    baseline = env._features(states, previous, clock)
+    env.soft_feedback = True
+    obs = env._features(states, previous, clock)
+    assert torch.equal(obs[:, :-2], baseline[:, :-2])
+    assert torch.equal(obs[:, -1], baseline[:, -1])
+    torch.testing.assert_close(
+        obs[:, -2], torch.tensor([0.008, 0.005, 0.002, 0.0025, 0.03, 0.8])
+    )
+    torch.testing.assert_close(env.load * 0.1, baseline[:, -2])
+    (g,) = torch.autograd.grad(obs[:, -2].sum(), env.load)
+    torch.testing.assert_close(g, torch.tensor([0.1, 0.0625, 0.025, 0.025, 0.1, 0.1]))

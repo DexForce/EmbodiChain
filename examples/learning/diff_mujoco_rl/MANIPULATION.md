@@ -943,3 +943,20 @@ penalizes clearance before the final preload interval. The actual measured
 height remains in the loss. At steps 242–246 a per-substep support term
 ramps in, with a reference of 0.08 N. Impulse and peak costs stay active.
 The no_load comparison removes only explicit reward derivatives of load.
+
+### Handover feedback and action adjoints
+
+Add `--gear-feedback` to the three `--gear-seat` runs in fresh directories.
+Use seed 11 and paired holdout stream 1400127. The control mapping, reward,
+raw force history and admission tests are unchanged. Over steps 220 to 234
+a smooth ramp reduces the actor and critic load observation gain to 0.25
+at or below 0.10 N. Gain returns smoothly to 1 at 0.30 N. The full derivative
+of the observation is retained inside the update window.
+
+Both APG variants use a per-environment action-adjoint guard of 128 in
+unscaled return units. Clipping at 10 changed the sign of a held-policy
+16-step projection before aggregation. The new guard is above the largest
+ordinary action norm on the frozen 8, 16 and 32 step probes. Nonfinite
+filtering and global actor norm clipping at 1 remain active. Inspect clipped
+rows and compare the actual training threshold to the unclipped gradient
+on each new policy. This guard still changes gradients of extreme events.

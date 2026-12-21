@@ -136,7 +136,7 @@ def _transfer_cost(load: torch.Tensor, step: torch.Tensor, dt: float) -> torch.T
     )
 
 
-def _blend(step: torch.Tensor, start: int, end: int) -> torch.Tensor:
+def _blend(step: torch.Tensor, start: float, end: float) -> torch.Tensor:
     x = ((step - start) / (end - start)).clamp(0, 1)
     return x.square() * (3 - 2 * x)
 
@@ -172,6 +172,17 @@ def _seat_load(load: torch.Tensor, step: torch.Tensor, dt: float) -> torch.Tenso
     return impulse + peak + (1 - ramp) * duration + 0.55 * ramp * support
 
 
+def _feedback_load(load: torch.Tensor, clock: torch.Tensor) -> torch.Tensor:
+    """Reduce low-force feedback near handover while retaining overload sensitivity.
+
+    Both ramps have zero slope at their endpoints. The sensor stays connected
+    to the policy graph. Contact dynamics and scoring always use raw newtons.
+    """
+    late = _blend(clock, 220, 234)
+    normal = _blend(load, 0.10, 0.30)
+    return load * (1.0 - 0.75 * late * (1.0 - normal))
+
+
 class _OpeningDynamics(CADAssembly):
     """Fixed 62.5 microsecond solver for the handover transition only."""
 
@@ -188,6 +199,7 @@ class PrecisionGear(CADAssembly):
     release = False
     train_release = False
     seat = False
+    soft_feedback = False
     transfer = False
 
     def __init__(
@@ -204,6 +216,7 @@ class PrecisionGear(CADAssembly):
         transfer: bool = False,
         stable: bool = False,
         seat: bool = False,
+        soft_feedback: bool = False,
     ) -> None:
         if controller not in ("c0", "c1"):
             raise ValueError(controller)
@@ -219,6 +232,9 @@ class PrecisionGear(CADAssembly):
             raise ValueError(condition)
         super().__init__("forge_gear", num_envs, variant="r13", seed=seed)
         self.seat = seat
+        if soft_feedback and not seat:
+            raise ValueError("Soft load feedback requires the seating study")
+        self.soft_feedback = soft_feedback
         if seat and not transfer:
             raise ValueError("Seat feedback requires the gear transfer study")
         self.brake = brake
@@ -268,6 +284,18 @@ class PrecisionGear(CADAssembly):
         # Preserve the physical height, sensor and clock in the other channels.
         height = phys_state[:, self.j + 2] - self.goal[2]
         fine = torch.tanh(height / 0.00030)
+        if self.soft_feedback:
+            sensed = 0.1 * _feedback_load(self.load, clock)
+            return torch.cat(
+                (
+                    obs[:, :-8],
+                    fine[:, None],
+                    obs[:, -7:-2],
+                    sensed[:, None],
+                    obs[:, -1:],
+                ),
+                dim=1,
+            )
         return torch.cat((obs[:, :-8], fine[:, None], obs[:, -7:]), dim=1)
 
     def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
@@ -474,6 +502,7 @@ def precision_pair(
     transfer: bool = False,
     stable: bool = False,
     seat: bool = False,
+    soft_feedback: bool = False,
 ) -> tuple:
     """Create independent training and nominal evaluation worlds."""
     if task == "forge_gear":
@@ -490,6 +519,7 @@ def precision_pair(
                 release=release,
                 transfer=transfer,
                 seat=seat,
+                soft_feedback=soft_feedback,
             ),
             PrecisionGear(
                 m,
@@ -500,6 +530,7 @@ def precision_pair(
                 release=release,
                 transfer=transfer,
                 seat=seat,
+                soft_feedback=soft_feedback,
             ),
         )
     if task == "pin":
