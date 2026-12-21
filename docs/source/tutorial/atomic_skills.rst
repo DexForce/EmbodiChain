@@ -223,9 +223,10 @@ move from ``open`` to ``contact``, then to ``grasp`` for preload.
 For ``place``, the example uses the held palm pose measured by the grasp
 validator to plan release at support height. The arm and validation stage
 use the same hard coupling for the passive URDF mimic joints. The example
-compiles the full motion before playback, checks physical contact at lift
-and release and reports transport separately in ``result.json`` under
-``pre_release``. See :ref:`revo1-cylinder-pickup`
+compiles the full motion before playback and reports transport separately
+in ``result.json`` under ``pre_release``. A failed physical check no longer
+interrupts the demo. Read ``success`` in the report for the physical outcome.
+See :ref:`revo1-cylinder-pickup`
 to supply another grasp and inspect the results.
 
 Two arms: one HandOver invocation

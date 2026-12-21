@@ -20,6 +20,7 @@ import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -713,6 +714,60 @@ def test_revo1_transport_excludes_release_and_flags_lost_evidence(
     assert report["unsupported_loss_frames"] == 1
     assert report["mesh_gap_mm"] == pytest.approx(2.0)
     assert report["xy_error_mm"] == pytest.approx(5.0)
+
+
+def test_revo1_place_reports_a_late_drop_without_aborting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from examples.sim.atomic_skill import _revo1_scene as revo1
+
+    # The hand clears the object by the end of opening. Support is lost later.
+    phases = [
+        "pick_up.approach",
+        "pick_up.lift",
+        "place.approach",
+        "place.release",
+        "place.release",
+        "settle",
+    ]
+    poses = np.tile(np.eye(4), (len(phases), 1, 1))
+    poses[1, 2, 3] = 0.1
+    poses[-1, 0, 3] = 0.2
+    contacts = np.zeros((len(phases), 6), dtype=bool)
+    contacts[1:4, :3] = True
+    contacts[[0, 2, 3, 4], 3] = True
+    np.savez(
+        tmp_path / "trajectory.npz",
+        phase=phases,
+        contacts=contacts,
+        world_from_object=poses,
+        table_z=0.0,
+        place_target=np.zeros(3),
+        qpos=np.zeros((len(phases), 1)),
+        dt_s=0.01,
+        candidate_id=7,
+    )
+
+    run = Mock(replays=[{}])
+    scene = revo1.Revo1Scene.__new__(revo1.Revo1Scene)
+    scene.args = SimpleNamespace(skill="place", run=run)
+    scene.gripper = SimpleNamespace(candidate_id=7, mesh_vertices=np.zeros((1, 3)))
+    scene.out = tmp_path
+    scene.phases = phases
+    scene.sim = Mock()
+    scene.robot = Mock()
+    scene._play = Mock(return_value=False)
+    scene._record = Mock()
+    scene._save = Mock()
+    compiled = SimpleNamespace(plan_success=torch.tensor([True]))
+    monkeypatch.setattr(revo1, "_compile_demo", lambda *args: compiled)
+    scene.execute(Mock())
+
+    result = json.loads((tmp_path / "result.json").read_text())
+    assert result["checks"]["release_endpoint"]
+    assert not result["checks"]["release"]
+    assert result["success"] is False
+    assert run.replays[0]["measured_task_success"] is False
 
 
 def test_revo1_accepts_only_the_command_pair_that_passed_validation(

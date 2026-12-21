@@ -94,7 +94,10 @@ hard coupling for the passive URDF mimic joints on the Default backend.
 
 The example compiles the complete motion before playback. Commands run
 at 100 Hz with four physics substeps per command. The object is a free
-rigid body. The example checks contact, lift and release during simulation.
+rigid body. The example records contacts during playback and evaluates
+the physical outcome after the motion. A missed lift, drop or unstable
+placement no longer interrupts playback or causes a nonzero exit code.
+Planning, simulation and input errors still stop the example.
 Add `--save-video` with a renderer to record the motion at up to 50 fps.
 For a detailed 16:9 view, use `--save-video --record-size 2048 1152`.
 
@@ -102,7 +105,10 @@ For trials that reach hand opening, `result.json` includes a `pre_release`
 summary of opposing contact during transport, any unsupported contact loss,
 and the object pose error and table gap immediately before opening.
 Check `result.json` for physical success and `trajectory.npz` for measured
-poses, joint targets and contacts. The default directories are
+poses, joint targets and contacts. For Place, `checks.release_endpoint`
+reports whether the object is on the table and clear of the hand when
+opening ends. `checks.release` checks that condition throughout the later
+settling period. The default directories are
 `/tmp/atomic-skill/pickup` and `/tmp/atomic-skill/place`. Use `--output-dir`
 to keep separate runs.
 
@@ -356,7 +362,8 @@ retain their command and callback indices and do not advance physics.
 
 Status `executed` means planning, expansion, and simulation playback completed.
 SO101 PickUp sets `measured_task_success` from the retained cube height.
-For Revo1, inspect `result.json` for lift, retention or placement checks.
+For Revo1, read `measured_task_success` in the manifest or `success` in
+`result.json` to decide whether the physical task succeeded.
 Failures and interruptions persist their reason and release simulation/recording
 resources.
 

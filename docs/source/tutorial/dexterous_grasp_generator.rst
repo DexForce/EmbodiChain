@@ -439,7 +439,7 @@ The open-hand approach margin does not raise the placement target. After opening
 The example compiles all requested skills before playback. Adaptive
 interpolation allocates samples to the moving segments. The simulator
 receives joint targets at 100 Hz and advances four physics substeps per
-command. It checks lift and release using the live contact sensor.
+command. It records live contact measurements throughout playback.
 Add ``--save-video`` with a renderer to capture the motion at up to 50 fps.
 Use ``--record-size 2560 1440`` to increase the default 640 × 480 capture
 resolution. The recorder reduces the frame rate when needed to fit the
@@ -448,9 +448,16 @@ The separate 1.2 second hold or settling check appears in the measurements.
 
 Look in ``/tmp/atomic-skill/pickup`` or ``/tmp/atomic-skill/place``, or set
 ``--output-dir``. Alongside the standard example files, ``result.json``
-reports the physical checks. ``trajectory.npz`` stores per-step poses,
+reports the physical checks. A failed physical check does not stop playback
+or change the process exit code. Read ``success`` in ``result.json`` or
+``measured_task_success`` in ``expansion_manifest.json`` for the task outcome.
+Invalid grasp inputs, planning errors and simulation errors still stop the run.
+``trajectory.npz`` stores per-step poses,
 joint measurements, commands and contacts. Check for opposing finger
 contact during lift and a stable, supported object after release.
+For ``place``, ``checks.release_endpoint`` measures table support and hand
+separation when opening ends. ``checks.release`` measures both conditions
+throughout the 1.2 second settling period after withdrawal.
 For ``place`` runs that reach the opening phase, ``result.json`` also
 reports ``pre_release``. Compare ``opposing_contact_frames`` and
 ``carry_frames`` and inspect ``unsupported_loss_frames`` for any samples

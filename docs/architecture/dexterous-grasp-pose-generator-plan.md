@@ -295,14 +295,17 @@ embodichain run-example sim/atomic_skill --skill place --gripper revo1 \
    motion. Commands run at 100 Hz with four physics substeps each. The scene
    records each elapsed step once, including at shared skill boundaries.
 
-The object remains a free rigid body. The scene requires a supported start,
+The object remains a free rigid body. After playback, the example scores
+physical success separately from execution. It checks for a supported start,
 complete observations, no robot-table contact and a lift of at least 6 cm
-with both finger groups touching. The pickup-only run maintains this for
-1.2 s. Place checks contact during transport and a hands-off, supported
-finish. Over the final 1.2 s, horizontal error must stay below 10 mm,
-vertical error below 2 mm, tilt below 5° and drift below 1 mm.
+with both finger groups touching. PickUp checks retention for 1.2 s.
+Place checks transport contact, then table support and hand separation at
+the end of opening and during settling. Over the final 1.2 s, horizontal
+error must stay below 10 mm, vertical error below 2 mm, tilt below 5° and
+drift below 1 mm.
 `result.json` reports the checks and separate transport measurements in
-`pre_release` when the opening phase is reached.
+`pre_release` when the opening phase is reached. A failed physical check
+sets `measured_task_success` to false without raising an execution error.
 `trajectory.npz` records phases, targets,
 measured joint and link states, object poses and contacts.
 

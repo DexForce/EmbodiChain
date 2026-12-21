@@ -135,7 +135,7 @@ def _scene(sim: SimulationManager, gripper: Revo1Gripper):
 
 
 class Revo1Scene:
-    """Set up a supported mesh and verify the motion during playback."""
+    """Set up a supported mesh and evaluate the recorded motion after playback."""
 
     def __init__(
         self,
@@ -196,7 +196,7 @@ class Revo1Scene:
         return retreat
 
     def execute(self, engine: AtomicSkillEngine, *skills: SkillInvocation) -> None:
-        """Compile once and stop playback on failed physical checks."""
+        """Play the compiled motion and report its physical outcome separately."""
         run = getattr(self.args, "run", None)
         try:
             context = engine.initial_context(control_dt=self.sim.sim_config.physics_dt)
@@ -218,10 +218,6 @@ class Revo1Scene:
             self._report({"success": False, "reason": str(exc)}, run)
             raise
         self._report(result, run)
-        if not result["success"]:
-            raise RuntimeError(
-                f"Physical checks failed. See {self.out / 'result.json'}"
-            )
         if wait:
             self.sim.wait_for_input("Press Enter to exit...")
 
@@ -235,13 +231,6 @@ class Revo1Scene:
                 )
         if len(phases) != path.waypoint_count:
             raise ValueError("Skill phases must cover the complete trajectory.")
-        lifted = compiled.segment(0, "lift").stop - 1
-        released = (
-            compiled.segment(1, "release").stop - 1
-            if self.args.skill == "place"
-            else None
-        )
-
         last_step = self.sim.physics_step_index
 
         def observe(i: int, count: int) -> None:
@@ -251,20 +240,6 @@ class Revo1Scene:
             if self.sim.physics_step_index != last_step:
                 self._record(phases[i], path.positions[:, i])
                 last_step = self.sim.physics_step_index
-            contacts = self.trace[-1][-1]
-            if i == lifted:
-                height = float(self.trace[-1][1][2, 3] - self.start[2, 3])
-                if (
-                    height < 0.06
-                    or not bool(contacts[:2].all())
-                    or bool(contacts[3:].any())
-                ):
-                    raise RuntimeError(
-                        "Object did not lift with opposing finger contact"
-                    )
-            elif i == released:
-                if not bool(contacts[3]) or bool(contacts[[2, 4, 5]].any()):
-                    raise RuntimeError("The object was not released onto the support")
 
         wait = prepare_tutorial_scene(
             self.sim, self.args, "Press Enter to grasp the object..."
@@ -291,7 +266,7 @@ class Revo1Scene:
 
     def _report(self, result, run):
         if "place.release" in self.phases:
-            # Preserve the transport evidence even if a later release check aborts.
+            # Keep transport evidence separate from opening and settling.
             result["pre_release"] = _pre_release(self.out, self.gripper.mesh_vertices)
         text = json.dumps(result, indent=2, allow_nan=False)
         (self.out / "result.json").write_text(text + "\n")
@@ -408,7 +383,7 @@ def _pre_release(out: Path, vertices: np.ndarray) -> dict:
 
 
 def _verify(out: Path, skill: str) -> dict:
-    """Require a supported start and a held lift or stable hands-off finish."""
+    """Evaluate the recorded motion without interrupting demo playback."""
     with np.load(out / "trajectory.npz", allow_pickle=False) as data:
         obj, phases = data["world_from_object"], data["phase"]
         thumb, fingers, touching, table, robot_table, missing = data["contacts"].T
@@ -448,9 +423,10 @@ def _verify(out: Path, skill: str) -> dict:
                 min_hold_lift_mm=float(height.min() * 1000),
             )
         else:
-            release = np.flatnonzero(phases == "place.release")[0]
-            supported = np.flatnonzero(table[lift : release + 1])
-            touchdown = lift + int(supported[0]) if len(supported) else release
+            release = np.flatnonzero(phases == "place.release")
+            supported = np.flatnonzero(table[lift : release[0] + 1])
+            touchdown = lift + int(supported[0]) if len(supported) else release[0]
+            released = table & ~touching
             tail = phases == "settle"
             target = data["place_target"]
             xy_error = np.linalg.norm(xyz[:, :2] - target[:2], axis=1)
@@ -458,7 +434,8 @@ def _verify(out: Path, skill: str) -> dict:
             drift = np.linalg.norm(xyz[tail] - xyz[-1], axis=1)
             checks.update(
                 carry=touching[lift:touchdown].all() and xy_error[touchdown] < 0.01,
-                release=not touching[tail].any() and table[tail].all(),
+                release_endpoint=released[release[-1]],
+                release=released[tail].all(),
                 placement=xy_error[tail].max() < 0.01
                 and abs(xyz[tail, 2] - target[2]).max() < 0.002,
                 upright_and_still=tilt[tail].max() < 5 and drift.max() < 0.001,

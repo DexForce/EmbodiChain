@@ -134,7 +134,8 @@ archive is supplied. Only a verified row can supply `fixed_object_to_eef`
 and its joint commands for PickUp. The validation stage and the mounted hand
 share hard URDF mimic coupling on Default physics. Place uses the same
 row's measured held TCP at the supported object height. The example compiles
-the sequence once and checks physical lift and release during playback.
+the sequence once. Physical outcomes are reported after playback in
+`result.json` and `measured_task_success` without interrupting the demo.
 The `pre_release` report covers transport before the hand opens.
 
 The shared Atomic plan adapter rebuilds trajectories, velocities and phase
