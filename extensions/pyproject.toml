@@ -49,6 +49,7 @@ include = ["embodichain", "embodichain.extensions", "embodichain.extensions.*"]
     "tasks/configs/tasks/manipulation/tableware/pour_water/boundaries/*.obj",
     "tasks/configs/tasks/manipulation/dexterous/diff_allegro_reorient/meshes/*.obj",
     "tasks/configs/tasks/manipulation/diff_so101_keyboard/keyboards.npz",
+    "tasks/configs/tasks/manipulation/dexterous/diff_kuka_allegro_lift/kuka_objects.npz",
     "**/*.json",
     "**/*.yaml",
     "**/*.yml",

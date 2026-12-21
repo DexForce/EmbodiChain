@@ -148,6 +148,26 @@ TASK_CONFIGS = (
         "env.play.yaml",
     ),
     (
+        "DiffKukaAllegroLift-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_lift",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffKukaAllegroReorient-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_reorient",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffKukaAllegroLiftCamera-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_lift_camera",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffKukaAllegroReorientCamera-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_reorient_camera",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
         "DiffCartDoublePendulum-v1",
         TASKS_ROOT / "classic_control" / "diff_double_pendulum",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -194,6 +214,10 @@ _FIXED_BASE_TASKS = frozenset(
         "DiffShadowReorient-v1",
         "DiffShadowHandover-v1",
         "DiffShadowReorientCamera-v1",
+        "DiffKukaAllegroLift-v1",
+        "DiffKukaAllegroReorient-v1",
+        "DiffKukaAllegroLiftCamera-v1",
+        "DiffKukaAllegroReorientCamera-v1",
         "DiffCartDoublePendulum-v1",
     }
 )
