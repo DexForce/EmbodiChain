@@ -226,6 +226,21 @@ class _SceneTransition:
             self._world[key] = w2e[safe_idx].to(key_device)
             self._world_valid[key] = valid.to(key_device)
 
+    def publish(self, state: FunctionalSolverState) -> None:
+        """Copy the detached ``state`` to the live scene without advancing it.
+
+        Sensors read the live scene, so a camera observation of a functional
+        state publishes that state first. The functional state itself and its
+        autograd graph are left untouched.
+        """
+        self.check_current()
+        if self.mode == "kinematics":
+            raise ValueError("Kinematics has no live scene state to publish.")
+        with torch.no_grad():
+            self.scene.reset_functional_state(
+                state, arenas=list(self.arenas), reset_state=state, publish=True
+            )
+
     def check_current(self) -> None:
         if (
             self.sim.spawn_result is not self.scene

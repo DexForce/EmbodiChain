@@ -422,6 +422,7 @@ functional tensors:
 | `_map_action(state, action)` | Map policy actions to named solver inputs while preserving action and state gradients (e.g. `{"target": q_target}` with `controlled_joints`, or `{"wrench": self.dynamics_view.body_wrench_tensor(slot, w)}`). |
 | `_map_interval_action(state, action, task, interval)` | Optional replacement for `_map_action`, used when the task class sets `_interval_control = True`. Called at the start of every physics interval with that interval's state, it returns the interval control and the task memory carried to the next interval. Use it for controls that change inside one control step, such as actuator dynamics. |
 | `_observe(state, task)` | Compute the observation tensor or `TensorDict` purely from functional state (`self.dynamics_view.qpos(state)`, `qvel(state)`, `body_poses(...)`, `contacts(state)`) without sampling, mutation, or live simulation reads. |
+| `_camera_observation(state)` | Helper, not a hook: for a task class that sets `_camera_observations = True`, in a deployment that configures sensors, render `state` with the scene renderer and return the sensor data (`{sensor: {"color", "depth", ...}}`) for use inside `_observe`. Images are detached. |
 | `_evaluate_transition(previous, action, successor, task)` | Return `(reward, terminated, truncated, next_task_state, info)` with device-local float rewards and boolean flags of shape `[num_envs]`. |
 | `_differentiation_signals()` | Optional hook returning extra per-transition `info` signal names exposed on `DifferentiationSpec.signals` (defaults to `{"contact_impulse"}` for `dynamics` with `num_substeps=1`). |
 
@@ -538,6 +539,32 @@ Mode-specific input contracts:
   `DifferentiableTrainer` rejects this lifecycle.
 
 (rl-differentiable-checkpoints-scope)=
+### Camera observations from the scene renderer
+
+A managed task normally runs on NoRender. A task class that sets
+`_camera_observations = True` may also be deployed with `sensor:` entries and a
+native renderer (`render_cfg.renderer: fast-rt`): `_observe` then calls
+`self._camera_observation(state)`, which copies the detached state to the live
+scene, publishes it to the renderer once, and returns the data of every
+configured sensor. The images belong to the state passed in, whether it is a
+successor, a reset state or the construction preview, and they carry no
+gradient; the policy still receives the gradient of the return with respect to
+its actions through the differentiable transition.
+
+Three consequences follow for such a deployment:
+
+- It cannot be captured in a CUDA graph, because a replayed graph would not
+  render again. Setting `graph_capture_mode` raises before capture starts, so
+  pair it with eager updates (`shac_eager`, `apg`, `ppo`).
+- Leave `trainer.renderer` out of its agent configs. A trainer-level renderer
+  replaces the whole `render_cfg` of the environment file.
+- Each observation costs one render per call to `_camera_observation`. With
+  `spp: 1`, two bounces and denoising off, a 96x96 frame of 512 arenas took
+  about 0.38 s on an A100, which has no ray-tracing hardware.
+
+A deployment of the same task without sensors is unchanged and stays on
+NoRender, so a task can offer both.
+
 ## Checkpoints, scope, and qualification
 
 - **Checkpoints & resume.** Schema-v2 differentiable checkpoints save and
@@ -674,8 +701,10 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
 - Contacts of the in-hand tasks switch inside a finite-difference step, so the
   standard test checks their gradients for finiteness rather than against a
   two-point difference.
-- The camera tasks draw their images in task code. The CartPole and
+- The camera tasks draw their images in task code by default. The CartPole and
   Kuka-Allegro images are differentiable; the Shadow image carries no gradient.
+  `DiffCartPoleCamera-v1` also has a `camera` deployment (`env.camera.yaml`,
+  `agents/*.camera.yaml`) that reads the frames from the scene camera instead.
 - A scene replicates the same bodies in every world, so each Kuka-Allegro world
   holds six of the sixteen Isaac Lab object shapes, uses one and parks the
   others. Score a trained policy on the `evaluation` deployment
