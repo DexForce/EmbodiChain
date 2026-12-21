@@ -52,6 +52,8 @@ from tensordict import TensorDict
 
 __all__ = ["ENV_ID_TO_TASK_KEY", "FlatVelocityRLSessionAdapter"]
 
+#: Map flat-velocity Gym environments to their training contracts. The MicroDuck
+#: ONNX scenes in Playground have separate policy IDs and reset configurations.
 ENV_ID_TO_TASK_KEY: dict[str, str] = {
     "UnitreeG1FlatRL-v1": "g1_flat",
     "UnitreeGo1FlatRL-v1": "go1_flat",

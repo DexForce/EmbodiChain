@@ -586,7 +586,7 @@ def test_list_robot_with_policies_filters_to_policy_enabled_robots(
         assert "UnitreeG1" in output
         assert "ANYmalC" in output
         assert "RoboPartyRP1" in output
-        assert "MicroDuck" not in output
+        assert "MicroDuck" in output
         assert "SharpaWave" not in output
         assert "1*" in _column_text(output, 7)
     finally:

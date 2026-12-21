@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 import mujoco
 import numpy as np
 from PIL import Image
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
+from pxr import Sdf, Usd, UsdGeom, UsdPhysics, UsdShade, Vt
 from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation
 

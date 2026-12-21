@@ -39,7 +39,10 @@ from embodichain.lab.sim.sensors import CameraCfg
 from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg, SphereCfg
 from embodichain.lab.visualization import VisualizationCfg
 
-from .._catalog import REPLAYS, require_download
+from embodichain.extensions.models.policy._microduck._catalog import (
+    REPLAYS,
+    require_download,
+)
 from ._assets import DEFAULT_CACHE, resources
 from ._venue import LAYOUT_PATH, Surface, add_venue, load_layout
 

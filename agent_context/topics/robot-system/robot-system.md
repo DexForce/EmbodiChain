@@ -79,8 +79,9 @@ adapter lives in `extensions/models/policy/anymal_c.py`. Guide:
 `tests/lab/test_dexsim_session_{capabilities,policies,skills,act,rp1}.py`.
 
 `rp1.py` (`RP1ClipAdapter`) follows a sparse5 reference clip exported by
-`examples/learning/partymimic/export_clip.py`; task-specific step-up generation
-stays in the example and only mirroring (`_partymimic_mirror.py`) and windowing
+`examples/learning/partymimic/export_clip.py`. The example and Playground
+share the reference generator in the policy extension's `_partymimic/` package.
+Only mirroring (`_partymimic_mirror.py`) and windowing
 run in the adapter. See `examples/learning/partymimic/README.md`.
 
 ## Robot-policy composition, Playground, and DexPilot MCP discovery
@@ -110,6 +111,13 @@ interface, `RobotPolicyCfg` loads standalone declarative YAML compositions
 without altering strict Gym task configs, and `run_playground` backs
 `embodichain playground {list,info,prepare,run}` (`embodichain list-policy` is
 the `list` alias).
+
+For finite authored environments, `_providers/scene.py` reuses the carrying
+and native MicroDuck runtimes in `_partymimic/` and `_microduck/` respectively.
+The lightweight catalog reads `_microduck/replays.json` without importing
+either runtime. A robot-only launch can select its unique policy by scenario.
+Use the runtime mode flags for standalone launch support. A custom scene can
+support Playground without allowing attachment to an arbitrary DexPilot World.
 
 `embodichain/mcp/capabilities.py` reads both explicit capability YAMLs and
 session-attachable policies from `embodichain.policy_registry`. `prepare_capability`

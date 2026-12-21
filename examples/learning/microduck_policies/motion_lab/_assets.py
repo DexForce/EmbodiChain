@@ -23,7 +23,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from .._catalog import download, require_download
+from embodichain.extensions.models.policy._microduck._catalog import (
+    download,
+    require_download,
+)
 
 REVISION = "109d642993888b1f749e18af1e2e01484842d5e3"
 ARCHIVE = "microduck_motion_lab.zip"

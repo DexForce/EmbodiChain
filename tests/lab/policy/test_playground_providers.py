@@ -39,6 +39,7 @@ from embodichain.lab.policy.playground import (
     MotionPolicyPlaygroundSession,
     NativeGymPlaygroundSession,
     SimulationPlaygroundSession,
+    run_playground,
 )
 from embodichain.lab.policy.provider import (
     PlaygroundRunOptions,
@@ -115,6 +116,7 @@ def test_all_official_providers_resolve_and_report_cold_status(
         "g1-flat-ppo-newton": RLBundleProvider,
         "anymal-c-newton-velocity": MotionPolicyProvider,
         "rp1-partymimic-sparse5": MotionPolicyProvider,
+        "microduck-roulade": MotionPolicyProvider,
     }
     for policy_id, provider_cls in expected_types.items():
         spec = pr.get_policy_spec(policy_id)
@@ -123,6 +125,50 @@ def test_all_official_providers_resolve_and_report_cold_status(
         status = provider.artifact_status(spec, cache_dir=tmp_path)
         assert status.ready is False
         assert status.missing
+
+
+def test_microduck_scenario_selects_the_matching_scene_and_clock(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A robot-only scenario can select a non-default actor and its native substeps."""
+    from embodichain.extensions.models.policy._microduck import _runtime
+    from embodichain.lab.policy import playground
+
+    def compose(robot: str, spec: pr.PolicySpec, **kwargs: Any) -> ComposedRobotPolicy:
+        assert robot == "MicroDuck"
+        return _fake_composed(spec.policy_id, tmp_path)
+
+    def rollout(name: str, paths: dict[str, Path], **kwargs: Any) -> dict[str, Any]:
+        assert name == "basketball"
+        assert paths["actor"] == tmp_path / "ball.onnx"
+        assert kwargs == {"seed": 101, "steps": 10, "viewer": False}
+        return {
+            "control_steps": 10,
+            "seconds": 0.2,
+            "reason": "completed",
+            "metrics": {"up_final": 1.0},
+        }
+
+    monkeypatch.setattr(playground, "compose_robot_policy", compose)
+    monkeypatch.setattr(_runtime, "run_scene", rollout)
+    provider = resolve_policy_provider(pr.get_policy_spec("microduck-basketball"))
+    monkeypatch.setattr(provider, "check_dependencies", lambda spec: ())
+    monkeypatch.setattr(
+        provider,
+        "prepare",
+        lambda *a, **kw: PreparedArtifacts(tmp_path, {"actor": tmp_path / "ball.onnx"}),
+    )
+    result = run_playground(
+        robot="MicroDuck",
+        options=PlaygroundRunOptions(
+            headless=True, scenario="basketball", duration=0.2, output_dir=tmp_path
+        ),
+    )
+    assert result.policy_id == "microduck-basketball"
+    assert result.simulation_steps == 80
+    assert json.loads(result.report_path.read_text())["metrics"]["up_final"] == 1.0
+    with pytest.raises(ValueError, match="--checkpoint"):
+        _fake_composed("microduck-jump", tmp_path).create_playground(headless=True)
 
 
 def test_rl_bundle_provider_capability_and_playground_session(
@@ -683,27 +729,30 @@ def test_simulation_playground_webrtc_builds_valid_visualization_cfg(
     assert vis.web.fps == 20.0
 
 
-def test_partymimic_requires_custom_scene_and_forwards_adapter_bind(
+def test_partymimic_playground_and_existing_session_have_distinct_resource_contracts(
     official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RP1 rejects standalone Playground and forwards adapter.bind(scene) during controller bind."""
+    """Playground builds a carrying scene. Existing sessions still require a clip."""
     from embodichain.lab.sim.dexsim_session import rp1 as rp1_session_mod
 
     spec = pr.get_policy_spec("rp1-partymimic-sparse5")
     assert spec.runtime.supports_session_attach is False
     assert spec.runtime.scene_mode == "custom_scene"
-    assert spec.runtime.supports_viewer is False
+    assert spec.runtime.supports_viewer
     assert spec.runtime.supports_web is False
-    assert spec.runtime.supports_headless is False
+    assert spec.runtime.supports_headless
 
     actor = tmp_path / "rp1_sparse5.onnx"
     actor.write_bytes(b"onnx")
     artifacts = PreparedArtifacts(cache_dir=tmp_path, paths={"actor": actor})
-    provider = MotionPolicyProvider()
-
+    provider = resolve_policy_provider(spec)
     composed_empty = _fake_composed("rp1-partymimic-sparse5", tmp_path)
-    with pytest.raises(ValueError, match="rp1_loaded_step_up"):
-        composed_empty.create_playground(PlaygroundRunOptions(headless=True))
+    with pytest.raises(ValueError, match="--scenario"):
+        composed_empty.create_playground(
+            PlaygroundRunOptions(headless=True, scenario="missing")
+        )
+    with pytest.raises(ValueError, match="--web"):
+        composed_empty.create_playground(PlaygroundRunOptions(web=True))
     with pytest.raises(ValueError, match="reference_clip.*reference_mjcf"):
         provider.build_session_capability(composed_empty, artifacts=artifacts)
     with pytest.raises(ValueError, match="reference_clip.*reference_mjcf"):
@@ -737,14 +786,6 @@ def test_partymimic_requires_custom_scene_and_forwards_adapter_bind(
         "reference_clip": str(clip.resolve()),
         "reference_mjcf": str(mjcf.resolve()),
     }
-
-    # Standalone Playground must fail cleanly with actionable guidance even when overrides exist.
-    with pytest.raises(ValueError, match="learning/partymimic.*rp1_loaded_step_up"):
-        provider.create_playground_session(
-            composed_ready,
-            artifacts=artifacts,
-            options=PlaygroundRunOptions(headless=True),
-        )
 
     # Programmatic controller attachment delegates to RP1ClipAdapter and calls adapter.bind(scene).
     captured_requests: list[Any] = []

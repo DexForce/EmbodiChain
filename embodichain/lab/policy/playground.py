@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from embodichain.policy_registry import (
     PolicySpec,
+    find_policies_for_robot,
     get_policy_spec,
     load_policy_manifest,
 )
@@ -1166,6 +1167,24 @@ def run_playground(
                     "Specify a policy ID, --robot, --config, --manifest, or --run."
                 )
 
+        # A robot can have several authored scenes with different actors. Preserve
+        # the normal default-policy path for providers with dynamic scenario names.
+        if selected_policy is None and opts.scenario is not None:
+            matches = [
+                candidate
+                for candidate in find_policies_for_robot(
+                    effective_robot,
+                    variant=variant,
+                    physics_backend=opts.physics_backend,
+                )
+                if opts.scenario in candidate.interface.scenarios
+            ]
+            if len(matches) == 1:
+                selected_policy = matches[0]
+            elif len(matches) > 1:
+                raise ValueError(
+                    f"Several policies support scenario {opts.scenario!r}. Specify a policy ID."
+                )
         composed = compose_robot_policy(
             effective_robot,
             selected_policy,

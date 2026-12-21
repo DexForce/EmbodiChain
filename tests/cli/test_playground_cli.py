@@ -346,6 +346,7 @@ def test_playground_run_forwards_options_and_validates_conflicts(
     captured: dict[str, Any] = {}
 
     def fake_run_playground(**kwargs: Any) -> PlaygroundResult:
+        print("simulator startup")
         captured.update(kwargs)
         return PlaygroundResult(
             policy_id="g1-flat-ppo-newton",

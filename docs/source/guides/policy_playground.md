@@ -39,13 +39,13 @@ Installing `embodichain[extensions]` registers official policies via the
 |---|---|---|---|---|---|---|---|
 | `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Viewer / Web / Headless | Yes |
 | `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Viewer / Headless | Yes |
-| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Custom scene (`run-example learning/partymimic`) | Via `rp1_loaded_step_up` |
+| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | Via `rp1_loaded_step_up` |
+| `microduck-walking`* and other `microduck-*` releases | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | No |
 
-`*` marks the default policy registered for its robot. Policies marked
-`custom_scene` (such as `rp1-partymimic-sparse5`, which requires a crate, step
-platform, wrist welds, and exported reference clip) reject bare standalone
-Playground launches and direct users to their dedicated example or DexPilot
-capability.
+`*` marks the default policy registered for its robot. For a `custom_scene`
+policy, the provider assembles the robot, fixtures and initial state. Check
+`supports_viewer`, `supports_headless` and `supports_web` for launch modes.
+Attachment to an existing DexPilot session is a separate capability.
 
 ## Prepare Artifacts and Launch in Playground
 
@@ -77,6 +77,49 @@ embodichain playground run --run outputs/my_rl_run --headless --episodes 1
 
 Use `--no-auto-prepare` or `--offline` to require locally cached artifacts
 without network access.
+
+### Run the carrying and MicroDuck scenes
+
+Install the `policy-deploy` extra. Select a policy by ID or use `--robot` and
+`--scenario` to select a matching policy. The desktop viewer displays live
+measured poses in the original MJCF scene. Use `--headless` for unattended
+runs. These scenes run one episode in one World and use CPU ONNX inference.
+They do not support WebRTC or external velocity commands.
+
+```bash
+embodichain playground run rp1-partymimic-sparse5 --scenario walk
+embodichain playground run --robot RoboPartyRP1 --scenario step-up --headless --output outputs/rp1
+embodichain playground list --robot MicroDuck
+embodichain playground run microduck-roulade
+embodichain playground run --robot MicroDuck --scenario basketball --headless --json
+```
+
+RP1 preparation uses Git and `uv` to cache the robot description, the USD
+converter and the matching ONNX/YAML pair. `walk` carries a 2 kg crate on
+level ground. `step-up` carries a 1.5 kg crate onto a 48 cm platform. Both
+use the RP Hands and wrist welds. Use `--policy-params '{"unloaded":true}'`
+to remove the payload. CUDA selects Newton/DexUni. `--sim-device cpu`
+selects Newton's CPU MuJoCo path. With `--output`, the generated scene
+and JSON report are retained. Inspect `episodes[0].passed` after a complete
+reference. A shortened run leaves this result unset.
+
+MicroDuck policy IDs use the original release name after `microduck-`.
+Each selects its own reset pose, props, actuator model and optional fallback
+weights. For example, `kick-left` adds a free ball and `roller-crouch` uses
+the wheel scene. The simulation uses DexUni CPU physics. `--seed` selects
+the reset seed. Community scenarios such as basketball use the pinned
+mjlab environment only to export a reset. Set
+`MICRODUCK_SCENE_PREPARATION_PYTHON` and, when needed,
+`MICRODUCK_SCENE_PREPARATION_PYTHONPATH` as described in the
+[MicroDuck example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/microduck_policies).
+For the 318 Lab jump, supply `--checkpoint /path/to/jump.onnx`. The hash
+must match the release. Completion of a replay records the measured motion
+and does not certify success at climbing, jumping or other tasks.
+
+Both providers reuse the original example caches by default when available.
+Use `--cache-dir` to isolate a deployment. `--control-steps` or `--duration`
+can shorten the release horizon. To generate a cinematic Motion Lab replay,
+use the example's trace and rendering workflow.
 
 ## Compose Robots and Policies in Python
 

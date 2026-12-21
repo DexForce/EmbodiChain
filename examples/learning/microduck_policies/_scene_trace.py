@@ -24,8 +24,8 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from ._catalog import sha256_file
-from ._replay import CONTROL_HZ, FPS
+from embodichain.extensions.models.policy._microduck._catalog import sha256_file
+from embodichain.extensions.models.policy._microduck._replay import CONTROL_HZ, FPS
 
 
 class SceneTrace:

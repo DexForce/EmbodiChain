@@ -83,6 +83,7 @@ rigidformer = [
   "trimesh>=4.9",
 ]
 policy-deploy = [
+  "colorama>=0.4.6",
   "embodichain-extensions",
   # ORT 1.27+ defaults to CUDA 13; EmbodiChain's supported stack uses CUDA 12.
   "onnxruntime-gpu>=1.20,<1.27",

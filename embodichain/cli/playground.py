@@ -24,7 +24,8 @@ import json
 import os
 import shutil
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from typing import Any
 
@@ -441,7 +442,12 @@ def _format_policy_info(
     ):
         if spec.artifacts.requires_prepare:
             lines.append(f"  embodichain playground prepare {spec.policy_id}")
-        lines.append(f"  embodichain playground run {spec.policy_id}")
+        suffix = (
+            " --checkpoint /path/to/model.onnx"
+            if spec.provider_config.get("requires_checkpoint")
+            else ""
+        )
+        lines.append(f"  embodichain playground run {spec.policy_id}{suffix}")
     else:
         hint = spec.provider_config.get("standalone_playground_hint")
         lines.append(
@@ -605,6 +611,27 @@ def _handle_info(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     )
 
 
+@contextmanager
+def _progress_output(as_json: bool) -> Iterator[None]:
+    """Keep Python and native simulation progress off the CLI's JSON stream."""
+    if not as_json:
+        yield
+        return
+    stdout = sys.stdout
+    with redirect_stdout(sys.stderr):
+        if stdout is not sys.__stdout__:
+            yield
+            return
+        stdout.flush()
+        saved = os.dup(1)
+        try:
+            os.dup2(2, 1)
+            yield
+        finally:
+            os.dup2(saved, 1)
+            os.close(saved)
+
+
 def _handle_prepare(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if not (args.policy_ids or args.robot or args.manifest or args.all):
         parser.error("Specify at least one policy_id, --robot, --manifest, or --all.")
@@ -659,11 +686,12 @@ def _handle_prepare(args: argparse.Namespace, parser: argparse.ArgumentParser) -
             variant=target_variant,
             cache_dir=args.cache_dir,
         )
-        prepared = composed.prepare(
-            cache_dir=args.cache_dir,
-            revision=args.revision,
-            offline=args.offline,
-        )
+        with _progress_output(args.as_json):
+            prepared = composed.prepare(
+                cache_dir=args.cache_dir,
+                revision=args.revision,
+                offline=args.offline,
+            )
         results.append(
             {
                 "policy_id": spec.policy_id,
@@ -800,17 +828,18 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
     )
 
     try:
-        result = run_playground(
-            robot=args.robot,
-            policy=selected_policy,
-            variant=args.variant,
-            manifest=args.manifest,
-            config=args.config,
-            run_dir=args.run,
-            robot_overrides=robot_overrides,
-            policy_overrides=policy_overrides,
-            options=options,
-        )
+        with _progress_output(args.as_json):
+            result = run_playground(
+                robot=args.robot,
+                policy=selected_policy,
+                variant=args.variant,
+                manifest=args.manifest,
+                config=args.config,
+                run_dir=args.run,
+                robot_overrides=robot_overrides,
+                policy_overrides=policy_overrides,
+                options=options,
+            )
     except (ValueError, TypeError, FileNotFoundError) as error:
         parser.error(str(error))
 
@@ -1017,7 +1046,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--checkpoint",
         type=Path,
         default=None,
-        help="Override checkpoint file path for RL bundles or local runs.",
+        help="Override a checkpoint or supply a required local policy model.",
     )
     run_parser.add_argument(
         "--physics",

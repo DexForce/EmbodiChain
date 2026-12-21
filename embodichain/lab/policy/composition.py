@@ -323,10 +323,32 @@ class ComposedRobotPolicy:
                     f"Playground launch (scene_mode={spec.runtime.scene_mode!r})."
                 )
             )
-        self._require_runtime_dependencies()
         resolved_options = (
             options if options is not None else PlaygroundRunOptions(**kwargs)
         )
+        mode = (
+            "web"
+            if resolved_options.web
+            else ("viewer" if resolved_options.viewer else "headless")
+        )
+        if not getattr(spec.runtime, f"supports_{mode}"):
+            raise ValueError(f"Policy {spec.policy_id!r} does not support --{mode}.")
+        if (
+            resolved_options.scenario is not None
+            and spec.interface.scenarios
+            and resolved_options.scenario not in spec.interface.scenarios
+        ):
+            raise ValueError(
+                f"Choose --scenario from {spec.interface.scenarios} for {spec.policy_id}."
+            )
+        if (
+            spec.provider_config.get("requires_checkpoint")
+            and not resolved_options.checkpoint_override
+        ):
+            raise ValueError(
+                f"{spec.policy_id} requires --checkpoint pointing to its local ONNX file."
+            )
+        self._require_runtime_dependencies()
         artifacts = self._ensure_artifacts(
             cache_dir=resolved_options.cache_dir,
             auto_prepare=resolved_options.auto_prepare,

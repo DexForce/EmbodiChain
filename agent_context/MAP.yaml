@@ -212,6 +212,8 @@ topics:
   - extensions/src/embodichain/extensions/robots/
   - extensions/src/embodichain/extensions/models/policy/_catalog.py
   - extensions/src/embodichain/extensions/models/policy/_providers/
+  - extensions/src/embodichain/extensions/models/policy/_microduck/
+  - extensions/src/embodichain/extensions/models/policy/_partymimic/
   - extensions/src/embodichain/extensions/models/policy/flat_velocity_rl.py
   - embodichain/lab/sim/cfg/
   - embodichain/lab/gym/envs/embodied_env.py

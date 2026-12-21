@@ -87,6 +87,10 @@ class OnnxActor:
             )
         )
 
+    def metrics(self) -> dict[str, float]:
+        """The environment owns the physical measurements."""
+        return {}
+
     def close(self) -> None:
         """Release the actor and its optional fallback."""
         self.actor.close()
@@ -186,7 +190,11 @@ class Rehearsal:
     """Replay on the source MJCF through the Motion Policy environment protocol."""
 
     physics_backend = "embodichain-dexuni"
-    viewer_is_open = False
+    display = None
+
+    @property
+    def viewer_is_open(self) -> bool:
+        return self.display is not None and self.display.is_running()
 
     def __init__(
         self,
@@ -204,7 +212,7 @@ class Rehearsal:
         self.seed = seed
         self.native = None
         # Keep the wheel contact integration finer during the crouch transition.
-        self.physics_substeps = 2 if replay.motion == "roller-crouch" else 1
+        self.physics_substeps = replay.substeps
         self.physics_dt = 0.005 / self.physics_substeps
         self.decimation = round(
             1 / CONTROL_HZ / (self.physics_dt * self.physics_substeps)
@@ -384,8 +392,13 @@ class Rehearsal:
     def open_viewer(self, title: str) -> None:
         """Use offscreen recording for headless replays."""
 
-    def poll(self) -> None:
-        """There are no interactive events in recordings."""
+    def poll(self) -> str | None:
+        """Present source-order measured state without changing the solver."""
+        if self.display is not None:
+            self.display.data.qpos[:] = self.data.qpos
+            if not self.display.show(self.data.time, self.data.xpos[self.trunk]):
+                return "viewer closed"
+        return None
 
     def reset(self) -> EvaluationFrame:
         """Reset pose, BAM state, history and scenario measurements."""

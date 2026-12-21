@@ -24,7 +24,6 @@ from pathlib import Path
 import mujoco
 import newton
 import numpy as np
-import warp as wp
 from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -336,5 +335,5 @@ class NativeScene:
 
     def close(self) -> None:
         """Destroy the owning EmbodiChain World."""
-        self.sim.destroy()
+        self.sim.destroy(exit_process=False)
         SimulationManager.flush_cleanup_queue()

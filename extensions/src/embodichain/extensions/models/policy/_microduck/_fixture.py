@@ -62,7 +62,11 @@ class NativeFixtureReplay:
     """Run an ONNX actor and its props on EmbodiChain's native World."""
 
     physics_backend = "embodichain-dexuni"
-    viewer_is_open = False
+    display = None
+
+    @property
+    def viewer_is_open(self) -> bool:
+        return self.display is not None and self.display.is_running()
 
     def __init__(
         self,
@@ -127,7 +131,7 @@ class NativeFixtureReplay:
         self.clip = profile["action_clip"]
         # Resolve rolling contact and the ladder's edge contacts with half steps,
         # retaining the exported actuator delay and 50 Hz policy cadence.
-        self.physics_substeps = 2 if task in {"basketball", "desk-climb"} else 1
+        self.physics_substeps = replay.substeps
         self.dt = float(profile["physics_dt"]) / self.physics_substeps
         self.decimation = int(profile["decimation"])
         self.policy_context = PolicyContext(
@@ -173,8 +177,13 @@ class NativeFixtureReplay:
     def open_viewer(self, title: str) -> None:
         """Use the offscreen recorder for headless native execution."""
 
-    def poll(self) -> None:
-        """There are no interactive events in recordings."""
+    def poll(self) -> str | None:
+        """Present source-order measured state without changing the solver."""
+        if self.display is not None:
+            self.display.data.qpos[:] = self.data.qpos
+            if not self.display.show(self.data.time, self.data.xpos[self.root]):
+                return "viewer closed"
+        return None
 
     def reset(self) -> EvaluationFrame:
         if self.samples:
