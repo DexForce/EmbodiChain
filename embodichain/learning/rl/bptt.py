@@ -176,6 +176,7 @@ class BPTTStrategy(ABC):
 
     canonical_mode: str
     supports_fixed_horizon: bool = False
+    supports_cuda_graph: bool = False
 
     def state_dict(self) -> dict[str, Any]:
         """Return strategy progress independent of optimizer and environment state."""
@@ -251,10 +252,72 @@ class TruncatedBPTTStrategy(BPTTStrategy):
     """Truncated BPTT over fixed-length segments with ``detach_state`` cuts.
 
     Paired with ``APG`` this yields Truncated-BPTT APG; paired with
-    ``APGActorCritic`` this yields SHAC (Short-Horizon Actor-Critic).
+    ``APGActorCritic`` this yields SHAC (Short-Horizon Actor-Critic). Set
+    ``use_cuda_graph=True`` to accelerate segment rollout, frozen-critic
+    bootstrapping, backward, and optional critic regression via CUDA Graphs
+    (built on :mod:`embodichain.utils.cuda_graph`).
+
+    Args:
+        use_cuda_graph: Whether to capture and replay each ``segment_length``
+            rollout and backward pass (plus optional critic regression) using
+            CUDA Graphs (requires ``update_horizon == segment_length``, the
+            default when ``update_horizon`` is unset).
+        warmup_steps: Number of eager warmup rollouts before CUDA Graph
+            capture (requires ``use_cuda_graph=True``; must be at least ``1``).
+        capture_critic_update: Whether to capture the ``APGActorCritic``
+            TD(lambda) critic regression loop in a second CUDA Graph
+            (requires ``use_cuda_graph=True``).
+        track_episode_stats: Whether to track per-episode return and length
+            windows on host after each CUDA Graph replay (requires
+            ``use_cuda_graph=True``).
     """
 
     canonical_mode = "segmented"
+    supports_cuda_graph = True
+
+    def __init__(
+        self,
+        *,
+        use_cuda_graph: bool = False,
+        warmup_steps: int = 2,
+        capture_critic_update: bool = True,
+        track_episode_stats: bool = False,
+    ) -> None:
+        if not isinstance(use_cuda_graph, bool):
+            raise TypeError("use_cuda_graph must be a bool.")
+        if not use_cuda_graph and (
+            warmup_steps != 2 or not capture_critic_update or track_episode_stats
+        ):
+            raise ValueError(
+                "CUDA Graph options (warmup_steps, capture_critic_update, "
+                "track_episode_stats) require use_cuda_graph=True."
+            )
+        self.use_cuda_graph = use_cuda_graph
+        self.warmup_steps = int(warmup_steps)
+        self.capture_critic_update = bool(capture_critic_update)
+        self.track_episode_stats = bool(track_episode_stats)
+        self._cuda_graph_runner: Any | None = None
+        if use_cuda_graph:
+            from embodichain.learning.rl._truncated_bptt_cuda_graph import (
+                _TruncatedBPTTCUDAGraphRunner,
+            )
+
+            self._cuda_graph_runner = _TruncatedBPTTCUDAGraphRunner(
+                warmup_steps=warmup_steps,
+                capture_critic_update=capture_critic_update,
+                track_episode_stats=track_episode_stats,
+            )
+
+    def reset_graph(self) -> None:
+        """Release any captured CUDA graphs and static buffers."""
+        if self._cuda_graph_runner is not None:
+            self._cuda_graph_runner.reset_graph()
+
+    def load_state_dict(
+        self, state: Mapping[str, Any], cfg: DifferentiableTrainerCfg
+    ) -> None:
+        super().load_state_dict(state, cfg)
+        self.reset_graph()
 
     def validate_config(
         self,
@@ -267,7 +330,13 @@ class TruncatedBPTTStrategy(BPTTStrategy):
             raise ValueError("update_horizon must be at least segment_length.")
         if update_horizon % cfg.segment_length != 0:
             raise ValueError("update_horizon must be divisible by segment_length.")
+        if self._cuda_graph_runner is not None:
+            self._cuda_graph_runner.validate_config(cfg, update_horizon)
         super().validate_config(cfg, update_horizon)
+
+    def validate_env(self, env: DifferentiableEnvProtocol) -> None:
+        if self._cuda_graph_runner is not None:
+            self._cuda_graph_runner.validate_env(env)
 
     def steps_per_update(
         self,
@@ -294,15 +363,11 @@ class TruncatedBPTTStrategy(BPTTStrategy):
             "update_horizon": update_horizon,
         }
 
-    def run_update(
+    def _run_update_eager(
         self,
         trainer: DifferentiableTrainer,
-        *,
-        update_steps: int | None = None,
+        steps: int,
     ) -> tuple[int, dict[str, float]]:
-        steps = trainer.update_horizon if update_steps is None else update_steps
-        if steps <= 0:
-            raise ValueError("num_steps must be positive.")
         collected_steps = 0
         trainer.algorithm.begin_update()
         try:
@@ -329,6 +394,31 @@ class TruncatedBPTTStrategy(BPTTStrategy):
         except BaseException:
             trainer.algorithm.cancel_update()
             raise
+
+    def run_update(
+        self,
+        trainer: DifferentiableTrainer,
+        *,
+        update_steps: int | None = None,
+    ) -> tuple[int, dict[str, float]]:
+        steps = trainer.update_horizon if update_steps is None else int(update_steps)
+        if steps <= 0:
+            raise ValueError("num_steps must be positive.")
+        if self._cuda_graph_runner is not None:
+            if trainer.adversarial_dr is not None:
+                raise ValueError(
+                    "TruncatedBPTTStrategy(use_cuda_graph=True) does not support "
+                    "adversarial_dr; disable use_cuda_graph when running Grad-AdvDR."
+                )
+            if steps > int(trainer.cfg.segment_length):
+                raise ValueError(
+                    "TruncatedBPTTStrategy(use_cuda_graph=True) requires "
+                    f"update_steps <= segment_length (got update_steps={steps}, "
+                    f"segment_length={trainer.cfg.segment_length})."
+                )
+            if steps == int(trainer.cfg.segment_length):
+                return self._cuda_graph_runner.run_update(trainer, segment_length=steps)
+        return self._run_update_eager(trainer, steps)
 
 
 class FullBPTTStrategy(BPTTStrategy):

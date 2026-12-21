@@ -257,6 +257,55 @@ def test_action_adjoint_clip_is_per_environment_and_overflow_safe() -> None:
     assert stats.dropped_rows == 1
 
 
+def test_action_adjoint_clip_row_loss_scale_decouples_units_and_prevents_underflow() -> (
+    None
+):
+    for bad in (0.0, -1.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="row_loss_scale"):
+            BatchedGradientNormStats("cpu", row_loss_scale=bad)
+        with pytest.raises(ValueError, match="row_loss_scale"):
+            clip_batched_gradient_norm(
+                torch.ones((2, 2)),
+                1.0,
+                row_loss_scale=bad,
+            )
+
+    scale = 1.0 / 4096.0
+    unscaled = torch.tensor([[3.0, 4.0], [0.3, 0.4]])
+    scaled_grad = unscaled * scale
+    stats = BatchedGradientNormStats("cpu", row_loss_scale=scale)
+    clipped = clip_batched_gradient_norm(scaled_grad, 1.0, stats)
+
+    torch.testing.assert_close(clipped[0], torch.tensor([0.6, 0.8]) * scale)
+    torch.testing.assert_close(clipped[1], scaled_grad[1])
+    metrics = stats.metrics()
+    assert metrics["action_adjoint_preclip_mean_norm"] == pytest.approx(2.75)
+    assert metrics["action_adjoint_preclip_max_norm"] == pytest.approx(5.0)
+    assert metrics["action_adjoint_clipped_fraction"] == pytest.approx(0.5)
+
+    # Explicit keyword overrides stats.row_loss_scale and remains safe when
+    # effective_limit / max_abs would underflow float32 subnormals.
+    extreme = clip_batched_gradient_norm(
+        torch.tensor([[3.0e38, 3.0e38]], dtype=torch.float32),
+        1.0,
+        row_loss_scale=1.0e-8,
+    )
+    assert torch.isfinite(extreme).all()
+    torch.testing.assert_close(
+        extreme,
+        torch.full((1, 2), (2.0**-0.5) * 1.0e-8, dtype=torch.float32),
+        rtol=1.0e-5,
+        atol=1.0e-13,
+    )
+
+    # Half-precision gradients keep finite values without dividing by zero.
+    fp16 = clip_batched_gradient_norm(
+        torch.tensor([[1.0e-4, 0.0]], dtype=torch.float16),
+        1.0,
+    )
+    assert torch.isfinite(fp16).all()
+
+
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 def test_action_adjoint_metrics_preserve_python_reduction_across_segments(
     device,

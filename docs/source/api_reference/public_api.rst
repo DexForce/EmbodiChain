@@ -4047,12 +4047,14 @@ embodichain.lab.sim.diff
 ------------------------
 
 Public bridge from task-defined Newton kinematics and Warp tapes into PyTorch
-autograd. It does not advance the Newton dynamics solver.
+autograd, plus the read-only :class:`DifferentiableDynamicsView` handle for
+indexing and reading DexUni differentiable rigid-body state.
 
 .. currentmodule:: embodichain.lab.sim.diff
 
 .. autosummary::
 
+   DifferentiableDynamicsView
    NewtonStepFunc
    tape_context
 
@@ -4065,6 +4067,22 @@ embodichain.lab.sim.diff.bridge
 
    NewtonStepFunc
    tape_context
+
+embodichain.lab.sim.diff.dynamics_view
+--------------------------------------
+
+Read-only public view over DexUni differentiable rigid-body dynamics. Isolates
+differentiable Gym tasks from private solver objects while preserving autograd
+and CUDA-Graph compatibility.
+
+.. currentmodule:: embodichain.lab.sim.diff.dynamics_view
+
+.. autosummary::
+
+   DifferentiableDynamicsView
+
+.. autoclass:: DifferentiableDynamicsView
+   :members:
 
 embodichain.lab.sim.cfg.source
 -------------------------------
@@ -7811,4 +7829,35 @@ different velocity and force control laws.
    DifferentiableHoverEnv
 
 .. autoclass:: DifferentiableHoverEnv
+   :members:
+
+Differentiable quadruped velocity tracking task
+-----------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.velocity.diff_quadruped
+
+An 18-DOF floating-base quadruped velocity tracking task on DexUni MuJoCo
+analytic adjoints with 12 actuated leg joints and spherical feet.
+
+.. autosummary::
+
+   DiffQuadrupedTrackEnv
+
+.. autoclass:: DiffQuadrupedTrackEnv
+   :members:
+
+Force-controlled box slide task
+-------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.force_slide
+
+A force-controlled non-prehensile box sliding task that regulates a constant
+normal contact force via differentiable DexUni MuJoCo contact views while
+dragging a free box to randomized 2D goals.
+
+.. autosummary::
+
+   ForceSlideEnv
+
+.. autoclass:: ForceSlideEnv
    :members:

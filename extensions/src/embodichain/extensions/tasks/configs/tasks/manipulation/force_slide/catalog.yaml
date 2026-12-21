@@ -1,0 +1,12 @@
+task_key: force_slide
+title: Force-Controlled Box Slide
+summary: Regulate constant normal contact force while friction-dragging a free box to randomized 2D goals on differentiable DexUni MuJoCo.
+tags:
+  - manipulation
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.
