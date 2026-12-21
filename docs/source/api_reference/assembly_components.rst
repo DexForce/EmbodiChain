@@ -41,7 +41,7 @@ Termination conditions
 .. autofunction:: assembly_failure
 
 Task observation, reset and reward components
---------------------------------------------
+---------------------------------------------
 
 The task package owns proprioceptive feature construction, contact labels,
 selected-row grasp resets and assembly milestone rewards. Configuration binds

@@ -175,7 +175,7 @@ Robot
     :members:
     :inherited-members:
     :show-inheritance:
-    :exclude-members: __init__, copy, replace, to_dict, validate
+    :exclude-members: __init__, copy, replace, to_dict, validate, SolverCfg
 
 .. autoclass:: RobotWorkspaceCfg
     :members:

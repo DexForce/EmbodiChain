@@ -59,8 +59,7 @@ The simulation loop moves the robot through different arm poses and periodically
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_sensor.py
    :language: python
-   :start-at: def run_simulation
-   :end-at: sim.destroy()
+   :pyobject: run_simulation
 
 - The robot alternates between two arm positions.
 - After each movement, the sensor image is refreshed and visualized.

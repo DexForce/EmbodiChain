@@ -99,6 +99,8 @@ class MotionGenCfg:
 
 @configclass
 class MotionGenOptions:
+    """Per-request strategy, sampling and joint limits for motion generation."""
+
     strategy: Literal["motion_gen", "ik_interp"] = "motion_gen"
     """Motion strategy: backend planning or deterministic IK interpolation."""
 
