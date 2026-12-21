@@ -88,7 +88,7 @@ TASK_CONFIGS = (
     (
         "DiffCartPole-v1",
         TASKS_ROOT / "classic_control" / "diff_cartpole",
-        ("shac", "ahac", "ppo"),
+        ("shac", "shac_eager", "ahac", "ppo", "apg"),
     ),
     (
         "DiffOpenArmDrawer-v1",
