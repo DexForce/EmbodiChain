@@ -308,6 +308,21 @@ class ComposedRobotPolicy:
         """Create a turnkey :class:`PlaygroundSession` for this composed robot+policy."""
         if options is not None and kwargs:
             raise ValueError("Pass either options or keyword overrides, not both.")
+        spec = self.policy_spec
+        if not (
+            spec.runtime.supports_viewer
+            or spec.runtime.supports_web
+            or spec.runtime.supports_headless
+        ):
+            hint = spec.provider_config.get("standalone_playground_hint")
+            raise ValueError(
+                str(hint)
+                if hint
+                else (
+                    f"Policy {spec.policy_id!r} does not support standalone "
+                    f"Playground launch (scene_mode={spec.runtime.scene_mode!r})."
+                )
+            )
         self._require_runtime_dependencies()
         resolved_options = (
             options if options is not None else PlaygroundRunOptions(**kwargs)

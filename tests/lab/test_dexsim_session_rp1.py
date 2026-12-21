@@ -51,9 +51,125 @@ def test_final_command_is_emitted_once_then_terminates() -> None:
     last = adapter.infer(frame)
     assert last.action.joint_names == ("joint",)
     np.testing.assert_array_equal(last.action.position, [0.2])
+    assert adapter.busy() is True
+    assert adapter.report()["state"] == "running"
     assert adapter.infer(frame).termination_reason == "reference complete"
+    assert adapter.busy() is False
+    assert adapter.report() == {
+        "state": "done",
+        "commands": 400,
+        "total_commands": 400,
+        "outcome": {"commands": 400.0},
+    }
     assert adapter.metrics()["commands"] == 400
     adapter.actor.step.assert_called_once()
+
+
+def test_rp1_control_hub_completion_and_step_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real ControlHub scheduling finishes a 401-frame clip cleanly and honors tight step caps."""
+    from dexsim.kit.motion_policy import controllers
+    from dexsim.kit.motion_policy.types import RobotState
+
+    class _FakeHandle:
+        def __init__(self) -> None:
+            self.q = np.zeros(1, dtype=np.float32)
+            self.target_q = np.zeros(1, dtype=np.float32)
+            self.target_dq = np.zeros(1, dtype=np.float32)
+
+        def get_current_qpos(self) -> np.ndarray:
+            return self.q.copy()
+
+        def get_target_qpos(self) -> np.ndarray:
+            return self.target_q.copy()
+
+        def get_target_qvel(self) -> np.ndarray:
+            return self.target_dq.copy()
+
+        def set_target_qpos(self, val: np.ndarray) -> None:
+            self.target_q = np.asarray(val, dtype=np.float32).copy()
+
+        def set_target_qvel(self, val: np.ndarray) -> None:
+            self.target_dq = np.asarray(val, dtype=np.float32).copy()
+
+    def _make_hub_and_adapter() -> tuple[controllers.ControlHub, RP1ClipAdapter]:
+        adapter = RP1ClipAdapter.__new__(RP1ClipAdapter)
+        adapter.poses = np.zeros((401, 6, 7), dtype=np.float32)
+        adapter.index = 0
+        adapter._terminated = False
+        adapter.actor = Mock(joint_names=("joint",))
+        adapter.actor.step.return_value = np.array([0.2], dtype=np.float32)
+        adapter.mirror = Mock()
+        adapter.mirror.joints.side_effect = lambda q: q
+        adapter._state = Mock()
+
+        world = SimpleNamespace(update=lambda dt: None)
+        hub = controllers.ControlHub(world, SimpleNamespace())
+        topology = SimpleNamespace(
+            joint_names=("joint",),
+            joint_indices={"joint": 0},
+        )
+        ctx = PolicyContext(
+            robot=RobotDescription(("joint",), ("pelvis",), "pelvis"),
+            physics_dt=0.005,
+            sim_steps_per_control=4,
+            policy_dt=0.02,
+        )
+        hub._controllers["/rp1"] = controllers._Controller(
+            controller_id="ctl_rp1",
+            robot_path="/rp1",
+            handle=_FakeHandle(),
+            topology=topology,
+            adapter=adapter,
+            context=ctx,
+            source={},
+            state_link_names=None,
+        )
+        return hub, adapter
+
+    fake_state = RobotState(
+        joint_names=("joint",),
+        qpos=np.zeros(1, dtype=np.float32),
+        qvel=np.zeros(1, dtype=np.float32),
+        target_qpos=np.zeros(1, dtype=np.float32),
+        target_qvel=np.zeros(1, dtype=np.float32),
+        joint_effort=np.zeros(1, dtype=np.float32),
+        root_name="pelvis",
+        root_pose=np.eye(4, dtype=np.float32),
+        root_velocity=np.zeros(6, dtype=np.float32),
+        link_names=(),
+        link_poses=np.zeros((0, 4, 4), dtype=np.float32),
+        link_velocities=np.zeros((0, 6), dtype=np.float32),
+    )
+    monkeypatch.setattr(
+        controllers, "capture_robot_state", lambda handle, topology, links: fake_state
+    )
+
+    # Full run with until="controllers_idle" finishes all 400 commands and pauses on step 1601.
+    hub_full, adapter_full = _make_hub_and_adapter()
+    stepped = hub_full.step(dt=0.005, steps=5000, until="controllers_idle")
+    assert stepped["until_reached"] is True
+    assert stepped["steps"] == 1601
+    status = hub_full.status("/rp1")
+    assert status["state"] == "paused"
+    assert status["reason"] == "reference complete"
+    assert status["control_step"] == 400
+    assert status["busy"] is False
+    assert status["adapter_report"]["state"] == "done"
+    assert adapter_full.busy() is False
+
+    # Tight step budget stops early without bypassing the caller's upper bound.
+    hub_cap, adapter_cap = _make_hub_and_adapter()
+    capped = hub_cap.step(dt=0.005, steps=100, until="controllers_idle")
+    assert capped["until_reached"] is False
+    assert capped["steps"] == 100
+    cap_status = hub_cap.status("/rp1")
+    assert cap_status["state"] == "running"
+    assert cap_status["control_step"] == 25
+    assert cap_status["busy"] is True
+    assert cap_status["adapter_report"]["state"] == "running"
+    assert adapter_cap.busy() is True
 
 
 def _carrying_scene(welds):

@@ -355,3 +355,50 @@ def test_anymal_and_go1_observation_layouts_match_contracts(
     expected, _ = obs_fn(cfg, st)
     np.testing.assert_allclose(got, expected[0].numpy(), rtol=1e-6, atol=1e-6)
     adapter.close()
+
+
+def test_g1_flat_command_bounds_read_twist_ranges_and_preserve_high_velocity(
+    tmp_path: Path,
+) -> None:
+    """G1 velocity adapter reads commands.twist.ranges and preserves (1.75, 0.8, 0.0)."""
+    cfg = load_g1_cfg()
+    ckpt, train_yaml, env_yaml = _write_synthetic_bundle(
+        tmp_path,
+        env_id="UnitreeG1FlatRL-v1",
+        actor_dim=cfg.actor_observation_dim,
+        critic_dim=cfg.critic_observation_dim,
+        action_dim=cfg.action_dim,
+    )
+    adapter = FlatVelocityRLSessionAdapter(
+        AdapterRequest(
+            asset_path=ckpt,
+            models={"checkpoint": ckpt},
+            resources={"train_config": train_yaml, "env_config": env_yaml},
+            config={"device": "cpu"},
+        )
+    )
+    np.testing.assert_allclose(adapter.command_low, [-1.0, -1.0, -1.0])
+    np.testing.assert_allclose(adapter.command_high, [2.0, 1.0, 1.0])
+
+    adapter.setup(
+        PolicyContext(
+            robot=RobotDescription(cfg.joint_names, ("pelvis",), "pelvis"),
+            physics_dt=cfg.physics_dt,
+            sim_steps_per_control=4,
+            policy_dt=cfg.control_dt,
+        )
+    )
+    high_cmd = np.array([1.75, 0.8, 0.0], dtype=np.float32)
+    frame = _make_frame(
+        cfg.joint_names,
+        np.zeros(cfg.action_dim, dtype=np.float32),
+        np.zeros(cfg.action_dim, dtype=np.float32),
+        np.eye(3, dtype=np.float32),
+        np.zeros(3, dtype=np.float32),
+        np.zeros(3, dtype=np.float32),
+        high_cmd,
+    )
+    obs = adapter.build_actor_observation(frame)
+    # G1 actor observation layout: base_ang_vel_b (3), projected_gravity_b (3), command (3), ...
+    np.testing.assert_allclose(obs[6:9], high_cmd, rtol=1e-6, atol=1e-6)
+    adapter.close()

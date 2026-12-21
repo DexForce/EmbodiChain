@@ -36,6 +36,7 @@ from embodichain.lab.policy.playground import (
     NativeGymPlaygroundSession,
     PlaygroundSession,
     SimulationPlaygroundSession,
+    _resolve_relative_bundle_paths,
     _upgrade_legacy_newton_physics_config,
 )
 from embodichain.lab.policy.provider import (
@@ -191,7 +192,9 @@ class RLBundleProvider:
             else None
         )
         saved_robot_overrides = (
-            _extract_saved_robot_overrides(robot_block)
+            _resolve_relative_bundle_paths(
+                _extract_saved_robot_overrides(robot_block), gym_path.parent
+            )
             if isinstance(robot_block, Mapping)
             else {}
         )

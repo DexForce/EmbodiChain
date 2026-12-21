@@ -320,12 +320,12 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "default_physics_backend": "newton",
             "physics_dt": 0.005,
             "sim_steps_per_control": 4,
-            "supports_viewer": True,
-            "supports_web": True,
-            "supports_headless": True,
+            "supports_viewer": False,
+            "supports_web": False,
+            "supports_headless": False,
             "supports_session_attach": False,
             "apply_drive_control": False,
-            "scene_mode": "playground",
+            "scene_mode": "custom_scene",
         },
         "interface": {
             "kind": "reference_clip",
@@ -359,7 +359,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "status": "verified",
         "default_for_robot": True,
         "provider_config": {
-            "session_backend": "simulation",
+            "session_backend": "custom_scene",
             "adapter_entrypoint": (
                 "embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter"
             ),
@@ -367,6 +367,13 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "missing_resource_hint": (
                 "Supply them via policy_overrides or prepare the "
                 "'rp1_loaded_step_up' capability."
+            ),
+            "standalone_playground_hint": (
+                "Policy 'rp1-partymimic-sparse5' requires a populated carrying "
+                "scene (crate, static step platform, wrist welds, and exported "
+                "reference clip). Run it via 'embodichain run-example "
+                "learning/partymimic' or the DexPilot 'rp1_loaded_step_up' "
+                "capability instead of standalone Playground."
             ),
             "session_capability": {
                 "model_keys": ("actor",),

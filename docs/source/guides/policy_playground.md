@@ -35,14 +35,17 @@ embodichain playground info g1-flat-ppo-newton
 Installing `embodichain[extensions]` registers official policies via the
 `embodichain.policies` entry point:
 
-| Policy ID | Robot ID | Family | Execution Mode | Physics | Control Hz | DexPilot Session |
-|---|---|---|---|---|---|---|
-| `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Yes |
-| `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Yes |
-| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Via `rp1_loaded_step_up` |
+| Policy ID | Robot ID | Family | Execution Mode | Physics | Control Hz | Playground | DexPilot Session |
+|---|---|---|---|---|---|---|---|
+| `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Viewer / Web / Headless | Yes |
+| `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Viewer / Headless | Yes |
+| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Custom scene (`run-example learning/partymimic`) | Via `rp1_loaded_step_up` |
 
-`*` marks the default policy launched when you pass `--robot <ID>` without an
-explicit policy ID.
+`*` marks the default policy registered for its robot. Policies marked
+`custom_scene` (such as `rp1-partymimic-sparse5`, which requires a crate, step
+platform, wrist welds, and exported reference clip) reject bare standalone
+Playground launches and direct users to their dedicated example or DexPilot
+capability.
 
 ## Prepare Artifacts and Launch in Playground
 

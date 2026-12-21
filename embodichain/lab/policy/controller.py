@@ -234,6 +234,18 @@ def _read_robot_state_for_frame(
     return joint_names, qpos, qvel, root_pose, root_vel
 
 
+def _resolve_dexsim_scene(sim: Any | None) -> Any | None:
+    """Resolve the finalized DexSim ``Scene`` from a ``SimulationManager``."""
+    if sim is None:
+        return None
+    direct = getattr(sim, "scene", None)
+    if direct is not None:
+        return direct
+    spawn_scene = getattr(sim, "_spawn_scene", None)
+    builder = getattr(spawn_scene, "builder", None)
+    return getattr(builder, "result", None)
+
+
 class MotionPolicyAdapterController:
     """Thin EmbodiChain Robot facade wrapping any ``dexsim.kit.motion_policy`` adapter.
 
@@ -299,7 +311,7 @@ class MotionPolicyAdapterController:
         sim: SimulationManager | None = None,
         env: Any | None = None,
     ) -> None:
-        """Validate live robot joints & timing and invoke ``adapter.setup()``."""
+        """Validate live robot joints, timing, and scene invariants via adapter hooks."""
         from dexsim.kit.motion_policy import PolicyContext, RobotDescription
 
         if sim is not None:
@@ -330,6 +342,9 @@ class MotionPolicyAdapterController:
             policy_dt=self._control_timing.step_dt,
         )
         self._adapter.setup(context)
+        adapter_bind = getattr(self._adapter, "bind", None)
+        if callable(adapter_bind):
+            adapter_bind(_resolve_dexsim_scene(sim))
         self._robot = robot
         self._sim = sim
         self._env = env

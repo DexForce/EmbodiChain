@@ -103,11 +103,13 @@ def _resolve_task_key(
 def _command_bounds_from_task_data(
     task_data: Mapping[str, Any],
 ) -> tuple[np.ndarray, np.ndarray]:
-    ranges = (
-        task_data.get("commands", {}).get("base_velocity", {}).get("ranges", {})
-        if isinstance(task_data, Mapping)
+    commands = task_data.get("commands", {}) if isinstance(task_data, Mapping) else {}
+    command_cfg = (
+        commands.get("twist") or commands.get("base_velocity") or {}
+        if isinstance(commands, Mapping)
         else {}
     )
+    ranges = command_cfg.get("ranges", {}) if isinstance(command_cfg, Mapping) else {}
     vx = ranges.get("lin_vel_x", (-1.0, 1.0))
     vy = ranges.get("lin_vel_y", (-0.5, 0.5))
     yaw = ranges.get("ang_vel_z", (-1.0, 1.0))

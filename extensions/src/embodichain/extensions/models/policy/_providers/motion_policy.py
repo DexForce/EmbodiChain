@@ -559,6 +559,21 @@ class MotionPolicyProvider:
         cfg = spec.provider_config
         session_backend = str(cfg.get("session_backend", "simulation"))
 
+        if session_backend == "custom_scene" or not (
+            spec.runtime.supports_viewer
+            or spec.runtime.supports_web
+            or spec.runtime.supports_headless
+        ):
+            hint = str(
+                cfg.get("standalone_playground_hint")
+                or (
+                    f"Policy {spec.policy_id!r} requires a custom scene "
+                    f"(scene_mode={spec.runtime.scene_mode!r}) and cannot "
+                    "launch in standalone Playground."
+                )
+            )
+            raise ValueError(hint)
+
         if session_backend == "motion_policy":
             if composed.robot_overrides or composed.has_custom_robot_cfg:
                 raise ValueError(

@@ -182,12 +182,115 @@ def _deep_merge_mapping(
     return merged
 
 
+_BUNDLE_PATH_KEYS: frozenset[str] = frozenset(
+    {
+        "fpath",
+        "file_path",
+        "urdf_path",
+        "usd_path",
+        "mesh_path",
+        "scene_path",
+        "config_path",
+        "texture_path",
+        "asset_path",
+        "xml_path",
+        "mjcf_path",
+        "model_path",
+        "path",
+        "environment",
+        "embodiment",
+        "task_program",
+        "program",
+        "integration",
+        "material_path",
+        "albedo_path",
+        "normal_path",
+        "roughness_path",
+        "metallic_path",
+    }
+)
+
+
+def _is_known_robot_id(robot_id: str | None) -> bool:
+    """Return whether ``robot_id`` matches a registered robot catalog entry."""
+    if not robot_id or robot_id == "unknown":
+        return False
+    from embodichain.robot_registry import _robot_specs
+
+    return robot_id in _robot_specs()
+
+
+def _resolve_relative_bundle_paths(node: Any, base_dir: Path) -> Any:
+    """Resolve existing relative file paths against ``base_dir`` before relocating a config."""
+    if isinstance(node, dict):
+        resolved: dict[str, Any] = {}
+        for key, value in node.items():
+            if (
+                key in _BUNDLE_PATH_KEYS
+                and isinstance(value, str)
+                and value
+                and "://" not in value
+            ):
+                raw_path = Path(value).expanduser()
+                if not raw_path.is_absolute():
+                    candidate = (base_dir / raw_path).resolve()
+                    if candidate.exists():
+                        resolved[key] = str(candidate)
+                        continue
+            resolved[key] = _resolve_relative_bundle_paths(value, base_dir)
+        return resolved
+    if isinstance(node, list):
+        return [_resolve_relative_bundle_paths(item, base_dir) for item in node]
+    return node
+
+
+def _rewrite_robot_uid_references(node: Any, old_uid: str, new_uid: str) -> Any:
+    """Keep sensor and environment robot-UID references aligned with a robot UID override."""
+    if old_uid == new_uid:
+        return node
+    if isinstance(node, dict):
+        rewritten: dict[str, Any] = {}
+        for key, value in node.items():
+            if (
+                key in ("articulation_uid", "robot_uid", "parent_uid")
+                and value == old_uid
+            ):
+                rewritten[key] = new_uid
+            elif key == "parent" and isinstance(value, str):
+                if value == old_uid:
+                    rewritten[key] = new_uid
+                elif value.startswith(f"{old_uid}/"):
+                    rewritten[key] = f"{new_uid}/{value[len(old_uid) + 1:]}"
+                else:
+                    rewritten[key] = value
+            elif key in ("entity_cfg", "robot_cfg") and isinstance(value, dict):
+                updated_cfg = _rewrite_robot_uid_references(value, old_uid, new_uid)
+                if updated_cfg.get("uid") == old_uid:
+                    updated_cfg["uid"] = new_uid
+                rewritten[key] = updated_cfg
+            else:
+                rewritten[key] = _rewrite_robot_uid_references(value, old_uid, new_uid)
+        return rewritten
+    if isinstance(node, list):
+        return [_rewrite_robot_uid_references(item, old_uid, new_uid) for item in node]
+    return node
+
+
 def _upgrade_legacy_newton_physics_config(
     physics_cfg: Mapping[str, Any],
 ) -> dict[str, Any] | None:
-    """Convert legacy ``mujoco_warp`` Newton solver dicts to ``dexuni``."""
+    """Convert legacy ``mujoco_warp`` Newton solver dicts to ``dexuni``.
+
+    Preserves ``mujoco_warp`` when joint wrenches or RNE diagnostics are active,
+    because ``dexuni`` does not support ``enable_joint_wrenches=True``.
+    """
+    if bool(physics_cfg.get("enable_joint_wrenches")):
+        return None
     solver_cfg = physics_cfg.get("solver_cfg")
     if not isinstance(solver_cfg, Mapping):
+        return None
+    rne_mode = solver_cfg.get("rne_mode")
+    if rne_mode is not None and str(rne_mode).lower() != "disabled":
         return None
     solver_type = solver_cfg.get("solver_type") or solver_cfg.get("class_type")
     if str(solver_type).lower() != "mujoco_warp":
@@ -335,7 +438,7 @@ class NativeGymPlaygroundSession:
         # calibrated locomotion drives.
         needs_preset_backfill = (
             isinstance(robot_cfg, Mapping)
-            and bool(self._robot_id)
+            and _is_known_robot_id(self._robot_id)
             and "class_type" not in robot_cfg
             and "joint_drive_props" not in robot_cfg
         )
@@ -357,11 +460,14 @@ class NativeGymPlaygroundSession:
         ):
             return None
 
-        updated = deepcopy(dict(gym_cfg))
+        updated = _resolve_relative_bundle_paths(
+            deepcopy(dict(gym_cfg)), gym_path.parent
+        )
         if isinstance(robot_cfg, Mapping) and (
             self._robot_overrides or needs_preset_backfill
         ):
-            merged_robot = deepcopy(dict(robot_cfg))
+            old_uid = str(robot_cfg.get("uid") or "robot")
+            merged_robot = deepcopy(dict(updated.get("robot") or robot_cfg))
             if needs_preset_backfill:
                 merged_robot["class_type"] = self._robot_id
                 if self._variant is not None and "variant" not in merged_robot:
@@ -369,6 +475,13 @@ class NativeGymPlaygroundSession:
             if self._robot_overrides:
                 merged_robot = _deep_merge_mapping(merged_robot, self._robot_overrides)
             updated["robot"] = merged_robot
+            new_uid = str(merged_robot.get("uid") or old_uid)
+            if new_uid != old_uid:
+                for section in ("sensor", "env"):
+                    if section in updated:
+                        updated[section] = _rewrite_robot_uid_references(
+                            updated[section], old_uid, new_uid
+                        )
         if updated_physics is not None:
             updated["physics_config"] = updated_physics
         override_path = temp_dir / "gym_override.json"

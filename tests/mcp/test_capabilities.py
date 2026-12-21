@@ -465,6 +465,164 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
     assert step_calls == [{"action": "step", "dt": 0.005, "steps": 800}]
 
 
+def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MCP execute_capability runs RP1ClipAdapter through real ControlHub to state='done'."""
+    pytest.importorskip("mcp.server")
+    pytest.importorskip("mujoco")
+    import importlib.util
+
+    import numpy as np
+    from dexsim.kit.motion_policy import controllers
+    from dexsim.kit.motion_policy.types import (
+        PolicyContext,
+        RobotDescription,
+        RobotState,
+    )
+
+    rp1_path = (
+        Path(__file__).resolve().parents[2]
+        / "embodichain/lab/sim/dexsim_session/rp1.py"
+    )
+    spec = importlib.util.spec_from_file_location("_test_rp1_module", rp1_path)
+    assert spec is not None and spec.loader is not None
+    rp1_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rp1_mod)
+    RP1ClipAdapter = rp1_mod.RP1ClipAdapter
+    from embodichain.mcp import capabilities as mcp_caps
+
+    caps_dir = tmp_path / "caps"
+    caps_dir.mkdir()
+    (caps_dir / "rp1_loaded_step_up.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "id": "rp1_loaded_step_up",
+                "robot_id": "RoboPartyRP1",
+                "family": "onnx_controller",
+                "execution_mode": "episodic",
+                "default_duration_s": 8.0,
+                "entrypoint": "embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter",
+                "roles": {"robot": "articulation"},
+                "commands": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class _FakeHandle:
+        def __init__(self) -> None:
+            self.q = np.zeros(1, dtype=np.float32)
+
+        def get_current_qpos(self) -> np.ndarray:
+            return self.q.copy()
+
+        def get_target_qpos(self) -> np.ndarray:
+            return self.q.copy()
+
+        def get_target_qvel(self) -> np.ndarray:
+            return self.q.copy()
+
+        def set_target_qpos(self, val: np.ndarray) -> None:
+            self.q = np.asarray(val, dtype=np.float32).copy()
+
+        def set_target_qvel(self, val: np.ndarray) -> None:
+            del val
+
+    fake_state = RobotState(
+        joint_names=("joint",),
+        qpos=np.zeros(1, dtype=np.float32),
+        qvel=np.zeros(1, dtype=np.float32),
+        target_qpos=np.zeros(1, dtype=np.float32),
+        target_qvel=np.zeros(1, dtype=np.float32),
+        joint_effort=np.zeros(1, dtype=np.float32),
+        root_name="pelvis",
+        root_pose=np.eye(4, dtype=np.float32),
+        root_velocity=np.zeros(6, dtype=np.float32),
+        link_names=(),
+        link_poses=np.zeros((0, 4, 4), dtype=np.float32),
+        link_velocities=np.zeros((0, 6), dtype=np.float32),
+    )
+    monkeypatch.setattr(
+        controllers, "capture_robot_state", lambda handle, topology, links: fake_state
+    )
+
+    def _make_server_with_hub() -> Any:
+        adapter = RP1ClipAdapter.__new__(RP1ClipAdapter)
+        adapter.poses = np.zeros((401, 6, 7), dtype=np.float32)
+        adapter.index = 0
+        adapter._terminated = False
+        adapter.actor = Mock(joint_names=("joint",))
+        adapter.actor.step.return_value = np.array([0.2], dtype=np.float32)
+        adapter.mirror = Mock()
+        adapter.mirror.joints.side_effect = lambda q: q
+        adapter._state = Mock()
+
+        hub = controllers.ControlHub(
+            SimpleNamespace(update=lambda dt: None), SimpleNamespace()
+        )
+        hub._controllers["/rp1"] = controllers._Controller(
+            controller_id="ctl_rp1",
+            robot_path="/rp1",
+            handle=_FakeHandle(),
+            topology=SimpleNamespace(
+                joint_names=("joint",), joint_indices={"joint": 0}
+            ),
+            adapter=adapter,
+            context=PolicyContext(
+                robot=RobotDescription(("joint",), ("pelvis",), "pelvis"),
+                physics_dt=0.005,
+                sim_steps_per_control=4,
+                policy_dt=0.02,
+            ),
+            source={},
+            state_link_names=None,
+        )
+
+        session = Mock()
+
+        def invoke_control(module: str, **kwargs: Any) -> dict[str, Any]:
+            assert module == mcp_caps._CONTROL
+            action = kwargs["action"]
+            if action == "status":
+                return hub.status(kwargs.get("robot"))
+            if action == "step":
+                return hub.step(
+                    dt=kwargs["dt"],
+                    steps=kwargs["steps"],
+                    until=kwargs.get("until"),
+                )
+            raise AssertionError(f"Unexpected action: {action}")
+
+        session.invoke.side_effect = invoke_control
+        return mcp_caps.create_server(
+            session, caps_dir, tmp_path / "data", include_registry=False
+        )
+
+    # Full run completes the 401-frame clip cleanly and reports state="done".
+    done_res = _call_tool(
+        _make_server_with_hub(),
+        "execute_capability",
+        {"capability": "rp1_loaded_step_up", "robot": "/rp1", "max_steps": 5000},
+    )
+    assert done_res["state"] == "done"
+    assert done_res["steps"] == 1601
+    assert done_res["control_steps"] == 400
+    assert done_res["reason"] == "reference complete"
+    assert done_res["outcome"] == {"commands": 400.0}
+
+    # Caller max_steps limit is strictly enforced without bypassing the cap.
+    capped_res = _call_tool(
+        _make_server_with_hub(),
+        "execute_capability",
+        {"capability": "rp1_loaded_step_up", "robot": "/rp1", "max_steps": 100},
+    )
+    assert capped_res["state"] == "running"
+    assert capped_res["steps"] == 100
+    assert capped_res["control_steps"] == 25
+
+
 def test_mcp_capabilities_module_stays_simulation_free() -> None:
     """Importing embodichain.mcp.capabilities must not import torch or embodichain.lab."""
     pytest.importorskip("mcp.server")

@@ -434,9 +434,21 @@ def _format_policy_info(
 
     lines.append("")
     lines.append("Quickstart:")
-    if spec.artifacts.requires_prepare:
-        lines.append(f"  embodichain playground prepare {spec.policy_id}")
-    lines.append(f"  embodichain playground run {spec.policy_id}")
+    if (
+        spec.runtime.supports_viewer
+        or spec.runtime.supports_web
+        or spec.runtime.supports_headless
+    ):
+        if spec.artifacts.requires_prepare:
+            lines.append(f"  embodichain playground prepare {spec.policy_id}")
+        lines.append(f"  embodichain playground run {spec.policy_id}")
+    else:
+        hint = spec.provider_config.get("standalone_playground_hint")
+        lines.append(
+            f"  {hint}"
+            if hint
+            else f"  Standalone Playground launch is unsupported (scene_mode={spec.runtime.scene_mode})."
+        )
     return "\n".join(lines)
 
 

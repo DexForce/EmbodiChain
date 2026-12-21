@@ -345,6 +345,137 @@ def test_rl_bundle_provider_capability_and_playground_session(
         pg_video.run(episodes=1)
 
 
+def test_native_gym_override_preserves_wrenches_paths_unknown_robot_and_syncs_uid(
+    official_registries: None, tmp_path: Path
+) -> None:
+    """NativeGymPlaygroundSession guards wrenches, unknown robot IDs, relative paths, and UID sync."""
+    run_dir = tmp_path / "run"
+    cfg_dir = run_dir / "configs"
+    (cfg_dir / "resources" / "robot").mkdir(parents=True)
+    (cfg_dir / "meshes").mkdir(parents=True)
+    urdf_file = cfg_dir / "resources" / "robot" / "arm.urdf"
+    urdf_file.write_text("<robot name='arm'/>", encoding="utf-8")
+    mesh_file = cfg_dir / "meshes" / "box.obj"
+    mesh_file.write_text("# obj\n", encoding="utf-8")
+    (run_dir / "checkpoint.pt").write_bytes(b"weights")
+    (cfg_dir / "train.yaml").write_text("policy: {}\n", encoding="utf-8")
+    (run_dir / "run-manifest.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "configs": {"train": "configs/train.yaml", "gym": "configs/env.yaml"},
+                "checkpoints": {"latest": "checkpoint.pt"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. Joint-wrench / RNE Newton configs must stay on mujoco_warp (dexuni rejects wrenches).
+    (cfg_dir / "env.yaml").write_text(
+        "id: ForceTask-v1\n"
+        "physics: newton\n"
+        "physics_config:\n"
+        "  enable_joint_wrenches: true\n"
+        "  solver_cfg:\n"
+        "    solver_type: mujoco_warp\n"
+        "    rne_mode: body\n"
+        "robot:\n"
+        "  uid: robot\n"
+        "  class_type: UnitreeG1\n",
+        encoding="utf-8",
+    )
+    wrench_session = NativeGymPlaygroundSession(
+        policy_id="force-task",
+        robot_id="UnitreeG1",
+        variant=None,
+        physics_backend="newton",
+        run_dir=run_dir,
+        options=PlaygroundRunOptions(headless=True),
+    )
+    assert wrench_session._prepare_gym_config_override(tmp_path / "out_wrench") is None
+
+    # 2. Legacy local runs with unknown robot ID must never inject class_type: "unknown".
+    (cfg_dir / "env.yaml").write_text(
+        "id: CustomArm-v1\n"
+        "physics: default\n"
+        "robot:\n"
+        "  uid: robot\n"
+        "  fpath: ./resources/robot/arm.urdf\n",
+        encoding="utf-8",
+    )
+    unknown_session = NativeGymPlaygroundSession(
+        policy_id="legacy-local",
+        robot_id="unknown",
+        variant=None,
+        physics_backend="default",
+        run_dir=run_dir,
+        options=PlaygroundRunOptions(headless=True),
+    )
+    assert (
+        unknown_session._prepare_gym_config_override(tmp_path / "out_unknown") is None
+    )
+
+    # 3. Relative bundle files resolve to absolute paths, logical asset IDs stay untouched,
+    #    and robot.uid overrides propagate to ContactSensor, mounted cameras, and env events.
+    (cfg_dir / "env.yaml").write_text(
+        "id: UnitreeG1FlatRL-v1\n"
+        "physics: newton\n"
+        "robot:\n"
+        "  uid: robot\n"
+        "  fpath: ./resources/robot/arm.urdf\n"
+        "  logical_usd: UnitreeG1Locomotion/g1.usda\n"
+        "rigid_object:\n"
+        "  - uid: prop\n"
+        "    fpath: ./meshes/box.obj\n"
+        "sensor:\n"
+        "  - uid: locomotion_contacts\n"
+        "    sensor_type: ContactSensor\n"
+        "    articulation_cfg_list:\n"
+        "      - articulation_uid: robot\n"
+        "        link_name_list: []\n"
+        "  - uid: head_cam\n"
+        "    sensor_type: Camera\n"
+        "    offset:\n"
+        "      parent: robot/head_link\n"
+        "env:\n"
+        "  events:\n"
+        "    push_robot:\n"
+        "      params:\n"
+        "        entity_cfg:\n"
+        "          uid: robot\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out_sync"
+    out_dir.mkdir()
+    uid_session = NativeGymPlaygroundSession(
+        policy_id="g1-flat-ppo-newton",
+        robot_id="unknown",
+        variant=None,
+        physics_backend="newton",
+        run_dir=run_dir,
+        options=PlaygroundRunOptions(headless=True),
+        robot_overrides={"uid": "g1_playground"},
+    )
+    override_path = uid_session._prepare_gym_config_override(out_dir)
+    assert override_path is not None
+    merged = json.loads(Path(override_path).read_text(encoding="utf-8"))
+    assert "class_type" not in merged["robot"]
+    assert merged["robot"]["uid"] == "g1_playground"
+    assert merged["robot"]["fpath"] == str(urdf_file.resolve())
+    assert merged["robot"]["logical_usd"] == "UnitreeG1Locomotion/g1.usda"
+    assert merged["rigid_object"][0]["fpath"] == str(mesh_file.resolve())
+    assert merged["sensor"][0]["uid"] == "locomotion_contacts"
+    assert (
+        merged["sensor"][0]["articulation_cfg_list"][0]["articulation_uid"]
+        == "g1_playground"
+    )
+    assert merged["sensor"][1]["offset"]["parent"] == "g1_playground/head_link"
+    assert (
+        merged["env"]["events"]["push_robot"]["params"]["entity_cfg"]["uid"]
+        == "g1_playground"
+    )
+
+
 def test_g1_standalone_session_preserves_newton_constraint_budget(
     official_registries: None, tmp_path: Path
 ) -> None:
@@ -552,14 +683,18 @@ def test_simulation_playground_webrtc_builds_valid_visualization_cfg(
     assert vis.web.fps == 20.0
 
 
-def test_partymimic_requires_both_reference_resources_and_uses_rp1_clip_adapter(
+def test_partymimic_requires_custom_scene_and_forwards_adapter_bind(
     official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RP1 requires validated clip and MJCF resources and delegates directly to RP1ClipAdapter."""
+    """RP1 rejects standalone Playground and forwards adapter.bind(scene) during controller bind."""
     from embodichain.lab.sim.dexsim_session import rp1 as rp1_session_mod
 
     spec = pr.get_policy_spec("rp1-partymimic-sparse5")
     assert spec.runtime.supports_session_attach is False
+    assert spec.runtime.scene_mode == "custom_scene"
+    assert spec.runtime.supports_viewer is False
+    assert spec.runtime.supports_web is False
+    assert spec.runtime.supports_headless is False
 
     actor = tmp_path / "rp1_sparse5.onnx"
     actor.write_bytes(b"onnx")
@@ -567,6 +702,8 @@ def test_partymimic_requires_both_reference_resources_and_uses_rp1_clip_adapter(
     provider = MotionPolicyProvider()
 
     composed_empty = _fake_composed("rp1-partymimic-sparse5", tmp_path)
+    with pytest.raises(ValueError, match="rp1_loaded_step_up"):
+        composed_empty.create_playground(PlaygroundRunOptions(headless=True))
     with pytest.raises(ValueError, match="reference_clip.*reference_mjcf"):
         provider.build_session_capability(composed_empty, artifacts=artifacts)
     with pytest.raises(ValueError, match="reference_clip.*reference_mjcf"):
@@ -601,24 +738,35 @@ def test_partymimic_requires_both_reference_resources_and_uses_rp1_clip_adapter(
         "reference_mjcf": str(mjcf.resolve()),
     }
 
-    # Verify create_playground_session() resolves reference resources into AdapterRequest
-    # and delegates directly to RP1ClipAdapter (without a duplicate PartyMimic adapter).
+    # Standalone Playground must fail cleanly with actionable guidance even when overrides exist.
+    with pytest.raises(ValueError, match="learning/partymimic.*rp1_loaded_step_up"):
+        provider.create_playground_session(
+            composed_ready,
+            artifacts=artifacts,
+            options=PlaygroundRunOptions(headless=True),
+        )
+
+    # Programmatic controller attachment delegates to RP1ClipAdapter and calls adapter.bind(scene).
     captured_requests: list[Any] = []
+    bound_scenes: list[Any] = []
 
     class _FakeRP1ClipAdapter:
         def __init__(self, request: Any) -> None:
             captured_requests.append(request)
 
+        def setup(self, context: Any) -> None:
+            del context
+
+        def bind(self, scene: Any) -> None:
+            bound_scenes.append(scene)
+            if scene is None:
+                raise ValueError("Expected a finalized DexUni Scene")
+
         def close(self) -> None:
             return None
 
     monkeypatch.setattr(rp1_session_mod, "RP1ClipAdapter", _FakeRP1ClipAdapter)
-    pg = provider.create_playground_session(
-        composed_ready,
-        artifacts=artifacts,
-        options=PlaygroundRunOptions(headless=True),
-    )
-    assert isinstance(pg, SimulationPlaygroundSession)
+    controller = provider.create_controller(composed_ready, artifacts=artifacts)
     assert len(captured_requests) == 1
     req = captured_requests[0]
     assert req.models["actor"] == actor
@@ -630,6 +778,18 @@ def test_partymimic_requires_both_reference_resources_and_uses_rp1_clip_adapter(
     assert req.config["platform"] == "/platform"
     assert "reference_clip" not in req.config
     assert "reference_mjcf" not in req.config
+
+    fake_robot = SimpleNamespace(joint_names=("j0",), link_names=("pelvis",), uid="rp1")
+    with pytest.raises(ValueError, match="DexUni Scene"):
+        controller.bind(fake_robot, sim=None)
+
+    sentinel_scene = SimpleNamespace(name="dexuni_carrying_scene")
+    fake_sim = SimpleNamespace(
+        cfg=SimpleNamespace(physics_dt=0.005),
+        _spawn_scene=SimpleNamespace(builder=SimpleNamespace(result=sentinel_scene)),
+    )
+    controller.bind(fake_robot, sim=fake_sim)
+    assert bound_scenes == [None, sentinel_scene]
 
 
 def test_anymal_c_provider_capability_spec_and_playground_session(
