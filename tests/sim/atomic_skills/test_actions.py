@@ -10935,6 +10935,47 @@ def test_coordinated_placement_projects_effects_and_omits_empty_segments(
             assert "packed_motion_groups" not in plan.diagnostics.metadata
 
 
+def test_paired_contact_stretches_shorter_carry_to_shared_finish(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.lab.sim.atomic_skills import RecoveryPolicy
+    from embodichain.lab.sim.atomic_skills.primitives import (
+        coordinated_placement as placement,
+    )
+    from embodichain.lab.sim.atomic_skills.primitives.contact import ContactPhaseSource
+
+    action = _bind_action(_dual_motion_generator(), CoordinatedPlacement())
+    source = Mock(spec=ContactPhaseSource)
+    source.resolve.return_value = SimpleNamespace(
+        valid=torch.ones(NUM_ENVS, dtype=torch.bool),
+        values=torch.eye(4).repeat(NUM_ENVS, 2, 1, 1),
+    )
+    action.planning_services.register_contact_source("cloth", source)
+
+    def plan(generator, part, start, *args, **kwargs):
+        count = 3 if part == "left_arm" else 5
+        progress = torch.linspace(0, 1, count)[None, :, None]
+        return source.resolve.return_value.valid, start[:, None] + progress
+
+    monkeypatch.setattr(placement, "plan_named_arm_trajectory", plan)
+    invocation = SkillInvocation(
+        skill_id="coordinated_placement",
+        goal=CoordinatedPlacementGoal(
+            None,
+            None,
+            contact=placement._CoordinatedContactGoal("cloth", "near", "far"),
+        ),
+        binding=_dual_binding(action, "placing", "support"),
+        motion_policy=MotionPolicy(strategy="ik_interp", dynamic_collision_mode="off"),
+        recovery_policy=RecoveryPolicy(max_replans=0, max_skill_retries=0),
+    )
+    result = _plan_action(action, invocation, _dual_context())
+    arms = result.joint_trajectory.positions[:, :, :DUAL_ARM_DOF]
+    torch.testing.assert_close(
+        arms, torch.linspace(0, 1, 5)[None, :, None].expand_as(arms)
+    )
+
+
 def test_coordinated_placement_rejects_one_object_held_by_both_arms() -> None:
     generator = _dual_motion_generator()
     action = _bind_action(generator, CoordinatedPlacement())
