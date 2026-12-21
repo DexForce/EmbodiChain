@@ -530,6 +530,7 @@ def test_wait_stable_accepts_every_canonical_scene_entity_subtype() -> None:
         SegmentCfg(
             name="link_settle",
             steps=InvokeCfg(call=PickCfg(object="cube")),
+            wait_before=WaitStablePostCfg(entity="cube"),
             post=(WaitStablePostCfg(entity="arm_tcp"),),
         )
     )
@@ -538,6 +539,8 @@ def test_wait_stable_accepts_every_canonical_scene_entity_subtype() -> None:
         iter(TaskProgramCompiler.from_scene_registry(registry).compile(config))
     )
 
+    assert segment.wait_before.entity == SceneObjectRef("cube")
+    assert segment.wait_before.source_path == ("program", "wait_before")
     assert segment.post_policies[0].entity == SceneLinkRef("arm_tcp")
     assert provider.calls == 0
 

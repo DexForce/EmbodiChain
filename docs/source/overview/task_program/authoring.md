@@ -124,7 +124,7 @@ position tolerances are in metres; orientation tolerances are in radians.
 |---|---|---|
 | `sequence` | Run children in order. | A list or `sequence: {items: [...]}` |
 | `repeat` | Run an entire body a fixed number of times. | `repeat: {count: 3, body: ...}` |
-| `segment` | Label a subgoal and attach checks to its boundary. | `segment: name` with `steps` and optional `instruction`, `contract`, `post` and `validators` |
+| `segment` | Label a subgoal and attach checks to its boundary. | `segment: name` with `steps` and optional `instruction`, `wait_before`, `contract`, `post` and `validators` |
 | `invoke` | Run one Semantic Call. | One action key, such as `pick: {object: book}` |
 | `parallel` | Run compatible branches and join at a barrier. | `parallel: {branches: [...], barrier: ...}` |
 
@@ -163,6 +163,14 @@ state, such as lifting a block clear of the table. Its `steps` can contain one
 call or a sequence of calls. The root `instruction` describes the episode,
 and each segment's `instruction` describes its subgoal for recorded data.
 
+- Use `wait_before` for one `wait_stable` policy when a moving object must
+  arrive before planning. For example, set
+  `wait_before: {wait_stable: {entity: parcel, preset: conveyor_arrival}}`
+  on a pick segment and define `conveyor_arrival` in the integration's settle
+  presets. The bridge advances the simulation until the stability check passes
+  or times out. Only successful rows proceed to prerequisites and planning.
+  The segment records this wait in `pre_policies`. The call count and the
+  indices of `post` outcomes stay unchanged.
 - Put actions that run after motion, such as waiting for stability, in `post`.
 - Put acceptance checks at the end of the segment in `validators`.
 - Use `contract.prerequisites` for conditions needed at entry and

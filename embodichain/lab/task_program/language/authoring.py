@@ -146,6 +146,7 @@ def normalize_task_program(
                     "steps",
                     "instruction",
                     "contract",
+                    "wait_before",
                     "post",
                     "validators",
                 }:
@@ -194,6 +195,12 @@ def normalize_task_program(
             value["steps"] = node(
                 value.get("steps"), (*original, "steps"), (*canonical, "steps")
             )
+            if "wait_before" in value:
+                value["wait_before"] = policy(
+                    value["wait_before"],
+                    (*original, "wait_before"),
+                    (*canonical, "wait_before"),
+                )
             for name in ("post", "validators"):
                 if type(value.get(name)) is list:
                     value[name] = [

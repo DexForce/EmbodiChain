@@ -1314,7 +1314,7 @@ class TaskProgramIntegrationCatalog:
         )
         flow = _ObjectStateFlow()
         for segment in compiled.iter_segments():
-            for policy in segment.post_policies:
+            for policy in segment.boundary_policies:
                 if (
                     policy.cfg.kind == "hold"
                     and self.robot_profile.presets[

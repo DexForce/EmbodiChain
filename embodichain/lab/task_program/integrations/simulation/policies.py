@@ -1721,7 +1721,7 @@ class SimulationSegmentPolicyPort:
         if type(segment) is not CompiledTaskProgramSegment:
             raise TypeError("segment must be exactly CompiledTaskProgramSegment.")
         values = (
-            segment.post_policies
+            segment.boundary_policies
             if type(member) in (CompiledPostPolicy, CompiledHoldPostPolicy)
             else segment.validators
         )
