@@ -87,11 +87,19 @@ run in the adapter. See `examples/learning/partymimic/README.md`.
 
 `embodichain/policy_registry.py` mirrors `robot_registry.py`: pure-metadata
 `PolicySpec` records come from `embodichain.policies` entry points (official
-built-ins in `extensions/src/embodichain/extensions/models/policy/_catalog.py`)
-or local `schema_version: 1` YAML manifests without importing PyTorch, ONNX
-Runtime, DexSim, or `embodichain.lab`. `embodichain list-robot` joins
-`robot_policy_index()` at zero runtime cost to render the `Policies` column and
-support `--with-policies`.
+built-ins in `extensions/src/embodichain/extensions/models/policy/_catalog.py`),
+local `schema_version: 1` YAML/JSON manifests (`load_policy_manifest`), or
+runtime `register_policy_spec()` without importing PyTorch, ONNX Runtime,
+DexSim, or `embodichain.lab`. Binding is declarative and one-way via
+`robot.robot_id` (`RobotCfg` and `robot_registry` are untouched); catalog
+modules must keep zero runtime imports so cold listing tests pass. Most new
+policies reuse the two generic extension providers without adding new provider
+classes: `RLBundleProvider` (pretrained or local `run_dir` RL bundles, also
+implementing `LocalRunResolver` for `--run`) and data-driven
+`MotionPolicyProvider` (`artifact_source.kind`: `hf_hub`/`git_sparse`/`none`,
+`session_backend`: `simulation`/`motion_policy`). `embodichain list-robot`
+joins `robot_policy_index()` at zero runtime cost to render the `Policies`
+column and support `--with-policies`.
 
 `embodichain/lab/policy/` turns validated `(RobotCfg, PolicySpec)` pairs into
 executable sessions or embedded controllers: `compose_robot_policy` resolves
