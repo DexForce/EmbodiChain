@@ -14,12 +14,13 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Unit tests for Grad-AdvDR, DifferentiablePhysicsParamsProtocol, and DiffMuJoCoCfg."""
+"""Unit tests for Grad-AdvDR, DifferentiablePhysicsParamsProtocol, and physics parameter bindings."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import gymnasium as gym
@@ -28,13 +29,12 @@ import pytest
 import torch
 from torch import nn
 
+from embodichain.lab.differentiation import DiffPhysicsParamSpec
 from embodichain.learning.rl import (
     AdversarialDRCfg,
     DifferentiablePhysicsParamsProtocol,
     DifferentiableTrainer,
     DifferentiableTrainerCfg,
-    DiffMuJoCoCfg,
-    DiffPhysicsParamSpec,
     GradAdvDRController,
 )
 from embodichain.learning.rl.algo import APG, APGCfg
@@ -204,51 +204,48 @@ def test_adversarial_dr_cfg_validation() -> None:
         AdversarialDRCfg(seed=True)  # type: ignore[arg-type]
 
 
-def test_diff_mujoco_cfg_validation_and_lazy_import() -> None:
+def test_diff_physics_param_spec_validation_and_lazy_import() -> None:
+    import os
+    import subprocess
+    import sys
+
     specs = (
         DiffPhysicsParamSpec("body_mass", "pole", bounds=(0.2, 0.8), name="pole_mass"),
         DiffPhysicsParamSpec("geom_friction", "box_geom", bounds=(0.1, 1.0)),
     )
-    rl = DiffMuJoCoCfg.for_rl(params=specs)
-    assert rl.enabled is True
-    assert rl.backward_precision == "fp32_refined"
-    assert rl.refinement_steps == 1
-    assert rl.check_residual is False
-    assert [s.resolved_name for s in rl.params] == [
+    assert [s.resolved_name for s in specs] == [
         "pole_mass",
         "geom_friction:box_geom",
     ]
-
-    fast = DiffMuJoCoCfg.for_fast_rl(params=specs)
-    assert fast.backward_precision == "fp32"
-    assert fast.refinement_steps == 0
-
-    ver = DiffMuJoCoCfg.for_verification(params=specs)
-    assert ver.backward_precision == "fp64"
-    assert ver.check_residual is True
-    assert ver.use_forward_cuda_graph is False
 
     with pytest.raises(ValueError, match="Unknown physics parameter group"):
         DiffPhysicsParamSpec("bad_group", "pole")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="Lower bound exceeds upper bound"):
         DiffPhysicsParamSpec("body_mass", "pole", bounds=(2.0, 1.0))
-    with pytest.raises(ValueError, match="Duplicate"):
-        DiffMuJoCoCfg(
-            params=(
-                DiffPhysicsParamSpec("body_mass", "pole", name="m"),
-                DiffPhysicsParamSpec("body_mass", "cart", name="m"),
-            )
-        )
-    with pytest.raises(ValueError, match="backward_precision"):
-        DiffMuJoCoCfg(backward_precision="fp16")  # type: ignore[arg-type]
 
-    # Presets return immutable config objects without importing simulator backends.
-    assert isinstance(rl.params, tuple) and isinstance(ver.params, tuple)
+    # Importing differentiation specs and Grad-AdvDR must not import lab.sim.
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys; "
+                "from embodichain.lab.differentiation import DiffPhysicsParamSpec; "
+                "from embodichain.learning.rl import AdversarialDRCfg, GradAdvDRController; "
+                "assert 'embodichain.lab.sim' not in sys.modules; "
+                "assert 'embodichain.lab.sim.sim_manager' not in sys.modules"
+            ),
+        ],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert probe.returncode == 0, probe.stdout + probe.stderr
 
 
 @pytest.mark.parametrize("group,shape", [("body_mass", ()), ("pair_friction", (2,))])
 def test_shared_parameters_reject_per_world_values_on_both_paths(group, shape) -> None:
-    from types import SimpleNamespace
     from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
 
     dynamics = SimpleNamespace(
@@ -261,7 +258,7 @@ def test_shared_parameters_reject_per_world_values_on_both_paths(group, shape) -
     )
     binding = DiffMuJoCoParamBinding(
         dynamics,
-        DiffMuJoCoCfg(
+        SimpleNamespace(
             params=(DiffPhysicsParamSpec(group, 0, name="p", batched=False),)
         ),
     )
@@ -290,22 +287,6 @@ def test_grad_advdr_controller_requires_protocol() -> None:
         DiffPhysicsParamSpec("body_mass", -1)
     with pytest.raises(TypeError, match="booleans"):
         DiffPhysicsParamSpec("body_mass", 0, bounds=(False, True))
-
-    roundtrip_cfg = DiffMuJoCoCfg(
-        params=(
-            DiffPhysicsParamSpec(
-                "pair_friction", 0, bounds=((0.1, 0.2), (0.9, 1.0)), name="fric"
-            ),
-        ),
-        trainable_param_groups=("body_mass", "actuator_kp"),
-    )
-    rebuilt = DiffMuJoCoCfg(**roundtrip_cfg.to_dict())
-    assert rebuilt.params == roundtrip_cfg.params
-    assert rebuilt.trainable_param_groups == ("body_mass", "actuator_kp")
-    with pytest.raises(TypeError, match="list or tuple"):
-        DiffMuJoCoCfg(trainable_param_groups={"body_mass"})  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="list or tuple"):
-        DiffMuJoCoCfg(trainable_param_groups=123)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("update_mode", ["sign", "normalized"])
@@ -632,54 +613,8 @@ def test_grad_advdr_normalized_heterogeneous_grads_interval_and_cancel() -> None
     assert not torch.allclose(delta_sign[:3], delta_norm[:3])
 
 
-def test_diff_mujoco_cfg_newton_guards_and_lazy_sim_import() -> None:
-    """to_dexsim_newton_cfg disables Newton CUDA graph, rejects CPU/CHA, and stays lazy."""
-    import os
-    import subprocess
-    import sys
-
-    rl_cfg = DiffMuJoCoCfg.for_rl(
-        params=(DiffPhysicsParamSpec("body_mass", 0, bounds=(0.5, 1.5), name="mass"),)
-    )
-    with pytest.raises(ValueError, match="DexUniCHA"):
-        rl_cfg.to_dexsim_solver_cfg(kernel="cha")
-    with pytest.raises(ValueError, match="CUDA"):
-        rl_cfg.to_dexsim_newton_cfg(dt=0.01, num_substeps=1, device="cpu")
-
-    newton_cfg = rl_cfg.to_dexsim_newton_cfg(
-        dt=0.01,
-        num_substeps=1,
-        device="cuda:0",
-        dexuni_kwargs={"mujoco_options": {"njmax": 100}},
-    )
-    assert newton_cfg.use_cuda_graph is False
-    assert newton_cfg.solver_cfg.mujoco_options["njmax"] % 16 == 0
-    assert newton_cfg.solver_cfg.mujoco_options["njmax"] >= 100
-
-    # Importing DiffMuJoCoCfg and building a solver config must not import lab.sim.
-    probe = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys; "
-                "from embodichain.learning.rl.diff_mujoco import DiffMuJoCoCfg; "
-                "DiffMuJoCoCfg.for_rl().to_dexsim_solver_cfg(); "
-                "assert 'embodichain.lab.sim' not in sys.modules; "
-                "assert 'embodichain.lab.sim.sim_manager' not in sys.modules"
-            ),
-        ],
-        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert probe.returncode == 0, probe.stdout + probe.stderr
-
-
 def test_grad_advdr_multidim_pair_friction_and_binding_collision() -> None:
     """GradAdvDRController handles (num_envs, 2) params and binding rejects duplicate rows."""
-    from types import SimpleNamespace
     from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
 
     dynamics = SimpleNamespace(
@@ -693,7 +628,7 @@ def test_grad_advdr_multidim_pair_friction_and_binding_collision() -> None:
     with pytest.raises(ValueError, match="Duplicate physics binding"):
         DiffMuJoCoParamBinding(
             dynamics,
-            DiffMuJoCoCfg(
+            SimpleNamespace(
                 params=(
                     DiffPhysicsParamSpec("body_mass", "body_a", name="m_a"),
                     DiffPhysicsParamSpec("body_mass", 0, name="m_b"),

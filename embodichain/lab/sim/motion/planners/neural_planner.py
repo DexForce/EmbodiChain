@@ -29,12 +29,12 @@ from embodichain.compute.trajectory import (
     retime_joint_paths_at_arrivals,
     retime_synchronized_joint_paths,
 )
-from embodichain.planning._neural import (
+from embodichain.learning.inference.neural_planning import (
     NeuralModelSpec,
     NeuralPlanRequest,
     NeuralSceneBinding,
 )
-from embodichain.planning._registry import create_neural_provider
+from embodichain.planner_registry import create_neural_provider
 from embodichain.utils import configclass
 from embodichain.utils.math import matrix_from_quat, quat_from_matrix
 
@@ -48,7 +48,7 @@ __all__ = ["NeuralPlanner", "NeuralPlannerCfg", "NeuralPlanOptions"]
 
 @configclass
 class NeuralPlannerCfg(BasePlannerCfg):
-    """Select an external provider and pass its explicit configuration unchanged.
+    """Select a registered or installed provider and pass its configuration unchanged.
 
     Model loading, features, action semantics, and goal advancement belong to
     the provider. Legacy flat ONNX paths and policy feature switches are not
@@ -572,9 +572,25 @@ class NeuralPlanner(BasePlanner):
                 settings.constraints is not None
                 or options[part].constraints is not None
             ):
+                # A bundle describes its own joint order. Planner and request
+                # constraints are already in scene order and take precedence.
+                configured = dict(settings.constraints or {})
+                requested = options[part].constraints or {}
+                for key, defaults in (
+                    ("velocity", self.model_spec.velocity_limit_rad_s),
+                    ("acceleration", self.model_spec.acceleration_limit_rad_s2),
+                ):
+                    if (
+                        defaults is not None
+                        and configured.get(key) is None
+                        and requested.get(key) is None
+                    ):
+                        configured[key] = [
+                            defaults[i] for i in routes[part].scene_columns
+                        ]
                 limits[part] = _resolve_joint_constraints(
                     self.robot,
-                    settings.constraints or {},
+                    configured,
                     dof=joints,
                     control_part=part,
                     batch_size=batch,

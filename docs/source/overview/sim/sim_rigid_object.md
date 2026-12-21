@@ -186,7 +186,10 @@ share one assignment across the selection. See
 ### Utility & Identification
 
 `sim.get_rigid_object(uid)` retrieves the logical batch. `get_user_ids()`
-returns engine user IDs for its instances. `reset(env_ids=...)` restores the
+returns physical engine user IDs for its instances, while `get_render_ids()`
+returns per-environment render entity IDs matching camera `mask` outputs
+(including composed mesh/Gaussian companions and USD-native Gaussian visuals on
+DexSim 0.7.0+). `reset(env_ids=...)` restores the
 selected initial poses and captured mass properties and materials, then clears
 dynamics. Use `sim.remove_asset(uid)` or `sim.replace_rigid_object(cfg)` for
 topology changes supported by the current scene. Use the replacement's returned

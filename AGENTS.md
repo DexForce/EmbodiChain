@@ -33,7 +33,8 @@ Keep the shared `VERSION`, plugin entry points, and installed data paths aligned
 | Shared asset downloads, cache and registry | `embodichain/data/` |
 | Online datasets and depth video | `embodichain/data_pipeline/` |
 | Scene Engine and SimReady generation | `embodichain/gen_sim/` |
-| Simulator-independent planner registration and neural provider contracts | `embodichain/planning/` |
+| Planner registration and provider discovery | `embodichain/planner_registry.py` |
+| Tensor graph execution and neural planner contracts | `embodichain/learning/inference/` |
 | Simulation world, objects, sensors, solvers, planning | `embodichain/lab/sim/` |
 | Gym environments and manager functors | `embodichain/lab/gym/` |
 | Task Program language, semantics, compiler, runtime and integrations | `embodichain/lab/task_program/` |
@@ -42,6 +43,7 @@ Keep the shared `VERSION`, plugin entry points, and installed data paths aligned
 | Real-device controllers / standalone tools | `embodichain/lab/devices/`, `embodichain/toolkits/` |
 | Shared config and math utilities | `embodichain/utils/` |
 | Official task entry points / components / deployments | `extensions/src/embodichain/extensions/tasks/` |
+| Official model implementations and policy adapters | `extensions/src/embodichain/extensions/models/` |
 | Official sensor presets | `extensions/src/embodichain/extensions/sensors/` |
 | Concrete robot configurations / model-owned asset definitions / calibrated defaults | `extensions/src/embodichain/extensions/robots/` |
 

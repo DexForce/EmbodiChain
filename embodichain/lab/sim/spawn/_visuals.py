@@ -187,6 +187,7 @@ class _VisualBinding:
         # Copies keep the initial reset baseline independent of live randomization.
         count = facade.num_instances
         self.gaussian_state = {}
+        self.gaussian_local_poses: dict[int, np.ndarray] = {}
         for i, e in enumerate(self.elements):
             if e.gaussian:
                 rep = e.config.representation
@@ -204,7 +205,13 @@ class _VisualBinding:
                         count, rep.lod_detail_scale, dtype=np.float32
                     ),
                 }
+                local = e.config.local_pose.copy().astype(np.float32)
+                local[:3, 3] *= self.body_scale
+                self.gaussian_local_poses[i] = np.broadcast_to(
+                    local, (count, 4, 4)
+                ).copy()
         self.initial_gaussian_state = deepcopy(self.gaussian_state)
+        self.initial_gaussian_local_poses = deepcopy(self.gaussian_local_poses)
 
     @property
     def has_gaussians(self) -> bool:
@@ -452,14 +459,17 @@ class _VisualBinding:
             )
             poses[link] = value.detach().cpu().numpy()
         transformed = []
-        for element in self.elements:
-            local = element.config.local_pose.copy()
-            local[:3, 3] *= self.body_scale
-            transformed.append(
-                roots @ poses[element.link] @ local
-                if element.gaussian
-                else roots @ poses[element.link]
-            )
+        for i, element in enumerate(self.elements):
+            if element.gaussian:
+                local_poses = self.gaussian_local_poses.get(i)
+                if local_poses is None:
+                    local = element.config.local_pose.copy()
+                    local[:3, 3] *= self.body_scale
+                    transformed.append(roots @ poses[element.link] @ local)
+                else:
+                    transformed.append(roots @ poses[element.link] @ local_poses)
+            else:
+                transformed.append(roots @ poses[element.link])
         if self.gaussian_batch is not None:
             self.gaussian_batch.apply(
                 world_poses=np.asarray(
@@ -581,12 +591,46 @@ class _VisualBinding:
 
         return _validated_env_ids(env_ids, self.owner.num_instances)
 
+    def get_gaussian_local_pose(self, element_index: int, env_id: int) -> np.ndarray:
+        """Return the active body-scaled local transform for one Gaussian element."""
+        local_poses = getattr(self, "gaussian_local_poses", None)
+        if local_poses is not None and element_index in local_poses:
+            return local_poses[element_index][env_id].copy()
+        local = self.elements[element_index].config.local_pose.copy().astype(np.float32)
+        local[:3, 3] *= self.body_scale
+        return local
+
+    def set_gaussian_local_pose(
+        self, element_index: int, env_id: int, local_pose: np.ndarray
+    ) -> None:
+        """Update the body-scaled local transform for one Gaussian element instance."""
+        if not hasattr(self, "gaussian_local_poses"):
+            self.gaussian_local_poses = {}
+            self.initial_gaussian_local_poses = {}
+        if element_index not in self.gaussian_local_poses:
+            base = (
+                self.elements[element_index].config.local_pose.copy().astype(np.float32)
+            )
+            base[:3, 3] *= self.body_scale
+            count = self.owner.num_instances
+            self.gaussian_local_poses[element_index] = np.broadcast_to(
+                base, (count, 4, 4)
+            ).copy()
+            self.initial_gaussian_local_poses[element_index] = (
+                self.gaussian_local_poses[element_index].copy()
+            )
+        self.gaussian_local_poses[element_index][env_id] = np.asarray(
+            local_pose, dtype=np.float32
+        )
+
     def reset(self, env_ids: Any = None) -> None:
         ids = self.indices(env_ids)
         self.visibility[ids] = getattr(self.owner.cfg, "visible", True)
         for i, state in self.gaussian_state.items():
             for key, value in state.items():
                 value[ids] = self.initial_gaussian_state[i][key][ids]
+        for i, local_poses in getattr(self, "gaussian_local_poses", {}).items():
+            local_poses[ids] = self.initial_gaussian_local_poses[i][ids]
         self.restore_materials(ids)
 
     def restore_materials(self, env_ids: Any = None, link_names: Any = None) -> None:

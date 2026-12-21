@@ -107,6 +107,46 @@ def make_env(noise=False, compile_mode=None):
     return env, wm
 
 
+def test_actor_tracks_reference_displacement_without_robot_position() -> None:
+    env, _ = make_env()
+    task = env.task
+    reference = env.motion.frame(env._start.frame)
+    future = env.motion.future(env._start.frame, task.future_offsets)
+    state = {k: v.clone() for k, v in reference.items()}
+    reference["rot"][:] = torch.tensor(
+        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+    )
+    future["pos"][:, :, 1] += 0.5
+    actor, critic = task.goals(state, reference, future)
+    torch.testing.assert_close(
+        actor[:, :3], torch.tensor([[0.5, 0.0, 0.0]]).expand(2, -1)
+    )
+    torch.testing.assert_close(
+        critic[:, :3], torch.tensor([[0.0, 0.5, 0.0]]).expand(2, -1)
+    )
+    torch.testing.assert_close(
+        actor, task.goal({"rot": state["rot"]}, future, position_frame=reference)
+    )
+    torch.testing.assert_close(
+        actor.view(2, 2, -1)[..., 3:], critic.view(2, 2, -1)[..., 3:]
+    )
+
+    # Horizontal translation preserves dynamics, including the predicted step.
+    action = torch.zeros(2, 1)
+    before, _ = env.reset()
+    step = env.step(action)[0]
+    env._start.state[:, :2] += torch.tensor([0.25, -0.125])
+    moved, _ = env.reset()
+    moved_step = env.step(action)[0]
+    for a, b in ((before, moved), (step, moved_step)):
+        torch.testing.assert_close(a["policy"], b["policy"])
+        assert not torch.equal(a["critic"], b["critic"])
+    task.reference_displacement = False
+    legacy, _ = env.reset()
+    assert not torch.equal(legacy["policy"], moved["policy"])
+    torch.testing.assert_close(legacy["critic"], moved["critic"])
+
+
 def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
     torch.manual_seed(14)
     env, wm = make_env()
@@ -231,7 +271,8 @@ def test_task_analytics_preserves_values_and_state_gradients(compiled):
         "failed": expected_failed,
         "continuation": expected_continuation,
         "observation": task.observation(state, action, bias),
-        "goal": task.goal(state, future),
+        "goal": task.goal(state, future, position_frame=reference),
+        "critic_goal": task.goal(state, future),
         "features": task.features(state),
     }
     evaluate = task.analytics
@@ -277,7 +318,7 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     assert result["failed"][1]
     assert result["reward"][1] == 0
     assert result["continuation"][1] == 0
-    for key in ("observation", "goal", "features"):
+    for key in ("observation", "goal", "critic_goal", "features"):
         assert torch.isfinite(result[key]).all()
     for key, value in reference.items():
         torch.testing.assert_close(result["state"][key][1], value[1])
@@ -793,3 +834,78 @@ def test_checkpointed_motion_model_compile_reduce_overhead_stays_bounded():
     finally:
         cudagraph_trees.reset_cudagraph_trees()
         torch._dynamo.reset()
+
+
+def test_orientation_history_uses_the_corresponding_reference_without_translation() -> (
+    None
+):
+    env, _ = make_env()
+    base = env.task
+    task = MotionTrackingTask(
+        base.kinematics,
+        base.resting_position,
+        base.action_scale,
+        base.soft_limits,
+        base.reference_weight,
+        ["base", "tip"],
+        base.cfg,
+        reference_orientation_history=True,
+    )
+    state = env.motion.frame(torch.tensor([0, 1]))
+    reference = env.motion.frame(torch.tensor([0, 1]))
+    reference["rot"][0] = torch.tensor([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
+    obs = task.observation(state, state["q"], state["q"], reference)
+    torch.testing.assert_close(obs[0, -6:], torch.tensor([0.0, 1, 0, -1, 0, 0]))
+    assert obs.shape[1] == task.noise_scale.numel() == task.observation_dim
+    state["pos"].add_(100)
+    state["v"].add_(23)
+    torch.testing.assert_close(
+        task.observation(state, state["q"], state["q"], reference), obs
+    )
+
+
+def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import torch
+    from embodichain.extensions.tasks.locomotion.managers.events import (
+        randomize_motion_context,
+    )
+
+    generator = torch.Generator().manual_seed(12)
+    env = SimpleNamespace(
+        num_envs=3,
+        _torso_com_initialized=False,
+        robot=Mock(),
+        sim=Mock(),
+        device="cpu",
+        get_generator=lambda name: generator,
+        motion_cfg=SimpleNamespace(randomize_com_once=True),
+        episode_context=SimpleNamespace(_ids=lambda x: x),
+        _default_torso_com=torch.zeros(3, 1, 7),
+        _com_offset=torch.zeros(3, 3),
+        _friction=torch.zeros(3, 1),
+        task=SimpleNamespace(dof=29),
+        position_action=SimpleNamespace(position_bias=torch.zeros(3, 29)),
+    )
+    randomize_motion_context(env, torch.tensor([2]))
+    initial = env._com_offset.clone()
+    assert not torch.equal(initial[0], initial[1])
+    torch.testing.assert_close(
+        env.robot.set_com_pose.call_args.args[0][:, 0, :3], initial
+    )
+    randomize_motion_context(env, torch.arange(3))
+    biases = env.position_action.position_bias.clone()
+    friction = env._friction.clone()
+    randomize_motion_context(env, torch.tensor([1]))
+    assert env.robot.set_com_pose.call_count == 1
+    assert torch.equal(initial, env._com_offset)
+    for old, new in (
+        (biases, env.position_action.position_bias),
+        (friction, env._friction),
+    ):
+        assert torch.equal(old[[0, 2]], new[[0, 2]]) and not torch.equal(old[1], new[1])
+    env.motion_cfg.randomize_com_once = False
+    randomize_motion_context(env, torch.tensor([0]))
+    assert not torch.equal(initial[0], env._com_offset[0])
+    assert torch.equal(initial[1:], env._com_offset[1:])

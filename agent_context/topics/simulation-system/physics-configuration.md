@@ -56,10 +56,13 @@ there is no separate DFSPH solver family. Composed robot presets select
 `newton_dexunicha` before the portable Newton and default presets. Gradient mode
 requires an explicit `semi_implicit` solver, composed DexUni with an enabled MuJoCo
 adjoint, or a direct/named provider supporting the requested gradient mode.
-For CUDA `pure_mujoco`, pair `requires_grad=True` with a native
-`MuJoCoAdjointCfg` or its field mapping under `solver_cfg.adjoint`.
-The [RL bridge](../rl-learning/rl-learning.md#environment-paths) and
-`NewtonPhysicsCfg` align `mujoco_options.njmax` to 16 rows so the dense
+For CUDA `pure_mujoco`, pair `requires_grad=True` with a
+native `MuJoCoAdjointCfg` or its field mapping under `solver_cfg.adjoint`
+(defaulting to `mesh_contact_mode="manifold"` and
+`unsupported_pair_policy="warn"`; set `mujoco_options.enable_multiccd=True`
+for non-plane convex mesh pairs, and keep native MuJoCo contacts,
+`update_data_interval=1`, and dense `nv <= 60`).
+`NewtonPhysicsCfg` aligns `mujoco_options.njmax` to 16 rows so the dense
 constraint arrays share a stride across worlds. Size it explicitly for large
 scenes. The analytic path keeps Warp model gradients off and owns its forward
 CUDA graph independently of Newton step capture.

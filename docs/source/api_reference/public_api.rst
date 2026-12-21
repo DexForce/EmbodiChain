@@ -335,15 +335,6 @@ soap-film layer; it does not create a simulator World.
 .. autoclass:: DefaultMaterials
    :members: get_material_path
 
-embodichain.data.assets.planner_assets
---------------------------------------
-
-.. currentmodule:: embodichain.data.assets.planner_assets
-
-.. autosummary::
-
-   download_neural_planner_checkpoint
-
 embodichain.data.assets.policy_assets
 -------------------------------------
 
@@ -659,6 +650,9 @@ assembles observation histories and maps actor output into joint targets.
    PartyMimicPolicy
    PartyMimicState
    sparse5_window
+
+.. autoclass:: PartyMimicPolicy
+   :members: from_onnx, joint_indices, reset, step, close
 
 embodichain.extensions.models.policy.anymal_c
 ---------------------------------------------
@@ -4303,59 +4297,16 @@ embodichain.lab.sim.motion.planners.curobo.curobo_yaml
    visualize_curobo_robot_collision_model
    visualize_curobo_world_collision_model
 
-embodichain.neural_planning
----------------------------
-
-.. currentmodule:: embodichain.neural_planning
-
-Physical tensor contracts for registered neural planning providers. Requests
-carry explicit scene-row identities, synchronized groups and injected FK;
-providers own model semantics and task progression. Model capabilities
-separate complete goal capacity from visible window capacity and expose batch
-limits. Scene bindings name joints and links, while trajectory options select
-nominal sampling or arrival-preserving retiming.
-
-.. autosummary::
-
-   NeuralModelSpec
-   NeuralSceneBinding
-   NeuralTrajectoryOptions
-   NeuralPlanRequest
-   NeuralPlanOutput
-   NeuralPlanningProvider
-
-.. autoclass:: NeuralModelSpec
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralSceneBinding
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralTrajectoryOptions
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanRequest
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanOutput
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanningProvider
-   :members:
-   :exclude-members: __init__
-
 embodichain.planner_registry
 ----------------------------
 
 .. currentmodule:: embodichain.planner_registry
 
 The shared, simulator-free factory registry serves MotionGenerator, Task Program
-and optional neural providers. A missing provider raises an actionable error;
-registration does not supply a model or a legacy artifact fallback.
+and optional neural providers. Explicit registrations take precedence over
+installed ``embodichain.neural_providers`` entry points. The official extensions
+register ``nmg``. Discovery lists provider names without loading model code.
+Missing or ambiguous providers raise an error when requested.
 
 .. autosummary::
 
@@ -5240,9 +5191,18 @@ embodichain.learning.inference
 ------------------------------
 
 Execute a validated ONNX or torch.export graph with named tensor inputs and
-outputs. ``TensorSignature`` declares exact names, dtypes and shapes, including
+outputs. ``TensorSignature`` declares names, dtypes and shapes including
 shared symbolic dimensions. The executor validates these against the artifact
-and each call; it owns no robot, normalization or task-manifest semantics.
+and each call. For ONNX, omitting the signature reads it from the loaded graph.
+Check the resulting signature against your policy before issuing commands.
+PT2 requires an explicit signature. Use ``run_numpy()`` for named arrays on CPU
+and tensor calls for CUDA or differentiable PT2 execution.
+
+The model adapter owns observations, normalization and action
+scaling. A recurrent locomotion policy can pass hidden states as named
+tensors and retain the returned states until the next control tick. Reset
+these states at episode boundaries. TorchScript modules and training
+checkpoints use their own loaders.
 
 Outputs own storage and remain valid across later calls. ONNX inference does
 not provide autograd; PT2 execution preserves Torch's graph for supported
@@ -5283,6 +5243,51 @@ embodichain.learning.inference.executor
 
    TensorGraphExecutor
 
+
+embodichain.learning.inference.neural_planning
+----------------------------------------------
+
+.. currentmodule:: embodichain.learning.inference.neural_planning
+
+Physical tensor contracts for registered neural planning providers. Requests
+carry explicit scene-row identities, synchronized groups and injected FK.
+Providers own model semantics and task progression. Model capabilities
+separate complete goal capacity from visible window capacity and expose batch
+limits. Scene bindings name joints and links, while trajectory options select
+nominal sampling or arrival-preserving retiming.
+
+.. autosummary::
+
+   NeuralModelSpec
+   NeuralSceneBinding
+   NeuralTrajectoryOptions
+   NeuralPlanRequest
+   NeuralPlanOutput
+   NeuralPlanningProvider
+
+.. autoclass:: NeuralModelSpec
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralSceneBinding
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralTrajectoryOptions
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanRequest
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanOutput
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanningProvider
+   :members:
+   :exclude-members: __init__
 
 embodichain.learning.inference.types
 ------------------------------------
@@ -5722,6 +5727,15 @@ calculations to the simulator Gym loop. It owns frame progress, history,
 reference-state resets and terminal snapshots before automatic row resets.
 
 .. automodule:: embodichain.extensions.tasks.locomotion.tracking.g1_motion
+   :members:
+
+embodichain.extensions.tasks.locomotion.tracking.h1_motion
+----------------------------------------------------------
+
+The floating-base DexForce H1 task owns the measured functional state, clip-local
+resets and history for both direct and model-based motion tracking.
+
+.. automodule:: embodichain.extensions.tasks.locomotion.tracking.h1_motion
    :members:
 
 embodichain.extensions.tasks.manipulation.drawer_storage

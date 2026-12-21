@@ -14,8 +14,19 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Planner registration and provider contracts independent of the simulator."""
+"""Evaluate H1 actor snapshots in fresh physical scenes and record portable replays."""
 
 from __future__ import annotations
 
+from embodichain.extensions.tasks.locomotion.tracking._training.evaluate_h1 import (
+    _summary,
+    _turn_scores,
+    evaluate,
+    main,
+)
+
 __all__: list[str] = []
+
+
+if __name__ == "__main__":
+    main()

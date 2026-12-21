@@ -180,4 +180,5 @@ class RP1ClipAdapter:
         return {"commands": float(self.index)}
 
     def close(self) -> None:
-        """The host retains the articulation and its scene."""
+        """Release the owned actor while the host retains the scene."""
+        self.actor.close()

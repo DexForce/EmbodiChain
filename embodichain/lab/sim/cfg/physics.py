@@ -424,11 +424,17 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     ``contact_mode='auto'`` independently selects the native contact path.
     The composed kernel keeps expert options under ``vbd_options``, ``mujoco_options`` and
     ``collision_options``. ``joint_mode`` controls joint integration.
-    For differentiable ``pure_mujoco`` scenes on CUDA, set ``requires_grad=True``
-    and pass ``adjoint`` as a DexSim ``MuJoCoAdjointCfg`` or its field mapping.
-    The adjoint rounds ``mujoco_options["njmax"]`` up to a multiple of 16.
-    Size this explicitly for scenes exceeding the default budget of 64
-    contacts and 128 additional constraint rows per world.
+    For differentiable ``pure_mujoco`` scenes on CUDA, set
+    ``requires_grad=True`` and pass ``adjoint`` as a DexSim
+    ``MuJoCoAdjointCfg`` or its field mapping (supporting ``enabled``,
+    ``precision``, ``refinement_steps``, ``check_residual``, ``max_contacts``,
+    ``mesh_contact_mode`` [default ``"manifold"``], ``unsupported_pair_policy``
+    [default ``"warn"``], ``trainable_params``, ``params_batched``,
+    ``use_forward_cuda_graph``, ``normal_mode``, and ``allow_*`` guards).
+    The adjoint rounds ``mujoco_options["njmax"]`` up to a multiple of 16; size
+    ``njmax`` and ``nconmax`` explicitly for scenes exceeding the default budget
+    of 64 contacts and 128 additional constraint rows per world, and set
+    ``mujoco_options["enable_multiccd"] = True`` for non-plane convex mesh pairs.
     ``coupling='two_way'`` enables contact reactions
     on dynamically integrated articulations. Optional ``coupling_options``
     accepts ``mass_scale``, ``proxy_relaxation`` and ``iterations``. Two-way
