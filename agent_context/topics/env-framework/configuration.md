@@ -150,6 +150,8 @@ or `skill_profile` section, or both. Use YAML anchors within that file to
 share unchanged fields. A deployment selects a name with `embodiment.variant`,
 then applies the usual bounded overrides. Omit the name to use the component's
 base sections. The sensor suite and gripper declarations stay shared.
+Grasp expansion applies generator overrides to the selected skill profile,
+including the inherited base profile of a simulation-only variant.
 
 An embodiment selector permits robot installation `overrides` (`uid`,
 `init_pos`, `init_rot`, `init_qpos`, `init_qpos_joint_names`) and bounded
