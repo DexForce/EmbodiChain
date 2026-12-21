@@ -63,8 +63,10 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
     ) -> dict[str, Any]:
         try:
             if cancel is None:
-                return session.invoke(module, **arguments)
-            return session.invoke_cancellable(module, cancel, **arguments)
+                return _without_negative_zero(session.invoke(module, **arguments))
+            return _without_negative_zero(
+                session.invoke_cancellable(module, cancel, **arguments)
+            )
         except DexSimRuntimeError as exc:
             raise ToolError(f"{exc.code}: {exc}") from exc
 
@@ -274,6 +276,16 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
         return call(_CONTROL, action="detach", robot=robot)
 
     return server
+
+
+def _without_negative_zero(value: Any) -> Any:
+    if isinstance(value, float):
+        return value + 0.0
+    if isinstance(value, dict):
+        return {key: _without_negative_zero(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_negative_zero(item) for item in value]
+    return value
 
 
 def _summary(cap: Mapping[str, Any]) -> dict[str, Any]:
