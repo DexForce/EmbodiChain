@@ -4,8 +4,8 @@ trainer:
   exp_name: diff_ant_apg
   seed: 0
   device: cuda:0
-  num_envs: 256
-  iterations: 8000
+  num_envs: 4096
+  iterations: 500
   total_timesteps: 131072000
   segment_length: 64
   update_horizon: 64
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 800
+  save_frequency_updates: 50
   rollout_mode: segmented
 policy:
   name: actor_critic
