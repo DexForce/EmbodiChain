@@ -4,9 +4,9 @@ trainer:
   exp_name: diff_arl_nav_shac
   seed: 0
   device: cuda:0
-  num_envs: 4096
-  iterations: 563
-  total_timesteps: 36896768
+  num_envs: 256
+  iterations: 9000
+  total_timesteps: 36864000
   segment_length: 16
   update_horizon: 16
   deterministic_actions: false
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 56
+  save_frequency_updates: 900
   bptt_options:
     warmup_steps: 2
     capture_critic_update: true

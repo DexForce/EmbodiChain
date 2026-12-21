@@ -4,9 +4,9 @@ trainer:
   exp_name: diff_arl_nav_apg
   seed: 0
   device: cuda:0
-  num_envs: 4096
-  iterations: 141
-  total_timesteps: 36962304
+  num_envs: 256
+  iterations: 2250
+  total_timesteps: 36864000
   segment_length: 64
   update_horizon: 64
   deterministic_actions: false
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 14
+  save_frequency_updates: 225
   rollout_mode: segmented
 policy:
   name: actor_critic
