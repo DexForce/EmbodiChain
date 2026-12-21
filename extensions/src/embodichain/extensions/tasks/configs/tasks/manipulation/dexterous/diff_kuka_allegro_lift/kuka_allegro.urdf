@@ -1,5 +1,8 @@
 <?xml version="1.0"?>
 <robot name="kuka_allegro">
+  <!-- Visuals mirror the colliders. The shaft_* cylinders are visual only and join the links
+       that carry no collider, for scene cameras. Each one sits on a link that has a collider:
+       a link without one would take its visual as its collider. -->
   <link name="base">
     <inertial><mass value="1"/><inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/></inertial>
   </link>
@@ -12,11 +15,17 @@
     <visual name="c16">
       <origin xyz="0 0 0.1" rpy="0 -0 0"/>
       <geometry><box size="0.16 0.17 0.2"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
     </visual>
     <collision name="c16">
       <origin xyz="0 0 0.1" rpy="0 -0 0"/>
       <geometry><box size="0.16 0.17 0.2"/></geometry>
     </collision>
+    <visual name="shaft_0">
+      <origin xyz="0 0 0.0787499994" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.053" length="0.157499999"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
   </link>
   <joint name="base_to_iiwa7_link_0" type="fixed">
     <parent link="base"/>
@@ -32,11 +41,17 @@
     <visual name="c17">
       <origin xyz="0 0 0.1815763022" rpy="1.570796327 0 0"/>
       <geometry><capsule radius="0.07" length="0.22"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
     </visual>
     <collision name="c17">
       <origin xyz="0 0 0.1815763022" rpy="1.570796327 0 0"/>
       <geometry><capsule radius="0.07" length="0.22"/></geometry>
     </collision>
+    <visual name="shaft_1">
+      <origin xyz="0 0 0.0912500024" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.053" length="0.182500005"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
   </link>
   <joint name="iiwa7_joint_1" type="revolute">
     <parent link="iiwa7_link_0"/>
@@ -70,6 +85,7 @@
     <visual name="c18">
       <origin xyz="0 2.62267e-08 0.22" rpy="1.570796327 0 0"/>
       <geometry><capsule radius="0.07" length="0.22"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
     </visual>
     <collision name="c18">
       <origin xyz="0 2.62267e-08 0.22" rpy="1.570796327 0 0"/>
@@ -78,11 +94,22 @@
     <visual name="c19">
       <origin xyz="-1.025959424e-05 2.873143394e-08 0.02101164807" rpy="3.141592654 -0 0"/>
       <geometry><capsule radius="0.07" length="0.19"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
     </visual>
     <collision name="c19">
       <origin xyz="-1.025959424e-05 2.873143394e-08 0.02101164807" rpy="3.141592654 -0 0"/>
       <geometry><capsule radius="0.07" length="0.19"/></geometry>
     </collision>
+    <visual name="shaft_2">
+      <origin xyz="0 0 -0.0920000002" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.053" length="0.184"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+    <visual name="shaft_3">
+      <origin xyz="0 0 0.108000003" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.053" length="0.216000006"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
   </link>
   <joint name="iiwa7_joint_3" type="revolute">
     <parent link="iiwa7_link_2"/>
@@ -101,11 +128,22 @@
     <visual name="c20">
       <origin xyz="-7.090143667e-09 0.19 -3.794451864e-08" rpy="-1.570796327 1.225999955e-16 -1.225999955e-16"/>
       <geometry><capsule radius="0.07" length="0.19"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
     </visual>
     <collision name="c20">
       <origin xyz="-7.090143667e-09 0.19 -3.794451864e-08" rpy="-1.570796327 1.225999955e-16 -1.225999955e-16"/>
       <geometry><capsule radius="0.07" length="0.19"/></geometry>
     </collision>
+    <visual name="shaft_4">
+      <origin xyz="0 0.0920000002 0" rpy="-1.57079633 1.56852845 0"/>
+      <geometry><cylinder radius="0.053" length="0.184"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+    <visual name="shaft_5">
+      <origin xyz="0 0.292000003 0" rpy="-1.57079633 -2.03444392 0"/>
+      <geometry><cylinder radius="0.053" length="0.216000006"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
   </link>
   <joint name="iiwa7_joint_4" type="revolute">
     <parent link="iiwa7_link_3"/>
@@ -139,11 +177,27 @@
     <visual name="c21">
       <origin xyz="-9.219024598e-09 0.01488021409 0.06016678484" rpy="1.570796327 0 0"/>
       <geometry><capsule radius="0.07" length="0.232"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
     </visual>
     <collision name="c21">
       <origin xyz="-9.219024598e-09 0.01488021409 0.06016678484" rpy="1.570796327 0 0"/>
       <geometry><capsule radius="0.07" length="0.232"/></geometry>
     </collision>
+    <visual name="shaft_6">
+      <origin xyz="0 0 0.0303499997" rpy="0 3.14159265 0"/>
+      <geometry><cylinder radius="0.053" length="0.0606999993"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+    <visual name="shaft_7">
+      <origin xyz="0 0.0405000001 0.0303499997" rpy="-0.927690404 0 0"/>
+      <geometry><cylinder radius="0.035" length="0.101220008"/></geometry>
+      <material name="hand_silver"><color rgba="0.63 0.68 0.75 1"/></material>
+    </visual>
+    <visual name="shaft_8">
+      <origin xyz="1.08984637e-05 0.116301204 0.0607000044" rpy="-1.5704876 1.57033399 0"/>
+      <geometry><cylinder radius="0.035" length="0.070602411"/></geometry>
+      <material name="hand_silver"><color rgba="0.63 0.68 0.75 1"/></material>
+    </visual>
   </link>
   <joint name="iiwa7_joint_6" type="revolute">
     <parent link="iiwa7_link_5"/>
@@ -189,11 +243,17 @@
     <visual name="c0">
       <origin xyz="3.028688411e-13 0.007579483593 -0.04914851227" rpy="4.825867574e-17 -5.603593899e-22 -7.352716556e-23"/>
       <geometry><box size="0.09 0.1 0.09941674089"/></geometry>
+      <material name="hand_light"><color rgba="0.85 0.88 0.91 1"/></material>
     </visual>
     <collision name="c0">
       <origin xyz="3.028688411e-13 0.007579483593 -0.04914851227" rpy="4.825867574e-17 -5.603593899e-22 -7.352716556e-23"/>
       <geometry><box size="0.09 0.1 0.09941674089"/></geometry>
     </collision>
+    <visual name="shaft_9">
+      <origin xyz="-0.0404300354 0.00438795281 -0.0101995137" rpy="0.104849012 1.32367702 0"/>
+      <geometry><cylinder radius="0.035" length="0.0838539676"/></geometry>
+      <material name="hand_silver"><color rgba="0.63 0.68 0.75 1"/></material>
+    </visual>
   </link>
   <joint name="allegro_mount_to_palm_link" type="fixed">
     <parent link="allegro_mount"/>
@@ -224,6 +284,7 @@
     <visual name="c1">
       <origin xyz="0.03 -0.002659523596 6.383782392e-16" rpy="-1.387705639e-17 7.552153297e-36 1.088437358e-18"/>
       <geometry><box size="0.05 0.02500000037 0.0270000007"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c1">
       <origin xyz="0.03 -0.002659523596 6.383782392e-16" rpy="-1.387705639e-17 7.552153297e-36 1.088437358e-18"/>
@@ -247,6 +308,7 @@
     <visual name="c2">
       <origin xyz="0.02904639813 -0.002373478839 -4.107825191e-15" rpy="7.686223544e-17 -6.829619984e-18 7.47329969e-19"/>
       <geometry><box size="0.03175 0.0245 0.026"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c2">
       <origin xyz="0.02904639813 -0.002373478839 -4.107825191e-15" rpy="7.686223544e-17 -6.829619984e-18 7.47329969e-19"/>
@@ -270,6 +332,7 @@
     <visual name="c3">
       <origin xyz="0.02 -2.205180483e-14 -1.1379786e-15" rpy="-2.753517931e-17 8.98283622e-36 6.524625185e-19"/>
       <geometry><box size="0.01825 0.01755883142 0.01732697812"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c3">
       <origin xyz="0.02 -2.205180483e-14 -1.1379786e-15" rpy="-2.753517931e-17 8.98283622e-36 6.524625185e-19"/>
@@ -278,6 +341,7 @@
     <visual name="c4">
       <origin xyz="0.045 0.004003198479 2.942091015e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
       <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c4">
       <origin xyz="0.045 0.004003198479 2.942091015e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
@@ -328,6 +392,7 @@
     <visual name="c5">
       <origin xyz="0.03 -0.002659523596 6.461031796e-16" rpy="5.011822658e-17 -7.84289766e-21 -4.235164736e-21"/>
       <geometry><box size="0.05 0.025 0.027"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c5">
       <origin xyz="0.03 -0.002659523596 6.461031796e-16" rpy="5.011822658e-17 -7.84289766e-21 -4.235164736e-21"/>
@@ -351,6 +416,7 @@
     <visual name="c6">
       <origin xyz="0.02904639813 -0.002373478839 -4.094245559e-15" rpy="8.171101916e-17 5.194553704e-21 -9.868215062e-22"/>
       <geometry><box size="0.03175000101 0.02449999936 0.02600000054"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c6">
       <origin xyz="0.02904639813 -0.002373478839 -4.094245559e-15" rpy="8.171101916e-17 5.194553704e-21 -9.868215062e-22"/>
@@ -374,6 +440,7 @@
     <visual name="c7">
       <origin xyz="0.02 -2.211252015e-14 -1.124155023e-15" rpy="1.746988251e-17 -1.222130166e-20 5.801595529e-21"/>
       <geometry><box size="0.01825 0.0175 0.01732697897"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c7">
       <origin xyz="0.02 -2.211252015e-14 -1.124155023e-15" rpy="1.746988251e-17 -1.222130166e-20 5.801595529e-21"/>
@@ -382,6 +449,7 @@
     <visual name="c8">
       <origin xyz="0.045 0.004003198479 2.956266959e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
       <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c8">
       <origin xyz="0.045 0.004003198479 2.956266959e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
@@ -432,6 +500,7 @@
     <visual name="c9">
       <origin xyz="0.03 -0.00265 6.245004514e-16" rpy="-2.290570221e-17 -7.617664882e-35 -6.651326218e-18"/>
       <geometry><box size="0.05 0.025 0.027"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c9">
       <origin xyz="0.03 -0.00265 6.245004514e-16" rpy="-2.290570221e-17 -7.617664882e-35 -6.651326218e-18"/>
@@ -455,6 +524,7 @@
     <visual name="c10">
       <origin xyz="0.02904639813 -0.002373478839 -4.107825191e-15" rpy="-6.085139856e-17 -8.340016539e-18 -7.34807554e-18"/>
       <geometry><box size="0.03175000101 0.02449999936 0.02600000054"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c10">
       <origin xyz="0.02904639813 -0.002373478839 -4.107825191e-15" rpy="-6.085139856e-17 -8.340016539e-18 -7.34807554e-18"/>
@@ -478,6 +548,7 @@
     <visual name="c11">
       <origin xyz="0.02 -2.210558125e-14 -1.096345237e-15" rpy="-2.089920657e-19 -1.813897427e-17 -3.301812374e-18"/>
       <geometry><box size="0.01824999973 0.01750000007 0.01732697897"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c11">
       <origin xyz="0.02 -2.210558125e-14 -1.096345237e-15" rpy="-2.089920657e-19 -1.813897427e-17 -3.301812374e-18"/>
@@ -486,6 +557,7 @@
     <visual name="c12">
       <origin xyz="0.045 0.004003198479 2.955968803e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
       <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c12">
       <origin xyz="0.045 0.004003198479 2.955968803e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
@@ -551,6 +623,7 @@
     <visual name="c13">
       <origin xyz="0.017 -0.002 -2.272487754e-16" rpy="1.092823758e-18 -2.266341302e-17 -1.238355809e-35"/>
       <geometry><box size="0.03167332722 0.024 0.028"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c13">
       <origin xyz="0.017 -0.002 -2.272487754e-16" rpy="1.092823758e-18 -2.266341302e-17 -1.238355809e-35"/>
@@ -574,6 +647,7 @@
     <visual name="c14">
       <origin xyz="0.01836508502 -2.042810365e-14 3.72792075e-15" rpy="1.213609765e-18 -5.291391962e-18 1.039001021e-17"/>
       <geometry><box size="0.04062591096 0.02145864527 0.02782459955"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c14">
       <origin xyz="0.01836508502 -2.042810365e-14 3.72792075e-15" rpy="1.213609765e-18 -5.291391962e-18 1.039001021e-17"/>
@@ -582,6 +656,7 @@
     <visual name="c15">
       <origin xyz="0.06091698719 0.003621609238 4.558853295e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
       <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
     </visual>
     <collision name="c15">
       <origin xyz="0.06091698719 0.003621609238 4.558853295e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>

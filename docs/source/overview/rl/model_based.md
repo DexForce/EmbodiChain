@@ -449,9 +449,14 @@ Three consequences follow for such a deployment:
   pair it with eager updates (`shac_eager`, `apg`, `ppo`).
 - Leave `trainer.renderer` out of its agent configs. A trainer-level renderer
   replaces the whole `render_cfg` of the environment file.
+- Use `denoising.offscreen: optix` for observations. It denoises each frame on
+  its own, so the same state always gives the same image. The default DLSS
+  reconstruction blends in earlier frames, which leaves a trace of the
+  previous pose after a reset or when two states are rendered in turn, and an
+  undenoised one-sample frame is speckled.
 - Each observation costs one render per call to `_camera_observation`. With
-  `spp: 1`, two bounces and denoising off, a 96x96 frame of 512 arenas took
-  about 0.38 s on an A100, which has no ray-tracing hardware.
+  `spp: 1` and two bounces, a 96x96 frame of 512 arenas took about 0.38 s on an
+  A100, which has no ray-tracing hardware.
 
 A deployment of the same task without sensors is unchanged and stays on
 NoRender, so a task can offer both.
@@ -594,8 +599,10 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   two-point difference.
 - The camera tasks draw their images in task code by default. The CartPole and
   Kuka-Allegro images are differentiable; the Shadow image carries no gradient.
-  `DiffCartPoleCamera-v1` also has a `camera` deployment (`env.camera.yaml`,
-  `agents/*.camera.yaml`) that reads the frames from the scene camera instead.
+  `DiffCartPoleCamera-v1`, `DiffKukaAllegroLiftCamera-v1` and
+  `DiffKukaAllegroReorientCamera-v1` also have a `camera` deployment
+  (`env.camera.yaml`, `agents/*.camera.yaml`) that reads the frames from the
+  scene camera instead.
 - A scene replicates the same bodies in every world, so each Kuka-Allegro world
   holds six of the sixteen Isaac Lab object shapes, uses one and parks the
   others. Score a trained policy on the `evaluation` deployment

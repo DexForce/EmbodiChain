@@ -14,12 +14,14 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Differentiable colour image of the Kuka-Allegro scene from a fixed camera.
+"""Colour image of the Kuka-Allegro scene from a fixed camera.
 
-The arm, the hand and the object are drawn as soft disks over a fixed picture of
-the table, so the image has a gradient with respect to the joint positions and
-the object pose. Each disk is evaluated on a square window of pixels around its
-centre and the windows are summed into the image.
+By default the arm, the hand and the object are drawn as soft disks over a
+fixed picture of the table, so the image has a gradient with respect to the
+joint positions and the object pose. Each disk is evaluated on a square window
+of pixels around its centre and the windows are summed into the image. A
+deployment that configures a scene camera reads the image from the renderer
+instead; that image carries no gradient.
 """
 
 from __future__ import annotations
@@ -315,8 +317,16 @@ class DiffKukaAllegroCameraEnv(DiffKukaAllegroEnv):
     followed by a 3 x 64 x 64 image of the arm, the hand and the object. A policy
     is meant to read the proprioceptive part and the image; the full state is
     there for a critic.
+
+    The image is drawn differentiably by :class:`KukaCamera` unless the
+    deployment configures the sensor named :attr:`CAMERA`. In that case it is
+    read from that scene camera, which sits where :class:`KukaCamera` looks
+    from; it then carries no gradient and the task cannot be captured in a
+    CUDA graph.
     """
 
+    _camera_observations = True
+    CAMERA: str = "camera"
     _IMAGE_DIM: int = 3 * _PIXELS
 
     def _observation_dim(self) -> int:
@@ -324,14 +334,28 @@ class DiffKukaAllegroCameraEnv(DiffKukaAllegroEnv):
 
     def _setup_differentiation(self) -> None:
         super()._setup_differentiation()
-        self._camera = KukaCamera(
-            KUKA_URDF, self.dynamics_view.controlled_joints, self.device
-        )
+        if not self._reads_cameras:
+            self._camera = KukaCamera(
+                KUKA_URDF, self.dynamics_view.controlled_joints, self.device
+            )
+
+    def _scene_image(self, state: FunctionalSolverState) -> torch.Tensor:
+        """Return the scene camera image of ``state`` in the layout of :class:`KukaCamera`."""
+        color = self._camera_observation(state)[self.CAMERA]["color"]
+        if tuple(color.shape[1:3]) != (_SIZE, _SIZE):
+            raise ValueError(
+                f"{type(self).__name__} expects {_SIZE} x {_SIZE} images from "
+                f"sensor {self.CAMERA!r}, got {tuple(color.shape[1:3])}."
+            )
+        image = color[..., :3].permute(0, 3, 1, 2).float() / 255.0
+        return image.reshape(color.shape[0], -1) - 0.5
 
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
         obs = super()._observe(state, task)
+        if self._reads_cameras:
+            return torch.cat((obs, self._scene_image(state)), dim=1)
         x = self.dynamics_view.mujoco_state(state)
         q, _, position, quat, _ = self._split(x)
         return torch.cat((obs, self._camera(q, position, quat, self._points)), dim=1)
