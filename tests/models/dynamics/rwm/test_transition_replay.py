@@ -196,3 +196,39 @@ def test_auxiliary_fields_are_aligned_owned_budgeted_and_restorable():
         )
         torch.testing.assert_close(sample["policy_action"] + 100, sample["action"])
         assert not sample["policy_action"].requires_grad
+
+
+def test_intact_gather_preserves_order_and_can_prioritize_retained_starts() -> None:
+    replay = TransitionReplay(
+        6,
+        2,
+        3,
+        1,
+        seed=93,
+        extra_fields={"frame": (None, torch.long), "usable": (None, torch.bool)},
+    )
+    for i in range(8):
+        x = torch.full((2, 3), float(i))
+        replay.append(
+            x,
+            x[:, :1],
+            x + 1,
+            terminated=torch.tensor([i == 4, False]),
+            extras={
+                "frame": torch.full((2,), i),
+                "usable": torch.tensor([i != 3, True]),
+            },
+        )
+    before = replay.generator.get_state()
+    old = replay.sample_windows(128, 2)
+    selected = torch.where(old["valid"].all(1) & old["usable"].all(1))[0][:32]
+    after = replay.generator.get_state()
+    replay.generator.set_state(before)
+    actual = replay.sample_complete_windows(32, 2)
+    assert torch.equal(replay.generator.get_state(), after)
+    for k, v in actual.items():
+        torch.testing.assert_close(v, old[k][selected])
+    hard = replay.sample_complete_windows(
+        32, 2, preferred_frames=torch.arange(8) == 6, preferred_count=16
+    )
+    assert int((hard["state"][:, 0, 0] == 6).sum()) >= 16

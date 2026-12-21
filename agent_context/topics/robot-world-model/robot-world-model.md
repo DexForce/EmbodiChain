@@ -60,20 +60,6 @@ policy performance.
 
 ## Online motion learning
 
-The G1 example also accepts `--learner xmimic-v2` with the full CSV directory
-and a fresh output. Its private learner replaces the default APG training
-loop. `_newton_stream.py` keeps physical stepping, randomization and resets in
-`UnitreeG1MotionRL-v1`. This path takes full setpoints, flips encoder offset
-sign for the learner and writes XMimic v2 EMA actors. The integration sets
-`randomize_com_once` to assign per-world torso offsets at initialization.
-Friction and encoder bias still change on reset. By default each actor
-frame has 99 features and uses no measured robot position. Goal translation
-uses only the reference trajectory. `--xy-feedback` opts into 101 features
-with `xy_feedback=robot_heading_v1` in the checkpoint. Only that mode appends
-reference minus robot XY in the robot heading frame at every history step
-in collection, imagination and evaluation. The following APG
-configuration, replay, restore and evaluation contracts apply to the default route.
-
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.
@@ -87,6 +73,20 @@ restores the same reference window, history, noisy actor and critic inputs
 and private RNG. It never resamples Replay inside a reverse block.
 See [differentiable environments](../differentiable-env/differentiable-env.md).
 
+G1 and H1 use `MotionTrackingTask.goals` during collection and imagination.
+With `env.extensions.motion_tracking.reference_displacement` enabled (default),
+the actor sees future displacements in the current reference frame and
+orientations relative to the robot. Only the critic goal uses measured XYZ.
+For RWM evaluation and resume, G1 reads the saved Gym option and H1 reads
+`h1.actor_goal` (`reference_displacement_v1`). Missing markers select the
+original robot-relative position input, including for published policies
+and untagged G1 PPO Gym snapshots. Shared task options `future_offsets` and
+`align_body_velocity_heading` control preview timing and the reward frame.
+The H1 checkpoint binds nondefault settings to its identity. At the last
+clip frame H1 imagination retains reward and clears continuation.
+`_training/drift.py` owns the [drift metrics](../../../docs/source/overview/rl/model_based.md#measuring-drift)
+used by both physical RWM evaluators.
+
 The G1/SuperMimic composition keeps `trainer / policy / algorithm` blocks and a task-owned
 `workflow` block. `trainer.learning_env` resolves `MotionTrackingModelRL` through
 `build_learning_policy_runtime(resources=...)`; `resources` shares the live WM,
@@ -96,16 +96,26 @@ space validation. Collection and evaluation use separate `workflow.collection_en
 and `workflow.evaluation_env` paths. Checkpoints retain the full recipe, and the
 entry normalizes earlier flat recipe fields before compatibility checks. It validates
 `MotionTrackingModelRL`, `motion_tracking` and `apg_actor_critic` selections before
-physical allocation. Model/objective/replay construction and three-optimizer
-recovery remain specific to this composition; provider factories belong with a
-second model integration.
+physical allocation.
 
-`learning/dynamics/schedule.py::OnlineModelBasedSchedule` owns prefill/warmup/update counters and fractional
-update credit. `examples/learning/motion_tracking/train.py` composes physical
-collection, shared SL and `DifferentiableTrainer.update_once()`. It freezes the WM
-around the full policy update. The recipe checkpoint includes all three networks,
-optimizers, schedule, normalizers, RNGs and reference sampling statistics. Replay
-is refilled from a newly reset physical environment after restoring learning state.
+The tracking package registers its `motion_tracking` workflow for `train-rl`
+and `eval-policy`. See
+`extensions/src/embodichain/extensions/tasks/locomotion/tracking/_training/`.
+`workflow.py` resolves recipes and budgets. `world.py` composes
+`OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
+`DifferentiableTrainer.update_once()`. The robot adapters own measured
+transitions and imagination. For CUDA fitting, `wm_cuda_graph` selects
+`_GraphWorldLearner` in `world.py`. It captures the complete-window loss
+and parameter gradients with `CUDAGraphCallable`. The supervised learner
+still owns clipping, finite checks and optimizer steps. Graph buffers are
+process-local and reset on restore. See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
+
+`loop.py` and `checkpoint.py` share logging,
+policy snapshots, trainer state and run manifests across G1 and H1 RWM.
+Commit `latest.pt` and the manifest before online evaluation. Trim interrupted
+metrics before any new phase records. G1 refills measured replay. H1 restores
+it. Packaged G1 presets default to every-step synchronization and recover the
+saved interval before scene construction on resume. See [solver-world resets](../simulation-system/lifecycle.md) for sparse MuJoCo inputs.
 The task's `agents/model_based*.yaml` configs distinguish functional tests,
 four-clip development, complete 40-clip convergence and frozen-WM policy tests.
 The full recipe uses 60,000 collection iterations, no model-only warmup and
@@ -114,7 +124,7 @@ The full recipe uses 60,000 collection iterations, no model-only warmup and
 DexUni alternative. `save_every: 0` retains final checkpoints only.
 `--wm-checkpoint` initializes the fixed-model recipe from fitted or online WM
 weights, while `--no-evaluate-final` separates successful training from evaluation.
-The installed entry is `embodichain run-example learning/motion_tracking/train.py`.
+Use `embodichain train-rl --config <recipe>`. The earlier example commands are compatibility entry points.
 
 The full recipe enables `compile_mode: reduce-overhead` for the actor, complete
 WM objective, tensor-only model transition and reference-window FK. Sampling and episode bookkeeping
@@ -127,8 +137,16 @@ uses `nn.Module.compile`, preserving parameter ownership and checkpoint keys.
 Physical collection starts its own CUDA graph step before copying measured data
 into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
-The motion recipe uses fused Adam on CUDA for WM, Actor and Critic, with the
-existing CPU Adam implementation on CPU.
+Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
+G1 recipes with `workflow.mimic` keep this training loop. The structured
+model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
+the root/joint feature prefix. Its loss uses full increment statistics.
+`_training/_mimic.py` owns whole-window reflection and hidden-matrix Muon.
+The G1 task applies the reference residual once, during conversion to joint
+setpoints. Observation history uses the reference frame at each recorded
+time. Reset friction and bias independently of the per-world torso offset.
+Policy snapshots export the EMA actor. Full checkpoints include both actors.
+See the [G1 preset guide](../../../examples/learning/motion_tracking/README.md#compact-g1-tracking).
 The differentiable trainer releases consumed rollout snapshots after gradient
 accumulation and normalization updates, before the next collection or Critic fit.
 `episode_context_in_info` controls JSON provenance output independently of episode
@@ -155,11 +173,25 @@ errors measure each prediction endpoint; the supervised training loss aggregates
 weighted errors over its fitted window. Training results also expose actual Adam
 step ranges and per-invocation first-call durations, including lazy initialization.
 
+The DexForce H1 example `retarget_h1.py` delegates to
+`embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library`.
+The converter and tracking environment share the 50 Hz state layout, joint order
+and contact checks in the H1 robot package. `evaluate_h1.py` uses the same
+`signed_turn_windows` function as the conversion report.
+H1 uses the `model_based_full` RWM recipe
+under `locomotion/tracking/h1_motion/agents/`. The task owns the packed
+state and same-step resets. Physical collection uses forward-only MuJoCo Warp. H1 uses no randomized model context. `evaluate_h1.py` scores the
+deterministic RWM actor in independent physical runs.
+See the [H1 workflow](../../../examples/learning/motion_tracking/README.md#train-and-evaluate-dexforce-h1).
+
 The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting
 source and preserves original-data, retargeting-project and download-mirror
 notices. `download_pretrained.py` resolves a model revision once and downloads
-the G1 inference bundle from `DexForceAI/embodichain_model`; the record stores
-the immutable revision. Evaluation loads it with `weights_only=True`.
+the G1 (default) or H1 inference bundle from `DexForceAI/embodichain_model`.
+The record stores the immutable revision. G1 includes the learned dynamics
+model. The H1 policy lives under `policies/dexforce-h1-motion-rwm-dexuni`
+and supports `eval-policy --pretrained`. H1 also ships an ONNX actor that takes
+a local ten-frame window. See `h1_onnx.py` for joint order and memory handling.
 `replay.py` consumes the self-contained evaluation NPZ and uses public
 `RobotMarkers` and `SimulationManager.sync_render_state()` for FastRT playback
 without physics steps. The visualization interfaces are supplied by #833.

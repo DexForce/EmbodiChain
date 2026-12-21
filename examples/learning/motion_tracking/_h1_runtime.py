@@ -14,12 +14,16 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Compatibility import for neural planner provider contracts."""
+"""H1 environment construction, artifact identity and policy loading."""
 
 from __future__ import annotations
 
-import sys
+from embodichain.extensions.tasks.locomotion.tracking._training.h1_runtime import (
+    CONFIG,
+    anchors,
+    identity,
+    load_policy,
+    make_env,
+)
 
-from embodichain.planning import _neural
-
-sys.modules[__name__] = _neural
+__all__: list[str] = []

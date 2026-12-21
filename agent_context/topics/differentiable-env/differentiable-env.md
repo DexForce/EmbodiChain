@@ -42,8 +42,18 @@ Keep unselected state and gradients intact. New tasks must explicitly
 qualify deterministic checkpoint replay, including RNG and task memory.
 
 See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py`
-and its task-local agents. A free-body hover does not qualify an arbitrary
-fixed-root URDF or a mimic-constrained scene for the adjoint.
+and its task-local agents. The CUDA DexUni `pure_mujoco` adjoint currently
+requires dense models (`nv <= 60`), native MuJoCo contacts
+(`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
+`condim` in `{1, 3}`; convex mesh contacts are differentiated by default
+(`mesh_contact_mode="manifold"`; enable `mujoco_options.enable_multiccd=True`
+for non-plane mesh pairs) and `FunctionalSolverState.history` exposes
+substep-aggregated `adjoint_valid` and `adjoint_invalid_reason` (zero-seed
+safe). A free-body hover does not qualify fixed-root mocap URDFs, equalities
+(including mimic constraints), tendons, `dof_frictionloss`, passive springs,
+`gravcomp`, elliptic cones, or `condim=4/6` scenes. See the
+[DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
+for the complete parameter and coverage boundary.
 
 ## Lightweight path
 

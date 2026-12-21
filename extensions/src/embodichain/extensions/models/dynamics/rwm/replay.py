@@ -214,6 +214,79 @@ class TransitionReplay:
             generator=self.generator if generator is None else generator,
         )
 
+    def sample_complete_windows(
+        self,
+        batch_size: int,
+        horizon: int,
+        *,
+        preferred_frames: torch.Tensor | None = None,
+        preferred_count: int = 0,
+    ) -> dict[str, torch.Tensor]:
+        """Gather only intact supervised windows, respecting ring and reset boundaries.
+
+        Args:
+            batch_size: Number of complete windows required.
+            horizon: Number of consecutive transitions.
+            preferred_frames: Optional Boolean lookup by recorded frame index.
+            preferred_count: Slots reserved for preferred starts when available.
+
+        Returns:
+            Owned state, successor, action, context and validity tensors. The
+            uniform path uses the same draws and order as filtering fourfold
+            oversampled windows. A terminal transition may end a window.
+        """
+        if not 1 <= horizon <= self.size or batch_size < 1:
+            raise ValueError("Expected positive batch and retained window length")
+        if not 0 <= preferred_count <= batch_size or (
+            preferred_count
+            and (
+                preferred_frames is None
+                or preferred_frames.dtype != torch.bool
+                or preferred_frames.ndim != 1
+                or "frame" not in self._data
+            )
+        ):
+            raise ValueError("Invalid preferred window count or frame lookup")
+        count = (8 if preferred_count else 4) * batch_size
+        steps = torch.arange(horizon, device=self.device)
+        for _ in range(4):
+            starts = self._draw(count, self.size - horizon + 1, None)
+            envs = self._draw(count, self.num_envs, None)
+            rows = self._row(starts[:, None] + steps)
+            episodes = self._data["episode_id"][rows, envs[:, None]]
+            intact = (episodes == episodes[:, :1]).all(1)
+            if "usable" in self._data:
+                intact &= self._data["usable"][rows, envs[:, None]].all(1)
+            selected = torch.where(intact)[0]
+            if selected.numel() < batch_size:
+                continue
+            if preferred_count:
+                # Keep a uniform prefix. Select hard examples from the unused
+                # pool and shuffle to avoid coupling priority to mirroring.
+                split = batch_size - preferred_count
+                pool = selected[split:]
+                frames = self._data["frame"][rows[pool, 0], envs[pool]]
+                preferred = preferred_frames[frames].to(torch.int32)
+                order = preferred.argsort(descending=True, stable=True)[
+                    :preferred_count
+                ]
+                selected = torch.cat((selected[:split], pool[order]))
+                selected = selected[
+                    torch.randperm(
+                        batch_size, generator=self.generator, device=self.device
+                    )
+                ]
+            else:
+                selected = selected[:batch_size]
+            rows, columns = rows[selected], envs[selected, None]
+            result = {
+                key: self._data[key][rows, columns]
+                for key in ("state", "next_state", "action", "context")
+            }
+            result["valid"] = torch.ones_like(rows, dtype=torch.bool)
+            return result
+        raise RuntimeError("Insufficient intact model replay windows")
+
     def sample_windows(
         self,
         batch_size: int,

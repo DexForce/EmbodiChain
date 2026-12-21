@@ -30,10 +30,10 @@ from filelock import FileLock
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 STALE_WHEEL_MODULES = (
+    "embodichain/data/assets/planner_assets.py",
+    "embodichain/neural_planning.py",
     "embodichain/_json_contract.py",
     "embodichain/_material_catalog.py",
-    "embodichain/neural_planning.py",
-    "embodichain/planner_registry.py",
 )
 
 _ROOT_BUILD_FILES = (
@@ -92,12 +92,19 @@ def build_shared_wheel(
 
                 # Reused SDK staging must not ship retired modules or extensions.
                 staging = source / "build" / "lib"
-                for name in ("embodichain_tasks", "embodichain/extensions"):
+                for name in (
+                    "embodichain_tasks",
+                    "embodichain/extensions",
+                    "embodichain/learning/inference/nmg",
+                    "embodichain/planning",
+                ):
                     stale = staging / name
                     stale.mkdir(parents=True)
                     (stale / "__init__.py").touch()
                 for name in STALE_WHEEL_MODULES:
-                    (staging / name).touch()
+                    stale = staging / name
+                    stale.parent.mkdir(parents=True, exist_ok=True)
+                    stale.touch()
 
             dist_dir = workspace / "dist"
             built = subprocess.run(

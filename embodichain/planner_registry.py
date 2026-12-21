@@ -58,6 +58,13 @@ def _same_factory(existing: Callable[..., Any], candidate: Callable[..., Any]) -
     return False
 
 
+def _resolve_target(value: Any) -> Any:
+    if isinstance(value, str):
+        module, attr = value.split(":")
+        return getattr(import_module(module), attr)
+    return value
+
+
 def register_planner_type(
     name: str, planner_class: type, planner_cfg_class: type
 ) -> None:
@@ -87,14 +94,7 @@ def resolve_planner_type(name: str) -> tuple[type, type]:
                 f"Unknown planner {name!r}; supported: {planner_type_names()}"
             )
         entry = _PLANNERS[name]
-
-    def resolve(value: Any) -> type:
-        if isinstance(value, str):
-            module, attr = value.split(":")
-            return getattr(import_module(module), attr)
-        return value
-
-    return (resolve(entry[0]), resolve(entry[1]))
+    return (_resolve_target(entry[0]), _resolve_target(entry[1]))
 
 
 def register_neural_provider(name: str, factory: Callable[..., Any]) -> None:
@@ -108,7 +108,7 @@ def register_neural_provider(name: str, factory: Callable[..., Any]) -> None:
 
 
 def neural_provider_names() -> tuple[str, ...]:
-    """List installed entry-point and explicitly registered provider names."""
+    """List installed and explicitly registered providers without importing them."""
     with _REGISTRY_LOCK:
         registered = set(_PROVIDERS)
     discovered = {
@@ -121,7 +121,7 @@ def neural_provider_names() -> tuple[str, ...]:
 def create_neural_provider(
     name: str, config: Mapping[str, object], *, device: Any
 ) -> Any:
-    """Construct an optional provider, importing its package only when requested."""
+    """Prefer an explicit registration, then load the matching entry point."""
     if not isinstance(name, str) or not name:
         raise ValueError("Neural provider name must be a nonempty string")
     if not isinstance(config, Mapping):
@@ -136,13 +136,13 @@ def create_neural_provider(
         ]
         if len(candidates) > 1:
             raise ValueError(f"Multiple entry points claim neural provider {name!r}")
-        if candidates:
-            loaded = candidates[0].load()
-            register_neural_provider(name, loaded)
-            with _REGISTRY_LOCK:
-                factory = _PROVIDERS[name]
-    if factory is None:
-        raise RuntimeError(
-            f"Neural provider {name!r} is unavailable. Install its provider package or call register_neural_provider before constructing NeuralPlanner."
-        )
+        if not candidates:
+            raise RuntimeError(
+                f"Neural provider {name!r} is unavailable. Install its provider package "
+                "(use pip install 'embodichain[extensions]' for official providers) "
+                "or call register_neural_provider before constructing NeuralPlanner."
+            )
+        factory = candidates[0].load()
+        if not callable(factory):
+            raise TypeError(f"Neural provider {name!r} must expose a callable factory")
     return factory(deepcopy(dict(config)), device=device)

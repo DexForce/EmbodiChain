@@ -22,6 +22,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 import torch
 
@@ -168,6 +169,30 @@ def test_named_mixed_inputs_outputs_and_stable_storage(artifact):
                 torch.testing.assert_close(value, snapshot[name])
     with pytest.raises(RuntimeError, match="closed"):
         execute(_inputs())
+
+
+def test_numpy_calls_preserve_the_named_tensor_contract(artifact: Path) -> None:
+    """CPU adapters may supply slices and read-only arrays without implicit casts."""
+    options = {}
+    if artifact.suffix == ".pt2":
+        with pytest.raises(TypeError, match="TensorSignature"):
+            TensorGraphExecutor(artifact)
+        options["signature"] = _signature()
+    values = _inputs()
+    expected = {k: v.clone() for k, v in _MixedGraph()(**values).items()}
+    arrays = {name: value.numpy()[::-1] for name, value in values.items()}
+    arrays["valid"].setflags(write=False)
+    with TensorGraphExecutor(artifact, **options) as execute:
+        assert execute.signature == _signature()
+        result = execute.run_numpy(arrays)
+        with pytest.raises(ValueError, match="requires"):
+            execute.run_numpy({**arrays, "x": arrays["x"].astype(np.float64)})
+        with pytest.raises(ValueError, match="shared dimension"):
+            execute.run_numpy({**arrays, "indices": arrays["indices"][:1]})
+        arrays["x"].fill(99)
+        execute.run_numpy(arrays)
+    for name, value in result.items():
+        np.testing.assert_array_equal(value, expected[name].numpy()[::-1])
 
 
 @pytest.mark.parametrize("fault", ["name", "dtype", "rank", "shared_batch"])

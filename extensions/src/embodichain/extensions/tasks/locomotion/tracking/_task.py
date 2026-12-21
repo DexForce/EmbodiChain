@@ -50,6 +50,7 @@ class MotionTrackingCfg:
     height_temperature: float = 0.02
     tilt_temperature: float = 0.04
     observation_noise: tuple[float, ...] = (0.01, 0.5, 0.2, 0.05)
+    align_body_velocity_heading: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -60,10 +61,15 @@ class MotionTrackingCfg:
             raise ValueError("Control interval and history length must be positive")
         if (
             not self.future_offsets
+            or any(type(frame) is not int or frame < 0 for frame in self.future_offsets)
             or tuple(sorted(set(self.future_offsets))) != tuple(self.future_offsets)
-            or self.future_offsets[0] < 1
         ):
-            raise ValueError("Future offsets must be positive and strictly increasing")
+            raise ValueError(
+                "Future offsets must be nonnegative, strictly increasing integers"
+            )
+        self.future_offsets = tuple(self.future_offsets)
+        if not isinstance(self.align_body_velocity_heading, bool):
+            raise ValueError("align_body_velocity_heading must be a boolean")
         if (
             len(self.reward_weights) != 8
             or len(self.reward_scales) != 6
@@ -103,7 +109,14 @@ class MotionTrackingTask:
         reference_weight: torch.Tensor,
         tracked_links: Sequence[str],
         cfg: MotionTrackingCfg | None = None,
+        *,
+        reference_displacement: bool = True,
+        reference_orientation_history: bool = False,
+        xy_feedback: bool = False,
     ) -> None:
+        self.reference_displacement = reference_displacement
+        self.reference_orientation_history = reference_orientation_history
+        self.xy_feedback = xy_feedback
         self.cfg = cfg or MotionTrackingCfg()
         self.kinematics = kinematics
         self.resting_position = resting_position
@@ -127,13 +140,22 @@ class MotionTrackingTask:
         )
         nq, nv, nw, ng = self.cfg.observation_noise
         self.noise_scale = resting_position.new_tensor(
-            [nq] * self.dof + [nv] * self.dof + [nw] * 3 + [ng] * 3 + [0.0] * self.dof
+            [nq] * self.dof
+            + [nv] * self.dof
+            + [nw] * 3
+            + [ng] * 3
+            + [0.0] * (self.observation_dim - 2 * self.dof - 6)
         )
 
     @property
     def observation_dim(self) -> int:
         """One proprioceptive frame's feature count."""
-        return 3 * self.dof + 6
+        return (
+            3 * self.dof
+            + 6
+            + 6 * self.reference_orientation_history
+            + 2 * self.xy_feedback
+        )
 
     @property
     def goal_dim(self) -> int:
@@ -181,10 +203,31 @@ class MotionTrackingTask:
         )
 
     def observation(
-        self, state: State, previous_action: torch.Tensor, encoder_bias: torch.Tensor
+        self,
+        state: State,
+        previous_action: torch.Tensor,
+        encoder_bias: torch.Tensor,
+        reference: State | None = None,
     ) -> torch.Tensor:
         """Joint position/velocity, local gyro/gravity and previous policy action."""
         gravity = -state["rot"][..., 2, :]
+        extra = []
+        if self.reference_orientation_history or self.xy_feedback:
+            if reference is None:
+                raise ValueError(
+                    "Tracking history requires the matching reference frame"
+                )
+            if self.reference_orientation_history:
+                relative = matrix_product(
+                    state["rot"].transpose(-1, -2), reference["rot"]
+                )
+                extra.append(self._orientation(relative))
+            if self.xy_feedback:
+                extra.append(
+                    self._local(
+                        heading_rotation(state["rot"]), reference["pos"] - state["pos"]
+                    )[..., :2]
+                )
         return torch.cat(
             (
                 state["q"] - self.resting_position + encoder_bias,
@@ -192,6 +235,7 @@ class MotionTrackingTask:
                 self._local(state["rot"], state["w"]),
                 gravity,
                 previous_action,
+                *extra,
             ),
             -1,
         )
@@ -212,22 +256,46 @@ class MotionTrackingTask:
         target = self.resting_position + self.action_scale * setpoint - encoder_bias
         return setpoint, target
 
-    def goal(self, state: State, future: State) -> torch.Tensor:
-        """Encode future root pose relative to the robot, joints and local velocities."""
+    def _goal_terms(self, state: State, future: State) -> tuple[torch.Tensor, ...]:
         rotation = state["rot"].unsqueeze(-3)
-        position = self._local(rotation, future["pos"] - state["pos"].unsqueeze(-2))
         relative = matrix_product(rotation.transpose(-1, -2), future["rot"])
+        return (
+            self._orientation(relative),
+            future["q"],
+            future["qd"],
+            self._local(future["rot"], future["v"]),
+            self._local(future["rot"], future["w"]),
+        )
+
+    def _displacement(self, origin: State, future: State) -> torch.Tensor:
+        return self._local(
+            origin["rot"].unsqueeze(-3), future["pos"] - origin["pos"].unsqueeze(-2)
+        )
+
+    def goal(
+        self, state: State, future: State, *, position_frame: State | None = None
+    ) -> torch.Tensor:
+        """Encode a preview relative to the robot or a supplied position frame.
+
+        With a position frame, only orientation is required from the robot.
+        """
+        origin = state if position_frame is None else position_frame
         return torch.cat(
-            (
-                position,
-                self._orientation(relative),
-                future["q"],
-                future["qd"],
-                self._local(future["rot"], future["v"]),
-                self._local(future["rot"], future["w"]),
-            ),
-            -1,
+            (self._displacement(origin, future), *self._goal_terms(state, future)), -1
         ).flatten(-2)
+
+    def goals(
+        self, state: State, reference: State, future: State
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Share orientation, joint and velocity targets across actor and critic."""
+        terms = self._goal_terms(state, future)
+        critic = torch.cat((self._displacement(state, future), *terms), -1).flatten(-2)
+        if not self.reference_displacement:
+            return critic, critic
+        actor = torch.cat((self._displacement(reference, future), *terms), -1).flatten(
+            -2
+        )
+        return actor, critic
 
     def features(
         self, state: State, links: LinkKinematics | None = None
@@ -256,8 +324,9 @@ class MotionTrackingTask:
         """Return six squared errors before reward scaling.
 
         Body pose errors average over tracked links after aligning reference
-        heading and horizontal root position. Root pose and body velocities
-        use world coordinates. Position and velocity errors sum over axes;
+        heading and horizontal root position. The optional heading alignment
+        rotates both reference velocities by the same yaw difference. Root
+        pose always uses world coordinates. Vector errors sum over axes and
         orientation uses the squared rotation angle in radians.
         """
         links = links or self.links(state)
@@ -276,17 +345,22 @@ class MotionTrackingTask:
         aligned = anchor + matrix_vector_product(
             alignment, rp - reference["pos"].unsqueeze(-2)
         )
+        linear = reference_links.linear_velocity
+        angular = reference_links.angular_velocity
+        if self.cfg.align_body_velocity_heading:
+            linear = matrix_vector_product(alignment, linear)
+            angular = matrix_vector_product(alignment, angular)
         errors = (
             (p - aligned).square().sum(-1).mean(-1),
             self._angle_squared(
                 matrix_product(matrix_product(alignment, rr), r.transpose(-1, -2))
             ).mean(-1),
-            (links.linear_velocity - reference_links.linear_velocity)
+            (links.linear_velocity - linear)
             .index_select(-2, self.tracked)
             .square()
             .sum(-1)
             .mean(-1),
-            (links.angular_velocity - reference_links.angular_velocity)
+            (links.angular_velocity - angular)
             .index_select(-2, self.tracked)
             .square()
             .sum(-1)
@@ -348,13 +422,15 @@ class MotionTrackingTask:
             reference_links=self.links(reference),
         )
         failed, continuation = self.termination(state, reference)
+        goal, critic_goal = self.goals(state, reference, future)
         return {
             "reward": reward,
             "reward_terms": terms,
             "failed": failed,
             "continuation": continuation,
-            "observation": self.observation(state, action, encoder_bias),
-            "goal": self.goal(state, future),
+            "observation": self.observation(state, action, encoder_bias, reference),
+            "goal": goal,
+            "critic_goal": critic_goal,
             "features": self.features(state, links),
         }
 

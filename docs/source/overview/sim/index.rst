@@ -161,8 +161,9 @@ second tensor-device selector in task configuration.
        and articulated/deformable coupling through DexUni.
      - Support depends on the resolved solver, device, finalized scene, and
        requested operation. Manager-owned rigid constraints are unsupported by
-       Newton; the differentiable route is the documented ``semi_implicit``
-       kinematics bridge.
+       Newton; differentiable simulation supports ``semi_implicit`` kinematics,
+       CUDA DexUni ``pure_mujoco`` analytic adjoint dynamics,
+       and functional neural dynamics providers.
 
 ``physics: default`` and ``physics: newton`` in a Gym configuration identify
 the integration, not a blanket capability guarantee. Newton's automatic solver

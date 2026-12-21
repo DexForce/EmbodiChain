@@ -86,8 +86,9 @@ Differentiable Environment
   ``_make_kinematic_step_fn``, and ``_read_outputs`` with tape-aware stepping
   and deferred resets after backward without advancing the Newton solver.
 
-See :doc:`/overview/rl/model_based` for full configuration, BPTT strategies,
-and Grad-AdvDR usage.
+See :doc:`/overview/rl/model_based` for configuration and BPTT strategies.
+The :doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` explains how to
+randomize bounded physical parameters.
 
 .. currentmodule:: embodichain.lab.gym.envs.differentiable_env
 

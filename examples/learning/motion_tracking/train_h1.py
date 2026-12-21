@@ -14,12 +14,19 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Compatibility import for the planner and provider registry."""
+"""Train H1 motion tracking through a learned world model."""
 
 from __future__ import annotations
 
-import sys
+from embodichain.extensions.tasks.locomotion.tracking._training.h1 import (
+    _RECIPES,
+    _Run,
+    _validate,
+    main,
+)
 
-from embodichain.planning import _registry
+__all__: list[str] = []
 
-sys.modules[__name__] = _registry
+
+if __name__ == "__main__":
+    main()
