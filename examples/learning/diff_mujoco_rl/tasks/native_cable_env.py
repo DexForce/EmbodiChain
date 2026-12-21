@@ -27,6 +27,7 @@ from gymnasium.spaces import Box
 
 from embodichain.learning.rl.env import DifferentiationSpec
 from ..core.fk import quat_wxyz_to_mat
+from .cable_training import capture_bonus, rate_weight, limit_cable_adjoint
 from .native_cable_arm import NativeCableArm
 from .native_cable_task import NativeCableTask
 
@@ -118,6 +119,8 @@ class NativeCableEnv:
         seed: Reset generator seed.
         training: Enable the original reset-based curriculum. Evaluation
             starts with full Earth gravity and the base action-rate weight.
+        capture_training: Add geometric training terms and smooth the action-rate schedule.
+        adjoint_cap: Optional per-world bound at each of four servo boundaries.
         ablation: In no_coupling mode stop gradients in both directions
             across the arm-cable boundary while preserving forward dynamics.
     """
@@ -146,11 +149,20 @@ class NativeCableEnv:
         seed: int = 11,
         training: bool = True,
         ablation: Literal["full", "no_coupling"] = "full",
+        capture_training: bool = False,
+        adjoint_cap: float | None = None,
     ) -> None:
         if ablation not in ("full", "no_coupling"):
             raise ValueError(f"Unknown cable ablation {ablation!r}")
         self.num_envs = num_envs
         self.device = torch.device(device)
+        if capture_training and not training:
+            raise ValueError("Capture shaping is training-only")
+        if adjoint_cap is not None and not 0 < adjoint_cap < float("inf"):
+            raise ValueError("Expected a finite positive VBD adjoint cap")
+        self.capture_training = capture_training
+        self.adjoint_cap = adjoint_cap
+        self.adjoint_counts = torch.zeros(3, dtype=torch.int64, device=self.device)
         self.training = training
         self.ablation = ablation
         self.task = NativeCableTask(self.device)
@@ -234,10 +246,16 @@ class NativeCableEnv:
         self.action_rate_weight = self.poses.new_tensor(rate)
         return self._observe(), {}
 
-    def _advance(self, action: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Return the EE position and both finger force norms at every substep."""
+    def _advance(
+        self, action: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+        """Return the EE position, substep pad loads and optional training term."""
         cut = self.ablation == "no_coupling"
         frame = self.arm.transforms(self.arm_state)
+        if self.capture_training:
+            before = self.task.ee_position(
+                frame[..., :3], quat_wxyz_to_mat(frame[..., 3:].roll(1, -1))
+            )
         forces = []
         # Reapply the relative action at 120 Hz. Each absolute servo
         # target stays fixed for four coupled solver steps.
@@ -261,9 +279,24 @@ class NativeCableEnv:
                 )
                 frame = next_frame
                 forces.append(self.wrench[:, 1:, :3].detach())
+            if self.adjoint_cap is not None and self.poses.requires_grad:
+                self.poses, self.twists, self.wrench, self.proxy_pose = (
+                    limit_cable_adjoint(
+                        (self.poses, self.twists, self.wrench, self.proxy_pose),
+                        self.adjoint_counts,
+                        bound=self.adjoint_cap / self.num_envs,
+                    )
+                )
         rotation = quat_wxyz_to_mat(frame[..., 3:].roll(1, -1))
         ee = self.task.ee_position(frame[..., :3], rotation)
-        return ee, torch.linalg.vector_norm(torch.stack(forces, dim=1), dim=-1)
+        bonus = (
+            capture_bonus(
+                ee, before, rotation[:, 0], self.arm_state[:, 7:9], self.poses
+            )
+            if self.capture_training
+            else None
+        )
+        return ee, torch.linalg.vector_norm(torch.stack(forces, dim=1), dim=-1), bonus
 
     def _reset_rows(self, done: torch.Tensor) -> None:
         # Sample every row on every tick. Another row's termination cannot
@@ -284,11 +317,16 @@ class NativeCableEnv:
         if self.training:
             gravity, rate = self.task.curriculum(self.common_step)
             self.gravity = torch.where(rows, self._vertical * gravity, self.gravity)
-            # Unlike per-world gravity, the reward manager changes the
-            # weight globally at the first reset after the threshold.
-            self.action_rate_weight = torch.where(
-                done.any(), rate, self.action_rate_weight
-            )
+            # Only the original schedule waits for the first reset after
+            # the threshold. The smooth variant advances each control tick.
+            if self.capture_training:
+                self.action_rate_weight = torch.full_like(
+                    self.action_rate_weight, rate_weight(self.common_step)
+                )
+            else:
+                self.action_rate_weight = torch.where(
+                    done.any(), rate, self.action_rate_weight
+                )
 
     def step(
         self, action: torch.Tensor
@@ -302,7 +340,7 @@ class NativeCableEnv:
         force nor simultaneous contact is an extra success condition.
         """
         action = action.to(device=self.device, dtype=torch.float32)
-        ee, finger_forces = self._advance(action)
+        ee, finger_forces, bonus = self._advance(action)
         self.common_step += 1
         self._step_count = self._step_count + 1
         result = self.task.evaluate(
@@ -315,6 +353,9 @@ class NativeCableEnv:
             self._step_count,
             self.action_rate_weight,
         )
+        reward = result.reward
+        if bonus is not None:
+            reward = reward + self.task.step_dt * bonus
         self._prev_action = action
         self._succeeded = self._succeeded | result.hit
         info = {
@@ -333,11 +374,11 @@ class NativeCableEnv:
             "mean_z": result.mean_z,
             "finite": (
                 torch.isfinite(self._phys_state.detach()).all(dim=1)
-                & torch.isfinite(result.reward)
+                & torch.isfinite(reward)
             ).float(),
         }
         self._reset_rows(result.terminated | result.truncated)
-        return self._observe(), result.reward, result.terminated, result.truncated, info
+        return self._observe(), reward, result.terminated, result.truncated, info
 
     def _tensors(self) -> tuple[torch.Tensor, ...]:
         return (

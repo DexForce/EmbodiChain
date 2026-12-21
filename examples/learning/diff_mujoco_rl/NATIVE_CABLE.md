@@ -32,6 +32,38 @@ python -m "$module" --compare --out runs/cable --seed 11
 For a launch check set `--steps 512 --horizon 16 --num-envs 16 --eval-envs 8
 --eval-steps 5 --intervals 1`. The result records flag this as a smoke run.
 
+## Training with a longer gradient window
+
+For the capture study, replace `--segment-length 2` in the loop above
+with `--segment-length 16 --capture-training` and use a fresh output
+directory for all three methods. Run the comparison on that directory.
+The fixed validation stream is shared with the original experiment.
+The capture study reserves a different final evaluation stream.
+
+* The training reward adds a geometry term for bringing both inner pad
+  faces near the same point on a finite rod. A narrower term resolves
+  submillimetre clearance. Elevation earns extra credit while the rod
+  stays enclosed. A one-tick forecast penalizes pad corners below the
+  tabletop. These are shaping terms. They supply neither action labels
+  nor a prescribed closing time.
+* The action-change weight follows a smoothstep from −0.001 to −0.002
+  over policy ticks 4,000–12,000. The gravity curriculum is unchanged.
+* Each APG update differentiates 16 consecutive policy actions (256
+  solver steps). At each 120 Hz boundary, the pose, twist, wrench and
+  proxy history adjoints for one world share a scale factor. This caps
+  the largest absolute component at 32 divided by the batch size for
+  a batch-mean loss. Scaling biases the gradient when active. Invalid
+  rows are zeroed and counted. Check `vbd_rows`, `vbd_scaled` and
+  `vbd_nonfinite` separately from the action adjoint statistics.
+* Both APG variants use a 0.25 action adjoint norm limit, learning
+  rate 0.0007 and Adam first-moment coefficient 0.8. PPO receives the
+  same training reward and curriculum with its own optimizer.
+
+Evaluation keeps the original reward, time limit, termination rules and
+strict segment-six goal test. The capture term uses privileged geometry
+during training. Compare the APG variants within the same study to
+measure the effect of retaining coupling derivatives.
+
 ## Physical and evaluation contract
 
 | Item | Definition |
@@ -40,7 +72,7 @@ For a launch check set `--steps 512 --horizon 16 --num-envs 16 --eval-envs 8
 | Control | Seven relative joint targets `q + 0.03 a` and one finger target in [0, 40] mm with a passive follower. Targets refresh four times per 30 Hz policy action, with four 1/480 s solver steps per refresh. |
 | Coupling | The palm and two finger proxies participate in ten VBD sweeps. The next rigid step receives cable contact forces and torques. Proxy pose history and lagged wrenches reset per row. |
 | Observation | 69 values covering joint positions and velocities, twelve segment centers, target xyz + xyzw and the previous action. |
-| Reward | The original reach, mean height, goal tracking, hit and action-rate terms, multiplied by the policy period. Training ramps gravity through step 10,000 and updates the action-rate weight on the first reset after step 15,000. |
+| Default reward | The original reach, mean height, goal tracking, hit and action-rate terms, multiplied by the policy period. Training ramps gravity through step 10,000 and updates the action-rate weight on the first reset after step 15,000. |
 | Score | At least one distance strictly below 0.05 m between segment index 6 and the commanded goal within the first episode, including its terminal observation. The episode lasts at most 150 actions. Evaluation uses full gravity. |
 | Diagnostics | Per-substep bilateral pad forces over 0.01 N and mean cable height above 5 cm. Report separately from goal success. |
 | Comparison | APG and `no_coupling` differ only in the two gradient edges between the articulated arm and the VBD subsystem. Both retain direct reward gradients, observations and the same lagged physical feedback. PPO supplies the model-free comparison. |

@@ -169,3 +169,79 @@ def test_row_reset_preserves_live_graph_success_and_exact_replay() -> None:
     assert env.interactions == 0 and env.action_rate_weight.item() == pytest.approx(
         -0.001
     )
+
+
+def test_capture_uses_measured_geometry_and_brakes_before_crossing() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.cable_training import capture_bonus
+
+    arm = torch.eye(3)[None].repeat(5, 1, 1)
+    ee = torch.tensor([[0.0, 0.0, 0.008]]).repeat(5, 1)
+    before = ee.clone()
+    before[3, 2] += 0.01
+    # Horizontal segment centred at the pad height. Row 2 is a miss on
+    # the outside of the finger. Row 4 carries the enclosed rod upwards.
+    rod = torch.tensor([[[0.0, 0.0, 0.00825, 0.0, 2**-0.5, 0.0, 2**-0.5]]]).repeat(
+        5, 1, 1
+    )
+    rod[2, 0, 1] = 0.015
+    rod[4, 0, 2] += 0.06
+    ee[4, 2] += 0.06
+    gap = torch.full((5, 2), 0.00507)
+    gap[1] = 0.032
+    gap.requires_grad_()
+    score = capture_bonus(ee, before, arm, gap, rod)
+    assert score[4] > score[0] > score[1] > score[2]
+    assert score[3] < score[0]
+    # 11.5 mm passes around a 10 mm rod without supporting it.
+    loose = torch.full_like(gap, 0.00577)
+    assert capture_bonus(ee, before, arm, loose, rod)[0] < score[0]
+    g = torch.autograd.grad(score.sum(), gap)[0]
+    assert (g[1] < 0).all()
+    # Independent directional check on the open configuration.
+    h = 0.00001
+    numeric = (
+        capture_bonus(ee, before, arm, gap + h, rod)[1]
+        - capture_bonus(ee, before, arm, gap - h, rod)[1]
+    ) / (2 * h)
+    torch.testing.assert_close(numeric, g[1].sum(), atol=0.01, rtol=0.002)
+
+
+def test_cable_adjoint_cap_preserves_other_worlds_and_relative_signs() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.cable_training import (
+        limit_cable_adjoint,
+    )
+
+    x = tuple(torch.randn(3, 1, k, requires_grad=True) for k in (7, 6, 6, 7))
+    counts = torch.zeros(3, dtype=torch.long)
+    y = limit_cable_adjoint(x, counts, bound=2.0)
+    assert all(torch.equal(before, after) for before, after in zip(x, y, strict=True))
+    parts = [torch.ones_like(v) for v in y]
+    parts[0][1, 0, 0] = -8
+    parts[3][2, 0, 1] = float("inf")
+    grad = torch.autograd.grad(y, x, parts)
+    assert counts.tolist() == [3, 1, 1]
+    for dx, dy in zip(grad, parts, strict=True):
+        assert torch.equal(dx[0], dy[0]) and torch.equal(dx[1], dy[1] / 4)
+        assert not dx[2].any()
+
+
+def test_capture_training_smooth_rate_and_original_scoring() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.cable_training import rate_weight
+
+    assert rate_weight(4000) == -0.001
+    assert rate_weight(8000) == pytest.approx(-0.0015)
+    assert rate_weight(12000) == rate_weight(15001) == -0.002
+    with pytest.raises(ValueError, match="training-only"):
+        native.NativeCableEnv(2, device="cpu", training=False, capture_training=True)
+    plain = native.NativeCableEnv(2, device="cpu")
+    shaped = native.NativeCableEnv(
+        2, device="cpu", capture_training=True, adjoint_cap=32.0
+    )
+    plain.common_step = shaped.common_step = 15000
+    action = torch.zeros(2, 8)
+    o, r, t, u, i = plain.step(action)
+    ox, rx, tx, ux, ix = shaped.step(action)
+    assert torch.equal(o, ox) and not torch.equal(r, rx)
+    assert torch.equal(t, tx) and torch.equal(u, ux)
+    assert torch.equal(i["hit"], ix["hit"]) and torch.equal(i["success"], ix["success"])
+    assert shaped.action_rate_weight.item() == pytest.approx(-0.002)

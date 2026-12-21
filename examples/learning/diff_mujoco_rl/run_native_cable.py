@@ -41,6 +41,7 @@ __all__ = ["main"]
 _METHODS = ("apg", "no_coupling", "ppo")
 _VALIDATION = 1500100
 _HOLDOUT = 1500128
+_CAPTURE_HOLDOUT = 1600128
 _TASK = "native_cable"
 _INITIAL = ("arm_state", "poses", "twists", "wrench", "proxy_pose", "goal", "gravity")
 _CONTACT_N = 0.01
@@ -196,6 +197,9 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
         ppo_minibatches=min(4, args.num_envs * args.horizon),
         seed=args.seed,
         hidden=(128, 64),
+        actor_lr=0.0007 if args.capture_training else 0.002,
+        apg_beta1=0.8 if args.capture_training else 0.9,
+        action_adjoint_max_norm=0.25 if args.capture_training else 10.0,
         cosine_lr=True,
         freeze_update_norm=True,
         ppo_initial_std=0.32,
@@ -214,7 +218,9 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
         segment_length=args.segment_length,
         eval_steps=args.eval_steps,
         intervals=args.intervals,
-        holdout=_HOLDOUT,
+        holdout=_CAPTURE_HOLDOUT if args.capture_training else _HOLDOUT,
+        capture_training=args.capture_training,
+        adjoint_cap=32.0 if args.capture_training else None,
         validation=_VALIDATION,
         evaluation_gravity_z=-9.81,
         contact_threshold_n=_CONTACT_N,
@@ -234,6 +240,8 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
         args.num_envs,
         seed=args.seed,
         training=True,
+        capture_training=args.capture_training,
+        adjoint_cap=meta["adjoint_cap"],
         ablation="no_coupling" if args.method == "no_coupling" else "full",
     )
     evaluation = NativeCableEnv(args.eval_envs, seed=_VALIDATION, training=False)
@@ -298,7 +306,7 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
                 env,
                 policy,
                 obs_normalizer,
-                _HOLDOUT,
+                meta["holdout"],
                 args.eval_steps,
                 folder / "test.npz",
             )
@@ -346,6 +354,15 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
             peak_mib=torch.cuda.max_memory_allocated() / 2**20,
             **gradient,
         )
+        if args.capture_training:
+            count, scaled, invalid = train.adjoint_counts.tolist()
+            train.adjoint_counts.zero_()
+            record.update(
+                vbd_rows=count,
+                vbd_scaled=scaled,
+                vbd_nonfinite=invalid,
+                rate_next=float(train.action_rate_weight),
+            )
         gradient.clear()
         with (folder / "updates.jsonl").open("a") as f:
             print(json.dumps(record, allow_nan=False), file=f)
@@ -399,6 +416,7 @@ def _compare(out: Path, seed: int) -> None:
                 "worlds",
                 "steps",
                 "horizon",
+                "segment_length",
                 "eval_steps",
                 "eval_envs",
                 "holdout",
@@ -413,6 +431,12 @@ def _compare(out: Path, seed: int) -> None:
                 "lift_height_m",
             )
         }
+        paired["capture_training"] = data.get("capture_training", False)
+        paired["adjoint_cap"] = data.get("adjoint_cap")
+        if data["holdout"] != (
+            _CAPTURE_HOLDOUT if paired["capture_training"] else _HOLDOUT
+        ):
+            raise ValueError("Unexpected native cable evaluation stream")
         if controls and paired != controls:
             raise ValueError(f"Budget, build or initialization differs for {method}")
         controls = paired
@@ -421,7 +445,7 @@ def _compare(out: Path, seed: int) -> None:
             hits = saved["ever_hit"].astype(bool)
             if (
                 sha != data["test"]["sha"]
-                or data["test"]["stream"] != _HOLDOUT
+                or data["test"]["stream"] != data["holdout"]
                 or hits.shape != (data["eval_envs"],)
                 or hits.sum() != data["test"]["hits"]
             ):
@@ -459,6 +483,11 @@ def main() -> None:
     mode.add_argument("--method", choices=_METHODS)
     mode.add_argument("--compare", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--capture-training",
+        action="store_true",
+        help="Use capture shaping, a smooth rate schedule and bounded cable adjoints in training",
+    )
     parser.add_argument("--seed", type=int, default=11)
     parser.add_argument("--steps", type=int, default=4_194_304)
     parser.add_argument("--num-envs", type=int, default=128)
@@ -500,7 +529,7 @@ def main() -> None:
         parser.error("The gradient window must divide the rollout length")
     if args.steps % (args.num_envs * args.horizon * args.intervals):
         parser.error("Each validation interval must contain whole updates")
-    if args.seed in (_VALIDATION, _HOLDOUT):
+    if args.seed in (_VALIDATION, _HOLDOUT, _CAPTURE_HOLDOUT):
         parser.error("Training and evaluation streams must be distinct")
     folder = args.out / f"{_TASK}_{args.method}_{args.seed}"
     folder.mkdir(parents=True, exist_ok=False)
