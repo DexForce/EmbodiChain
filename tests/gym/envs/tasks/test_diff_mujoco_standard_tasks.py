@@ -127,6 +127,27 @@ TASK_CONFIGS = (
         ("shac", "shac_eager", "ppo", "apg"),
     ),
     (
+        "DiffShadowReorient-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_shadow_reorient",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffShadowHandover-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_shadow_handover",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffShadowReorientCamera-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_shadow_reorient_camera",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffShadowReorientCamera-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_shadow_reorient_camera",
+        (),
+        "env.play.yaml",
+    ),
+    (
         "DiffCartDoublePendulum-v1",
         TASKS_ROOT / "classic_control" / "diff_double_pendulum",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -170,6 +191,9 @@ _FIXED_BASE_TASKS = frozenset(
         "DiffFrankaDrawer-v1",
         "DiffAllegroReorient-v1",
         "DiffSo101Keyboard-v1",
+        "DiffShadowReorient-v1",
+        "DiffShadowHandover-v1",
+        "DiffShadowReorientCamera-v1",
         "DiffCartDoublePendulum-v1",
     }
 )
@@ -178,7 +202,16 @@ _FIXED_BASE_TASKS = frozenset(
 # finite-difference step: the reward along the gradient direction is piecewise
 # linear with jumps, and a two-point difference is not a reference for it. The
 # same switches make two runs of one update differ in single weights.
-_CONTACT_SWITCHING_TASKS = frozenset({"DiffAllegroReorient-v1"})
+_CONTACT_SWITCHING_TASKS = frozenset(
+    {"DiffAllegroReorient-v1", "DiffShadowHandover-v1"}
+)
+
+# The image encoder of this deployment learns during every update, so the eager
+# and CUDA-graph updates do not start from the same encoder. The GPU checks run
+# on the env.play.yaml deployment of the task, which holds the encoder fixed.
+_GPU_CHECKS_ON_OTHER_DEPLOYMENT = frozenset(
+    {("DiffShadowReorientCamera-v1", "env.yaml")}
+)
 
 
 def _dexsim_lacks_static_mocap_adjoint() -> bool:
@@ -270,6 +303,8 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     tmp_path: Path,
 ) -> None:
     """Run GPU FD/CG-SHAC/PPO checks in a fresh process so NoRender never clashes with a shard's native renderer."""
+    if (env_id, env_file) in _GPU_CHECKS_ON_OTHER_DEPLOYMENT:
+        pytest.skip(f"{env_id} runs its GPU checks on another deployment.")
     result = subprocess.run(
         [
             sys.executable,

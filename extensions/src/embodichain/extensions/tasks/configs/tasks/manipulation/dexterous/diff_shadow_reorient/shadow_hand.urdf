@@ -1,0 +1,551 @@
+<?xml version="1.0"?>
+<!--
+  Derived from the Shadow Hand of the OpenAI Gym 0.15.3 robotics assets
+  (https://github.com/openai/gym/tree/0.15.3/gym/envs/robotics), the model EmbodiChain ships as
+  its ShadowHandPen asset: its links and its box and capsule collision shapes, with inertia,
+  joint names, joint axes and joint ranges adapted to the Isaac Lab Shadow hand tasks. The Gym
+  model is based on models provided by ShadowRobot and on code (C) Vikash Kumar, CSE, UW,
+  licensed under the Apache License, Version 2.0. The second box of the palm sits on a welded
+  link of its own.
+-->
+<robot name="shadow_hand">
+  <link name="base">
+    <inertial><mass value="1"/><inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/></inertial>
+  </link>
+  <link name="forearm">
+    <inertial>
+      <origin xyz="0.001 -0.002 0.29" rpy="0 0 0"/>
+      <mass value="3"/>
+      <inertia ixx="0.007499932129" ixy="-3.545166045e-07" ixz="-1.127508111e-05" iyy="0.007498148216" iyz="-5.889430663e-05" izz="0.005626919654"/>
+    </inertial>
+  </link>
+  <joint name="base_to_forearm" type="fixed">
+    <parent link="base"/>
+    <child link="forearm"/>
+    <origin xyz="0 0 0.5" rpy="-1.570796327 -0 3.141592654"/>
+  </joint>
+  <link name="wrist">
+    <inertial>
+      <origin xyz="0.003 0 0.016" rpy="0 0 0"/>
+      <mass value="0.1"/>
+      <inertia ixx="0.0003333333333" ixy="9.335467362e-21" ixz="-8.112659293e-21" iyy="0.0003333333333" iyz="-9.177040302e-21" izz="0.0003333333333"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.570796327 -0 0"/>
+      <geometry><capsule radius="0.015" length="0.05"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.570796327 -0 0"/>
+      <geometry><capsule radius="0.015" length="0.05"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_WRJ2" type="revolute">
+    <parent link="forearm"/>
+    <child link="wrist"/>
+    <origin xyz="0 0 0.256" rpy="0 -0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.523599" upper="0.174533" effort="10" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="palm_link">
+    <inertial>
+      <origin xyz="0.006 0 0.036" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="0.0005" ixy="6.487588706e-20" ixz="-1.13620228e-21" iyy="0.0005" iyz="-3.271196923e-21" izz="0.0005"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.011 0 0.038" rpy="0 -0 0"/>
+      <geometry><box size="0.064 0.0222 0.098"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.011 0 0.038" rpy="0 -0 0"/>
+      <geometry><box size="0.064 0.0222 0.098"/></geometry>
+    </collision>
+  </link>
+  <link name="palm_link_side">
+    <inertial>
+      <origin xyz="0.006 0 0.036" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="0.0005" ixy="6.487588706e-20" ixz="-1.13620228e-21" iyy="0.0005" iyz="-3.271196923e-21" izz="0.0005"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.032 0 0.014" rpy="0 -0 0"/>
+      <geometry><box size="0.022 0.0222 0.05"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.032 0 0.014" rpy="0 -0 0"/>
+      <geometry><box size="0.022 0.0222 0.05"/></geometry>
+    </collision>
+  </link>
+  <joint name="palm_link_to_palm_link_side" type="fixed">
+    <parent link="palm_link"/>
+    <child link="palm_link_side"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="rh_WRJ1" type="revolute">
+    <parent link="wrist"/>
+    <child link="palm_link"/>
+    <origin xyz="0 0 0.034" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.698132" upper="0.488692" effort="5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ffknuckle">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.008"/>
+      <inertia ixx="1e-05" ixy="-6.808219152e-25" ixz="-6.122275923e-24" iyy="1e-05" iyz="-1.271503171e-21" izz="1e-05"/>
+    </inertial>
+  </link>
+  <joint name="rh_FFJ4" type="revolute">
+    <parent link="palm_link"/>
+    <child link="ffknuckle"/>
+    <origin xyz="0.033 0 0.095" rpy="0 -0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.349066" upper="0.349066" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ffproximal">
+    <inertial>
+      <origin xyz="0 0 0.023" rpy="0 0 0"/>
+      <mass value="0.03"/>
+      <inertia ixx="2.142857143e-05" ixy="0" ixz="0" iyy="2.142857143e-05" iyz="-2.374662457e-23" izz="2.142857143e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0225" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.01" length="0.065"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0225" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.01" length="0.065"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_FFJ3" type="revolute">
+    <parent link="ffknuckle"/>
+    <child link="ffproximal"/>
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.261799" upper="1.5708" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ffmiddle">
+    <inertial>
+      <origin xyz="0 0 0.011" rpy="0 0 0"/>
+      <mass value="0.017"/>
+      <inertia ixx="1.416666667e-05" ixy="0" ixz="0" iyy="1.416666667e-05" iyz="0" izz="1.416666667e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0125" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00805" length="0.0411"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0125" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00805" length="0.0411"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_FFJ2" type="revolute">
+    <parent link="ffproximal"/>
+    <child link="ffmiddle"/>
+    <origin xyz="0 0 0.045" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="0.9" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="index_link_3">
+    <inertial>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <mass value="0.013"/>
+      <inertia ixx="1.3e-05" ixy="7.216189794e-22" ixz="-6.124175157e-24" iyy="1.3e-05" iyz="-6.300275784e-25" izz="1.3e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.012" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00705" length="0.0381"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.012" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00705" length="0.0381"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_FFJ1" type="revolute">
+    <parent link="ffmiddle"/>
+    <child link="index_link_3"/>
+    <origin xyz="0 0 0.025" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="0.7245" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="mfknuckle">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.008"/>
+      <inertia ixx="1e-05" ixy="-6.808219152e-25" ixz="-6.122275923e-24" iyy="1e-05" iyz="-1.271503171e-21" izz="1e-05"/>
+    </inertial>
+  </link>
+  <joint name="rh_MFJ4" type="revolute">
+    <parent link="palm_link"/>
+    <child link="mfknuckle"/>
+    <origin xyz="0.011 0 0.099" rpy="0 -0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.349066" upper="0.349066" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="mfproximal">
+    <inertial>
+      <origin xyz="0 0 0.023" rpy="0 0 0"/>
+      <mass value="0.03"/>
+      <inertia ixx="2.142857143e-05" ixy="0" ixz="0" iyy="2.142857143e-05" iyz="-2.374662457e-23" izz="2.142857143e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0225" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.01" length="0.065"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0225" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.01" length="0.065"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_MFJ3" type="revolute">
+    <parent link="mfknuckle"/>
+    <child link="mfproximal"/>
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.261799" upper="1.5708" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="mfmiddle">
+    <inertial>
+      <origin xyz="0 0 0.012" rpy="0 0 0"/>
+      <mass value="0.017"/>
+      <inertia ixx="1.416666667e-05" ixy="0" ixz="0" iyy="1.416666667e-05" iyz="0" izz="1.416666667e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0125" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00805" length="0.0411"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0125" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00805" length="0.0411"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_MFJ2" type="revolute">
+    <parent link="mfproximal"/>
+    <child link="mfmiddle"/>
+    <origin xyz="0 0 0.045" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="0.9" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_link_3">
+    <inertial>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <mass value="0.013"/>
+      <inertia ixx="1.3e-05" ixy="7.216189794e-22" ixz="-6.124175157e-24" iyy="1.3e-05" iyz="-6.300275784e-25" izz="1.3e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.012" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00705" length="0.0381"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.012" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00705" length="0.0381"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_MFJ1" type="revolute">
+    <parent link="mfmiddle"/>
+    <child link="middle_link_3"/>
+    <origin xyz="0 0 0.025" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="0.7245" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="rfknuckle">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.008"/>
+      <inertia ixx="1e-05" ixy="-6.808219152e-25" ixz="-6.122275923e-24" iyy="1e-05" iyz="-1.271503171e-21" izz="1e-05"/>
+    </inertial>
+  </link>
+  <joint name="rh_RFJ4" type="revolute">
+    <parent link="palm_link"/>
+    <child link="rfknuckle"/>
+    <origin xyz="-0.011 0 0.095" rpy="0 -0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.349066" upper="0.349066" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="rfproximal">
+    <inertial>
+      <origin xyz="0 0 0.023" rpy="0 0 0"/>
+      <mass value="0.03"/>
+      <inertia ixx="2.142857143e-05" ixy="0" ixz="0" iyy="2.142857143e-05" iyz="-2.374662457e-23" izz="2.142857143e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0225" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.01" length="0.065"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0225" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.01" length="0.065"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_RFJ3" type="revolute">
+    <parent link="rfknuckle"/>
+    <child link="rfproximal"/>
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.261799" upper="1.5708" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="rfmiddle">
+    <inertial>
+      <origin xyz="0 0 0.012" rpy="0 0 0"/>
+      <mass value="0.017"/>
+      <inertia ixx="1.416666667e-05" ixy="0" ixz="0" iyy="1.416666667e-05" iyz="0" izz="1.416666667e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0125" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00805" length="0.0411"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0125" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00805" length="0.0411"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_RFJ2" type="revolute">
+    <parent link="rfproximal"/>
+    <child link="rfmiddle"/>
+    <origin xyz="0 0 0.045" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="0.9" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_link_3">
+    <inertial>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <mass value="0.013"/>
+      <inertia ixx="1.3e-05" ixy="7.216189794e-22" ixz="-6.124175157e-24" iyy="1.3e-05" iyz="-6.300275784e-25" izz="1.3e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.012" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00705" length="0.0381"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.012" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00705" length="0.0381"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_RFJ1" type="revolute">
+    <parent link="rfmiddle"/>
+    <child link="ring_link_3"/>
+    <origin xyz="0 0 0.025" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="0.7245" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="lfmetacarpal">
+    <inertial>
+      <origin xyz="-0.014 0.001 0.014" rpy="0 0 0"/>
+      <mass value="0.03"/>
+      <inertia ixx="4e-06" ixy="2.123234204e-22" ixz="-6.401184983e-24" iyy="4e-06" iyz="8.509947935e-23" izz="4e-06"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.0165 0 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.019 0.0222 0.05"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0165 0 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.019 0.0222 0.05"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_LFJ5" type="revolute">
+    <parent link="palm_link"/>
+    <child link="lfmetacarpal"/>
+    <origin xyz="-0.017 0 0.044" rpy="0 -0 0"/>
+    <axis xyz="0.5735761644 0 0.8191522347"/>
+    <limit lower="0" upper="0.785398" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="lfknuckle">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.008"/>
+      <inertia ixx="1e-05" ixy="-6.808219152e-25" ixz="-6.122275923e-24" iyy="1e-05" iyz="-1.271503171e-21" izz="1e-05"/>
+    </inertial>
+  </link>
+  <joint name="rh_LFJ4" type="revolute">
+    <parent link="lfmetacarpal"/>
+    <child link="lfknuckle"/>
+    <origin xyz="-0.017 0 0.044" rpy="0 -0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-0.349066" upper="0.349066" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="lfproximal">
+    <inertial>
+      <origin xyz="0 0 0.023" rpy="0 0 0"/>
+      <mass value="0.03"/>
+      <inertia ixx="2.142857143e-05" ixy="0" ixz="0" iyy="2.142857143e-05" iyz="-2.374662457e-23" izz="2.142857143e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0225" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.01" length="0.065"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0225" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.01" length="0.065"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_LFJ3" type="revolute">
+    <parent link="lfknuckle"/>
+    <child link="lfproximal"/>
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.261799" upper="1.5708" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="lfmiddle">
+    <inertial>
+      <origin xyz="0 0 0.012" rpy="0 0 0"/>
+      <mass value="0.017"/>
+      <inertia ixx="1.416666667e-05" ixy="0" ixz="0" iyy="1.416666667e-05" iyz="0" izz="1.416666667e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0125" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00805" length="0.0411"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0125" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00805" length="0.0411"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_LFJ2" type="revolute">
+    <parent link="lfproximal"/>
+    <child link="lfmiddle"/>
+    <origin xyz="0 0 0.045" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="0.9" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="little_link_3">
+    <inertial>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <mass value="0.013"/>
+      <inertia ixx="1.3e-05" ixy="7.216189794e-22" ixz="-6.124175157e-24" iyy="1.3e-05" iyz="-6.300275784e-25" izz="1.3e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.012" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00705" length="0.0381"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.012" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00705" length="0.0381"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_LFJ1" type="revolute">
+    <parent link="lfmiddle"/>
+    <child link="little_link_3"/>
+    <origin xyz="0 0 0.025" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.5708" effort="0.7245" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thbase">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.01"/>
+      <inertia ixx="1e-05" ixy="0" ixz="0" iyy="1e-05" iyz="0" izz="1e-05"/>
+    </inertial>
+  </link>
+  <joint name="rh_THJ5" type="revolute">
+    <parent link="palm_link"/>
+    <child link="thbase"/>
+    <origin xyz="0.034 -0.009 0.029" rpy="0 0.785 0"/>
+    <axis xyz="0 0 -1"/>
+    <limit lower="-1.0472" upper="1.0472" effort="3" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thproximal">
+    <inertial>
+      <origin xyz="0 0 0.017" rpy="0 0 0"/>
+      <mass value="0.04"/>
+      <inertia ixx="2.5e-05" ixy="-7.787065342e-22" ixz="-4.775727304e-24" iyy="2.5e-05" iyz="3.55237749e-24" izz="2.5e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.019" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.013" length="0.064"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.019" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.013" length="0.064"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_THJ4" type="revolute">
+    <parent link="thbase"/>
+    <child link="thproximal"/>
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="1.22173" effort="2" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thhub">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.005"/>
+      <inertia ixx="2.5e-05" ixy="0" ixz="0" iyy="2.5e-05" iyz="0" izz="2.5e-05"/>
+    </inertial>
+  </link>
+  <joint name="rh_THJ3" type="revolute">
+    <parent link="thproximal"/>
+    <child link="thhub"/>
+    <origin xyz="0 0 0.038" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.20944" upper="0.20944" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thmiddle">
+    <inertial>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <mass value="0.02"/>
+      <inertia ixx="1.25e-05" ixy="-1.593263999e-23" ixz="-1.535590067e-23" iyy="1.25e-05" iyz="2.788384855e-24" izz="1.25e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.016" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.011" length="0.054"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.016" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.011" length="0.054"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_THJ2" type="revolute">
+    <parent link="thhub"/>
+    <child link="thmiddle"/>
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.698132" upper="0.698132" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_link_3">
+    <inertial>
+      <origin xyz="0 0 0.016" rpy="0 0 0"/>
+      <mass value="0.017"/>
+      <inertia ixx="1.0625e-05" ixy="1.164958817e-23" ixz="-8.618290567e-23" iyy="1.0625e-05" iyz="-1.307844815e-24" izz="1.0625e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.013" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00918" length="0.04436"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.013" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.00918" length="0.04436"/></geometry>
+    </collision>
+  </link>
+  <joint name="rh_THJ1" type="revolute">
+    <parent link="thmiddle"/>
+    <child link="thumb_link_3"/>
+    <origin xyz="0 0 0.032" rpy="0 0 -1.570796327"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.261799" upper="1.5708" effort="1" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+</robot>

@@ -8112,6 +8112,51 @@ effort limit authored on the position actuators.
 .. autoclass:: DiffAllegroReorientEnv
    :members:
 
+Differentiable Shadow hand cube reorientation task
+--------------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_reorient
+
+A Shadow hand in-hand cube reorientation task ported from the Isaac Lab v3
+formulation, with twenty motors driving the coupled finger joints.
+
+.. autosummary::
+
+   DiffShadowReorientEnv
+
+.. autoclass:: DiffShadowReorientEnv
+   :members:
+
+Differentiable Shadow hand camera reorientation task
+----------------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_reorient_camera
+
+The Shadow hand reorientation task observed through a task-owned camera: a
+ray-cast image is encoded into cube-pose features. The image is drawn without
+gradients, as in the Isaac Lab task.
+
+.. autosummary::
+
+   DiffShadowReorientCameraEnv
+
+.. autoclass:: DiffShadowReorientCameraEnv
+   :members:
+
+Differentiable Shadow hand handover task
+----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_handover
+
+Two Shadow hands passing an object, ported from the Isaac Lab v3 formulation.
+
+.. autosummary::
+
+   DiffShadowHandoverEnv
+
+.. autoclass:: DiffShadowHandoverEnv
+   :members:
+
 Differentiable cart double pendulum task
 ----------------------------------------
 
