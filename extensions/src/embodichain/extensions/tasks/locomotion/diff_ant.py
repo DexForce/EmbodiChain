@@ -47,18 +47,13 @@ class DiffAntEnv(DiffWalkEnv):
     COMMAND = (75.0,) * 8
     GEAR = (1.0,) * 8
     REST = (0.0, 0.785398, 0.0, -0.785398, 0.0, -0.785398, 0.0, 0.785398)
-    FEET = ("front_left_foot", "front_right_foot", "left_back_foot", "right_back_foot")
-    FOOT_FRAMES = (
-        (0.38268343, 0.0, 0.0, 0.92387953),
-        (0.92387953, 0.0, 0.0, 0.38268343),
-    ) * 2
     FLOOR = 0.31
     ALIVE = 0.5
     FALL_PENALTY = 2.0
     EFFORT_COST = 0.005
-    POWER_COST = 0.05
+    # Isaac Lab weighs the joint power by 0.05 after scaling the joint rate by 0.2.
+    POWER_COST = 0.01
     LIMIT_COST = 0.1
     LIMIT_START = 0.99
     TURN_RATE_SCALE = 1.0
     JOINT_RATE_SCALE = 0.2
-    WRENCH_SCALE = 0.1

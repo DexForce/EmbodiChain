@@ -194,7 +194,7 @@ TASK_CONFIGS = (
     (
         "DiffArlHover-v1",
         TASKS_ROOT / "classic_control" / "diff_arl_hover",
-        ("shac", "shac_eager", "apg"),
+        ("shac", "shac_eager", "ppo", "apg"),
     ),
     (
         "DiffCartPoleCamera-v1",
@@ -215,7 +215,7 @@ TASK_CONFIGS = (
     (
         "DiffHumanoid-v1",
         TASKS_ROOT / "locomotion" / "diff_humanoid",
-        ("shac", "ppo"),
+        ("shac", "shac_eager", "ppo", "apg"),
     ),
 )
 

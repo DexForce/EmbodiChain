@@ -19,7 +19,6 @@
 # Task equations adapted from Isaac Lab v3.0.0 (BSD-3-Clause).
 from __future__ import annotations
 
-import copy
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -65,9 +64,10 @@ def _rotation(quat: torch.Tensor) -> torch.Tensor:
 class DiffWalkEnv(DifferentiableEnv):
     """Run toward a far target along world x with a floating-base walker.
 
-    A subclass names its URDF, the joints in policy order, the drive target per
-    unit action and the feet whose incoming wrench is observed. An episode ends
-    early when the torso drops below ``FLOOR`` and succeeds at the time limit.
+    A subclass names its URDF, the joints in policy order and the drive target
+    per unit action. An episode starts from the rest pose and ends early when
+    the torso drops below ``FLOOR``. It succeeds when it reaches the time limit
+    at least ``ADVANCE`` metres further along world x than it started.
     """
 
     _supports_replay = True
@@ -79,11 +79,6 @@ class DiffWalkEnv(DifferentiableEnv):
     #: Relative motor strength, per joint, used by the power and limit costs.
     GEAR: ClassVar[tuple[float, ...]]
     REST: ClassVar[tuple[float, ...]]
-    FEET: ClassVar[tuple[str, ...]]
-    #: Sensor frame of each foot in its link frame, as WXYZ quaternions.
-    FOOT_FRAMES: ClassVar[tuple[tuple[float, float, float, float], ...]]
-    #: Sensor origin offset along the foot link z axis.
-    FOOT_OFFSET: ClassVar[float] = 0.0
     FLOOR: ClassVar[float]
     ALIVE: ClassVar[float]
     FALL_PENALTY: ClassVar[float]
@@ -93,8 +88,12 @@ class DiffWalkEnv(DifferentiableEnv):
     LIMIT_START: ClassVar[float]
     TURN_RATE_SCALE: ClassVar[float]
     JOINT_RATE_SCALE: ClassVar[float]
-    WRENCH_SCALE: ClassVar[float]
     TARGET: ClassVar[tuple[float, float]] = (1000.0, 0.0)
+    #: Weight of the speed towards the target. Isaac Lab divides the distance
+    #: covered in one control step by the physics step, which is half of it.
+    PROGRESS: ClassVar[float] = 2.0
+    #: Distance along world x that counts as running, 1 m/s over the episode.
+    ADVANCE: ClassVar[float] = 15.0
 
     def _setup_scene(self, **kwargs: Any) -> None:
         if self.cfg.sim_cfg.ground_plane_attrs is None:
@@ -143,29 +142,15 @@ class DiffWalkEnv(DifferentiableEnv):
         )
         new = lambda values: torch.tensor(values, device=self.device)
         self._command, self._gear = new(self.COMMAND), new(self.GEAR)
-        # Bodies of the compiled model follow the world body, one after the movable slot.
-        self._feet = new([view.body_wrench_slot(f) + 1 for f in self.FEET])
-        self._foot_frame = _rotation(new(self.FOOT_FRAMES))
         self._goal = new(self.TARGET)
         self._control_dt = self.cfg.sim_steps_per_control * float(
             self.sim.sim_config.physics_dt
         )
         home = view.mujoco_state(self._state).detach().clone()
         home[:, self._qadr] = new(self.REST)
-        # The engine turns on fixed-order sums, and those read a counter back to
-        # the host, which a captured step forbids. The foot wrench is only
-        # observed, so it is computed with the ordinary sums on a model view
-        # that leaves the engine's own model untouched. The view has no handle
-        # for the solver model, so it is taken from the solver.
-        model = service.adjoint._solver.mujoco_solver.mjw_model
-        self._wrench_model = copy.copy(model)
-        self._wrench_model.opt = copy.copy(model.opt)
-        self._wrench_model.opt.deterministic = 0
         # A host float: reading a tensor element is not allowed in a captured step.
         self._stand_height = float(home[0, 2])
         self._home = home
-        # Load the kernels of the wrench read before any step is captured.
-        self._foot_wrench()
 
     def _initial_physical_state(
         self,
@@ -173,18 +158,9 @@ class DiffWalkEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        del ids, base
-        count = len(self.JOINTS)
-        draw = (
-            2.0
-            * torch.rand((self.num_envs, 2 * count), device=self.device, generator=rng)
-            - 1.0
-        )
-        state = self._home.clone()
-        rest = self._home[:, self._qadr]
-        state[:, self._qadr] = (rest + 0.2 * draw[:, :count]).clamp(self._lo, self._hi)
-        state[:, self._dadr] = 0.1 * draw[:, count:]
-        return self._functional_state_from_mujoco(state)
+        del ids, rng, base
+        # Isaac Lab resets the walkers to the rest pose without randomization.
+        return self._functional_state_from_mujoco(self._home.clone())
 
     def _initial_task_state(
         self, ids: torch.Tensor, rng: torch.Generator | None
@@ -194,7 +170,6 @@ class DiffWalkEnv(DifferentiableEnv):
         return {
             "steps": zeros(ids.numel()),
             "action": zeros(ids.numel(), len(self.JOINTS)),
-            "foot_wrench": zeros(ids.numel(), 6 * len(self.FEET)),
         }
 
     def reference_ctrl(self, action: torch.Tensor) -> torch.Tensor:
@@ -207,34 +182,6 @@ class DiffWalkEnv(DifferentiableEnv):
         del state
         target = action.clamp(-1.0, 1.0) * self._command
         return {"target": target[:, self._column]}
-
-    @torch.no_grad()
-    def _foot_wrench(self) -> torch.Tensor:
-        """Read the wrench each foot receives from its parent, in the sensor frame."""
-        import mujoco_warp as mjw
-        import warp as wp
-
-        adjoint = self._executor.service.adjoint
-        data = adjoint._solver.mujoco_solver.mjw_data
-        caller = torch.cuda.current_stream()
-        stream = (
-            adjoint._warp_stream
-            if caller == adjoint.capture_stream
-            else wp.stream_from_torch(caller)
-        )
-        with wp.ScopedStream(stream, sync_enter=False, sync_exit=False):
-            mjw.rne_postconstraint(self._wrench_model, data)
-        feet = len(self.FEET)
-        wrench = wp.to_torch(data.cfrc_int).index_select(1, self._feet)
-        rot = wp.to_torch(data.xmat).index_select(1, self._feet)
-        rot = rot.view(self.num_envs, feet, 3, 3)
-        # Move the wrench from the subtree centre of mass to the sensor origin.
-        centre = wp.to_torch(data.subtree_com)[:, 1:2]
-        origin = wp.to_torch(data.xpos).index_select(1, self._feet)
-        origin = origin + self.FOOT_OFFSET * rot[:, :, :, 2]
-        torque, force = wrench.split(3, -1)
-        torque = torque + torch.linalg.cross(centre - origin, force)
-        return (torch.stack((force, torque), 2) @ (rot @ self._foot_frame)).flatten(1)
 
     def _features(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         rot = _rotation(x[:, 3:7])
@@ -262,7 +209,6 @@ class DiffWalkEnv(DifferentiableEnv):
                 torch.stack((yaw, roll, bearing, rot[:, 2, 2], heading), 1),
                 joint,
                 x[:, self._dadr] * self.JOINT_RATE_SCALE,
-                task["foot_wrench"] * self.WRENCH_SCALE,
                 task["action"],
             ),
             1,
@@ -299,7 +245,7 @@ class DiffWalkEnv(DifferentiableEnv):
         power = (action * x[:, self._dadr] * self._gear).abs().sum(1)
         over = ((joint.abs() - self.LIMIT_START) / (1.0 - self.LIMIT_START)).relu()
         score = (
-            progress
+            self.PROGRESS * progress
             + self.ALIVE * (~fell).float()
             - self.ALIVE * soft_bound(height, self._stand_height, self.FLOOR)
             + 0.1 * upright
@@ -311,10 +257,11 @@ class DiffWalkEnv(DifferentiableEnv):
             + self.LIMIT_COST * (over * self._gear).sum(1)
         )
         reward = (score - cost) * self._control_dt - self.FALL_PENALTY * fell.float()
-        next_task = {
-            "steps": steps,
-            "action": action,
-            "foot_wrench": self._foot_wrench(),
+        next_task = {"steps": steps, "action": action}
+        forward = (x[:, 0] - self._home[:, 0]).detach()
+        info = {
+            "success": timeout & ~fell & (forward >= self.ADVANCE),
+            "height": height.detach(),
+            "forward": forward,
         }
-        info = {"success": (timeout & ~fell).detach(), "height": height.detach()}
         return reward, fell, torch.zeros_like(fell), next_task, info

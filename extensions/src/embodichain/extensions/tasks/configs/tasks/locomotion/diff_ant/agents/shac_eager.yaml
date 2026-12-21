@@ -5,8 +5,8 @@ trainer:
   seed: 0
   device: cuda:0
   num_envs: 4096
-  iterations: 2000
-  total_timesteps: 131072000
+  iterations: 8000
+  total_timesteps: 524288000
   segment_length: 16
   update_horizon: 16
   deterministic_actions: false
