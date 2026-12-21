@@ -74,7 +74,11 @@ def main(args):
         physics_cfg=physics_cfg_for_backend(args.physics),
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     rigid_obj: RigidObject = sim.add_rigid_object(
         cfg=RigidObjectCfg(
@@ -155,8 +159,6 @@ def main(args):
             plt.show()
     except KeyboardInterrupt:
         pass
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

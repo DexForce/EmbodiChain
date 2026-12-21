@@ -61,10 +61,7 @@ def test_hand_open_close_stays_bounded(
     args = tutorial.build_parser().parse_args(
         ["--physics", backend, "--headless", "--max-steps", "800"]
     )
-    try:
-        tutorial.main(args)
-    finally:
-        tutorial.SimulationManager.flush_cleanup_queue()
+    tutorial.main(args)
 
     qpos = torch.stack(samples)
     target = torch.stack(targets)

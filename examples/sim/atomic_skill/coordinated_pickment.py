@@ -74,7 +74,6 @@ from examples.sim.atomic_skill.support import (
     get_hand_open_close_qpos,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 
 PICKMENT_ASSET_ROOT = "CoordinatedPlacementAndPickment"
@@ -554,7 +553,7 @@ def run_coordinated_pickment_demo(
 def main() -> None:
     """Run the coordinated pickment demo."""
     args = parse_arguments()
-    sim = create_tutorial_simulation(
+    with create_tutorial_simulation(
         args,
         arena_space=3.0,
         newton_solver_options=(
@@ -567,7 +566,11 @@ def main() -> None:
             and args.object == "plastic_tray"
             else None
         ),
-    )
+    ) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     use_vbd_grasp = (
         args.robot == "ur5"
         and args.object == "plastic_tray"
@@ -582,4 +585,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

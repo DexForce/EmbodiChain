@@ -22,6 +22,8 @@ This walkthrough exposes the typed application code that composes those skills.
 
 from __future__ import annotations
 
+import argparse
+
 import sys
 from pathlib import Path
 
@@ -29,6 +31,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
     GraspGoal,
@@ -52,7 +55,6 @@ from examples.sim.atomic_skill.support import (
     initialize_pre_pick_robot_pose,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 
 
@@ -64,7 +66,11 @@ def main() -> None:
     args = parser.parse_args()
 
     # -- Scene setup --
-    sim = create_tutorial_simulation(args)
+    with create_tutorial_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot, tcp_point="grasp")
     obj = scene.create_pick_object(sim)
     sim.prepare()
@@ -135,4 +141,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

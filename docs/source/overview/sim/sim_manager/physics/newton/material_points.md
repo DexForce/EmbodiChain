@@ -46,7 +46,7 @@ from embodichain.lab.sim.cfg import (
     VolumeDeformableObjectCfg,
 )
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         render_cfg=RenderCfg(renderer="no-render"),
@@ -68,8 +68,7 @@ sim = SimulationManager(
             },
         ),
     )
-)
-try:
+) as sim:
     material = sim.add_deformable_object(
         VolumeDeformableObjectCfg(
             uid="material",
@@ -85,9 +84,6 @@ try:
     sim.update(step=1, render_final_step=False)
     state = material.data.nodal_state_w  # (1, 8, 6)
     sim.reset_objects_state(env_ids=[0])
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 Use `data.nodal_pos_w` for world-space particle positions with shape

@@ -387,7 +387,7 @@ def main(argv: list[str] | None = None) -> None:
     execute_init_hooks()
     env_cfg, gym_config, action_config = build_env_cfg_from_args(args)
     env = gymnasium.make(id=gym_config["id"], cfg=env_cfg, **action_config)
-    try:
+    with env.unwrapped.sim, env:
         for candidate_index in candidate_indices:
             reset_params: dict[str, object] = {}
             batch_size = int(env.unwrapped.num_envs)
@@ -511,8 +511,6 @@ def main(argv: list[str] | None = None) -> None:
                     except ValueError:
                         scheduler.cancel()
                         break
-    finally:
-        env.close()
     if args.concat_video:
         if not args.save_video:
             raise ValueError("--concat-video requires --save-video")

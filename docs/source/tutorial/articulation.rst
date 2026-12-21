@@ -36,8 +36,8 @@ with native or browser visualization.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_articulation.py
    :language: python
-   :start-at: def create_articulation
-   :end-at: sim = SimulationManager(sim_cfg)
+   :start-at: def main(
+   :end-at: articulation = create_articulation(sim, asset=args.asset)
 
 Loading the URDF
 ----------------

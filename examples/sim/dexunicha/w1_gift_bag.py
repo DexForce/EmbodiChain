@@ -324,18 +324,14 @@ def main() -> None:
         parser.error(f"W1 URDF not found: {args.w1_urdf}")
     ref = _reference()
     with TemporaryDirectory(prefix="cha_w1_") as directory:
-        sim = simulation(
+        with simulation(
             headless=args.headless,
             visualization=visualization_cfg_from_args(args),
             video=args.video,
             graph=not args.no_cuda_graph,
             gift=True,
-        )
-        try:
+        ) as sim:
             _run(sim, ref, args.w1_urdf, Path(directory), args.steps, args.video)
-        finally:
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

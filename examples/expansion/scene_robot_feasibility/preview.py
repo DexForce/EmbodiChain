@@ -236,11 +236,10 @@ def _matrices(
 def _preview_data(
     config: dict, root: Path, atlas: Any, baseline: dict, config_directory: Path
 ) -> dict:
-    from embodichain.lab.sim import SimulationManager
 
     owned = _asset_environment(config, config_directory)
     env = getattr(owned, "unwrapped", owned)
-    try:
+    with env.sim, owned:
         env.reset(options={"save_data": False})
         if len(env.sim.get_robot_uid_list()) != 1:
             raise ValueError("Preview supports one robot, including composed dual arms")
@@ -371,11 +370,6 @@ def _preview_data(
                 "variables": atlas.request.variables,
             }
         )
-    finally:
-        try:
-            owned.close()
-        finally:
-            SimulationManager.flush_cleanup_queue()
 
 
 def main() -> None:

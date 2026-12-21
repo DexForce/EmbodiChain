@@ -144,10 +144,12 @@ RL deployments set `episode_context_in_info: false` in their environment configs
 explicit `episode_context.snapshot()` remains available. Row UUIDs/segments remain
 independently owned; see [scene expansion](../scene-expansion/scene-expansion.md).
 
-Failed constructors defer native cleanup and preserve the original error.
-Finalize initialized dataset managers first, release scene locals/tracebacks,
-then drain the simulation cleanup queue. Never flush while a failed constructor's
-traceback can still retain unregistered native children.
+For a standalone Gym loop, `with env.unwrapped.sim, env:` lets Gym finalize
+recorders before the manager releases its World. See the
+[simulation lifecycle](../simulation-system/lifecycle.md) for ownership.
+Failed Gym constructors defer native cleanup after successful manager creation
+and preserve the original error. Finalize initialized dataset managers first,
+release scene locals and tracebacks, then drain deferred requests at the host.
 
 ## Change sites and focused validation
 

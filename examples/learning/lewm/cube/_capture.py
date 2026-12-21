@@ -29,7 +29,6 @@ from typing import Any
 import h5py
 import numpy as np
 
-from embodichain.lab.sim import SimulationManager
 
 from .._official_eval import _native_state
 from .._official_native import _make_cube, _NATIVE_RENDER, _pixels, _query_metadata
@@ -61,7 +60,6 @@ def _episode_splits(resources: _CubeResources) -> dict[str, list[int]]:
 
 def _close_pairs() -> None:
     _env.close()
-    SimulationManager.flush_cleanup_queue()
     _source.close()
 
 

@@ -29,7 +29,6 @@ import h5py
 import numpy as np
 import torch
 
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.cfg import DenoisingCfg, RenderCfg
 
 from .cube._env import OGBenchCubeCfg, OGBenchCubeEnv
@@ -294,7 +293,6 @@ def evaluate_dexuni_cube(
             print(progress, flush=True)
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
 
     np.savez_compressed(
         output / "trace.npz",

@@ -306,9 +306,10 @@ if __name__ == "__main__":
     # Create the Gym environment
     env = gym.make("ModularEnv-v1", cfg=env_cfg)
 
-    for i in range(5):
-        obs, info = env.reset()
+    with env.unwrapped.sim, env:
+        for i in range(5):
+            obs, info = env.reset()
 
-        for i in range(100):
-            action = torch.zeros(env.action_space.shape, dtype=torch.float32)
-            obs, reward, done, truncated, info = env.step(action)
+            for i in range(100):
+                action = torch.zeros(env.action_space.shape, dtype=torch.float32)
+                obs, reward, done, truncated, info = env.step(action)

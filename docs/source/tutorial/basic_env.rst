@@ -171,6 +171,11 @@ The script demonstrates:
 2. **Episode Loop**: Running multiple episodes with random actions
 3. **Performance Monitoring**: Calculating frames per second (FPS)
 
+The loop runs inside ``with env.unwrapped.sim, env:``. Python closes the Gym
+environment first, so recorders can finish writing while the scene is still
+available. The outer context then releases the simulation and returns control
+to the script.
+
 Key Features Demonstrated
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 

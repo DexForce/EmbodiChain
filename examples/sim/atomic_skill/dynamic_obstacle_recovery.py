@@ -67,7 +67,6 @@ from examples.sim.atomic_skill.support import (
     draw_axis_marker,
     prepare_tutorial_scene,
     publish_tutorial_scene,
-    run_tutorial,
     serve_tutorial_scene,
     start_auto_play_recording,
     stop_auto_play_recording,
@@ -444,7 +443,11 @@ def main() -> None:
             "dynamic_obstacle_recovery requires --planner curobo because "
             "the demo updates a live collision world during execution."
         )
-    sim = create_tutorial_simulation(args)
+    with create_tutorial_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot)
     obstacle = sim.add_rigid_object(
         cfg=RigidObjectCfg(
@@ -790,4 +793,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

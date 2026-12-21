@@ -57,15 +57,14 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.shapes import CubeCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         device="cpu",
         num_envs=2,
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     cube = sim.add_rigid_object(
         RigidObjectCfg(
             uid="cube",
@@ -80,9 +79,6 @@ try:
     selected_pose[:, 2] += 0.1
     cube.set_local_pose(selected_pose, env_ids=[0])
     sim.update(step=1, render_final_step=False)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ### USD Import

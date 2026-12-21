@@ -46,15 +46,14 @@ from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import RenderCfg, RigidObjectCfg, RigidObjectGroupCfg
 from embodichain.lab.sim.shapes import CubeCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         device="cpu",
         num_envs=2,
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     group = sim.add_rigid_object_group(
         RigidObjectGroupCfg(
             uid="blocks",
@@ -74,9 +73,6 @@ try:
     target = torch.tensor([[[0.0, 0.0, 0.5, 0, 0, 0, 1]]], device=sim.device)
     group.set_local_pose(target, env_ids=[0], obj_ids=[0])
     sim.update(step=1, render_final_step=False)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ## Rigid Object Group — Common Methods & Attributes

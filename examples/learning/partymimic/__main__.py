@@ -148,7 +148,7 @@ def _run(
             **mujoco_options,
         }
     resolution = _VIDEO_RESOLUTION
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             num_envs=1,
             headless=True,
@@ -170,9 +170,8 @@ def _run(
                 solver_cfg=solver_cfg,
             ),
         )
-    )
-    camera = None
-    try:
+    ) as sim:
+        camera = None
         assets = sim.add_usd(
             UsdImportCfg(name="rp1_carry", source=UsdSourceCfg(file_path=str(usd)))
         )
@@ -519,9 +518,6 @@ def _run(
                 and (swing_contacts is None or swing_contacts.passed)
             ),
         }
-    finally:
-        camera = None
-        sim.destroy(exit_process=False)
 
 
 def _verify_payload_welds(
@@ -708,7 +704,6 @@ def main(argv: list[str] | None = None) -> None:
     import onnxruntime as ort
 
     from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
-    from embodichain.lab.sim import SimulationManager
 
     provenance_path = args.policy.with_suffix(".provenance.json")
     provenance = (
@@ -731,10 +726,7 @@ def main(argv: list[str] | None = None) -> None:
     policy = PartyMimicPolicy.from_onnx(args.policy)
     try:
         for scenario in scenarios:
-            try:
-                result = _run(args, scenario, policy)
-            finally:
-                SimulationManager.flush_cleanup_queue()
+            result = _run(args, scenario, policy)
             results.append(result)
             print(json.dumps(result), flush=True)
     finally:

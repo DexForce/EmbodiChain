@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     Affordance,
     ControlPartCommandProfile,
@@ -38,7 +39,7 @@ from .support import (
     clone_local_pose_from_first_env,
     create_curobo_motion_generator,
     create_tutorial_rigid_body_physics,
-    create_tutorial_simulation,
+    sample_simulation,
     get_hand_open_close_qpos,
     prepare_tutorial_scene,
     replay_trajectory,
@@ -49,7 +50,11 @@ __all__: list[str] = []
 
 def run(args: argparse.Namespace) -> None:
     """Plan and replay the reference cube's constrained pushing path."""
-    sim = create_tutorial_simulation(args)
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot, tcp_point="grasp")
     obj = sim.add_rigid_object(
         cfg=RigidObjectCfg(

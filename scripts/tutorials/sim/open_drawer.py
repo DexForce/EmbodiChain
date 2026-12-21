@@ -577,7 +577,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     torch.manual_seed(seed)
 
     # Construct the World without a window so Spawn can finish first.
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             width=RECORD_WIDTH,
             height=RECORD_HEIGHT,
@@ -590,9 +590,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             render_cfg=RenderCfg(renderer=args.renderer),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-
-    try:
+    ) as sim:
         robot, drawer = create_scene(sim)
 
         sim.prepare()
@@ -632,15 +630,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         )
         if args.hold_steps:
             sim.update(step=args.hold_steps)
-    finally:
-        if sim.is_window_recording():
-            sim.stop_window_record()
-        sim.wait_window_record_saves()
-        sim.destroy(exit_process=False)
 
 
 if __name__ == "__main__":
-    try:
-        main(_cli_args)
-    finally:
-        SimulationManager.flush_cleanup_queue()
+    main(_cli_args)

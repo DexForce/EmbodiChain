@@ -199,6 +199,11 @@ The script demonstrates the complete workflow:
 2. **Registration**: Uses the registered environment ID
 3. **Execution**: Runs episodes with zero actions to observe automatic behaviors
 
+The loop runs inside ``with env.unwrapped.sim, env:``. Python closes the Gym
+environment first, so recorders can finish writing while the scene is still
+available. The outer context then releases the simulation and returns control
+to the script.
+
 
 Manager System Benefits
 ~~~~~~~~~~~~~~~~~~~~~~~

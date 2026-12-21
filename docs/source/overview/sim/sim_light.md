@@ -43,7 +43,7 @@ import torch
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import LightCfg, RenderCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         device="cpu",
@@ -51,8 +51,7 @@ sim = SimulationManager(
         render_cfg=RenderCfg(renderer="hybrid"),
         startup_summary="full",
     )
-)
-try:
+) as sim:
     sun = sim.add_light(
         LightCfg(
             uid="global_sun",
@@ -74,9 +73,6 @@ try:
     assert sun.num_instances == 1
     assert fill.num_instances == 2
     sim.update(step=1, render_final_step=False)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ## Runtime operations

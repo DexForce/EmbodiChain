@@ -58,7 +58,7 @@ import torch
 
 from embodichain.lab.gym.envs import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.envs.demo import execute_demo_episode
-from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim import SimulationManagerCfg
 from embodichain.lab.sim.atomic_skills import (
     SkillOptions,
     AtomicSkillEngine,
@@ -302,7 +302,7 @@ def main(args: argparse.Namespace) -> None:
         cfg,
         task_program_adapter_factory=SimulationTaskProgramAdapterFactory(registration),
     )
-    try:
+    with env.sim, env:
         env.reset()
         arm_ids = env.robot.get_joint_ids(name="arm")
         start = env.robot.compute_fk(
@@ -324,9 +324,6 @@ def main(args: argparse.Namespace) -> None:
             or not bool((error < _RETURN_TOLERANCE).all())
         ):
             raise RuntimeError("The end-effector motion did not complete its loop.")
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

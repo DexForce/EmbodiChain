@@ -255,7 +255,7 @@ def run(root):
     cfg = config_to_cfg(load_config(path), source_path=path)
     cfg.sim_cfg.headless = True
     env = build_env(load_config(path)["id"], cfg)
-    try:
+    with env.unwrapped.sim, env:
         env.reset(seed=7, options={"save_data": False})
         samples = []
 
@@ -347,8 +347,6 @@ def run(root):
             raise ValueError(
                 "Stack not accepted; inspect execution and terminal reports"
             )
-    finally:
-        env.close(exit_process=False)
 
 
 if __name__ == "__main__":

@@ -80,7 +80,11 @@ def main(args: argparse.Namespace | None = None) -> None:
     )
 
     # Create the simulation instance
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     physics_attrs = RigidBodyPhysicsCfg.from_dict(
         {
@@ -165,10 +169,6 @@ def run_simulation(sim: SimulationManager):
 
     except KeyboardInterrupt:
         print("\n[INFO]: Stopping simulation...")
-    finally:
-        # Clean up resources
-        sim.destroy()
-        print("[INFO]: Simulation terminated successfully")
 
 
 if __name__ == "__main__":

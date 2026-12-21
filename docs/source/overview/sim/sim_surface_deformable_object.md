@@ -88,7 +88,7 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.shapes import MeshCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         physics_cfg=NewtonPhysicsCfg(
@@ -96,8 +96,7 @@ sim = SimulationManager(
         ),
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     cloth = sim.add_deformable_object(
         SurfaceDeformableObjectCfg(
             uid="cloth",
@@ -115,9 +114,6 @@ try:
     sim.prepare()
     sim.update(step=1, render_final_step=False)
     state = cloth.data.nodal_state_w  # (1, 4, 6)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 (cloth-object-class)=

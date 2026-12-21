@@ -92,7 +92,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     if not math.isfinite(args.fps) or args.fps <= 0.0:
         raise ValueError("--fps must be a positive finite number.")
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=args.headless,
             **_demo_device_kwargs(args),
@@ -102,8 +102,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             physics_cfg=physics_cfg_for_backend(args.physics),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-    try:
+    ) as sim:
         marker = sim.add_marker_group(
             MarkerGroupCfg(
                 name="built_in_markers",
@@ -190,8 +189,6 @@ def main(args: argparse.Namespace | None = None) -> None:
             time.sleep(max(0.0, next_frame - time.perf_counter()))
         marker.remove()
         world_frame.remove()
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

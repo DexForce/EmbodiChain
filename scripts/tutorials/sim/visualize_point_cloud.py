@@ -140,7 +140,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     """Create the RGB point cloud and display or render it once."""
     args = parse_args()
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             width=FRAME_WIDTH,
             height=FRAME_HEIGHT,
@@ -148,7 +148,11 @@ def main() -> None:
             physics_cfg=NewtonPhysicsCfg(),
             visualization=visualization_cfg_from_args(args),
         )
-    )
+    ) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     try:
         points, colors = build_demo_point_cloud()
         sim.visualize_point_cloud(
@@ -178,9 +182,6 @@ def main() -> None:
             time.sleep(1.0 / 60.0)
     except KeyboardInterrupt:
         logger.log_info("Stopping point-cloud viewer.")
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

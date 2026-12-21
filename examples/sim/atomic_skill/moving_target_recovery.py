@@ -69,7 +69,6 @@ from examples.sim.atomic_skill.support import (
     initialize_pre_pick_robot_pose,
     make_top_down_eef_pose,
     prepare_tutorial_scene,
-    run_tutorial,
     serve_tutorial_scene,
     start_auto_play_recording,
     stop_auto_play_recording,
@@ -254,7 +253,11 @@ def parse_arguments() -> argparse.Namespace:
 def main() -> None:
     """Replan a late-bound PickUp request and lift the relocated cube."""
     args = parse_arguments()
-    sim = create_tutorial_simulation(args)
+    with create_tutorial_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot)
     target = _create_moving_target(sim)
     sim.prepare()
@@ -514,4 +517,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

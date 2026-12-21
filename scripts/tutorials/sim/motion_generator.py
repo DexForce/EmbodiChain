@@ -245,7 +245,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     np.set_printoptions(precision=5, suppress=True)
     torch.set_printoptions(precision=5, sci_mode=False)
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             width=RECORD_WIDTH,
             height=RECORD_HEIGHT,
@@ -258,22 +258,20 @@ def main(args: argparse.Namespace | None = None) -> None:
             arena_space=args.arena_space,
             visualization=visualization_cfg_from_args(args),
         )
-    )
+    ) as sim:
+        robot: Robot = sim.add_robot(cfg=CobotMagicCfg.from_dict({"uid": "CobotMagic"}))
+        arm_name = "left_arm"
 
-    robot: Robot = sim.add_robot(cfg=CobotMagicCfg.from_dict({"uid": "CobotMagic"}))
-    arm_name = "left_arm"
+        sim.prepare()
 
-    sim.prepare()
+        if not args.headless or getattr(args, "web", False):
+            sim.open_viewer()
 
-    if not args.headless or getattr(args, "web", False):
-        sim.open_viewer()
+        print(
+            f"[INFO]: Running motion generator tutorial with {sim.num_envs} environment(s)"
+        )
 
-    print(
-        f"[INFO]: Running motion generator tutorial with {sim.num_envs} environment(s)"
-    )
-
-    recording_started = start_headless_recording(sim, args)
-    try:
+        recording_started = start_headless_recording(sim, args)
         qpos_list, xpos_list = create_demo_trajectory(
             robot=robot,
             arm_name=arm_name,
@@ -337,11 +335,6 @@ def main(args: argparse.Namespace | None = None) -> None:
             qvel_trajectory=cartesian_plan.velocities,
             dt=cartesian_plan.dt,
         )
-    finally:
-        if sim.is_window_recording():
-            sim.stop_window_record()
-            sim.wait_window_record_saves()
-        sim.destroy()
 
 
 if __name__ == "__main__":

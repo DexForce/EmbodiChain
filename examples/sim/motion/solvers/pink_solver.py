@@ -46,7 +46,11 @@ def main(visualization: VisualizationCfg | None = None) -> None:
         device=device,
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     # Load robot URDF file
     urdf = get_data_path("Rokae/SR5/SR5.urdf")
@@ -89,7 +93,6 @@ def main(visualization: VisualizationCfg | None = None) -> None:
     )
     qpos = qpos.unsqueeze(0)
     robot.set_qpos(qpos=qpos, joint_ids=robot.get_joint_ids("main_arm"))
-    import time
 
     sim.update(step=round(3.0 / sim.sim_config.physics_dt))
     fk_xpos = robot.compute_fk(qpos=qpos, name=arm_name, to_matrix=True)
@@ -112,7 +115,6 @@ def main(visualization: VisualizationCfg | None = None) -> None:
 
     qpos = ik_qpos
     res, ik_qpos = robot.compute_ik(pose=end_pose, joint_seed=qpos, name=arm_name)
-    import time
 
     a = time.time()
     if ik_qpos.dim() == 3:

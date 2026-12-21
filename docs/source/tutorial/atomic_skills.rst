@@ -172,7 +172,7 @@ step physics or establish that the real grasp succeeded:
 The host subsequently passes ``compiled.trajectory`` to the shared
 ``replay_trajectory()`` helper. Its arrival intervals determine the simulation
 steps. The source script shows the complete setup, lift-boundary callback,
-terminal hold and ``run_tutorial()`` resource-cleanup boundary.
+terminal hold and automatic cleanup when the simulation context exits.
 
 Two arms: one HandOver invocation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

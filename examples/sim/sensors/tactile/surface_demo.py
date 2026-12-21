@@ -56,7 +56,7 @@ def collect_samples(args: Namespace) -> list[Sample]:
     if not hasattr(Scene, "get_hydroelastic_contact_capabilities"):
         raise RuntimeError("Install a DexSim SDK with completed hydroelastic surfaces.")
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -85,8 +85,7 @@ def collect_samples(args: Namespace) -> list[Sample]:
                 ),
             ),
         )
-    )
-    try:
+    ) as sim:
         for uid, body_type, size, z in (
             ("pad_body", "static", _PAD_SIZE, _PAD_TOP - _PAD_SIZE[2] / 2),
             ("tool", "dynamic", _TOOL_SIZE, _PAD_TOP + _TOOL_SIZE[2] / 2 + 0.02),
@@ -158,8 +157,6 @@ def collect_samples(args: Namespace) -> list[Sample]:
             sample["camera_rgb"] = capture_rgb(sim, camera)
             samples.append(sample)
         return samples
-    finally:
-        sim.destroy(exit_process=False)
 
 
 def draw_sample(
