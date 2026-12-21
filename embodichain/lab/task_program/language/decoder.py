@@ -1043,6 +1043,7 @@ def _decode_program_node(
                     "kind",
                     "name",
                     "steps",
+                    "wait_before",
                     "post",
                     "validators",
                     "instruction",
@@ -1090,6 +1091,15 @@ def _decode_program_node(
                 path=(*path, "steps"),
                 target_ids=target_ids,
                 depth=depth + 1,
+            ),
+            wait_before=(
+                _decode_post_policy(
+                    mapping["wait_before"],
+                    path=(*path, "wait_before"),
+                    target_ids=target_ids,
+                )
+                if mapping.get("wait_before") is not None
+                else None
             ),
             post=post,
             validators=validators,
@@ -1273,8 +1283,13 @@ def validate_task_program(
                         path=(*call_path, "inside"),
                     )
         elif type(node) is SegmentCfg:
-            for index, post in enumerate(node.post):
-                post_path = (*path, "post", index)
+            policies = [
+                ((*path, "post", index), policy)
+                for index, policy in enumerate(node.post)
+            ]
+            if node.wait_before is not None:
+                policies.insert(0, ((*path, "wait_before"), node.wait_before))
+            for post_path, post in policies:
                 _call_context(
                     context.validate_post_policy,
                     post,

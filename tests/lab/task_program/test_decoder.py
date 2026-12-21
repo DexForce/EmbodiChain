@@ -142,6 +142,18 @@ def _invoke(call: dict[str, object]) -> dict[str, object]:
     return {"kind": "invoke", "call": call}
 
 
+def test_segment_wait_before_keeps_post_policy_order() -> None:
+    data = _program_data()
+    data["program"]["body"]["wait_before"] = {
+        "kind": "wait_stable",
+        "entity": "cube",
+        "preset": "arrival",
+    }
+    segment = decode_task_program(data).program.body
+    assert segment.wait_before.preset == "arrival"
+    assert [policy.preset for policy in segment.post] == ["rigid_object"]
+
+
 def test_decoder_builds_owned_repeated_cube_ast() -> None:
     data = _program_data()
 

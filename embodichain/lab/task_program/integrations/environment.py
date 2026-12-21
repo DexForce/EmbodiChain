@@ -1141,12 +1141,12 @@ class TaskProgramEnvironmentAdapter:
         if type(program) is not CompiledTaskProgram:
             raise TypeError("program must be exactly CompiledTaskProgram.")
         for segment in program.iter_segments():
-            if segment.post_policies and self._post_policy_port is None:
+            if segment.boundary_policies and self._post_policy_port is None:
                 raise TaskProgramBridgeError(
                     f"Segment {segment.segment_id!r} declares post-policies, but no "
                     "SegmentPostPolicyPort was installed."
                 )
-            for policy in segment.post_policies:
+            for policy in segment.boundary_policies:
                 assert self._post_policy_port is not None
                 self._post_policy_port.validate_policy(policy, segment=segment)
             if segment.validators and self._validator_port is None:

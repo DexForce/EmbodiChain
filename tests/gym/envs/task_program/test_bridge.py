@@ -263,6 +263,7 @@ class _FakeSegment:
     )
     source_path: tuple[object, ...] = ("program", "steps", 0)
     post_policies: tuple[object, ...] = ()
+    wait_before: object | None = None
     validators: tuple[object, ...] = ()
     parallel_block: object | None = None
     implicit: bool = False
@@ -2280,6 +2281,39 @@ def test_post_policy_receives_only_rows_surviving_partial_runtime_failure() -> N
     assert post_port.active_masks[0].tolist() == [True, False]
     assert demo_segment.metadata["post_policies"][0]["result_mask"] == [True, False]
     assert demo_segment.validator().tolist() == [True, False]
+
+
+@pytest.mark.parametrize("settled", [[True, False], [False, False]])
+def test_wait_before_gates_planning_on_live_rows(settled: list[bool]) -> None:
+    """Observe the entry wait through Gym before starting any semantic call."""
+
+    class ArrivalPort(_PostPolicyPort):
+        def post_policy_result(
+            self, policy: object, *, segment: object
+        ) -> torch.Tensor:
+            return torch.tensor(settled)
+
+    port = ArrivalPort(torch.zeros(BATCH_SIZE, ROBOT_DOF))
+    bridge, runtime, clock = _bridge(
+        duration=STEP_DT,
+        segment=_FakeSegment(wait_before=object()),
+        post_policy_port=port,
+    )
+    segment = next(bridge.iter_segments())
+    actions = iter(segment.actions)
+    first = next(actions)
+    assert first.metadata["bridge_action_kind"] == "program_pre_policy"
+    assert runtime.start_count == 0
+    remaining = list(actions)
+    assert clock.step_index == 1 + len(remaining)
+    assert runtime.start_count == int(any(settled))
+    if any(settled):
+        assert runtime.eligible_masks[0].tolist() == settled
+    else:
+        assert not remaining
+    assert segment.validator().tolist() == settled
+    assert segment.metadata["pre_policies"][0]["result_mask"] == settled
+    assert not segment.metadata["post_policies"]
 
 
 def test_later_post_policy_receives_only_rows_passing_prior_policy() -> None:

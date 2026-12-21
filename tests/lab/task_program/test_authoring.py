@@ -69,6 +69,7 @@ def test_shorthand_and_canonical_share_compiled_identity_without_observation(
     with_contract,
 ):
     data = _data()
+    data["program"][0]["wait_before"] = dict(wait_stable=dict(entity="cube"))
     if with_contract:
         data["program"][0].update(
             instruction="Move the held cube to its presentation pose.",
@@ -90,6 +91,7 @@ def test_shorthand_and_canonical_share_compiled_identity_without_observation(
     segment = next(short.iter_segments())
     assert type(segment.calls[0].call) is MoveHeldObjectCall
     assert segment.calls[0].call.object.entity_id == "cube"
+    assert segment.wait_before.cfg.entity == "cube"
     assert segment.post_policies[0].cfg.duration_s == 0.2
     assert provider.calls == 0
     assert data == original

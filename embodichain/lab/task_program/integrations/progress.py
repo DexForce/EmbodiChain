@@ -199,7 +199,7 @@ def _progress_graph(
         if (
             segment.implicit
             or segment.parallel_block is not None
-            or segment.post_policies
+            or segment.boundary_policies
         ):
             fail(
                 "Policy progress supports explicit sequential segments without expert post-policies."

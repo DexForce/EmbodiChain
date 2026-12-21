@@ -877,6 +877,9 @@ class SegmentContractCfg:
 class SegmentCfg:
     """Logical transaction with optional segment-specific language instruction.
 
+    Optional ``wait_before`` runs a measured stability check before the segment
+    starts. Only settled rows can proceed to prerequisites and call planning.
+
     ``instruction`` describes this segment for dataset annotation. When omitted,
     Gym demonstrations fall back to the episode's overall task instruction.
     """
@@ -891,6 +894,10 @@ class SegmentCfg:
         default=None, metadata={"omit_none_from_provenance": True}
     )
 
+    wait_before: WaitStablePostCfg | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+
     def __post_init__(self) -> None:
         """Validate the segment boundary and its declarative hooks."""
         _validate_identifier(self.name, field_name="name")
@@ -900,6 +907,11 @@ class SegmentCfg:
             raise TypeError("contract must be exactly SegmentContractCfg or None.")
         if type(self.steps) not in _PROGRAM_NODE_TYPES:
             raise TypeError("steps must be an exact ProgramNodeCfg value.")
+        if (
+            self.wait_before is not None
+            and type(self.wait_before) is not WaitStablePostCfg
+        ):
+            raise TypeError("wait_before must be exactly WaitStablePostCfg or None.")
         if type(self.post) not in (list, tuple):
             raise TypeError("post must be a list or tuple.")
         if type(self.validators) not in (list, tuple):
