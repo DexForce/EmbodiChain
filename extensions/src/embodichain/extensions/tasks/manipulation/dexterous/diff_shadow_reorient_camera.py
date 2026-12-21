@@ -25,6 +25,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import torch
 
 from embodichain.extensions.tasks.manipulation.dexterous._diff_shadow_camera import (
+    CUBE_FACE_COLOURS,
+    CUBE_SEGMENTATION,
+    HAND_SEGMENTATION,
+    IMAGE_SIZE,
     CubePoseEncoder,
     HandCamera,
 )
@@ -32,6 +36,7 @@ from embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_reorient im
     DiffShadowReorientEnv,
 )
 from embodichain.lab.gym.utils.registration import register_env
+from embodichain.utils.math import matrix_from_quat
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
@@ -58,6 +63,14 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
     reach the cube only through the dynamics and the reward, not through
     what the policy sees of it.
 
+    A deployment that configures the sensor named :attr:`CAMERA` reads the
+    image from that scene camera instead of drawing it. Colour and depth are
+    the rendered ones, the segmentation colours are assigned from the instance
+    mask, and depth is zero away from the hand and the cube, as in the drawn
+    image. The cube primitive takes a single material, so it is rendered white
+    and each of its pixels is tinted with the colour of the face its rendered
+    normal belongs to. That deployment cannot be captured in a CUDA graph.
+
     The encoder belongs to the environment. While ``train_encoder`` is set,
     every control step fits it to the true cube centre and corners of the
     state it reached; the observation carries the features from before that
@@ -72,6 +85,11 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
     the policy; ``env.play.yaml`` runs a trained policy with a fixed encoder.
     """
 
+    _camera_observations = True
+    #: Scene sensor read by deployments that configure it.
+    CAMERA: ClassVar[str] = "camera"
+    #: Rigid object whose instance mask is the cube segmentation.
+    CUBE: ClassVar[str] = "cube"
     _ENV_ID: ClassVar[str] = "DiffShadowReorientCamera-v1"
     _OBSERVATION_SIZE: ClassVar[int] = 191
     #: Environments encoded at a time, which bounds the image memory.
@@ -115,6 +133,41 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
             (self.num_envs, self._hand_q.numel() + 7), torch.nan, device=self.device
         )
         self._seen_features = torch.zeros((self.num_envs, 27), device=self.device)
+        if self._reads_cameras:
+            sensor = self.sensors.get(self.CAMERA)
+            cube = self.sim.get_rigid_object(self.CUBE)
+            if sensor is None or cube is None:
+                raise ValueError(
+                    f"{self._ENV_ID} reads the sensor {self.CAMERA!r} and the "
+                    f"rigid object {self.CUBE!r}."
+                )
+            cfg = sensor.cfg
+            if (
+                (cfg.height, cfg.width) != (IMAGE_SIZE, IMAGE_SIZE)
+                or not cfg.enable_color
+                or not cfg.enable_depth
+                or not cfg.enable_mask
+                or not cfg.enable_normal
+            ):
+                raise ValueError(
+                    f"Sensor {self.CAMERA!r} must give {IMAGE_SIZE}x{IMAGE_SIZE} "
+                    "colour, depth, mask and normal images."
+                )
+            self._face_colours = torch.tensor(CUBE_FACE_COLOURS, device=self.device)
+            # Instance id to owner: its environment plus one for the cube,
+            # the negative of that for the hand, zero for anything else.
+            cube_ids = cube.user_ids.long()
+            hand_ids = self.robot.user_ids.long()
+            owner = torch.arange(1, self.num_envs + 1, device=self.device)
+            table = torch.zeros(
+                int(max(cube_ids.max(), hand_ids.max())) + 2,
+                dtype=torch.long,
+                device=self.device,
+            )
+            table[hand_ids] = -owner[:, None].expand_as(hand_ids)
+            table[cube_ids] = owner
+            self._mask_owner = table
+            self._owner = owner.view(-1, 1, 1)
 
     def encoder_state(self) -> dict[str, torch.Tensor]:
         """Return the weights of the image encoder."""
@@ -142,8 +195,44 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
             *(v for entry in state for v in entry.values() if torch.is_tensor(v)),
         ]
 
-    def _encode(self, pose: torch.Tensor, fit: bool) -> torch.Tensor:
-        """Draw and encode ``(hand joints, cube position, cube orientation)`` rows.
+    def _scene_image(self, state: FunctionalSolverState) -> torch.Tensor:
+        """Read the scene camera at ``state`` in the layout of the drawn image.
+
+        Returns:
+            Images shaped ``(num_envs, 120, 120, 7)``: rendered colour with
+            the cube tinted by face, depth in metres on the hand and the cube
+            and zero elsewhere, and the segmentation colours of the drawn
+            image.
+        """
+        data = self._camera_observation(state)[self.CAMERA]
+        owner = self._mask_owner[
+            data["mask"].long().clamp(0, self._mask_owner.numel() - 1)
+        ]
+        cube, hand = owner == self._owner, owner == -self._owner
+        depth = torch.where(cube | hand, data["depth"], 0.0)
+        segmentation = cube.unsqueeze(-1) * depth.new_tensor(
+            CUBE_SEGMENTATION
+        ) + hand.unsqueeze(-1) * depth.new_tensor(HAND_SEGMENTATION)
+        colour = data["color"][..., :3].float() / 255.0
+        # Face of each cube pixel: the axis its normal follows in the cube frame.
+        _, quat, _ = self._object(state)
+        local = torch.einsum("bji,bhwj->bhwi", matrix_from_quat(quat), data["normal"])
+        axis = local.abs().argmax(dim=-1, keepdim=True)
+        face = 2 * axis + (local.gather(-1, axis) > 0)
+        tint = self._face_colours[face.squeeze(-1)]
+        colour = torch.where(cube.unsqueeze(-1), colour * tint, colour)
+        return torch.cat((colour, depth.unsqueeze(-1), segmentation), dim=-1)
+
+    def _encode(
+        self, pose: torch.Tensor, fit: bool, images: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Encode the images of ``(hand joints, cube position, cube orientation)`` rows.
+
+        Args:
+            pose: Poses shaped ``(B, J + 7)``.
+            fit: Whether to fit the encoder to the cube pose of these rows.
+            images: Images of the rows shaped ``(B, 120, 120, 7)``. The rows
+                are drawn from ``pose`` when omitted.
 
         Returns:
             Features shaped ``(B, 27)``, from before the update when fitting.
@@ -155,10 +244,13 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
         if fit:
             self._encoder_optimizer.zero_grad(set_to_none=True)
         with torch.set_grad_enabled(fit):
-            for rows in pose.split(self._IMAGE_BATCH):
+            for start in range(0, pose.shape[0], self._IMAGE_BATCH):
+                rows = pose[start : start + self._IMAGE_BATCH]
                 centre, quat = rows[:, joints : joints + 3], rows[:, joints + 3 :]
                 predicted = self._encoder(
                     self._camera.render(rows[:, :joints], centre, quat)
+                    if images is None
+                    else images[start : start + self._IMAGE_BATCH]
                 )
                 if fit:
                     corners = self._camera.cube_corners(quat) + centre[:, None]
@@ -172,10 +264,26 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
             self.encoder_loss = loss
         return torch.cat(features)
 
-    def _image_features(self, pose: torch.Tensor, fit: bool) -> torch.Tensor:
+    def _image_features(
+        self, pose: torch.Tensor, fit: bool, state: FunctionalSolverState
+    ) -> torch.Tensor:
         """Return detached image features, fitting the encoder when asked to."""
         with torch.inference_mode(False):
             pose = pose.detach().clone()
+            if self._reads_cameras:
+                rows = (pose != self._seen_pose).any(dim=1).nonzero().flatten()
+                features = self._seen_features
+                if fit:
+                    features = self._encode(pose, True, self._scene_image(state))
+                elif rows.numel():
+                    # One render covers every environment; only the changed
+                    # ones are encoded again.
+                    images = self._scene_image(state).index_select(0, rows)
+                    features = features.index_copy(
+                        0, rows, self._encode(pose.index_select(0, rows), False, images)
+                    )
+                self._seen_pose, self._seen_features = pose, features
+                return features
             if self.graph_capture_mode:
                 # The rollouts that precede a graph capture exist to allocate
                 # buffers: their encoder updates are undone, so a captured
@@ -213,7 +321,7 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
         fit = self.train_encoder and self._fit_next and not self._replaying
         self._fit_next = False
         features = self._image_features(
-            torch.cat((x[:, self._hand_q], position, quat), dim=1), fit
+            torch.cat((x[:, self._hand_q], position, quat), dim=1), fit, state
         )
         return torch.cat(
             (

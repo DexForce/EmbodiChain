@@ -169,6 +169,12 @@ TASK_CONFIGS = (
         ("shac", "shac_eager", "ppo", "apg"),
     ),
     (
+        "DiffShadowReorientCamera-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_shadow_reorient_camera",
+        ("shac_eager.camera", "ppo.camera", "apg.camera"),
+        "env.camera.yaml",
+    ),
+    (
         "DiffKukaAllegroLiftCamera-v1",
         TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_lift_camera",
         ("shac_eager.camera", "ppo.camera", "apg.camera"),
@@ -264,6 +270,7 @@ _GPU_CHECKS_ON_OTHER_DEPLOYMENT = frozenset(
 _SCENE_CAMERA_DEPLOYMENTS = frozenset(
     {
         ("DiffCartPoleCamera-v1", "env.camera.yaml"),
+        ("DiffShadowReorientCamera-v1", "env.camera.yaml"),
         ("DiffKukaAllegroLiftCamera-v1", "env.camera.yaml"),
         ("DiffKukaAllegroReorientCamera-v1", "env.camera.yaml"),
     }
