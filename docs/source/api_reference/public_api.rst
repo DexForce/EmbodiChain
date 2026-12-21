@@ -8063,6 +8063,23 @@ analytic adjoints.
 .. autoclass:: DiffOpenArmDrawerEnv
    :members:
 
+Differentiable Franka drawer-opening task
+-----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_franka_drawer
+
+A Franka Panda drawer-opening task against the Sektion cabinet, ported from the
+Isaac Lab v3 formulation. The drawer counts as opened only with both finger
+pads holding the handle bar; the reward is shared with the ``clamp`` deployment
+of ``DiffOpenArmDrawer-v1``.
+
+.. autosummary::
+
+   DiffFrankaDrawerEnv
+
+.. autoclass:: DiffFrankaDrawerEnv
+   :members:
+
 Differentiable cart double pendulum task
 ----------------------------------------
 

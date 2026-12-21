@@ -27,6 +27,11 @@ import gymnasium as gym
 import numpy as np
 import torch
 
+from embodichain.extensions.tasks.manipulation._diff_drawer_clamp import (
+    OPENARM_DRAWER,
+    ClampDrawer,
+    ClampDrawerCfg,
+)
 from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
 from embodichain.lab.gym.utils.registration import register_env
 from embodichain.lab.sim.cfg import (
@@ -71,6 +76,11 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
     Ported from the Isaac Lab v3 OpenArm drawer formulation onto the managed
     :class:`DifferentiableEnv` contract so ``embodichain train-rl`` runs paired
     CG-SHAC, eager SHAC, AHAC, and PPO on the exact same scene.
+
+    ``env.extensions.clamp_drawer`` (a mapping of :class:`ClampDrawerCfg`
+    fields, possibly empty) selects the clamp-and-pull variant: the drawer only
+    counts as opened with both finger pads holding the handle bar. Without that
+    key the task is unchanged.
     """
 
     _supports_replay = True
@@ -180,6 +190,13 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         self._right_body = view.body_local_index("openarm_right_finger")
         self._drawer_body = view.body_local_index("drawer_bottom")
 
+        options = (self.cfg.extensions or {}).get("clamp_drawer")
+        self._clamp: ClampDrawer | None = (
+            None
+            if options is None
+            else ClampDrawer(self, OPENARM_DRAWER, ClampDrawerCfg.from_dict(options))
+        )
+
     def _initial_physical_state(
         self,
         ids: torch.Tensor,
@@ -199,6 +216,8 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         self, ids: torch.Tensor, rng: torch.Generator | None
     ) -> dict[str, torch.Tensor]:
         del rng
+        if self._clamp is not None:
+            return self._clamp.initial_task_state(int(ids.numel()))
         return {
             "prev_action": torch.zeros(
                 (int(ids.numel()), 8), dtype=torch.float32, device=self.device
@@ -209,6 +228,8 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         self, state: FunctionalSolverState, action: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         del state
+        if self._clamp is not None:
+            return self._clamp.map_action(action)
         arm_cmd = self._home[:7] + action[:, :7]
         fingers = 0.5 * self._OPENING * (1.0 + action[:, 7:8].clamp(-1.0, 1.0))
         return {"target": torch.cat((arm_cmd, fingers, fingers), dim=-1)}
@@ -268,6 +289,8 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         dict[str, torch.Tensor],
         dict[str, Any],
     ]:
+        if self._clamp is not None:
+            return self._clamp.evaluate(previous, action, successor, task)
         del previous
         view = self.dynamics_view
         qpos = view.qpos(successor)
