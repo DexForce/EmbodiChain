@@ -1704,6 +1704,7 @@ def get_fluid_volume_in_region(
     sphere_center: list[float] | None = None,
     sphere_radius: float | None = None,
     radial_profile: list[list[float]] | None = None,
+    radial_center_xy: list[float] | None = None,
 ) -> torch.Tensor:
     """Measure nominal fluid volume inside a rigid-local region.
 
@@ -1716,6 +1717,8 @@ def get_fluid_volume_in_region(
         sphere_center: Optional local sphere centre intersected with the AABB.
         sphere_radius: Positive sphere radius, metres, paired with sphere_center.
         radial_profile: Optional receiver-local (height, inner radius) pairs in metres.
+        radial_center_xy: Local x and y of the profile axis in metres. Defaults
+            to the receiver origin. Bounds and heights stay in receiver coordinates.
 
     Returns:
         ``(E, 1)`` contained rest volume in cubic metres.
@@ -1756,7 +1759,15 @@ def get_fluid_volume_in_region(
         ):
             raise ValueError("Sphere needs a finite centre and positive radius.")
         inside &= (local - center).square().sum(-1) <= sphere_radius**2
+    if radial_center_xy is not None and radial_profile is None:
+        raise ValueError("radial_center_xy requires a radial_profile.")
     if radial_profile is not None:
+        xy = local[..., :2]
+        if radial_center_xy is not None:
+            axis = bounds.new_tensor(radial_center_xy)
+            if axis.shape != (2,) or not torch.isfinite(axis).all():
+                raise ValueError("radial_center_xy requires two finite coordinates.")
+            xy = xy - axis
         profile = bounds.new_tensor(radial_profile)
         if (
             profile.ndim != 2
@@ -1779,6 +1790,6 @@ def get_fluid_volume_in_region(
         inside &= (
             (z >= heights[0])
             & (z <= heights[-1])
-            & (local[..., :2].square().sum(-1) <= radius.square())
+            & (xy.square().sum(-1) <= radius.square())
         )
     return inside.sum(-1, keepdim=True).float() * fluid.cfg.particle_spacing**3

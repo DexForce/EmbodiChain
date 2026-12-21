@@ -774,7 +774,9 @@ A binding of the form `fluids/<fluid UID>/<receiver UID>/received_volume`
 uses the unique configured `get_fluid_volume_in_region` observation for
 that pair. Use a separate observation for each bowl or bottle whose volume
 contributes to acceptance. The observation supplies the region geometry and
-radial profile used by the named rule.
+radial profile used by the named rule. Set `radial_center_xy` to the local
+axis of an off-centre bottle. Profile heights and both bounding corners
+remain relative to the rigid body origin.
 
 ## Asset role requirements
 
