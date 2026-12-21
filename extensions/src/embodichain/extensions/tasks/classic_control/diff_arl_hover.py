@@ -64,7 +64,9 @@ class DiffArlHoverEnv(DifferentiableEnv):
     The policy commands a thrust of ``3 * action + 3`` N per rotor. Each rotor
     follows its command through a first-order speed response that is advanced
     at every physics interval, so the thrust and its direction change inside
-    one control step. An episode succeeds at the time limit.
+    one control step. An episode succeeds when it reaches the time limit closer
+    than ``REACHED`` to the target, which is the spawn position before the reset
+    offset is added.
     """
 
     _supports_replay = True
@@ -81,6 +83,8 @@ class DiffArlHoverEnv(DifferentiableEnv):
     THRUST_COEFFICIENT: tuple[float, float] = (9.26312e-6, 1.826312e-5)
     SPIN_DOWN: float = 0.005
     START_SPEED_SQUARED: float = 40000.0
+    #: Distance to the target that counts as holding position, in metres.
+    REACHED: float = 0.5
 
     def _declare_robot(self, **kwargs: Any) -> Robot:
         robot = self.cfg.robot
@@ -233,7 +237,9 @@ class DiffArlHoverEnv(DifferentiableEnv):
         cost = 0.05 * change.sum(1) + 5.0 * fell.float()
         next_task = {**task, "steps": steps, "action": action}
         info = {
-            "success": (timeout & ~fell).detach(),
+            "success": (
+                timeout & ~fell & (distance_squared < self.REACHED**2)
+            ).detach(),
             "distance": distance_squared.detach().sqrt(),
         }
         return 0.1 * (score - cost), fell, torch.zeros_like(fell), next_task, info

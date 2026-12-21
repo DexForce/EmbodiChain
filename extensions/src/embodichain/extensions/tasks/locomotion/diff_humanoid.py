@@ -104,8 +104,6 @@ class DiffHumanoidEnv(DiffWalkEnv):
         0.3333333333,
     )
     REST = (0.0,) * 21
-    FEET = ("left_foot", "right_foot")
-    FOOT_FRAMES = ((0.16245985, 0.688191, 0.68819094, 0.16245985),) * 2
     FLOOR = 0.8
     ALIVE = 2.0
     FALL_PENALTY = 1.0
@@ -115,4 +113,3 @@ class DiffHumanoidEnv(DiffWalkEnv):
     LIMIT_START = 0.98
     TURN_RATE_SCALE = 0.25
     JOINT_RATE_SCALE = 0.1
-    WRENCH_SCALE = 0.01

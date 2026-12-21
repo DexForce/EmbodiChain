@@ -5,8 +5,8 @@ trainer:
   seed: 0
   device: cuda:0
   num_envs: 4096
-  iterations: 75
-  total_timesteps: 19660800
+  iterations: 1200
+  total_timesteps: 314572800
   segment_length: 64
   update_horizon: 64
   deterministic_actions: false
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 8
+  save_frequency_updates: 30
   rollout_mode: segmented
 policy:
   name: actor_critic
