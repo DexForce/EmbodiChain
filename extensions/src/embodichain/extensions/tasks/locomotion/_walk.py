@@ -122,67 +122,50 @@ class DiffWalkEnv(DifferentiableEnv):
         )
         return self.robot
 
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
-        import mujoco
-
+    def _setup_differentiation(self) -> None:
+        view = self.dynamics_view
+        self._nq = view.nq
+        self._qadr = view.joint_qpos_indices(self.JOINTS)
+        self._dadr = self._nq + view.joint_dof_indices(self.JOINTS)
+        self._lo, self._hi = view.joint_limits(self.JOINTS)
+        # Drive target column of each declared actuator, taken from its joint. The
+        # view resolves position drives only and the ant uses velocity drives, so
+        # the actuator-to-joint table is read from the compiled model.
         service = self._executor.service
         model = service.adjoint._model
-
-        def find(kind: Any, count: int, name: str) -> int:
-            names = [mujoco.mj_id2name(model, kind, i) or "" for i in range(count)]
-            (match,) = [i for i, n in enumerate(names) if n.endswith(f"_{name}")]
-            return match
-
-        joints = [find(mujoco.mjtObj.mjOBJ_JOINT, model.njnt, j) for j in self.JOINTS]
-        self._nq = int(model.nq)
-        self._qadr = torch.tensor(model.jnt_qposadr[joints], device=self.device)
-        self._dadr = self._nq + torch.tensor(
-            model.jnt_dofadr[joints], device=self.device
-        )
-        lo, hi = torch.tensor(
-            model.jnt_range[joints], dtype=torch.float32, device=self.device
-        ).unbind(-1)
-        self._lo, self._hi = lo, hi
-        # Drive target column of each declared actuator, taken from its joint.
+        joints = [int(model.jnt_qposadr[j]) for j in range(model.njnt)]
         declared = self.cfg.differentiation.actuator_names
         actuators = [service.param_spec.actuator_names.index(a) for a in declared]
+        address = self._qadr.tolist()
         self._column = torch.tensor(
-            [joints.index(int(model.actuator_trnid[a, 0])) for a in actuators],
+            [address.index(joints[int(model.actuator_trnid[a, 0])]) for a in actuators],
             device=self.device,
         )
         new = lambda values: torch.tensor(values, device=self.device)
         self._command, self._gear = new(self.COMMAND), new(self.GEAR)
-        self._feet = new(
-            [find(mujoco.mjtObj.mjOBJ_BODY, model.nbody, f) for f in self.FEET]
-        )
+        # Bodies of the compiled model follow the world body, one after the movable slot.
+        self._feet = new([view.body_wrench_slot(f) + 1 for f in self.FEET])
         self._foot_frame = _rotation(new(self.FOOT_FRAMES))
         self._goal = new(self.TARGET)
         self._control_dt = self.cfg.sim_steps_per_control * float(
             self.sim.sim_config.physics_dt
         )
-        home = self._executor.initial.history["mujoco_state"].detach().clone()
+        home = view.mujoco_state(self._state).detach().clone()
         home[:, self._qadr] = new(self.REST)
         # The engine turns on fixed-order sums, and those read a counter back to
         # the host, which a captured step forbids. The foot wrench is only
         # observed, so it is computed with the ordinary sums on a model view
-        # that leaves the engine's own model untouched.
-        model = self._executor.service.adjoint._solver.mujoco_solver.mjw_model
+        # that leaves the engine's own model untouched. The view has no handle
+        # for the solver model, so it is taken from the solver.
+        model = service.adjoint._solver.mujoco_solver.mjw_model
         self._wrench_model = copy.copy(model)
         self._wrench_model.opt = copy.copy(model.opt)
         self._wrench_model.opt.deterministic = 0
         # A host float: reading a tensor element is not allowed in a captured step.
         self._stand_height = float(home[0, 2])
         self._home = home
-        with torch.no_grad():
-            rng = torch.Generator(device=self.device).manual_seed(0)
-            self._state = self._initial_physical_state(
-                self._all_env_ids, rng, self._executor.initial
-            )
-            self._task_state = self._initial_task_state(self._all_env_ids, rng)
-            self._obs = self._observe(self._state, self._task_state)
-            # Load the kernels of the wrench read before any step is captured.
-            self._foot_wrench()
+        # Load the kernels of the wrench read before any step is captured.
+        self._foot_wrench()
 
     def _initial_physical_state(
         self,
@@ -190,8 +173,6 @@ class DiffWalkEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not hasattr(self, "_home"):
-            return None
         del ids, base
         count = len(self.JOINTS)
         draw = (
@@ -266,7 +247,7 @@ class DiffWalkEnv(DifferentiableEnv):
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
-        x = state.history["mujoco_state"]
+        x = self.dynamics_view.mujoco_state(state)
         if not hasattr(self, "_home"):
             # The base class previews an observation before the model is indexed.
             size = 12 + 3 * len(self.JOINTS) + 6 * len(self.FEET)
@@ -304,8 +285,8 @@ class DiffWalkEnv(DifferentiableEnv):
         dict[str, torch.Tensor],
         dict[str, Any],
     ]:
-        x = successor.history["mujoco_state"]
-        start = previous.history["mujoco_state"]
+        x = self.dynamics_view.mujoco_state(successor)
+        start = self.dynamics_view.mujoco_state(previous)
         rot, away, distance, heading, joint = self._features(x)
         _, away_before, before, _, _ = self._features(start)
         # Distance covered towards the goal, ``before - distance``, written

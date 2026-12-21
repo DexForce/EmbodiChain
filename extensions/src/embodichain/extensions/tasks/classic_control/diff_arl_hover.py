@@ -98,18 +98,10 @@ class DiffArlHoverEnv(DifferentiableEnv):
         )
         return self.robot
 
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
+    def _setup_differentiation(self) -> None:
         self._arms = torch.tensor(self.MOMENT_ARMS, device=self.device)
         self._dt = float(self.sim.sim_config.physics_dt)
-        self._home = self._executor.initial.history["mujoco_state"].detach().clone()
-        with torch.no_grad():
-            rng = torch.Generator(device=self.device).manual_seed(0)
-            self._state = self._initial_physical_state(
-                self._all_env_ids, rng, self._executor.initial
-            )
-            self._task_state = self._initial_task_state(self._all_env_ids, rng)
-            self._obs = self._observe(self._state, self._task_state)
+        self._home = self.dynamics_view.mujoco_state(self._state).detach().clone()
 
     def _initial_physical_state(
         self,
@@ -117,8 +109,6 @@ class DiffArlHoverEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not hasattr(self, "_home"):
-            return None
         del ids, base
         draw = 2.0 * torch.rand((self.num_envs, 12), device=self.device, generator=rng)
         draw = draw - 1.0
@@ -180,7 +170,7 @@ class DiffArlHoverEnv(DifferentiableEnv):
         speed = speed + self._dt / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
         thrust = coefficient * speed.square()
         applied = thrust.clamp(0.1, 10.0)
-        rot = _rotation(state.history["mujoco_state"][:, 3:7])
+        rot = _rotation(self.dynamics_view.mujoco_state(state)[:, 3:7])
         force = rot[:, :, 2] * applied.sum(1, keepdim=True)
         moment = (rot @ (applied @ self._arms.T).unsqueeze(-1)).squeeze(-1)
         wrench = torch.cat((force, moment), 1).unsqueeze(1)
@@ -189,7 +179,7 @@ class DiffArlHoverEnv(DifferentiableEnv):
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
-        x = state.history["mujoco_state"]
+        x = self.dynamics_view.mujoco_state(state)
         if not hasattr(self, "_home"):
             # The base class previews an observation before the task is set up.
             return x.new_zeros((self.num_envs, 17))
@@ -220,7 +210,7 @@ class DiffArlHoverEnv(DifferentiableEnv):
         dict[str, Any],
     ]:
         del previous
-        x = successor.history["mujoco_state"]
+        x = self.dynamics_view.mujoco_state(successor)
         offset = x[:, :3] - self._home[:, :3]
         fell = offset[:, 2] < -3.0
         steps = task["steps"] + 1.0
