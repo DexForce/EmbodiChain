@@ -83,7 +83,8 @@ renderer and read detached images through `_camera_observation(state)`; that
 deployment refuses CUDA graph capture and its agents must not set
 `trainer.renderer`, and its `render_cfg` should use
 `denoising.offscreen: optix` so a frame depends only on the state it shows
-(`DiffCartPoleCamera-v1` and the Kuka-Allegro camera tasks, `env.camera.yaml`). The CUDA DexUni `pure_mujoco` adjoint currently
+(`DiffCartPoleCamera-v1`, the Shadow and the Kuka-Allegro camera tasks,
+`env.camera.yaml`). The CUDA DexUni `pure_mujoco` adjoint currently
 requires dense models (`nv <= 60`), native MuJoCo contacts
 (`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
 `condim` in `{1, 3}`; convex mesh contacts are differentiated by default

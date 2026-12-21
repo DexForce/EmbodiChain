@@ -35,10 +35,31 @@ from embodichain.extensions.tasks.manipulation.dexterous._diff_hand import HandC
 from embodichain.utils.device_utils import current_warp_stream
 from embodichain.utils.math import quat_apply
 
-__all__ = ["CubePoseEncoder", "HandCamera"]
+__all__ = [
+    "CUBE_FACE_COLOURS",
+    "CUBE_SEGMENTATION",
+    "HAND_SEGMENTATION",
+    "IMAGE_SIZE",
+    "CubePoseEncoder",
+    "HandCamera",
+]
 
 #: Image side in pixels.
-_SIZE = 120
+IMAGE_SIZE = 120
+#: Segmentation colour of the cube.
+CUBE_SEGMENTATION: tuple[float, float, float] = (0.93, 0.31, 0.46)
+#: Segmentation colour of the hand.
+HAND_SEGMENTATION: tuple[float, float, float] = (0.24, 0.69, 0.78)
+#: Colour of the cube faces with outward normal -X, +X, -Y, +Y, -Z and +Z.
+CUBE_FACE_COLOURS: tuple[tuple[float, float, float], ...] = (
+    (0.95, 0.28, 0.15),
+    (0.13, 0.57, 0.91),
+    (0.24, 0.76, 0.39),
+    (0.96, 0.72, 0.04),
+    (0.80, 0.82, 0.91),
+    (0.64, 0.24, 0.8),
+)
+_SIZE = IMAGE_SIZE
 #: Colour (3), depth (1) and segmentation colour (3).
 _CHANNELS = 7
 #: Half edge of the cube, in metres.

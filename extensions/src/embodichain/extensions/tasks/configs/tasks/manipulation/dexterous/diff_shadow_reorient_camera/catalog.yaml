@@ -15,3 +15,6 @@ deployments:
   play:
     config: env.play.yaml
     note: Runs a trained policy with a fixed image encoder; name the saved encoder under env.extensions.encoder.load.
+  camera:
+    config: env.camera.yaml
+    note: Reads the image from the scene camera through the fast-rt renderer instead of drawing it, and trains the encoder on it. The task cannot be captured in a CUDA graph, so use the agents/*.camera.yaml configs (PPO, APG, eager SHAC). Requires a GPU renderer in addition to the dynamics requirements.
