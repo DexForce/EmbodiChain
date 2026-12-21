@@ -107,6 +107,7 @@ _FIXED_BASE_TASKS = frozenset(
         "DiffOpenArmDrawer-v1",
     }
 )
+_SKIP_SENTINEL = "standard diff mujoco gpu checks skipped: "
 
 
 def _dexsim_lacks_static_mocap_adjoint() -> bool:
@@ -193,6 +194,11 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     tmp_path: Path,
 ) -> None:
     """Run GPU FD/CG-SHAC/PPO checks in a fresh process so NoRender never clashes with a shard's native renderer."""
+    if env_id in _FIXED_BASE_TASKS and _dexsim_lacks_static_mocap_adjoint():
+        pytest.skip(
+            f"{env_id} requires a DexSim pure_mujoco adjoint build with "
+            "per-world static mocap root support."
+        )
     result = subprocess.run(
         [
             sys.executable,
@@ -206,6 +212,10 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
         capture_output=True,
         text=True,
     )
+    if result.returncode == 0:
+        for line in result.stdout.splitlines():
+            if line.startswith(_SKIP_SENTINEL):
+                pytest.skip(line[len(_SKIP_SENTINEL) :])
     assert (
         result.returncode == 0
         and "standard diff mujoco gpu checks passed" in result.stdout
@@ -377,9 +387,13 @@ def _exercise_standard_diff_mujoco_task_gpu(
 
 
 if __name__ == "__main__":
-    _exercise_standard_diff_mujoco_task_gpu(
-        sys.argv[1],
-        Path(sys.argv[2]),
-        Path(sys.argv[3]),
-    )
-    print("standard diff mujoco gpu checks passed")
+    try:
+        _exercise_standard_diff_mujoco_task_gpu(
+            sys.argv[1],
+            Path(sys.argv[2]),
+            Path(sys.argv[3]),
+        )
+    except pytest.skip.Exception as exc:
+        print(f"{_SKIP_SENTINEL}{exc.msg or exc}")
+    else:
+        print("standard diff mujoco gpu checks passed")
