@@ -1,0 +1,511 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Train native cable lifting on equal budgets and compare paired holdouts.
+
+Run this module with --method apg, no_coupling or ppo, then --compare
+with the same output root. Only the final checkpoint sees the holdout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import torch
+
+if TYPE_CHECKING:
+    from .tasks.native_cable_env import NativeCableEnv
+
+__all__ = ["main"]
+
+_METHODS = ("apg", "no_coupling", "ppo")
+_VALIDATION = 1500100
+_HOLDOUT = 1500128
+_TASK = "native_cable"
+_INITIAL = ("arm_state", "poses", "twists", "wrench", "proxy_pose", "goal", "gravity")
+_CONTACT_N = 0.01
+_HEIGHT_M = 0.05
+
+
+def _save(path: Path, data: dict[str, Any]) -> None:
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(data, allow_nan=False, indent=2) + "\n")
+    pending.replace(path)
+
+
+def _initial(env: NativeCableEnv) -> dict[str, np.ndarray]:
+    return {
+        f"initial_{name}": getattr(env, name).detach().cpu().numpy().copy()
+        for name in _INITIAL
+    }
+
+
+def _digest(data: dict[str, np.ndarray]) -> str:
+    digest = hashlib.sha256()
+    for key in _INITIAL:
+        digest.update(data[f"initial_{key}"].tobytes())
+    return digest.hexdigest()
+
+
+def _score(trace: dict[str, np.ndarray]) -> dict[str, Any]:
+    """Score only the first episode per row, including its terminal sample.
+
+    A simultaneous bilateral force is a grasp diagnostic. A cable mean
+    height above 5 cm is a lift diagnostic. Neither changes success,
+    which uses segment six's strict radius on any policy step.
+    """
+    done = trace["terminated"].astype(bool) | trace["truncated"].astype(bool)
+    valid = np.ones_like(done, dtype=bool)
+    valid[1:] = ~np.logical_or.accumulate(done[:-1], axis=0)
+    if not trace["finite"][valid].all() or any(
+        not np.isfinite(x[valid]).all() for x in trace.values()
+    ):
+        raise RuntimeError("Non-finite cable trajectory")
+    for field in trace.values():
+        field[~valid] = 0
+    hits = trace["hit"].astype(bool).any(axis=0)
+    first = np.where(valid, trace["distance"], np.inf).min(axis=0)
+    if not np.array_equal(hits, first < 0.05) or not np.array_equal(
+        hits, trace["success"].any(axis=0)
+    ):
+        raise RuntimeError("Task and evaluation hit criteria disagree")
+    forces = trace["finger_forces"] > _CONTACT_N
+    bilateral = forces.all(axis=-1).any(axis=2)
+    lifted = trace["mean_z"] > _HEIGHT_M
+    trace.update(valid=valid, bilateral=bilateral, lifted=lifted, ever_hit=hits)
+    return dict(
+        episodes=len(hits),
+        hits=int(hits.sum()),
+        eval_success=float(hits.mean()),
+        eval_return=float(trace["reward"].sum(axis=0).mean()),
+        terminated=int(trace["terminated"].any(axis=0).sum()),
+        truncated=int(trace["truncated"].any(axis=0).sum()),
+        mean_steps=float(valid.sum(axis=0).mean()),
+        min_distance_m=float(first.mean()),
+        nearest_m=float(np.where(valid, trace["nearest"], np.inf).min(axis=0).mean()),
+        peak_mean_z_m=float(
+            np.where(valid, trace["mean_z"], -np.inf).max(axis=0).mean()
+        ),
+        contact=int(forces.any(axis=(0, 2, 3)).sum()),
+        bilateral=int(bilateral.any(axis=0).sum()),
+        lifted=int(lifted.any(axis=0).sum()),
+        bilateral_lifted=int((bilateral & lifted).any(axis=0).sum()),
+    )
+
+
+@torch.no_grad()
+def _evaluate(
+    env: NativeCableEnv,
+    policy: torch.nn.Module,
+    normalizer: Any,
+    seed: int,
+    horizon: int,
+    output: Path,
+) -> dict[str, Any]:
+    from tensordict import TensorDict
+
+    obs, _ = env.reset(seed=seed)
+    initial = _initial(env)
+    if not np.allclose(initial["initial_gravity"], [0, 0, -9.81]):
+        raise ValueError("Evaluation requires full gravity")
+    state = initial["initial_arm_state"]
+    if len(np.unique(state, axis=0)) != env.num_envs:
+        raise RuntimeError("Duplicate evaluation resets")
+    keys = (
+        "arm_state",
+        "poses",
+        "twists",
+        "wrench",
+        "proxy_pose",
+        "finger_forces",
+        "nearest",
+        "distance",
+        "mean_z",
+        "hit",
+        "success",
+        "finite",
+    )
+    history = {k: [] for k in (*keys, "actions", "reward", "terminated", "truncated")}
+    was_training = policy.training
+    policy.eval()
+    try:
+        for _ in range(horizon):
+            x = normalizer.normalize(obs) if normalizer is not None else obs
+            td = TensorDict({"obs": x}, batch_size=[env.num_envs], device=env.device)
+            action = policy.get_action(td, deterministic=True)["action"]
+            obs, reward, term, trunc, info = env.step(action)
+            # The next observation may already belong to the next episode.
+            # Archive only pre-reset outputs from the environment.
+            for key in keys:
+                history[key].append(info[key].clone())
+            history["actions"].append(action)
+            history["reward"].append(reward)
+            history["terminated"].append(term)
+            history["truncated"].append(trunc)
+    finally:
+        policy.train(was_training)
+    trace = {key: torch.stack(values).cpu().numpy() for key, values in history.items()}
+    result = _score(trace)
+    if (
+        horizon == env.max_episode_steps
+        and not (trace["terminated"] | trace["truncated"]).any(axis=0).all()
+    ):
+        raise RuntimeError("Missing terminal cable transitions")
+    result.update(sha=_digest(initial), stream=seed)
+    with output.with_suffix(".tmp").open("wb") as stream:
+        np.savez_compressed(stream, **initial, **trace)
+    output.with_suffix(".tmp").replace(output)
+    return result
+
+
+def _train(args: argparse.Namespace, folder: Path) -> None:
+    from .core import runner
+    from .tasks.native_cable_env import NativeCableEnv
+
+    started = time.perf_counter()
+    cfg = runner.BenchConfig(
+        task_name=_TASK,
+        algo="ppo" if args.method == "ppo" else "apg",
+        num_envs=args.num_envs,
+        eval_envs=args.eval_envs,
+        total_steps=args.steps,
+        eval_interval_steps=args.steps // args.intervals,
+        horizon=args.horizon,
+        segment_length=args.segment_length,
+        ppo_horizon=args.horizon,
+        ppo_minibatches=min(4, args.num_envs * args.horizon),
+        seed=args.seed,
+        hidden=(128, 64),
+        cosine_lr=True,
+        freeze_update_norm=True,
+        ppo_initial_std=0.32,
+        ppo_ent_coef=0.0,
+        out_dir=str(folder),
+    )
+    meta = dict(
+        task=_TASK,
+        method=args.method,
+        algo=cfg.algo,
+        seed=args.seed,
+        steps=args.steps,
+        worlds=args.num_envs,
+        eval_envs=args.eval_envs,
+        horizon=args.horizon,
+        segment_length=args.segment_length,
+        eval_steps=args.eval_steps,
+        intervals=args.intervals,
+        holdout=_HOLDOUT,
+        validation=_VALIDATION,
+        evaluation_gravity_z=-9.81,
+        contact_threshold_n=_CONTACT_N,
+        lift_height_m=_HEIGHT_M,
+        smoke=args.eval_steps < 150 or args.steps < 4_194_304 or args.eval_envs < 256,
+        lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
+        action_adjoint_max_norm=(
+            cfg.action_adjoint_max_norm if cfg.algo == "apg" else None
+        ),
+        hidden=cfg.hidden,
+        ppo_initial_std=cfg.ppo_initial_std if cfg.algo == "ppo" else None,
+        source=os.getenv("STUDY_SOURCE"),
+        engine=os.getenv("STUDY_ENGINE"),
+    )
+    _save(folder / "config.json", meta)
+    train = NativeCableEnv(
+        args.num_envs,
+        seed=args.seed,
+        training=True,
+        ablation="no_coupling" if args.method == "no_coupling" else "full",
+    )
+    evaluation = NativeCableEnv(args.eval_envs, seed=_VALIDATION, training=False)
+    duration = 0.0
+    clock = 0.0
+    rows = []
+    update = 0
+    gradient = {}
+
+    def assess(
+        env: NativeCableEnv,
+        policy: torch.nn.Module,
+        *,
+        obs_normalizer: Any = None,
+        seed: int = 0,
+    ) -> dict[str, Any]:
+        nonlocal duration, clock
+        torch.cuda.synchronize()
+        if clock:
+            duration += time.perf_counter() - clock
+        steps = train.interactions
+        if env is not evaluation or steps != len(rows) * cfg.eval_interval_steps:
+            raise RuntimeError("Unexpected validation schedule")
+        if not rows:
+            h = hashlib.sha256()
+            for param in policy.actor.state_dict().values():
+                h.update(param.detach().cpu().numpy().tobytes())
+            meta.update(
+                initial_actor=h.hexdigest(), initial_env=_digest(_initial(train))
+            )
+        name = f"val{len(rows)}"
+        result = _evaluate(
+            env,
+            policy,
+            obs_normalizer,
+            _VALIDATION,
+            args.eval_steps,
+            folder / f"{name}.npz",
+        )
+        result.update(
+            steps=steps,
+            train_seconds=duration,
+            peak_mib=torch.cuda.max_memory_allocated() / 2**20,
+        )
+        if rows and result["sha"] != rows[0]["sha"]:
+            raise RuntimeError("Validation scenes changed across checkpoints")
+        rows.append(result)
+        _save(folder / f"{name}.json", result)
+        checkpoint = dict(
+            **meta,
+            at_step=steps,
+            actor=policy.state_dict(),
+            norm=obs_normalizer.state_dict() if obs_normalizer else None,
+        )
+        torch.save(checkpoint, folder / "actor.tmp")
+        (folder / "actor.tmp").replace(folder / f"{name}.pt")
+        print("VALIDATION", name, steps, result["hits"], round(duration, 2), flush=True)
+        if steps == args.steps:
+            torch.save(checkpoint, folder / "actor.tmp")
+            (folder / "actor.tmp").replace(folder / "final.pt")
+            test = _evaluate(
+                env,
+                policy,
+                obs_normalizer,
+                _HOLDOUT,
+                args.eval_steps,
+                folder / "test.npz",
+            )
+            if test["sha"] == rows[0]["sha"]:
+                raise RuntimeError("Repeated validation scenes in holdout")
+            meta["test"] = test
+            _save(folder / "test.json", test)
+        torch.cuda.synchronize()
+        clock = time.perf_counter()
+        return result
+
+    def gradients(metrics: dict[str, float]) -> None:
+        for k, v in metrics.items():
+            if k in (
+                "grad_norm",
+                "objective",
+                "learning_rate",
+                "skipped_update",
+            ) or k.startswith("action_adjoint_"):
+                gradient[k] = float(v) if np.isfinite(v) else None
+
+    def after_update(policy: torch.nn.Module, normalizer: Any) -> None:
+        nonlocal update
+        update += 1
+        if train.interactions != update * args.horizon * args.num_envs:
+            raise RuntimeError("Interaction count and optimizer updates diverged")
+        # These are live post-reset snapshots, separate from episode metrics.
+        with torch.no_grad():
+            snapshot = torch.stack(
+                (
+                    train.gravity[:, 2].mean(),
+                    train.poses[..., 2].mean(),
+                    (train.poses[:, 6, :3] - train.goal[:, :3]).norm(dim=1).mean(),
+                )
+            ).tolist()
+        torch.cuda.synchronize()
+        elapsed = duration + time.perf_counter() - clock
+        record = dict(
+            update=update,
+            steps=train.interactions,
+            train_seconds=elapsed,
+            snapshot_gravity_z=snapshot[0],
+            snapshot_mean_z_m=snapshot[1],
+            snapshot_distance_m=snapshot[2],
+            peak_mib=torch.cuda.max_memory_allocated() / 2**20,
+            **gradient,
+        )
+        gradient.clear()
+        with (folder / "updates.jsonl").open("a") as f:
+            print(json.dumps(record, allow_nan=False), file=f)
+
+    torch.cuda.reset_peak_memory_stats()
+    runner.run_benchmark(
+        lambda n, prec, sd: train if sd == args.seed else evaluation,
+        cfg,
+        evaluation_callback=assess,
+        gradient_callback=gradients,
+        auxiliary_update=after_update,
+    )
+    if len(rows) != args.intervals + 1 or "test" not in meta:
+        raise RuntimeError("Missing final validation or holdout")
+    _save(
+        folder / "complete.json",
+        dict(
+            **meta,
+            train_seconds=duration,
+            wall_seconds=time.perf_counter() - started,
+            validations=rows,
+        ),
+    )
+    print("DONE", args.method, meta["test"]["hits"], round(duration, 2), flush=True)
+
+
+def _paired(a: np.ndarray, b: np.ndarray) -> dict[str, int | float]:
+    """Counts and success-rate difference on paired initial scenes."""
+    return dict(
+        both=int((a & b).sum()),
+        apg_only=int((a & ~b).sum()),
+        other_only=int((~a & b).sum()),
+        neither=int((~a & ~b).sum()),
+        delta_pp=float(100 * (a.mean() - b.mean())),
+    )
+
+
+def _compare(out: Path, seed: int) -> None:
+    controls = {}
+    scores = {}
+    reference = {}
+    controls_sha = None
+    for method in _METHODS:
+        folder = out / f"{_TASK}_{method}_{seed}"
+        data = json.loads((folder / "complete.json").read_text())
+        if data["task"] != _TASK or data["method"] != method or data["seed"] != seed:
+            raise ValueError(f"Run identity mismatch for {folder}")
+        paired = {
+            key: data[key]
+            for key in (
+                "worlds",
+                "steps",
+                "horizon",
+                "eval_steps",
+                "eval_envs",
+                "holdout",
+                "validation",
+                "source",
+                "engine",
+                "initial_actor",
+                "initial_env",
+                "smoke",
+                "evaluation_gravity_z",
+                "contact_threshold_n",
+                "lift_height_m",
+            )
+        }
+        if controls and paired != controls:
+            raise ValueError(f"Budget, build or initialization differs for {method}")
+        controls = paired
+        with np.load(folder / "test.npz") as saved:
+            sha = _digest(saved)
+            hits = saved["ever_hit"].astype(bool)
+            if (
+                sha != data["test"]["sha"]
+                or data["test"]["stream"] != _HOLDOUT
+                or hits.shape != (data["eval_envs"],)
+                or hits.sum() != data["test"]["hits"]
+            ):
+                raise ValueError(f"Invalid holdout for {method}")
+            valid = saved["valid"]
+            if not np.array_equal(
+                hits, ((saved["distance"] < 0.05) & valid).any(axis=0)
+            ):
+                raise ValueError(f"Hit replay differs for {method}")
+            metrics = {
+                "success": hits,
+                "bilateral": saved["bilateral"].any(axis=0),
+                "lifted": saved["lifted"].any(axis=0),
+                "bilateral_lifted": (saved["bilateral"] & saved["lifted"]).any(axis=0),
+            }
+            if method == "apg":
+                controls_sha = sha
+                reference = metrics
+            elif sha != controls_sha:
+                raise ValueError("Holdout initial conditions differ")
+            scores[method] = dict(**data["test"], train_seconds=data["train_seconds"])
+            if method != "apg":
+                scores[method]["apg_vs_method"] = {
+                    k: _paired(reference[k], v) for k, v in metrics.items()
+                }
+    path = out / f"paired_{seed}.json"
+    _save(path, dict(**controls, task=_TASK, seed=seed, results=scores))
+    print("PAIRED", path, flush=True)
+
+
+def main() -> None:
+    """Run a single algorithm or assemble a CPU-only paired comparison."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--method", choices=_METHODS)
+    mode.add_argument("--compare", action="store_true")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=11)
+    parser.add_argument("--steps", type=int, default=4_194_304)
+    parser.add_argument("--num-envs", type=int, default=128)
+    parser.add_argument("--eval-envs", type=int, default=256)
+    parser.add_argument("--horizon", type=int, default=16)
+    parser.add_argument(
+        "--segment-length",
+        type=int,
+        default=2,
+        help="APG BPTT window in control steps, independent of the update interval",
+    )
+    parser.add_argument("--intervals", type=int, default=8)
+    parser.add_argument(
+        "--eval-steps",
+        type=int,
+        default=150,
+        help="Shorter horizons are for smoke tests only",
+    )
+    args = parser.parse_args()
+    if args.compare:
+        _compare(args.out, args.seed)
+        return
+    if (
+        min(
+            args.num_envs,
+            args.steps,
+            args.eval_envs,
+            args.horizon,
+            args.intervals,
+            args.eval_steps,
+        )
+        < 1
+        or args.eval_steps > 150
+    ):
+        parser.error(
+            "Budgets must be positive and evaluation must be at most 150 steps"
+        )
+    if args.segment_length < 1 or args.horizon % args.segment_length:
+        parser.error("The gradient window must divide the rollout length")
+    if args.steps % (args.num_envs * args.horizon * args.intervals):
+        parser.error("Each validation interval must contain whole updates")
+    if args.seed in (_VALIDATION, _HOLDOUT):
+        parser.error("Training and evaluation streams must be distinct")
+    folder = args.out / f"{_TASK}_{args.method}_{args.seed}"
+    folder.mkdir(parents=True, exist_ok=False)
+    _train(args, folder)
+
+
+if __name__ == "__main__":
+    main()

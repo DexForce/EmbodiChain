@@ -1,6 +1,7 @@
 # Differentiable manipulation experiments
 
-[Setup, assets and experiment commands](MANIPULATION.md)
+- [Setup, assets and experiment commands](MANIPULATION.md)
+- [Franka cable lift with native rods and two-way proxy coupling](NATIVE_CABLE.md)
 
 These examples add table lifts, insertion and deformable manipulation to the
 shared RL trainer. The standalone entry points are `run_manipulation` and
