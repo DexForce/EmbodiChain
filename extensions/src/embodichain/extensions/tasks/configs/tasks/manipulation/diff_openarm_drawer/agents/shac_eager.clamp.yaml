@@ -4,8 +4,8 @@ trainer:
   exp_name: diff_openarm_drawer_clamp_shac_eager
   seed: 1
   device: cuda:0
-  num_envs: 256
-  iterations: 57600
+  num_envs: 4096
+  iterations: 3600
   total_timesteps: 235929600
   segment_length: 16
   update_horizon: 16
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 5760
+  save_frequency_updates: 360
   rollout_mode: segmented
 policy:
   name: actor_critic

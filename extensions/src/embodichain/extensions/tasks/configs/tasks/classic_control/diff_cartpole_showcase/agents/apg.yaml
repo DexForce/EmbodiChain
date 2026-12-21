@@ -4,8 +4,8 @@ trainer:
   exp_name: diff_cartpole_showcase_apg
   seed: 0
   device: cuda:0
-  num_envs: 256
-  iterations: 1200
+  num_envs: 4096
+  iterations: 75
   total_timesteps: 19660800
   segment_length: 64
   update_horizon: 64
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 120
+  save_frequency_updates: 8
   rollout_mode: segmented
 policy:
   name: actor_critic

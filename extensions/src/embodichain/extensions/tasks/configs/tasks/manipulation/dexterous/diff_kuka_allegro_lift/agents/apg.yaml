@@ -4,8 +4,8 @@ trainer:
   exp_name: diff_kuka_allegro_lift_apg
   seed: 0
   device: cuda:0
-  num_envs: 256
-  iterations: 38400
+  num_envs: 4096
+  iterations: 2400
   total_timesteps: 157286400
   segment_length: 16
   update_horizon: 16
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 3840
+  save_frequency_updates: 240
   rollout_mode: segmented
 policy:
   name: actor_critic

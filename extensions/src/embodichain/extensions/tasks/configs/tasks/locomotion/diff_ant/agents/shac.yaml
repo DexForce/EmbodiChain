@@ -4,8 +4,8 @@ trainer:
   exp_name: diff_ant_shac
   seed: 0
   device: cuda:0
-  num_envs: 256
-  iterations: 32000
+  num_envs: 4096
+  iterations: 2000
   total_timesteps: 131072000
   segment_length: 16
   update_horizon: 16
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 3200
+  save_frequency_updates: 200
   bptt_options:
     warmup_steps: 2
     capture_critic_update: true

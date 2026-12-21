@@ -4,8 +4,8 @@ trainer:
   exp_name: diff_arl_hover_shac
   seed: 0
   device: cuda:0
-  num_envs: 256
-  iterations: 36000
+  num_envs: 4096
+  iterations: 2250
   total_timesteps: 147456000
   segment_length: 16
   update_horizon: 16
@@ -18,7 +18,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 3600
+  save_frequency_updates: 225
   bptt_options:
     warmup_steps: 2
     capture_critic_update: true
