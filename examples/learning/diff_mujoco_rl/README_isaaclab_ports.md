@@ -51,13 +51,15 @@ The training scripts evaluate every checkpoint they write with the same evaluato
 |---|---|---|
 | `LAB_ORIGINAL_REWARD` | `0` | `0` trains on the smoothed reward, `1` on the reward as written in Isaac Lab. |
 | `LAB_DRAWER_REWARD` | `hold` | Drawer reward version. The current drawer configs were trained with `clamp`. |
-| `LAB_DRAWER_EFFORT`, `LAB_DRAWER_MARGIN`, `LAB_DRAWER_BETWEEN`, `LAB_DRAWER_BINARY`, `LAB_DRAWER_LIMITS`, `LAB_DRAWER_RANGE`, `LAB_DRAWER_POSTURE` | off | Optional drawer reward and action terms, used by the OpenArm drawer. |
+| `LAB_DRAWER_EFFORT`, `LAB_DRAWER_MARGIN`, `LAB_DRAWER_BETWEEN`, `LAB_DRAWER_BINARY`, `LAB_DRAWER_LIMITS`, `LAB_DRAWER_RANGE`, `LAB_DRAWER_POSTURE`, `LAB_DRAWER_FUNNEL`, `LAB_DRAWER_SEAT_BOTH` | off | Optional drawer reward and action terms, used by the OpenArm drawer. |
 | `LAB_OPENARM_MODEL` | `lab_openarm.xml` | OpenArm model file. `lab_openarm_hard_friction.xml` stiffens frictional contact. |
 | `LAB_ALLEGRO_ADJOINT_SLOTS` | `0` | Gradient contact slots per world for Allegro CG-SHAC (64 in the recorded run). |
 | `LAB_SHADOW_ASSET` | unset | Path of a local `shadow_pen.xml`; otherwise the `ShadowHandPen` asset is resolved through `embodichain.data`. |
 | `LAB_DEX_RANDOMIZED`, `LAB_DEX_CONTACT`, `LAB_DEX_GRAVCOMP` | off | Optional settings of the dexterous-hand tasks (Isaac Lab's randomized preset, upstream contact settings, gravity compensation of the robot links). |
 | `SM_ENVS` | config value | Training worlds of `train_lab_supermimic`. The recorded cartpole run used 256. |
 | `RESUME` | unset | Checkpoint for `train_lab` to continue from. |
+
+The OpenArm drawer run that opens the drawer with both finger pads on the handle (pure APG, `seed: 1` in `configs/lab_openarm/apg.yaml`) was trained and evaluated with `LAB_OPENARM_MODEL=lab_openarm_hard_friction.xml LAB_DRAWER_REWARD=clamp LAB_DRAWER_EFFORT=0.5 LAB_DRAWER_MARGIN=0.8 LAB_DRAWER_BETWEEN=2 LAB_DRAWER_FUNNEL=1 LAB_DRAWER_SEAT_BOTH=1`. `LAB_DRAWER_FUNNEL` moves the point the reach term aims at out in front of the handle in proportion to the height error, so the hand lines up with the bar before it goes in. `LAB_DRAWER_SEAT_BOTH` pays the seat term only once the bar is between the two finger faces.
 
 ## Files
 

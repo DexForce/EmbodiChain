@@ -54,6 +54,10 @@ MARGIN = float(os.environ.get("LAB_DRAWER_MARGIN", "1"))
 RANGE = float(os.environ.get("LAB_DRAWER_RANGE", "1"))
 # Weight of the cost on the squared distance of the arm joints from the home posture.
 POSTURE = float(os.environ.get("LAB_DRAWER_POSTURE", "0"))
+# How far out of the handle the reach term wants the hand per unit of height error.
+FUNNEL = float(os.environ.get("LAB_DRAWER_FUNNEL", "0"))
+# With 1, the seat term pays a finger face only while both faces are on their own sides of the bar.
+SEAT_BOTH = int(os.environ.get("LAB_DRAWER_SEAT_BOTH", "0"))
 # The gripper takes only its two end commands, open or closed, as in the original task.
 BINARY = os.environ.get("LAB_DRAWER_BINARY", "0") == "1"
 
@@ -303,6 +307,7 @@ class _Drawer(_IntervalEnv):
         hold = 1.0
         clearance = 0.0
         self._seated = 0.0
+        sides, close = 1.0, 0.0
         to_bar = axes.transpose(1, 2)
         for body, (face, normal, first, second), side in zip(
             (self._left, self._right), self._faces, (1.0, -1.0)
@@ -331,11 +336,18 @@ class _Drawer(_IntervalEnv):
                 # the bar in front of it cannot slide over the bar, and loses the term
                 # until it opens again.
                 past = (offset[:, 1].abs() - half[1]).clamp(min=0.0)
-                self._seated = self._seated + 0.5 * gate(
-                    height, 0.0, 0.5 * half[2]
-                ) * gate(gap, -0.002, 0.0) / (
+                own = gate(height, 0.0, 0.5 * half[2])
+                near = gate(gap, -0.002, 0.0) / (
                     1.0 + (offset[:, 0].square() + past.square()) / 0.02**2
                 )
+                self._seated = self._seated + 0.5 * own * near
+                # Paying each face on its own drew the lower finger to the bar while the
+                # upper one was still below it, and that pay was lost again on the way
+                # out, so the hand stayed with a finger under the bar. With SEAT_BOTH
+                # the faces are paid only once the bar is between them.
+                sides, close = sides * own, close + 0.5 * near
+                if SEAT_BOTH and side < 0:
+                    self._seated = sides * close
             # On its side of the bar, overlapping it, lying flat on it and touching it: a pad
             # that is tilted, or hangs a few millimetres off the bar while the other one drags
             # it, is not a hold.
@@ -424,9 +436,22 @@ class _Drawer(_IntervalEnv):
         action, prev_action = _command(action), _command(prev_action)
         x = next_state
         drawer = x[:, 9]
-        distance2 = self._offset(xpos, xmat).square().sum(1)
+        offset = self._offset(xpos, xmat)
+        distance2 = offset.square().sum(1)
         distance = (distance2 + 1e-12).sqrt()
-        reach = (1.0 + gate(distance, 0.2, 0.0)) / (1.0 + distance2).square()
+        reach2, reach_distance = distance2, distance
+        if FUNNEL:
+            # The plain distance pays a hand that goes in below the bar as much as one that
+            # lines up in front of it first. The first one ends with a finger under the
+            # bar, which then blocks the way up, and a gradient step cannot back out of
+            # that. Here the point to reach lies in front of the handle by this many
+            # metres per metre of height error, so the hand lines up before it goes in.
+            outward = xmat[:, self._drawer, :, 0]
+            depth = (offset * outward).sum(1)
+            height = (offset[:, 2].square() + 1e-8).sqrt() - 1e-4
+            reach2 = distance2 - depth.square() + (depth + FUNNEL * height).square()
+            reach_distance = (reach2 + 1e-12).sqrt()
+        reach = (1.0 + gate(reach_distance, 0.2, 0.0)) / (1.0 + reach2).square()
         if REWARD == "v1":
             # Upstream: handle frame xyzw (0.5, -0.5, -0.5, 0.5) relative to the drawer,
             # gripper z against its -x and gripper x against its -y. That is a hand lying
