@@ -78,6 +78,17 @@ from embodichain.lab.sim.atomic_skills.primitives._binding_contracts import (
 )
 
 
+def _stretch_contact_path(path: torch.Tensor, count: int) -> torch.Tensor:
+    """Share the longer carry's duration while preserving both endpoint poses."""
+    if path.shape[1] == count:
+        return path
+    # Both planners have already sampled at the same control interval. Keep
+    # their timing profiles on a common phase grid, including any dwell time.
+    return torch.nn.functional.interpolate(
+        path.transpose(1, 2), size=count, mode="linear", align_corners=True
+    ).transpose(1, 2)
+
+
 @dataclass(frozen=True, slots=True)
 class _CoordinatedContactGoal:
     """Move two pinched regions of a single deformable in synchrony."""
@@ -330,8 +341,8 @@ class CoordinatedPlacement(
         count = max(path.shape[1] for path in paths)
         full = self._assemble_segment(
             context.last_qpos,
-            pad_trajectory_to_length(paths[0], count),
-            pad_trajectory_to_length(paths[1], count),
+            _stretch_contact_path(paths[0], count),
+            _stretch_contact_path(paths[1], count),
             self._repeat_qpos(resources.placing_hand_close_qpos, count),
             self._repeat_qpos(resources.support_hand_close_qpos, count),
             resources=resources,
