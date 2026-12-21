@@ -14,7 +14,11 @@ The first run downloads the selected episode and its robot, kitchen and object
 assets from the public RoboCasa365 and RoboSuite sources. It fetches the needed
 archive members, checks their SHA-256 digests and converts the scene to USD
 locally. The converter is installed in an isolated Python environment in the
-cache. Later runs can use prepared episodes offline. The cache is under
+cache. The converter environment is versioned by the pinned dependencies,
+including the OBJ reader. Later runs can use prepared episodes offline.
+If a converted kitchen uses the same generic name for several fixed joints,
+the replay disambiguates them in a temporary USD layer. The original
+episode and meshes stay in the cache unchanged. The cache is under
 `$EMBODICHAIN_DATA_ROOT/robocasa365` (by default
 `~/.cache/embodichain_data/robocasa365`). Use `--cache-dir` for another disk.
 

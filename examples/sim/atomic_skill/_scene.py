@@ -379,6 +379,26 @@ def create_parallel_jaw_grasp_pose_generator(
         physics=_validation_backend(robot),
         tcp_symmetry=tcp_symmetry,
     )
+    if cache.physics == "newton" and hand.get("model_id") in {
+        "dh_pgi_140_80",
+        "robotiq_2f_140",
+    }:
+        # These independent rigid trials need contact feedback from both pads.
+        # Let DexUni solve the fingers and the free object together, and leave
+        # room for the constraint rows generated during closure.
+        cache.validation_physics_config = {
+            "num_substeps": 10,
+            "solver_cfg": {
+                "solver_type": "dexuni",
+                "mujoco_options": {
+                    "integrator": "implicitfast",
+                    "cone": "elliptic",
+                    "impratio": 1000.0,
+                    "njmax": 256,
+                    "nconmax": 96,
+                },
+            },
+        }
     if validation_support_up_axis is not None:
         cache.validation_support_up_axis = validation_support_up_axis
         cache.validation_approach_directions = ((0.0, 0.0, -1.0),)

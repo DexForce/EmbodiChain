@@ -1,7 +1,7 @@
 Reading the replay
 ------------------
 
-The embedded view is a recorded comparison. The command above opens a
+The embedded view compares three runs using Newton with DexUni on CPU. The command above opens a
 live page and leaves it in the output directory. The left arm shows the
 initial policy. The right arm uses the chosen update. Drag either view
 to rotate both, or scrub the 24 measured steps together. The drawing uses

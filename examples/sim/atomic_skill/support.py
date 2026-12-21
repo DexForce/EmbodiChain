@@ -184,8 +184,8 @@ def _tutorial_physics_cfg(
 ) -> PhysicsBackendCfg:
     """Build the shared physics configuration for atomic-skill tutorials.
 
-    DexUni owns collision detection and retains MuJoCo articulation drives.
-    Free rigid bodies use VBD with the solver's native one-way coupling.
+    DexUni owns collision detection. Rigid-only scenes let the solver resolve
+    ownership from the scene unless a sample provides an explicit selector.
     """
     physics_cfg = physics_cfg_for_backend(backend)
     if isinstance(physics_cfg, NewtonPhysicsCfg):
@@ -194,8 +194,6 @@ def _tutorial_physics_cfg(
         # contacts and fast-changing manipulator loads. DexSim sizes
         # contact/constraint buffers from the finalized scene, including the
         # contact dimensions authored on gripper and object surfaces.
-        # Retain the existing MuJoCo articulation tuning. Free-body contacts
-        # remain VBD-owned and do not inherit these MuJoCo contact options.
         physics_cfg.num_substeps = 20
         physics_cfg.collision_cfg = None
         physics_cfg.solver_cfg = {
@@ -246,7 +244,7 @@ def create_tutorial_simulation(
             "--auto_play records video and requires a renderer. "
             "Use --headless without --auto_play for playback with --renderer no-render."
         )
-    physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
+    physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "newton"))
     if isinstance(physics_cfg, DefaultPhysicsCfg) and default_num_substeps is not None:
         physics_cfg.num_substeps = default_num_substeps
     elif getattr(args, "gripper", None) == "so101":
@@ -334,12 +332,15 @@ def add_ur5_gripper_robot(
     tcp_z: float | None = None,
     *,
     tcp_point: ToolPoint = "default",
+    newton_mimic_stabilizer: bool = False,
 ) -> Robot:
     """Add the standard UR5 plus PGI gripper tutorial robot.
 
     Args:
         sim: Simulation manager that owns the robot.
         init_pos: Root position of the robot in its arena.
+        init_qpos: Initial arm and finger positions.
+        newton_mimic_stabilizer: Stabilize the follower finger during a loaded turn.
         tcp_z: Explicit Python calibration override; omission uses the fixture preset.
         tcp_point: Named tool point in the UR5/PGI fixture preset.
 
@@ -352,18 +353,24 @@ def add_ur5_gripper_robot(
         tcp_z=tcp_z,
         tcp_point=tcp_point,
     )
+    if newton_mimic_stabilizer and sim.is_newton_backend:
+        robot_cfg.root_props.newton_mimic_stabilizer = True
     configure_newton_gripper_contacts(sim, robot_cfg)
     return sim.add_robot(cfg=robot_cfg)
 
 
 def add_ur5_handle_robot(
-    sim: SimulationManager, *, arm_stiffness: float | None = None
+    sim: SimulationManager,
+    *,
+    arm_stiffness: float | None = None,
+    arm_damping: float | None = None,
 ) -> Robot:
     """Add the UR5/PGI fixture for pulling an articulated handle under load.
 
     Args:
         sim: Simulation that owns the handle scene.
         arm_stiffness: Optional arm drive stiffness for tracking a constrained handle.
+        arm_damping: Optional arm drive damping for the same trajectory.
 
     Returns:
         The mounted robot shared by Slide and OpenDoor.
@@ -374,6 +381,8 @@ def add_ur5_handle_robot(
     )
     if arm_stiffness is not None:
         robot_cfg.joint_drive_props.stiffness["arm"] = arm_stiffness
+    if arm_damping is not None:
+        robot_cfg.joint_drive_props.damping["arm"] = arm_damping
     # Retain pad pressure under load at the width-specific closing target.
     robot_cfg.joint_drive_props.stiffness[GRIPPER_HAND_JOINT_PATTERN] = 5e3
     robot_cfg.joint_drive_props.damping[GRIPPER_HAND_JOINT_PATTERN] = 5e2

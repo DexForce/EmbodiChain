@@ -207,10 +207,13 @@ recovery handles failed attempts using the same execution lifecycle.
 
 ### Standalone simulation
 
-With a CUDA installation, run the packaged Franka Pick/Place Task Program in
-headless Default physics.
+With a CUDA installation, prepare the Newton grasp labels, then run the
+packaged Franka Pick/Place Task Program headlessly with DexUni. The first
+command reuses cached labels on later runs.
 
 ```bash
+TASK=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$TASK" --physics newton
 embodichain run-example sim/task_program/franka_pick_place
 ```
 
@@ -228,8 +231,8 @@ The example owns the command loop and calls `sim.update()` directly.
 The host selects `joint_command_mode: position_velocity`, so each yielded
 action carries `qpos` and `qvel`. The deployment's `velocity_targets: auto`
 preserves planned velocities or derives them from the final joint samples.
-The example uses two native physics substeps per 10 ms manager interval to
-refine contact integration during release. One controller action covers four
+The Newton environment uses 20 DexUni substeps per 10 ms manager interval
+to resolve contacts. One controller action covers four
 manager intervals, or 40 ms of simulation time.
 The loop applies both targets before the same `sim.update()` call and advances
 `sim_steps_per_control` physics intervals. Resuming the iterator after those

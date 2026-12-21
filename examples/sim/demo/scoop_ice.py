@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Scoop ice task simulation")
     add_sim_args_to_parser(parser)
     # The ice material uses authored transmission and requires OfflineRT.
-    parser.set_defaults(renderer="rt")
+    parser.set_defaults(physics="newton", renderer="rt")
     add_seed_arg_to_parser(parser, default=0, scope="ice placement")
     return parser
 

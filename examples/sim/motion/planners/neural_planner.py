@@ -33,7 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without initializing simulation resources."""
     parser = argparse.ArgumentParser(description="NeuralPlanner waypoint example")
     add_sim_args_to_parser(parser)
-    parser.set_defaults(arena_space=2.0)
+    parser.set_defaults(physics="newton", arena_space=2.0)
     parser.add_argument(
         "--bundle-path",
         default=None,

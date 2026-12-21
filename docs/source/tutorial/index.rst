@@ -22,7 +22,7 @@ With an installed SDK, you can also :doc:`try a demo </examples/index>`.
       #. :doc:`Reach a target <basics/reach>`
       #. :doc:`Run four arenas <basics/parallel>`
 
-      All four use CPU physics. Add the official extensions for lesson two.
+      All four use Newton with DexUni on CPU. Add the official extensions for lesson two.
       You can skip rendering throughout.
 
 Choose a project

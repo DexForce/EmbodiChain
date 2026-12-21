@@ -60,16 +60,22 @@ __all__ = ["main"]
 def _scene(render: bool) -> tuple[Any, Any, list[Any]]:
     """Create the calibrated robot and a physical, collision-checked fixture."""
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-    from embodichain.lab.sim.cfg import RenderCfg, RigidBodyPhysicsCfg, RigidObjectCfg
+    from embodichain.lab.sim.cfg import (
+        NewtonPhysicsCfg,
+        RenderCfg,
+        RigidBodyPhysicsCfg,
+        RigidObjectCfg,
+    )
     from embodichain.lab.sim.material import VisualMaterialCfg
     from embodichain.lab.sim.shapes import CubeCfg
     from embodichain.lab.visualization import VisualizationCfg
-    from embodichain_benchmarks.motion_generation._atomic_fixtures import (
+    from embodichain.extensions.benchmarks.motion_generation._atomic_fixtures import (
         _create_franka_native_hand_cfg,
     )
 
     sim = SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=True,
             visualization=VisualizationCfg(backend="none"),
             sim_device="cuda",

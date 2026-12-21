@@ -33,6 +33,28 @@ SOURCE = (
 ).read_text()
 
 
+@pytest.mark.parametrize(
+    "finite,success_rate,overflow_count,expected",
+    [
+        (True, 1.0, None, "unverified"),
+        (True, 1.0, 1, "failed"),
+        (False, 1.0, 0, "failed"),
+        (True, 0.5, 0, "failed"),
+    ],
+)
+def test_native_passive_probe_requires_behavior_and_capacity_evidence(
+    finite: bool, success_rate: float, overflow_count: int | None, expected: str
+) -> None:
+    """Reject lost contacts even when an endpoint happens to look correct."""
+    from embodichain.extensions.benchmarks.assembly.precision import _passive_outcome
+
+    status, reason = _passive_outcome(
+        dict(finite=finite, success_rate=success_rate, overflow_count=overflow_count)
+    )
+    assert status == expected
+    assert reason
+
+
 def test_usd_precision_detects_changed_primitive_dimensions(tmp_path) -> None:
     pytest.importorskip("mujoco")
     pytest.importorskip("pxr")

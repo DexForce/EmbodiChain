@@ -399,7 +399,7 @@ All per-skill and specialist demonstrations run from ``examples``:
 
    embodichain run-example sim/atomic_skill --skill pickup --headless
    embodichain run-example sim/atomic_skill --skill place --planner toppra --headless
-   embodichain run-example sim/atomic_skill/handover --n_sample 12 --headless --auto_play
+   embodichain run-example sim/atomic_skill/handover --n_sample 256 --headless --auto_play
    embodichain run-example sim/atomic_skill/assemble --headless --auto_play
    embodichain run-example sim/atomic_skill/coordinated_placement --headless --auto_play
    embodichain run-example sim/atomic_skill/moving_target_recovery --headless --auto_play

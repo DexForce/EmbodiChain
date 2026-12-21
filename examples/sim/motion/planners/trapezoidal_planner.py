@@ -110,6 +110,7 @@ def parse_args() -> argparse.Namespace:
     """Parse tutorial arguments."""
     parser = argparse.ArgumentParser(description=__doc__, conflict_handler="resolve")
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     parser.add_argument(
         "--profile",
         choices=(*PROFILE_SPECS, "both"),

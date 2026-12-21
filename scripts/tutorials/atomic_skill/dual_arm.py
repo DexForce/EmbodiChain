@@ -110,6 +110,8 @@ def main() -> None:
     # -- Goal and binding --
     target = torch.eye(4, dtype=torch.float32, device=sim.device)
     target[:3, 3] = torch.tensor(scene.FINAL_OBJECT_XYZ, device=sim.device)
+    if sim.is_newton_backend:
+        target[2, 3] = obj.get_local_pose()[0, 2] + 0.004
     invocation = engine.make_invocation(
         "hand_over",
         HandOverGoal(semantics, target_pose=target),

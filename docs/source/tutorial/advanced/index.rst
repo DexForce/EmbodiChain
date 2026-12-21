@@ -17,7 +17,8 @@ model is part of a learning system.
 **Before the first three labs** — Review :doc:`../learning/supervised`
 and :doc:`../basics/parallel`. Use a Linux environment with the SDK,
 DexSim and matching :ref:`extensions <official-task-environments>`.
-The Panda exercises run on CPU without a camera or a training dataset.
+The Panda exercises use Newton with DexUni on CPU for both collection
+and evaluation. They need no camera or training dataset.
 Use a new output directory for each experiment.
 
 Short on time? :doc:`Explore the recorded run </examples/streaming>`

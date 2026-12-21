@@ -42,7 +42,6 @@ from embodichain.lab.sim.atomic_skills import (
 from embodichain.lab.sim.cfg import RigidObjectCfg
 from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
-from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
     _compile_demo,
     DEFAULT_GRIPPER_CLOSE_QPOS,
@@ -86,6 +85,7 @@ def parse_arguments() -> argparse.Namespace:
         "Pick up a paper cup and move it by object pose.",
         features=("grasp_sampling", "visualize_axes"),
     )
+    parser.set_defaults(n_sample=128)
     return parser.parse_args()
 
 
@@ -137,22 +137,12 @@ def make_object_target_pose(device: torch.device) -> torch.Tensor:
 def main() -> None:
     """Plan MoveEndEffector -> PickUp -> MoveHeldObject."""
     args = parse_arguments()
-    sim = create_tutorial_simulation(
-        args,
-        newton_solver_options=(
-            {
-                "vbd_options": {"rigid_contact_history": True},
-                "collision_options": {"contact_matching": "latest"},
-            }
-            if args.physics == "newton" and args.robot == "ur5"
-            else None
-        ),
-    )
-    use_vbd_grasp = args.robot == "ur5" and sim.physics.solver_type == "dexuni"
+    sim = create_tutorial_simulation(args)
+    use_dexuni_grasp = args.robot == "ur5" and sim.physics.solver_type == "dexuni"
     robot = add_tutorial_robot(
         sim,
         args.robot,
-        newton_gripper_friction=4.0 if use_vbd_grasp else None,
+        newton_gripper_friction=4.0 if use_dexuni_grasp else None,
     )
     obj = create_pick_object(sim)
     sim.prepare()
@@ -163,7 +153,7 @@ def main() -> None:
     hand_open, hand_close = get_hand_open_close_qpos(
         robot,
         close_qpos=(
-            DEXUNI_CUP_CLOSE_QPOS if use_vbd_grasp else DEFAULT_GRIPPER_CLOSE_QPOS
+            DEXUNI_CUP_CLOSE_QPOS if use_dexuni_grasp else DEFAULT_GRIPPER_CLOSE_QPOS
         ),
     )
 
@@ -243,8 +233,7 @@ def main() -> None:
         engine.initial_context(control_dt=sim.sim_config.physics_dt),
     )
     if not compiled.plan_success.all():
-        logger.log_warning("Failed to plan MoveHeldObject demo trajectory.")
-        return
+        raise RuntimeError("Failed to plan MoveHeldObject demo trajectory.")
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the MoveHeldObject demo...")

@@ -18,6 +18,8 @@ Mount the arm
 
 Use the same tabletop height as :doc:`scene`. Select the original Panda
 explicitly. The bare arm has seven joints and ends at the flange.
+The last three joints have lower torque limits. We use lower stiffness and
+damping at the wrist to reduce overshoot when sending a new target.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/robot.py
    :language: python

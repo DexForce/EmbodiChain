@@ -9,13 +9,12 @@ It requires an NVIDIA GPU with native camera rendering support, even when
 physics runs on CPU. The demo does not open a simulation window.
 
 ```bash
-python -m examples.sim.sensors.contact.run --backend newton --device cuda:0 --output /tmp/contact-forces
+python -m examples.sim.sensors.contact.run --output /tmp/contact-forces
 python -m examples.sim.sensors.contact.run --backend default --device cpu --output /tmp/contact-default
 ```
 
-The first command requires a CUDA device and the SDK's Newton MuJoCo Warp
-solver with contact reports. The second uses Default CPU and no GPU or
-native renderer. Both run headlessly and write `preview.png` and `preview.mp4`.
+The first command runs Newton with DexUni on CPU. Use `--device cuda:0`
+to run physics on the GPU. The second uses the Default backend on CPU. Both run headlessly and write `preview.png` and `preview.mp4`.
 
 A moving cube falls onto a pad. The XZ projection is drawn from the simulated
 collision box pose. Beside it, the registered `ContactResultant` shows the

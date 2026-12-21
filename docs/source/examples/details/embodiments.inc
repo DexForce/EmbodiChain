@@ -7,7 +7,9 @@ Change the hardware
    embodichain run-example sim/atomic_skill/embodiment_switching --robot arx5 --headless --renderer no-render
 
 The three runs use the same object-level recipe and each has its own
-reachable setup, hand commands, solver and tool frame. In a local Default
+reachable setup, hand commands, solver and tool frame. The Franka command
+above lifted the cube 12.2 cm and placed it 19.9 mm from the target in one
+Newton DexUni CPU run. In an earlier local Default
 physics check, the measured placement errors were 1.85 mm for UR5, 1.92 mm
 for Franka and 3.24 mm for ARX5. These are individual trials. ARX5 uses
 the full sampling budget because a reduced candidate set can miss feasible

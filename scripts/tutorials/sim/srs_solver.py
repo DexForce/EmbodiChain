@@ -27,7 +27,7 @@ import numpy as np
 import torch
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import MarkerCfg
+from embodichain.lab.sim.cfg import MarkerCfg, NewtonPhysicsCfg
 from embodichain.lab.sim.objects import Robot
 from embodichain.extensions.robots import DexforceW1Cfg
 from embodichain.lab.visualization import (
@@ -70,6 +70,7 @@ def main(
     torch.set_printoptions(precision=5, sci_mode=False)
     sim = SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             # Keep the native window closed while planning so renderer/window
             # lifecycle events cannot terminate or perturb timed CUDA IK calls.
             headless=True,

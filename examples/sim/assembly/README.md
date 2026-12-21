@@ -66,15 +66,18 @@ reference axes obscure it. Viser currently assigns one category color to a
 rigid object; per-piece collision colors are available in the recorded view
 and inspection USD. The offset peg is an intentional blocking control. Success
 requires seating through the plate and lateral alignment, not just falling the
-initial spawn gap. Source gear PGS remains unsupported by MuJoCo Warp. Select `--solver cg`
-explicitly for the measured Warp comparison profile. The independent CPU
+initial spawn gap. The gear examples select CG for Newton on GPU because the source PGS
+algorithm is unsupported there. Their default 1.5 s duration allows the
+driver to pass the half-turn minimum. Shorter trajectories can fail that
+check even with a small transmission ratio error. The independent CPU
 reference supports `--backend mujoco_cpu --solver pgs`. Historical Newton CPU
 PGS profiles are retained in the runtime archive linked below. Generated traces
 record the executor, selected solver and measured outcome.
 
-Newton solver selection is explicit: `--newton-solver mujoco_warp|dexuni`.
-Omission preserves MuJoCo Warp. `--solver pgs|cg|newton` continues to select the
-MuJoCo algorithm. The Newton selector requires `--backend newton`.
+The assembly examples default to Newton with DexUni. Choose
+`--newton-solver mujoco_warp` for the other Newton solver family.
+`--solver pgs|cg|newton` selects the MuJoCo algorithm. The benchmark API
+keeps its own defaults.
 
 ```bash
 embodichain run-example sim/assembly/visual_demo --config circle --clearance .0001 --newton-solver dexuni --native-window --native-record --renderer fast-rt --output outputs/assembly_native_window/dexuni
@@ -88,7 +91,14 @@ options through `mujoco_options`. JSON results retain the requested configuratio
 actual Newton family and SDK dispatch diagnostics; reports keep the two families
 separate, including failures. These assembly profiles require DexUni's measured
 `pure_mujoco` dispatch; missing diagnostics or a VBD/coupled dispatch is explicitly
-unsupported. Native capacity/precision qualification remains `unverified`.
+unsupported.
+
+Passive probes accumulate the native GPU solver's overflow flags at every
+integration step. `overflow_count` counts worlds that reported any flag.
+A pass requires finite results, successful mechanics in every world and
+zero affected worlds. If the backend cannot expose those flags, successful
+motion remains `unverified`. These checks cover the passive motion alone.
+Precision qualification still requires the separate constrained probes.
 
 For the native DexSim rendering window, use a desktop display and a supporting
 SDK runtime. The Python 3.12 reference runs covered direct compound construction,

@@ -2,7 +2,8 @@
 
 [Explore the measured run](https://dexforce.github.io/EmbodiChain/main/examples/streaming.html)
 or train a Panda arm from scratch. The learner and the ODS producer run in
-separate processes. No pre-trained model, renderer or external dataset is needed.
+separate processes. Collection and evaluation both run Newton with DexUni
+on CPU. No pre-trained model, renderer or external dataset is needed.
 
 Install the core SDK and official extensions on Linux. Run from a directory
 where you can create a new output folder. First use downloads the Panda assets.

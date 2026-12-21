@@ -27,6 +27,9 @@ from scripts.tutorials.basics.scene import TABLE_Z, add_tabletop, make_sim
 def add_arm(sim: SimulationManager) -> Robot:
     """Mount the bare arm with its base on the table."""
     cfg = FrankaCfg.from_dict({"arm_model": "panda", "init_pos": [0.0, 0.0, TABLE_Z]})
+    # Use gentler drives on the low-torque wrist to limit overshoot on DexUni.
+    cfg.joint_drive_props.stiffness = {"Joint[1-4]": 10000.0, "Joint[5-7]": 1000.0}
+    cfg.joint_drive_props.damping = {"Joint[1-4]": 1000.0, "Joint[5-7]": 100.0}
     return sim.add_robot(cfg=cfg)
 
 

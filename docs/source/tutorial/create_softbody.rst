@@ -57,11 +57,13 @@ To run the script and see the result, execute the following command:
 
 A window should appear showing a soft-body cow mesh falling onto a ground plane. To stop the simulation, you can either close the window or press ``Ctrl+C`` in the terminal.
 
-You can also pass arguments to customize the simulation. For example, to run in headless mode with ``n`` parallel environments using the specified device:
+Use this command to run 200 steps on CUDA. The example configures VBD
+particle parameters inside Newton's DexUni solver. Omit ``--steps`` to
+continue through the periodic soft-body resets.
 
 .. code-block:: bash
 
-   python scripts/tutorials/sim/create_softbody.py --headless --num_envs <n> --device <cuda/cpu>
+   python scripts/tutorials/sim/create_softbody.py --headless --num_envs 1 --device cuda --steps 200
 
 To inspect the deforming collision surface in a browser:
 

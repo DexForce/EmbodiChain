@@ -61,6 +61,7 @@ def main() -> None:
     parser = create_tutorial_argument_parser(
         "Single-arm walkthrough: PickUp -> Place.", features=("grasp_sampling",)
     )
+    parser.set_defaults(n_sample=160)
     args = parser.parse_args()
 
     # -- Scene setup --

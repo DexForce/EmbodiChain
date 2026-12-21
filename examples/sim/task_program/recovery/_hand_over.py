@@ -39,7 +39,9 @@ _FAULT_PHASE = "receive_approach"
 _FAULT_CONTROL = 3
 _MAX_FAULT_CONTROLS = 18
 _MIN_DROP_M = 0.035
-_GRASP_SAMPLES = 2048
+# Bound first-run labeling for this fixed can without changing the motion,
+# loss monitor, recovery budget, or delivery predicate.
+_GRASP_SAMPLES = 256
 _GRASP_CANDIDATES = 64
 
 

@@ -28,7 +28,7 @@ from matplotlib.figure import Figure
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
-    DefaultPhysicsCfg,
+    NewtonPhysicsCfg,
     JointDrivePropertiesCfg,
 )
 from embodichain.lab.sim.sensors import SensorCfg
@@ -48,7 +48,7 @@ def run_state(output: Path, device: str, video: bool) -> None:
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
-            physics_cfg=DefaultPhysicsCfg(device=device, gravity=(0, 0, 0)),
+            physics_cfg=NewtonPhysicsCfg(device=device, gravity=(0, 0, 0)),
             physics_dt=DT,
             render_cfg=SCENE_RENDER,
             enable_entity_gizmo=False,

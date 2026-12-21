@@ -9,6 +9,9 @@ it. It follows the style used in the :doc:`rigid_object_group` tutorial and
 references the example script located in
 ``scripts/tutorials/sim/create_rigid_constraint.py``.
 
+Use the Default backend for this lesson. Newton does not support creating
+and removing these native rigid constraints at runtime.
+
 A *fixed constraint* (a weld) binds two dynamic bodies so that their relative
 pose is held constant by the physics solver — they move as a single rigid
 assembly until the constraint is removed. This is useful for grasping and

@@ -92,11 +92,13 @@ To run the script and see the result, execute the following command:
 
 A window should appear showing a cloth panel falling and draping over a small rigid box. To stop the simulation, close the window or press ``Ctrl+C`` in the terminal.
 
-You can also pass arguments to customise the simulation. For example, to run in headless mode with ``n`` parallel environments:
+For a bounded run, use Newton with DexUni on CUDA. The solver owns the
+collision pipeline, and its VBD options control the cloth particles.
+Omit ``--steps`` to keep the simulation running until you interrupt it.
 
 .. code-block:: bash
 
-   python scripts/tutorials/sim/create_cloth.py --headless --num_envs <n>
+   python scripts/tutorials/sim/create_cloth.py --headless --num_envs 1 --steps 180
 
 To view the simulated cloth surface through Viser:
 

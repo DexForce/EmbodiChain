@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import DefaultPhysicsCfg, RenderCfg, RigidObjectCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, RigidObjectCfg
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.shapes import CubeCfg
@@ -38,7 +38,9 @@ def make_sim(count: int = 1, renderer: str = "no-render") -> SimulationManager:
             num_envs=count,
             arena_space=2.0,
             physics_dt=0.01,
-            physics_cfg=DefaultPhysicsCfg(device="cpu"),
+            physics_cfg=NewtonPhysicsCfg(
+                device="cpu", solver_cfg={"solver_type": "dexuni"}
+            ),
             render_cfg=RenderCfg(renderer=renderer),
             visualization=VisualizationCfg(),
         )

@@ -5,6 +5,13 @@ Choose a topic independently after :doc:`../basics/index`. The detailed
 scene example covers mesh assets and video export. The SR5 and BrainCo
 lessons cover multi-component URDF assembly and camera mounting.
 
+The general simulation scripts start with Newton and DexUni. For scripts
+that support both backends, pass ``--physics default`` to compare results.
+The :doc:`rigid constraint example <../rigid_constraint>` needs the Default
+backend for native welds. The G1 USD tutorial also needs Default to preserve
+the four closed gripper joints. The custom solver lesson supplies its own
+Newton solver. Cloth and soft bodies use DexUni with VBD particle options.
+
 Multiphysics and scene objects
 ------------------------------
 

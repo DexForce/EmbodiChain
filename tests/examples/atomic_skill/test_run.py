@@ -351,7 +351,7 @@ def test_handover_uses_numerical_franka_and_analytical_ur_defaults(
 
     captured = {}
     expected_robot = object()
-    sim = object()
+    sim = SimpleNamespace(is_newton_backend=True)
 
     def add_robot(actual_sim, **kwargs):
         assert actual_sim is sim
@@ -362,6 +362,7 @@ def test_handover_uses_numerical_franka_and_analytical_ur_defaults(
     assert handover.create_dual_robot(sim, robot) is expected_robot
     assert captured["robot_type"] == robot
     assert captured["gripper"] == "robotiq_2f_140"
+    assert captured["newton_mimic_stabilizer"] is True
     assert captured["solver"] == ("pytorch" if robot == "franka" else "ur")
 
 
@@ -522,6 +523,7 @@ def test_every_sample_defaults_to_one_reference_environment(skill: str) -> None:
     assert isinstance(cfg, AtomicSkillRunCfg)
     assert cfg.variants == 1
     assert not cfg.affordance_enabled and not cfg.trajectory_enabled
+    assert cfg.physics == _scene_args(cfg).physics == "newton"
     assert _scene_args(cfg).num_envs == 1
     assert cfg.device is None
     assert _scene_args(cfg).device is None

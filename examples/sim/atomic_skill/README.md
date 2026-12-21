@@ -18,8 +18,16 @@ embodichain run-example sim/atomic_skill --skill place --variants 8 --expansion 
 The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
 `push_object`. The default robot is `ur5` and the default planner is
-`trapezoidal`. `move_joint` defaults to `--physics newton` (DexUni). The other
-samples default to `--physics default`.
+`trapezoidal`. The launcher and standalone samples default to Newton with
+DexUni. Use `--physics default` to select the Default backend explicitly.
+
+For the standalone UR5 scenes, start with the built-in sampling budgets.
+PickUp, Place and Rubik's cube use 64 samples, the cup and Pour use 128,
+assembly uses 160, HandOver uses 256, and OpenDoor uses 1600. You can
+override these counts with `--n_sample`. A small candidate set can miss the
+approach direction required by a handle or the receiving hand. Changing the
+hand, its drives or the validation physics can trigger first-run grasp
+labeling. Planning failures return a nonzero exit status.
 For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
 either physically validated jaw orientation. `--tcp-symmetry none` selects only
 validated original orientations. Both settings use the same label file.
@@ -165,7 +173,7 @@ budget. The first run validates grasps for both hands and can take several
 minutes. Open the video and compare pickup, transfer and placement.
 
 ```bash
-embodichain run-example sim/atomic_skill/handover --n_sample 12 --headless --auto_play --auto_play_video_path outputs/handover.mp4
+embodichain run-example sim/atomic_skill/handover --n_sample 256 --headless --auto_play --auto_play_video_path outputs/handover.mp4
 ```
 
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick

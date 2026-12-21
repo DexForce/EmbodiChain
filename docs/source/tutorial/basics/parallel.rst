@@ -36,7 +36,7 @@ Then compute the largest error across the four rows.
 
    The other three goals stay in their local frames. Arena spacing only
    changes the world view. Use ``error.max() * 1000`` inside ``reach()``.
-   In the reference CPU run the largest error was about 3.1 mm. Use your
+   In the DexUni CPU run the largest error was about 2.1 mm. Use your
    own measurements when changing the targets.
 
 .. dropdown:: Complete batch script

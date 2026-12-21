@@ -40,7 +40,8 @@ def deployment() -> dict[str, Any]:
     return {
         "id": "EmbodiedEnv-v1",
         "num_envs": WIDTH,
-        "physics": "default",
+        "physics": "newton",
+        "physics_config": {"physics_dt": 0.01, "solver_cfg": {"solver_type": "dexuni"}},
         "max_episode_steps": STEPS + 1,
         "device": "cpu",
         "renderer": "no-render",

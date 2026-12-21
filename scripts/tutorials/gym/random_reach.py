@@ -75,7 +75,7 @@ class RandomReachEnv(BaseEnv):
         headless=False,
         device: str | torch.device | None = None,
         renderer="hybrid",
-        physics_cfg="default",
+        physics_cfg="newton",
         seed: int | None = None,
         visualization: VisualizationCfg | None = None,
         gpu_id: int = 0,

@@ -31,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without initializing simulation resources."""
     parser = argparse.ArgumentParser()
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, scope="task environment")
     return parser
 
@@ -161,6 +162,8 @@ class ExampleCfg(EmbodiedEnvCfg):
         {
             "uid": "dexforce_w1",
             "version": "v021",
+            # Keep the BrainCo hand assembly separate from custom W1 grippers.
+            "urdf_cfg": {"fname": "DexforceW1V021_BrainCo_Revo1"},
             "init_pos": [0.0, 0, 0.0],
         }
     )

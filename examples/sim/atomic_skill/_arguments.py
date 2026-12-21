@@ -87,13 +87,12 @@ def create_tutorial_argument_parser(
         )
     parser = argparse.ArgumentParser(description=description)
     add_sim_args_to_parser(parser)
-    defaults = {}
+    defaults = {"physics": "newton"}
     if default_device is not None:
         defaults["device"] = default_device
     if default_renderer is not None:
         defaults["renderer"] = default_renderer
-    if defaults:
-        parser.set_defaults(**defaults)
+    parser.set_defaults(**defaults)
 
     parser.add_argument(
         "--auto_play",

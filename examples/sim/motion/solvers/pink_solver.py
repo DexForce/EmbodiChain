@@ -27,7 +27,7 @@ from embodichain.data import get_data_path
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import MarkerCfg
+from embodichain.lab.sim.cfg import MarkerCfg, NewtonPhysicsCfg
 from embodichain.lab.visualization import (
     VisualizationCfg,
     add_viser_args_to_parser,
@@ -42,6 +42,7 @@ def main(visualization: VisualizationCfg | None = None) -> None:
     # Set up simulation with specified device (CPU or CUDA)
     device = "cpu"
     config = SimulationManagerCfg(
+        physics_cfg=NewtonPhysicsCfg(),
         headless=False,
         device=device,
         visualization=visualization or VisualizationCfg(),

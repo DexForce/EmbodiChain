@@ -25,8 +25,8 @@ workflow. The graph screenshot shows the earlier unbound plan.
 The embodiment comparison videos and their trial conditions are in
 `../../atomic_actions/embodiment_switching/validation.json`.
 
-The streaming poster and `../../streaming/progress.js` come from the default
-Panda comparison on CPU with seed 7. The viewer is shared with the example.
+The streaming poster shows the original CPU comparison. The interactive
+`../../streaming/progress.js` records the Newton DexUni CPU run with seed 7. The viewer is shared with the example.
 The replay contains recorded measurements, including wall times for this host.
 To refresh it, run the command in the gallery and copy the completed run's
 `progress.js` only after checking all three histories against `report.json`.
