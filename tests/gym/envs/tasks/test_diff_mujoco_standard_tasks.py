@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import inspect
 import os
 from pathlib import Path
@@ -178,6 +179,12 @@ TASK_CONFIGS = (
         ("shac", "shac_eager", "apg"),
     ),
     (
+        "DiffCartPoleCamera-v1",
+        TASKS_ROOT / "classic_control" / "diff_cartpole_camera",
+        ("shac_eager.camera", "ppo.camera", "apg.camera"),
+        "env.camera.yaml",
+    ),
+    (
         "DiffArlNav-v1",
         TASKS_ROOT / "classic_control" / "diff_arl_nav",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -236,6 +243,12 @@ _CONTACT_SWITCHING_TASKS = frozenset(
 _GPU_CHECKS_ON_OTHER_DEPLOYMENT = frozenset(
     {("DiffShadowReorientCamera-v1", "env.yaml")}
 )
+
+
+# These deployments read the scene cameras, which render outside the update, so
+# a CUDA graph of the update cannot be captured: the parity step checks that the
+# capture is refused before it starts.
+_SCENE_CAMERA_DEPLOYMENTS = frozenset({("DiffCartPoleCamera-v1", "env.camera.yaml")})
 
 
 def _dexsim_lacks_static_mocap_adjoint() -> bool:
@@ -480,12 +493,17 @@ def _exercise_standard_diff_mujoco_task_gpu(
             return metrics, actor_vec
 
         m_eager, w_eager = _run_update(use_cuda_graph=False)
-        m_cg, w_cg = _run_update(use_cuda_graph=True)
-        assert m_cg["cuda_graph_replayed"] == 1.0
-        parity_tol = 2.0e-3 if env_id in _CONTACT_SWITCHING_TASKS else 1.0e-4
-        assert abs(m_eager["loss"] - m_cg["loss"]) < parity_tol
-        assert abs(m_eager["grad_norm"] - m_cg["grad_norm"]) < parity_tol
-        assert float((w_eager - w_cg).abs().max().item()) < parity_tol
+        if (env_id, env_file) in _SCENE_CAMERA_DEPLOYMENTS:
+            assert math.isfinite(m_eager["loss"])
+            with pytest.raises(RuntimeError, match="CUDA graph"):
+                _run_update(use_cuda_graph=True)
+        else:
+            m_cg, w_cg = _run_update(use_cuda_graph=True)
+            assert m_cg["cuda_graph_replayed"] == 1.0
+            parity_tol = 2.0e-3 if env_id in _CONTACT_SWITCHING_TASKS else 1.0e-4
+            assert abs(m_eager["loss"] - m_cg["loss"]) < parity_tol
+            assert abs(m_eager["grad_norm"] - m_cg["grad_norm"]) < parity_tol
+            assert float((w_eager - w_cg).abs().max().item()) < parity_tol
 
         # 3. Standard PPO Trainer runs cleanly on the same managed DifferentiableEnv.
         ppo_pol = copy.deepcopy(base_policy)

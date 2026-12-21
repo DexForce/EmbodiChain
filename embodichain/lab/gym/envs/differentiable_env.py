@@ -61,7 +61,7 @@ class DifferentiableEnv(EmbodiedEnv):
         **kwargs: Any,
     ) -> None:
         self._validate_diff_cfg(cfg)
-        self.graph_capture_mode: bool = False
+        self.graph_capture_mode = False
         super().__init__(cfg, *args, **kwargs)
         self._truncate_backward_at: int | None = getattr(
             cfg, "truncate_backward_at", None
@@ -82,10 +82,32 @@ class DifferentiableEnv(EmbodiedEnv):
             )
 
     _supports_differentiation = True
+    #: Managed tasks set this to read detached images of the configured sensors
+    #: through :meth:`_camera_observation`. A deployment of such a task that
+    #: configures sensors runs with a native renderer instead of NoRender and
+    #: cannot be captured in a CUDA graph; one without sensors is unchanged.
+    _camera_observations = False
+    _reads_cameras = False
     _managed = False
     _replaying = False
     _supports_replay = False
-    graph_capture_mode = False
+    _graph_capture_mode = False
+
+    @property
+    def graph_capture_mode(self) -> bool:
+        """Whether the transition is being captured in or replayed from a CUDA graph."""
+        return self._graph_capture_mode
+
+    @graph_capture_mode.setter
+    def graph_capture_mode(self, value: bool) -> None:
+        if value and self._reads_cameras:
+            # A replayed graph would not render again and would reuse the
+            # images of the captured rollout.
+            raise RuntimeError(
+                "Camera observations cannot be captured in a CUDA graph; use an "
+                "eager update."
+            )
+        self._graph_capture_mode = bool(value)
 
     def _setup_scene(self, **kwargs: Any) -> None:
         cfg = self.cfg
@@ -145,20 +167,26 @@ class DifferentiableEnv(EmbodiedEnv):
                 )
                 if getattr(cfg, name, None)
             ]
-            if cfg.enable_sensor and self._sensor_configs():
+            cameras = self._reads_cameras = bool(
+                cfg.enable_sensor and self._sensor_configs()
+            )
+            if cameras and not self._camera_observations:
                 unsupported.append("sensor")
             if unsupported:
                 raise ValueError(
                     f"Isolated differentiable steps cannot consume {unsupported}."
                 )
+            renderer = cfg.sim_cfg.render_cfg.renderer
             if (
                 not cfg.sim_cfg.headless
                 or cfg.sim_cfg.web
                 or cfg.sim_cfg.visualization.backend != "none"
                 or cfg.sim_cfg.physics_cfg.sync_to_renderer is True
-                or cfg.sim_cfg.render_cfg.renderer not in ("auto", "no-render")
+                or (not cameras and renderer not in ("auto", "no-render"))
             ):
                 raise ValueError("Functional training requires headless NoRender.")
+            if cameras and renderer == "no-render":
+                raise ValueError("Camera observations require a native renderer.")
             cfg.record_episode_outcomes = False
             if (
                 type(self).step is not DifferentiableEnv.step
@@ -168,7 +196,11 @@ class DifferentiableEnv(EmbodiedEnv):
                     "Managed tasks must use the DifferentiableEnv step and reset hooks."
                 )
         super()._setup_scene(**kwargs)
-        if self._managed and getattr(self.sim, "has_native_renderer", False):
+        if (
+            self._managed
+            and not self._reads_cameras
+            and getattr(self.sim, "has_native_renderer", False)
+        ):
             raise ValueError("Functional training requires headless NoRender.")
 
     def _init_sim_state(self, **kwargs: Any) -> None:
@@ -312,6 +344,42 @@ class DifferentiableEnv(EmbodiedEnv):
     ) -> torch.Tensor | TensorDict:
         """Read an observation from the functional state without sampling or mutation."""
         raise NotImplementedError
+
+    def _camera_observation(self, state: FunctionalSolverState) -> TensorDict:
+        """Render the configured sensors at ``state`` and return their data.
+
+        Available to managed dynamics tasks that set
+        :attr:`_camera_observations`, in deployments that configure sensors.
+        The detached state is copied to the live
+        scene, published to the renderer once and every configured sensor is
+        read, so the images belong to ``state`` whether it is a successor, a
+        reset state or the construction preview. The images carry no gradient:
+        a policy that consumes them still receives the gradient of the return
+        with respect to its actions through the differentiable transition.
+
+        Args:
+            state: Functional state to observe.
+
+        Returns:
+            Sensor names mapped to their data, as :meth:`_get_sensor_obs`
+            returns them. The tensors are owned by the sensors and are
+            overwritten by the next call.
+
+        Such a deployment refuses CUDA graph capture, because a replayed graph
+        would not render again.
+
+        Raises:
+            RuntimeError: If the task did not opt in or configures no sensor.
+        """
+        if not self._reads_cameras:
+            raise RuntimeError(
+                "_camera_observation requires a managed task that sets "
+                "_camera_observations and configures sensors."
+            )
+        with torch.no_grad():
+            self._executor.publish(state)
+            self.sim.sync_render_state()
+            return self._get_sensor_obs()
 
     def _evaluate_transition(
         self,

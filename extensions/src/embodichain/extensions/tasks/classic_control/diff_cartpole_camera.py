@@ -42,13 +42,20 @@ __all__ = ["DiffCartPoleCameraEnv"]
 class DiffCartPoleCameraEnv(DiffCartPoleEnv):
     """Balance the CartPole from the cart state followed by two RGB frames.
 
-    The frames are drawn from the joint coordinates with soft edges, so the
-    image is differentiable with respect to the physical state. The earlier
-    frame is drawn one control step back along the current velocity, which
-    keeps the observation a function of the present state. The first
-    :attr:`STATE_DIM` entries are the privileged state for an asymmetric critic.
+    By default the frames are drawn from the joint coordinates with soft
+    edges, so the image is differentiable with respect to the physical state
+    and the task can be captured in a CUDA graph. A deployment that configures
+    the sensor named :attr:`CAMERA` reads the frames from that scene camera
+    instead; those carry no gradient, and a policy that reads them still
+    receives the gradient of the return with respect to its actions through
+    the differentiable transition. Either way the earlier frame shows the
+    system one control step back along the current velocity, which keeps the
+    observation a function of the present state. The first :attr:`STATE_DIM`
+    entries are the privileged state for an asymmetric critic.
     """
 
+    _camera_observations = True
+    CAMERA: str = "camera"
     STATE_DIM: int = 4
     IMAGE_SHAPE: tuple[int, int, int] = (6, 96, 96)
     # A 24 mm lens with a 20.955 mm aperture, 5 m from the rail, sees this width.
@@ -116,15 +123,35 @@ class DiffCartPoleCameraEnv(DiffCartPoleEnv):
         image = self._scene * (1 - cart) + self._cart_rgb * cart
         return image * (1 - pole) + self._pole_rgb * pole
 
+    def _camera_frame(self, state: FunctionalSolverState) -> torch.Tensor:
+        """Return the scene camera image of ``state`` as ``(B, 3, H, W)`` in [0, 1]."""
+        color = self._camera_observation(state)[self.CAMERA]["color"]
+        if tuple(color.shape[1:3]) != self.IMAGE_SHAPE[1:]:
+            raise ValueError(
+                f"{type(self).__name__} expects {self.IMAGE_SHAPE[1:]} images from "
+                f"sensor {self.CAMERA!r}, got {tuple(color.shape[1:3])}."
+            )
+        return color[..., :3].permute(0, 3, 1, 2).float() / 255.0
+
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
         physical = super()._observe(state, task)
-        x, angle, speed, omega = physical.unbind(-1)
-        earlier = self._frame(
-            x - self._frame_dt * speed, angle - self._frame_dt * omega
-        )
-        frames = torch.cat((earlier, self._frame(x, angle)), dim=1)
+        if self._reads_cameras:
+            view = self.dynamics_view
+            qpos, qvel = view.qpos(state).detach(), view.qvel(state).detach()
+            earlier = self._functional_state_from_mujoco(
+                torch.cat((qpos - self._frame_dt * qvel, qvel), dim=-1)
+            )
+            frames = torch.cat(
+                (self._camera_frame(earlier), self._camera_frame(state)), dim=1
+            )
+        else:
+            x, angle, speed, omega = physical.unbind(-1)
+            earlier = self._frame(
+                x - self._frame_dt * speed, angle - self._frame_dt * omega
+            )
+            frames = torch.cat((earlier, self._frame(x, angle)), dim=1)
         # Isaac Lab subtracts the per-image channel mean from RGB observations.
         frames = frames - frames.mean((2, 3), keepdim=True)
         return torch.cat((physical, frames.flatten(1)), dim=-1)

@@ -77,7 +77,11 @@ Kuka-Allegro hand tasks under `manipulation/dexterous/`) are listed with their
 config directories in `docs/source/overview/rl/model_based.md` under "Isaac Lab
 task ports"; task-owned state (keys, obstacles, target banks, image encoders)
 lives in the task state, and per-deployment configs (`env.clamp.yaml`,
-`env.play.yaml`) are selected through `catalog.yaml`. The CUDA DexUni `pure_mujoco` adjoint currently
+`env.play.yaml`) are selected through `catalog.yaml`. A task class that sets
+`_camera_observations = True` can be deployed with sensors and a native
+renderer and read detached images through `_camera_observation(state)`; that
+deployment refuses CUDA graph capture and its agents must not set
+`trainer.renderer` (`DiffCartPoleCamera-v1`, `env.camera.yaml`). The CUDA DexUni `pure_mujoco` adjoint currently
 requires dense models (`nv <= 60`), native MuJoCo contacts
 (`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
 `condim` in `{1, 3}`; convex mesh contacts are differentiated by default
