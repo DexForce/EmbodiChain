@@ -814,6 +814,8 @@ def test_revo1_accepts_only_the_command_pair_that_passed_validation(
         (["--arena-space", "nan"], "finite"),
         (["--device", ""], "device must"),
         (["--save-video", "--renderer", "no-render"], "requires a renderer"),
+        (["--record-size", "0", "720"], "positive even dimensions"),
+        (["--record-size", "1280", "721"], "positive even dimensions"),
         (["--gripper", "revo1", "--robot", "franka"], "requires --robot ur10 or ur5"),
         (["--gripper", "revo1", "--variants", "2"], "--variants 1"),
         (["--candidate-id", "4"], "require --gripper revo1"),

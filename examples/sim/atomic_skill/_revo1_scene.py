@@ -50,6 +50,9 @@ __all__ = ["Revo1Scene"]
 
 _SUPPORT = (0.55, 0.0, 0.18)
 _CAMERA = ((1.18, 0.32, 0.56), (0.48, 0.035, 0.30), (0.0, 0.0, 1.0))
+# Frame the hand and the lift above the support. Place needs the wider view
+# to include the transfer and retreat.
+_PICKUP_CAMERA = ((1.03, -0.20, 0.63), (0.55, 0.0, 0.335), (0.0, 0.0, 1.0))
 
 
 def _scene(sim: SimulationManager, gripper: Revo1Gripper):
@@ -281,7 +284,7 @@ class Revo1Scene:
             hold_steps=1,
             hold_sim_steps=1,
             record_fps=50,
-            look_at=_CAMERA,
+            look_at=_PICKUP_CAMERA if self.args.skill == "pickup" else _CAMERA,
             on_trajectory_step=observe,
         )
         return wait

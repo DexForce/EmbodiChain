@@ -42,6 +42,7 @@ SCENES = (
 )
 ROBOTS = ("ur5", "franka", "ur10")
 REVO1_ARMS = ("ur10", "ur5")
+DEFAULT_RECORD_SIZE = (640, 480)
 PLANNERS = ("trapezoidal", "toppra", "curobo")
 MULTI_ROBOT_SCENES = frozenset({"pickup", "place", "move_joint", "handover"})
 
@@ -96,6 +97,7 @@ class AtomicSkillRunCfg:
     real_time: bool = False
     output_dir: str = "/tmp/atomic-skill/pickup"
     save_video: bool = False
+    record_size: tuple[int, int] = DEFAULT_RECORD_SIZE
     save_trajectories: bool = True
     tcp_symmetry: str = "z_roll_180"
     grasp_approach_samples: int = 1

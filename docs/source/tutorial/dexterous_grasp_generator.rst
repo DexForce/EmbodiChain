@@ -24,10 +24,11 @@ The script locates the right hand through the BrainCo preset. Use
 ``--urdf PATH`` for a local copy of the same hand with its collision assets.
 The built-in cylinder is 44 mm in diameter and 140 mm tall. Choose
 ``--object box`` for a 40 × 35 × 140 mm box or ``--object cube`` for a cube
-with 44 mm edges. Pass ``--mesh PATH`` for a
-closed, outward-oriented mesh in metres. Use Z up and orient the mesh as
-it should rest on the table. The same preset samples side and top grasps
-for all meshes. It targets antipodal spans of 30–55 mm.
+with 44 mm edges. Pass ``--mesh PATH`` for a local file or registered
+asset. Use a closed, outward-oriented mesh in metres with Z up. Orient it
+as it should rest on the table. Coincident vertices along UV or normal
+seams are merged for collision queries. The default preset samples side
+and top grasps with antipodal spans of 30–55 mm.
 
 For example, generate a cube and run the full validation and arm sequence.
 
@@ -439,7 +440,10 @@ The example compiles all requested skills before playback. Adaptive
 interpolation allocates samples to the moving segments. The simulator
 receives joint targets at 100 Hz and advances four physics substeps per
 command. It checks lift and release using the live contact sensor.
-Add ``--save-video`` with a renderer to capture the motion at 50 fps.
+Add ``--save-video`` with a renderer to capture the motion at up to 50 fps.
+Use ``--record-size 2560 1440`` to increase the default 640 × 480 capture
+resolution. The recorder reduces the frame rate when needed to fit the
+whole motion in its 2 GiB frame buffer.
 The separate 1.2 second hold or settling check appears in the measurements.
 
 Look in ``/tmp/atomic-skill/pickup`` or ``/tmp/atomic-skill/place``, or set
@@ -458,13 +462,64 @@ These measurements exclude opening, withdrawal and settling.
 A successful hand-only trial can still fail on the arm if the TCP is out
 of reach or the robot touches the table.
 
+.. _revo1-coffee-cup:
+
+Compare palm poses on a coffee cup
+----------------------------------
+
+The gallery uses ``CoffeeCup/cup.obj`` at its original scale. Its body
+is about 160 mm across, wider than the hand's default sampling range.
+The gallery also searches thinner surfaces away from the center. Each
+candidate has its own palm transform and finger commands. The same UR10
+pickup policy executes every grasp.
+
+.. raw:: html
+
+   <video controls playsinline preload="none" style="width: 100%;"
+          poster="../_static/atomic_actions/revo1/coffee-cup.jpg"
+          aria-label="Four UR10 and Revo1 grasps on the rim of the coffee cup">
+     <source src="../_static/atomic_actions/revo1/coffee-cup.mp4" type="video/mp4">
+   </video>
+
+The video compares four simulated pickups in real time, then shows each
+one at 0.6× speed. The lift label is the vertical displacement of the
+object frame at the end of the lift. All four passed the subsequent
+1.2 second hold check in this run.
+
+Run from the project root on a CUDA machine with the hybrid renderer.
+The script records each pickup at 2560 × 1440 and opens the gallery.
+
+.. code-block:: bash
+
+   python scripts/tutorials/grasp/revo1_grasp_gallery.py --poses 4
+
+Use ``--mesh PATH`` for another object. The gallery uses these same
+sampler settings for all mesh inputs. To inspect the hand trials
+separately, run the sampler directly.
+
+.. code-block:: bash
+
+   python -m scripts.tutorials.grasp.dexterous_grasp_generator \
+       --mesh CoffeeCup/cup.obj --headless --seed 19 --surface-samples 4096 \
+       --count 768 --min-span 0.005 --allow-off-center --approach-samples 12 \
+       --approach-angle-deg 180 --max-candidates 128 --num-envs 64 \
+       --out outputs/revo1/cup
+
+``--surface-samples`` controls the number of initial rays (default 1024).
+``--min-span`` lowers the minimum pair separation to 5 mm here.
+``--allow-off-center`` removes the 18 mm radius limit on pair midpoints.
+The upper-half filter and collision checks still apply. This example
+samples a full turn about each pair and validates up to 128 distinct
+rows. The ordered set that passes physics can vary between runs.
+
 Compare pickup videos across objects
 ------------------------------------
 
-Run the gallery on a CUDA machine with the hybrid renderer. It validates
-the hand once per object, then records a separate UR10 pickup for each of
-the first three passing rows in archive order. All objects use the same
-pickup policy. Reduce ``--poses`` to limit the number of arm simulations.
+Use ``--objects`` to select built-in primitives with the standard sampler
+settings. The gallery validates the hand once per object, then records a
+separate UR10 pickup for each of the first passing rows in archive order.
+Set ``--poses`` to limit the number of arm simulations per object (default 3).
+Use ``--record-size WIDTH HEIGHT`` for a different recording resolution.
 
 .. code-block:: bash
 

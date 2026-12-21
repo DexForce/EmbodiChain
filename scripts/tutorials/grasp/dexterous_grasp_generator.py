@@ -46,9 +46,25 @@ def _parse_args() -> argparse.Namespace:
     source.add_argument(
         "--object", choices=("cylinder", "box", "cube"), default="cylinder"
     )
-    source.add_argument("--mesh", type=Path, help="Custom object mesh, in metres")
+    source.add_argument("--mesh", type=Path, help="Local mesh or registered asset path")
     source.add_argument("--replay", type=Path, help="Read a previous output directory")
     parser.add_argument("--urdf", type=Path, help="Local Revo1 right hand URDF")
+    parser.add_argument(
+        "--surface-samples",
+        type=int,
+        default=1024,
+        help="Number of initial surface rays for antipodal sampling",
+    )
+    parser.add_argument(
+        "--min-span",
+        type=float,
+        help="Minimum opposing point separation in metres (default: hand preset)",
+    )
+    parser.add_argument(
+        "--allow-off-center",
+        action="store_true",
+        help="Allow pairs outside the central 18 mm radius, e.g. along a rim",
+    )
     parser.add_argument(
         "--count",
         type=int,
@@ -114,6 +130,17 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=8080, help="Local Viser port")
     parser.add_argument("--out", type=Path, help="Output directory for this run")
     args = parser.parse_args()
+    if args.surface_samples < 1:
+        parser.error("--surface-samples must be positive")
+    if args.min_span is not None and not 0 < args.min_span < np.inf:
+        parser.error("--min-span must be finite and positive")
+    if args.mesh:
+        from embodichain.data import get_data_path
+
+        path = args.mesh.expanduser()
+        if not path.exists():
+            path = Path(get_data_path(str(path)))
+        args.mesh = path.resolve(strict=True)
     if args.replay and (args.headless or args.out or args.geometry_only):
         parser.error(
             "--replay opens an existing run in Viser and takes no generation options"
@@ -153,7 +180,11 @@ def _parse_args() -> argparse.Namespace:
 
 def _mesh(args: argparse.Namespace) -> trimesh.Trimesh:
     if args.mesh:
-        return trimesh.load_mesh(args.mesh)
+        mesh = trimesh.load_mesh(args.mesh)
+        # UV and normal seams can split an otherwise closed collision surface.
+        if not mesh.is_watertight:
+            mesh.merge_vertices(merge_tex=True, merge_norm=True)
+        return mesh
     if args.object == "cube":
         return trimesh.creation.box(extents=(0.044,) * 3)
     if args.object == "box":
@@ -337,6 +368,12 @@ def _generate(args: argparse.Namespace) -> None:
         urdf = Path(BrainCoRevo1Cfg.from_dict({"side": "right"}).fpath)
     urdf = urdf.resolve()
     hand = revo1_right_hand_cfg(open_preshapes=args.open_preshapes)
+    if args.min_span is not None:
+        if args.min_span >= hand.max_span_m:
+            raise ValueError(
+                f"--min-span must be below {hand.max_span_m} m for this hand"
+            )
+        hand.min_span_m = args.min_span
     explicit = args.approach_direction is not None
     direction = torch.tensor(
         [args.approach_direction] if explicit else [0.0, 1.0, 0.0], dtype=torch.float64
@@ -346,6 +383,7 @@ def _generate(args: argparse.Namespace) -> None:
     budget = args.count * args.approach_samples * direction_count
     limit = args.max_candidates or (budget if args.geometry_only else 32)
     algorithm = DexterousGraspPoseGeneratorCfg(
+        sample_count=args.surface_samples,
         proposal_count=args.count,
         max_candidates=limit,
         approach_direction_samples=args.approach_samples,
@@ -354,7 +392,7 @@ def _generate(args: argparse.Namespace) -> None:
         side_axis=None if explicit else (0.0, 0.0, 1.0),
         include_top_down=not explicit,
         approach_tolerance_deg=180.0,
-        center_radius_m=0.018,
+        center_radius_m=None if args.allow_off_center else 0.018,
         # Match the validator's straight approach. In object coordinates
         # the table is at the mesh minimum. Reserve 2 mm for settling.
         approach_distance_m=0.08,

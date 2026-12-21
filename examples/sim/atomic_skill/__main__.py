@@ -113,6 +113,13 @@ def _create_parser() -> argparse.ArgumentParser:
         help="Record each replay as MP4.",
     )
     parser.add_argument(
+        "--record-size",
+        nargs=2,
+        type=int,
+        metavar=("WIDTH", "HEIGHT"),
+        help="Capture resolution in pixels for --save-video (default: 640 480).",
+    )
+    parser.add_argument(
         "--tcp-symmetry",
         choices=("z_roll_180", "none"),
         help="Plan with both validated jaw rolls (default) or only the original side.",
@@ -198,6 +205,10 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         cfg.output_dir = str(args.output_dir.expanduser().resolve())
     if cfg.save_video and cfg.renderer == "no-render":
         raise ValueError("--save-video requires a renderer")
+    if args.record_size is not None:
+        if any(n <= 0 or n % 2 for n in args.record_size):
+            raise ValueError("--record-size requires positive even dimensions")
+        cfg.record_size = tuple(args.record_size)
     _validate_gripper(cfg)
     cfg.validate()
     return cfg

@@ -71,12 +71,16 @@ passing row. Missing evidence, mismatched commands or an empty success set
 stop execution before the arm is created. A qualified grasp can still fail
 during planning or physical execution.
 
-To compare the first three validated grasps on each built-in object, run
-the [video gallery](../../../scripts/tutorials/grasp/revo1_grasp_gallery.py)
-from the project root. It records UR10 pickups and opens a standalone HTML
-player. Use `--no-open` to generate the page without launching a browser.
+Watch the [four-grasp comparison](../../../docs/source/_static/atomic_actions/revo1/coffee-cup.mp4)
+or record new pickups of `CoffeeCup/cup.obj` at its original size. Run the
+[video gallery](../../../scripts/tutorials/grasp/revo1_grasp_gallery.py)
+from the project root. It records UR10 pickups at 2560 × 1440 by default
+and opens a standalone HTML player. Set `--record-size WIDTH HEIGHT` to
+change the capture resolution, or `--no-open` to skip the browser.
+Use `--objects` to compare the built-in primitives.
 
 ```bash
+python scripts/tutorials/grasp/revo1_grasp_gallery.py --poses 4
 python scripts/tutorials/grasp/revo1_grasp_gallery.py --objects cylinder cube box --poses 3
 ```
 
@@ -91,7 +95,8 @@ hard coupling for the passive URDF mimic joints on the Default backend.
 The example compiles the complete motion before playback. Commands run
 at 100 Hz with four physics substeps per command. The object is a free
 rigid body. The example checks contact, lift and release during simulation.
-Add `--save-video` with a renderer to record the motion at 50 fps.
+Add `--save-video` with a renderer to record the motion at up to 50 fps.
+For a detailed 16:9 view, use `--save-video --record-size 2048 1152`.
 
 For trials that reach hand opening, `result.json` includes a `pre_release`
 summary of opposing contact during transport, any unsupported contact loss,
@@ -328,9 +333,14 @@ Omitting `--headless` opens the native sample viewer. Replay starts automaticall
 `--keep-alive` retains the final scene until Ctrl+C. `--real-time` adds wall-clock
 pacing without changing the simulated clock. `--renderer no-render` is available
 when video is disabled. Headless alone does not disable rendering. Video framing
-includes all parallel environments. Recording cadence is reduced for long
-trajectories to keep the entire replay within the existing 2 GB frame buffer;
-the actual FPS is recorded in the replay JSON.
+includes all parallel environments.
+
+`--record-size WIDTH HEIGHT` sets the capture resolution in pixels, leaving the
+viewer size unchanged. The default is 640 × 480. Use positive even dimensions,
+preferably multiples of 16 to avoid resizing by the video encoder. Higher
+resolutions and longer recordings may reduce the frame rate to keep the
+complete replay within the 2 GiB RGB buffer. The replay JSON reports the
+actual frame rate in `video_fps`.
 
 Outputs default to `/tmp/atomic-skill/<skill>`; `--output-dir` selects another
 directory. Manifest schema 2 records the resolved configuration, actual factor

@@ -21,7 +21,7 @@ limitations under the License.
 <style>
 * { box-sizing: border-box }
 body { margin: 0; background: #eff3f5; color: #142837; font: 16px/1.5 system-ui, sans-serif }
-main { max-width: 1100px; margin: auto; padding: 4vh 4vw }
+main { max-width: 1500px; margin: auto; padding: 4vh 4vw }
 header, nav, footer, section { display: flex; align-items: center; flex-wrap: wrap; gap: 10px }
 header, footer { justify-content: space-between }
 h1 { font-size: clamp(24px, 4vw, 34px); letter-spacing: -.04em; margin: 3px 0 16px }
@@ -34,10 +34,10 @@ button:hover { border-color: #008766 }
 button[aria-pressed=true] { background: #153447; color: white }
 button:disabled { opacity: .5; cursor: default }
 nav button { text-transform: capitalize }
-article { margin: 18px 0; overflow: hidden; display: grid; grid-template-columns: 2fr minmax(270px,1fr) }
-video { display: block; width: 100%; height: 100%; aspect-ratio: 4/3; background: #132637 }
+article { margin: 18px 0; overflow: hidden; display: grid; grid-template-columns: minmax(0,1fr) minmax(304px,26%) }
+video { display: block; width: 100%; height: 100%; aspect-ratio: auto 16/9; object-fit: contain; background: #132637 }
 aside { padding: 22px; min-width: 0 }
-#poses { display: grid; gap: 8px; max-height: 230px; overflow: auto }
+#poses { display: grid; gap: 8px; max-height: 298px; overflow: auto }
 #title { text-transform: capitalize; overflow-wrap: anywhere }
 #poses button { display: flex; justify-content: space-between; align-items: center; border-radius: 8px }
 #poses span { font-variant-numeric: tabular-nums; font-size: 14px }
@@ -47,8 +47,9 @@ aside { padding: 22px; min-width: 0 }
 summary, label, input { cursor: pointer }
 pre { font: 13px/1.55 monospace; overflow-x: auto; margin-bottom: 0 }
 input { accent-color: #07664d }
-@media(max-width:760px) {
+@media(max-width:980px) {
   article { grid-template-columns: 1fr }
+  video { height: auto }
   aside { padding: 16px }
   #poses { grid-template-columns: repeat(auto-fit, minmax(115px,1fr)) }
   #poses button { flex-wrap: wrap; gap: 4px; padding: 8px }
@@ -93,7 +94,9 @@ function button(text, action) {
   b.onclick = action;
   return b;
 }
-objects.forEach(obj => el('objects').append(button(obj.name, () => select(obj, obj.clips[0]))));
+if (objects.length > 1) {
+  objects.forEach(obj => el('objects').append(button(obj.name, () => select(obj, obj.clips[0]))));
+}
 function select(obj, clip) {
   current = clip;
   Array.from(el('objects').children).forEach((b, i) => b.setAttribute('aria-pressed', objects[i] === obj));
@@ -107,6 +110,11 @@ function select(obj, clip) {
     b.append(lift);
     b.setAttribute('aria-pressed', clip === pose);
     el('poses').append(b);
+  }
+  const selected = el('poses').querySelector('[aria-pressed=true]');
+  if (selected) {
+    const list = el('poses');
+    list.scrollTop = selected.offsetTop - list.offsetTop - (list.clientHeight - selected.offsetHeight) / 2;
   }
   el('commands').hidden = !clip;
   el('status').classList.toggle('failed', !clip?.success);

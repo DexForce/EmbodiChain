@@ -192,6 +192,13 @@ receives a passing candidate. If none pass, the example ends before PickUp.
 Both commands use Default physics on CUDA. Add
 ``--headless --renderer no-render`` for a run without a viewer.
 
+For high-resolution recordings use ``--headless --renderer hybrid`` with
+``--save-video --record-size 2560 1440``. The default recording resolution
+is 640 × 480. Use positive even dimensions, preferably multiples of 16 to
+avoid resizing by the encoder. The recorder adjusts the frame rate to fit
+long replays in the frame buffer. See :ref:`revo1-coffee-cup` to compare
+several recorded palm poses.
+
 .. code-block:: bash
 
    embodichain run-example sim/atomic_skill --skill pickup --gripper revo1

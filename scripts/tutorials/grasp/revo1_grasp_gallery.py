@@ -16,8 +16,8 @@
 
 """Record UR10 + Revo1 pickups and play them in a portable offline gallery.
 
-Run from the project root with no arguments for three objects, or supply
---grasps PATH/validated.npz ... to reuse hand-only validation runs.
+Run from the project root for CoffeeCup/cup.obj at its original scale, or supply
+--objects cylinder cube box or --grasps PATH/validated.npz ... to compare objects.
 """
 
 from __future__ import annotations
@@ -51,18 +51,15 @@ def _run(directory: Path, module: str, *args: str) -> int:
         ).returncode
 
 
-def _validate(name: str, directory: Path, seed: int) -> Path:
-    print(f"Validating {name} ...", flush=True)
+def _validate(source: list[str], directory: Path, seed: int) -> Path:
+    print(f"Validating {' '.join(source)} ...", flush=True)
     status = _run(
         directory,
         "scripts.tutorials.grasp.dexterous_grasp_generator",
         "--headless",
-        "--object",
-        name,
+        *source,
         "--seed",
         str(seed),
-        "--num-envs",
-        "32",
         "--out",
         str(directory),
     )
@@ -71,7 +68,9 @@ def _validate(name: str, directory: Path, seed: int) -> Path:
     return directory / "validated.npz"
 
 
-def _record(archive: Path, directory: Path, cid: int, seed: int) -> dict:
+def _record(
+    archive: Path, directory: Path, cid: int, seed: int, size: tuple[int, int]
+) -> dict:
     print(f"Recording {archive.parent.name} #{cid} ...", flush=True)
     status = _run(
         directory,
@@ -92,6 +91,8 @@ def _record(archive: Path, directory: Path, cid: int, seed: int) -> dict:
         "--renderer",
         "hybrid",
         "--save-video",
+        "--record-size",
+        *map(str, size),
         "--output-dir",
         str(directory),
     )
@@ -115,7 +116,9 @@ def _record(archive: Path, directory: Path, cid: int, seed: int) -> dict:
     )
 
 
-def _gallery(archives: list[Path], out: Path, poses: int, seed: int) -> Path:
+def _gallery(
+    archives: list[Path], out: Path, poses: int, seed: int, size: tuple[int, int]
+) -> Path:
     objects = []
     for index, archive in enumerate(archives):
         with np.load(archive) as rows:
@@ -125,7 +128,9 @@ def _gallery(archives: list[Path], out: Path, poses: int, seed: int) -> Path:
             palms, targets = rows["object_from_palm"], rows["target_qpos"]
             clips = []
             for i, cid in enumerate(ids[:poses]):
-                clip = _record(archive, out / f"{index:02d}" / str(cid), int(cid), seed)
+                clip = _record(
+                    archive, out / f"{index:02d}" / str(cid), int(cid), seed, size
+                )
                 clip["palm"] = palms[i].tolist()
                 clip["qpos"] = targets[i].tolist()
                 clips.append(clip)
@@ -155,7 +160,21 @@ def main() -> None:
     """Validate (if needed), record, then open the gallery in the default browser."""
     parser = argparse.ArgumentParser(description=__doc__)
     sources = parser.add_mutually_exclusive_group()
-    sources.add_argument("--objects", nargs="+", choices=_OBJECTS, default=_OBJECTS)
+    sources.add_argument("--objects", nargs="+", choices=_OBJECTS)
+    sources.add_argument(
+        "--mesh",
+        type=Path,
+        default=Path("CoffeeCup/cup.obj"),
+        help="Local mesh or registered asset (default: CoffeeCup/cup.obj)",
+    )
+    parser.add_argument(
+        "--record-size",
+        type=int,
+        nargs=2,
+        default=(2560, 1440),
+        metavar=("WIDTH", "HEIGHT"),
+        help="Recording resolution (default: 2560 1440)",
+    )
     sources.add_argument(
         "--grasps", nargs="+", type=Path, help="One validated.npz per object"
     )
@@ -172,18 +191,48 @@ def main() -> None:
     args = parser.parse_args()
     if args.poses < 1:
         parser.error("--poses must be positive")
+    if any(n <= 0 or n % 2 for n in args.record_size):
+        parser.error("--record-size requires positive even dimensions")
     base = args.out.expanduser().resolve()
     base.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix="run-", dir=base))
     print(f"Recording in {out}", flush=True)
     if args.grasps:
         archives = [p.expanduser().resolve(strict=True) for p in args.grasps]
-    else:
+    elif args.objects:
         archives = [
-            _validate(name, out / "sources" / name, args.seed)
+            _validate(
+                ["--object", name, "--num-envs", "32"],
+                out / "sources" / name,
+                args.seed,
+            )
             for name in dict.fromkeys(args.objects)
         ]
-    page = _gallery(archives, out, args.poses, args.seed)
+    else:
+        # Search thin, off-centre surfaces as well as full-width grasps.
+        # This search is shared by all meshes, without rescaling the object.
+        mesh = args.mesh.expanduser()
+        source = [
+            "--mesh",
+            str(mesh.resolve() if mesh.exists() else mesh),
+            "--surface-samples",
+            "4096",
+            "--count",
+            "768",
+            "--min-span",
+            "0.005",
+            "--allow-off-center",
+            "--approach-samples",
+            "12",
+            "--approach-angle-deg",
+            "180",
+            "--max-candidates",
+            "128",
+            "--num-envs",
+            "64",
+        ]
+        archives = [_validate(source, out / "sources" / mesh.stem, args.seed)]
+    page = _gallery(archives, out, args.poses, args.seed, tuple(args.record_size))
     print(page.as_uri())
     if not args.no_open:
         webbrowser.open(page.as_uri())
