@@ -132,7 +132,9 @@ a rigid object using local contact points and axes. Fabric regions bind
 observed particle indices to the contact goals of PickUp and Place. Their
 lowerers resolve landmarks from live material state. For a two-handed fold,
 `simulation.fold_fabric` binds two distinct carry regions to CoordinatedPlacement.
-Both arms plan from one observation. The horizontal span of each carry sets
+Both arms plan from one observation. The shorter timed path stretches to the
+longer path's duration so that the carries finish together.
+The horizontal span of each carry sets
 the height of its arc, and the target region sets its release clearance.
 Both hands stay closed until release, which starts at the observed jaw gap.
 A fabric `retract` region can supply `edge_clearance` in metres to slide the
