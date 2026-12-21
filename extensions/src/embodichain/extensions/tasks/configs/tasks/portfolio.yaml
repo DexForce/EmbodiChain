@@ -30,6 +30,9 @@ diff_openarm_drawer: {purpose: training}
 diff_franka_drawer: {purpose: training}
 diff_allegro_reorient: {purpose: training}
 diff_so101_keyboard: {purpose: training}
+diff_shadow_reorient: {purpose: training}
+diff_shadow_reorient_camera: {purpose: training}
+diff_shadow_handover: {purpose: training}
 diff_double_pendulum: {purpose: training}
 diff_arl_hover: {purpose: training}
 diff_arl_nav: {purpose: training}
