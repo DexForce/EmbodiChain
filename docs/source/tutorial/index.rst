@@ -1,64 +1,89 @@
 Tutorials
 =========
 
-Use four short experiments to make a Panda arm reach above a cube.
-Then choose a project. Run the scripts from a :doc:`source checkout </quick_start/install>`.
-With an installed SDK, you can also :doc:`try a demo </examples/index>`.
+Start with a falling cube. Learn to build a scene, change its state and run
+several experiments at once. Then choose a project that fits your work.
 
 .. grid:: 1 1 2 2
    :gutter: 3
 
    .. grid-item::
 
-      .. image:: /_static/tutorials/panda_tabletop.png
-         :alt: Panda mounted on a table next to the red cube.
+      :doc:`Fundamentals <basics/index>` · Five experiments
+
+      #. :doc:`Build a simulation <basics/scene>`
+      #. :doc:`Work with objects <basics/objects>`
+      #. :doc:`Control simulation states <basics/states>`
+      #. :doc:`Simulate in parallel <basics/parallel>`
+      #. :doc:`Explore multiphysics <basics/multiphysics>`
+
+      Run the first four lessons on CPU with the core SDK.
+      For the fifth, use CUDA or watch the recording.
 
    .. grid-item::
 
-      **Start with one cube**
+      .. raw:: html
 
-      #. :doc:`Build a simulation <basics/scene>`
-      #. :doc:`Control a robot <basics/control>`
-      #. :doc:`Reach a target <basics/reach>`
-      #. :doc:`Run four arenas <basics/parallel>`
+         <video controls muted playsinline preload="none" poster="../_static/examples/featured/cloth.jpg" style="display:block;width:100%;border-radius:8px;margin-bottom:.5rem" aria-label="Blue cloth drapes over a beam while an orange gel cube lands on a platform">
+           <source src="../_static/examples/featured/cloth.mp4" type="video/mp4">
+           <a href="../_static/examples/featured/cloth.mp4">Watch the cloth and gel experiment</a>
+         </video>
 
-      All four use Newton with DexUni on CPU. Add the official extensions for lesson two.
-      You can skip rendering throughout.
+      :doc:`Lesson 05 <basics/multiphysics>` · Measure how cloth and gel change shape on contact.
 
 Choose a project
 ----------------
 
-.. grid:: 1 1 3 3
+.. grid:: 1 2 3 3
    :gutter: 2
 
-   .. grid-item-card:: Build a task
-      :link: manipulation/index
+   .. grid-item-card:: Robotics
+      :link: robotics/index
       :link-type: doc
 
-      Plan a grasp, describe a sequence and expose observations in Gym.
+      Mount a Panda arm, command its joints and reach four targets.
 
-   .. grid-item-card:: Generate data
+   .. grid-item-card:: Simulation
+      :link: simulation/index
+      :link-type: doc
+
+      Build scenes with meshes, constraints, deformable objects and sensors.
+
+   .. grid-item-card:: Task Development
+      :link: environments/index
+      :link-type: doc
+
+      Write a Gym loop, configure managers and define a Task Program.
+
+   .. grid-item-card:: Data Generation
       :link: data/index
       :link-type: doc
 
-      Capture RGB-D, replay one trajectory and vary a scene.
+      Capture RGB-D, record a demonstration and vary the scene.
 
-   .. grid-item-card:: Train a policy
+   .. grid-item-card:: Robot Learning
       :link: learning/index
       :link-type: doc
 
-      Learn from rewards, action labels or camera observations.
+      Train a policy from rewards, expert actions or camera frames.
 
-Ready for online learning? Follow :doc:`Advanced Tutorials <advanced/index>`
-or :doc:`inspect a recorded Streaming DAgger run </examples/streaming>`.
-For cloth, sensors, USD and custom solvers, see :doc:`simulation/index`.
+   .. grid-item-card:: Advanced Tutorials
+      :link: advanced/index
+      :link-type: doc
+
+      Stream data with ODS, learn with DAgger or differentiate through physics.
+
+Use a :doc:`source checkout </quick_start/install>` for the lessons.
+For demos packaged with the SDK, visit the :doc:`examples gallery </examples/index>`.
 
 .. toctree::
    :hidden:
    :maxdepth: 2
 
    basics/index
-   manipulation/index
+   robotics/index
+   simulation/index
+   environments/index
    data/index
    learning/index
    advanced/index

@@ -20,7 +20,7 @@ The looping GIF shows the complete recorded sequence at 960 x 540 and 8 fps.
 :download:`Download the original 1280 x 720, 25 fps MP4 <../_static/tutorials/robot_workspace/round_table.mp4>`
 for full-resolution playback.
 
-Before starting, it helps to be familiar with :doc:`basics/reach`,
+Before starting, it helps to be familiar with :doc:`robotics/reach`,
 :doc:`point_cloud_visualization`, and :doc:`task_program_python`.
 
 The demo entry point and its private helpers live in

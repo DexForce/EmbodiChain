@@ -19,8 +19,8 @@
 from __future__ import annotations
 
 from embodichain.lab.sim import SimulationManager
-from scripts.tutorials.basics.robot import add_arm
 from scripts.tutorials.basics.scene import add_tabletop, make_sim
+from scripts.tutorials.robotics.robot import add_arm
 
 
 def move(sim: SimulationManager) -> None:
@@ -40,10 +40,11 @@ def move(sim: SimulationManager) -> None:
         print(f"Step {step}: target={target[0,0]:.3f}, measured={measured:.3f} rad")
 
 
-if __name__ == "__main__":
-    sim = make_sim()
-    try:
+def main() -> None:
+    """Run the joint response experiment on one arm."""
+    with make_sim() as sim:
         move(sim)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+
+
+if __name__ == "__main__":
+    main()

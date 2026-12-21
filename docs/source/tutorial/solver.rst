@@ -34,7 +34,7 @@ The tutorial corresponds to the ``srs_solver.py`` script in the ``scripts/tutori
 Compare the target and the solution
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-After :doc:`basics/reach`, try a seven-joint W1 left arm with the official
+After :doc:`robotics/reach`, try a seven-joint W1 left arm with the official
 extensions and a display. The script samples a straight line while preserving
 the starting orientation.
 

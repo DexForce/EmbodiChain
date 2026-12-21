@@ -3,29 +3,35 @@ Observe the table in RGB-D
 
 Capture two channels from the same simulated instant.
 
-Use the :ref:`official extensions <official-task-environments>`. The first run may download Panda assets. This lesson requires an NVIDIA GPU and Hybrid rendering. Use a fresh directory for outputs or move existing captures first.
+The camera observes the :doc:`table and cube <../basics/scene>`.
+Use the core SDK with an NVIDIA GPU and Hybrid rendering.
+Move any existing captures before running the script.
 
 **Expected result** — The working directory receives a 640 × 480 image and a depth array.
 
-.. image:: /_static/tutorials/panda_tabletop.png
-   :alt: The red cube is visible to the right of the robot base.
+.. image:: /_static/tutorials/cube_tabletop.png
+   :alt: The red cube rests on the dark tabletop in the fixed camera view.
    :width: 480px
 
 Run the lesson
 --------------
 
-Run from the repository root:
+Run the capture script from the repository root.
 
 .. code-block:: bash
 
-   python -m scripts.tutorials.basics.camera
+   python -m scripts.tutorials.data.camera
 
 How it works
 ------------
 
-The camera looks from eye toward target with Z up. The intrinsics set the focal lengths and principal point in pixels. Update the camera once after stepping, then select arena zero in both buffers. The saved depth array retains metric values.
+The camera looks towards the resting cube with Z pointing up. The intrinsics
+set the focal lengths and principal point in pixels. After stepping,
+``render_camera_group()`` publishes the settled poses and renders the frame.
+Read it with ``fetch_only=True`` and select arena zero from both buffers.
+The saved depth array retains metric values.
 
-.. literalinclude:: ../../../../scripts/tutorials/basics/camera.py
+.. literalinclude:: ../../../../scripts/tutorials/data/camera.py
    :language: python
    :pyobject: main
 
@@ -40,7 +46,7 @@ Move the eye sideways and capture another frame in a fresh directory. Compare th
 
 .. dropdown:: Complete code for camera.py
 
-   .. literalinclude:: ../../../../scripts/tutorials/basics/camera.py
+   .. literalinclude:: ../../../../scripts/tutorials/data/camera.py
       :language: python
 
 Next, :doc:`record a complete episode <record>` or compare :ref:`two cameras in a Gaussian scene <demo-gaussian>`.

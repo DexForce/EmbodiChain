@@ -4,7 +4,7 @@ Collect and replay one demonstration
 Use the official extensions, rendering runtime and recorder from the
 :doc:`installation guide </quick_start/install>`. Start with the installed
 Franka task. It selects an FR3 with a mounted hand, unlike the bare Panda
-in the tabletop lessons. Both commands below select the task's Newton
+in :doc:`../robotics/robot`. Both commands below select the task's Newton
 environment with DexUni. Use the same backend for recording and replay.
 
 Save one episode

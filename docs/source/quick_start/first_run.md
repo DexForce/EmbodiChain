@@ -17,8 +17,9 @@ python -m scripts.tutorials.basics.scene
 ```
 
 The cube centre should settle near **0.425 m**. Continue with
-{doc}`/tutorial/basics/index` to add a Panda arm, or open the
-{doc}`gallery </examples/index>` for demos available with an installed SDK.
+{doc}`/tutorial/basics/objects` to compare friction and shape, or start
+{doc}`/tutorial/robotics/index` to add a Panda arm. The
+{doc}`gallery </examples/index>` has demos for an installed SDK.
 
 ### Record a scene with mesh assets
 

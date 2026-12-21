@@ -1,20 +1,12 @@
-Simulation guides
-==========================
+Simulation
+==========
 
-Choose a topic independently after :doc:`../basics/index`. The detailed
-scene example covers mesh assets and video export. The SR5 and BrainCo
-lessons cover multi-component URDF assembly and camera mounting.
+Pick a topic after :doc:`../basics/index`. Most scripts use Newton with
+DexUni. When a script supports both backends, pass ``--physics default``
+to compare the results.
 
-The general simulation scripts start with Newton and DexUni. For scripts
-that support both backends, pass ``--physics default`` to compare results.
-The :doc:`rigid constraint example <../rigid_constraint>` needs the Default
-backend for native welds. The G1 USD tutorial also needs Default to preserve
-the four closed gripper joints. The custom solver lesson supplies its own
-Newton solver. Cloth and soft bodies use DexUni with VBD particle options.
-
-Multiphysics and scene objects
-------------------------------
-
+Scenes and assets
+-----------------
 
 .. toctree::
    :maxdepth: 1
@@ -24,47 +16,44 @@ Multiphysics and scene objects
    tabletop_layout
    ../rigid_object_group
    ../rigid_constraint
-   ../create_softbody
+
+The rigid constraint exercise uses the Default backend for native welds.
+For :doc:`scene composition </overview/sim/scene/workflows>` and USD exchange,
+try ``scripts/tutorials/sim/export_usd.py`` and ``scripts/tutorials/sim/import_usd.py``.
+The G1 import in ``scripts/tutorials/sim/import_g1_usd.py`` uses Default to
+preserve four closed gripper joints.
+
+Multiphysics
+------------
+
+After :doc:`comparing cloth and gel <../basics/multiphysics>`, build the
+surface and volume meshes separately. The two exercises below use VBD
+particle options in DexUni. The custom solver lesson supplies its own
+Newton solver.
+
+.. toctree::
+   :maxdepth: 1
+
    ../create_cloth
+   ../create_softbody
    ../simple_newton_solver
 
 For cables and fluids, run ``scripts/tutorials/sim/create_cable.py`` or
 ``scripts/tutorials/sim/create_fluid.py`` with ``--headless --renderer no-render``
 on CUDA. Inspect the reported heights and reset checks.
 
-Robots, sensors and visualization
----------------------------------
+Sensors and visualization
+-------------------------
 
+Start with :doc:`a fixed camera <../data/camera>` or mount a sensor
+on the SR5 arm.
 
 .. toctree::
    :maxdepth: 1
 
-   panda_arm
-   ../robot
-   ../robot_articulation
    ../sensor
    ../point_cloud_visualization
    ../gizmo
 
-For the low-level browser runtime see ``scripts/tutorials/visualization/README.md``.
-For another robot see :doc:`/guides/add_robot`.
-
-Motion and workspace
---------------------
-
-
-.. toctree::
-   :maxdepth: 1
-
-   ../solver
-   ../motion_gen
-   ../trajectory_planning
-   ../robot_workspace
-
-* Try antipodal annotation with ``scripts/tutorials/grasp/grasp_generator.py``.
-* Compare solutions using ``scripts/tutorials/sim/ik_manipulability_selection.py``.
-* Color the workspace with ``scripts/tutorials/sim/workspace_manipulability_visualization.py``
-  or compare path variants in ``scripts/tutorials/sim/planner/manipulability_augmentation_plot.py``.
-* Explore :doc:`scene composition </overview/sim/scene/workflows>`, then use
-  ``scripts/tutorials/sim/export_usd.py`` and ``scripts/tutorials/sim/import_usd.py``
-  for USD exchange. For a closed-loop robot asset, see ``scripts/tutorials/sim/import_g1_usd.py``.
+For the browser runtime, see ``scripts/tutorials/visualization/README.md``.
+For kinematics, planning and robot setup, see :doc:`../robotics/index`.

@@ -5,7 +5,7 @@ Assemble an SR5 and a BrainCo hand
 
 .. currentmodule:: embodichain.lab.sim
 
-After :doc:`basics/control`, combine separate arm and hand assets. Compare the full hand joint count with the number of independent commands after removing mimic joints. What happens if you send targets only to the arm?
+After :doc:`robotics/control`, combine separate arm and hand assets. Compare the full hand joint count with the number of independent commands after removing mimic joints. What happens if you send targets only to the arm?
 
 The Code
 ~~~~~~~~

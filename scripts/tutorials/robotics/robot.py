@@ -35,17 +35,13 @@ def add_arm(sim: SimulationManager) -> Robot:
 
 def main() -> None:
     """Read measured positions in the configured arm order."""
-    sim = make_sim()
-    try:
+    with make_sim() as sim:
         add_tabletop(sim)
         robot = add_arm(sim)
         sim.prepare()
         joints = robot.get_joint_ids("arm")
         print("Arm joints", joints)
         print("Angles (rad)", robot.get_qpos()[:, joints])
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

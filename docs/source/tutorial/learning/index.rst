@@ -1,4 +1,4 @@
-Robot learning
+Robot Learning
 ==============
 
 Choose by the signal available to you. PPO uses rewards from interacting

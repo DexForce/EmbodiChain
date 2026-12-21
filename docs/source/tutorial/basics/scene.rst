@@ -1,50 +1,66 @@
-Drop a cube on a table
-======================
+Build a simulation
+==================
 
-Build a static support and a dynamic object, then measure their contact height.
+A cube falls onto a table. The surface is 0.40 m above the origin and
+the cube is 0.05 m tall. What should the **centre** height be at rest?
 
-Install the :doc:`core SDK </quick_start/install>`.
+Run the experiment
+------------------
 
-**Expected result** — The centre starts at 0.60 m and settles near 0.425 m.
-
-Run the lesson
---------------
-
-Run from the repository root:
+Run the script from the root of your :doc:`source checkout </quick_start/install>`.
 
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.scene
 
-How it works
-------------
+Expect the centre to move from 0.60 m to about **0.425 m**. The cube's
+bottom face meets the table, leaving the centre half a side above it.
 
-The surface is at 0.40 m. The cube is 5 cm tall, so its centre rests half a side above the surface. Declare bodies before ``prepare()``. One hundred 10 ms updates advance one second of simulated time.
+Build the scene
+---------------
+
+The table is static. Its centre sits half a slab thickness below the surface.
+The cube is dynamic, so gravity moves it when the simulation advances.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
    :language: python
-   :pyobject: add_tabletop
+   :start-at: def add_table(
+   :end-before: def main(
 
-The table and cube are declarations until you call ``prepare()``. Read the
-local Z coordinate before and after stepping. Always release the simulation
-in a ``finally`` block, including when an exercise raises an exception.
+Prepare, step and measure
+-------------------------
+
+Call ``prepare()`` once all objects have been declared. Read the local pose
+at row zero, the first arena. The third column is the height in metres.
+One hundred 10 ms steps advance the simulation by one second.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
    :language: python
    :pyobject: main
 
+.. dropdown:: How the CPU simulation is configured
+
+   The shared ``make_sim()`` helper creates a headless manager with a fixed
+   time step. It releases the simulation when the block ends.
+
+   .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
+      :language: python
+      :pyobject: make_sim
+
 Try it yourself
 ---------------
 
-Double the initial clearance in ``init_pos``. Predict which of the two heights changes.
+Change the starting clearance from 0.20 to 0.40 m. Which of the two
+printed heights should change?
 
 .. dropdown:: Check your prediction
 
-   The initial height changes. The support and cube dimensions still set the resting height.
+   The initial centre rises to 0.80 m. The cube has time to settle in
+   both runs, so the final height stays near 0.425 m.
 
 .. dropdown:: Complete code for scene.py
 
    .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
       :language: python
 
-Next, :doc:`mount and control the arm <control>`.
+Next, :doc:`compare three objects on this table <objects>`.

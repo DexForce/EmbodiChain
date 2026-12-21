@@ -10,18 +10,18 @@ Use the :ref:`official extensions <official-task-environments>`. The first run m
 Run the lesson
 --------------
 
-Run from the repository root:
+Use the same Panda configuration as in :doc:`control`.
 
 .. code-block:: bash
 
-   python -m scripts.tutorials.basics.reach
+   python -m scripts.tutorials.robotics.reach
 
 How it works
 ------------
 
 Forward kinematics (FK) gives the current flange transform. Replace its translation with the cube centre plus 25 cm, keeping its orientation. Inverse kinematics (IK) starts from the current joint angles. Check the success flag before sending commands, then recompute FK from measured joints.
 
-.. literalinclude:: ../../../../scripts/tutorials/basics/reach.py
+.. literalinclude:: ../../../../scripts/tutorials/robotics/reach.py
    :language: python
    :pyobject: reach
 
@@ -36,7 +36,7 @@ Increase the vertical offset from 0.25 to 0.30 m. Compare the target height and 
 
 .. dropdown:: Complete code for reach.py
 
-   .. literalinclude:: ../../../../scripts/tutorials/basics/reach.py
+   .. literalinclude:: ../../../../scripts/tutorials/robotics/reach.py
       :language: python
 
 Move the target two metres higher. Check that the script stops before

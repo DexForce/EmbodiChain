@@ -169,6 +169,7 @@ cache
 *.filamat
 *.png
 !/docs/source/_static/tutorials/panda_tabletop.png
+!/docs/source/_static/tutorials/cube_tabletop.png
 !/extensions/src/embodichain/extensions/robots/**/preview.png
 # Curated standalone ARX5 robot documentation illustration.
 !/docs/source/_static/robots/arx5.png

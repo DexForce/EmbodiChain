@@ -15,7 +15,7 @@ model is part of a learning system.
    dynamics
 
 **Before the first three labs** — Review :doc:`../learning/supervised`
-and :doc:`../basics/parallel`. Use a Linux environment with the SDK,
+and :doc:`../robotics/parallel`. Use a Linux environment with the SDK,
 DexSim and matching :ref:`extensions <official-task-environments>`.
 The Panda exercises use Newton with DexUni on CPU for both collection
 and evaluation. They need no camera or training dataset.

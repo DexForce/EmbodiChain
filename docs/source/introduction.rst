@@ -55,10 +55,10 @@ Getting Started
    installation, Python compatibility, and optional dependencies.
 2. **Create your first scene or preview an official task** with the
    `First Run guide <quick_start/first_run.html>`__.
-3. **Learn by doing** with the `tabletop
-   lessons <tutorial/basics/index.html>`__ or **watch a demo** in the
-   `examples gallery <examples/index.html>`__. Browse runnable scripts
-   in
+3. **Learn by doing** with the `simulation
+   fundamentals <tutorial/basics/index.html>`__ or **watch a demo** in
+   the `examples gallery <examples/index.html>`__. Browse runnable
+   scripts in
    `examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md>`__
    or consult the `API Reference <api_reference/index.html>`__ to build
    your own.

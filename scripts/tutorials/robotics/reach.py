@@ -22,8 +22,8 @@ import torch
 
 from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.objects import Robot
-from scripts.tutorials.basics.robot import add_arm
 from scripts.tutorials.basics.scene import add_tabletop, make_sim
+from scripts.tutorials.robotics.robot import add_arm
 
 
 def reach(sim: SimulationManager, robot: Robot, xyz: torch.Tensor) -> None:
@@ -48,17 +48,13 @@ def reach(sim: SimulationManager, robot: Robot, xyz: torch.Tensor) -> None:
 
 def main() -> None:
     """Ask for 25 cm of clearance above the cube centre."""
-    sim = make_sim()
-    try:
+    with make_sim() as sim:
         cube = add_tabletop(sim)
         robot = add_arm(sim)
         sim.prepare()
         sim.update(step=100)
         centre = cube.get_local_pose()[:, :3]
         reach(sim, robot, centre + torch.tensor([0.0, 0.0, 0.25]))
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

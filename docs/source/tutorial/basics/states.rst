@@ -1,0 +1,50 @@
+Control simulation states
+=========================
+
+Launch the cube at 0.4 m/s along X. Before it lands, how far should it
+travel horizontally in 0.1 seconds?
+
+.. code-block:: bash
+
+   python -m scripts.tutorials.basics.states
+
+Read and write state
+--------------------
+
+Each row of a state tensor belongs to one arena. Even this single cube
+takes a velocity with shape ``(1, 3)``. Take an independent copy of the
+starting pose with ``clone()`` so you can compare it with the later reading.
+
+.. literalinclude:: ../../../../scripts/tutorials/basics/states.py
+   :language: python
+   :pyobject: main
+
+The first three pose columns are X, Y and Z. In ``body_state``, four
+quaternion components follow the position, so columns ``7:10`` contain the
+linear velocity. After ten steps you should see about **0.040 m** of
+horizontal travel and a downward velocity near **−0.981 m/s**.
+
+Reset the object
+----------------
+
+After ``reset_objects_state()``, the cube is back at (0.50, 0.10, 0.60) m
+with zero velocity. The physics step counter still reads **10**. A reset
+restores the initial object state and leaves the simulation clock alone.
+
+Try it yourself
+---------------
+
+Reverse the launch speed to −0.4 m/s and repeat. Predict the signs of the
+horizontal displacement and vertical velocity.
+
+.. dropdown:: Check your prediction
+
+   The displacement changes to −0.040 m. Gravity still accelerates the
+   cube downwards, so the vertical velocity stays negative.
+
+.. dropdown:: Complete code for states.py
+
+   .. literalinclude:: ../../../../scripts/tutorials/basics/states.py
+      :language: python
+
+Next, :doc:`reset only two rows in a batch of four <parallel>`.

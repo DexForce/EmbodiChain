@@ -1,15 +1,20 @@
 Robot manipulation
 ==================
 
-Use skills to plan physical actions, a Task Program to describe their order,
-and a Gym environment to observe and control a task. Each exercise can run
-independently. Start with the second one if you only need the language.
+Can the arm reach a grasp pose, and can it keep the object in hand?
+Start with the :doc:`Panda reach experiment <../robotics/reach>` if you
+are new to joint targets and inverse kinematics.
 
 .. toctree::
    :maxdepth: 1
 
    Compose Atomic Skills <../atomic_skills>
-   Write a Task Program <../task_program_python>
-   Build a task environment <../basic_env>
+   Check workspace and grasp feasibility <../robot_workspace>
 
-To adapt an installed deployment, use :doc:`../environments/index`.
+* Try antipodal annotation with ``scripts/tutorials/grasp/grasp_generator.py``.
+* Compare solutions with ``scripts/tutorials/sim/ik_manipulability_selection.py``.
+* Inspect a workspace with ``scripts/tutorials/sim/workspace_manipulability_visualization.py``
+  or vary a path with ``scripts/tutorials/sim/planner/manipulability_augmentation_plot.py``.
+
+For a reusable sequence, :doc:`write a Task Program <../task_program_python>`.
+For observations, actions and resets, :doc:`build a Gym environment <../basic_env>`.

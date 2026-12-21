@@ -1,29 +1,21 @@
-Control a robot
+Control a joint
 ===============
 
 How can you tell whether a joint actually reached the angle you requested?
-Attach a Panda to the table and compare its target and measured positions.
-Run from the repository root:
+Run this experiment from the checkout root to compare a joint target
+with the measured position as the drive responds.
 
 .. code-block:: bash
 
    python -m pip install -e . -e ./extensions
-   python -m scripts.tutorials.basics.control
+   python -m scripts.tutorials.robotics.control
 
 The first run may download Panda assets. Expect seven starting angles
 and samples every 20 physics steps. Joint one should approach 0.25 rad.
 
-Mount the arm
--------------
-
-Use the same tabletop height as :doc:`scene`. Select the original Panda
-explicitly. The bare arm has seven joints and ends at the flange.
-The last three joints have lower torque limits. We use lower stiffness and
-damping at the wrist to reduce overshoot when sending a new target.
-
-.. literalinclude:: ../../../../scripts/tutorials/basics/robot.py
-   :language: python
-   :pyobject: add_arm
+Use the :doc:`same bare Panda <robot>` as in the first robotics lesson.
+The wrist has lower torque limits, so the setup uses gentler drives on
+the last three joints.
 
 Read, command and measure
 -------------------------
@@ -32,7 +24,7 @@ After preparation, select the arm columns in control-group order. Clone the
 measured positions before changing the first column. Only stepping the
 simulation lets the drives respond.
 
-.. literalinclude:: ../../../../scripts/tutorials/basics/control.py
+.. literalinclude:: ../../../../scripts/tutorials/robotics/control.py
    :language: python
    :pyobject: move
 
@@ -49,8 +41,7 @@ Compare it to step zero. How long does it take to get within 0.01 rad?
 
 .. dropdown:: Complete controller
 
-   .. literalinclude:: ../../../../scripts/tutorials/basics/control.py
+   .. literalinclude:: ../../../../scripts/tutorials/robotics/control.py
       :language: python
 
 Next, :doc:`turn a Cartesian position into joint angles <reach>`.
-For a separate inspection script, see :doc:`../simulation/panda_arm`.

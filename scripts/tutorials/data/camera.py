@@ -21,18 +21,14 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.sensors import CameraCfg
-from scripts.tutorials.basics.robot import add_arm
 from scripts.tutorials.basics.scene import add_tabletop, make_sim
 
 
 def main() -> None:
     """Capture both channels at the same simulation step."""
-    sim = make_sim(renderer="hybrid")
-    try:
+    with make_sim(renderer="hybrid") as sim:
         add_tabletop(sim)
-        add_arm(sim)
         sim.prepare()
         camera = sim.add_sensor(
             sensor_cfg=CameraCfg(
@@ -41,23 +37,24 @@ def main() -> None:
                 height=480,
                 intrinsics=(480.0, 480.0, 320.0, 240.0),
                 extrinsics=CameraCfg.ExtrinsicsCfg(
-                    eye=[1.2, -0.9, 1.2], target=[0.24, 0.0, 0.56], up=[0.0, 0.0, 1.0]
+                    eye=[0.74, -0.33, 0.73],
+                    target=[0.50, 0.10, 0.425],
+                    up=[0.0, 0.0, 1.0],
                 ),
                 enable_color=True,
                 enable_depth=True,
             )
         )
         sim.update(step=100)
-        camera.update()
+        # Publish the settled poses to the headless renderer before capturing.
+        sim.render_camera_group([camera.group_id])
+        camera.update(fetch_only=True)
         frame = camera.get_data()
         rgb = frame["color"][0, ..., :3].cpu().numpy()
         depth = frame["depth"][0].cpu().numpy()
         Image.fromarray(rgb).save("tabletop.png")
         np.save("depth.npy", depth)
         print("Saved tabletop.png and depth.npy", rgb.shape, depth.shape)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

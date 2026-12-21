@@ -130,6 +130,9 @@ html_baseurl = ""
 # Keep published URLs working after documentation reorganizations.
 doc_redirects = {
     "introduction": "index",
+    "tutorial/simulation/panda_arm": "tutorial/robotics/robot",
+    "tutorial/basics/control": "tutorial/robotics/control",
+    "tutorial/basics/reach": "tutorial/robotics/reach",
     "features/neural_dynamics": "resources/models/neural_dynamics/index",
     "resources/models/policy_models": "resources/models/policy/index",
     "resources/models/nmg": "resources/models/policy/nmg",

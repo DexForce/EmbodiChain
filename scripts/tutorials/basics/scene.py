@@ -18,8 +18,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, RigidObjectCfg
+from embodichain.lab.sim.cfg import (
+    NewtonPhysicsCfg,
+    NewtonRigidBodyMaterialCfg,
+    RenderCfg,
+    RigidBodyPhysicsCfg,
+    RigidObjectCfg,
+)
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.shapes import CubeCfg
@@ -29,30 +38,51 @@ TABLE_Z = 0.4
 SIDE = 0.05
 
 
-def make_sim(count: int = 1, renderer: str = "no-render") -> SimulationManager:
-    """Use a fixed 100 Hz clock. Only the camera lesson needs a renderer."""
-    return SimulationManager(
+@contextmanager
+def make_sim(
+    count: int = 1, renderer: str = "no-render"
+) -> Iterator[SimulationManager]:
+    """Create a CPU simulation with a fixed 100 Hz clock.
+
+    Args:
+        count: Number of independent arenas.
+        renderer: Use Hybrid for the RGB-D lesson.
+
+    Yields:
+        A headless manager that owns the scene for this exercise.
+    """
+    sim = SimulationManager(
         SimulationManagerCfg(
             headless=True,
+            startup_summary="off",
+            enable_ground_plane=False,
             device="cpu",
             num_envs=count,
             arena_space=2.0,
             physics_dt=0.01,
             physics_cfg=NewtonPhysicsCfg(
-                device="cpu", solver_cfg={"solver_type": "dexuni"}
+                device="cpu", use_cuda_graph=False, solver_cfg={"solver_type": "dexuni"}
             ),
             render_cfg=RenderCfg(renderer=renderer),
             visualization=VisualizationCfg(),
         )
     )
+    try:
+        yield sim
+    finally:
+        sim.destroy(exit_process=False)
+        SimulationManager.flush_cleanup_queue()
 
 
-def add_tabletop(sim: SimulationManager) -> RigidObject:
-    """Keep the surface at TABLE_Z in each arena's coordinates."""
+def add_table(sim: SimulationManager) -> None:
+    """Centre the slab half its thickness below the tabletop."""
     sim.add_rigid_object(
         cfg=RigidObjectCfg(
             uid="table",
             body_type="static",
+            attrs=RigidBodyPhysicsCfg(
+                material_props=NewtonRigidBodyMaterialCfg(dynamic_friction=0.1)
+            ),
             shape=CubeCfg(
                 size=[1.2, 1.0, 0.04],
                 visual_material=VisualMaterialCfg(base_color=[0.08, 0.18, 0.26, 1.0]),
@@ -60,6 +90,11 @@ def add_tabletop(sim: SimulationManager) -> RigidObject:
             init_pos=[0.3, 0.0, TABLE_Z - 0.02],
         )
     )
+
+
+def add_tabletop(sim: SimulationManager) -> RigidObject:
+    """Declare a table and a falling cube in each arena."""
+    add_table(sim)
     return sim.add_rigid_object(
         cfg=RigidObjectCfg(
             uid="cube",
@@ -75,17 +110,13 @@ def add_tabletop(sim: SimulationManager) -> RigidObject:
 
 def main() -> None:
     """Declare all bodies before preparing the simulation."""
-    sim = make_sim()
-    try:
+    with make_sim() as sim:
         cube = add_tabletop(sim)
         sim.prepare()
-        print("Initial height (m)", cube.get_local_pose()[0, 2].item())
+        print(f"Initial height: {cube.get_local_pose()[0, 2].item():.3f} m")
         sim.update(step=100)
-        print("Final height (m)", cube.get_local_pose()[0, 2].item())
-        print("Expected height (m)", TABLE_Z + SIDE / 2)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        print(f"Final height: {cube.get_local_pose()[0, 2].item():.3f} m")
+        print(f"Expected height: {TABLE_Z + SIDE / 2:.3f} m")
 
 
 if __name__ == "__main__":

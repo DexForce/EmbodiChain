@@ -61,6 +61,8 @@ topics:
   - docs/source/overview/sim/sim_surface_deformable_object.md
   - docs/source/overview/sim/sim_volume_deformable_object.md
   - docs/source/guides/preview_material.md
+  - docs/source/tutorial/basics/
+  - docs/source/tutorial/simulation/
   - docs/source/tutorial/simple_newton_solver.rst
   related_topics: [env-framework, robot-system, sensor-system, sim-visualization, ik-solvers, motion-planning,
     atomic-actions, rl-learning, configclass-pattern, robot-workspace]
@@ -115,7 +117,6 @@ topics:
   - docs/source/guides/cli.md
   - docs/source/examples/
   - docs/source/tutorial/index.rst
-  - docs/source/tutorial/basics/
   - docs/source/guides/run_task.md
   - docs/source/guides/task_catalog.md
   - docs/source/guides/tasks_and_environments.rst
@@ -228,6 +229,7 @@ topics:
   - docs/source/guides/mcp.rst
   - docs/source/features/mcp/
   - docs/source/tutorial/robot.rst
+  - docs/source/tutorial/robotics/
   related_topics: [simulation-system, ik-solvers, motion-planning, sensor-system, sim-visualization, robot-workspace]
   status: active
 - id: sensor-system
@@ -257,6 +259,7 @@ topics:
   user_docs:
   - docs/source/overview/sim/sensors/
   - docs/source/tutorial/sensor.rst
+  - docs/source/tutorial/data/camera.rst
   related_topics: [simulation-system, robot-system, env-framework, sim-visualization]
   status: active
 - id: sim-visualization

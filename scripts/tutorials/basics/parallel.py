@@ -14,37 +14,37 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Issue four different flange targets in a single batched call."""
+"""Measure four drops in parallel, then reset only two arenas."""
 
 from __future__ import annotations
 
 import torch
 
-from embodichain.lab.sim import SimulationManager
-from scripts.tutorials.basics.reach import reach
-from scripts.tutorials.basics.robot import add_arm
-from scripts.tutorials.basics.scene import add_tabletop, make_sim
+from scripts.tutorials.basics.scene import SIDE, TABLE_Z, add_tabletop, make_sim
 
 
 def main() -> None:
-    """Build one target row per arena using local coordinates."""
-    sim = make_sim(count=4)
-    try:
+    """Identify each first crossing of a one-millimetre height threshold."""
+    with make_sim(count=4) as sim:
         cube = add_tabletop(sim)
-        robot = add_arm(sim)
         sim.prepare()
-        # Set each cube independently, then measure the settled centres.
         poses = cube.get_local_pose().clone()
-        poses[:, 1] = torch.linspace(-0.1, 0.1, sim.num_envs)
+        poses[:, 2] = torch.tensor([0.50, 0.60, 0.70, 0.80])
         cube.set_local_pose(poses)
-        sim.update(step=100)
-        targets = cube.get_local_pose()[:, :3].clone()
-        print("Cube centres (m)", targets)
-        targets[:, 2] += 0.25
-        reach(sim, robot, targets)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        print("Starting heights (m)", poses[:, 2])
+
+        threshold = TABLE_Z + SIDE / 2 + 0.001
+        arrival = torch.full((sim.num_envs,), -1)
+        for step in range(1, 61):
+            sim.update(step=1)
+            near_table = cube.get_local_pose()[:, 2] <= threshold
+            arrival[near_table & (arrival == -1)] = step
+        print("First step near the table", arrival.tolist())
+        print("Settled heights (m)", cube.get_local_pose()[:, 2])
+
+        reset_rows = [1, 3]
+        sim.reset_objects_state(env_ids=reset_rows)
+        print(f"After resetting rows {reset_rows} (m)", cube.get_local_pose()[:, 2])
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-Data generation
+Data Generation
 ===============
 
 Inspect a camera frame, collect a complete episode and then change how
