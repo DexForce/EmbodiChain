@@ -94,6 +94,23 @@ def _smooth(x):
     return x**3 * (10 + x * (6 * x - 15))
 
 
+def _grasp_contact_masks(
+    data: dict[str, torch.Tensor], *, geometry_contacts: bool
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return touching rows and arenas with incomplete contact observations."""
+    impulse = data["impulse"]
+    measured = data["impulse_valid"]
+    evidence = measured & torch.isfinite(impulse)
+    touching = evidence & (impulse > 0)
+    if geometry_contacts:
+        # DexUni can publish geometric VBD rows alongside measured impulses.
+        distance = data["distance"]
+        geometry = ~measured & torch.isfinite(distance)
+        evidence |= geometry
+        touching |= geometry & (distance <= 0)
+    return data["is_valid"] & touching, (data["is_valid"] & ~evidence).any(1)
+
+
 class GraspValidator:
     """Own a prepared hand, support and dynamic target for independent trials.
 
@@ -170,6 +187,7 @@ class GraspValidator:
         num_envs: int = 1,
         physics: str = "default",
         physics_config: dict[str, object] | None = None,
+        newton_mimic_solref: tuple[float, float] | None = None,
         headless: bool = True,
         stiffness: float = 3.0,
         damping: float = 0.06,
@@ -193,6 +211,8 @@ class GraspValidator:
             num_envs: Maximum candidates per trial batch.
             physics: Simulation backend, default or newton.
             physics_config: Optional substeps and solver overrides.
+            newton_mimic_solref: Optional Newton mimic time constant and damping
+                ratio matching the mounted hand. Omit to retain native defaults.
             headless: Disable the native viewer.
             stiffness: Position drive stiffness for independent joints.
             damping: Independent joint drive damping.
@@ -216,6 +236,10 @@ class GraspValidator:
             max_effort,
             friction,
         )
+        if newton_mimic_solref is not None:
+            hand.robot.root_props = hand.robot.root_props.replace(
+                newton_mimic_solref=newton_mimic_solref
+            )
         return cls(
             object_cfg,
             hand,
@@ -564,17 +588,9 @@ class GraspValidator:
         paired = torch.where(
             a == self.target_id, b, torch.where(b == self.target_id, a, -1)
         )
-        impulse = data["impulse"]
-        measured = data["impulse_valid"]
-        evidence = measured & torch.isfinite(impulse)
-        touching = evidence & (impulse > 0)
-        if self._geometry_contacts:
-            # DexUni can publish geometric VBD rows alongside measured impulses.
-            distance = data["distance"]
-            geometry = ~measured & torch.isfinite(distance)
-            evidence |= geometry
-            touching |= geometry & (distance <= 0)
-        valid = data["is_valid"] & touching
+        valid, missing = _grasp_contact_masks(
+            data, geometry_contacts=self._geometry_contacts
+        )
         fingers = (
             (paired[:, :, None] == self.pad_ids[:, None, :]) & valid[:, :, None]
         ).any(1)
@@ -585,8 +601,7 @@ class GraspValidator:
             # support. Every remaining support pair therefore involves the hand.
             on_support = (a == self.support_id) | (b == self.support_id)
             hand_support = (valid & on_support & ~supported).any(1)
-        lost = self.sensor.get_latest_contact_loss_mask()
-        lost = lost | (data["is_valid"] & ~evidence).any(1)
+        lost = self.sensor.get_latest_contact_loss_mask() | missing
         return fingers, supported, lost, hand_support
 
     def _park_hand(self) -> None:

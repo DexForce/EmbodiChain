@@ -189,7 +189,8 @@ The open hand needs 2 mm of object clearance during approach by default
 geometric checks proceed to physics (``--max-candidates``, default 32).
 A headless Revo1 validator tests lift, disturbance and hold. The arm only
 receives a passing candidate. If none pass, the example ends before PickUp.
-Both commands use Default physics on CUDA. Add
+Both commands use Newton with DexUni on CUDA for validation and playback.
+Use ``--physics default`` to select PhysX for both stages. Add
 ``--headless --renderer no-render`` for a run without a viewer.
 
 For high-resolution recordings use ``--headless --renderer hybrid`` with
@@ -222,7 +223,7 @@ palm relative to it. When ``scene.execute(engine, pick)`` runs, the fingers
 move from ``open`` to ``contact``, then to ``grasp`` for preload.
 For ``place``, the example uses the held palm pose measured by the grasp
 validator to plan release at support height. The arm and validation stage
-use the same hard coupling for the passive URDF mimic joints. The example
+use matching constraints for the passive URDF mimic joints. The example
 compiles the full motion before playback and reports transport separately
 in ``result.json`` under ``pre_release``. A failed physical check no longer
 interrupts the demo. Read ``success`` in the report for the physical outcome.

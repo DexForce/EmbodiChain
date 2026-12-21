@@ -123,6 +123,12 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--num-envs", type=int, default=8, help="Parallel validation arenas"
     )
+    parser.add_argument(
+        "--physics",
+        choices=("newton", "default"),
+        default="newton",
+        help="Validate with Newton/DexUni (default) or Default/PhysX.",
+    )
     parser.add_argument("--geometry-only", action="store_true", help="Skip simulation")
     parser.add_argument(
         "--headless", action="store_true", help="Skip the Viser browser"
@@ -242,8 +248,21 @@ def _validate(
     n = len(commands["object_from_tcp"])
     batch_size = min(args.num_envs, n)
     drives = dict(stiffness=3.0, damping=0.06, max_effort=0.4, close_wait_steps=20)
+    physics_config = {"num_substeps": 4}
+    mimic_solref = None
+    if args.physics == "newton":
+        if not __package__:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+        from examples.sim.atomic_skill.defaults import REVO1_NEWTON_MIMIC_SOLREF
+        from examples.sim.atomic_skill.support import _tutorial_physics_cfg
+
+        cfg = _tutorial_physics_cfg("newton", gripper="revo1")
+        physics_config = dict(num_substeps=cfg.num_substeps, solver_cfg=cfg.solver_cfg)
+        mimic_solref = REVO1_NEWTON_MIMIC_SOLREF
     metadata["simulation"] = dict(
-        physics="default",
+        physics=args.physics,
+        **physics_config,
+        newton_mimic_solref=mimic_solref,
         num_envs=batch_size,
         mass_kg=args.mass,
         friction=args.mu,
@@ -264,6 +283,9 @@ def _validate(
         palm_from_contact_frame=hand.palm_from_contact_frame,
         contact_groups=hand.contact_groups,
         num_envs=batch_size,
+        physics=args.physics,
+        physics_config=physics_config,
+        newton_mimic_solref=mimic_solref,
         friction=args.mu,
         **drives,
     )

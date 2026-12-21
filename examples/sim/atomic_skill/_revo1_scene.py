@@ -27,6 +27,7 @@ import torch
 
 from embodichain.extensions.robots.brainco.revo1.grasp import revo1_right_hand_cfg
 from embodichain.lab.sim import SimulationManager, VisualMaterialCfg
+from embodichain.lab.sim.affordance.grasp.grasp_validation import _grasp_contact_masks
 from embodichain.lab.sim.atomic_skills import (
     Affordance,
     AtomicSkillEngine,
@@ -79,7 +80,7 @@ def _scene(sim: SimulationManager, gripper: Revo1Gripper):
             uid="table",
             shape=CubeCfg(size=table_size),
             init_pos=table_center,
-            body_type="kinematic",
+            body_type="static" if sim.is_newton_backend else "kinematic",
         )
     )
     obj = sim.add_rigid_object(
@@ -284,11 +285,10 @@ class Revo1Scene:
         self.sensor.update()
         data = self.sensor.get_data()
         a, b = data["user_ids"].unbind(-1)
-        measured = data["impulse_valid"] & torch.isfinite(data["impulse"])
-        valid = data["is_valid"] & measured & (data["impulse"] > 0)
-        missing = self.sensor.get_latest_contact_loss_mask() | (
-            data["is_valid"] & ~measured
-        ).any(1)
+        valid, missing = _grasp_contact_masks(
+            data, geometry_contacts=self.sim.is_newton_backend
+        )
+        missing |= self.sensor.get_latest_contact_loss_mask()
         other = torch.where(a == self.obj_id, b, torch.where(b == self.obj_id, a, -1))
         on_table = (other == self.table_id) & valid
         robot_table = valid & ((a == self.table_id) | (b == self.table_id)) & ~on_table

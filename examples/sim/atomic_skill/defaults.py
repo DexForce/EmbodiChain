@@ -42,6 +42,9 @@ SCENES = (
 )
 ROBOTS = ("ur5", "franka", "ur10")
 REVO1_ARMS = ("ur10", "ur5")
+# Critical damping at twice the 0.5 ms Newton solver interval. Keep the
+# passive followers on their URDF relation under load on both hand mounts.
+REVO1_NEWTON_MIMIC_SOLREF = (0.001, 1.0)
 DEFAULT_RECORD_SIZE = (640, 480)
 PLANNERS = ("trapezoidal", "toppra", "curobo")
 MULTI_ROBOT_SCENES = frozenset({"pickup", "place", "move_joint", "handover"})
@@ -155,9 +158,14 @@ def _default_robot(gripper: str) -> str:
     return "ur10" if gripper == "revo1" else "ur5"
 
 
+def _default_physics(skill: str, gripper: str) -> str:
+    return "newton" if skill == "move_joint" or gripper == "revo1" else "default"
+
+
 def _add_gripper_args(
     parser: argparse.ArgumentParser, *, allow_so101: bool = True
 ) -> None:
+    parser.set_defaults(physics=None)
     parser.add_argument(
         "--gripper",
         choices=("default", "so101", "revo1") if allow_so101 else ("default", "revo1"),
@@ -233,6 +241,8 @@ def _revo1_sampling_args(args: argparse.Namespace) -> list[str]:
 
 def _validate_gripper(args: argparse.Namespace | AtomicSkillRunCfg) -> None:
     """Keep validated Revo1 grasps separate from parallel-jaw sampling."""
+    if args.physics is None:
+        args.physics = _default_physics(args.skill, args.gripper)
     if args.robot is None:
         args.robot = _default_robot(args.gripper)
     sampling = (
@@ -278,10 +288,8 @@ def _validate_gripper(args: argparse.Namespace | AtomicSkillRunCfg) -> None:
             "--gripper revo1 requires --robot ur10 or ur5 and --skill pickup or place"
         )
     count = args.variants if isinstance(args, AtomicSkillRunCfg) else args.num_envs
-    if args.physics != "default" or count != 1:
-        raise ValueError(
-            "Revo1 runs one validated grasp. Use --physics default and --variants 1."
-        )
+    if count != 1:
+        raise ValueError("Revo1 runs one validated grasp. Use --variants 1.")
     if args.device is None:
         args.device = f"cuda:{args.gpu_id}"
 

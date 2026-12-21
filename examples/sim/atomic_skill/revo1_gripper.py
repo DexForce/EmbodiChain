@@ -34,7 +34,7 @@ from embodichain.extensions.robots.brainco.revo1 import BrainCoRevo1Cfg
 from embodichain.lab.sim.atomic_skills import ControlPartCommandProfile
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.lab.sim.utility._gripper_setup import _hard_mimic_compliance
-from examples.sim.atomic_skill.defaults import REVO1_ARMS
+from examples.sim.atomic_skill.defaults import REVO1_ARMS, REVO1_NEWTON_MIMIC_SOLREF
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
@@ -71,7 +71,9 @@ class Revo1Gripper:
         )
 
 
-def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray, robot: str) -> RobotCfg:
+def _robot_cfg(
+    source: BrainCoRevo1Cfg, pregrasp: np.ndarray, robot: str, physics: str
+) -> RobotCfg:
     hand = HandFK(source.fpath, active_names=source.control_parts["eef"])
     # One IK seed shared by all candidate pregrasps.
     arm = [-0.200686, -1.685317, -2.089106, 4.039072, -1.982624, 1.752506]
@@ -96,14 +98,18 @@ def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray, robot: str) -> Rob
                 ]
             },
             "control_parts": {"eef": list(hand.active_names)},
-            # Passive followers must have the same loaded response as the
-            # validation hand. Only the independent coordinates are driven.
-            "mimic_compliance": _hard_mimic_compliance(
-                ET.parse(source.fpath).getroot()
+            # Match the validation rig. Only PhysX accepts compliance overrides.
+            "mimic_compliance": (
+                _hard_mimic_compliance(ET.parse(source.fpath).getroot())
+                if physics == "default"
+                else None
             ),
             "solver_cfg": {"arm": {"tcp": ee_from_palm}},
             "root_props": {
                 "fixed_base": True,
+                "newton_mimic_solref": (
+                    REVO1_NEWTON_MIMIC_SOLREF if physics == "newton" else None
+                ),
                 "min_position_iters": 16,
                 "min_velocity_iters": 4,
             },
@@ -177,7 +183,11 @@ def _check_validation(
 
 
 def load_revo1_gripper(
-    grasps: str | Path, candidate_id: int | None = None, *, robot: str = "ur10"
+    grasps: str | Path,
+    candidate_id: int | None = None,
+    *,
+    robot: str = "ur10",
+    physics: str = "default",
 ) -> Revo1Gripper:
     """Load a mesh and its paired commands from a validation archive.
 
@@ -185,6 +195,7 @@ def load_revo1_gripper(
         grasps: Right-hand validated.npz beside its trials and candidate files.
         candidate_id: Original generator ID. Defaults to the first validated row.
         robot: UR arm to mount the right hand on, either ``ur10`` or ``ur5``.
+        physics: Backend for the mounted hand, either ``newton`` or ``default``.
 
     Returns:
         A mounted hand configuration and one verified palm pose and command set.
@@ -235,7 +246,7 @@ def load_revo1_gripper(
         target = data["target_qpos"][row, order]
 
     return Revo1Gripper(
-        robot_cfg=_robot_cfg(source, pregrasp, robot),
+        robot_cfg=_robot_cfg(source, pregrasp, robot, physics),
         candidate_id=candidate_id,
         object_from_tcp=pose,
         measured_object_from_tcp=held,

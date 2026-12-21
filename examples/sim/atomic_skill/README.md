@@ -19,7 +19,7 @@ The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
 `push_object`. The default robot is `ur10` for `--gripper revo1` and `ur5`
 otherwise. The default planner is `trapezoidal`.
-`move_joint` defaults to `--physics newton` (DexUni). The other
+`move_joint` and `--gripper revo1` default to `--physics newton` (DexUni). The other
 samples default to `--physics default`.
 For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
 either physically validated jaw orientation. `--tcp-symmetry none` selects only
@@ -39,7 +39,8 @@ python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-
 
 The right Revo1 hand mounts on a UR10 by default. Pass `--robot ur5`
 to use a UR5 with the same palm mount, hand commands and motion settings.
-Both arms use Default physics on CUDA.
+Both arms and the standalone validator use Newton with DexUni on CUDA.
+Pass `--physics default` to run both stages on PhysX instead.
 The example samples a fresh batch of palm poses and joint targets, validates the
 batch and passes the first successful row in cost order to PickUp.
 Use `place` to add transport by 12 cm, release and withdrawal.
@@ -74,7 +75,8 @@ during planning or physical execution.
 Watch the [four-grasp comparison](../../../docs/source/_static/atomic_actions/revo1/coffee-cup.mp4)
 or record new pickups of `CoffeeCup/cup.obj` at its original size. Run the
 [video gallery](../../../scripts/tutorials/grasp/revo1_grasp_gallery.py)
-from the project root. It records UR10 pickups at 2560 × 1440 by default
+from the project root. It uses the same `--physics` selection for validation
+and playback. It records UR10 pickups at 2560 × 1440 by default
 and opens a standalone HTML player. Set `--record-size WIDTH HEIGHT` to
 change the capture resolution, or `--no-open` to skip the browser.
 Use `--objects` to compare the built-in primitives.
@@ -89,11 +91,12 @@ call. [revo1_gripper.py](revo1_gripper.py) configures the mount, palm TCP
 and six active joints. Its `eef` profile takes `open`, `contact` and `grasp`
 from the same row as `PickUpOptions.fixed_object_to_eef`. Place uses that
 row's `measured_object_from_tcp` from the held grasp to plan release at
-the supported object height. The validation rig and the mounted hand share
-hard coupling for the passive URDF mimic joints on the Default backend.
+the supported object height. The validation rig and the mounted hand use
+the same constraints on the passive URDF mimic joints. DexUni applies
+two-way coupling and keeps contact history during transport.
 
 The example compiles the complete motion before playback. Commands run
-at 100 Hz with four physics substeps per command. The object is a free
+at 100 Hz with 20 DexUni or four PhysX substeps per command. The object is a free
 rigid body. The example records contacts during playback and evaluates
 the physical outcome after the motion. A missed lift, drop or unstable
 placement no longer interrupts playback or causes a nonzero exit code.

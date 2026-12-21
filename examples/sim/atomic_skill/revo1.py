@@ -68,6 +68,8 @@ def _sample_grasps(args: argparse.Namespace, out: Path) -> Path:
         "-m",
         "scripts.tutorials.grasp.dexterous_grasp_generator",
         "--headless",
+        "--physics",
+        args.physics,
         *source,
         *_revo1_sampling_args(args),
         "--seed",
@@ -93,7 +95,9 @@ def _validated_gripper(args: argparse.Namespace) -> Revo1Gripper:
         archive = (
             Path(args.grasps) if args.grasps is not None else _sample_grasps(args, out)
         )
-        gripper = load_revo1_gripper(archive, args.candidate_id, robot=args.robot)
+        gripper = load_revo1_gripper(
+            archive, args.candidate_id, robot=args.robot, physics=args.physics
+        )
     except Exception as exc:
         result = dict(success=False, stage="grasp_validation", reason=str(exc))
         (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")

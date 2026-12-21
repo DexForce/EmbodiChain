@@ -600,6 +600,7 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
     pickup = parser.parse_args(["--skill", "pickup", "--gripper", "revo1"])
     defaults = _scene_args(launcher._resolve_sample(pickup))
     assert (defaults.robot, defaults.gripper, defaults.num_envs) == ("ur10", "revo1", 1)
+    assert defaults.physics == "newton"
     assert defaults.grasps is None and defaults.candidate_id is None
 
     fresh = parser.parse_args(
@@ -640,6 +641,7 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
     )
     assert sampled.grasps is None
     assert sampled.robot == "ur10"
+    assert sampled.physics == "newton"
     assert sampled.approach_direction == [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]
     assert (
         sampled.approach_samples,
@@ -656,6 +658,8 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
             "revo1",
             "--robot",
             "ur5",
+            "--physics",
+            "default",
             "--grasps",
             "cylinder/validated.npz",
             "--candidate-id",
@@ -664,6 +668,7 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
     )
     selected = _scene_args(launcher._resolve_sample(place))
     assert selected.robot == "ur5"
+    assert selected.physics == "default"
     assert selected.grasps == "cylinder/validated.npz"
     assert selected.candidate_id == 0
 
@@ -831,6 +836,10 @@ def test_revo1_accepts_only_the_command_pair_that_passed_validation(
     selected = gripper.load_revo1_gripper(archive)
     assert selected.robot_cfg.solver_cfg["arm"].ur_type == "ur10"
     assert selected.robot_cfg.control_parts["arm"][0] == "Joint1"
+    newton = gripper.load_revo1_gripper(archive, physics="newton")
+    assert newton.robot_cfg.mimic_compliance is None
+    assert newton.robot_cfg.root_props.newton_mimic_solref == (0.001, 1.0)
+    assert newton.robot_cfg.joint_drive_props.target_mode["tip"] == "none"
     legacy = gripper.load_revo1_gripper(archive, robot="ur5")
     assert legacy.robot_cfg.solver_cfg["arm"].ur_type == "ur5"
     assert legacy.robot_cfg.control_parts["arm"][0] == "joint1"

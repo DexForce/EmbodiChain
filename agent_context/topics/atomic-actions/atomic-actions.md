@@ -132,7 +132,8 @@ mount, palm TCP and named hand commands. Its sibling `revo1.py` samples and
 validates a fresh batch before creating the arm world unless an explicit
 archive is supplied. Only a verified row can supply `fixed_object_to_eef`
 and its joint commands for PickUp. The validation stage and the mounted hand
-share hard URDF mimic coupling on Default physics. Place uses the same
+default to Newton/DexUni with two-way coupling and matching mimic constraints.
+An explicit `--physics default` selects PhysX for both stages. Place uses the same
 row's measured held TCP at the supported object height. The example compiles
 the sequence once. Physical outcomes are reported after playback in
 `result.json` and `measured_task_success` without interrupting the demo.

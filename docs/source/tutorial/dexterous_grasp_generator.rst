@@ -20,6 +20,11 @@ robot presets from the same checkout. Run these commands at the project root.
        --object cylinder --count 96 --seed 19 \
        --out outputs/revo1/cylinder
 
+The validator, gallery and Revo1 arm examples use Newton with DexUni on
+CUDA by default. Pass ``--physics default`` to the generator, gallery or
+Atomic Skill launcher to select PhysX. When reusing a validation archive,
+check ``simulation.physics`` in ``trials.json`` and select the same backend.
+
 The script locates the right hand through the BrainCo preset. Use
 ``--urdf PATH`` for a local copy of the same hand with its collision assets.
 The built-in cylinder is 44 mm in diameter and 140 mm tall. Choose
@@ -338,7 +343,7 @@ Pick up a validated mesh with a UR10
 
 The Atomic Skill example samples multiple object-relative palm poses and
 their joint targets before constructing the UR10 scene. Run it from the same
-checkout with the right Revo1 hand and Default physics on CUDA. Select
+checkout with the right Revo1 hand and DexUni on CUDA. Select
 ``--robot ur5`` to use a UR5 with the same palm mount and motion settings.
 
 .. code-block:: bash
@@ -405,8 +410,10 @@ In ``examples/sim/atomic_skill/revo1.py``, ``GraspGoal`` identifies the
 settled object. ``PickUpOptions.fixed_object_to_eef`` takes the selected
 ``object_from_tcp`` transform. The IK tool frame is the palm root.
 ``revo1_gripper.py`` maps the six active joints by name to the ``eef``
-control part. On the Default backend the validation stage and mounted hand
-both use hard coupling for the four passive followers. The URDF defines
+control part. The validation stage and mounted hand use the same constraints
+for the four passive followers. DexUni uses a 1 ms mimic time constant and
+unit damping ratio, with two-way coupling and contact history. PhysX uses
+hard mimic coupling. The URDF defines
 the multipliers and offsets. A compliant follower can bend differently
 under load even when the active joint targets match exactly.
 
@@ -438,8 +445,8 @@ The open-hand approach margin does not raise the placement target. After opening
 
 The example compiles all requested skills before playback. Adaptive
 interpolation allocates samples to the moving segments. The simulator
-receives joint targets at 100 Hz and advances four physics substeps per
-command. It records live contact measurements throughout playback.
+receives joint targets at 100 Hz and advances 20 DexUni or four PhysX
+substeps per command. It records live contact measurements throughout playback.
 Add ``--save-video`` with a renderer to capture the motion at up to 50 fps.
 Use ``--record-size 2560 1440`` to increase the default 640 × 480 capture
 resolution. The recorder reduces the frame rate when needed to fit the

@@ -34,6 +34,7 @@ from examples.sim.atomic_skill.defaults import (
     AtomicSkillRunCfg,
     _add_closing_args,
     _add_gripper_args,
+    _default_physics,
     _default_robot,
     _validate_gripper,
     _sample_defaults,
@@ -76,7 +77,7 @@ def _create_parser() -> argparse.ArgumentParser:
     # The common parser owns --physics; this sample launcher selects it directly.
     for action in parser._actions:
         if action.dest == "physics":
-            action.help = "Physics backend. MoveJoints defaults to newton, other samples to default."
+            action.help = "MoveJoints and Revo1 use newton (DexUni) unless overridden. Other samples use default (PhysX)."
         elif action.dest == "num_envs":
             action.help = (
                 "Compatibility check: must equal --variants; capacity is automatic."
@@ -137,10 +138,9 @@ def _create_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
-    default_physics = "newton" if args.skill == "move_joint" else "default"
     cfg = _sample_defaults(
         args.skill,
-        physics=args.physics if args.physics is not None else default_physics,
+        physics=args.physics or _default_physics(args.skill, args.gripper),
         robot=args.robot or _default_robot(args.gripper),
         planner=args.planner,
     )

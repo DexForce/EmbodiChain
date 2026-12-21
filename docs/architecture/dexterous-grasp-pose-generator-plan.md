@@ -15,7 +15,7 @@ need their own checks.
 
 ## 1. Run the complete example
 
-Run in a configured `py312` workspace with CUDA, Default physics and the
+Run in a configured `py312` workspace with CUDA, Newton/DexUni and the
 robot extensions. The example samples and validates fresh candidates before
 constructing the arm scene.
 
@@ -279,7 +279,7 @@ embodichain run-example sim/atomic_skill --skill place --gripper revo1 \
    transform. The `arm` group moves the palm TCP. The `eef` command profile
    maps `open`, `contact` and `grasp` to the row's three commands by joint name.
    Mimic followers remain passive. The validation stage and mounted hand
-   both request hard coupling for the same URDF masters on Default physics.
+   share Newton mimic constraints, or hard coupling on explicit PhysX runs.
 2. **Pick up.** `GraspGoal` identifies the target. `PickUpOptions.fixed_object_to_eef`
    takes the commanded `object_from_tcp`. The arm approaches from 8 cm away,
    closes with `hand_interp_steps=40` and `preload_steps=8`, settles for 20
@@ -292,7 +292,7 @@ embodichain run-example sim/atomic_skill --skill place --gripper revo1 \
    then withdraws 8 cm along palm −Z and rises 3 cm.
 4. **Compile once and execute.** The example compiles the requested sequence
    before playback. Interpolated IK uses an acceleration limit to time the
-   motion. Commands run at 100 Hz with four physics substeps each. The scene
+   motion. Commands run at 100 Hz with 20 DexUni or four PhysX substeps. The scene
    records each elapsed step once, including at shared skill boundaries.
 
 The object remains a free rigid body. After playback, the example scores

@@ -51,15 +51,17 @@ def _run(directory: Path, module: str, *args: str) -> int:
         ).returncode
 
 
-def _validate(source: list[str], directory: Path, seed: int) -> Path:
+def _validate(source: list[str], directory: Path, args: argparse.Namespace) -> Path:
     print(f"Validating {' '.join(source)} ...", flush=True)
     status = _run(
         directory,
         "scripts.tutorials.grasp.dexterous_grasp_generator",
         "--headless",
+        "--physics",
+        args.physics,
         *source,
         "--seed",
-        str(seed),
+        str(args.seed),
         "--out",
         str(directory),
     )
@@ -68,9 +70,7 @@ def _validate(source: list[str], directory: Path, seed: int) -> Path:
     return directory / "validated.npz"
 
 
-def _record(
-    archive: Path, directory: Path, cid: int, seed: int, size: tuple[int, int]
-) -> dict:
+def _record(archive: Path, directory: Path, cid: int, args: argparse.Namespace) -> dict:
     print(f"Recording {archive.parent.name} #{cid} ...", flush=True)
     status = _run(
         directory,
@@ -81,18 +81,20 @@ def _record(
         "ur10",
         "--gripper",
         "revo1",
+        "--physics",
+        args.physics,
         "--grasps",
         str(archive),
         "--candidate-id",
         str(cid),
         "--seed",
-        str(seed),
+        str(args.seed),
         "--headless",
         "--renderer",
         "hybrid",
         "--save-video",
         "--record-size",
-        *map(str, size),
+        *map(str, args.record_size),
         "--output-dir",
         str(directory),
     )
@@ -116,9 +118,7 @@ def _record(
     )
 
 
-def _gallery(
-    archives: list[Path], out: Path, poses: int, seed: int, size: tuple[int, int]
-) -> Path:
+def _gallery(archives: list[Path], out: Path, args: argparse.Namespace) -> Path:
     objects = []
     for index, archive in enumerate(archives):
         with np.load(archive) as rows:
@@ -127,10 +127,8 @@ def _gallery(
             ids = rows["candidate_ids"]
             palms, targets = rows["object_from_palm"], rows["target_qpos"]
             clips = []
-            for i, cid in enumerate(ids[:poses]):
-                clip = _record(
-                    archive, out / f"{index:02d}" / str(cid), int(cid), seed, size
-                )
+            for i, cid in enumerate(ids[: args.poses]):
+                clip = _record(archive, out / f"{index:02d}" / str(cid), int(cid), args)
                 clip["palm"] = palms[i].tolist()
                 clip["qpos"] = targets[i].tolist()
                 clips.append(clip)
@@ -183,6 +181,12 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=19)
     parser.add_argument(
+        "--physics",
+        choices=("newton", "default"),
+        default="newton",
+        help="Validate and record with Newton/DexUni (default) or Default/PhysX.",
+    )
+    parser.add_argument(
         "--out", type=Path, default=Path("outputs/dexterous_grasps/gallery")
     )
     parser.add_argument(
@@ -204,7 +208,7 @@ def main() -> None:
             _validate(
                 ["--object", name, "--num-envs", "32"],
                 out / "sources" / name,
-                args.seed,
+                args,
             )
             for name in dict.fromkeys(args.objects)
         ]
@@ -231,8 +235,8 @@ def main() -> None:
             "--num-envs",
             "64",
         ]
-        archives = [_validate(source, out / "sources" / mesh.stem, args.seed)]
-    page = _gallery(archives, out, args.poses, args.seed, tuple(args.record_size))
+        archives = [_validate(source, out / "sources" / mesh.stem, args)]
+    page = _gallery(archives, out, args)
     print(page.as_uri())
     if not args.no_open:
         webbrowser.open(page.as_uri())

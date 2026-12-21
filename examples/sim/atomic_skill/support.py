@@ -1426,11 +1426,13 @@ def save_tool_path_view(
 
 def _tutorial_physics_cfg(
     backend: Literal["default", "newton"],
+    *,
+    gripper: str | None = None,
 ) -> PhysicsBackendCfg:
     """Build the shared physics configuration for atomic-skill tutorials.
 
-    DexUni owns collision detection and retains MuJoCo articulation drives.
-    Free rigid bodies use VBD with the solver's native one-way coupling.
+    DexUni retains MuJoCo articulation drives. Revo1 uses the same two-way
+    contact response for hand validation and mounted execution.
     """
     physics_cfg = physics_cfg_for_backend(backend)
     if isinstance(physics_cfg, NewtonPhysicsCfg):
@@ -1455,6 +1457,17 @@ def _tutorial_physics_cfg(
                 "enable_multiccd": True,
             },
         }
+        if gripper == "revo1":
+            # Carry tangential contact history across steps during a held grasp.
+            physics_cfg.solver_cfg.update(
+                coupling="two_way",
+                vbd_options={
+                    "rigid_contact_history": True,
+                    "rigid_avbd_contact_alpha": 0.5,
+                    "friction_epsilon": 1e-4,
+                },
+                collision_options={"contact_matching": "latest"},
+            )
     return physics_cfg
 
 
@@ -1491,7 +1504,9 @@ def create_tutorial_simulation(
             "--auto_play records video and requires a renderer. "
             "Use --headless without --auto_play for playback with --renderer no-render."
         )
-    physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
+    physics_cfg = _tutorial_physics_cfg(
+        getattr(args, "physics", "default"), gripper=getattr(args, "gripper", None)
+    )
     if isinstance(physics_cfg, DefaultPhysicsCfg) and default_num_substeps is not None:
         physics_cfg.num_substeps = default_num_substeps
     elif getattr(args, "gripper", None) == "so101":

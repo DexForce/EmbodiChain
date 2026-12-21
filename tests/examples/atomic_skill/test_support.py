@@ -287,8 +287,12 @@ def test_atomic_skill_tutorial_uses_native_dexuni_settings() -> None:
 
     default_cfg = module._tutorial_physics_cfg("default")
     newton_cfg = module._tutorial_physics_cfg("newton")
+    revo1_cfg = module._tutorial_physics_cfg("newton", gripper="revo1")
 
     assert isinstance(default_cfg, DefaultPhysicsCfg)
+    assert revo1_cfg.solver_cfg["solver_type"] == "dexuni"
+    assert revo1_cfg.solver_cfg["coupling"] == "two_way"
+    assert revo1_cfg.solver_cfg["vbd_options"]["rigid_contact_history"]
     assert isinstance(newton_cfg, NewtonPhysicsCfg)
     assert newton_cfg.num_substeps == 20
     assert newton_cfg.collision_cfg is None
