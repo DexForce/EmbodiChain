@@ -316,8 +316,21 @@ class MotionTraining(OnlineWorld):
                 [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
             )
             self.priority = None
+            self.tied = None
+            if mimic["name"] == "xmimic_v2":
+                from ._symmetry import TiedActor, tilted_frames
+
+                self.priority = tilted_frames(self.env.motion)
+                self.tied = TiedActor(actor, self.mirror, task)
+                self.algorithm.optimizer.register_step_pre_hook(
+                    lambda *_: self.tied.project(gradients=True)
+                )
+                self.algorithm.optimizer.register_step_post_hook(
+                    lambda *_: self.tied.project()
+                )
             self.ema = torch.optim.swa_utils.AveragedModel(
                 actor,
+                use_buffers=True,
                 multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(mimic["ema"]),
             )
         if config.get("compile_mode") is not None:
@@ -411,6 +424,8 @@ class MotionTraining(OnlineWorld):
         obs = self.env.get_obs()["policy"]
         if update_normalization:
             self.policy.update_actor_normalization(obs)
+            if self.ema is not None and self.tied is not None:
+                self.tied.normalize(self.policy.actor)
         if reference_control:
             task = self.env.task
             reference = self.env.motion.future(

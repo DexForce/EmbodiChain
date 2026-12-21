@@ -389,7 +389,14 @@ pose corrections to four-substep drift. The critic and reward retain FK.
 The shared CUDA graph captures supervised loss and gradients. Native Torch
 Muon updates interior matrices and Adam updates the remaining weights.
 
-**BlinkMimic**
+Use an empty output directory. Each recipe collects 64 prefill steps followed
+by 60,000 iterations of 4,096 environments and saves every 500 iterations.
+`latest.pt` resumes learning and refills replay. The numbered policies and
+`last.pt` use exponential moving average (EMA) actor weights and averaged
+normalization statistics. Use `evaluate_online.py` with a numbered snapshot. The native
+checkpoint format differs from upstream exports.
+
+#### BlinkMimic
 
 ```bash
 embodichain train-rl --config "$CONFIGS/blinkmimic.yaml" --output outputs/g1-blinkmimic
@@ -400,12 +407,18 @@ preset uses LayerNorm, uniform sampling of intact windows and 0.995 actor EMA.
 It schedules 24,000 policy updates and 120,000 world-model updates. EC's
 adaptive reset sampler replaces the upstream probe process. See [license](blinkmimic.LICENSE).
 
-Use an empty output directory. Each recipe collects 64 prefill steps followed
-by 60,000 iterations of 4,096 environments and saves every 500 iterations.
-`latest.pt` resumes learning and refills replay. The numbered policies and
-`last.pt` use exponential moving average (EMA) actor weights with current
-normalization. Use `evaluate_online.py` with a numbered snapshot. The native
-checkpoint format differs from upstream exports.
+#### XMimic v2
+
+```bash
+embodichain train-rl --config "$CONFIGS/xmimic_v2.yaml" --output outputs/g1-xmimic
+```
+
+The [XMimic v2](https://github.com/nico-bohlinger/xmimic/tree/7f99ee2f5bc3be6ccacb0b573639f4e1a5f98df5)
+preset uses RMS normalization, a shorter encoder and sagittal weight ties.
+The actor normalizers pool mirrored moments. A quarter of the dynamics batch
+prefers windows with a tilted reference within the next second, bounded by
+clip ends. It schedules 18,000 policy updates and 90,000 world-model updates.
+Adaptive physical resets follow the EC sampler. See [license](xmimic-v2.LICENSE).
 
 ### Run the two-clip check
 

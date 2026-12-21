@@ -93,7 +93,7 @@ def validate_recipe(config: dict[str, Any]) -> None:
     validate_wm_cuda_graph(config["workflow"])
     mimic = config["workflow"].get("mimic")
     if mimic is not None:
-        presets = {"blinkmimic": "layer"}
+        presets = {"blinkmimic": "layer", "xmimic_v2": "rms"}
         if (
             not isinstance(mimic, dict)
             or mimic.get("name") not in presets

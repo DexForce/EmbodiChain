@@ -38,6 +38,29 @@ from embodichain.utils.utility import load_config
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
 
 
+@pytest.mark.parametrize("name", ["blinkmimic", "xmimic_v2"])
+def test_g1_mimic_recipe_preserves_observability_and_rejects_mixed_presets(
+    name: str,
+) -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+        validate_recipe,
+    )
+
+    config = load_config(f"{_ROOT}/g1_motion/agents/{name}.yaml")
+    validate_recipe(config)
+    workflow = config["workflow"]
+    options = workflow["task_options"]
+    assert (
+        options["reference_displacement"] and options["reference_orientation_history"]
+    )
+    assert options["full_reference_residual"] and not options["xy_feedback"]
+    assert options["randomize_com_once"]
+    assert workflow["mimic"]["name"] == name
+    workflow["mimic"]["name"] = "blinkmimic" if name == "xmimic_v2" else "xmimic_v2"
+    with pytest.raises(ValueError, match="Invalid G1 tracking preset"):
+        validate_recipe(config)
+
+
 @pytest.mark.parametrize(
     ("robot", "recipe", "expected"),
     [("g1", "model_based", 5), ("h1", "model_based_full", 2)],
@@ -428,3 +451,52 @@ def test_mirror_keeps_measurement_and_target_in_one_frame() -> None:
     mirror.augment(windows, 1)
     torch.testing.assert_close(windows["context"], context)
     torch.testing.assert_close(windows["state"], state)
+
+
+def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training._symmetry import (
+        TiedActor,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training._mimic import Mirror
+    from embodichain.extensions.models.policy.motion_tracking import (
+        MotionTrackingPolicy,
+        MotionTrackingPolicyCfg,
+    )
+
+    actor = MotionTrackingPolicy(
+        MotionTrackingPolicyCfg(
+            history_dim=36,
+            goal_dim=38,
+            action_dim=2,
+            latent_dim=4,
+            encoder_hidden=(8,),
+            decoder_hidden=(8,),
+        )
+    ).actor
+    mirror = Mirror(
+        ("left_hip_roll_joint", "right_hip_roll_joint"), torch.device("cpu")
+    )
+    task = SimpleNamespace(
+        reference_orientation_history=True,
+        xy_feedback=False,
+        cfg=SimpleNamespace(history_steps=2, future_offsets=(1, 2)),
+    )
+    tied = TiedActor(actor, mirror, task)
+    sample = torch.randn(4, 74)
+    history, goal = sample.split((36, 38), -1)
+    actor.obs_norm.update(history)
+    actor.goal_norm.update(goal)
+    tied.normalize(actor)
+    opt = torch.optim.Adam(actor.parameters(), lr=0.01)
+    actor(sample).sum().backward()
+    tied.project(gradients=True)
+    opt.step()
+    tied.project()
+
+    def reflect(x, m):
+        return x[:, m[0]] * m[1]
+
+    flipped = torch.cat((reflect(history, tied.history), reflect(goal, tied.goal)), -1)
+    torch.testing.assert_close(
+        actor(flipped), -actor(sample).flip(-1), atol=1e-6, rtol=1e-5
+    )
