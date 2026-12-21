@@ -85,7 +85,7 @@ class DiffArlHoverEnv(DifferentiableEnv):
     def _declare_robot(self, **kwargs: Any) -> Robot:
         robot = self.cfg.robot
         if robot.source is not None or robot.urdf_cfg is not None or robot.fpath:
-            raise ValueError("DiffArlHover-v1 owns its multirotor URDF.")
+            raise ValueError(f"{type(self).__name__} owns its multirotor URDF.")
         robot.fpath = str(
             Path(__file__).parents[1]
             / "configs/tasks/classic_control/diff_arl_hover/arl_robot_1.urdf"
@@ -156,6 +156,13 @@ class DiffArlHoverEnv(DifferentiableEnv):
     ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
         del interval
         desired = (3.0 * action + 3.0).clamp(0.0, 6.0).clamp(0.1, 10.0)
+        rot = _rotation(self.dynamics_view.mujoco_state(state)[:, 3:7])
+        return self._rotor_response(rot, desired, task)
+
+    def _rotor_response(
+        self, rot: torch.Tensor, desired: torch.Tensor, task: dict[str, torch.Tensor]
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+        """Advance the rotor thrusts toward ``desired`` and return the body wrench."""
         coefficient, thrust = task["coefficient"], task["thrust"]
         # Rotors slow down faster than they spin up.
         lag = torch.where(desired < thrust, self.SPIN_DOWN, task["spin_up"])
@@ -170,7 +177,6 @@ class DiffArlHoverEnv(DifferentiableEnv):
         speed = speed + self._dt / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
         thrust = coefficient * speed.square()
         applied = thrust.clamp(0.1, 10.0)
-        rot = _rotation(self.dynamics_view.mujoco_state(state)[:, 3:7])
         force = rot[:, :, 2] * applied.sum(1, keepdim=True)
         moment = (rot @ (applied @ self._arms.T).unsqueeze(-1)).squeeze(-1)
         wrench = torch.cat((force, moment), 1).unsqueeze(1)
@@ -180,9 +186,6 @@ class DiffArlHoverEnv(DifferentiableEnv):
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
         x = self.dynamics_view.mujoco_state(state)
-        if not hasattr(self, "_home"):
-            # The base class previews an observation before the task is set up.
-            return x.new_zeros((self.num_envs, 17))
         rot = _rotation(x[:, 3:7])
         return torch.cat(
             (

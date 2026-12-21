@@ -248,10 +248,6 @@ class DiffWalkEnv(DifferentiableEnv):
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
         x = self.dynamics_view.mujoco_state(state)
-        if not hasattr(self, "_home"):
-            # The base class previews an observation before the model is indexed.
-            size = 12 + 3 * len(self.JOINTS) + 6 * len(self.FEET)
-            return x.new_zeros((self.num_envs, size))
         rot, away, _, heading, joint = self._features(x)
         yaw = torch.atan2(rot[:, 1, 0], rot[:, 0, 0])
         roll = torch.atan2(rot[:, 2, 1], rot[:, 2, 2])

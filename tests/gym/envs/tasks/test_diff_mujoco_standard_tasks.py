@@ -116,6 +116,11 @@ TASK_CONFIGS = (
         ("shac", "shac_eager", "apg"),
     ),
     (
+        "DiffArlNav-v1",
+        TASKS_ROOT / "classic_control" / "diff_arl_nav",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
         "DiffAnt-v1",
         TASKS_ROOT / "locomotion" / "diff_ant",
         ("shac", "shac_eager", "ppo", "apg"),
