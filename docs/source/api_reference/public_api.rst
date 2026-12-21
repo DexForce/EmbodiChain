@@ -8157,6 +8157,64 @@ Two Shadow hands passing an object, ported from the Isaac Lab v3 formulation.
 .. autoclass:: DiffShadowHandoverEnv
    :members:
 
+Differentiable Kuka-Allegro lift task
+-------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_kuka_allegro_lift
+
+A Kuka arm with an Allegro hand lifting an object from a table to a goal,
+ported from the Isaac Lab v3 formulation. Each world uses one of six object
+shapes; the others are parked in the air by a gravity-cancelling wrench.
+
+.. autosummary::
+
+   DiffKukaAllegroLiftEnv
+
+.. autoclass:: DiffKukaAllegroLiftEnv
+   :members:
+
+Differentiable Kuka-Allegro reorientation task
+----------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_kuka_allegro_reorient
+
+The Kuka-Allegro scene with a goal position and orientation for the object.
+
+.. autosummary::
+
+   DiffKukaAllegroReorientEnv
+
+.. autoclass:: DiffKukaAllegroReorientEnv
+   :members:
+
+Differentiable Kuka-Allegro lift camera task
+--------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_kuka_allegro_lift_camera
+
+The Kuka-Allegro lift task observed through an image drawn in task code.
+
+.. autosummary::
+
+   DiffKukaAllegroLiftCameraEnv
+
+.. autoclass:: DiffKukaAllegroLiftCameraEnv
+   :members:
+
+Differentiable Kuka-Allegro reorientation camera task
+-----------------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_kuka_allegro_reorient_camera
+
+The Kuka-Allegro reorientation task observed through an image drawn in task code.
+
+.. autosummary::
+
+   DiffKukaAllegroReorientCameraEnv
+
+.. autoclass:: DiffKukaAllegroReorientCameraEnv
+   :members:
+
 Differentiable cart double pendulum task
 ----------------------------------------
 

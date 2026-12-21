@@ -1,0 +1,16 @@
+task_key: diff_kuka_allegro_reorient_camera
+title: Differentiable Kuka-Allegro Object Reorientation from a Camera
+summary: The Kuka-Allegro reorientation task observed through a differentiable 64 x 64 colour image of the arm, the hand and the object in addition to the state observation.
+tags:
+  - manipulation
+  - dexterous
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Training scene. Gravity and observation noise grow with the success of the batch. Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint and convex mesh contacts.
+  evaluation:
+    config: env.eval.yaml
+    note: Full gravity, noise-free observations and held-out start states, for scoring a trained policy.
