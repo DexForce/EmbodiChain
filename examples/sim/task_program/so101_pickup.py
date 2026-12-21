@@ -65,8 +65,7 @@ def main() -> int:
     program.program = pick
     program.instruction = pick.instruction
 
-    env = REGISTERED_ENVS[data["id"]].make(cfg=cfg)
-    with env.unwrapped.sim, env:
+    with REGISTERED_ENVS[data["id"]].make(cfg=cfg) as env:
         env.reset(seed=data["seed"], options={"save_data": False})
         if not args.headless:
             env.sim.viewer.set_look_at([0.47, -0.42, 0.36], [0.14, 0, 0.19], [0, 0, 1])

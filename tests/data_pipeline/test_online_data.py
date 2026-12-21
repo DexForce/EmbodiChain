@@ -168,6 +168,9 @@ def test_custom_episode_runner_owns_reset_and_qualification(
     initialized.is_set.return_value = False
     initialized.set.side_effect = lambda: (close.set(), fill.set())
     env = MagicMock()
+    # A secondary close error must not hide the invalid worker result.
+    if outcome == "invalid":
+        env.close.side_effect = RuntimeError("recorder failed")
     env_cfg = SimpleNamespace(
         num_envs=1,
         sim_cfg=SimpleNamespace(
@@ -250,8 +253,10 @@ def test_custom_episode_runner_owns_reset_and_qualification(
             if outcome == "invalid"
             else (RuntimeError, "after 2 attempts")
         )
-        with pytest.raises(error, match=message):
+        with pytest.raises(error, match=message) as caught:
             engine_module._run_sim_worker(*args, **kwargs)
+        if outcome == "invalid":
+            assert any("recorder failed" in note for note in caught.value.__notes__)
         initialized.set.assert_not_called()
     expected = [(0, 0)] if outcome == "invalid" else [(0, 0), (0, 1)]
     assert calls == expected

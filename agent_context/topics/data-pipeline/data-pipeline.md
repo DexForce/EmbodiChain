@@ -108,6 +108,10 @@ The monitor waits for sentinel readiness without consuming the forkserver's
 single-reader exit-status pipe. Owner and monitor serialize status reads and
 process-handle closure with a local lock; shutdown releases it before joining
 the monitor. Consumer deserialization recreates that process-local lock.
+Workers close their own Gym environment before returning. The parent reaps the
+worker before dropping its shared rollout references. Detached validity and
+quota eligibility metadata support stopped audits. Consumer copies release
+their references independently. Construct a fresh engine for another session.
 
 `sample_batch()` is READY-only. Selection excludes the currently written range,
 checks validity/continuity/segment boundaries, and copies the selected payload

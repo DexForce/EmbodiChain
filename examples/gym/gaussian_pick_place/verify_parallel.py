@@ -83,7 +83,7 @@ def _collect(cfg: Any, report: dict[str, Any], root: Path) -> dict[str, Any]:
     previous = {name: -1 for name in CAMERAS}
     fixed_pose = None
     frame_count = 0
-    with host.sim, env:
+    with env:
         env.reset(seed=cfg.seed, options={"save_data": False})
         report["isolation"] = _isolation(host)
         observation, _ = env.reset(seed=cfg.seed, options={"save_data": False})

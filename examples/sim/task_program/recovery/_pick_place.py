@@ -599,8 +599,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.no_video:
         cfg.sim_cfg.render_cfg.denoising.offscreen = "dlss"
 
-    env = REGISTERED_ENVS[data["id"]].make(cfg=cfg)
-    with env.unwrapped.sim, env:
+    with REGISTERED_ENVS[data["id"]].make(cfg=cfg) as env:
         recording = (
             nullcontext(None)
             if args.no_video

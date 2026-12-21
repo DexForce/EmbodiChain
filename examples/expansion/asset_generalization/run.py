@@ -260,8 +260,7 @@ def _execute_batch(
         raise
     finally:
         try:
-            with target.sim:
-                env.close()
+            env.close()
             report["close_finalized"] = True
         except BaseException as close_error:
             report["close_error"] = str(close_error)

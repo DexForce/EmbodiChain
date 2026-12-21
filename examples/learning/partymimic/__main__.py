@@ -148,29 +148,9 @@ def _run(
             **mujoco_options,
         }
     resolution = _VIDEO_RESOLUTION
-    with SimulationManager(
-        SimulationManagerCfg(
-            num_envs=1,
-            headless=True,
-            device=args.device,
-            gpu_id=torch.device(args.device).index or 0,
-            width=resolution[0],
-            height=resolution[1],
-            enable_ground_plane=False,
-            enable_entity_gizmo=False,
-            visualization=VisualizationCfg(backend="none"),
-            render_cfg=RenderCfg(
-                renderer="fast-rt" if want_video else "no-render", spp=8
-            ),
-            physics_cfg=NewtonPhysicsCfg(
-                device=args.device,
-                num_substeps=1,
-                physics_dt=PHYSICS_DT,
-                sync_to_renderer=False,
-                solver_cfg=solver_cfg,
-            ),
-        )
-    ) as sim:
+
+    def simulate(sim: SimulationManager) -> dict[str, Any]:
+        # Keep camera and contact views in this frame until the final sample.
         camera = None
         assets = sim.add_usd(
             UsdImportCfg(name="rp1_carry", source=UsdSourceCfg(file_path=str(usd)))
@@ -518,6 +498,31 @@ def _run(
                 and (swing_contacts is None or swing_contacts.passed)
             ),
         }
+
+    with SimulationManager(
+        SimulationManagerCfg(
+            num_envs=1,
+            headless=True,
+            device=args.device,
+            gpu_id=torch.device(args.device).index or 0,
+            width=resolution[0],
+            height=resolution[1],
+            enable_ground_plane=False,
+            enable_entity_gizmo=False,
+            visualization=VisualizationCfg(backend="none"),
+            render_cfg=RenderCfg(
+                renderer="fast-rt" if want_video else "no-render", spp=8
+            ),
+            physics_cfg=NewtonPhysicsCfg(
+                device=args.device,
+                num_substeps=1,
+                physics_dt=PHYSICS_DT,
+                sync_to_renderer=False,
+                solver_cfg=solver_cfg,
+            ),
+        )
+    ) as sim:
+        return simulate(sim)
 
 
 def _verify_payload_welds(

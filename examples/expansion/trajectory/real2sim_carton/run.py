@@ -163,7 +163,6 @@ def main() -> None:
     environment = os.environ.copy()
     repository = Path(__file__).resolve().parents[4]
     environment.update(
-        EMBODICHAIN_SIM_EXIT_PROCESS="0",
         OMP_NUM_THREADS="1",
         OPENBLAS_NUM_THREADS="1",
         PYTHONPATH=os.pathsep.join(

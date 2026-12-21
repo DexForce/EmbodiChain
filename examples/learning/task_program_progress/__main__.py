@@ -54,11 +54,15 @@ def main() -> None:
         parser.error("--steps must be positive")
     import gymnasium as gym
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+    from embodichain.lab.gym.utils.registration import discover_task_packages
+    from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
 
-    config = load_config(
+    discover_task_packages()
+    path = resolve_config_path(
         "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
+    config = load_config(path)
     config.update(
         seed=args.seed,
         device=args.device,
@@ -72,7 +76,7 @@ def main() -> None:
     cfg.init_rollout_buffer = False
     env = gym.make(config["id"], cfg=cfg).unwrapped
     trace = []
-    with env.sim, env:
+    with env:
         env.reset(seed=args.seed)
         generator = torch.Generator(device=env.device).manual_seed(args.seed)
         for step in range(args.steps):

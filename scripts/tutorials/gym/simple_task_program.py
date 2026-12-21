@@ -298,11 +298,10 @@ def main(args: argparse.Namespace) -> None:
         filter_dataset_saving=True,
         task_program=program,
     )
-    env = EmbodiedEnv(
+    with EmbodiedEnv(
         cfg,
         task_program_adapter_factory=SimulationTaskProgramAdapterFactory(registration),
-    )
-    with env.sim, env:
+    ) as env:
         env.reset()
         arm_ids = env.robot.get_joint_ids(name="arm")
         start = env.robot.compute_fk(

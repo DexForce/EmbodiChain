@@ -518,7 +518,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     env = REGISTERED_ENVS[declaration["id"]].make(cfg=cfg)
     recording = False
-    with env.unwrapped.sim, env:
+    with env:
         env.reset(seed=_SEED)
         prepare_initial_grasps(env)
         if not args.no_video:

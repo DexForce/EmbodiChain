@@ -85,7 +85,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     env = REGISTERED_ENVS[data["id"]].make(cfg=cfg)
     recording = False
-    with env.unwrapped.sim, env:
+    with env:
         env.reset(seed=_SEED)
         bottle = env.sim.get_rigid_object("bottle")
         cup = env.sim.get_rigid_object("cup")

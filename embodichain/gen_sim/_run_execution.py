@@ -122,7 +122,6 @@ def _execute_deployment(
         execute_init_hooks,
         get_env_spec,
     )
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
 
     discover_task_packages()
@@ -170,8 +169,5 @@ def _execute_deployment(
         env.reset(options={"save_data": result.completed and result.all_success})
         return report
     finally:
-        try:
-            if env is not None:
-                env.close(exit_process=False)
-        finally:
-            SimulationManager.flush_cleanup_queue()
+        if env is not None:
+            env.close()

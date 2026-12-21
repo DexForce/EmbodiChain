@@ -101,8 +101,7 @@ def make_env(device: str, *, camera: bool, save_path: Path | None = None) -> Any
 def close_env(env: Any) -> None:
     """Let Gym finalize its dataset before releasing the owned simulation."""
     if env is not None:
-        with env.unwrapped.sim:
-            env.close()
+        env.close()
 
 
 def schema_for_env(env: Any) -> dict[str, Any]:

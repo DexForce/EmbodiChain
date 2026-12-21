@@ -435,7 +435,7 @@ def export_replays(root: Path, job: Path) -> dict:
     owned = environment(Path(cfg.deployment))
     env = getattr(owned, "unwrapped", owned)
     outputs = []
-    with env.sim, owned:
+    with owned:
         meshes, links = _asset_model(env)
         asset = case["source"] + "-" + case["backend"]
         model_path = root / "replay" / (asset + ".model.js")

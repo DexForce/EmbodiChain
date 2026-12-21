@@ -78,8 +78,7 @@ def environment_contract(env: Any, config: dict[str, Any]) -> dict[str, Any]:
 
 
 def close_env(env: Any) -> None:
-    with env.unwrapped.sim:
-        env.close()
+    env.close()
 
 
 def frame(obs: Any) -> np.ndarray:

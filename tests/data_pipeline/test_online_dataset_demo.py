@@ -65,7 +65,7 @@ def test_build_engine_configures_a_named_renderer(
     assert pick["approach_alignment_max_angle"] == pytest.approx(math.radians(5))
     assert captured["cfg"].state_dim == 9
     assert gym_config["enable_sensor"] is False
-    assert captured["started"] is True
+    assert "started" not in captured
 
 
 def test_main_stops_the_online_engine(
@@ -78,7 +78,10 @@ def test_main_stops_the_online_engine(
         def __init__(self) -> None:
             self.stopped = False
 
-        def stop(self) -> None:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
             self.stopped = True
 
     engine = FakeEngine()

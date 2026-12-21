@@ -152,10 +152,9 @@ A cleanup error propagates on normal exit. When the body already failed, the
 original exception remains primary and carries a note about the cleanup failure.
 Completed traceback frames can lose their local variables during native cleanup.
 
-For a Gym environment, let Gym finish recording and close its task resources
-before releasing its manager. With an existing Gymnasium environment `env`,
-use `with env.unwrapped.sim, env:` around the episode loop. Python exits
-the two contexts in reverse order.
+A Gym environment owns its simulation. Use `with gym.make(...) as env:` or
+`env.close()`. The environment finalizes recording and releases its own manager.
+See {doc}`/overview/gym/env`.
 
 **Legacy hosts.** Outside a manager context, {meth}`SimulationManager.destroy`
 still honors `EMBODICHAIN_SIM_EXIT_PROCESS` and by default terminates the

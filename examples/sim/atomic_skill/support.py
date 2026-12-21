@@ -1530,8 +1530,11 @@ def create_tutorial_simulation(
                     direction=tuple(sun_direction),
                 )
             )
-    except BaseException:
-        sim.close()
+    except BaseException as failure:
+        try:
+            sim.close()
+        except BaseException as cleanup_error:
+            failure.add_note(f"Simulation cleanup also failed: {cleanup_error!r}")
         raise
     return sim
 

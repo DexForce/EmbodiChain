@@ -106,7 +106,7 @@ def _collect(args, root):
     cfg.init_rollout_buffer = False
     env = gym.make(config["id"], cfg=cfg).unwrapped
     targets = []
-    with env.sim, env:
+    with env:
         env.reset(seed=args.seed)
         initial_qpos = env.robot.get_qpos().clone()
 
@@ -634,7 +634,7 @@ def _replay(args, root):
                 "Task Program reward acceptance failed; inspect reward trace"
             )
     finally:
-        with env.sim, env:
+        with env:
             if recorder:
                 recorder.close()
 

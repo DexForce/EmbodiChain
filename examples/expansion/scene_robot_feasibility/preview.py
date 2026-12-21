@@ -239,7 +239,7 @@ def _preview_data(
 
     owned = _asset_environment(config, config_directory)
     env = getattr(owned, "unwrapped", owned)
-    with env.sim, owned:
+    with owned:
         env.reset(options={"save_data": False})
         if len(env.sim.get_robot_uid_list()) != 1:
             raise ValueError("Preview supports one robot, including composed dual arms")
@@ -405,7 +405,7 @@ def main() -> None:
         data = json.loads((output / "preview.json").read_text())
     else:
         # This example creates and tears down several hosts in one process.
-        os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
+
         import torch
         from embodichain.lab.task_program.integrations.feasibility import (
             run_feasibility,

@@ -659,8 +659,7 @@ def render(
                     process.stdin.close()
                 process.wait()
         finally:
-            with environment.unwrapped.sim:
-                environment.close()
+            environment.close()
     return target_file
 
 

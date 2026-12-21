@@ -383,8 +383,7 @@ def mixed_row_probe(root: Path, deployment: Path) -> dict:
     cfg.dataset = None
     cfg.init_rollout_buffer = cfg.record_trajectory = cfg.trajectory_auto_save = False
     cfg.seed = 7
-    env = REGISTERED_ENVS[raw["id"]].make(cfg=cfg).unwrapped
-    with env.sim, env:
+    with REGISTERED_ENVS[raw["id"]].make(cfg=cfg).unwrapped as env:
         env.reset(options={"save_data": False})
         program = env.compile_task_program(cfg.task_program)
         bridges = {

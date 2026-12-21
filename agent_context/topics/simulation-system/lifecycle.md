@@ -109,8 +109,8 @@ before context exit. A Python `with` statement does not create a new scope.
 Outside a context, legacy `destroy()` honors `EMBODICHAIN_SIM_EXIT_PROCESS`
 (default immediate exit). `destroy(exit_process=False)` queues one request
 per instance. A subsequent `close()` claims only that request. Reserve
-`flush_cleanup_queue()` for hosts owning all deferred requests. A manager
-context owns implicit destroy requests from a nested Gym environment.
+`flush_cleanup_queue()` for legacy hosts owning all deferred requests.
+[Gym environments](../env-framework/env-framework.md) close their own manager.
 Registry removal checks object identity after ID reuse.
 
 `_deferred_destroy()` stops recording/window rendering, calls

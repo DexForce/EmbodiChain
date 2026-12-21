@@ -144,8 +144,7 @@ def main() -> None:
     config["num_envs"] = args.num_envs
     cfg = config_to_cfg(config)
     cfg.init_rollout_buffer = False
-    env = UnitreeG1MotionEnv(cfg)
-    with env.sim, env:
+    with UnitreeG1MotionEnv(cfg) as env:
         env.reset(seed=args.seed)
         task = env.task
         wm_cfg = KinematicWorldModelCfg(

@@ -161,8 +161,7 @@ def main() -> None:
         "--filter-dataset-saving",
     ]
     cfg, deployment, _ = build_env_cfg_from_args(_create_parser().parse_args(flags))
-    env = make(deployment["id"], cfg=cfg).unwrapped
-    with env.sim, env:
+    with make(deployment["id"], cfg=cfg).unwrapped as env:
         env.reset(seed=seed, options={"save_data": False})
         # Preserve the solved terminal state for the measurements below.
         env._replay_no_auto_reset = True

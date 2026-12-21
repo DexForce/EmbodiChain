@@ -461,8 +461,7 @@ def prepare(source_directory: Path, output: Path) -> None:
         execution_policy="execution_policy.yaml",
     )
     write_yaml(output / "task.qualification.yaml", task)
-    env = make_environment(output / "task.qualification.yaml")
-    with env.unwrapped.sim, env:
+    with make_environment(output / "task.qualification.yaml") as env:
         env.reset(seed=0, options={"save_data": False})
         target = env.unwrapped
         bodies = tuple(

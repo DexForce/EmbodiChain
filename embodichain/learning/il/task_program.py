@@ -145,7 +145,14 @@ class _TaskProgramControlEnv:
             return obs, reward, terminated, truncated, result
 
     def close(self, **kwargs: Any) -> Any:
-        self.expert.close()
+        try:
+            self.expert.close()
+        except BaseException as failure:
+            try:
+                self.target.close(**kwargs)
+            except BaseException as cleanup_error:
+                failure.add_note(f"Environment cleanup also failed: {cleanup_error!r}")
+            raise
         return self.target.close(**kwargs)
 
 

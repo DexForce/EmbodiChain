@@ -422,5 +422,4 @@ def _run_task(output: Path, seed: int, count: int, display: Any) -> dict[str, An
         }
     finally:
         display.native_cloud = None
-        with env.sim:
-            env.close()
+        env.close()

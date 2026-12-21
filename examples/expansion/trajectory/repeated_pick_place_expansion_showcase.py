@@ -386,8 +386,7 @@ def main(argv: list[str] | None = None) -> None:
     discover_task_packages()
     execute_init_hooks()
     env_cfg, gym_config, action_config = build_env_cfg_from_args(args)
-    env = gymnasium.make(id=gym_config["id"], cfg=env_cfg, **action_config)
-    with env.unwrapped.sim, env:
+    with gymnasium.make(id=gym_config["id"], cfg=env_cfg, **action_config) as env:
         for candidate_index in candidate_indices:
             reset_params: dict[str, object] = {}
             batch_size = int(env.unwrapped.num_envs)

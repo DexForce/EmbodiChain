@@ -135,8 +135,7 @@ def collect(cfg: Any, report: dict[str, Any], root: Path, seed: int) -> str | No
                 capture.close()
         finally:
             if env is not None:
-                with env.unwrapped.sim:
-                    env.close()
+                env.close()
         write_json(root / "run.json", report)
     return failure
 

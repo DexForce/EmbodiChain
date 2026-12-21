@@ -176,7 +176,7 @@ if __name__ == "__main__":
     seed = resolve_seed(args.seed)
     print(f"[INFO]: Environment seed: {seed}", flush=True)
 
-    env = gym.make(
+    with gym.make(
         "RandomReach-v1",
         seed=seed,
         num_envs=args.num_envs,
@@ -185,9 +185,7 @@ if __name__ == "__main__":
         renderer=args.renderer,
         physics_cfg=args.physics,
         visualization=visualization_cfg_from_args(args),
-    )
-
-    with env.unwrapped.sim, env:
+    ) as env:
         for episode in range(10):
             print("Episode:", episode)
             env.reset()

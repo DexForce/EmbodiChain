@@ -328,8 +328,7 @@ def _collect(
                     capture.close()
             finally:
                 if env is not None:
-                    with env.unwrapped.sim:
-                        env.close()
+                    env.close()
         except BaseException:
             cleanup_error = traceback.format_exc()
             failure = (failure or "") + cleanup_error

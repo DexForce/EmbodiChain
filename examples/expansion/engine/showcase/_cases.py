@@ -412,7 +412,6 @@ def worker_environment() -> dict[str, str]:
         "PYTHONPATH": os.pathsep.join(parents),
         "OMP_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",
-        "EMBODICHAIN_SIM_EXIT_PROCESS": "0",
     }
 
 

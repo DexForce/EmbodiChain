@@ -407,15 +407,14 @@ def main() -> None:
                 f"Reward qualification failed: {label}; see the saved report"
             )
     finally:
-        with env.sim:
-            try:
-                if recorder:
-                    recorder.close()
-            finally:
-                if runtime:
-                    runtime.close()
-                else:
-                    env.close()
+        try:
+            if recorder:
+                recorder.close()
+        finally:
+            if runtime:
+                runtime.close()
+            else:
+                env.close()
 
 
 if __name__ == "__main__":

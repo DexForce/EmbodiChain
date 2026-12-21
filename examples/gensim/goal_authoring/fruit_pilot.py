@@ -322,7 +322,7 @@ def run(root, image, execute):
                 ]
             )
 
-        with env.unwrapped.sim, env:
+        with env:
             env.reset(seed=7, options={"save_data": False})
             episode = execute_demo_episode(env, step_observer=capture)
             write(root / "qpos.json", samples)

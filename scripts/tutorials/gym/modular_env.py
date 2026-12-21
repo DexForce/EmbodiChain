@@ -304,9 +304,7 @@ if __name__ == "__main__":
     )
 
     # Create the Gym environment
-    env = gym.make("ModularEnv-v1", cfg=env_cfg)
-
-    with env.unwrapped.sim, env:
+    with gym.make("ModularEnv-v1", cfg=env_cfg) as env:
         for i in range(5):
             obs, info = env.reset()
 

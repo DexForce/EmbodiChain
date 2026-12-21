@@ -317,7 +317,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     env = REGISTERED_ENVS[data["id"]].make(cfg=cfg)
     recording = False
-    with env.unwrapped.sim, env:
+    with env:
         env.reset(seed=_SEED)
         if not args.no_video:
             recording = env.sim.start_window_record(

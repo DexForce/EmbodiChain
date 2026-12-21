@@ -84,8 +84,7 @@ def main() -> None:
         "--no-headless" if args.viewer else "--headless",
     ]
     cfg, data, _ = build_env_cfg_from_args(_create_parser().parse_args(flags))
-    env = make(data["id"], cfg=cfg).unwrapped
-    with env.sim, env:
+    with make(data["id"], cfg=cfg).unwrapped as env:
         gain = torch.as_tensor(
             _balance_gain(env.step_dt), dtype=torch.float32, device=env.device
         )
