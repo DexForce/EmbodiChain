@@ -80,6 +80,8 @@ def _run(args, train, ev, folder):
         holdout = 1400123 if args.gear_release else 1400122
         if args.gear_transfer:
             holdout = 1400125 if args.gear_stable else 1400124
+            if args.gear_seat:
+                holdout = 1400126
         horizon = 32
     segment = 4 if method in ("short", "state_short") else horizon
     if args.variant in ("r11", "r12") and method == "short":
@@ -125,6 +127,7 @@ def _run(args, train, ev, folder):
         gear_release=args.gear_release,
         gear_transfer=args.gear_transfer,
         gear_stable=args.gear_stable,
+        gear_seat=args.gear_seat,
         apg_beta1=cfg.apg_beta1 if cfg.algo == "apg" else None,
         training_episode_steps=train.max_episode_steps,
         controller=getattr(args, "controller", None),
@@ -198,6 +201,7 @@ def _run(args, train, ev, folder):
             or ref.get("gear_credit", False) != args.gear_credit
             or ref.get("gear_release", False) != args.gear_release
             or ref.get("gear_transfer", False) != args.gear_transfer
+            or ref.get("gear_seat", False) != args.gear_seat
             or ref.get("gear_stable", False) != args.gear_stable
         ):
             raise ValueError("Different controller in time reference")
@@ -529,11 +533,18 @@ def main() -> None:
         help="Balance held impulse and the transfer of support at release",
     )
     parser.add_argument(
+        "--gear-seat",
+        action="store_true",
+        help="Blend gear approach and hold with near-seat sensing and brief preload",
+    )
+    parser.add_argument(
         "--gear-stable",
         action="store_true",
         help="Keep load observation gradients and refine 25–50 ms of training release",
     )
     args = parser.parse_args()
+    if args.gear_seat and not args.gear_stable:
+        parser.error("--gear-seat requires --gear-stable")
     if args.gear_stable and not args.gear_transfer:
         parser.error("--gear-stable requires --gear-transfer")
     if args.gear_transfer and not args.gear_release:
@@ -671,6 +682,7 @@ def main() -> None:
             release=args.gear_release,
             transfer=args.gear_transfer,
             stable=args.gear_stable,
+            seat=args.gear_seat,
         )
         if args.method == "no_load":
             train.load_gradient = False

@@ -136,6 +136,42 @@ def _transfer_cost(load: torch.Tensor, step: torch.Tensor, dt: float) -> torch.T
     )
 
 
+def _blend(step: torch.Tensor, start: int, end: int) -> torch.Tensor:
+    x = ((step - start) / (end - start)).clamp(0, 1)
+    return x.square() * (3 - 2 * x)
+
+
+def _seat_distance(height: torch.Tensor, step: torch.Tensor) -> torch.Tensor:
+    """Penalize a residual free fall even where the force Jacobian vanishes.
+
+    Keep a small clearance band early in the hold. Close it before the
+    final load window and discourage early compression. This cost uses the
+    measured free body and never supplies an actuator target.
+    """
+    remaining = 1 - _blend(step, 190, 238)
+    excess = (height - 0.000055 * remaining).relu()
+    # A smooth upper bound keeps large initial errors from dominating.
+    gap = 0.0006 * torch.tanh(excess / 0.0006)
+    early = (0.000020 - height).relu()
+    return 1.15 * torch.log1p((gap / 0.000100).square()) + (
+        0.16 * remaining * torch.log1p((early / 0.000020).square())
+    )
+
+
+def _seat_load(load: torch.Tensor, step: torch.Tensor, dt: float) -> torch.Tensor:
+    """Use a brief, continuous support interval while still charging all impulse.
+
+    A single pulse and steady support can have the same mean. Score every
+    millisecond against a light preload rather than rewarding the pulse.
+    """
+    ramp = _blend(step, 242, 246)
+    impulse = 50.0 * load.sum(0) * dt
+    duration = 4.0 * (load / (0.1 + load)).sum(0) * dt
+    peak = 0.65 * torch.log1p(load.amax(0).square())
+    support = torch.log1p(((load - 0.080) / 0.065).square()).mean(0)
+    return impulse + peak + (1 - ramp) * duration + 0.55 * ramp * support
+
+
 class _OpeningDynamics(CADAssembly):
     """Fixed 62.5 microsecond solver for the handover transition only."""
 
@@ -151,6 +187,7 @@ class PrecisionGear(CADAssembly):
     credit = False
     release = False
     train_release = False
+    seat = False
     transfer = False
 
     def __init__(
@@ -166,6 +203,7 @@ class PrecisionGear(CADAssembly):
         release: bool = False,
         transfer: bool = False,
         stable: bool = False,
+        seat: bool = False,
     ) -> None:
         if controller not in ("c0", "c1"):
             raise ValueError(controller)
@@ -180,6 +218,9 @@ class PrecisionGear(CADAssembly):
         ):
             raise ValueError(condition)
         super().__init__("forge_gear", num_envs, variant="r13", seed=seed)
+        self.seat = seat
+        if seat and not transfer:
+            raise ValueError("Seat feedback requires the gear transfer study")
         self.brake = brake
         self.impulse = impulse
         if credit and not (brake and impulse):
@@ -217,6 +258,17 @@ class PrecisionGear(CADAssembly):
         if self.opening_dynamics is not None:
             self.opening_dynamics.close()
         super().close()
+
+    def _features(self, phys_state, previous, clock):
+        obs = super()._features(phys_state, previous, clock)
+        if not self.seat:
+            return obs
+        # The full stroke already appears twice. Give the redundant height
+        # channel a near-seat scale before running observation normalization.
+        # Preserve the physical height, sensor and clock in the other channels.
+        height = phys_state[:, self.j + 2] - self.goal[2]
+        fine = torch.tanh(height / 0.00030)
+        return torch.cat((obs[:, :-8], fine[:, None], obs[:, -7:]), dim=1)
 
     def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
         if self.release:
@@ -308,7 +360,27 @@ class PrecisionGear(CADAssembly):
         reward, terminated, truncated, info = super()._compute_reward_and_done(
             prev_state, next_state, xpos, xmat, action, prev_action, con_out, step_count
         )
-        if self.brake:
+        if self.seat:
+            # Blend over the deadline. An identical state and action must
+            # not encounter a reward discontinuity between steps 150 and 151.
+            ix = self.j + 2
+            height = next_state[:, ix] - self.goal[2]
+            motion = next_state[:, ix] - prev_state[:, ix]
+            command = self.command[:, 0]
+            request = action[:, 2]
+            feed = _braking_cost(height, -motion, command, request) + _approach_cost(
+                command, request
+            )
+            # The first corrective command takes about 100 ms to reach
+            # the workpiece. Limit the extrapolation on impact transients.
+            forecast = height + 0.00015 * torch.tanh(motion / 0.000015)
+            hold = (
+                _drift_cost(height, motion, request)
+                + _seat_distance(height, step_count)
+                + 0.5 * _seat_distance(forecast, step_count + 10)
+            )
+            reward = reward - torch.lerp(feed, hold, _blend(step_count, 130, 160))
+        elif self.brake:
             ix = self.j + 2
             before = prev_state[:, ix]
             after = next_state[:, ix]
@@ -322,7 +394,7 @@ class PrecisionGear(CADAssembly):
                     cost,
                 )
             reward = reward - cost
-        if self.impulse:
+        if self.impulse and not self.seat:
             height = next_state[:, self.j + 2] - self.goal[2]
             if self.credit:
                 approach = _approach_cost(self.command[:, 0], action[:, 2])
@@ -376,6 +448,10 @@ class PrecisionGear(CADAssembly):
             load = torch.stack(self.loads)
             if not self.load_gradient:
                 load = load.detach()
+            if self.seat:
+                return _load_cost(peak, self.limit) + _seat_load(
+                    load, self._step_count + 1, self.dt
+                )
             if self.transfer:
                 return _load_cost(peak, self.limit) + _transfer_cost(
                     load, self._step_count + 1, self.dt
@@ -397,6 +473,7 @@ def precision_pair(
     release: bool = False,
     transfer: bool = False,
     stable: bool = False,
+    seat: bool = False,
 ) -> tuple:
     """Create independent training and nominal evaluation worlds."""
     if task == "forge_gear":
@@ -412,6 +489,7 @@ def precision_pair(
                 credit=credit,
                 release=release,
                 transfer=transfer,
+                seat=seat,
             ),
             PrecisionGear(
                 m,
@@ -421,6 +499,7 @@ def precision_pair(
                 credit=credit,
                 release=release,
                 transfer=transfer,
+                seat=seat,
             ),
         )
     if task == "pin":

@@ -930,3 +930,16 @@ steps. The 475 samples use elapsed-time weights for dose, landing energy
 and support. Raw training peaks include every sample. The controller still
 updates at 10 ms. The independent test still evaluates all 1000 original
 1 ms ticks and applies the original admission criteria.
+
+### Gear feed and hold transition
+
+Add `--gear-seat` to all three `--gear-stable` runs, each with a fresh
+output folder. Evaluation stream 1400126 keeps the original 1 ms tests.
+Both actors and the critic see a near-seat transform of one redundant height
+channel, while the raw position stays in the observation. The C0 action
+mapping is unchanged. From steps 130 to 160 a smooth blend replaces the
+abrupt change in the feed and hold costs. A bounded ten-step forecast
+penalizes clearance before the final preload interval. The actual measured
+height remains in the loss. At steps 242–246 a per-substep support term
+ramps in, with a reference of 0.08 N. Impulse and peak costs stay active.
+The no_load comparison removes only explicit reward derivatives of load.

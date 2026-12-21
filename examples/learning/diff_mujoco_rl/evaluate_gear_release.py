@@ -207,6 +207,7 @@ def main() -> None:
         credit=data.get("gear_credit", False),
         release=data.get("gear_release", False),
         transfer=data.get("gear_transfer", False),
+        seat=data.get("gear_seat", False),
     )
     try:
         _order_contacts(env)

@@ -1411,6 +1411,34 @@ def test_handover_preserves_impulse_and_changes_low_load_incentive() -> None:
     assert torch.equal(cost, cut) and not cut.requires_grad
 
 
+def test_gear_seat_bridge_scores_continuous_preload_and_free_gap() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.precision_assembly import (
+        _blend,
+        _seat_distance,
+        _seat_load,
+    )
+
+    steps = torch.tensor([130, 150, 151, 160])
+    weights = _blend(steps, 130, 160)
+    assert weights[0] == 0 and weights[-1] == 1
+    assert 0 < weights[2] - weights[1] < 0.05
+
+    # Two profiles with identical impulse. A late pulse cannot replace
+    # steady support. The same load earlier should still be discouraged.
+    force = torch.tensor([0.08, 0.08, 0.0, 0.08]).repeat(10, 1)
+    force[:5, 1], force[5:, 1] = 0.0, 0.16
+    force.requires_grad_()
+    cost = _seat_load(force, torch.tensor([250, 250, 250, 200]), 0.001)
+    assert cost[0] < cost[1] and cost[0] < cost[2]
+    assert cost[3] > _seat_load(torch.zeros_like(force), torch.tensor(200), 0.001)[3]
+    grad = torch.autograd.grad(cost.sum(), force)[0]
+    assert (grad[:5, 1] < 0).all() and (grad[5:, 1] > 0).all()
+    height = torch.tensor([0.00012, 0.00004, 0.00004], requires_grad=True)
+    gap = _seat_distance(height, torch.tensor([150, 150, 238]))
+    assert gap[0] > 0 and gap[1] == 0 and gap[2] > 0
+    assert torch.autograd.grad(gap.sum(), height)[0][0] > 0
+
+
 def test_release_transfer_uses_physical_time_and_retains_shocks() -> None:
     from examples.learning.diff_mujoco_rl.tasks.gear_release import _impact_cost
 
