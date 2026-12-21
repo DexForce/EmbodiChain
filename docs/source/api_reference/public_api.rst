@@ -8095,6 +8095,22 @@ through the per-interval control hook of ``DifferentiableEnv``.
 .. autoclass:: DiffArlHoverEnv
    :members:
 
+Differentiable multirotor navigation task
+-----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_arl_nav
+
+A multirotor obstacle-navigation task ported from the Isaac Lab v3 ARL Robot 1
+formulation. The policy commands velocities from a depth image; the walls and
+obstacles are task state, and touches and depth are computed analytically.
+
+.. autosummary::
+
+   DiffArlNavEnv
+
+.. autoclass:: DiffArlNavEnv
+   :members:
+
 Differentiable ant run task
 ---------------------------
 
