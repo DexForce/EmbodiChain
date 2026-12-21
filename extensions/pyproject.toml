@@ -27,6 +27,9 @@ nmg = "embodichain.extensions.models.policy.nmg._provider:create_provider"
 [project.entry-points."embodichain.robots"]
 official = "embodichain.extensions.robots._catalog:ROBOT_CONFIGS"
 
+[project.entry-points."embodichain.policies"]
+official = "embodichain.extensions.models.policy._catalog:POLICY_SPECS"
+
 [project.entry-points."embodichain.sensors"]
 VLP16 = "embodichain.extensions.sensors.vlp16:VLP16_REGISTRATION"
 

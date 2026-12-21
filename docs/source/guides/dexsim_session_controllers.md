@@ -14,6 +14,7 @@ installed; ACT additionally needs the Python 3.12 profile with
 | Controller | Module | Input | Output |
 |---|---|---|---|
 | Motion Profile policy | `policies` | Policy Spec + adapter from a registered Motion Profile | the profile adapter's joint targets |
+| Flat-Velocity RL bundle | `embodichain.extensions.models.policy.flat_velocity_rl:FlatVelocityRLSessionAdapter` | trained flat-velocity RL checkpoint + velocity command | joint position targets for `g1_flat`, `go1_flat`, `go2_flat`, `h1_2_flat`, `anymal_c_flat`, or `microduck_flat` |
 | Atomic Skills | `skills:AtomicSkillAdapter` | skill commands sent with `command` | one planned trajectory sample per control period |
 | Visual ACT | `act:ACTAdapter` | session camera RGB + measured joints | arm joint targets + parallel-gripper opening |
 | RP1 reference carry | `rp1:RP1ClipAdapter` | sparse5 reference clip + measured state | named whole-body joint targets |
@@ -21,7 +22,8 @@ installed; ACT additionally needs the Python 3.12 profile with
 EmbodiChain registers none of them with DexSim: the host imports an adapter by
 its full `module:Class` path, or from a Policy Spec file, when it is attached.
 `dexsim_list_controllers` therefore does not list them; the deployment tells
-clients which controllers it offers through capability YAMLs (below).
+clients which controllers it offers through capability YAMLs and the shared
+`embodichain.policy_registry` catalog (below).
 
 All examples below assume `session` is a connected `dexsim.runtime.Session` and
 
@@ -77,6 +79,28 @@ moved onto the centre of the support's top face, keeping the object's current
 orientation, with its bottom `clearance` metres above the face.
 
 `examples/sim/dexsim_session/` holds the UR5 + PGI, ANYmal-C and RP1 examples.
+
+### Unified Discovery in DexPilot MCP
+
+`embodichain.mcp.capabilities` exposes both directory capability YAMLs and
+session-attachable policies registered in `embodichain.policy_registry` through
+the same MCP tools:
+
+* `list_capabilities(robot_id=..., variant=..., family=...)` filters across
+  both sources and reports `execution_mode` (`continuous` or `episodic`),
+  `needs_prepare`, `roles`, and `commands`.
+* `prepare_capability(capability, device=...)` downloads and verifies policy
+  weights into the shared cache via
+  `python -m embodichain.lab.policy._prepare_capability` and writes a ready
+  capability YAML under `--data-directory`.
+* `execute_capability(...)` steps `episodic` skills with
+  `until="controllers_idle"` and advances `continuous` locomotion policies over
+  a finite `duration_s` / `steps` horizon (falling back to `default_duration_s`
+  or `5.0` s) so velocity controllers return cleanly without waiting for idle.
+
+Pass `--no-registry` to `python -m embodichain.mcp.capabilities` to expose only
+explicit directory YAMLs. See {doc}`policy_playground` for the unified policy
+catalog and Playground CLI.
 
 ## Motion Profile policies
 

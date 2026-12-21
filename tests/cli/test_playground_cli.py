@@ -1,0 +1,512 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Unit tests for the unified ``embodichain playground`` and ``list-policy`` CLIs."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator
+from importlib import metadata
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import yaml
+
+from embodichain import policy_registry as pr
+from embodichain import robot_registry as rr
+from embodichain.cli import main as cli
+from embodichain.cli import playground as playground_cli
+from embodichain.lab.policy.playground import PlaygroundResult
+from embodichain.lab.policy.provider import ArtifactStatus, PreparedArtifacts
+from embodichain.policy_registry import list_policy_specs
+
+pytestmark = pytest.mark.no_sim
+
+
+@pytest.fixture(autouse=True)
+def isolated_catalogs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Ensure tests see the official robot & policy catalogs hermetically."""
+    entries = {
+        "embodichain.robots": [
+            metadata.EntryPoint(
+                name="official",
+                value="embodichain.extensions.robots._catalog:ROBOT_CONFIGS",
+                group="embodichain.robots",
+            )
+        ],
+        "embodichain.policies": [
+            metadata.EntryPoint(
+                name="official",
+                value="embodichain.extensions.models.policy._catalog:POLICY_SPECS",
+                group="embodichain.policies",
+            )
+        ],
+    }
+
+    def fake_entry_points(*, group: str | None = None) -> list[Any]:
+        if group is None:
+            return [ep for group_eps in entries.values() for ep in group_eps]
+        return list(entries.get(group, ()))
+
+    rr._robot_specs.cache_clear()
+    pr.clear_policy_registry_cache()
+    pr._MANUAL_SPECS.clear()
+    monkeypatch.setattr(rr.metadata, "entry_points", fake_entry_points)
+    monkeypatch.setattr(pr.metadata, "entry_points", fake_entry_points)
+    yield
+    pr._MANUAL_SPECS.clear()
+    pr.clear_policy_registry_cache()
+    rr._robot_specs.cache_clear()
+
+
+def _write_manifest(tmp_path: Path, *, policy_id: str = "local-g1-demo") -> Path:
+    manifest = tmp_path / f"{policy_id}.yaml"
+    manifest.write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 1,
+                "policy_id": policy_id,
+                "title": "Local G1 Demo",
+                "description": "Manifest policy for CLI testing.",
+                "family": "custom",
+                "provider_path": "my_pkg.provider:CustomProvider",
+                "robot": {"robot_id": "UnitreeG1", "required_dof": 29},
+                "runtime": {
+                    "physics_backends": ["newton"],
+                    "default_physics_backend": "newton",
+                    "physics_dt": 0.005,
+                    "sim_steps_per_control": 4,
+                    "supports_session_attach": True,
+                },
+                "interface": {
+                    "kind": "velocity_command",
+                    "execution_mode": "continuous",
+                    "default_command": [0.4, 0.0, 0.0],
+                    "default_duration_s": 5.0,
+                },
+                "tags": ["locomotion", "local-test"],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    return manifest
+
+
+def test_playground_list_and_list_policy_alias_match(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``playground list`` and ``list-policy`` produce identical catalog views."""
+    monkeypatch.setenv("COLUMNS", "120")
+    monkeypatch.setenv("NO_COLOR", "1")
+
+    cli.main(["playground", "list", "--robot", "UnitreeG1"])
+    out_playground = capsys.readouterr().out
+
+    cli.main(["list-policy", "--robot", "UnitreeG1"])
+    out_alias = capsys.readouterr().out
+
+    assert out_playground == out_alias
+    assert out_playground.startswith("╭")
+    assert "g1-flat-ppo-newton*" in out_playground
+    assert "UnitreeG1" in out_playground
+    assert "rl_bundle" in out_playground
+
+
+def test_playground_list_json_filters_and_manifest(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """JSON listing applies filters cleanly and merges local YAML manifests."""
+    manifest = _write_manifest(tmp_path)
+
+    cli.main(
+        [
+            "playground",
+            "list",
+            "--robot",
+            "UnitreeG1",
+            "--session-ready",
+            "--manifest",
+            str(manifest),
+            "--json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    ids = {item["policy_id"] for item in payload}
+    assert "g1-flat-ppo-newton" in ids
+    assert "local-g1-demo" in ids
+    assert all(item["runtime"]["supports_session_attach"] for item in payload)
+
+
+def test_playground_list_ready_invokes_cache_probe(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``--ready`` adds readiness column and JSON artifact status."""
+    monkeypatch.setenv("COLUMNS", "120")
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setattr(
+        playground_cli,
+        "_probe_artifact_status",
+        lambda spec, cache_dir=None: {
+            "ready": spec.policy_id == "g1-flat-ppo-newton",
+            "cache_dir": str(cache_dir or "/tmp/cache"),
+            "missing": [] if spec.policy_id == "g1-flat-ppo-newton" else ["model.onnx"],
+            "paths": {},
+        },
+    )
+
+    playground_cli.main(["list", "--robot", "UnitreeG1", "--ready"])
+    table = capsys.readouterr().out
+    assert "Ready" in table
+    assert "yes" in table
+
+    playground_cli.main(["list", "--robot", "ANYmalC", "--ready", "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert payload[0]["artifact_status"]["ready"] is False
+    assert payload[0]["artifact_status"]["missing"] == ["model.onnx"]
+
+
+@pytest.mark.parametrize(
+    ("terminal_width", "expected_width"),
+    [(40, 80), (80, 80), (100, 100), (140, 120)],
+)
+def test_playground_table_respects_terminal_width_and_color(
+    monkeypatch: pytest.MonkeyPatch,
+    terminal_width: int,
+    expected_width: int,
+) -> None:
+    """Policy table fits bounded terminal widths and honors TTY / NO_COLOR."""
+    monkeypatch.setattr(
+        shutil,
+        "get_terminal_size",
+        lambda fallback=(120, 24): os.terminal_size((terminal_width, 24)),
+    )
+    specs = list_policy_specs()
+    output = playground_cli._format_policy_table(specs, color=False)
+    assert max(len(line) for line in output.splitlines()) <= expected_width
+
+    readiness = {spec.policy_id: {"ready": True} for spec in specs}
+    output_ready = playground_cli._format_policy_table(
+        specs, readiness=readiness, color=False
+    )
+    assert max(len(line) for line in output_ready.splitlines()) <= expected_width
+
+    monkeypatch.setattr(sys, "stdout", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    colored = playground_cli._format_policy_table(specs[:1])
+    assert "\033[1;36m" in colored
+    monkeypatch.setenv("NO_COLOR", "1")
+    plain = playground_cli._format_policy_table(specs[:1])
+    assert "\033[" not in plain
+    assert re.sub(r"\033\[[0-9;]*m", "", colored) == plain
+
+
+def test_playground_info_text_json_and_incompatibility(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``playground info`` shows binding, timing, DexPilot metadata, and compatibility."""
+    monkeypatch.setattr(
+        playground_cli,
+        "_probe_artifact_status",
+        lambda spec, cache_dir=None: ArtifactStatus(
+            ready=False, cache_dir=Path("/tmp/cache"), missing=("checkpoint.pt",)
+        ).to_dict(),
+    )
+
+    cli.main(["playground", "info", "g1-flat-ppo-newton"])
+    text = capsys.readouterr().out
+    assert "Policy: g1-flat-ppo-newton (default for robot)" in text
+    assert "Robot ID: UnitreeG1" in text
+    assert "DexPilot Session Attachable: True" in text
+    assert "embodichain playground run g1-flat-ppo-newton" in text
+
+    cli.main(
+        [
+            "playground",
+            "info",
+            "g1-flat-ppo-newton",
+            "--robot",
+            "ANYmalC",
+            "--json",
+        ]
+    )
+    data = json.loads(capsys.readouterr().out)
+    assert data["policy"]["policy_id"] == "g1-flat-ppo-newton"
+    assert data["compatibility"]["compatible"] is False
+    assert data["compatibility"]["reasons"]
+
+
+def test_playground_prepare_forwards_selection_and_requires_target(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``playground prepare`` prepares selected policies and rejects empty invocations."""
+    with pytest.raises(SystemExit) as exc_info:
+        playground_cli.main(["prepare"])
+    assert exc_info.value.code == 2
+    assert "Specify at least one" in capsys.readouterr().err
+
+    calls: list[dict[str, Any]] = []
+
+    class FakeComposed:
+        def __init__(self, robot_id: str, policy_id: str) -> None:
+            self.robot_id = robot_id
+            self.policy_id = policy_id
+
+        def prepare(
+            self,
+            *,
+            cache_dir: Path | None = None,
+            revision: str | None = None,
+            offline: bool = False,
+        ) -> PreparedArtifacts:
+            calls.append(
+                {
+                    "robot_id": self.robot_id,
+                    "policy_id": self.policy_id,
+                    "cache_dir": cache_dir,
+                    "revision": revision,
+                    "offline": offline,
+                }
+            )
+            return PreparedArtifacts(
+                cache_dir=cache_dir or tmp_path,
+                paths={"model": (cache_dir or tmp_path) / "model.pt"},
+            )
+
+    import embodichain.lab.policy.composition as composition_mod
+
+    monkeypatch.setattr(
+        composition_mod,
+        "compose_robot_policy",
+        lambda robot, policy=None, **kwargs: FakeComposed(
+            robot, policy.policy_id if hasattr(policy, "policy_id") else str(policy)
+        ),
+    )
+
+    cli.main(
+        [
+            "playground",
+            "prepare",
+            "anymal-c-newton-velocity",
+            "--cache-dir",
+            str(tmp_path),
+            "--revision",
+            "rev123",
+            "--offline",
+            "--json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload) == 1
+    assert payload[0]["policy_id"] == "anymal-c-newton-velocity"
+    assert calls == [
+        {
+            "robot_id": "ANYmalC",
+            "policy_id": "anymal-c-newton-velocity",
+            "cache_dir": tmp_path,
+            "revision": "rev123",
+            "offline": True,
+        }
+    ]
+
+
+def test_playground_run_forwards_options_and_validates_conflicts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``playground run`` builds PlaygroundRunOptions cleanly and rejects flag conflicts."""
+    captured: dict[str, Any] = {}
+
+    def fake_run_playground(**kwargs: Any) -> PlaygroundResult:
+        captured.update(kwargs)
+        return PlaygroundResult(
+            policy_id="g1-flat-ppo-newton",
+            robot_id="UnitreeG1",
+            variant=None,
+            mode="headless",
+            reason="control_steps_reached",
+            physics_backend="newton",
+            simulation_time=1.0,
+            simulation_steps=200,
+            control_steps=50,
+        )
+
+    import embodichain.lab.policy.playground as playground_mod
+
+    monkeypatch.setattr(playground_mod, "run_playground", fake_run_playground)
+
+    cli.main(
+        [
+            "playground",
+            "run",
+            "g1-flat-ppo-newton",
+            "--headless",
+            "--command",
+            "0.8",
+            "0.0",
+            "0.1",
+            "--control-steps",
+            "50",
+            "--robot-params",
+            '{"uid": "g1_custom"}',
+            "--policy-params",
+            '{"device": "cpu"}',
+            "--cache-dir",
+            str(tmp_path),
+            "--offline",
+            "--no-auto-prepare",
+            "--json",
+        ]
+    )
+    output = json.loads(capsys.readouterr().out)
+    assert output["policy_id"] == "g1-flat-ppo-newton"
+    assert output["control_steps"] == 50
+    assert captured["policy"] == "g1-flat-ppo-newton"
+    assert captured["robot_overrides"] == {"uid": "g1_custom"}
+    assert captured["policy_overrides"] == {"device": "cpu"}
+    opts = captured["options"]
+    assert opts.headless is True
+    assert opts.viewer is False
+    assert opts.command == (0.8, 0.0, 0.1)
+    assert opts.control_steps == 50
+    assert opts.offline is True
+    assert opts.auto_prepare is False
+    assert {"headless", "command", "control_steps", "offline", "auto_prepare"} <= set(
+        opts.explicit_fields
+    )
+
+    # Explicit default-valued flags are recorded in explicit_fields so they override YAML values.
+    captured.clear()
+    cli.main(
+        [
+            "playground",
+            "run",
+            "g1-flat-ppo-newton",
+            "--viewer",
+            "--gpu-id",
+            "0",
+            "--keymap",
+            "wasd",
+        ]
+    )
+    explicit_opts = captured["options"]
+    assert {"viewer", "gpu_id", "keymap"} <= set(explicit_opts.explicit_fields)
+
+    # Conflicting presentation flags.
+    with pytest.raises(SystemExit) as exc_info:
+        playground_cli.main(["run", "g1-flat-ppo-newton", "--headless", "--web"])
+    assert exc_info.value.code == 2
+    assert "--headless cannot be combined" in capsys.readouterr().err
+
+    # Conflicting policy selectors.
+    with pytest.raises(SystemExit) as exc_info:
+        playground_cli.main(
+            ["run", "g1-flat-ppo-newton", "--policy", "anymal-c-newton-velocity"]
+        )
+    assert exc_info.value.code == 2
+    assert "Conflicting policy selectors" in capsys.readouterr().err
+
+
+def test_playground_list_and_help_keep_heavy_runtimes_unloaded() -> None:
+    """Cold discovery via CLI never imports torch, dexsim, lab, or policy providers."""
+    root = Path(__file__).resolve().parents[2]
+    script = """
+import importlib.abc
+import sys
+
+class RejectRuntimeImports(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if (
+            fullname == "torch"
+            or fullname.startswith("dexsim")
+            or fullname.startswith("embodichain.lab")
+            or fullname.startswith("embodichain.data")
+            or (
+                fullname.startswith("embodichain.extensions.models.policy.")
+                and fullname != "embodichain.extensions.models.policy._catalog"
+            )
+            or (
+                fullname.startswith("embodichain.extensions.robots.")
+                and fullname != "embodichain.extensions.robots._catalog"
+            )
+        ):
+            raise AssertionError("Playground CLI imported runtime module: " + fullname)
+
+sys.meta_path.insert(0, RejectRuntimeImports())
+from importlib import metadata
+_EPS = [
+    metadata.EntryPoint(
+        name="official",
+        value="embodichain.extensions.robots._catalog:ROBOT_CONFIGS",
+        group="embodichain.robots",
+    ),
+    metadata.EntryPoint(
+        name="official",
+        value="embodichain.extensions.models.policy._catalog:POLICY_SPECS",
+        group="embodichain.policies",
+    ),
+]
+metadata.entry_points = lambda *, group=None: (
+    _EPS if group is None else [ep for ep in _EPS if ep.group == group]
+)
+from embodichain.cli.main import main
+main(["playground", "list", "--robot", "UnitreeG1"])
+main(["list-policy", "--session-ready", "--json"])
+main(["playground", "info", "g1-flat-ppo-newton", "--no-cache-check"])
+"""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = f"{root}:{root / 'extensions' / 'src'}"
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "g1-flat-ppo-newton" in result.stdout
+    assert "anymal-c-newton-velocity" in result.stdout
+    assert "DexPilot Session Attachable: True" in result.stdout
+    assert result.stderr == ""
+
+
+def test_playground_probe_artifact_status_calls_real_provider_and_maps_extras(
+    tmp_path: Path,
+) -> None:
+    """Real cache probe invokes provider.artifact_status without AttributeError."""
+    from embodichain.policy_registry import get_policy_spec
+
+    spec = get_policy_spec("g1-flat-ppo-newton")
+    status = playground_cli._probe_artifact_status(spec, cache_dir=tmp_path)
+    assert "error" not in status
+    assert status["ready"] is False
+    assert status["missing"] == ["policies/g1-flat-ppo-newton"]
+    assert playground_cli._EXTRA_MODULE_MAP["policy-deploy"] == "onnxruntime"

@@ -8,13 +8,17 @@ The core can also discover independently installed robot providers.
 
 ```bash
 embodichain list-robot
+embodichain list-robot --with-policies
 python -m embodichain list-robot
 embodichain list-robot --help
 ```
 
 Listing reads catalog metadata without importing robot implementations,
 starting simulation, or downloading assets. See {ref}`cli-list-robots` for the
-table columns.
+table columns, including the `Policies` column that reports how many runnable
+policies are registered for each robot (`--with-policies` filters to robots
+with at least one policy). See {doc}`policy_playground` to inspect or launch
+policies directly.
 
 ## Read the Control Summary
 

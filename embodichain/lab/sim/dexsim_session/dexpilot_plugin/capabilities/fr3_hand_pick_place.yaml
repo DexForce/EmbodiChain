@@ -2,6 +2,12 @@
 # with Atomic Skills. Bind "object" to the item and "destination" to the support.
 schema_version: 1
 id: fr3_hand_pick_place
+robot_id: Franka
+variants: [fr3]
+family: atomic_skill
+execution_mode: episodic
+supports_dry_run: true
+supports_outcome: true
 description: Franka FR3 with the Franka hand picks an object and places it on a support
 entrypoint: embodichain.lab.sim.dexsim_session.skills:AtomicSkillAdapter
 roles: {robot: articulation, object: movable_object, destination: support_surface}
