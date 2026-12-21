@@ -4053,12 +4053,14 @@ embodichain.lab.sim.diff
 ------------------------
 
 Public bridge from task-defined Newton kinematics and Warp tapes into PyTorch
-autograd. It does not advance the Newton dynamics solver.
+autograd, plus the read-only :class:`DifferentiableDynamicsView` handle for
+indexing and reading DexUni differentiable rigid-body state.
 
 .. currentmodule:: embodichain.lab.sim.diff
 
 .. autosummary::
 
+   DifferentiableDynamicsView
    NewtonStepFunc
    tape_context
 
@@ -4071,6 +4073,22 @@ embodichain.lab.sim.diff.bridge
 
    NewtonStepFunc
    tape_context
+
+embodichain.lab.sim.diff.dynamics_view
+--------------------------------------
+
+Read-only public view over DexUni differentiable rigid-body dynamics. Isolates
+differentiable Gym tasks from private solver objects while preserving autograd
+and CUDA-Graph compatibility.
+
+.. currentmodule:: embodichain.lab.sim.diff.dynamics_view
+
+.. autosummary::
+
+   DifferentiableDynamicsView
+
+.. autoclass:: DifferentiableDynamicsView
+   :members:
 
 embodichain.lab.sim.cfg.source
 -------------------------------

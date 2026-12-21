@@ -32,25 +32,13 @@ from embodichain.lab.sim.cfg import (
     NewtonRigidBodyMaterialCfg,
     RigidBodyPhysicsCfg,
 )
+from embodichain.utils.math import matrix_from_quat, quat_wxyz_to_xyzw
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
     from embodichain.lab.sim.objects import Robot
 
 __all__ = ["DiffQuadrupedTrackEnv"]
-
-
-def _quat_wxyz_to_rotmat(quat_wxyz: torch.Tensor) -> torch.Tensor:
-    """Differentiably convert batched WXYZ quaternions to 3x3 rotation matrices."""
-    q = quat_wxyz / quat_wxyz.norm(dim=-1, keepdim=True).clamp_min(1.0e-12)
-    w, x, y, z = q.unbind(-1)
-    xx, yy, zz = x * x, y * y, z * z
-    xy, xz, yz = x * y, x * z, y * z
-    wx, wy, wz = w * x, w * y, w * z
-    row0 = torch.stack((1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)), -1)
-    row1 = torch.stack((2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)), -1)
-    row2 = torch.stack((2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)), -1)
-    return torch.stack((row0, row1, row2), dim=-2)
 
 
 @register_env(
@@ -105,78 +93,31 @@ class DiffQuadrupedTrackEnv(DifferentiableEnv):
         )
         return self.robot
 
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
-        import mujoco
+    def _setup_differentiation(self) -> None:
+        view = self.dynamics_view
+        self._root_qadr, self._root_dadr, _ = view.free_joint_addresses()
 
-        service = self._executor.service
-        assert service is not None
-        mj_model = service.adjoint._model
-        self._nq = int(mj_model.nq)
-        self._nv = int(mj_model.nv)
-        self._nu = int(mj_model.nu)
-
-        root_jids = [
-            j
-            for j in range(int(mj_model.njnt))
-            if int(mj_model.jnt_type[j]) == int(mujoco.mjtJoint.mjJNT_FREE)
-        ]
-        if len(root_jids) != 1:
+        joint_names = view.controlled_joints
+        if len(joint_names) != 12:
             raise RuntimeError(
-                f"DiffQuadrupedTrack-v1 expected 1 freejoint, found {len(root_jids)}."
+                f"DiffQuadrupedTrack-v1 expected 12 controlled_joints, found {len(joint_names)}."
             )
-        self._root_qadr = int(mj_model.jnt_qposadr[root_jids[0]])
-        self._root_dadr = int(mj_model.jnt_dofadr[root_jids[0]])
+        self._act_qadr = view.joint_qpos_indices(joint_names)
+        self._act_dadr = view.joint_dof_indices(joint_names)
+        self._jnt_low_act, self._jnt_high_act = view.joint_limits(joint_names)
+        self._ctrl_low, self._ctrl_high = view.position_actuator_limits(joint_names)
 
-        # Discover the 12 position-drive actuators (biasprm[:, 1] < 0) in declared
-        # cfg.differentiation.actuator_names order; paired velocity-damping actuators
-        # (biasprm[:, 2] < 0) receive zero velocity target.
-        declared = self.cfg.differentiation.actuator_names
-        model_act_names = service.param_spec.actuator_names
-        act_qadr: list[int] = []
-        act_dadr: list[int] = []
         q_nom_act: list[float] = []
         act_scale: list[float] = []
-        jnt_low_act: list[float] = []
-        jnt_high_act: list[float] = []
-        ctrl_low_act: list[float] = []
-        ctrl_high_act: list[float] = []
-        slot_to_action_col: dict[int, int] = {}
-
-        for slot_idx, act_name in enumerate(declared):
-            a = model_act_names.index(act_name)
-            # Velocity-damping actuators (biasprm[a, 1] == 0) take 0 velocity target.
-            if float(mj_model.actuator_biasprm[a, 1]) >= 0.0:
-                continue
-            jid = int(mj_model.actuator_trnid[a, 0])
-            jname = (
-                mujoco.mj_id2name(mj_model, mujoco.mjtObj.mjOBJ_JOINT, jid) or act_name
-            )
-            slot_to_action_col[slot_idx] = len(act_qadr)
-            act_qadr.append(int(mj_model.jnt_qposadr[jid]))
-            act_dadr.append(int(mj_model.jnt_dofadr[jid]))
-            j_lo = float(mj_model.jnt_range[jid, 0])
-            j_hi = float(mj_model.jnt_range[jid, 1])
-            jnt_low_act.append(j_lo)
-            jnt_high_act.append(j_hi)
-
-            if bool(mj_model.actuator_ctrllimited[a]):
-                c_lo = float(mj_model.actuator_ctrlrange[a, 0])
-                c_hi = float(mj_model.actuator_ctrlrange[a, 1])
-            else:
-                c_lo, c_hi = j_lo, j_hi
-            ctrl_low_act.append(c_lo)
-            ctrl_high_act.append(c_hi)
-
+        for idx, jname in enumerate(joint_names):
+            c_lo = float(self._ctrl_low[idx].item())
+            c_hi = float(self._ctrl_high[idx].item())
             if jname.endswith("_hip_j"):
-                qn = self.NOMINAL_HIP
-                desired_scale = 0.60
+                qn, desired_scale = self.NOMINAL_HIP, 0.60
             elif jname.endswith("_knee"):
-                qn = self.NOMINAL_KNEE
-                desired_scale = 0.65
+                qn, desired_scale = self.NOMINAL_KNEE, 0.65
             elif jname.endswith("_abd"):
-                qn = self.NOMINAL_ABD
-                desired_scale = 0.35
+                qn, desired_scale = self.NOMINAL_ABD, 0.35
             else:
                 raise RuntimeError(f"Unexpected actuated joint name: {jname!r}")
 
@@ -188,51 +129,22 @@ class DiffQuadrupedTrackEnv(DifferentiableEnv):
             q_nom_act.append(qn)
             act_scale.append(min(desired_scale, 0.92 * margin))
 
-        if len(act_qadr) != 12:
-            raise RuntimeError(
-                f"DiffQuadrupedTrack-v1 expected 12 position actuators, found {len(act_qadr)}."
-            )
-        self._n_act_joints = len(act_qadr)
-        self._slot_to_action_col = slot_to_action_col
-
-        self._act_qadr = torch.tensor(act_qadr, dtype=torch.long, device=self.device)
-        self._act_dadr = torch.tensor(act_dadr, dtype=torch.long, device=self.device)
         self._q_nom_act = torch.tensor(
             q_nom_act, dtype=torch.float32, device=self.device
         )
         self._act_scale = torch.tensor(
             act_scale, dtype=torch.float32, device=self.device
         )
-        self._ctrl_low = torch.tensor(
-            ctrl_low_act, dtype=torch.float32, device=self.device
-        )
-        self._ctrl_high = torch.tensor(
-            ctrl_high_act, dtype=torch.float32, device=self.device
-        )
-        self._jnt_low_act = torch.tensor(
-            jnt_low_act, dtype=torch.float32, device=self.device
-        )
-        self._jnt_high_act = torch.tensor(
-            jnt_high_act, dtype=torch.float32, device=self.device
-        )
 
-        q0_np = np.array(mj_model.qpos0, dtype=np.float32, copy=True)
-        q0_np[self._root_qadr : self._root_qadr + 3] = [0.0, 0.0, self.NOMINAL_Z]
-        q0_np[self._root_qadr + 3 : self._root_qadr + 7] = [1.0, 0.0, 0.0, 0.0]
-        for qadr, qn in zip(act_qadr, q_nom_act):
-            q0_np[qadr] = qn
-        self._base_qpos = torch.tensor(q0_np, dtype=torch.float32, device=self.device)
-
-        # Refresh preview state/obs now that MuJoCo indices are resolved.
-        with torch.no_grad():
-            preview_rng = torch.Generator(device=self.device).manual_seed(0)
-            custom_phys = self._initial_physical_state(
-                self._all_env_ids, preview_rng, self._executor.initial
-            )
-            if custom_phys is not None:
-                self._state = custom_phys
-            self._task_state = self._initial_task_state(self._all_env_ids, preview_rng)
-            self._obs = self._observe(self._state, self._task_state)
+        q0 = view.qpos0
+        q0[self._root_qadr : self._root_qadr + 3] = torch.tensor(
+            [0.0, 0.0, self.NOMINAL_Z], dtype=torch.float32, device=self.device
+        )
+        q0[self._root_qadr + 3 : self._root_qadr + 7] = torch.tensor(
+            [1.0, 0.0, 0.0, 0.0], dtype=torch.float32, device=self.device
+        )
+        q0[self._act_qadr] = self._q_nom_act
+        self._base_qpos = q0
 
     def _initial_physical_state(
         self,
@@ -240,33 +152,30 @@ class DiffQuadrupedTrackEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not hasattr(self, "_base_qpos"):
-            return None
         del ids, base
-        qpos = self._base_qpos.unsqueeze(0).expand(self.num_envs, -1).clone()
-        qvel = torch.zeros(
-            (self.num_envs, self._nv), dtype=torch.float32, device=self.device
-        )
+        st = self.dynamics_view.empty_mujoco_state()
+        qpos = st[:, : self.dynamics_view.nq]
+        qvel = st[:, self.dynamics_view.nq :]
+        qpos[:] = self._base_qpos.unsqueeze(0)
 
         q_noise = 0.02 * torch.randn(
-            (self.num_envs, self._n_act_joints),
+            (self.num_envs, 12),
             generator=rng,
             dtype=torch.float32,
             device=self.device,
         )
-        q_j = torch.clamp(
+        qpos[:, self._act_qadr] = torch.clamp(
             self._q_nom_act.unsqueeze(0) + q_noise,
             self._jnt_low_act.unsqueeze(0) + 0.05,
             self._jnt_high_act.unsqueeze(0) - 0.05,
         )
-        qpos[:, self._act_qadr] = q_j
         qvel[:, self._act_dadr] = 0.05 * torch.randn(
-            (self.num_envs, self._n_act_joints),
+            (self.num_envs, 12),
             generator=rng,
             dtype=torch.float32,
             device=self.device,
         )
-        return self._functional_state_from_mujoco(torch.cat((qpos, qvel), dim=-1))
+        return self._functional_state_from_mujoco(st)
 
     def _initial_task_state(
         self, ids: torch.Tensor, rng: torch.Generator | None
@@ -285,37 +194,23 @@ class DiffQuadrupedTrackEnv(DifferentiableEnv):
     ) -> dict[str, torch.Tensor]:
         del state
         a = action.clamp(-1.0, 1.0)
-        q_tgt = self._q_nom_act.unsqueeze(0) + self._act_scale.unsqueeze(0) * a
         q_tgt = torch.clamp(
-            q_tgt, self._ctrl_low.unsqueeze(0), self._ctrl_high.unsqueeze(0)
+            self._q_nom_act.unsqueeze(0) + self._act_scale.unsqueeze(0) * a,
+            self._ctrl_low.unsqueeze(0),
+            self._ctrl_high.unsqueeze(0),
         )
-        if self._nu == self._n_act_joints:
-            return {"target": q_tgt}
-        zero_col = torch.zeros(a.shape[0], dtype=a.dtype, device=a.device)
-        cols = [
-            (
-                q_tgt[:, self._slot_to_action_col[slot]]
-                if slot in self._slot_to_action_col
-                else zero_col
-            )
-            for slot in range(self._nu)
-        ]
-        return {"target": torch.stack(cols, dim=-1)}
+        return {"target": q_tgt}
 
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
-        if not hasattr(self, "_base_qpos"):
-            return torch.zeros(
-                (self.num_envs, 46), dtype=torch.float32, device=self.device
-            )
-        mj_state = state.history["mujoco_state"]
-        qpos = mj_state[:, : self._nq]
-        qvel = mj_state[:, self._nq :]
+        view = self.dynamics_view
+        qpos = view.qpos(state)
+        qvel = view.qvel(state)
 
         z = qpos[:, self._root_qadr + 2 : self._root_qadr + 3]
-        r_trunk = _quat_wxyz_to_rotmat(
-            qpos[:, self._root_qadr + 3 : self._root_qadr + 7]
+        r_trunk = matrix_from_quat(
+            quat_wxyz_to_xyzw(qpos[:, self._root_qadr + 3 : self._root_qadr + 7])
         )
         g_local = -r_trunk[:, 2, :]
 
@@ -346,13 +241,13 @@ class DiffQuadrupedTrackEnv(DifferentiableEnv):
     ]:
         del previous
         a = action.clamp(-1.0, 1.0)
-        mj_state = successor.history["mujoco_state"]
-        qpos = mj_state[:, : self._nq]
-        qvel = mj_state[:, self._nq :]
+        view = self.dynamics_view
+        qpos = view.qpos(successor)
+        qvel = view.qvel(successor)
 
         z = qpos[:, self._root_qadr + 2]
-        r_trunk = _quat_wxyz_to_rotmat(
-            qpos[:, self._root_qadr + 3 : self._root_qadr + 7]
+        r_trunk = matrix_from_quat(
+            quat_wxyz_to_xyzw(qpos[:, self._root_qadr + 3 : self._root_qadr + 7])
         )
         r22 = r_trunk[:, 2, 2]
 

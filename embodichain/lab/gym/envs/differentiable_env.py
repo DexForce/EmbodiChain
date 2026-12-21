@@ -32,6 +32,7 @@ from embodichain.utils import logger
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
+    from embodichain.lab.sim.diff import DifferentiableDynamicsView
 
 __all__ = ["DifferentiableEnv"]
 
@@ -187,6 +188,7 @@ class DifferentiableEnv(EmbodiedEnv):
         self._all_env_ids = torch.arange(
             self.num_envs, device=self.device, dtype=torch.long
         )
+        self._setup_differentiation()
         # BaseEnv asks for the space before the first user reset.
         with torch.no_grad():
             preview_rng = torch.Generator(device=self.device).manual_seed(0)
@@ -197,6 +199,23 @@ class DifferentiableEnv(EmbodiedEnv):
                 self._state = custom_phys
             self._task_state = self._initial_task_state(self._all_env_ids, preview_rng)
             self._obs = self._observe(self._state, self._task_state)
+
+    def _setup_differentiation(self) -> None:
+        """Optional hook run after transition binding and before preview reset.
+
+        Override to resolve joint/body handles from :attr:`dynamics_view` or
+        configure task-owned buffers without repeating preview resets.
+        """
+
+    @property
+    def dynamics_view(self) -> DifferentiableDynamicsView:
+        """Read-only view over DexUni differentiable MuJoCo dynamics state."""
+        if not self._managed or self.cfg.differentiation.mode != "dynamics":
+            raise RuntimeError(
+                "dynamics_view is only available in managed dynamics mode."
+            )
+        self._require_active_managed()
+        return self._executor.dynamics_view
 
     def _differentiation_signals(self) -> frozenset[str]:
         """Declare per-transition info signal names exposed by this managed task."""
