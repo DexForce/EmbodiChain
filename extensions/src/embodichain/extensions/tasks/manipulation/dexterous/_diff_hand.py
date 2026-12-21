@@ -27,11 +27,10 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import torch
-import torch.nn.functional as F
 
 from embodichain.utils.math import quat_apply, quat_conjugate, quat_mul
 
-__all__ = ["HandChain", "quat_angle", "random_quat"]
+__all__ = ["HandChain", "quat_angle"]
 
 
 def quat_angle(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -46,16 +45,6 @@ def quat_angle(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     """
     q = quat_mul(a, quat_conjugate(b))
     return 2.0 * torch.atan2(q[..., :3].norm(dim=-1), q[..., 3].abs())
-
-
-def random_quat(
-    shape: Sequence[int], device: torch.device, rng: torch.Generator | None
-) -> torch.Tensor:
-    """Sample uniformly distributed unit quaternions shaped ``(*shape, 4)``."""
-    return F.normalize(
-        torch.randn((*shape, 4), dtype=torch.float32, device=device, generator=rng),
-        dim=-1,
-    )
 
 
 def _floats(text: str | None) -> list[float]:
