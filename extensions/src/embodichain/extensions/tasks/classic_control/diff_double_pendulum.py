@@ -78,34 +78,18 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
         )
         return self.robot
 
-    def _init_sim_state(self, **kwargs: Any) -> None:
-        super()._init_sim_state(**kwargs)
-        import mujoco
-
-        model = self._executor.service.adjoint._model
-        names = [
-            mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, i) or ""
-            for i in range(model.nbody)
-        ]
-        slot = lambda link: next(i for i, n in enumerate(names) if n.endswith(link)) - 1
+    def _setup_differentiation(self) -> None:
+        view = self.dynamics_view
         self._cart, self._pole, self._pendulum = (
-            slot("_cart"),
-            slot("_pole"),
-            slot("_pendulum"),
+            view.body_wrench_slot("cart"),
+            view.body_wrench_slot("pole"),
+            view.body_wrench_slot("pendulum"),
         )
-        self._bodies = int(model.nbody) - 1
+        self._bodies = view.num_movable_bodies
         self._control_dt = self.cfg.sim_steps_per_control * float(
             self.sim.sim_config.physics_dt
         )
         self._required = round(1.0 / self._control_dt)
-        self._ready = True
-        with torch.no_grad():
-            rng = torch.Generator(device=self.device).manual_seed(0)
-            self._state = self._initial_physical_state(
-                self._all_env_ids, rng, self._executor.initial
-            )
-            self._task_state = self._initial_task_state(self._all_env_ids, rng)
-            self._obs = self._observe(self._state, self._task_state)
 
     def _initial_physical_state(
         self,
@@ -113,10 +97,8 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        if not getattr(self, "_ready", False):
-            return None
         del ids, base
-        state = torch.zeros((self.num_envs, 6), device=self.device)
+        state = self.dynamics_view.empty_mujoco_state()
         draw = torch.rand((self.num_envs, 2), device=self.device, generator=rng)
         state[:, 1:3] = (2.0 * draw - 1.0) * (math.pi / 4)
         return self._functional_state_from_mujoco(state)
@@ -156,9 +138,9 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
         del task
-        x, pole, elbow, speed, pole_rate, elbow_rate = state.history[
-            "mujoco_state"
-        ].unbind(1)
+        x, pole, elbow, speed, pole_rate, elbow_rate = self.dynamics_view.mujoco_state(
+            state
+        ).unbind(1)
         pole, elbow = _wrap(pole), _wrap(elbow)
         # Cart agent first, then pendulum agent. The observed sum is not re-wrapped.
         return torch.stack(
@@ -179,9 +161,9 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
         dict[str, Any],
     ]:
         del previous
-        x, pole, elbow, speed, pole_rate, elbow_rate = successor.history[
-            "mujoco_state"
-        ].unbind(1)
+        x, pole, elbow, speed, pole_rate, elbow_rate = self.dynamics_view.mujoco_state(
+            successor
+        ).unbind(1)
         terminated = (x.abs() > self.CART_LIMIT) | (pole.abs() > math.pi / 2)
         steps = task["steps"] + 1.0
         timeout = steps >= self.max_episode_steps
