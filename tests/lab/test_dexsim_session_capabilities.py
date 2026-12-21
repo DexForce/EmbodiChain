@@ -369,3 +369,19 @@ def test_describe_lists_the_goal_modes_the_code_uses():
     assert "options" in place and "lift_height" in place["options"]
     with pytest.raises(KeyError, match="unknown command"):
         capabilities.describe_command(cap, "lift")
+
+
+def test_mcp_capabilities_strips_negative_zero(tmp_path):
+    pytest.importorskip("mcp.server.mcpserver")
+    import json
+    from embodichain.mcp.capabilities import _without_negative_zero, create_server
+
+    cleaned = _without_negative_zero({"x": -0.0, "nested": [(-0.0, 1.5, {"y": -0.0})]})
+    assert json.dumps(cleaned) == '{"x": 0.0, "nested": [[0.0, 1.5, {"y": 0.0}]]}'
+
+    session = Mock()
+    session.invoke.return_value = {"status": "ok", "pose": [-0.0, 0.25, -0.0]}
+    server = create_server(session, tmp_path, tmp_path / "data")
+    tool = server._tool_manager.get_tool("controller_status")
+    result = tool.fn(robot="arm")
+    assert json.dumps(result) == '{"status": "ok", "pose": [0.0, 0.25, 0.0]}'
