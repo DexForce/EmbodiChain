@@ -713,13 +713,11 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   `DiffKukaAllegroLiftCamera-v1` and `DiffKukaAllegroReorientCamera-v1` also
   have a `camera` deployment (`env.camera.yaml`, `agents/*.camera.yaml`) that
   reads the frames from the scene camera instead.
-- The agent configs added with these tasks train 4096 parallel environments
-  (`trainer.num_envs`) and score 256 held-out environments. The configs that do
-  not fit an 80 GB GPU at that size keep a smaller count: every method of
-  `DiffCartPoleCamera-v1` (256 or 512, the image rollout), APG and both SHAC
-  forms of the two Kuka-Allegro camera tasks (256, the image policy graph), and
+- The agent configs of the state-observation tasks train 4096 parallel
+  environments (`trainer.num_envs`) and score 256 held-out environments.
   CUDA-graph SHAC of the Franka drawer, the OpenArm `clamp` deployment and the
-  two Kuka-Allegro state tasks (256, the captured graph).
+  two Kuka-Allegro state tasks keeps 256, because the captured graph does not
+  fit an 80 GB GPU at 4096. The image tasks keep their smaller counts.
 - A scene replicates the same bodies in every world, so each Kuka-Allegro world
   holds six of the sixteen Isaac Lab object shapes, uses one and parks the
   others. Score a trained policy on the `evaluation` deployment

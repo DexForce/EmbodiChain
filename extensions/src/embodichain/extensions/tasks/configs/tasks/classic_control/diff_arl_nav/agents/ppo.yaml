@@ -4,8 +4,8 @@ trainer:
   exp_name: diff_arl_nav_ppo
   seed: 0
   device: cuda:0
-  num_envs: 4096
-  iterations: 375
+  num_envs: 1024
+  iterations: 1500
   total_timesteps: 36864000
   buffer_size: 24
   enable_eval: false
@@ -14,7 +14,7 @@ trainer:
   num_eval_episodes: 256
   eval_seed: 777
   save_freq: 0
-  save_frequency_updates: 38
+  save_frequency_updates: 150
 policy:
   name: actor_critic
   actor_obs_normalization: false
@@ -42,7 +42,7 @@ algorithm:
     optimizer:
       name: adam
       learning_rate: 0.0004
-    batch_size: 24576
+    batch_size: 6144
     num_mini_batches: 4
     n_epochs: 4
     gamma: 0.98
