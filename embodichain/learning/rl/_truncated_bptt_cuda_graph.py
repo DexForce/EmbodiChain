@@ -1411,6 +1411,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                             "action_adjoint_clipped_fraction": (
                                 gs_clipped_rows / gs_rows if gs_rows > 0.0 else 0.0
                             ),
+                            "action_adjoint_dropped_rows": gs_dropped_rows,
                             "action_adjoint_nonfinite_fraction": (
                                 gs_nonfinite_rows / gs_rows if gs_rows > 0.0 else 0.0
                             ),

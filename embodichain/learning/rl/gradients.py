@@ -72,6 +72,7 @@ class BatchedGradientNormStats:
             "action_adjoint_clipped_fraction": (
                 float(self.clipped_rows) / rows if rows > 0.0 else 0.0
             ),
+            "action_adjoint_dropped_rows": float(self.dropped_rows),
             "action_adjoint_nonfinite_fraction": (
                 float(self.nonfinite_rows) / rows if rows > 0.0 else 0.0
             ),

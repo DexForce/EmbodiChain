@@ -26,10 +26,13 @@ import torch
 from gymnasium.spaces import Box
 from tensordict import TensorDict
 from torch import nn
+from differentiable_env_support import LinearDifferentiableEnv
 
 from embodichain.learning.rl.algo import (
     APG,
     APGCfg,
+    APGActorCritic,
+    APGActorCriticCfg,
     build_algo,
     complete_discounted_return,
     get_registered_algo_names,
@@ -44,7 +47,7 @@ from embodichain.learning.rl.gradients import (
     BatchedGradientNormStats,
     clip_batched_gradient_norm,
 )
-from embodichain.learning.rl.policies import ActorOnly
+from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 from embodichain.learning.rl.utils import LRSchedulerCfg, OptimizerCfg
 
 
@@ -228,6 +231,48 @@ def test_complete_bootstrap_rejects_broadcast_value_rows() -> None:
         complete_discounted_return(rollout, 0.99, terminal_value=torch.zeros((1, 1)))
 
 
+@pytest.mark.parametrize(
+    ("batch", "normalize", "accumulation", "expected"),
+    [
+        (1, None, 1.0, 5.0),
+        (8, None, 1.0, 5.0),
+        (1, None, 0.25, 1.25),
+        (1, True, 1.0, 2.5),
+        (8, False, 1.0, 5.0),
+        (8, True, 0.25, 0.625),
+    ],
+)
+def test_action_clipping_precedes_loss_reductions(
+    batch: int, normalize: bool | None, accumulation: float, expected: float
+) -> None:
+    """At zero action the two per-world adjoints are 4 and 2. Only 4 clips to 3."""
+    env = LinearDifferentiableEnv(batch)
+    actor = nn.Linear(1, 1, bias=False)
+    nn.init.zeros_(actor.weight)
+    if normalize is None:
+        policy = ActorOnly(1, 1, env.device, actor)
+        algo = APG(APGCfg(device="cpu", gamma=1.0, ent_coef=0.0), policy)
+    else:
+        critic = nn.Linear(1, 1, bias=False)
+        nn.init.zeros_(critic.weight)
+        policy = ActorCritic(1, 1, env.device, actor, critic)
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cpu", gamma=1.0, ent_coef=0.0, normalize_return=normalize
+            ),
+            policy,
+        )
+    roll = DifferentiableCollector(
+        env, policy, env.device, action_adjoint_max_norm=3.0
+    ).collect(num_steps=2, deterministic=True)
+    algo.begin_update()
+    algo.accumulate_complete_rollout(roll, accumulation_scale=accumulation)
+    assert (
+        roll.action_gradient_stats.metrics()["action_adjoint_clipped_fraction"] == 0.5
+    )
+    torch.testing.assert_close(actor.weight.grad, torch.tensor([[expected]]))
+
+
 def test_action_adjoint_clip_is_per_environment_and_overflow_safe() -> None:
     gradient = torch.tensor(
         [[3.0, 4.0], [0.3, 0.4], [2.0e30, 2.0e30], [float("inf"), 0.0]]
@@ -335,6 +380,7 @@ def test_action_adjoint_metrics_preserve_python_reduction_across_segments(
     assert metrics["action_adjoint_preclip_max_norm"] == 100_000_000
     assert metrics["action_adjoint_clipped_fraction"] == 1 / 6
     assert metrics["action_adjoint_nonfinite_fraction"] == 1 / 6
+    assert metrics["action_adjoint_dropped_rows"] == 1
 
 
 def test_complete_rollout_objective_scale_equalizes_sequence_lengths() -> None:
