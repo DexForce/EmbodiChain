@@ -117,9 +117,21 @@ class _GraphWorldLearner(SupervisedLearner):
             return super()._loss_and_backward(batch)
         if self._graph is None:
             self._graph = self._make_graph(state.device)
-        loss, first, last, position, grads = self._graph(
-            state, batch.inputs["actions"], batch.inputs["contexts"], batch.targets
-        )
+        graph = self._graph
+        inputs = state, batch.inputs["actions"], batch.inputs["contexts"], batch.targets
+        if not graph.is_captured and graph.call_count == graph.warmup_steps:
+            # Inductor clears cuBLAS workspaces when it records the policy.
+            # Capture with a fresh workspace in the model graph's own pool,
+            # so releasing the warmup allocation cannot invalidate replay.
+            torch.cuda.synchronize(state.device)
+            torch._C._cuda_clearCublasWorkspaces()
+            try:
+                outputs = graph(*inputs)
+            finally:
+                torch._C._cuda_clearCublasWorkspaces()
+        else:
+            outputs = graph(*inputs)
+        loss, first, last, position, grads = outputs
         for parameter, grad in zip(self.model.parameters(), grads, strict=True):
             parameter.grad = grad
         return LossResult(

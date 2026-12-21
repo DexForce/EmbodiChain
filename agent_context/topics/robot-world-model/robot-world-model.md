@@ -106,7 +106,9 @@ and `eval-policy`. See
 `DifferentiableTrainer.update_once()`. The robot adapters own measured
 transitions and imagination. For CUDA fitting, `wm_cuda_graph` selects
 `_GraphWorldLearner` in `world.py`. It captures the complete-window loss
-and parameter gradients with `CUDAGraphCallable`. The supervised learner
+and parameter gradients with `CUDAGraphCallable`. Capture uses its own cuBLAS
+workspace because compiled policy recording can release eager workspaces
+between model updates. The supervised learner
 still owns clipping, finite checks and optimizer steps. Graph buffers are
 process-local and reset on restore. See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
 

@@ -365,6 +365,12 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
     state = torch.zeros(16, model.state_dim, device="cuda")
     state[:, 3:12] = torch.eye(3, device="cuda").flatten()
     for step in range(8):
+        if step in (3, 7):
+            # Simulate a compiled policy recording between model replays.
+            assert graph._graph.is_captured
+            torch.cuda.synchronize()
+            torch._C._cuda_clearCublasWorkspaces()
+            torch.cuda.empty_cache()
         if step == 4:
             # The checkpoint contains optimizer moments and normalizers, never graph storage.
             assert graph._graph.is_captured
