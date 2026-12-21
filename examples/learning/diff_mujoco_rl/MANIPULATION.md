@@ -914,3 +914,19 @@ separate `refinement.npz` contains release-only impulses and peaks in
 N·s and N. The nested JSON reports the fine-step full-episode peak and
 the 95th percentile of absolute paired release peak differences.
 Admission always uses the top-level 1 ms results.
+
+### Load feedback and local release refinement
+
+Add `--gear-stable` to the three `--gear-transfer` runs in a new directory.
+Use paired evaluation stream 1400125. The next policy input retains the
+gradient of the sensed peak load until reset or the truncation boundary.
+This path is live in both APG variants. The no_load variant still cuts
+only direct load terms in the reward. Logging retains detached values.
+
+The training rollout advances the 25–50 ms interval of the 100 ms release
+with a separate 62.5 µs solver. Each step recomputes the CAD contact and
+applies its wrench before advancing the state. The other 75 ms keep 1 ms
+steps. The 475 samples use elapsed-time weights for dose, landing energy
+and support. Raw training peaks include every sample. The controller still
+updates at 10 ms. The independent test still evaluates all 1000 original
+1 ms ticks and applies the original admission criteria.

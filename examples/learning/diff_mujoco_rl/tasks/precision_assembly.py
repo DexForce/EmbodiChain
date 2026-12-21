@@ -136,6 +136,12 @@ def _transfer_cost(load: torch.Tensor, step: torch.Tensor, dt: float) -> torch.T
     )
 
 
+class _OpeningDynamics(CADAssembly):
+    """Fixed 62.5 microsecond solver for the handover transition only."""
+
+    _ticks_per_ms = 16
+
+
 class PrecisionGear(CADAssembly):
     """Separate explicit load gradients from the rest of the CAD force graph."""
 
@@ -159,6 +165,7 @@ class PrecisionGear(CADAssembly):
         credit: bool = False,
         release: bool = False,
         transfer: bool = False,
+        stable: bool = False,
     ) -> None:
         if controller not in ("c0", "c1"):
             raise ValueError(controller)
@@ -182,6 +189,16 @@ class PrecisionGear(CADAssembly):
             raise ValueError("Gear release requires the credit study")
         if transfer and not release:
             raise ValueError("Gear transfer requires release")
+        if stable and not transfer:
+            raise ValueError("Stable release requires the gear transfer study")
+        self.load_feedback = stable
+        # Never retime an adjoint whose backward pass is still pending.
+        # The live world supplies its state, inputs and randomized CAD forces.
+        self.opening_dynamics = (
+            _OpeningDynamics("forge_gear", num_envs, variant="r13", seed=seed)
+            if stable
+            else None
+        )
         self.transfer = transfer
         self.release = release
         self.train_release = release and condition == "train"
@@ -195,6 +212,11 @@ class PrecisionGear(CADAssembly):
         self.condition = condition
         self.origin = torch.zeros_like(self.command)
         self.scales = self.command.new_ones(num_envs, 3)
+
+    def close(self) -> None:
+        if self.opening_dynamics is not None:
+            self.opening_dynamics.close()
+        super().close()
 
     def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
         if self.release:
@@ -374,6 +396,7 @@ def precision_pair(
     credit: bool = False,
     release: bool = False,
     transfer: bool = False,
+    stable: bool = False,
 ) -> tuple:
     """Create independent training and nominal evaluation worlds."""
     if task == "forge_gear":
@@ -383,6 +406,7 @@ def precision_pair(
                 seed=seed,
                 controller=controller,
                 condition="train",
+                stable=stable,
                 brake=brake,
                 impulse=impulse,
                 credit=credit,

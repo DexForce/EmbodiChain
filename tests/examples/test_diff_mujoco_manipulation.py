@@ -235,6 +235,7 @@ def test_mixed_cad_reward_preserves_hold_and_detects_transient_load(task: str) -
     env.task = task
     env.rotary = task == "nist"
     env.sensed = task == "forge_gear"
+    env.load_feedback = env.sensed
     env.j = 10 if env.rotary else 9
     env.nq = env.j + 7
     env.max_episode_steps = 350 if env.rotary else 150
@@ -284,7 +285,14 @@ def test_mixed_cad_reward_preserves_hold_and_detects_transient_load(task: str) -
     if env.sensed:
         # Equal pose, same peak, both ended unloaded. Only the tighter limit broke.
         assert reward[0] < reward[1]
-        assert info["load_n"][0] == 8
+        assert info["load_n"][0] == 8 and not info["load_n"].requires_grad
+        # A mixed reset cuts the observed peak only in the reset rows.
+        env.fresh = env.command.clone()
+        env.fresh_limit = env.limit.clone()
+        env._reset_task_buffers(torch.tensor([True, False, False, True]))
+        obs = env._features(state, action, torch.ones(4))
+        grad = torch.autograd.grad(obs[:, -2].sum(), impact, retain_graph=True)[0]
+        torch.testing.assert_close(grad, torch.tensor([0.0, 0.1, 0.1, 0.0]))
         grad = torch.autograd.grad(reward.sum(), impact)[0]
         assert grad[0] < grad[1] < 0
 
@@ -1419,6 +1427,22 @@ def test_release_transfer_uses_physical_time_and_retains_shocks() -> None:
         *(x.repeat_interleave(4, 0) for x in args), load_gradient=True, transfer=True
     )
     torch.testing.assert_close(full, fine)
+    mixed = tuple(
+        torch.cat((x[:25], x[25:50].repeat_interleave(16, 0), x[50:])) for x in args
+    )
+    result = _impact_cost(*mixed, load_gradient=True, transfer=True, ticks=16)
+    torch.testing.assert_close(result, full)
+    # Concentrating a fixed area into one fine tick preserves its bin mean,
+    # but increases the dose above 1.5 mg.
+    spike = mixed[0].detach().clone()
+    spike[25:41] = 0
+    spike[25] = force[25].detach() * 16
+    high = _impact_cost(spike, *mixed[1:], load_gradient=True, transfer=True, ticks=16)
+    assert (high > result).all()
+    torch.testing.assert_close(
+        torch.autograd.grad(result.sum(), force, retain_graph=True)[0],
+        torch.autograd.grad(full.sum(), force, retain_graph=True)[0],
+    )
     assert full[1] > full[0]
     grad = torch.autograd.grad(full.sum(), force)[0]
     assert grad[0, 0] < 0 and grad[38, 1] > 0

@@ -79,7 +79,7 @@ def _run(args, train, ev, folder):
     if args.gear_credit:
         holdout = 1400123 if args.gear_release else 1400122
         if args.gear_transfer:
-            holdout = 1400124
+            holdout = 1400125 if args.gear_stable else 1400124
         horizon = 32
     segment = 4 if method in ("short", "state_short") else horizon
     if args.variant in ("r11", "r12") and method == "short":
@@ -124,6 +124,7 @@ def _run(args, train, ev, folder):
         gear_credit=args.gear_credit,
         gear_release=args.gear_release,
         gear_transfer=args.gear_transfer,
+        gear_stable=args.gear_stable,
         apg_beta1=cfg.apg_beta1 if cfg.algo == "apg" else None,
         training_episode_steps=train.max_episode_steps,
         controller=getattr(args, "controller", None),
@@ -197,6 +198,7 @@ def _run(args, train, ev, folder):
             or ref.get("gear_credit", False) != args.gear_credit
             or ref.get("gear_release", False) != args.gear_release
             or ref.get("gear_transfer", False) != args.gear_transfer
+            or ref.get("gear_stable", False) != args.gear_stable
         ):
             raise ValueError("Different controller in time reference")
         time_limit = ref["validations"][-1]["train_seconds"]
@@ -526,7 +528,14 @@ def main() -> None:
         action="store_true",
         help="Balance held impulse and the transfer of support at release",
     )
+    parser.add_argument(
+        "--gear-stable",
+        action="store_true",
+        help="Keep load observation gradients and refine 25–50 ms of training release",
+    )
     args = parser.parse_args()
+    if args.gear_stable and not args.gear_transfer:
+        parser.error("--gear-stable requires --gear-transfer")
     if args.gear_transfer and not args.gear_release:
         parser.error("--gear-transfer requires --gear-release")
     if args.gear_release and not args.gear_credit:
@@ -661,6 +670,7 @@ def main() -> None:
             credit=args.gear_credit,
             release=args.gear_release,
             transfer=args.gear_transfer,
+            stable=args.gear_stable,
         )
         if args.method == "no_load":
             train.load_gradient = False

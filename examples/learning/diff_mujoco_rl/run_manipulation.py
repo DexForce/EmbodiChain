@@ -87,6 +87,9 @@ def _order_contacts(env: TableLift | PandaPin) -> None:
         raise RuntimeError(
             "Contact ordering requires dense constraints before graph capture."
         )
+    opening = getattr(env, "opening_dynamics", None)
+    if opening is not None:
+        _order_contacts(opening)
     # Preserve native contact sorting enabled by DexSim.
     env.adjoint._mw.opt.deterministic |= int(
         types.DeterminismType.CONSTRAINT | types.DeterminismType.ATOMICS

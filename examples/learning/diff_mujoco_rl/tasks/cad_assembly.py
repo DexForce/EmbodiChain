@@ -215,6 +215,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
     use_end_contacts = True
     wrench_grad = True
     force_grad = True
+    load_feedback = False
 
     def __init__(
         self,
@@ -409,6 +410,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         """Break recurrent controller and unwrapped angle paths at the BPTT boundary."""
         self.command = self.command.detach()
         self.turn = self.turn.detach()
+        self.load = self.load.detach()
         return super().detach_state()
 
     def _action_to_ctrl(self, action):
@@ -577,7 +579,9 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         in_thread = (z <= p.travel + 0.0001) & (z >= -0.0004) & (lateral < 0.001)
         self.turn = self.turn + torch.where(p.thread & ~in_thread, 0.0, turn)
         peak_load = torch.stack(self.loads).amax(0)
-        self.load = peak_load.detach()
+        # The sensed load is an input to the next action. In feedback studies
+        # only cut this recurrent edge on reset or at the BPTT boundary.
+        self.load = peak_load if self.load_feedback else peak_load.detach()
         depths = torch.stack(self.pen)
         self.peak = torch.maximum(self.peak, depths.detach().amax(0))
         with torch.no_grad():
@@ -779,7 +783,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         if self.r9 or self.profiled:
             info["raw_turn_delta"] = turn.detach()
         if self.sensed:
-            info.update(load_n=self.load, limit_n=self.limit)
+            info.update(load_n=self.load.detach(), limit_n=self.limit)
         return reward, torch.zeros_like(done), done, info
 
     def step(self, action: torch.Tensor) -> tuple:
