@@ -8017,6 +8017,36 @@ formulation onto managed DexUni MuJoCo analytic adjoints.
 .. autoclass:: DiffCartPoleEnv
    :members:
 
+Differentiable CartPole showcase task
+-------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_cartpole_showcase
+
+The CartPole balance task with the pole-first Box observation of the Isaac Lab
+showcase presets.
+
+.. autosummary::
+
+   DiffCartPoleShowcaseEnv
+
+.. autoclass:: DiffCartPoleShowcaseEnv
+   :members:
+
+Differentiable CartPole camera task
+-----------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_cartpole_camera
+
+The CartPole balance task observed through two stacked RGB frames that are
+drawn differentiably from the joint state.
+
+.. autosummary::
+
+   DiffCartPoleCameraEnv
+
+.. autoclass:: DiffCartPoleCameraEnv
+   :members:
+
 Differentiable OpenArm drawer-opening task
 ------------------------------------------
 
