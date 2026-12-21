@@ -66,5 +66,5 @@ runtime_services:
     - kind: fold_fabric
       material_uid: cardigan
       regions:
-        - {name: fold_left_hem, operation: carry, nodes: [1268, 1257, 1258, 1244, 1280], clearance: 0.048}
-        - {name: fold_right_hem, operation: carry, nodes: [548, 560, 521, 535, 536], clearance: 0.048}
+        - {name: fold_left_hem, operation: carry, nodes: [1268, 1257, 1258, 1244, 1280], clearance: 0.05}
+        - {name: fold_right_hem, operation: carry, nodes: [548, 560, 521, 535, 536], clearance: 0.05}

@@ -1,5 +1,5 @@
 graph:
-  roots: [geometry_0, geometry_1, geometry_2]
+  roots: &goals [geometry_0, geometry_1, geometry_2]
   rules:
     geometry_0:
       kind: corner_containment_in_object
@@ -22,3 +22,4 @@ graph:
         corners: [[0.043634314216398615, 0.0, 0.0440909737776]]
         lower: [0.05619370972207645, -0.019780541401369738, 0.30929837388747955]
         upper: [0.08968002533507476, 0.013705774211628562, 0.34278468950047786]
+final_acceptance: *goals

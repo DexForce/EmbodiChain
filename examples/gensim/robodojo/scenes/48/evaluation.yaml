@@ -1,5 +1,5 @@
 graph:
-  roots: [geometry_0, geometry_1, geometry_2]
+  roots: &goals [geometry_0, geometry_1, geometry_2]
   rules:
     geometry_0:
       kind: corner_containment_in_object
@@ -20,5 +20,6 @@ graph:
       bindings: {pose: rigid_objects/mug_dark/frame, frame: rigid_objects/rack/frame}
       params:
         corners: [[0.04170556235313426, 0.0, 0.002968516439199488]]
-        lower: [0.01526943932882274, -0.015588457268119896, -0.021318511648546857]
-        upper: [0.04644635386506253, 0.015588457268119896, 0.009858402887692935]
+        lower: [0.019411542731880104, -0.015588457268119896, -0.020588457268119896]
+        upper: [0.050588457268119896, 0.015588457268119896, 0.010588457268119896]
+final_acceptance: *goals
