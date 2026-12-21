@@ -1,0 +1,12 @@
+task_key: diff_so101_keyboard
+title: Differentiable SO-101 Keyboard Typing
+summary: Type a short string on a 108-key keyboard with the SO-101 arm on differentiable DexUni MuJoCo, following the Isaac Lab keyboard task; the keys are advanced by the task at every physics interval.
+tags:
+  - manipulation
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).

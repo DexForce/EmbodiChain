@@ -8001,6 +8001,38 @@ of ``DiffOpenArmDrawer-v1``.
 .. autoclass:: DiffFrankaDrawerEnv
    :members:
 
+Differentiable SO-101 keyboard typing task
+------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_so101_keyboard
+
+An SO-101 arm typing on a keyboard, ported from the Isaac Lab v3 formulation.
+The arm is simulated by the solver; the keys are task state advanced at every
+physics interval, with the fingertip reaction applied to the arm as a wrench.
+
+.. autosummary::
+
+   DiffSo101KeyboardEnv
+
+.. autoclass:: DiffSo101KeyboardEnv
+   :members:
+
+Differentiable Allegro cube reorientation task
+----------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_allegro_reorient
+
+An Allegro hand in-hand cube reorientation task ported from the Isaac Lab v3
+formulation, with the convex collision hulls of the Isaac Lab asset and the
+effort limit authored on the position actuators.
+
+.. autosummary::
+
+   DiffAllegroReorientEnv
+
+.. autoclass:: DiffAllegroReorientEnv
+   :members:
+
 Differentiable cart double pendulum task
 ----------------------------------------
 
