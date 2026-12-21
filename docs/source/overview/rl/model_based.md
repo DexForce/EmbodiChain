@@ -633,11 +633,59 @@ faster than eager SHAC and `1.57x` faster in wall clock than PPO (`348.57`
 return, `3.1%` success).
 
 (rl-apg-pointmass)=
+## Isaac Lab task ports
+
+Eighteen Isaac Lab v3 reinforcement-learning tasks are available as standard
+`DifferentiableEnv` tasks. Each one is a single task that serves every method:
+its `agents/` directory holds `ppo.yaml`, `apg.yaml`, `shac.yaml` (CUDA-graph
+SHAC) and `shac_eager.yaml` where the method applies, all launched with
+`embodichain train-rl --config <agent yaml>`.
+
+| # | Isaac Lab task | Environment | Config directory under `configs/tasks/` |
+|---|---|---|---|
+| 1 | Cartpole | `DiffCartPole-v1` | `classic_control/diff_cartpole` |
+| 2 | Cart double pendulum | `DiffCartDoublePendulum-v1` | `classic_control/diff_double_pendulum` |
+| 3 | Ant | `DiffAnt-v1` | `locomotion/diff_ant` |
+| 4 | Humanoid | `DiffHumanoid-v1` | `locomotion/diff_humanoid` |
+| 5 | ARL multirotor hover | `DiffArlHover-v1` | `classic_control/diff_arl_hover` |
+| 6 | Cartpole from camera | `DiffCartPoleCamera-v1` | `classic_control/diff_cartpole_camera` |
+| 7 | ARL multirotor navigation | `DiffArlNav-v1` | `classic_control/diff_arl_nav` |
+| 8 | Cartpole showcase | `DiffCartPoleShowcase-v1` | `classic_control/diff_cartpole_showcase` |
+| 9 | Franka drawer | `DiffFrankaDrawer-v1` | `manipulation/diff_franka_drawer` |
+| 10 | OpenArm drawer | `DiffOpenArmDrawer-v1` (`clamp` deployment, `env.clamp.yaml`, `agents/*.clamp.yaml`) | `manipulation/diff_openarm_drawer` |
+| 11 | SO-101 keyboard | `DiffSo101Keyboard-v1` | `manipulation/diff_so101_keyboard` |
+| 12 | Allegro cube reorientation | `DiffAllegroReorient-v1` | `manipulation/dexterous/diff_allegro_reorient` |
+| 13 | Shadow hand reorientation | `DiffShadowReorient-v1` | `manipulation/dexterous/diff_shadow_reorient` |
+| 14 | Shadow hand from camera | `DiffShadowReorientCamera-v1` | `manipulation/dexterous/diff_shadow_reorient_camera` |
+| 15 | Shadow hand handover | `DiffShadowHandover-v1` | `manipulation/dexterous/diff_shadow_handover` |
+| 16 | Kuka-Allegro lift | `DiffKukaAllegroLift-v1` | `manipulation/dexterous/diff_kuka_allegro_lift` |
+| 17 | Kuka-Allegro reorientation | `DiffKukaAllegroReorient-v1` | `manipulation/dexterous/diff_kuka_allegro_reorient` |
+| 18 | Kuka-Allegro from camera | `DiffKukaAllegroLiftCamera-v1`, `DiffKukaAllegroReorientCamera-v1` | `manipulation/dexterous/diff_kuka_allegro_lift_camera`, `manipulation/dexterous/diff_kuka_allegro_reorient_camera` |
+
+Notes on what the standard form changes relative to the Isaac Lab settings:
+
+- The drawer tasks count the drawer as opened only while both finger pads hold
+  the handle bar. `DiffOpenArmDrawer-v1` keeps its original reward as the
+  default deployment and offers this one as the opt-in `clamp` deployment.
+- Isaac Lab limits joint speeds inside the solver. The standard transition has
+  no per-substep state constraint, so the tasks run without that limit.
+- The hand, Kuka and Franka tasks author effort limits on the drive actuators
+  with `joint_drive_props.actuator_effort_limit`.
+- Contacts of the in-hand tasks switch inside a finite-difference step, so the
+  standard test checks their gradients for finiteness rather than against a
+  two-point difference.
+- The camera tasks draw their images in task code. The CartPole and
+  Kuka-Allegro images are differentiable; the Shadow image carries no gradient.
+- A scene replicates the same bodies in every world, so each Kuka-Allegro world
+  holds six of the sixteen Isaac Lab object shapes, uses one and parks the
+  others. Score a trained policy on the `evaluation` deployment
+  (`env.eval.yaml`).
+
 ## Examples and evaluation
 
 | Example | Host & transition | What to run |
 | --- | --- | --- |
-| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DiffCartDoublePendulum-v1`, `DiffArlHover-v1`, `DiffAnt-v1`, `DiffHumanoid-v1`. | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` or run `scripts/benchmark/rl/differentiable_rl.py` (with `--eval-ood-corners` on `force_slide`). |
+| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DiffCartDoublePendulum-v1`, `DiffArlHover-v1`, `DiffAnt-v1`, `DiffHumanoid-v1`, and the other Isaac Lab ports listed under [Isaac Lab task ports](#isaac-lab-task-ports). | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` or run `scripts/benchmark/rl/differentiable_rl.py` (with `--eval-ood-corners` on `force_slide`). |
 | **DifferentiableHover** | Gym `DifferentiableEnv` (`kinematics` FK velocity and `dynamics` DexUni force + Grad-AdvDR). | Launch `apg.fk.yaml` or `apg.yaml` in {ref}`Differentiable Gym launch <rl-training-launch>`. No extra robot assets required. |
 | **PointMass** | Lightweight `learning_env` (analytic equations). | Compare `apg.yaml`, `apg_actor_critic.yaml`, and `ppo.yaml` on the same dynamics in {ref}`PointMass recipes <rl-training-launch>`. |
 | **NeRD CartPole** | Lightweight `learning_env` or Scene `ndm` provider (`NeRDTransition`). | Set the recipe checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |

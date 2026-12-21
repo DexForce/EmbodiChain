@@ -70,7 +70,14 @@ See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_
 `extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_hover.py`
 (per-interval control), and
 `extensions/src/embodichain/extensions/tasks/locomotion/_walk.py` (shared by
-`diff_ant.py` and `diff_humanoid.py`) and their task-local agents. The CUDA DexUni `pure_mujoco` adjoint currently
+`diff_ant.py` and `diff_humanoid.py`) and their task-local agents. The eighteen
+Isaac Lab ports (CartPole variants, ARL hover/navigation, ant, humanoid, the
+Franka and OpenArm clamp drawers, SO-101 keyboard, and the Allegro, Shadow and
+Kuka-Allegro hand tasks under `manipulation/dexterous/`) are listed with their
+config directories in `docs/source/overview/rl/model_based.md` under "Isaac Lab
+task ports"; task-owned state (keys, obstacles, target banks, image encoders)
+lives in the task state, and per-deployment configs (`env.clamp.yaml`,
+`env.play.yaml`) are selected through `catalog.yaml`. The CUDA DexUni `pure_mujoco` adjoint currently
 requires dense models (`nv <= 60`), native MuJoCo contacts
 (`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
 `condim` in `{1, 3}`; convex mesh contacts are differentiated by default
