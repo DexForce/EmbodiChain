@@ -40,6 +40,7 @@ class VisualizationConfig:
     """Type of visualization to use. Can be VisualizationType enum or string.
     
     Available visualization types:
+
     - POINT_CLOUD: Fast point cloud rendering, good for large datasets
     - VOXEL: Volumetric voxel grid representation for occupancy mapping
     - SPHERE: Smooth sphere rendering for publication-quality figures
@@ -47,7 +48,8 @@ class VisualizationConfig:
     - MANIPULABILITY: Reachable points colored by Yoshikawa manipulability,
       with a color bar and visually distinct unreachable points
 
-    Examples:
+    .. code-block:: python
+
         vis_type = VisualizationType.SPHERE
         vis_type = "point_cloud"
         vis_type = "axis"  # For coordinate frames

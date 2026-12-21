@@ -65,18 +65,21 @@ for available tasks, runnable configurations, and task authoring guides.
 
 ### Third-party Training Frameworks
 
-EmbodiChain supports **RLinf** and **LeRobot** alongside its native trainers.
-EmbodiChain owns simulation, task configuration and demonstration collection;
-the selected framework owns its training runtime and checkpoints.
+EmbodiChain runs the simulation and records expert demonstrations. Each
+framework trains the policy and saves its own checkpoints.
+[Compare these workflows with EmbodiChain's native trainers](https://dexforce.github.io/EmbodiChain/main/guides/training_frameworks.html).
 
-| Workflow | Entry point |
-| --- | --- |
-| RLinf: train against EmbodiChain Gym environments; the upstream example uses CartPole PPO | [RLinf integration](https://dexforce.github.io/EmbodiChain/main/guides/rlinf.html) |
-| LeRobot: collect demonstrations, train official ACT and evaluate in simulation | [LeRobot integration](https://dexforce.github.io/EmbodiChain/main/guides/lerobot.html) · [Runnable ACT example](examples/learning/act/README.md) |
-| Export finalized recordings for LeRobot 0.6.1 consumers | [Dataset export](https://dexforce.github.io/EmbodiChain/main/guides/lerobot_export.html) |
+| Framework | Use case | Example |
+| --- | --- | --- |
+| [RLinf](https://dexforce.github.io/EmbodiChain/main/guides/rlinf.html) | Distributed reinforcement learning on EmbodiChain Gym tasks | [Train a CartPole policy with PPO](https://rlinf.readthedocs.io/en/latest/rst_source/examples/embodied/embodichain.html) |
+| [LeRobot](https://dexforce.github.io/EmbodiChain/main/guides/lerobot.html) | Visual imitation learning from recorded demonstrations | [Train and evaluate ACT on Franka PushCube](examples/learning/act/README.md) |
 
-See [training framework selection](https://dexforce.github.io/EmbodiChain/main/guides/training_frameworks.html)
-for dependency profiles, ownership and compatibility boundaries.
+For CartPole, install RLinf separately in the worker environment. For
+PushCube, use Python 3.12 with LeRobot 0.7.1.
+
+To use finalized recordings with LeRobot 0.6.1, run the
+[standalone dataset exporter](https://dexforce.github.io/EmbodiChain/main/guides/lerobot_export.html)
+in a separate environment.
 
 ## Official Extensions
 

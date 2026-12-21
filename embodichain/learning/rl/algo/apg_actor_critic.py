@@ -414,6 +414,10 @@ class APGActorCritic(APG):
                     chunk_index=chunk.critic_chunk_index,
                 )
             )
+            if rollout.action_gradient_stats is not None:
+                rollout.action_gradient_stats.row_loss_scale = float(
+                    accumulation_scale
+                ) / float(returns.numel() * divisor)
             self._accumulate_loss(
                 rollout,
                 loss=backward_loss,

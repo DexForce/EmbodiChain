@@ -17,7 +17,7 @@ collection belong to their hosts.
 | Sampled Cartesian geometry → timing → robot IK | `embodichain/lab/sim/motion/planners/_cartesian_profiles.py` (internal adapter) |
 | Collision planning and scene conversion | `embodichain/lab/sim/motion/planners/curobo/` |
 | Neural provider scene routing and retiming | `embodichain/lab/sim/motion/planners/neural_planner.py` |
-| Provider contracts and registration | `embodichain/planning/_neural.py`, `embodichain/planning/_registry.py` |
+| Provider contracts and registration | `embodichain/learning/inference/neural_planning.py`, `embodichain/planner_registry.py` |
 | Generic ONNX/PT2 graph execution | `embodichain/learning/inference/`; [inference contract](../learning-inference/learning-inference.md) |
 | Installable evaluation suites and external planner adapters | `extensions/src/embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
 | Pure interpolation, resampling and retiming | `embodichain/compute/trajectory/` |

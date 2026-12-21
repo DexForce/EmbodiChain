@@ -23,8 +23,8 @@ from collections.abc import Mapping
 from copy import deepcopy
 from functools import cached_property
 
-from embodichain.planning._neural import NeuralModelSpec
-from embodichain.planning._registry import create_neural_provider
+from embodichain.learning.inference.neural_planning import NeuralModelSpec
+from embodichain.planner_registry import create_neural_provider
 from embodichain.lab.sim.motion.motion_generator import (
     MotionGenCfg,
     MotionGenOptions,
@@ -102,9 +102,11 @@ class NmgOnnxAdapter(PlannerAdapter):
                 f"Unsupported NMG benchmark configuration: {sorted(unknown)}"
             )
         values = self.spec.config.get("provider_config")
-        if not isinstance(values, dict) or not values.get("bundle_path"):
+        if not isinstance(values, dict) or not (
+            values.get("bundle_path") or values.get("pretrained")
+        ):
             raise ValueError(
-                "NMG requires provider_config.bundle_path or --nmg-bundle-path."
+                "NMG requires provider_config.bundle_path, provider_config.pretrained, or --nmg-bundle-path."
             )
         values = deepcopy(values)
         trajectory = values.setdefault("trajectory", {})
@@ -205,8 +207,10 @@ class NmgOnnxAdapter(PlannerAdapter):
             raise RuntimeError(reason)
         self.resolve_motion_limits(require_timing=self.retime)
         values = self._provider_values()
-        if self.retime:
-            values["trajectory"]["constraints"] = self._retiming_constraints()
+        # Explicit None preserves the nominal row even when NMG retimes by default.
+        values["trajectory"]["constraints"] = (
+            self._retiming_constraints() if self.retime else None
+        )
         self.motion_generator = MotionGenerator(
             MotionGenCfg(
                 planner_cfg=NeuralPlannerCfg(

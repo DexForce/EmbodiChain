@@ -2,6 +2,7 @@ embodichain.lab.task_program
 ==============================
 
 .. automodule:: embodichain.lab.task_program
+   :no-autosummary:
    :members:
    :undoc-members:
    :exclude-members: TaskProgramCfg, TaskProgramIntegrationCfg, PoseCfg, TargetRefCfg,
@@ -17,7 +18,7 @@ embodichain.lab.task_program
       render_config_path, ConfigPath, ConfigPathPart, SceneReferenceRole,
       TaskProgramValidationContext, TaskProgramConfigError, TaskProgramDecodeError,
       TaskProgramValidationError, TaskProgramCompiler, CompiledTaskProgram,
-      TaskProgramCompileError
+      TaskProgramCompileError, SegmentContractCfg, SegmentEvidenceCfg
 
    .. autosummary::
 
@@ -445,8 +446,12 @@ Segment acceptance contracts
 
 .. autoclass:: SegmentContractCfg
    :members:
+   :undoc-members:
 
 .. autoclass:: SegmentEvidenceCfg
+   :members:
+   :undoc-members:
+
 Shared targets and duration policies
 ------------------------------------
 

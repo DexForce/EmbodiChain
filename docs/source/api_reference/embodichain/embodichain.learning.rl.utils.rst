@@ -17,13 +17,24 @@ data conversion, and training orchestration. It exposes the
 .. autosummary::
 
    AlgorithmCfg
+   LRSchedulerCfg
+   OptimizerCfg
 
 .. rubric:: Functions
 
 .. autosummary::
 
+   bind_scheduler_horizon
+   build_lr_scheduler
+   build_optimizer
+   coerce_lr_scheduler_cfg
+   coerce_optimizer_cfg
    dict_to_tensordict
    flatten_dict_observation
+   flatten_observation_groups
+   get_registered_lr_scheduler_names
+   get_registered_optimizer_names
+   scheduler_needs_horizon
 
 .. rubric:: Submodules
 
@@ -31,6 +42,7 @@ data conversion, and training orchestration. It exposes the
 
    config
    helper
+   optimizer
    trainer
 
 Configuration Helpers
@@ -48,6 +60,13 @@ General Helpers
    :members:
    :undoc-members:
    :show-inheritance:
+
+Optimizers and learning rate schedules
+--------------------------------------
+
+.. automodule:: embodichain.learning.rl.utils.optimizer
+   :members:
+   :undoc-members:
 
 Trainer Utilities
 -----------------

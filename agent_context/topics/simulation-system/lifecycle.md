@@ -67,11 +67,17 @@ selected row's effective variant config. A visibility command rejects any select
 row without explicit visuals before writing; reset restores only selected explicit
 visual rows, preserving implicit and unselected visibility.
 
-Manager reset restores all selected Newton articulations before one complete
-Scene batch clears drive targets, dynamics, warm-start state, kinematics and
-external wrenches. MuJoCo-Warp and DexUni cannot safely clear a selected world's
-solver state with only some of its articulations; excluding a subset is rejected
-before any facade state changes.
+Manager reset covers all Newton articulations in each selected solver world.
+For sparse MuJoCo input, `SpawnScene.bind()` and manager resets group the
+initial positions and dynamics clear into a single native write. On reset,
+write selected free bodies and rigid groups before this operation so their
+state reaches the next solver step. The batch adapter in
+`objects/backends/scene.py` pads mixed DOF counts and carries
+retained robots' state through topology changes. Single-robot resets use
+`Articulation.set_state(clear_dynamics=True)`. With every-step input sync,
+the manager can still restore individual poses before clearing the batch.
+Excluding a subset of articulations in a MuJoCo world is rejected before
+facade changes.
 Other resource exclusions and environment selections remain honored.
 
 Default root-pose writes reuse their Scene batch to publish descendant poses.
