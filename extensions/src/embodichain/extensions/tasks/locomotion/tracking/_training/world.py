@@ -219,15 +219,10 @@ class OnlineWorld(ABC):
         while self.replay.size < self.world_config["prefill_steps"]:
             self.schedule.collect(self.collect, prefill=True)
 
-    def update_model(self) -> dict[str, float]:
-        """Fit only intact replay windows. Never cross a clip or a reset."""
-        start = time.perf_counter()
-        cfg = self.world_config
-        if self.compile_mode is not None:
-            torch.compiler.cudagraph_mark_step_begin()
-        batch = cfg["wm_batch"]
+    def _fit_windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
+        """Select intact rows before updating measured-data statistics."""
         for _ in range(4):
-            windows = self.replay.sample_windows(4 * batch, cfg["wm_horizon"])
+            windows = self.replay.sample_windows(4 * batch, horizon)
             valid = windows["valid"].all(1)
             if "usable" in windows:
                 valid &= windows["usable"].all(1)
@@ -235,10 +230,17 @@ class OnlineWorld(ABC):
                 valid &= (windows["frame"].diff(dim=1) == 1).all(1)
             indices = torch.where(valid)[0][:batch]
             if len(indices) == batch:
-                break
-        else:
-            raise RuntimeError("Insufficient intact model replay windows")
-        windows = {k: v[indices] for k, v in windows.items()}
+                return {k: v[indices] for k, v in windows.items()}
+        raise RuntimeError("Insufficient intact model replay windows")
+
+    def update_model(self) -> dict[str, float]:
+        """Fit only intact replay windows. Never cross a clip or a reset."""
+        start = time.perf_counter()
+        cfg = self.world_config
+        if self.compile_mode is not None:
+            torch.compiler.cudagraph_mark_step_begin()
+        batch = cfg["wm_batch"]
+        windows = self._fit_windows(batch, cfg["wm_horizon"])
         warmup = self.schedule.cfg.warmup_updates
         if self.schedule.warmup_updates < warmup:
             refresh = self.learner.num_updates % cfg["norm_update_every"] == 0
@@ -252,9 +254,7 @@ class OnlineWorld(ABC):
             if self.model.cfg.context_dim:
                 fields.append("context")
             self.model.update_normalization(*(windows[k].flatten(0, 1) for k in fields))
-        metrics = self.learner.update(
-            replay_supervised_batch(windows, complete_windows=True)
-        )
+        metrics = self.learner.update(replay_supervised_batch(windows))
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("wm", elapsed)
         self.phase_times["wm"] += elapsed
@@ -278,11 +278,21 @@ class OnlineWorld(ABC):
         """Run one collection step or advance to the next policy update."""
         cfg = self.world_config
         frac = cfg["lr_final_fraction"]
-        ratio = min(1.0, self.schedule.iterations / cfg["lr_decay_steps"])
+        mimic = cfg.get("mimic")
+        index = self.schedule.policy_updates if mimic else self.schedule.iterations
+        ratio = min(1.0, index / cfg["lr_decay_steps"])
         scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
         for optimizer, rates in self._rates:
+            multiplier = scale
+            if mimic and optimizer is self.algorithm.optimizer:
+                progress = (index - mimic["actor_decay_start"]) / mimic[
+                    "actor_decay_length"
+                ]
+                multiplier *= 1.0 - (1.0 - mimic["actor_final_fraction"]) * min(
+                    max(progress, 0.0), 1.0
+                )
             for group, lr in zip(optimizer.param_groups, rates, strict=True):
-                group["lr"] = lr * scale
+                group["lr"] = lr * multiplier
         previous = self.schedule.policy_updates
         while True:
             result = self.schedule.step(

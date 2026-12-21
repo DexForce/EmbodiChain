@@ -366,3 +366,65 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
             torch.testing.assert_close(p.grad, q.grad, atol=2e-5, rtol=3e-4)
             torch.testing.assert_close(p, q)
     assert graph._graph.is_captured
+
+
+@pytest.mark.skipif(
+    not hasattr(torch.optim, "Muon"), reason="Requires project Torch >=2.10"
+)
+def test_hidden_muon_matches_native_optimizers_across_resume() -> None:
+    from copy import deepcopy
+    from embodichain.extensions.tasks.locomotion.tracking._training._mimic import (
+        HiddenMuon,
+    )
+
+    net = torch.nn.Sequential(
+        torch.nn.Linear(4, 6), torch.nn.Linear(6, 6), torch.nn.Linear(6, 2)
+    )
+    expected = deepcopy(net)
+    mu = torch.optim.Muon(
+        [expected[1].weight], lr=0.001, weight_decay=0.0, adjust_lr_fn="match_rms_adamw"
+    )
+    adam = torch.optim.Adam(
+        [p for p in expected.parameters() if p is not expected[1].weight],
+        lr=0.001,
+        betas=(0.9, 0.95),
+    )
+    opt = HiddenMuon([net], 0.001, (0.9, 0.95))
+    for _ in range(2):
+        x = torch.randn(3, 4)
+        for model in (net, expected):
+            model.zero_grad()
+            model(x).square().sum().backward()
+        mu.step()
+        adam.step()
+        opt.step()
+        for a, b in zip(net.parameters(), expected.parameters(), strict=True):
+            torch.testing.assert_close(a, b)
+        state = deepcopy(opt.state_dict())
+        opt = HiddenMuon([net], 0.01, (0.9, 0.95))
+        opt.load_state_dict(state)
+
+
+def test_mirror_keeps_measurement_and_target_in_one_frame() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training._mimic import Mirror
+
+    mirror = Mirror(
+        ("left_hip_roll_joint", "right_hip_roll_joint"), torch.device("cpu")
+    )
+    state = torch.randn(2, 3, 22)
+    context = torch.randn(2, 3, 6)
+    windows = dict(
+        state=state.clone(),
+        next_state=state.clone(),
+        context=context.clone(),
+        action=state[..., 18:20].clone(),
+    )
+    mirror.augment(windows, 1)
+    torch.testing.assert_close(windows["state"][0, :, 1], -state[0, :, 1])
+    torch.testing.assert_close(windows["next_state"][0, :, 15], -state[0, :, 15])
+    torch.testing.assert_close(windows["action"][0], -state[0, :, 18:20].flip(-1))
+    torch.testing.assert_close(windows["context"][0, :, -2], -context[0, :, -2])
+    torch.testing.assert_close(windows["state"][1], state[1])
+    mirror.augment(windows, 1)
+    torch.testing.assert_close(windows["context"], context)
+    torch.testing.assert_close(windows["state"], state)

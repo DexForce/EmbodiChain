@@ -111,8 +111,12 @@ class MotionTrackingTask:
         cfg: MotionTrackingCfg | None = None,
         *,
         reference_displacement: bool = True,
+        reference_orientation_history: bool = False,
+        xy_feedback: bool = False,
     ) -> None:
         self.reference_displacement = reference_displacement
+        self.reference_orientation_history = reference_orientation_history
+        self.xy_feedback = xy_feedback
         self.cfg = cfg or MotionTrackingCfg()
         self.kinematics = kinematics
         self.resting_position = resting_position
@@ -136,13 +140,22 @@ class MotionTrackingTask:
         )
         nq, nv, nw, ng = self.cfg.observation_noise
         self.noise_scale = resting_position.new_tensor(
-            [nq] * self.dof + [nv] * self.dof + [nw] * 3 + [ng] * 3 + [0.0] * self.dof
+            [nq] * self.dof
+            + [nv] * self.dof
+            + [nw] * 3
+            + [ng] * 3
+            + [0.0] * (self.observation_dim - 2 * self.dof - 6)
         )
 
     @property
     def observation_dim(self) -> int:
         """One proprioceptive frame's feature count."""
-        return 3 * self.dof + 6
+        return (
+            3 * self.dof
+            + 6
+            + 6 * self.reference_orientation_history
+            + 2 * self.xy_feedback
+        )
 
     @property
     def goal_dim(self) -> int:
@@ -190,10 +203,31 @@ class MotionTrackingTask:
         )
 
     def observation(
-        self, state: State, previous_action: torch.Tensor, encoder_bias: torch.Tensor
+        self,
+        state: State,
+        previous_action: torch.Tensor,
+        encoder_bias: torch.Tensor,
+        reference: State | None = None,
     ) -> torch.Tensor:
         """Joint position/velocity, local gyro/gravity and previous policy action."""
         gravity = -state["rot"][..., 2, :]
+        extra = []
+        if self.reference_orientation_history or self.xy_feedback:
+            if reference is None:
+                raise ValueError(
+                    "Tracking history requires the matching reference frame"
+                )
+            if self.reference_orientation_history:
+                relative = matrix_product(
+                    state["rot"].transpose(-1, -2), reference["rot"]
+                )
+                extra.append(self._orientation(relative))
+            if self.xy_feedback:
+                extra.append(
+                    self._local(
+                        heading_rotation(state["rot"]), reference["pos"] - state["pos"]
+                    )[..., :2]
+                )
         return torch.cat(
             (
                 state["q"] - self.resting_position + encoder_bias,
@@ -201,6 +235,7 @@ class MotionTrackingTask:
                 self._local(state["rot"], state["w"]),
                 gravity,
                 previous_action,
+                *extra,
             ),
             -1,
         )
@@ -393,7 +428,7 @@ class MotionTrackingTask:
             "reward_terms": terms,
             "failed": failed,
             "continuation": continuation,
-            "observation": self.observation(state, action, encoder_bias),
+            "observation": self.observation(state, action, encoder_bias, reference),
             "goal": goal,
             "critic_goal": critic_goal,
             "features": self.features(state, links),

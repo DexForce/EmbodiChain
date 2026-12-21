@@ -834,3 +834,78 @@ def test_checkpointed_motion_model_compile_reduce_overhead_stays_bounded():
     finally:
         cudagraph_trees.reset_cudagraph_trees()
         torch._dynamo.reset()
+
+
+def test_orientation_history_uses_the_corresponding_reference_without_translation() -> (
+    None
+):
+    env, _ = make_env()
+    base = env.task
+    task = MotionTrackingTask(
+        base.kinematics,
+        base.resting_position,
+        base.action_scale,
+        base.soft_limits,
+        base.reference_weight,
+        ["base", "tip"],
+        base.cfg,
+        reference_orientation_history=True,
+    )
+    state = env.motion.frame(torch.tensor([0, 1]))
+    reference = env.motion.frame(torch.tensor([0, 1]))
+    reference["rot"][0] = torch.tensor([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
+    obs = task.observation(state, state["q"], state["q"], reference)
+    torch.testing.assert_close(obs[0, -6:], torch.tensor([0.0, 1, 0, -1, 0, 0]))
+    assert obs.shape[1] == task.noise_scale.numel() == task.observation_dim
+    state["pos"].add_(100)
+    state["v"].add_(23)
+    torch.testing.assert_close(
+        task.observation(state, state["q"], state["q"], reference), obs
+    )
+
+
+def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import torch
+    from embodichain.extensions.tasks.locomotion.managers.events import (
+        randomize_motion_context,
+    )
+
+    generator = torch.Generator().manual_seed(12)
+    env = SimpleNamespace(
+        num_envs=3,
+        _torso_com_initialized=False,
+        robot=Mock(),
+        sim=Mock(),
+        device="cpu",
+        get_generator=lambda name: generator,
+        motion_cfg=SimpleNamespace(randomize_com_once=True),
+        episode_context=SimpleNamespace(_ids=lambda x: x),
+        _default_torso_com=torch.zeros(3, 1, 7),
+        _com_offset=torch.zeros(3, 3),
+        _friction=torch.zeros(3, 1),
+        task=SimpleNamespace(dof=29),
+        position_action=SimpleNamespace(position_bias=torch.zeros(3, 29)),
+    )
+    randomize_motion_context(env, torch.tensor([2]))
+    initial = env._com_offset.clone()
+    assert not torch.equal(initial[0], initial[1])
+    torch.testing.assert_close(
+        env.robot.set_com_pose.call_args.args[0][:, 0, :3], initial
+    )
+    randomize_motion_context(env, torch.arange(3))
+    biases = env.position_action.position_bias.clone()
+    friction = env._friction.clone()
+    randomize_motion_context(env, torch.tensor([1]))
+    assert env.robot.set_com_pose.call_count == 1
+    assert torch.equal(initial, env._com_offset)
+    for old, new in (
+        (biases, env.position_action.position_bias),
+        (friction, env._friction),
+    ):
+        assert torch.equal(old[[0, 2]], new[[0, 2]]) and not torch.equal(old[1], new[1])
+    env.motion_cfg.randomize_com_once = False
+    randomize_motion_context(env, torch.tensor([0]))
+    assert not torch.equal(initial[0], env._com_offset[0])
+    assert torch.equal(initial[1:], env._com_offset[1:])

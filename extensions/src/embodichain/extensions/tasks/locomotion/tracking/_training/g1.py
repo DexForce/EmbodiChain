@@ -214,9 +214,24 @@ class MotionTraining(OnlineWorld):
         self.env.reset(seed=config["seed"])
         task = self.env.task
         device = self.env.device
-        self.model = KinematicWorldModel(
+        mimic = config.get("mimic")
+        model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
+        options = {}
+        if mimic:
+            from embodichain.extensions.models.dynamics.rwm._structured import (
+                StructuredCfg,
+                StructuredModel,
+            )
+
+            model_type, config_type = StructuredModel, StructuredCfg
+            options = dict(
+                hidden_norm=mimic["hidden_norm"],
+                substeps=gym["physics_config"]["num_substeps"],
+            )
+        self.model = model_type(
             Path(cfg.robot.fpath).read_text(),
-            KinematicWorldModelCfg(
+            config_type(
+                **options,
                 joint_names=self.env.motion_joint_names,
                 resting_position=tuple(task.resting_position.cpu().tolist()),
                 action_dim=task.dof,
@@ -278,7 +293,7 @@ class MotionTraining(OnlineWorld):
                 "motion": self.env.motion,
                 "task": task,
                 "start_provider": lambda: replay_motion_starts(
-                    self.replay, learning_batch, task
+                    self.replay, learning_batch, task, self.env.motion
                 ),
             },
         )
@@ -286,9 +301,27 @@ class MotionTraining(OnlineWorld):
             self.learning_runtime.env,
             self.learning_runtime.policy,
         )
+        self.algorithm = build_algorithm(self.config["algorithm"], self.policy, device)
+        self.ema = None
+        if mimic:
+            from ._mimic import HiddenMuon, Mirror
+
+            self.mirror = Mirror(self.env.motion_joint_names, device)
+            self.learner.optimizer = HiddenMuon(
+                [self.model.net], config["lr"], (0.9, 0.95)
+            )
+            actor = self.policy.actor
+            actor_group = self.algorithm.optimizer.param_groups[0]
+            self.algorithm.optimizer = HiddenMuon(
+                [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
+            )
+            self.priority = None
+            self.ema = torch.optim.swa_utils.AveragedModel(
+                actor,
+                multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(mimic["ema"]),
+            )
         if config.get("compile_mode") is not None:
             self.policy.actor.compile(mode=config["compile_mode"], fullgraph=True)
-        self.algorithm = build_algorithm(self.config["algorithm"], self.policy, device)
         diff_cfg = {
             key: value
             for key, value in trainer_block.items()
@@ -336,6 +369,26 @@ class MotionTraining(OnlineWorld):
             except BaseException:
                 self.close()
                 raise
+
+    def _fit_windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
+        mimic = self.workflow.get("mimic")
+        if not mimic:
+            return super()._fit_windows(batch, horizon)
+        windows = self.replay.sample_complete_windows(
+            batch,
+            horizon,
+            preferred_frames=self.priority,
+            preferred_count=round(batch * mimic.get("hard_fraction", 0.0)),
+        )
+        self.mirror.augment(windows, round(batch * mimic["mirror_fraction"]))
+        return windows
+
+    def update_policy(self) -> dict[str, float]:
+        """Update EMA once per committed policy step, never per collection."""
+        metrics = super().update_policy()
+        if self.ema is not None and not metrics.get("skipped_update", 0):
+            self.ema.update_parameters(self.policy.actor)
+        return metrics
 
     @torch.no_grad()
     def collect(
@@ -423,6 +476,8 @@ class MotionTraining(OnlineWorld):
             "phase_times": self.phase_times,
             "invalid_transitions": self.invalid_transitions,
         }
+        if self.ema is not None:
+            state["ema"] = self.ema.state_dict()
         save_weights(path, state)
         self.phase_times["checkpoint"] += time.perf_counter() - started
 
@@ -446,6 +501,13 @@ class MotionTraining(OnlineWorld):
                 "reference_displacement", False
             )
             saved_identity["task"].setdefault("reference_displacement", False)
+            for flag in (
+                "randomize_com_once",
+                "reference_orientation_history",
+                "full_reference_residual",
+                "xy_feedback",
+            ):
+                saved_identity["task"].setdefault(flag, False)
             saved_identity["task"]["task"].setdefault(
                 "align_body_velocity_heading", False
             )
@@ -465,6 +527,8 @@ class MotionTraining(OnlineWorld):
         candidate = deepcopy(self.learner)
         candidate.load_state_dict(state["model"])
         del candidate
+        if self.ema is not None:
+            self.ema.load_state_dict(state["ema"])
         self.learner.load_state_dict(state["model"])
         restore_training(self, state)
         self.schedule.load_state_dict(state["schedule"])
@@ -486,6 +550,11 @@ class MotionTraining(OnlineWorld):
         return self.schedule.iterations
 
     def snapshot(self) -> dict:
+        weights = self.policy.state_dict()
+        if self.ema is not None and self.trainer.num_updates:
+            weights.update(
+                {"actor." + k: v for k, v in self.ema.module.state_dict().items()}
+            )
         return {
             "method": self.method,
             "num_updates": self.trainer.num_updates,
@@ -495,7 +564,7 @@ class MotionTraining(OnlineWorld):
             "config": self.config,
             "gym_config": self.gym_config,
             "evaluation_gym_config": self.evaluation_gym_config,
-            "policy": self.policy.state_dict(),
+            "policy": weights,
             "schedule": self.schedule.state_dict(),
         }
 

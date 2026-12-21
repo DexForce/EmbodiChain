@@ -137,8 +137,16 @@ uses `nn.Module.compile`, preserving parameter ownership and checkpoint keys.
 Physical collection starts its own CUDA graph step before copying measured data
 into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
-The motion recipe uses fused Adam on CUDA for WM, Actor and Critic, with the
-existing CPU Adam implementation on CPU.
+Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
+G1 recipes with `workflow.mimic` keep this training loop. The structured
+model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
+the root/joint feature prefix. Its loss uses full increment statistics.
+`_training/_mimic.py` owns whole-window reflection and hidden-matrix Muon.
+The G1 task applies the reference residual once, during conversion to joint
+setpoints. Observation history uses the reference frame at each recorded
+time. Reset friction and bias independently of the per-world torso offset.
+Policy snapshots export the EMA actor. Full checkpoints include both actors.
+See the [G1 preset guide](../../../examples/learning/motion_tracking/README.md#compact-g1-tracking).
 The differentiable trainer releases consumed rollout snapshots after gradient
 accumulation and normalization updates, before the next collection or Critic fit.
 `episode_context_in_info` controls JSON provenance output independently of episode

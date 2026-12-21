@@ -91,6 +91,27 @@ def validate_wm_cuda_graph(workflow: dict[str, Any]) -> None:
 def validate_recipe(config: dict[str, Any]) -> None:
     """Check the G1/SuperMimic composition before allocating its environment."""
     validate_wm_cuda_graph(config["workflow"])
+    mimic = config["workflow"].get("mimic")
+    if mimic is not None:
+        presets = {"blinkmimic": "layer"}
+        if (
+            not isinstance(mimic, dict)
+            or mimic.get("name") not in presets
+            or mimic.get("hidden_norm") != presets[mimic["name"]]
+            or not 0 <= mimic.get("ema", -1) < 1
+            or not 0 <= mimic.get("mirror_fraction", -1) <= 1
+            or not 0 <= mimic.get("hard_fraction", 0.0) <= 1
+            or (mimic.get("hard_fraction", 0.0) and mimic["name"] == "blinkmimic")
+            or not 0 < mimic.get("actor_final_fraction", -1) <= 1
+            or mimic.get("actor_decay_start", -1) < 0
+            or mimic.get("actor_decay_length", 0) <= 0
+        ):
+            raise ValueError("Invalid G1 tracking preset")
+        if config["algorithm"]["cfg"].get("lr_scheduler") is not None:
+            raise ValueError(
+                "The tracking workflow schedules hidden Muon and Adam together"
+            )
+
     for path, block, expected in (
         (
             "trainer.learning_env",

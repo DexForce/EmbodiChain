@@ -367,6 +367,35 @@ package resolves these paths.
 CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents
 ```
 
+### Compact G1 tracking
+
+The compact presets use the existing Newton environment and training workflow.
+Install the standard motion runtime above. The shared APG trainer optimizes a
+32-dimensional goal encoder and a residual decoder. The task adds next-frame
+reference targets to **all** joints. The history stores the previous residual.
+For each of ten frames the default actor reads 93 proprioception and previous
+action channels plus the six components of the current relative reference
+orientation. Estimate attitude with consistent heading alignment. The 730
+preview channels use reference displacements and robot-relative orientations
+as in the other G1 recipes. Only the critic uses measured position by default.
+Enabling `workflow.task_options.xy_feedback` requires horizontal localization
+and changes history width from 990 to 1,010. Train a new actor for that layout.
+
+Each world draws its torso COM offset at initialization. Friction and encoder
+bias still change on reset. Complete replay windows are selected before the
+large tensor gathers. Half of the batch is mirrored. The model uses 133
+inputs and three 1,024-wide hidden layers to predict velocity increments and
+pose corrections to four-substep drift. The critic and reward retain FK.
+The shared CUDA graph captures supervised loss and gradients. Native Torch
+Muon updates interior matrices and Adam updates the remaining weights.
+
+Use an empty output directory. Each recipe collects 64 prefill steps followed
+by 60,000 iterations of 4,096 environments and saves every 500 iterations.
+`latest.pt` resumes learning and refills replay. The numbered policies and
+`last.pt` use exponential moving average (EMA) actor weights with current
+normalization. Use `evaluate_online.py` with a numbered snapshot. The native
+checkpoint format differs from upstream exports.
+
 ### Run the two-clip check
 
 ```bash

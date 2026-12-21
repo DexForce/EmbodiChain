@@ -96,6 +96,10 @@ class G1MotionCfg:
     sampler: MotionStartSamplerCfg = MotionStartSamplerCfg()
     reset_noise: bool = False
     domain_randomization: bool = False
+    randomize_com_once: bool = False
+    reference_orientation_history: bool = False
+    full_reference_residual: bool = False
+    xy_feedback: bool = False
     compile_mode: str | None = None
     gamma: float = 0.99
     task: MotionTrackingCfg = MotionTrackingCfg()
@@ -114,7 +118,7 @@ class G1MotionCfg:
 
 @register_env("UnitreeG1MotionRL-v1", max_episode_steps=500, supports_rl=True)
 class UnitreeG1MotionEnv(EmbodiedEnv):
-    """Track reference clips with absolute leg commands and upper-body residuals.
+    """Track clips with upper-body residuals and optional leg residuals.
 
     ``policy`` combines ten proprioceptive frames with future goals that use
     reference displacements in the packaged presets. ``critic`` contains state features,
@@ -160,7 +164,11 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
         self._scales = [
             0.25 * e / k for e, k in zip(profile["effort_limit"], profile["stiffness"])
         ]
-        self._reference_weights = [0.0] * 12 + [1.0] * 17
+        self._reference_weights = (
+            [1.0] * 29
+            if self.motion_cfg.full_reference_residual
+            else [0.0] * 12 + [1.0] * 17
+        )
         robot = cfg.robot
         self._urdf = Path(robot.fpath).expanduser().read_text()
         robot.init_qpos = self._resting
@@ -255,6 +263,8 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
             _TRACKED_LINKS,
             c.task,
             reference_displacement=c.reference_displacement,
+            reference_orientation_history=c.reference_orientation_history,
+            xy_feedback=c.xy_feedback,
         )
         self._task_features = self.task.features
         self._task_analytics = self._compute_transition
@@ -307,6 +317,8 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
         for handle in self.sim.spawn_result.handles.values():
             if handle.get_name() == "default_plane":
                 handle.enable_collision(False)
+        # COM properties can only be written in batch after scene preparation.
+        self._torso_com_initialized = False
         self.sim.prepare()
         self._refresh(
             torch.arange(self.num_envs, device=self.device), reset_history=True
@@ -450,11 +462,13 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
                 k: v[rows]
                 for k, v in (self.read_state() if state is None else state).items()
             }
+            reference = self.motion.frame(self.motion_frame[rows])
         obs = (
             self.task.observation(
                 state,
                 self.position_action.raw_actions[rows],
                 self.position_action.position_bias[rows],
+                reference,
             )
             if analytics is None
             else analytics["observation"][rows]
@@ -483,7 +497,7 @@ class UnitreeG1MotionEnv(EmbodiedEnv):
             frame = self.motion_frame[rows]
             self._goal[rows], self._critic_goal[rows] = self.task.goals(
                 state,
-                self.motion.frame(frame),
+                reference,
                 self.motion.future(frame, self.task.future_offsets),
             )
         else:
