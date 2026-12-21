@@ -1,0 +1,83 @@
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd. SPDX-License-Identifier: Apache-2.0
+name: Container environments
+
+on:
+  push:
+    branches: [codex/container-ci-227275999-20261221]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-image-227275999
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    runs-on: Linux
+    timeout-minutes: 355
+    env:
+      PUBLIC_IMAGE: 192.168.3.13:5000/dexsdk
+      INTERNAL_IMAGE: 192.168.3.13:5000/dexsdk
+    defaults:
+      run:
+        shell: bash
+        working-directory: image-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: image-${{ github.run_id }}
+          persist-credentials: false
+      - name: Check build host
+        run: |
+          set -euo pipefail
+          docker version
+          nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader
+          df -h /var/lib/docker
+          echo "CANDIDATE=$INTERNAL_IMAGE:ubuntu22.04-cuda12.8.0-h5ffmpeg-v4-py311-py312-${GITHUB_SHA:0:12}" >> "$GITHUB_ENV"
+          echo "BASE_IMAGE=$PUBLIC_IMAGE:ubuntu22.04-cuda12.8-py312-${GITHUB_SHA:0:12}" >> "$GITHUB_ENV"
+      - name: Build the two local targets
+        run: bash docker/build.sh
+      - name: Validate installed packages and native GPU tests
+        run: bash docker/validate.sh "$BASE_IMAGE" "$CANDIDATE"
+      - name: Time the existing CI installation in a fresh container
+        run: |
+          set -euo pipefail
+          # Execute the exact install commands of the main test job.
+          python3 - <<'PY'
+          from pathlib import Path
+          from textwrap import dedent
+          section = Path(".github/workflows/main.yml").read_text().split("\n  test:\n", 1)[1]
+          block = section.split("      - name: Install test package\n", 1)[1]
+          commands = dedent(block.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0])
+          assert commands.startswith("source activate py311") and "pip install" in commands
+          Path("output/container-validation/install.sh").write_text(commands + "\n")
+          PY
+          docker run --rm --gpus device=0 --shm-size 4g \
+            -e EMBODICHAIN_ENV=py311 -e NEEDS_GENSIM=true -e NEEDS_CUROBO=true \
+            -e PIP_CACHE_DIR=/cache/pip -e SDL_VIDEODRIVER=dummy \
+            -v /cache:/cache -v "$PWD:/repo:ro" -v "$PWD/output/container-validation:/reports" \
+            "$CANDIDATE" bash -lc '
+              set -euo pipefail
+              mkdir -p /tmp/ci-checkout
+              cp -a /repo/. /tmp/ci-checkout/
+              cd /tmp/ci-checkout
+              start=$(date +%s)
+              bash -l /reports/install.sh
+              echo "$(($(date +%s)-start))" | tee /reports/install-seconds.txt
+              python -m pip check
+              python -c "import matplotlib, numpy, open3d, requests, scipy, shapely, trimesh; from PIL import Image; import embodichain.gen_sim.scene_engine.pipeline.generate"
+              python -m pytest -q tests/ci/test_container_verification.py
+            '
+      - name: Stage only the qualified internal image
+        run: |
+          set -euo pipefail
+          docker push "$CANDIDATE"
+          docker image inspect "$CANDIDATE" --format '{{json .RepoDigests}}' | tee output/container-validation/digests.json
+      - name: Save validation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: container-qualification-${{ github.sha }}
+          path: image-${{ github.run_id }}/output/container-validation/
+          if-no-files-found: warn

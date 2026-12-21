@@ -389,7 +389,8 @@ def _native_tests(repo: Path) -> dict[str, object]:
         "tests/sim/sensors/test_camera.py::test_camera_backend_smoke",
         "tests/sim/sensors/test_contact_default_e2e.py",
         "tests/sim/sensors/test_contact_newton_e2e.py",
-        "tests/sim/motion/planners/test_curobo_integration.py::test_curobo_v2_plans_a_joint_space_move",
+        "tests/sim/motion/planners/test_curobo_integration.py::TestCuroboStaticObstacleWorld::test_curobo_v2_plans_a_joint_space_move_earth_gravity",
+        "tests/sim/motion/planners/test_curobo_integration.py::test_curobo_v2_plans_a_joint_space_move_zero_gravity",
         "tests/data_pipeline/depth_video/test_writer.py",
     ]
     return _pytest_checks(repo, selections, gpu=True)
