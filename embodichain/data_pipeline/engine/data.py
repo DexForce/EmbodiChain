@@ -199,6 +199,7 @@ class _WorkerErrorEnvelope:
     message: str
     representation: str
     exception_payload: bytes | None
+    notes: tuple[str, ...] = ()
 
 
 def _make_worker_error_envelope(error: BaseException) -> _WorkerErrorEnvelope:
@@ -217,6 +218,11 @@ def _make_worker_error_envelope(error: BaseException) -> _WorkerErrorEnvelope:
         message=str(error)[:4096],
         representation=repr(error)[:4096],
         exception_payload=exception_payload,
+        notes=(
+            tuple(str(note)[:1024] for note in getattr(error, "__notes__", ()))
+            if exception_payload is None
+            else ()
+        ),
     )
 
 
@@ -257,6 +263,9 @@ def _publish_worker_error(
                 message=envelope.message[:1024],
                 representation=envelope.representation[:1024],
                 exception_payload=None,
+                notes=tuple(
+                    str(note)[:1024] for note in getattr(error, "__notes__", ())[:4]
+                ),
             )
             payload = pickle.dumps(envelope, protocol=pickle.HIGHEST_PROTOCOL)
         if len(payload) > len(error_buffer):
@@ -1264,6 +1273,7 @@ def _run_sim_worker(
                 )
     finally:
         error = sys.exc_info()[1]
+        initial_notes = len(getattr(error, "__notes__", ()))
         if error is not None and not error_reported[0]:
             error_reported[0] = _publish_worker_error(
                 error_buffer,
@@ -1281,6 +1291,12 @@ def _run_sim_worker(
                 raise
             _add_exception_note(
                 error, f"Worker environment cleanup also failed: {cleanup_error!r}"
+            )
+        if error is not None and len(getattr(error, "__notes__", ())) > initial_notes:
+            # Keep the early failure signal for stalled recorders, but also
+            # deliver late close failures to the owner after its join.
+            _publish_worker_error(
+                error_buffer, error_length, failed_signal, state_value, error
             )
 
 
@@ -1735,20 +1751,19 @@ class OnlineDataEngine:
                     self._worker_error = error
                 try:
                     forced_shutdown = self._shutdown_worker()
+                    self._release_worker_buffer()
                 except BaseException as caught_cleanup_error:
                     cleanup_error = caught_cleanup_error
                     _add_exception_note(
                         error, f"Worker cleanup also failed: {caught_cleanup_error}"
                     )
-                else:
-                    self._release_worker_buffer()
 
                 forced_shutdown = forced_shutdown or self._forced_shutdown_attempted
 
                 # The worker may only publish an env.close()/recorder failure
                 # while the join above is in progress. Keep the start error as
                 # primary, but never lose that late durability error.
-                channel_error = self._receive_worker_error()
+                channel_error = self._receive_worker_error(after_join=True)
                 if channel_error is not None and channel_error is not error:
                     _add_exception_note(
                         error,
@@ -1811,11 +1826,13 @@ class OnlineDataEngine:
         self._set_state(OnlineDataEngineState.FAILED)
         raise worker_error
 
-    def _receive_worker_error(self) -> BaseException | None:
+    def _receive_worker_error(
+        self, *, after_join: bool = False
+    ) -> BaseException | None:
         """Return the broadcast worker exception when one has been published."""
         if not self._worker_failed_signal.is_set():
             return None
-        if self._channel_error is not None:
+        if self._channel_error is not None and not after_join:
             return self._channel_error
 
         try:
@@ -1826,11 +1843,20 @@ class OnlineDataEngine:
             if not isinstance(envelope, _WorkerErrorEnvelope):
                 raise TypeError(f"invalid envelope type {type(envelope).__name__}")
             error = _error_from_envelope(envelope)
+            for note in envelope.notes:
+                _add_exception_note(error, note)
         except BaseException as decode_error:
             error = OnlineDataWorkerError(
                 "OnlineDataEngine could not decode the worker error channel: "
                 f"{type(decode_error).__name__}: {decode_error}"
             )
+        if self._channel_error is not None:
+            # Preserve the original object already raised by start() or a
+            # consumer, including any notes added locally.
+            for note in getattr(error, "__notes__", ()):
+                if note not in getattr(self._channel_error, "__notes__", ()):
+                    _add_exception_note(self._channel_error, note)
+            return self._channel_error
         self._channel_error = error
         if self._worker_error is None:
             self._worker_error = error
@@ -3261,12 +3287,15 @@ class OnlineDataEngine:
             forced_shutdown = False
             try:
                 forced_shutdown = self._shutdown_worker()
+                self._release_worker_buffer()
             except BaseException as cleanup_error:
                 # The worker can fail while handling the close signal (for
                 # example, while flushing a recorder in ``env.close()``).
                 # Re-read the shared channel after waiting for it so that a
                 # durability failure is not hidden behind the cleanup path.
-                worker_error = worker_error or self._receive_worker_error()
+                worker_error = (
+                    self._receive_worker_error(after_join=True) or worker_error
+                )
                 if self._forced_shutdown_attempted:
                     durability_error = _forced_shutdown_error()
                     if worker_error is None:
@@ -3286,7 +3315,7 @@ class OnlineDataEngine:
 
             # ``_shutdown_worker`` joins the producer, so any exception raised
             # during its final ``env.close()`` has now been published.
-            worker_error = worker_error or self._receive_worker_error()
+            worker_error = self._receive_worker_error(after_join=True) or worker_error
             forced_shutdown = forced_shutdown or self._forced_shutdown_attempted
             if forced_shutdown:
                 durability_error = _forced_shutdown_error()
@@ -3296,7 +3325,6 @@ class OnlineDataEngine:
                 else:
                     _add_exception_note(worker_error, str(durability_error))
 
-            self._release_worker_buffer()
             if worker_error is not None:
                 self._set_state(OnlineDataEngineState.FAILED)
                 self._lifecycle_condition.notify_all()
