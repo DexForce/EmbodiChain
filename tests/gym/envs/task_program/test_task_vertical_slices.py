@@ -543,15 +543,18 @@ def test_open_drawer_config_owns_registered_lowerer_factory() -> None:
     integration = _drawer_integration()
     registration = integration.registration
 
+    # This deployment fingerprints the shared call catalog. Fitted HandOver,
+    # PickUp and Slide add goal types to that catalog, even when this program
+    # only calls its registered handle lowerer.
     # The integration also signs the isolated handle placement and approach,
     # independently of the registered Slide call.
     assert (
         registration.fingerprint
-        == "8c26f478773895d74399f6f50e7784625719062b20ce76dc3c3c94b8ac7a7005"
+        == "a4f5f0baf74ef6089ced6d052e8d2e2b020013a0757d4aa40dcb2c8f9e3d5814"
     )
     assert (
         integration.integration_fingerprint
-        == "7473bf680a4af88a9f5ff69dd807684900c71c5dd219110af897fde89891b1f3"
+        == "dfde220ffdab216e6a52f10b8b4142c0f5547e24fba3be29e2723ac6ec930820"
     )
     assert tuple(registration.catalog.registered_semantic_lowerer_declarations) == (
         _OPEN_DRAWER_CALL_ID,

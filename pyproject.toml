@@ -72,6 +72,7 @@ learning = [
 ]
 extensions = ["embodichain-extensions"]
 mcp = ["mcp>=2,<3"]
+trajectory-annotation = ["av>=15.1,<18"]
 geometry = [
   # Optional mesh inputs for pure numerical geometry; no simulation/FCL backend.
   "trimesh>=4.9",

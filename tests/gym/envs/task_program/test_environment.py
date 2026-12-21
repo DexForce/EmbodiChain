@@ -52,7 +52,7 @@ from embodichain.lab.task_program.integrations.environment import (
     TaskProgramEnvironmentAdapter,
     PlanningObservationPort,
 )
-from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
+from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.sim.atomic_skills import (
     AntipodalAffordance,
     AtomicSkillEngine,
@@ -371,6 +371,7 @@ class _FakeDeclarativeEnvironment(EmbodiedEnv):
     """Environment surface requiring no task-level motion implementation."""
 
     def __init__(self, adapter: TaskProgramEnvironmentAdapter) -> None:
+        self.cfg = EmbodiedEnvCfg()
         self._num_envs = _BATCH_SIZE
         self._adapter = adapter
 

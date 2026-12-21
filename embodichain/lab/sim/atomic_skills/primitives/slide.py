@@ -124,6 +124,27 @@ class SlideJointTarget:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class SlideMotionGoal:
+    """World TCP and rail direction for effect-free native Slide motion.
+
+    Args:
+        grasp_xpos: Explicit world grasp TCP transform.
+        translation_axis: World rail direction; Options owns push/pull sign.
+    """
+
+    goal_kind: ClassVar[str] = "slide_motion"
+    grasp_xpos: PoseGoalValue
+    translation_axis: torch.Tensor
+
+    def __post_init__(self) -> None:
+        validate_pose_goal(self.grasp_xpos, "grasp_xpos", allow_waypoints=False)
+        axis = self.translation_axis
+        if axis.shape != (3,) or not torch.isfinite(axis).all() or axis.norm() < 1e-8:
+            raise ValueError("translation_axis must be a finite nonzero world vector.")
+        object.__setattr__(self, "translation_axis", axis.clone())
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class SlideGoal(ObjectSkillGoal):
     """Translating articulation link described by a slide affordance."""
 
@@ -159,7 +180,7 @@ class SlideOptions(SkillOptions):
     """Number of waypoints used for each close/open hand segment."""
 
     approach_distance: float = 0.1
-    """Distance from pre-grasp to grasp along the selected TCP's +Z axis."""
+    """Distance from pre-grasp to grasp along the approach axis."""
 
     translation_distance: float = 0.15
     """Distance traveled along the pull or push direction."""
@@ -168,7 +189,11 @@ class SlideOptions(SkillOptions):
     """Fraction from the bound open to grasp command during approach and reach."""
 
     approach_along_grasp_axis: bool = False
-    """Select TCP-axis clearance for the push return. The grasp approach always uses TCP +Z."""
+    """Use TCP +Z for the push return and explicit motion-goal approach.
+
+    Sampled grasps always approach along TCP +Z. Explicit slide motions
+    default to the rail axis, independent of the recorded TCP orientation.
+    """
 
     release_retreat_distance: float = 0.0
     """Distance opposite grasp Z while opening; zero holds the arm still."""
@@ -216,11 +241,11 @@ class SlideOptions(SkillOptions):
             raise ValueError("Release retreat requires hand_interp_steps >= 2.")
 
 
-class Slide(AtomicSkill[SlideGoal, SlideOptions]):
+class Slide(AtomicSkill[SlideGoal | SlideMotionGoal, SlideOptions]):
     """Open-loop approach, grasp, and axis-constrained sliding motion."""
 
     skill_id: ClassVar[str] = "slide"
-    GoalType: ClassVar[type] = SlideGoal
+    GoalType: ClassVar[tuple[type, ...]] = (SlideGoal, SlideMotionGoal)
     OptionsType: ClassVar[type] = SlideOptions
     open_loop: ClassVar[bool] = True
     binding_contract: ClassVar[SkillBindingContract] = SkillBindingContract(
@@ -244,7 +269,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
     def _plan(
         self,
         request: ResolvedSkillRequest[
-            SlideGoal,
+            SlideGoal | SlideMotionGoal,
             SlideOptions,
         ],
         context: PlanningContext,
@@ -256,16 +281,21 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
                 "must preserve every Cartesian sample."
             )
         target = self.require_goal(request)
-        affordance = self._require_slide_affordance(target.semantics)
+        affordance = (
+            None
+            if isinstance(target, SlideMotionGoal)
+            else self._require_slide_affordance(target.semantics)
+        )
+        joint_target = target.joint_target if isinstance(target, SlideGoal) else None
         options = request.skill_options
         interpolation_dt = context.require_control_dt()
         # Resolve late-bound scene targets before any already-satisfied fast
         # path so invalid or low-confidence references fail at the goal
         # boundary instead of being reported as a successful hold.
-        resolved_link_pose = resolve_pose_goal(
-            target.target_pose,
-            context,
-            name="target_pose",
+        resolved_link_pose = (
+            resolve_pose_goal(target.target_pose, context, name="target_pose")
+            if isinstance(target, SlideGoal)
+            else None
         )
         direction = options.direction
         displacement = None
@@ -274,18 +304,18 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         )
         reached = torch.zeros_like(joint_valid)
         diagnostics: PlannerDiagnostics | None = None
-        if target.joint_target is not None:
+        if joint_target is not None:
             displacement, joint_valid, reached = self._joint_displacement(
-                target.joint_target, affordance, context
+                joint_target, affordance, context
             )
             active = joint_valid & ~reached
             diagnostics = PlannerDiagnostics(
                 backend=self.planning_services.planner_name,
                 metadata={
                     "joint_target": {
-                        "articulation_id": target.joint_target.articulation_id,
-                        "joint_name": target.joint_target.joint_name,
-                        "position": target.joint_target.position,
+                        "articulation_id": joint_target.articulation_id,
+                        "joint_name": joint_target.joint_name,
+                        "position": joint_target.position,
                         "already_satisfied": reached.detach().cpu().tolist(),
                     }
                 },
@@ -325,77 +355,98 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
             dtype=context.robot.qpos.dtype,
         )
 
-        link_pose = resolve_pose_target(
-            resolved_link_pose,
-            num_envs=self.num_envs,
-            device=self.device,
-        )
-        translation_axis = affordance.translation_axis.to(
-            device=self.device, dtype=torch.float32
-        )
-        translation_axis = translation_axis / torch.linalg.vector_norm(translation_axis)
-        translation_axis_world = torch.matmul(link_pose[:, :3, :3], translation_axis)
-        grasp_generator = self.planning_services.grasp_pose_generator(
-            grasp_target.target_id
-        )
-
-        def feasible(poses: torch.Tensor) -> torch.Tensor:
-            approach = pre_grasp_pose(poses, options.approach_distance)
-            distance = (
-                displacement[:, None]
-                if displacement is not None
-                else (
-                    -options.translation_distance
-                    if direction == "pull"
-                    else options.translation_distance
-                )
+        if isinstance(target, SlideMotionGoal):
+            grasp_xpos = resolve_pose_target(
+                resolve_pose_goal(target.grasp_xpos, context, name="grasp_xpos"),
+                num_envs=self.num_envs,
+                device=self.device,
             )
-            translated = offset_pose(
-                poses, (translation_axis_world * distance)[:, None]
+            axis = target.translation_axis.to(grasp_xpos)
+            translation_axis_world = (axis / axis.norm()).expand(self.num_envs, 3)
+            grasp_success = torch.ones(
+                self.num_envs, dtype=torch.bool, device=self.device
             )
-            route = [approach, poses, translated]
-            if direction == "push" and options.push_approach_offset is not None:
-                route.insert(
-                    0,
-                    offset_pose(
-                        approach, poses.new_tensor(options.push_approach_offset)
-                    ),
-                )
-            if options.release_retreat_distance:
-                route.append(
-                    offset_pose(
-                        translated,
-                        -options.release_retreat_distance * poses[..., :3, 2],
-                    )
-                )
-            if direction == "push":
-                route.append(
-                    self._push_return_pose(
-                        poses, approach, translation_axis_world[:, None], options
-                    )
-                )
-            return reachable_path(
-                self.robot, control_part, start_arm_qpos, context.env_ids, route
+            grasp_metadata = {
+                "grounding": "explicit_tcp",
+                "physical_success": "unknown",
+            }
+            grasp_sample = AffordanceSample(grasp_success, grasp_xpos, grasp_metadata)
+        else:
+            link_pose = resolve_pose_target(
+                resolved_link_pose,
+                num_envs=self.num_envs,
+                device=self.device,
+            )
+            translation_axis = affordance.translation_axis.to(
+                device=self.device, dtype=torch.float32
+            )
+            translation_axis = translation_axis / torch.linalg.vector_norm(
+                translation_axis
+            )
+            translation_axis_world = torch.matmul(
+                link_pose[:, :3, :3], translation_axis
+            )
+            grasp_generator = self.planning_services.grasp_pose_generator(
+                grasp_target.target_id
             )
 
-        grasp_sample = sample_link_grasp(
-            affordance,
-            grasp_generator,
-            link_pose,
-            translation_axis_world,
-            context,
-            (request.invocation_id or self.skill_id) + ":grasp",
-            feasible,
-            (hand_open_qpos, hand_grasp_qpos),
-            fixed_grasp=GRASP_COMMAND in grasp.overridden_commands,
-            reference_pose=lambda: self.robot.compute_fk(
-                qpos=start_arm_qpos,
-                name=control_part,
-                env_ids=context.env_ids,
-                to_matrix=True,
-            ),
-        )
-        grasp_success = grasp_sample.success
+            def feasible(poses: torch.Tensor) -> torch.Tensor:
+                approach = pre_grasp_pose(poses, options.approach_distance)
+                distance = (
+                    displacement[:, None]
+                    if displacement is not None
+                    else (
+                        -options.translation_distance
+                        if direction == "pull"
+                        else options.translation_distance
+                    )
+                )
+                translated = offset_pose(
+                    poses, (translation_axis_world * distance)[:, None]
+                )
+                route = [approach, poses, translated]
+                if direction == "push" and options.push_approach_offset is not None:
+                    route.insert(
+                        0,
+                        offset_pose(
+                            approach, poses.new_tensor(options.push_approach_offset)
+                        ),
+                    )
+                if options.release_retreat_distance:
+                    route.append(
+                        offset_pose(
+                            translated,
+                            -options.release_retreat_distance * poses[..., :3, 2],
+                        )
+                    )
+                if direction == "push":
+                    route.append(
+                        self._push_return_pose(
+                            poses, approach, translation_axis_world[:, None], options
+                        )
+                    )
+                return reachable_path(
+                    self.robot, control_part, start_arm_qpos, context.env_ids, route
+                )
+
+            grasp_sample = sample_link_grasp(
+                affordance,
+                grasp_generator,
+                link_pose,
+                translation_axis_world,
+                context,
+                (request.invocation_id or self.skill_id) + ":grasp",
+                feasible,
+                (hand_open_qpos, hand_grasp_qpos),
+                fixed_grasp=GRASP_COMMAND in grasp.overridden_commands,
+                reference_pose=lambda: self.robot.compute_fk(
+                    qpos=start_arm_qpos,
+                    name=control_part,
+                    env_ids=context.env_ids,
+                    to_matrix=True,
+                ),
+            )
+            grasp_success = grasp_sample.success
         grasp_success = normalize_success_mask(
             grasp_success,
             num_envs=self.num_envs,
@@ -403,7 +454,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
             name="Slide grasp-pose success",
         )
         if not grasp_success.any():
-            if target.joint_target is not None and reached.any():
+            if joint_target is not None and reached.any():
                 return self.build_plan(
                     request,
                     context,
@@ -442,7 +493,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         grasp_sample, success, full, segment_lengths = plan_grasp_trajectory(
             grasp_sample, motion, active=active
         )
-        if target.joint_target is not None:
+        if joint_target is not None:
             full[reached] = context.robot.qpos[reached, None]
             success = (success & joint_valid) | reached
 
@@ -461,6 +512,11 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
                 metadata={
                     **(diagnostics.metadata if diagnostics is not None else {}),
                     "affordance_sample": {"grasp": grasp_sample.metadata},
+                    **(
+                        grasp_sample.metadata
+                        if isinstance(target, SlideMotionGoal)
+                        else {}
+                    ),
                 },
             ),
             segment_lengths=segment_lengths,
@@ -473,7 +529,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
 
     def _plan_grasp_trajectory(
         self,
-        request: ResolvedSkillRequest[SlideGoal, SlideOptions],
+        request: ResolvedSkillRequest[SlideGoal | SlideMotionGoal, SlideOptions],
         context: PlanningContext,
         grasp_xpos: torch.Tensor,
         translation_axis_world: torch.Tensor,
@@ -496,7 +552,15 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         hand_open_qpos, hand_grasp_qpos = hand_commands
         interpolation_dt = context.require_control_dt()
         grasp_xpos = grasp_xpos.to(device=self.device, dtype=torch.float32)
-        approach_xpos = pre_grasp_pose(grasp_xpos, options.approach_distance)
+        approach_axis = (
+            translation_axis_world
+            if isinstance(request.goal, SlideMotionGoal)
+            and not options.approach_along_grasp_axis
+            else grasp_xpos[:, :3, 2]
+        )
+        approach_xpos = offset_pose(
+            grasp_xpos, -options.approach_distance * approach_axis
+        )
         translation_sign = -1.0 if direction == "pull" else 1.0
         translated_xpos = translate_pose_world(
             grasp_xpos,
@@ -530,7 +594,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         reach_keyframes = axis_translation_keyframes(
             approach_xpos,
             grasp_xpos,
-            grasp_xpos[:, :3, 2],
+            approach_axis,
             n_waypoints=motion_lengths[1] - 1,
         )
         reach_success, reach_arm = self._plan_pose_segment(
@@ -782,7 +846,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
         start_qpos: torch.Tensor,
         control_part: str,
         request: ResolvedSkillRequest[
-            SlideGoal,
+            SlideGoal | SlideMotionGoal,
             SlideOptions,
         ],
         sample_count: int,
@@ -803,6 +867,7 @@ class Slide(AtomicSkill[SlideGoal, SlideOptions]):
 
 
 __all__ = [
+    "SlideMotionGoal",
     "Slide",
     "SlideGoal",
     "SlideJointTarget",

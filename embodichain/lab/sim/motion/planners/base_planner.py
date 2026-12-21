@@ -233,10 +233,18 @@ class BasePlanner(ABC):
         cfg: Configuration object for the planner.
     """
 
-    def __init__(self, cfg: BasePlannerCfg):
+    def __init__(self, cfg: BasePlannerCfg, *, robot: Robot | None = None):
+        """Bind a simulator robot or an explicit offline kinematics adapter.
+
+        Args:
+            cfg: Planner configuration.
+            robot: Borrowed robot-compatible kinematics port. When supplied,
+                construction does not look up a SimulationManager.
+        """
         self.cfg: BasePlannerCfg = cfg
 
-        robot = _PLANNER_ROBOT.get()
+        if robot is None:
+            robot = _PLANNER_ROBOT.get()
         if robot is not None:
             self.robot = robot
         else:

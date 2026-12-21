@@ -354,12 +354,30 @@ class MotionGenerator:
         cfg: MotionGenCfg,
         *,
         env_ids: tuple[int, ...] | None = None,
+        planner: BasePlanner | None = None,
         robot: Robot | None = None,
     ) -> None:
+        """Create a generator with an optional already-bound planner.
 
+        Args:
+            cfg: Backend configuration used when no planner is supplied.
+            env_ids: Optional physical row selection.
+            planner: Borrowed planner, including a planner bound to an offline
+                kinematics port. It must use the configured backend type.
+        """
         # Create planner based on planner_type
-        with planner_robot(robot):
-            self.planner: BasePlanner = self._create_planner(cfg.planner_cfg)
+        if (
+            planner is not None
+            and planner.cfg.planner_type != cfg.planner_cfg.planner_type
+        ):
+            raise ValueError("Explicit planner must use the configured backend type.")
+        if planner is not None:
+            if robot is not None:
+                raise ValueError("Supply either a bound planner or a robot.")
+            self.planner = planner
+        else:
+            with planner_robot(robot):
+                self.planner = self._create_planner(cfg.planner_cfg)
 
         self.robot = self.planner.robot
         self.device = self.robot.device
