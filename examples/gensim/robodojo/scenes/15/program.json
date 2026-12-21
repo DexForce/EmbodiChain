@@ -10,8 +10,7 @@
     {"kind": "segment", "name": "right_pick_next_slice", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "next_slice", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "hand_over_next_slice", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "next_slice", "resources": {"source": "right", "destination": "left"}}}},
     {"kind": "segment", "name": "left_place_next_slice", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "next_slice", "on": "second_toaster_slot_release", "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "right_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_press_toaster_lever", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "toaster_lever"}, "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

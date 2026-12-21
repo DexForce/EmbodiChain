@@ -71,14 +71,14 @@ profile:
     simulation.park: {kind: move_joints}
     simulation.pour:
       kind: pour
-      rotation_duration: 1.08
+      rotation_duration: 1.14
       dwell_duration: 0.84
-      rotate_angle: 2.39
+      rotate_angle: 2.36
       approach_distance: 0.012
       mouth_height: 0.026
       clearance: 0.014
       max_mouth_height: 0.36
-      stream_offset: 0.041
+      stream_offset: 0.043
 runtime_services:
   registered_semantic_lowerers:
     - {kind: park}

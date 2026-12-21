@@ -13,8 +13,7 @@
     {"kind": "segment", "name": "left_press_left_red_button_8", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "left_red_button"}, "resources": {"primary": "left"}}}, "validators": [{"kind": "condition", "ref": "all_buttons_released"}]},
     {"kind": "segment", "name": "left_press_left_red_button_9", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "left_red_button"}, "resources": {"primary": "left"}}}, "validators": [{"kind": "condition", "ref": "all_buttons_released"}]},
     {"kind": "segment", "name": "left_press_center_red_button", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "center_red_button"}, "resources": {"primary": "left"}}}, "validators": [{"kind": "condition", "ref": "all_buttons_released"}]},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_press_blue_button", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "blue_button"}, "resources": {"primary": "right"}}}, "validators": [{"kind": "condition", "ref": "all_buttons_released"}]},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

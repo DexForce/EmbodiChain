@@ -14,8 +14,7 @@
     {"kind": "segment", "name": "right_place_green_pen", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "green_pen", "resources": {"primary": "right"}, "inside": "green_pen_opening"}}},
     {"kind": "segment", "name": "right_pick_black_pen", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "black_pen", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_black_pen", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "black_pen", "resources": {"primary": "right"}, "inside": "black_pen_opening"}}},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_place_faceted_holder", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "faceted_holder", "resources": {"primary": "left"}, "on": "holder_rest"}}},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

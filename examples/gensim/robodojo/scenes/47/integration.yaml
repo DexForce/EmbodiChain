@@ -13,14 +13,13 @@ scene_binding:
       semantic_type: nesting_doll
       collision_role: none
       affordances:
-        - {kind: antipodal_grasp, entity_id: right_small_doll_pinch}
-        - {kind: antipodal_grasp, entity_id: left_small_doll_pinch}
+        - {kind: antipodal_grasp, entity_id: left_small_doll_pinch, pick_object_to_eef: [-0.573576436, 0.618221895, 0.537412095, 0, 0.819152044, 0.432883632, 0.3763, 0, 0, 0.656059029, -0.75470958, 0.032, 0, 0, 0, 1]}
     - entity_id: second_smallest_doll
       simulation_uid: doll4
       dynamics: dynamic
       semantic_type: nesting_doll
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: second_smallest_doll_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: second_smallest_doll_grasp, pick_object_to_eef: [-0.669130606, -0.616094982, -0.415561313, 0, -0.743144826, 0.554734414, 0.374173087, 0, 0, 0.559192903, -0.829037573, 0.033, 0, 0, 0, 1]}]
     - entity_id: medium_doll
       simulation_uid: doll1
       dynamics: dynamic
@@ -32,7 +31,7 @@ scene_binding:
       dynamics: dynamic
       semantic_type: nesting_doll
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: second_largest_doll_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: second_largest_doll_grasp, pick_object_to_eef: [-0.64278761, 0.595328345, 0.482087388, 0, 0.766044443, 0.499539795, 0.40451935, 0, 0, 0.629320391, -0.777145962, 0.025, 0, 0, 0, 1]}]
     - entity_id: largest_doll
       simulation_uid: doll0
       dynamics: dynamic
@@ -73,21 +72,6 @@ scene_binding:
           entity_id: fifth_row_position
           native_name: fifth_row_position
           object_target_pose: [1, 0, 0, 0.222, 0, 1, 0, -0.044, 0, 0, 1, 0.094298500424282, 0, 0, 0, 1]
-          object_target_frame: parent
-        - kind: support_surface
-          entity_id: relay_smallest_doll
-          native_name: relay_smallest_doll
-          object_target_pose: [1, 0, 0, 0.029, 0, 1, 0, -0.15499999999999997, 0, 0, 1, 0.05519999350389848, 0, 0, 0, 1]
-          object_target_frame: parent
-        - kind: support_surface
-          entity_id: relay_second_smallest_doll
-          native_name: relay_second_smallest_doll
-          object_target_pose: [1, 0, 0, 0.029, 0, 1, 0, -0.15499999999999997, 0, 0, 1, 0.06439965249392854, 0, 0, 0, 1]
-          object_target_frame: parent
-        - kind: support_surface
-          entity_id: relay_second_largest_doll
-          native_name: relay_second_largest_doll
-          object_target_pose: [1, 0, 0, 0.029, 0, 1, 0, -0.15499999999999997, 0, 0, 1, 0.08549683836787825, 0, 0, 0, 1]
           object_target_frame: parent
     - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
   articulations: []

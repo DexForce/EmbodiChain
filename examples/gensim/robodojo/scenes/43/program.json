@@ -14,15 +14,12 @@
     {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_letter_D", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_D", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_letter_D", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_D", "on": "letter_position_5", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "letter_D"}]},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_pick_letter_O3", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_O3", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_letter_O3", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_O3", "on": "letter_position_6", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "letter_O3"}]},
-    {"kind": "segment", "name": "right_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_pick_letter_J", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_J", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_letter_J", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_J", "on": "letter_position_7", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "letter_J"}]},
-    {"kind": "segment", "name": "right_park_3", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_pick_letter_O4", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_O4", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_letter_O4", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_O4", "on": "letter_position_8", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "letter_O4"}]},
-    {"kind": "segment", "name": "right_park_4", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
   ]}
 }

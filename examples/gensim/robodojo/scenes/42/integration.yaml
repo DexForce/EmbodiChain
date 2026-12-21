@@ -107,10 +107,10 @@ profile:
     simulation.pour:
       kind: pour
       rotation_duration: 0.66
-      dwell_duration: 0.6
+      dwell_duration: 0.64
       rotate_angle: 2.08
       approach_distance: 0.012
-      mouth_height: 0.039
+      mouth_height: 0.031
       clearance: 0.012
       max_mouth_height: 0.36
       stream_offset: 0.028
@@ -136,7 +136,7 @@ runtime_services:
               1.0, 0.0, 0.0, 0.000534057966926968, 0.0, 1.0, 0.0, 0.013989809937521023, 0.0, 0.0, 1.0, 0.09899999999999998, 0.0, 0.0, 0.0,
               1.0]
             receiver_mouth_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.028, 0.0, 0.0, 0.0, 1.0]
-            stream_offset: 0.04
+            stream_offset: 0.041
         - object_id: violet_bottle
           target:
             receiver_id: black_bowl

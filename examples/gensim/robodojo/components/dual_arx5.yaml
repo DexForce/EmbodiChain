@@ -272,17 +272,16 @@ variants:
         - *both_arm_posture
         - preset_id: dual_grip
           control_part: both_grippers
-          commands: {open: [0.02, 0.02, 0.025, 0.025], grasp: [0.0, 0.0, 0.0, 0.0]}
+          commands: {open: [0.026, 0.025, 0.028, 0.028], grasp: [0.0, 0.0, 0.0, 0.0]}
         - *left_arm_postures
         - &left_parallel_gripper_2
           preset_id: left_parallel_gripper
           control_part: left_eef
           commands: {open: [0.018, 0.018], grasp: [0.0, 0.0]}
         - *right_arm_postures
-        - &right_parallel_gripper_2
-          preset_id: right_parallel_gripper
+        - preset_id: right_parallel_gripper
           control_part: right_eef
-          commands: {open: [0.018, 0.018], grasp: [0.0, 0.0]}
+          commands: {open: [0.02, 0.021], grasp: [0.0, 0.0]}
 
   liquid:
     simulation:
@@ -316,7 +315,9 @@ variants:
         - *left_arm_postures
         - *left_parallel_gripper_2
         - *right_arm_postures
-        - *right_parallel_gripper_2
+        - preset_id: right_parallel_gripper
+          control_part: right_eef
+          commands: {open: [0.018, 0.018], grasp: [0.0, 0.0]}
       runtime_services: &runtime_services_2
         grasp_pose_generators:
           left_eef:

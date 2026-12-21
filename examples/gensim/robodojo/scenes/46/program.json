@@ -10,7 +10,6 @@
     {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_pick_amber", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "amber", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_amber", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "amber", "on": "on_cream", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "amber"}]},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "right_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
   ]}
 }

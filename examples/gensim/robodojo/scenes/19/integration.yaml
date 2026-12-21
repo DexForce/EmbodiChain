@@ -38,9 +38,7 @@ profile:
       approach_along_grasp_axis: true
       prefer_least_joint_motion: true
       cartesian_lift: true
-    simulation.park: {kind: move_joints}
 runtime_services:
-  registered_semantic_lowerers: [{kind: park}]
   settle_presets:
     conveyor_arrival:
       linear_velocity_threshold: 0.009

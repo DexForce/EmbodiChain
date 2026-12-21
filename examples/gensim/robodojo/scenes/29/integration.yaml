@@ -29,9 +29,7 @@ scene_binding:
         - kind: support_surface
           entity_id: white_third
           native_name: white_third
-          object_target_pose: [
-            6.123233995736766e-17, -0.8090169943749475, 0.5877852522924731, 0.046, 1.0, 4.953800363085458e-17, -3.599146639029983e-17, 0.0,
-            0, 0.5877852522924731, 0.8090169943749475, 0.113, 0, 0, 0, 1]
+          object_target_pose: [0, -0.984807753, -0.1736481777, 0.046, 1, 0, 0, 0, 0, -0.1736481777, 0.984807753, 0.113, 0, 0, 0, 1]
           object_target_frame: parent
     - entity_id: basket_002
       simulation_uid: basket_002
@@ -84,8 +82,7 @@ scene_binding:
       semantic_type: object
       collision_role: none
       affordances:
-        - {kind: antipodal_grasp, entity_id: right_battery_grasp}
-        - {entity_id: relay_battery_left_grasp, kind: antipodal_grasp}
+        - {entity_id: right_battery_grasp, kind: antipodal_grasp, pick_object_to_eef: [1, 0, 0, 0, 0, -0.8191520443, 0.5735764364, -0.016, 0, -0.5735764364, -0.8191520443, 0.0165, 0, 0, 0, 1]}
     - entity_id: toy_car
       simulation_uid: toy_car_001
       dynamics: dynamic
@@ -124,12 +121,6 @@ scene_binding:
       dynamics: static
       semantic_type: object
       collision_role: none
-      affordances:
-        - kind: support_surface
-          entity_id: center_relay
-          native_name: center_relay
-          object_target_pose: [1, 0, 0, -0.036, 0, 1, 0, -0.132, 0, 0, 1, 0.048, 0, 0, 0, 1]
-          object_target_frame: parent
     - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
 profile:
   defaults: {}

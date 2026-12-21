@@ -3,8 +3,7 @@
   "instruction": "Wait for the opponent to discard a tile, then declare a kong with the matching tiles.",
   "targets": {},
   "program": {"kind": "sequence", "items": [
-    {"kind": "segment", "name": "call_1", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "mahjong7_0", "target": "mahjong7_0_forward_face"}, "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "mahjong7_0"}]},
-    {"kind": "segment", "name": "call_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "support"}}}},
+    {"kind": "segment", "name": "call_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "mahjong7_0", "target": "mahjong7_0_forward_face"}, "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "mahjong7_0"}]},
     {"kind": "segment", "name": "call_3", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "mahjong2_1", "target": "mahjong2_1_forward_face"}, "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "mahjong2_1"}]},
     {"kind": "segment", "name": "call_5", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "mahjong2_0", "target": "mahjong2_0_forward_face"}, "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "mahjong2_0"}]},
     {"kind": "segment", "name": "call_6", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},

@@ -20,6 +20,9 @@ scenes use Default.
   frames use object coordinates, placement targets use their supports and
   `park` resolves from the robot's initial joint positions. Tasks with native
   evaluation components include an `evaluation.yaml`.
+- [Scene 19](scenes/19/program.json) requires segment-level `wait_before`
+  support. The conveyor runs until the matching object reaches the pickup
+  area. The program then plans its single `pick` from the observed pose.
 
 ## Interpreting a successful run
 

@@ -17,7 +17,7 @@ scene_binding:
       dynamics: dynamic
       semantic_type: digit_tile
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: digit_5_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: digit_5_grasp, pick_object_to_eef: [1.0, -0.0, 0.0, 0, -0.0, -0.848048096, 0.529919264, 0, 0, -0.529919264, -0.848048096, 0.016, 0, 0, 0, 1]}]
     - entity_id: digit_2
       simulation_uid: digit_2
       dynamics: dynamic
@@ -87,12 +87,6 @@ scene_binding:
       semantic_type: object
       collision_role: none
       affordances:
-        - kind: support_surface
-          entity_id: five_relay
-          native_name: five_relay
-          object_target_pose: [1, 0, 0, 0.012, 0, 1, 0, -0.145, 0, 0, 1, 0.031, 0, 0, 0, 1]
-          object_target_frame: world_axes
-          is_default: false
         - kind: support_surface
           entity_id: zero_relay
           native_name: zero_relay

@@ -24,7 +24,7 @@ physics_config:
       particle_enable_tile_solve: true
       rigid_body_contact_buffer_size: 4096
       rigid_body_particle_contact_buffer_size: 4096
-    collision_options: {soft_contact_margin: 0.002, enable_rigid_soft_full_surface_contact: false}
+    collision_options: {soft_contact_margin: 0.002, enable_rigid_soft_full_surface_contact: false, deterministic: true}
   collision_cfg: null
 env:
   sim_steps_per_control: 2

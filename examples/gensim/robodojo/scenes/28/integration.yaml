@@ -144,7 +144,7 @@ profile:
     place:
       kind: place
       cartesian_approach: true
-      lift_height: 0.067
+      lift_height: 0.093
       release_settle_duration: 0.25
       max_approach_retract_z: 1.25
       cartesian_waypoint_count: 6

@@ -11,16 +11,15 @@
     {"kind": "repeat", "count": 2, "body": {"kind": "segment", "name": "left_twist_blue_nut", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.twist", "arguments": {"object": "blue_nut"}, "resources": {"primary": "left"}}}}},
     {"kind": "segment", "name": "left_pick_white_nut", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "white_nut", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_white_nut", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "white_nut", "on": "white_relay", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "white_nut"}]},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_pick_red_nut", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "red_nut", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_white_nut", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "white_nut", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_white_nut", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "white_nut", "on": "white_fastener", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_twist_white_nut", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.twist", "arguments": {"object": "white_nut"}, "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "left_pick_red_nut", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "red_nut", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_red_nut", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "red_nut", "on": "red_relay", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "red_nut"}]},
-    {"kind": "segment", "name": "left_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_red_nut", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "red_nut", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_red_nut", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "red_nut", "on": "red_fastener", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_twist_red_nut", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.twist", "arguments": {"object": "red_nut"}, "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }
