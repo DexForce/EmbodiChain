@@ -34,26 +34,34 @@ same command reuses the labels. Add `--force_reannotate` to regenerate them.
 python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
 ```
 
-### Pick up a cylinder with the Revo1 hand
+### Pick up a mesh with the Revo1 hand
 
-Start with `pickup` to lift the cylinder and hold it for 1.2 seconds. Use
-`place` to pick it up, move it 12 cm, release it and watch it settle for
-1.2 seconds. Both commands use a single environment with a UR5, the right
-Revo1 hand and Default physics on CUDA. The default [sample archive](revo1_sample.npz) contains the mesh and
-execution fields of all 36 validated grasps from the original side-grasp run.
-It starts at candidate 57. Passing `--grasps` replaces the entire archive.
+The UR5 example uses the right Revo1 hand and Default physics on CUDA.
+It samples a fresh batch of palm poses and joint targets, validates the
+batch and passes the first successful row in cost order to PickUp.
+Use `place` to add transport by 12 cm, release and withdrawal.
 
 ```bash
 embodichain run-example sim/atomic_skill --skill pickup --gripper revo1
-embodichain run-example sim/atomic_skill --skill place --gripper revo1
+embodichain run-example sim/atomic_skill --skill place --gripper revo1 --object cube --seed 19
+embodichain run-example sim/atomic_skill --skill place --gripper revo1 --mesh target.obj --grasp-count 96
 ```
 
-Add `--headless --renderer no-render` to run without a viewer. To replay
-a [Revo1 mesh validation](../../../docs/source/tutorial/dexterous_grasp_generator.rst),
-add `--grasps path/to/validated.npz`. The example takes the mesh and the
-first successful row from that file. Use `--candidate-id ID` to select
-another row by its original proposal ID. The scene places the mesh at
-the support height using its lower bound.
+The built-in meshes are `cylinder` (upright, default), `box` and `cube`.
+Supply custom meshes in metres with Z up. Add `--headless --renderer no-render`
+to run without a viewer. A separate headless process runs the
+[Revo1 sampler and validator](../../../scripts/tutorials/grasp/dexterous_grasp_generator.py)
+before creating the arm world. By default it proposes 96 candidates and
+tests retained rows in batches of up to 32. Each run writes a fresh
+`grasps-*` subdirectory under the output directory.
+
+Only complete lift, disturbance and hold successes without hand-table
+contact qualify. To reuse [validation results](../../../docs/source/tutorial/dexterous_grasp_generator.rst),
+pass `--grasps path/to/validated.npz` with its sibling `trials.json` and
+`candidates.npz` intact. An explicit `--candidate-id ID` must identify a
+passing row. Missing evidence, mismatched commands or an empty success set
+stop execution before the arm is created. A qualified grasp can still fail
+during planning or physical execution.
 
 Read [revo1.py](revo1.py) for the `engine.make_invocation("pick_up", ...)`
 call. [revo1_gripper.py](revo1_gripper.py) configures the mount, palm TCP

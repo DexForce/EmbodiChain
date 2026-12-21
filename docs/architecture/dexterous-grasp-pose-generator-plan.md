@@ -15,16 +15,18 @@ need their own checks.
 
 ## 1. Run the complete example
 
-The preset includes cylinder candidate 57, so the example can run directly in
-a configured `py312` workspace with CUDA, Default physics and the robot extensions.
+Run in a configured `py312` workspace with CUDA, Default physics and the
+robot extensions. The example samples and validates fresh candidates before
+constructing the arm scene.
 
 ```bash
 conda activate py312
 embodichain run-example sim/atomic_skill --skill place --gripper revo1
 ```
 
-This picks up the cylinder, moves it 12 cm along world +Y, releases it,
-withdraws the open hand and observes the cylinder for 1.2 s. Use
+The default input is an upright cylinder. Pass `--object cube`, `--object box`
+or `--mesh PATH` to change the input geometry. The arm attempts to lift,
+move 12 cm along world +Y, release, withdraw and observe the object for 1.2 s. Use
 `--skill pickup` for a lift followed by a 1.2 s hold. Add
 `--headless --renderer no-render` for an unattended run or `--save-video`
 with a renderer for a 50 fps recording. Use `--output-dir` to separate runs.
@@ -228,7 +230,7 @@ grasp with the actual held grasp after the object has shifted.
 
 The [tutorial](../../scripts/tutorials/grasp/dexterous_grasp_generator.py)
 uses a cylinder 44 mm in diameter and 140 mm tall by default. It also accepts
-a 40 × 35 × 140 mm box or `--mesh` in metres. The Viser viewer displays
+a 40 × 35 × 140 mm box, a 44 mm cube or `--mesh` in metres. The Viser viewer displays
 candidate frames, contact points and normals, open-to-contact FK and measured
 trajectories. Use `--geometry-only` to inspect candidates without physics.
 
@@ -251,9 +253,16 @@ python -m scripts.tutorials.grasp.dexterous_grasp_generator --replay outputs/cyl
 
 ## 5. From a validated row to arm motion
 
-Use the built-in candidate or select a row from a Revo1 right-hand mesh
-archive. The scene uses the mesh bounds for table placement. Omitting `--candidate-id` selects the first validated row. An explicit
-ID identifies the original proposal, independent of its rank in the file.
+The example runs the headless generator and validator in a separate process
+with a fresh output directory. The default budget is 96 proposals. The
+`--grasp-count` and `--seed` options control sampling. The same rules apply
+to every mesh. To replay a saved run, specify `--grasps` with its companion
+candidate archive and trial records. The loader matches the selected palm
+pose, pregrasp, contact, preload and hold measurement to the original
+validation trial and checks the hand URDF and object mesh. It rejects missing
+evidence, table contact or a failed lift, disturbance or hold. The first
+passing row in cost order is selected unless `--candidate-id` names another
+passing proposal. An empty set stops before the robot scene is built.
 
 ```bash
 embodichain run-example sim/atomic_skill --skill place --gripper revo1 \
@@ -289,28 +298,7 @@ vertical error below 2 mm, tilt below 5° and drift below 1 mm.
 `result.json` reports the checks. `trajectory.npz` records phases, targets,
 measured joint and link states, object poses and contacts.
 
-## 6. Reference results and regression coverage
-
-The following historical results used the original single power preshape,
-side sampling and all five fingertips. Candidate IDs belong to that archive.
-The standalone reference run used `py312`, `dexsim-engine 0.7.0rc1`,
-Default physics, 24 parallel arenas, seed 19, a 0.1 kg object and friction
-0.8 for both hand and object. Counts are cumulative and may vary on rerun.
-
-| Object | Proposals | Simulated | Lifted | Passed disturbance | Held 3 s | Held without early contact |
-|---|---:|---:|---:|---:|---:|---:|
-| Cylinder | 96 | 39 | 39 | 38 | 36 | 34 |
-| Box | 96 | 29 | 29 | 29 | 29 | 26 |
-
-All 68 trials recorded 620 frames without hand-table contact. One cylinder
-trial failed during disturbance and two failed during hold. The success sets
-contained 65 rows in total. Cylinder IDs 91 and 70 and box IDs 32, 71 and 87
-passed with `approach_contact` set. Cylinder ID 57 also passed alone. Lowering
-its commanded pose by 40 mm triggered hand-table rejection during approach.
-
-In a separate UR5 run with candidate 57, the full place sequence lifted the
-cylinder 97.6 mm and finished 4.5 mm from the horizontal target. These results
-apply to the tested hand, objects, mounting and physics settings.
+## 6. Regression coverage
 
 Regression coverage includes [mimic FK](../../tests/compute/kinematics/test_hand.py),
 [collision and group closure](../../tests/compute/geometry/test_dexterous.py),

@@ -43,7 +43,9 @@ __all__ = ["main"]
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--object", choices=("cylinder", "box"), default="cylinder")
+    source.add_argument(
+        "--object", choices=("cylinder", "box", "cube"), default="cylinder"
+    )
     source.add_argument("--mesh", type=Path, help="Custom object mesh, in metres")
     source.add_argument("--replay", type=Path, help="Read a previous output directory")
     parser.add_argument("--urdf", type=Path, help="Local Revo1 right hand URDF")
@@ -110,6 +112,8 @@ def _parse_args() -> argparse.Namespace:
 def _mesh(args: argparse.Namespace) -> trimesh.Trimesh:
     if args.mesh:
         return trimesh.load_mesh(args.mesh)
+    if args.object == "cube":
+        return trimesh.creation.box(extents=(0.044,) * 3)
     if args.object == "box":
         return trimesh.creation.box(extents=(0.04, 0.035, 0.14))
     return trimesh.creation.cylinder(radius=0.022, height=0.14, sections=32)

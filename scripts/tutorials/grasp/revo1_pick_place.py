@@ -36,7 +36,14 @@ __all__ = ["main"]
 def main() -> None:
     """Keep the original validation archive and output arguments available."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--grasps", help="Optional Revo1 validated.npz")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--grasps", help="Optional Revo1 validated.npz with its validation records"
+    )
+    source.add_argument("--mesh", help="Object mesh in metres, Z up")
+    source.add_argument("--object", choices=("cube", "box", "cylinder"))
+    parser.add_argument("--grasp-count", type=int)
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--candidate-id", type=int)
     parser.add_argument("--out", default="outputs/dexterous_grasps/revo1_pick_place")
     args = parser.parse_args()
@@ -51,10 +58,10 @@ def main() -> None:
         "--output-dir",
         args.out,
     ]
-    if args.grasps is not None:
-        command.extend(["--grasps", args.grasps])
-    if args.candidate_id is not None:
-        command.extend(["--candidate-id", str(args.candidate_id)])
+    for key in ("grasps", "mesh", "object", "grasp_count", "seed", "candidate_id"):
+        value = getattr(args, key)
+        if value is not None:
+            command.extend(["--" + key.replace("_", "-"), str(value)])
     cli(command)
 
 

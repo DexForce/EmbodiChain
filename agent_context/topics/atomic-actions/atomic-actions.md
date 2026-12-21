@@ -128,10 +128,12 @@ calibrated embodiments, and the
 [switching walkthrough](../../../scripts/tutorials/atomic_skill/README.md).
 
 For `--gripper revo1`, `examples/sim/atomic_skill/revo1_gripper.py` owns the
-mount, palm TCP and named hand commands. Its sibling `revo1.py` binds
-`fixed_object_to_eef` for PickUp. Place uses the matching held TCP from
-the validation archive. The example compiles the sequence once and checks
-physical lift and release during playback.
+mount, palm TCP and named hand commands. Its sibling `revo1.py` samples and
+validates a fresh batch before creating the arm world unless an explicit
+archive is supplied. Only a verified row can supply `fixed_object_to_eef`
+and its joint commands for PickUp. Place uses the same row's measured held TCP.
+The example compiles the sequence once and checks physical lift and release
+during playback.
 
 The shared Atomic plan adapter rebuilds trajectories, velocities and phase
 metadata through Motion expansion. Built-in permissions can only narrow;

@@ -74,6 +74,9 @@ class AtomicSkillRunCfg:
     robot: str = "ur5"
     gripper: str = "default"
     grasps: str | None = None
+    mesh: str | None = None
+    grasp_object: str | None = None
+    grasp_count: int | None = None
     candidate_id: int | None = None
     planner: str = "trapezoidal"
     variants: int = 1
@@ -147,10 +150,21 @@ def _add_gripper_args(
         "--gripper",
         choices=("default", "so101", "revo1") if allow_so101 else ("default", "revo1"),
         default="default",
-        help="UR5 hand preset. Revo1 accepts a validated grasp for pickup and place.",
+        help="UR5 hand preset. Revo1 validates grasp candidates before pickup or place.",
+    )
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--mesh", help="Revo1 target mesh in metres, Z up.")
+    source.add_argument(
+        "--object",
+        dest="grasp_object",
+        choices=("cube", "box", "cylinder"),
+        help="Revo1 primitive mesh (default: cylinder).",
+    )
+    source.add_argument(
+        "--grasps", help="Reuse a Revo1 validated.npz with its validation records."
     )
     parser.add_argument(
-        "--grasps", help="Revo1 validated.npz (defaults to the packaged sample)."
+        "--grasp-count", type=int, help="Revo1 proposal budget (default: 96)."
     )
     parser.add_argument(
         "--candidate-id", type=int, help="Revo1 candidate ID in the validation archive."
@@ -160,9 +174,23 @@ def _add_gripper_args(
 def _validate_gripper(args: argparse.Namespace | AtomicSkillRunCfg) -> None:
     """Keep validated Revo1 grasps separate from parallel-jaw sampling."""
     if args.gripper != "revo1":
-        if args.grasps is not None or args.candidate_id is not None:
-            raise ValueError("--grasps and --candidate-id require --gripper revo1")
+        if any(
+            v is not None
+            for v in (
+                args.grasps,
+                args.candidate_id,
+                args.mesh,
+                args.grasp_object,
+                args.grasp_count,
+            )
+        ):
+            raise ValueError("Revo1 mesh and grasp options require --gripper revo1")
         return
+    if args.grasp_count is not None:
+        if args.grasp_count < 1:
+            raise ValueError("--grasp-count must be positive")
+        if args.grasps is not None:
+            raise ValueError("--grasp-count cannot be used with --grasps")
     if args.robot != "ur5" or args.skill not in ("pickup", "place"):
         raise ValueError(
             "--gripper revo1 requires --robot ur5 and --skill pickup or place"

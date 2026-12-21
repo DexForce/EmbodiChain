@@ -157,6 +157,9 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
     for key in (
         "device",
         "grasps",
+        "mesh",
+        "grasp_object",
+        "grasp_count",
         "candidate_id",
         "headless",
         "renderer",

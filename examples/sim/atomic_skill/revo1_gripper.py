@@ -19,6 +19,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING
@@ -119,25 +121,71 @@ def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray) -> RobotCfg:
     return cfg
 
 
+def _check_validation(
+    path: Path, data: np.lib.npyio.NpzFile, row: int, urdf: Path
+) -> None:
+    """Bind the selected commands and held pose to the same physical trial."""
+    records = path.with_name("trials.json")
+    candidates = path.with_name("candidates.npz")
+    if not records.is_file() or not candidates.is_file():
+        raise ValueError("Keep trials.json and candidates.npz beside validated.npz")
+    report = json.loads(records.read_text())
+    if report.get("hand_urdf_sha256") != hashlib.sha256(urdf.read_bytes()).hexdigest():
+        raise ValueError("Validation used a different hand URDF")
+    cid = int(data["candidate_ids"][row])
+    matches = [t for t in report["trials"] if t.get("candidate_id") == cid]
+    if len(matches) != 1:
+        raise ValueError(f"Missing or ambiguous trial for candidate {cid}")
+    trial = matches[0]
+    if not (
+        trial.get("status") == "ok"
+        and trial.get("success") is True
+        and trial.get("hand_support_contact") is False
+        and trial.get("lift_success") is True
+        and (trial.get("disturbance") or {}).get("success") is True
+        and (trial.get("hold") or {}).get("success") is True
+    ):
+        raise ValueError(f"Candidate {cid} did not pass lift, disturbance and hold")
+    with np.load(candidates, allow_pickle=False) as original:
+        if any(
+            not np.array_equal(data[k], original[k])
+            for k in ("mesh_vertices", "mesh_triangles")
+        ):
+            raise ValueError("Target mesh does not match the validation run")
+    if data["joint_names"].tolist() != trial.get("joint_names"):
+        raise ValueError("Joint order does not match the validation run")
+    hold = trial["measured"]["hold"]
+    for key, expected in (
+        ("object_from_palm", trial["object_from_tcp"]),
+        ("object_from_tcp", trial["object_from_tcp"]),
+        ("measured_object_from_tcp", hold["object_from_tcp"]),
+        ("pregrasp_qpos", trial["pregrasp_qpos"]),
+        ("contact_qpos", trial["contact_qpos"]),
+        ("target_qpos", trial["target_qpos"]),
+    ):
+        value = data[key][row]
+        if not np.isfinite(value).all() or not np.array_equal(value, expected):
+            raise ValueError(f"Candidate {cid} has mismatched {key}")
+
+
 def load_revo1_gripper(
-    grasps: str | Path | None = None, candidate_id: int | None = None
+    grasps: str | Path, candidate_id: int | None = None
 ) -> Revo1Gripper:
     """Load a mesh and its paired commands from a validation archive.
 
     Args:
-        grasps: Right-hand validated.npz. Defaults to the packaged sample archive.
+        grasps: Right-hand validated.npz beside its trials and candidate files.
         candidate_id: Original generator ID. Defaults to the first validated row.
+
+    Returns:
+        A mounted hand configuration and one verified palm pose and command set.
     """
     source = BrainCoRevo1Cfg.from_dict({"side": "right"})
     joints = tuple(source.control_parts["eef"])
-    path = (
-        Path(grasps)
-        if grasps is not None
-        else Path(__file__).with_name("revo1_sample.npz")
-    )
+    path = Path(grasps).expanduser()
     with np.load(path, allow_pickle=False) as data:
-        if "measured_object_from_tcp" not in data:
-            raise ValueError("Expected a validated Revo1 grasp archive")
+        if "measured_object_from_tcp" not in data or "object_from_palm" not in data:
+            raise ValueError("Expected a validated Revo1 palm pose archive")
         ids = data["candidate_ids"]
         if not len(ids):
             raise ValueError("No successful grasps in the validation archive")
@@ -167,7 +215,9 @@ def load_revo1_gripper(
         if sorted(names) != sorted(joints):
             raise ValueError("Expected a Revo1 right-hand validation archive")
         order = [names.index(name) for name in joints]
-        pose = data["object_from_tcp"][row]
+        _check_validation(path, data, row, Path(source.fpath))
+        # The Revo1 IK tool is mounted at the palm root.
+        pose = data["object_from_palm"][row]
         held = data["measured_object_from_tcp"][row]
         pregrasp = data["pregrasp_qpos"][row, order]
         contact = data["contact_qpos"][row, order]

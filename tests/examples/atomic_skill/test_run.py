@@ -16,11 +16,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import pytest
 import torch
 
@@ -598,6 +600,28 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
     assert (defaults.robot, defaults.gripper, defaults.num_envs) == ("ur5", "revo1", 1)
     assert defaults.grasps is None and defaults.candidate_id is None
 
+    fresh = parser.parse_args(
+        [
+            "--skill",
+            "place",
+            "--gripper",
+            "revo1",
+            "--mesh",
+            "target.obj",
+            "--grasp-count",
+            "48",
+            "--seed",
+            "7",
+        ]
+    )
+    sampled = _scene_args(launcher._resolve_sample(fresh))
+    assert (sampled.mesh, sampled.grasp_count, sampled.sampling_seed) == (
+        "target.obj",
+        48,
+        7,
+    )
+    assert sampled.grasps is None
+
     place = parser.parse_args(
         [
             "--skill",
@@ -615,6 +639,73 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
     assert selected.candidate_id == 0
 
 
+def test_revo1_accepts_only_the_command_pair_that_passed_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from examples.sim.atomic_skill import revo1_gripper as gripper
+
+    urdf = tmp_path / "hand.urdf"
+    urdf.write_text("<robot/>")
+    names = ["a", "b"]
+    source = SimpleNamespace(fpath=urdf, control_parts={"eef": names})
+    monkeypatch.setattr(gripper.BrainCoRevo1Cfg, "from_dict", lambda _: source)
+    monkeypatch.setattr(gripper, "_robot_cfg", lambda *_: RobotCfg())
+    mesh = dict(mesh_vertices=np.eye(3), mesh_triangles=np.array([[0, 1, 2]]))
+    np.savez(tmp_path / "candidates.npz", **mesh)
+    archive = tmp_path / "validated.npz"
+    pose = np.eye(4)
+    held = pose.copy()
+    held[2, 3] = 0.003
+    fields = dict(
+        object_from_tcp=pose,
+        pregrasp_qpos=np.zeros(2),
+        contact_qpos=np.array([0.2, 0.3]),
+        target_qpos=np.array([0.25, 0.35]),
+    )
+    trial = dict(
+        candidate_id=8,
+        joint_names=names,
+        status="ok",
+        success=True,
+        lift_success=True,
+        disturbance={"success": True},
+        hold={"success": True},
+        hand_support_contact=False,
+        measured={"hold": {"object_from_tcp": held.tolist()}},
+        **{key: value.tolist() for key, value in fields.items()},
+    )
+    report = dict(
+        hand_urdf_sha256=hashlib.sha256(urdf.read_bytes()).hexdigest(), trials=[trial]
+    )
+    records = tmp_path / "trials.json"
+    records.write_text(json.dumps(report))
+    arrays = dict(
+        **mesh,
+        candidate_ids=[8],
+        joint_names=names,
+        object_from_palm=pose[None],
+        measured_object_from_tcp=held[None],
+        **{key: value[None] for key, value in fields.items()},
+    )
+    np.savez(archive, **arrays)
+    selected = gripper.load_revo1_gripper(archive)
+    assert selected.candidate_id == 8
+    np.testing.assert_array_equal(selected.object_from_tcp, pose)
+    np.testing.assert_array_equal(selected.measured_object_from_tcp, held)
+    np.testing.assert_array_equal(selected.contact_qpos, [0.2, 0.3])
+    with pytest.raises(ValueError, match="validated grasp with ID"):
+        gripper.load_revo1_gripper(archive, candidate_id=3)
+    np.savez(archive, **{**arrays, "target_qpos": [[0.25, 0.45]]})
+    with pytest.raises(ValueError, match="mismatched target_qpos"):
+        gripper.load_revo1_gripper(archive)
+    # A nominal success flag cannot override incomplete stage evidence.
+    np.savez(archive, **arrays)
+    trial["disturbance"] = None
+    records.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="did not pass"):
+        gripper.load_revo1_gripper(archive, candidate_id=8)
+
+
 @pytest.mark.parametrize(
     "arguments,message",
     (
@@ -629,7 +720,12 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
         (["--save-video", "--renderer", "no-render"], "requires a renderer"),
         (["--gripper", "revo1", "--robot", "franka"], "requires --robot ur5"),
         (["--gripper", "revo1", "--variants", "2"], "--variants 1"),
-        (["--candidate-id", "57"], "require --gripper revo1"),
+        (["--candidate-id", "4"], "require --gripper revo1"),
+        (["--gripper", "revo1", "--grasp-count", "0"], "must be positive"),
+        (
+            ["--gripper", "revo1", "--grasp-count", "16", "--grasps", "validated.npz"],
+            "cannot be used",
+        ),
     ),
 )
 def test_invalid_cli_settings_fail_before_simulation(

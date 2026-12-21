@@ -177,18 +177,20 @@ terminal hold and ``run_tutorial()`` resource-cleanup boundary.
 PickUp with a configured Revo1 hand
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Run the first command to lift a cylinder with a UR5 and hold it for
-1.2 seconds. The second command adds transport, release and withdrawal.
-Both run in one environment with Default physics on CUDA. Add
+The UR5 example first samples multiple palm poses and joint commands.
+A headless Revo1 validator tests lift, disturbance and hold. The arm only
+receives a passing candidate. If none pass, the example ends before PickUp.
+Both commands use Default physics on CUDA. Add
 ``--headless --renderer no-render`` for a run without a viewer.
 
 .. code-block:: bash
 
    embodichain run-example sim/atomic_skill --skill pickup --gripper revo1
-   embodichain run-example sim/atomic_skill --skill place --gripper revo1
+   embodichain run-example sim/atomic_skill --skill place --gripper revo1 --object cube --seed 19
 
-The example includes validated grasp 57. In
-``examples/sim/atomic_skill/revo1_gripper.py``, the gripper configuration
+Use ``--mesh PATH`` for a Z-up mesh in metres. The default target is an
+upright cylinder. Set ``--grasp-count`` to change the proposal budget.
+In ``examples/sim/atomic_skill/revo1_gripper.py``, the gripper configuration
 sets the arm's tool frame at the palm and binds three finger commands to
 ``eef``. The ``PickUp`` invocation in ``revo1.py`` pairs these commands with
 the same grasp's object-relative tool pose.
@@ -199,7 +201,7 @@ the same grasp's object-relative tool pose.
    :end-before: # -- Execution --
    :dedent: 4
 
-``GraspGoal`` identifies the cylinder. ``fixed_object_to_eef`` locates the
+``GraspGoal`` identifies the settled object. ``fixed_object_to_eef`` locates the
 palm relative to it. When ``scene.execute(engine, pick)`` runs, the fingers
 move from ``open`` to ``contact``, then to ``grasp`` for preload.
 For ``place``, the example uses the held palm pose measured by the grasp

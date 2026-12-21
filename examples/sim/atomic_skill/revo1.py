@@ -19,6 +19,11 @@
 from __future__ import annotations
 
 import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 
 import torch
 
@@ -32,7 +37,7 @@ from embodichain.lab.sim.atomic_skills import (
     create_simulation_atomic_skill_engine,
 )
 from examples.sim.atomic_skill._revo1_scene import Revo1Scene
-from examples.sim.atomic_skill.revo1_gripper import load_revo1_gripper
+from examples.sim.atomic_skill.revo1_gripper import Revo1Gripper, load_revo1_gripper
 from examples.sim.atomic_skill.support import create_tutorial_motion_generator
 
 __all__ = ["run"]
@@ -47,10 +52,61 @@ def _motion(steps: int) -> MotionPolicy:
     )
 
 
+def _sample_grasps(args: argparse.Namespace, out: Path) -> Path:
+    """Run the common sampler and validator before creating the arm world."""
+    # Keep the headless validation world and its renderer separate from the
+    # arm simulator. A failed run must never reuse an older validation file.
+    directory = Path(tempfile.mkdtemp(prefix="grasps-", dir=out))
+    source = (
+        ["--mesh", str(Path(args.mesh).expanduser().resolve())]
+        if args.mesh is not None
+        else ["--object", args.grasp_object or "cylinder"]
+    )
+    command = [
+        sys.executable,
+        "-m",
+        "scripts.tutorials.grasp.dexterous_grasp_generator",
+        "--headless",
+        *source,
+        "--seed",
+        str(getattr(args, "sampling_seed", 0)),
+        "--preload-ratio",
+        str(getattr(args, "preload_ratio", 0.1)),
+        "--num-envs",
+        "32",
+        "--out",
+        str(directory),
+    ]
+    if args.grasp_count is not None:
+        command.extend(["--count", str(args.grasp_count)])
+    subprocess.run(command, cwd=Path(__file__).resolve().parents[3], check=True)
+    return directory / "validated.npz"
+
+
+def _validated_gripper(args: argparse.Namespace) -> Revo1Gripper:
+    """Stop before creating the robot if the requested grasp lacks evidence."""
+    out = Path(getattr(args, "output_dir", f"/tmp/atomic-skill/{args.skill}")).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        archive = (
+            Path(args.grasps) if args.grasps is not None else _sample_grasps(args, out)
+        )
+        gripper = load_revo1_gripper(archive, args.candidate_id)
+    except Exception as exc:
+        result = dict(success=False, stage="grasp_validation", reason=str(exc))
+        (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        raise
+    print(
+        f"Using validated palm pose and joint targets for candidate {gripper.candidate_id} from {archive}",
+        flush=True,
+    )
+    return gripper
+
+
 def run(args: argparse.Namespace) -> None:
     """Run the UR5 + Revo1 preset from the pickup or place example."""
     # -- PickUp --
-    gripper = load_revo1_gripper(args.grasps, args.candidate_id)
+    gripper = _validated_gripper(args)
     pre_grasp_distance = 0.08
     scene = Revo1Scene(args, gripper, pre_grasp_distance=pre_grasp_distance)
     engine = create_simulation_atomic_skill_engine(

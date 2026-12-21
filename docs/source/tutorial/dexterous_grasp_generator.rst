@@ -23,7 +23,8 @@ robot presets from the same checkout. Run these commands at the project root.
 The script locates the right hand through the BrainCo preset. Use
 ``--urdf PATH`` for a local copy of the same hand with its collision assets.
 The built-in cylinder is 44 mm in diameter and 140 mm tall. Choose
-``--object box`` for a 40 × 35 × 140 mm box. Pass ``--mesh PATH`` for a
+``--object box`` for a 40 × 35 × 140 mm box or ``--object cube`` for a cube
+with 44 mm edges. Pass ``--mesh PATH`` for a
 closed, outward-oriented mesh in metres. Use Z up and orient the mesh as
 it should rest on the table. The same preset samples side and top grasps
 for all meshes. It targets antipodal spans of 30–55 mm.
@@ -32,9 +33,8 @@ For example, generate a cube and run the full validation and arm sequence.
 
 .. code-block:: bash
 
-   python -c 'import trimesh; trimesh.creation.box(extents=[0.044]*3).export("cube.obj")'
    python -m scripts.tutorials.grasp.dexterous_grasp_generator \
-       --headless --mesh cube.obj --open-preshapes 8 --count 96 --seed 19 \
+       --headless --object cube --open-preshapes 8 --count 96 --seed 19 \
        --num-envs 144 --out outputs/revo1/cube
    embodichain run-example sim/atomic_skill --skill place --gripper revo1 \
        --grasps outputs/revo1/cube/validated.npz --headless --renderer no-render
@@ -261,32 +261,46 @@ batching, replay and export workflow.
 Pick up a validated mesh with a UR5
 ------------------------------------
 
-The Atomic Skill example includes the pose and finger commands for
-validated cylinder grasp 57. You can run it directly with the right
-Revo1 hand, a single environment and Default physics on CUDA.
+The Atomic Skill example samples multiple object-relative palm poses and
+their joint targets before constructing the UR5 scene. Run it from the same
+checkout with the right Revo1 hand and Default physics on CUDA.
 
 .. code-block:: bash
 
    embodichain run-example sim/atomic_skill --skill pickup --gripper revo1
-   embodichain run-example sim/atomic_skill --skill place --gripper revo1
+   embodichain run-example sim/atomic_skill --skill place --gripper revo1 \
+       --object cube --grasp-count 96 --seed 19 --headless --renderer no-render
 
-``pickup`` lifts the cylinder and holds it for 1.2 seconds. ``place``
-performs the full pick and place and observes the released cylinder for
-1.2 seconds. Add ``--headless --renderer no-render`` to either command
-to disable the viewer and rendering. From a source checkout,
-``python -m scripts.tutorials.grasp.revo1_pick_place`` remains a shortcut
-for the full task.
+Choose ``--object cylinder`` (default), ``--object box``, ``--object cube`` or
+``--mesh PATH``. Only mesh construction varies. Each run uses a fresh
+``grasps-*`` directory under the output directory. The example starts the
+same headless sampler and validator in a separate process to release the
+validation world before creating the arm. The proposal budget defaults to
+96. Up to 32 candidates are tested in parallel. The arm uses one environment.
 
-Pass ``--grasps`` to load the mesh and commands from a Revo1 validation.
-The scene centers the mesh over the support and computes the initial height
-from the mesh minimum. The object must fit the table and the arm workspace.
-The example uses the first successful row unless you specify an original
-candidate ID with ``--candidate-id``. IDs are local to a generation run.
+Only complete trials that passed lift, disturbance and hold without hand
+contact with the table are eligible. The first passing row in cost order
+supplies the palm pose, all three joint commands and the measured held pose.
+An explicit ``--candidate-id`` must be in the passing set. An empty set or
+invalid selection stops before PickUp and records a failure in ``result.json``.
+No built-in pose is substituted. An eligible grasp can still fail on the arm.
+
+``pickup`` attempts a lift and a 1.2 second hold. ``place`` adds transport,
+release, withdrawal and a 1.2 second settling check. Use
+``--headless --renderer no-render`` for unattended runs.
+``python -m scripts.tutorials.grasp.revo1_pick_place`` is a shortcut for place.
+
+To reuse a validation, supply ``--grasps`` alone as the source. Keep
+``trials.json`` and ``candidates.npz`` alongside ``validated.npz``. The loader
+checks the mesh, hand URDF, joint order, selected command values and
+hold measurement against the recorded trial. A geometry preview lacks
+the required evidence. The scene centers the mesh over the support and
+computes the initial height from the mesh minimum.
 
 .. code-block:: bash
 
    embodichain run-example sim/atomic_skill --skill pickup --gripper revo1 \
-       --grasps outputs/revo1/cylinder/validated.npz
+       --grasps outputs/revo1/cube/validated.npz
 
 In ``examples/sim/atomic_skill/revo1.py``, ``GraspGoal`` identifies the
 settled object. ``PickUpOptions.fixed_object_to_eef`` takes the selected
