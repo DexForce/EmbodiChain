@@ -8,6 +8,8 @@ reports=$(realpath -m "${3:-$root/output/container-validation}")
 mkdir -p "$reports"
 common=(--rm --gpus "device=${EMBODICHAIN_GPU_DEVICE:-0}" --shm-size 4g
   -e NVIDIA_DRIVER_CAPABILITIES=all -e HF_HUB_OFFLINE=1
+  -e SDL_VIDEODRIVER=dummy -e XDG_RUNTIME_DIR=/tmp/embodichain-ci-runtime
+  --tmpfs /tmp/embodichain-ci-runtime:rw,mode=0700
   -e OMP_NUM_THREADS=2 -e MKL_NUM_THREADS=2
   -e PYTHONDONTWRITEBYTECODE=1
   -v "$root:/repo:ro" -v "$reports:/reports"

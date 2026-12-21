@@ -338,7 +338,7 @@ def _pytest_checks(
             f"cache_dir={directory}/cache",
         ]
         if gpu:
-            command.append("--run-gpu")
+            command.extend(("--run-gpu", "--capture=tee-sys"))
         environment = os.environ.copy()
         for name in ("PYTHONPATH", "PYTHONHOME"):
             environment.pop(name, None)
