@@ -10,3 +10,6 @@ deployments:
   dynamics:
     config: env.yaml
     note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
+  clamp:
+    config: env.clamp.yaml
+    note: Clamp-and-pull variant. The drawer counts as opened only with both finger pads holding the handle bar for at least 80% of the pull; uses the agents named <algorithm>.clamp.yaml. Same DexSim requirement as the default deployment.

@@ -106,6 +106,17 @@ TASK_CONFIGS = (
         ("shac", "shac_eager", "ppo", "apg"),
     ),
     (
+        "DiffOpenArmDrawer-v1",
+        TASKS_ROOT / "manipulation" / "diff_openarm_drawer",
+        ("shac.clamp", "shac_eager.clamp", "ppo.clamp", "apg.clamp"),
+        "env.clamp.yaml",
+    ),
+    (
+        "DiffFrankaDrawer-v1",
+        TASKS_ROOT / "manipulation" / "diff_franka_drawer",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
         "DiffCartDoublePendulum-v1",
         TASKS_ROOT / "classic_control" / "diff_double_pendulum",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -132,6 +143,10 @@ TASK_CONFIGS = (
     ),
 )
 
+# An entry may name the deployment config it checks; the default is env.yaml.
+TASK_PARAMS = tuple(
+    entry if len(entry) == 4 else (*entry, "env.yaml") for entry in TASK_CONFIGS
+)
 
 _FIXED_BASE_TASKS = frozenset(
     {
@@ -142,6 +157,7 @@ _FIXED_BASE_TASKS = frozenset(
         "DiffCartPoleShowcase-v1",
         "DiffCartPoleCamera-v1",
         "DiffOpenArmDrawer-v1",
+        "DiffFrankaDrawer-v1",
         "DiffCartDoublePendulum-v1",
     }
 )
@@ -161,11 +177,14 @@ def _dexsim_lacks_static_mocap_adjoint() -> bool:
     return "mocap_pos" not in src
 
 
-@pytest.mark.parametrize(("env_id", "task_dir", "expected_agents"), TASK_CONFIGS)
+@pytest.mark.parametrize(
+    ("env_id", "task_dir", "expected_agents", "env_file"), TASK_PARAMS
+)
 def test_standard_diff_mujoco_task_configs_and_agents_validate(
     env_id: str,
     task_dir: Path,
     expected_agents: tuple[str, ...],
+    env_file: str,
 ) -> None:
     """Verify registration, catalog, strict Gym decoding, and paired train-rl agent configs."""
     discover_task_packages()
@@ -174,8 +193,9 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
     spec = get_env_spec(env_id)
     assert spec.supports_rl is True
 
-    env_yaml = task_dir / "env.yaml"
+    env_yaml = task_dir / env_file
     catalog = yaml.safe_load((task_dir / "catalog.yaml").read_text())
+    assert env_file in {d["config"] for d in catalog["deployments"].values()}
     assert catalog["deployments"][catalog["default_deployment"]]["config"] == "env.yaml"
 
     raw_env = yaml.safe_load(env_yaml.read_text())
@@ -215,7 +235,7 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
                 bptt_options=bptt_opts or None,
             )
             strategy.validate_config(diff_cfg, diff_cfg.update_horizon)
-            if agent_name == "shac":
+            if agent_name.split(".")[0] == "shac":
                 assert use_cuda_graph is True
             if adv and adv.get("enabled", True):
                 assert len(env_cfg.differentiation.params) > 0
@@ -224,11 +244,12 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
 @pytest.mark.gpu
 @pytest.mark.subprocess_sim
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
-@pytest.mark.parametrize(("env_id", "task_dir", "_agents"), TASK_CONFIGS)
+@pytest.mark.parametrize(("env_id", "task_dir", "_agents", "env_file"), TASK_PARAMS)
 def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     env_id: str,
     task_dir: Path,
     _agents: tuple[str, ...],
+    env_file: str,
     tmp_path: Path,
 ) -> None:
     """Run GPU FD/CG-SHAC/PPO checks in a fresh process so NoRender never clashes with a shard's native renderer."""
@@ -244,6 +265,7 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
             env_id,
             str(task_dir),
             str(tmp_path),
+            env_file,
         ],
         cwd=tmp_path,
         env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
@@ -264,6 +286,7 @@ def _exercise_standard_diff_mujoco_task_gpu(
     env_id: str,
     task_dir: Path,
     tmp_path: Path,
+    env_file: str = "env.yaml",
 ) -> None:
     """Verify multi-step FD gradients, CG-SHAC vs eager SHAC parity, and PPO rollout on GPU."""
     from embodichain.lab.sim import SimulationManager
@@ -271,7 +294,7 @@ def _exercise_standard_diff_mujoco_task_gpu(
     discover_task_packages()
     execute_init_hooks()
 
-    env_yaml = task_dir / "env.yaml"
+    env_yaml = task_dir / env_file
     raw_env = yaml.safe_load(env_yaml.read_text())
     raw_env["num_envs"] = 8
     env_cfg = config_to_cfg(
@@ -434,6 +457,7 @@ if __name__ == "__main__":
             sys.argv[1],
             Path(sys.argv[2]),
             Path(sys.argv[3]),
+            sys.argv[4] if len(sys.argv) > 4 else "env.yaml",
         )
     except pytest.skip.Exception as exc:
         print(f"{_SKIP_SENTINEL}{exc.msg or exc}")
