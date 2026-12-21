@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +29,6 @@ import torch
 from embodichain.extensions.tasks.manipulation.dexterous._diff_hand import (
     HandChain,
     quat_angle,
-    random_quat,
 )
 from embodichain.extensions.tasks.utils.smooth_reward import soft_gate
 from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
@@ -53,6 +53,21 @@ _ALLEGRO_URDF = (
 )
 
 
+def _tilt(
+    shape: tuple[int, ...], device: torch.device, rng: torch.Generator | None
+) -> torch.Tensor:
+    """Sample the orientations of the source task as ``(x, y, z, w)`` quaternions.
+
+    Each is a turn about the y axis followed by a turn about the x axis, both by
+    angles uniform in [-pi, pi].
+    """
+    half = math.pi * (
+        torch.rand((*shape, 2), dtype=torch.float32, device=device, generator=rng) - 0.5
+    )
+    (sx, sy), (cx, cy) = half.sin().unbind(-1), half.cos().unbind(-1)
+    return torch.stack((sx * cy, cx * sy, sx * sy, cx * cy), dim=-1)
+
+
 @register_env(
     "DiffAllegroReorient-v1", supports_rl=True, supports_handwritten_demo=False
 )
@@ -60,10 +75,13 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
     """Turn a cube held in a palm-up Allegro hand to a sequence of target orientations.
 
     The hand and cube follow the Isaac Lab Allegro cube task with convex collision
-    hulls: sixteen position-controlled joints, a 7.2 cm cube and a new random
-    target orientation each time the cube comes within 0.2 rad of the current one.
+    hulls: sixteen position-controlled joints, a 7.2 cm cube and a new target
+    orientation each time the cube comes within 0.2 rad of the current one. Start
+    and target orientations are turns about the x and y axes, as in that task.
     The episode ends when the cube leaves the hand. An episode counts as a success
-    when at least three targets are reached and the cube is never dropped.
+    when at least three targets are reached and the cube is never dropped. The
+    reward is that of the source task with one term added, a constant for each
+    control step the cube stays in the hand.
     """
 
     _supports_replay = True
@@ -83,6 +101,11 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
     _REACHED: float = 0.2
     #: Distance from the anchor at which the cube counts as dropped, in metres.
     _DROPPED: float = 0.24
+    #: Reward for each control step the cube stays in the hand, in the units of
+    #: the source reward. A cube at rest lies 3 to 9 cm from the anchor, where the
+    #: distance term outweighs the orientation term, so that without this term
+    #: an episode scores higher by dropping the cube at once than by holding it.
+    _HELD: float = 1.0
     #: Targets reached in one episode for the episode to count as a success.
     _SUCCESS_TARGETS: int = 3
     #: Targets drawn per episode; the sequence repeats after the last one.
@@ -167,8 +190,10 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
         st[:, self._hand_q] = self._home + 0.2 * (target - self._home)
         cq = self._cube_q
         st[:, cq : cq + 3] = self._origins + self._cube_start + 0.02 * random(3) - 0.01
-        # The sample is uniform over orientations in either component order.
-        st[:, cq + 3 : cq + 7] = random_quat((self.num_envs,), self.device, rng)
+        # The free joint stores (w, x, y, z).
+        st[:, cq + 3 : cq + 7] = _tilt((self.num_envs,), self.device, rng).roll(
+            1, dims=-1
+        )
         return self._functional_state_from_mujoco(st)
 
     def _initial_task_state(
@@ -180,9 +205,7 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
             return torch.zeros((count, *shape), dtype=dtype, device=self.device)
 
         return {
-            "targets": random_quat(
-                (count, self._TARGETS_PER_EPISODE), self.device, rng
-            ),
+            "targets": _tilt((count, self._TARGETS_PER_EPISODE), self.device, rng),
             "target_index": zeros(dtype=torch.long),
             "reached": zeros(dtype=torch.long),
             "steps": zeros(dtype=torch.long),
@@ -218,8 +241,11 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
         cv = self._cube_v
         target = self._target(task)
         tip_pos, tip_quat, tip_linear, tip_angular = self._chain.tips(hand_q, hand_v)
+        # Terms in the order of the source task's full observation.
         return torch.cat(
             (
+                (hand_q - self._mid) / self._span,
+                0.2 * hand_v,
                 position,
                 quat,
                 v[:, cv : cv + 3],
@@ -228,9 +254,8 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
                 self._anchor,
                 target,
                 quat_mul(quat, quat_conjugate(target)),
-                (hand_q - self._mid) / self._span,
-                0.2 * hand_v,
-                torch.cat((tip_pos, tip_quat * self._tip_signs), dim=-1).flatten(1),
+                tip_pos.flatten(1),
+                (tip_quat * self._tip_signs).flatten(1),
                 torch.cat((tip_linear, tip_angular), dim=-1).flatten(1),
                 task["prev_action"],
             ),
@@ -272,6 +297,7 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
             + 250.0 * (closeness - soft_gate(before, 0.4, self._REACHED))
             - 10.0 * distance
             - 0.0002 * action.square().sum(dim=1)
+            + self._HELD * (~terminated).float()
         ) / 30.0
 
         reached = task["reached"] + hit.long()

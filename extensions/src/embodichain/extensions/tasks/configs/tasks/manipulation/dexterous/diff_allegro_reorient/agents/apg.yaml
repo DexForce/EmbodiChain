@@ -6,9 +6,9 @@ trainer:
   device: cuda:0
   num_envs: 4096
   iterations: 2400
-  total_timesteps: 157286400
-  segment_length: 16
-  update_horizon: 16
+  total_timesteps: 58982400
+  segment_length: 6
+  update_horizon: 6
   deterministic_actions: false
   clip_actions_to_space: true
   action_adjoint_max_norm: 10.0
@@ -19,7 +19,7 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 240
+  save_frequency_updates: 100
   rollout_mode: segmented
 policy:
   name: actor_critic
