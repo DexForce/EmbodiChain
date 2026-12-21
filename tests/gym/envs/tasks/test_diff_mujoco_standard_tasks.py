@@ -169,6 +169,18 @@ TASK_CONFIGS = (
         ("shac", "shac_eager", "ppo", "apg"),
     ),
     (
+        "DiffKukaAllegroLiftCamera-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_lift_camera",
+        ("shac_eager.camera", "ppo.camera", "apg.camera"),
+        "env.camera.yaml",
+    ),
+    (
+        "DiffKukaAllegroReorientCamera-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_reorient_camera",
+        ("shac_eager.camera", "ppo.camera", "apg.camera"),
+        "env.camera.yaml",
+    ),
+    (
         "DiffCartDoublePendulum-v1",
         TASKS_ROOT / "classic_control" / "diff_double_pendulum",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -249,7 +261,13 @@ _GPU_CHECKS_ON_OTHER_DEPLOYMENT = frozenset(
 # These deployments read the scene cameras, which render outside the update, so
 # a CUDA graph of the update cannot be captured: the parity step checks that the
 # capture is refused before it starts.
-_SCENE_CAMERA_DEPLOYMENTS = frozenset({("DiffCartPoleCamera-v1", "env.camera.yaml")})
+_SCENE_CAMERA_DEPLOYMENTS = frozenset(
+    {
+        ("DiffCartPoleCamera-v1", "env.camera.yaml"),
+        ("DiffKukaAllegroLiftCamera-v1", "env.camera.yaml"),
+        ("DiffKukaAllegroReorientCamera-v1", "env.camera.yaml"),
+    }
+)
 
 
 def _dexsim_lacks_static_mocap_adjoint() -> bool:
