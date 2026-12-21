@@ -51,8 +51,11 @@ class DexterousGraspCandidates:
     are in the object frame except ``poses``, which contains world TCPs.
     Only masked contact entries are valid. Link indices refer to ``link_names``.
     ``preshape_id`` is the template index and ``top_down`` marks the top branch
-    of a mixed search. ``qpos`` is the first-contact posture in ``joint_names``
-    order, without preload. Unreached fingers stay at ``pregrasp_qpos``.
+    of a mixed search. ``pair_id`` indexes the mesh's prepared antipodal pairs,
+    ``approach_id`` indexes the requested direction (zero in automatic mode),
+    and ``roll_rad`` is the rotation about the ordered pair axis.
+    ``qpos`` is the first-contact posture in ``joint_names`` order, without
+    preload. Unreached fingers stay at ``pregrasp_qpos``.
     """
 
     poses: torch.Tensor
@@ -61,6 +64,9 @@ class DexterousGraspCandidates:
     candidate_ids: torch.Tensor
     preshape_id: torch.Tensor
     top_down: torch.Tensor
+    pair_id: torch.Tensor
+    approach_id: torch.Tensor
+    roll_rad: torch.Tensor
     pregrasp_qpos: torch.Tensor
     qpos: torch.Tensor
     qpos_full: torch.Tensor
@@ -82,6 +88,9 @@ class _Solution:
     index: int
     template: int
     top_down: bool
+    pair_id: int
+    approach_id: int
+    roll_rad: float
     pose: np.ndarray
     pre: np.ndarray
     q: np.ndarray
@@ -95,13 +104,34 @@ def _numpy(x: torch.Tensor | np.ndarray) -> np.ndarray:
     return np.asarray(x)
 
 
-def _directions(x: torch.Tensor, count: int) -> np.ndarray:
+def _directions(x: torch.Tensor | np.ndarray, count: int) -> np.ndarray:
     values = _numpy(x)
     if values.shape == (3,):
         values = np.broadcast_to(values, (count, 3))
     if values.shape != (count, 3):
         raise ValueError("Expected direction of shape (3,) or (B,3)")
     return np.stack([_unit(row) for row in values])
+
+
+def _approaches(x: torch.Tensor, count: int) -> np.ndarray:
+    """Preserve the (B, 3) contract and distinguish explicit direction sets."""
+    values = _numpy(x)
+    if values.shape in ((3,), (count, 3)):
+        return _directions(values, count)
+    if count == 1 and values.ndim == 2:
+        values = values[None]
+    if (
+        values.ndim != 3
+        or values.shape[0] not in (1, count)
+        or not values.shape[1]
+        or values.shape[2] != 3
+    ):
+        raise ValueError("Expected approaches (3,), (B,3), (1,K,3) or (B,K,3), K > 0")
+    values = np.asarray(values, dtype=float)
+    norms = np.linalg.norm(values, axis=2, keepdims=True)
+    if not np.isfinite(norms).all() or (norms < 1e-9).any():
+        raise ValueError("Expected finite nonzero approach directions")
+    return np.broadcast_to(values / norms, (count, values.shape[1], 3))
 
 
 class DexterousGraspPoseGenerator:
@@ -277,6 +307,7 @@ class DexterousGraspPoseGenerator:
             tol=cfg.contact_tolerance_m,
             self_steps=cfg.self_steps,
             support_plane=plane,
+            pregrasp_clearance_m=cfg.pregrasp_clearance_m,
             approach=(
                 approach * cfg.approach_distance_m if cfg.approach_distance_m else None
             ),
@@ -331,33 +362,54 @@ class DexterousGraspPoseGenerator:
         counts = Counter()
         solutions = []
         modes = [(False, direction)]
-        if cfg.include_top_down:
+        if cfg.include_top_down and direction.ndim == 1:
             modes.append((True, -_unit(cfg.side_axis)))
         for top_down, axis in modes:
             options = _proposals(
                 target, pairs, self._calibration, cfg, axis, region, top_down=top_down
             )
-            for template_id, pose, approach, cost in options:
-                index = counts["proposed"]
-                counts["proposed"] += 1
-                if top_down:
-                    counts["proposed_top_down"] += 1
-                if approach @ axis < threshold - 1.0e-8:
-                    counts["approach_direction"] += 1
-                    continue
+            for template_id, pair_id, center_cost, variants in options:
+                counts["base_proposals"] += 1
                 t = self._templates[template_id]
-                pre = t.start + rng.uniform(-t.jitter, t.jitter)
-                try:
-                    q, hits = self._contacts(
-                        target, pose, pre, pre + t.change, plane, approach
+                pre = None
+                for variant in variants:
+                    index = counts["proposed"]
+                    counts["proposed"] += 1
+                    if top_down:
+                        counts["proposed_top_down"] += 1
+                    if variant.alignment < threshold - 1.0e-8:
+                        counts["approach_direction"] += 1
+                        continue
+                    if pre is None:
+                        pre = t.start + rng.uniform(-t.jitter, t.jitter)
+                    try:
+                        q, hits = self._contacts(
+                            target,
+                            variant.pose,
+                            pre,
+                            pre + t.change,
+                            plane,
+                            variant.approach,
+                        )
+                    except GraspRejected as exc:
+                        counts[str(exc)] += 1
+                        continue
+                    counts["geometric"] += 1
+                    solutions.append(
+                        _Solution(
+                            index,
+                            template_id,
+                            top_down,
+                            pair_id,
+                            variant.direction_id,
+                            variant.roll,
+                            variant.pose,
+                            pre,
+                            q,
+                            hits,
+                            0.5 * (1 - variant.alignment) + center_cost,
+                        )
                     )
-                except GraspRejected as exc:
-                    counts[str(exc)] += 1
-                    continue
-                counts["geometric"] += 1
-                solutions.append(
-                    _Solution(index, template_id, top_down, pose, pre, q, hits, cost)
-                )
         selected = []
         for row in sorted(solutions, key=lambda r: r.cost):
             if any(self._redundant(row, other) for other in selected):
@@ -405,6 +457,9 @@ class DexterousGraspPoseGenerator:
             candidate_ids=tensor([r.index for r in rows], torch.long),
             preshape_id=tensor([r.template for r in rows], torch.long),
             top_down=tensor([r.top_down for r in rows], torch.bool),
+            pair_id=tensor([r.pair_id for r in rows], torch.long),
+            approach_id=tensor([r.approach_id for r in rows], torch.long),
+            roll_rad=tensor([r.roll_rad for r in rows]),
             joint_names=kin.active_names,
             full_joint_names=kin.full_names,
             link_names=kin.link_names,
@@ -434,7 +489,10 @@ class DexterousGraspPoseGenerator:
             mesh_vertices: Object-local vertices of shape (V, 3) in metres.
             mesh_triangles: Integer triangle indices of shape (F, 3).
             obj_poses: World-from-object transforms of shape (B, 4, 4).
-            approach_direction: World approach, shape (3,) or (B, 3).
+            approach_direction: World approach (3,) or (B, 3). Pass (1, K, 3)
+                or (B, K, 3) to replace automatic side/top sampling with K
+                directions per pair. For a single object (K, 3) with K > 1
+                also selects this mode. Parallel projections are skipped.
             obj_longest_axis: Optional world direction defining a half-object region.
             is_positive_part: Use the positive projected half, shared or per object.
 
@@ -444,7 +502,7 @@ class DexterousGraspPoseGenerator:
         world = _numpy(obj_poses)
         if world.ndim != 3 or world.shape[1:] != (4, 4) or not len(world):
             raise ValueError("Expected obj_poses of shape (B,4,4), B > 0")
-        directions = _directions(approach_direction, len(world))
+        directions = _approaches(approach_direction, len(world))
         axes = (
             None
             if obj_longest_axis is None
@@ -466,12 +524,14 @@ class DexterousGraspPoseGenerator:
                 if axes is None
                 else to_object @ axes[i] * (1 if positive[i] else -1)
             )
+            local = directions[i] @ to_object.T
+            local /= np.linalg.norm(local, axis=-1, keepdims=True)
             result.append(
                 self._search(
                     target,
                     pairs,
                     transform,
-                    _unit(to_object @ directions[i]),
+                    local,
                     region,
                     obj_poses.device,
                 )

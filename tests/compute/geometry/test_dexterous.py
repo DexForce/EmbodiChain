@@ -148,6 +148,45 @@ def test_concave_target_pregrasp_containment(
         _sliders(tmp_path).solve(target, np.eye(4), [0, 0], [0.09, -0.09])
 
 
+def test_clearance_applies_to_the_open_hand_and_sweep_only(
+    tmp_path: Path, sheet: GraspTarget
+) -> None:
+    hand = _sliders(tmp_path)
+    close = [0.09, -0.09]
+    # A positive 0.9 mm gap at the open right tip allows ordinary closure.
+    hand.solve(sheet, np.eye(4), [0, -0.028], close)
+    with pytest.raises(GraspRejected, match="pregrasp_clearance:r"):
+        hand.solve(sheet, np.eye(4), [0, -0.028], close, pregrasp_clearance_m=0.002)
+
+    # Both endpoints are clear, but the right tip passes 0.5 mm from this block.
+    block = trimesh.creation.box(extents=[0.01] * 3)
+    block.apply_translation([0.0365, -0.025, 0])
+    target = GraspTarget(trimesh.util.concatenate((sheet.mesh, block)))
+    args = (target, np.eye(4), [0, 0], close)
+    hand.solve(*args, approach=[0, 0.05, 0])
+    with pytest.raises(GraspRejected, match="approach_clearance:r"):
+        hand.solve(*args, approach=[0, 0.05, 0], pregrasp_clearance_m=0.002)
+    _, hits = hand.solve(*args, approach=[0, -0.05, 0], pregrasp_clearance_m=0.002)
+    assert all(0 < hit.gap <= 1e-6 for hit in hits)
+
+
+def test_approach_direction_can_start_the_open_hand_inside_the_target(
+    tmp_path: Path, sheet: GraspTarget
+) -> None:
+    # The sheet is graspable at y=0. A second solid encloses both open
+    # fingertips at y=-50 mm without intersecting their boundary surfaces.
+    block = trimesh.creation.box(extents=[0.1, 0.01, 0.01]).apply_translation(
+        [0, -0.05, 0]
+    )
+    target = GraspTarget(trimesh.util.concatenate((sheet.mesh, block)))
+    hand = _sliders(tmp_path)
+    args = (target, np.eye(4), [0, 0], [0.09, -0.09])
+    _, hits = hand.solve(*args, approach=[0, -0.05, 0])
+    assert [hit.link for hit in hits] == ["l", "r"]
+    with pytest.raises(GraspRejected):
+        hand.solve(*args, approach=[0, 0.05, 0])
+
+
 def test_hand_mesh_preserves_convex_parts_and_decomposes_only_concavities(
     tmp_path: Path,
 ) -> None:

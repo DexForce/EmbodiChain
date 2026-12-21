@@ -14,9 +14,12 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Shortcut to the Revo1 PickUp + Place example.
+"""Run a UR10 or UR5 and a Revo1 right hand on a supported mesh.
 
-See examples/sim/atomic_skill/revo1.py for the two Atomic Skill invocations.
+Use --window --skill pickup to watch the arm lift the upright cylinder.
+Use --window --seed 19 to try the full pick and place.
+The hand-only validation runs headlessly before the arm window opens.
+See examples/sim/atomic_skill/revo1.py for the Atomic Skill invocations.
 """
 
 from __future__ import annotations
@@ -29,36 +32,50 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from examples.sim.atomic_skill.__main__ import cli
+from examples.sim.atomic_skill.defaults import (
+    REVO1_ARMS,
+    _add_revo1_args,
+    _revo1_sampling_args,
+)
 
 __all__ = ["main"]
 
 
 def main() -> None:
-    """Keep the original validation archive and output arguments available."""
+    """Run the chosen skill with the same grasp selection in either display mode."""
     parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group()
-    source.add_argument(
-        "--grasps", help="Optional Revo1 validated.npz with its validation records"
+    parser.add_argument(
+        "--skill",
+        choices=("pickup", "place"),
+        default="place",
+        help="Lift and hold, or continue through transport and release (default: place)",
     )
-    source.add_argument("--mesh", help="Object mesh in metres, Z up")
-    source.add_argument("--object", choices=("cube", "box", "cylinder"))
-    parser.add_argument("--grasp-count", type=int)
+    parser.add_argument(
+        "--window",
+        action="store_true",
+        help="Show the arm motion in the native viewer with real-time pacing",
+    )
+    parser.add_argument("--robot", choices=REVO1_ARMS, help="Arm model (default: ur10)")
+    _add_revo1_args(parser)
     parser.add_argument("--seed", type=int)
-    parser.add_argument("--candidate-id", type=int)
     parser.add_argument("--out", default="outputs/dexterous_grasps/revo1_pick_place")
     args = parser.parse_args()
     command = [
         "--skill",
-        "place",
+        args.skill,
         "--gripper",
         "revo1",
-        "--headless",
-        "--renderer",
-        "no-render",
         "--output-dir",
         args.out,
+        *_revo1_sampling_args(args),
     ]
-    for key in ("grasps", "mesh", "object", "grasp_count", "seed", "candidate_id"):
+    if args.window:
+        command.append("--real-time")
+    else:
+        command.extend(["--headless", "--renderer", "no-render"])
+    if args.grasp_object:
+        command.extend(["--object", args.grasp_object])
+    for key in ("robot", "grasps", "mesh", "grasp_count", "seed", "candidate_id"):
         value = getattr(args, key)
         if value is not None:
             command.extend(["--" + key.replace("_", "-"), str(value)])

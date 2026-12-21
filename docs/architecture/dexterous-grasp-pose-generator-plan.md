@@ -4,7 +4,7 @@ A grasp pairs a tool center point (TCP) pose with a specific finger posture.
 Given a closed object mesh, a hand URDF and a calibrated hand configuration,
 GraspKit generates these pairs without starting a simulator. A separate
 physics trial tests whether the hand can lift, shake and hold the object.
-The UR5 + Revo1 example then uses one validated pair to pick up and place
+The UR10 + Revo1 example then uses one validated pair to pick up and place
 a free object.
 
 The key invariant is **one candidate ID per proposal within each object row**.
@@ -76,7 +76,8 @@ target_qpos = generator.preload_targets(rows, ratio=0.1)
 
 Supply finite object-local vertices `[V, 3]` in metres, integer triangle
 indices `[F, 3]` defining a closed outward-oriented solid, rigid transforms
-`[B, 4, 4]` and a world approach direction `[3]` or `[B, 3]`. Angles are in
+`[B, 4, 4]` and a world approach direction `[3]` or `[B, 3]`. To try several
+directions per pair, pass `[1, K, 3]` (shared) or `[B, K, 3]`. Angles are in
 radians. The optional `obj_longest_axis` and `is_positive_part` select a
 projected half of the object for candidate queries.
 
@@ -156,10 +157,12 @@ calibration and sampled postures are independent of object identity.
 2. **Seed the palm.** [Proposal generation](../../embodichain/toolkits/graspkit/dex_grasp/_proposals.py)
    combines the pair midpoint and axis with the approach direction or a side
    axis, rejects degenerate frames and samples calibrated rotations and offsets.
-   The Revo1 tutorial splits the budget between side and top approaches.
-   Each branch cycles through the same templates, samples the upper half
-   within an 18 mm radius of the center, checks an 8 cm approach and
-   reserves 2 mm above the support plane.
+   The Revo1 tutorial splits the draws between side and top approaches or
+   tries all explicit directions for each draw. It selects the upper half
+   within 18 mm of the center. The calibrated hand pivots about the pair
+   axis with one open posture per draw. The solver checks each orientation
+   along the 8 cm approach, reserving 2 mm of open-hand object clearance
+   and 2 mm above the support plane.
 3. **Close each group to first contact.** With the palm fixed, the
    [contact solver](../../embodichain/compute/geometry/dexterous.py) advances
    `q_g = q_pre,g + α Δq_g`. Bounding boxes prune distance queries. For a gap
@@ -254,7 +257,9 @@ python -m scripts.tutorials.grasp.dexterous_grasp_generator --replay outputs/cyl
 ## 5. From a validated row to arm motion
 
 The example runs the headless generator and validator in a separate process
-with a fresh output directory. The default budget is 96 proposals. The
+with a fresh output directory. The default budget is 96 pair and preshape
+draws with three rotations each. At most 32 distinct ranked rows proceed
+to physics by default (`--max-candidates`). The
 `--grasp-count` and `--seed` options control sampling. The same rules apply
 to every mesh. To replay a saved run, specify `--grasps` with its companion
 candidate archive and trial records. The loader matches the selected palm
@@ -270,19 +275,20 @@ embodichain run-example sim/atomic_skill --skill place --gripper revo1 \
     --headless --renderer no-render
 ```
 
-1. **Bind the gripper.** The UR5 mount and IK solver use the same flange-to-palm
+1. **Bind the gripper.** The UR10 (optional UR5) mount and IK solver use the same flange-to-palm
    transform. The `arm` group moves the palm TCP. The `eef` command profile
    maps `open`, `contact` and `grasp` to the row's three commands by joint name.
-   Mimic followers remain passive.
+   Mimic followers remain passive. The validation stage and mounted hand
+   both request hard coupling for the same URDF masters on Default physics.
 2. **Pick up.** `GraspGoal` identifies the target. `PickUpOptions.fixed_object_to_eef`
    takes the commanded `object_from_tcp`. The arm approaches from 8 cm away,
    closes with `hand_interp_steps=40` and `preload_steps=8`, settles for 20
    steps and lifts 10 cm. The held state retains the preloaded driver target.
    The default `preload_steps=0` preserves single-stage closure for other profiles.
 3. **Place and retreat.** The desired object pose and the archived
-   `measured_object_from_tcp` determine the release TCP, with 2 mm of extra
-   vertical clearance. This accounts for displacement observed during the
-   standalone hold. The hand opens over 45 steps and settles for 20 steps,
+   `measured_object_from_tcp` determine the release TCP at the support
+   height obtained from the mesh minimum. The pregrasp margin applies
+   only to approach. The hand opens over 45 steps and settles for 20 steps,
    then withdraws 8 cm along palm −Z and rises 3 cm.
 4. **Compile once and execute.** The example compiles the requested sequence
    before playback. Interpolated IK uses an acceleration limit to time the
@@ -295,7 +301,9 @@ with both finger groups touching. The pickup-only run maintains this for
 1.2 s. Place checks contact during transport and a hands-off, supported
 finish. Over the final 1.2 s, horizontal error must stay below 10 mm,
 vertical error below 2 mm, tilt below 5° and drift below 1 mm.
-`result.json` reports the checks. `trajectory.npz` records phases, targets,
+`result.json` reports the checks and separate transport measurements in
+`pre_release` when the opening phase is reached.
+`trajectory.npz` records phases, targets,
 measured joint and link states, object poses and contacts.
 
 ## 6. Regression coverage

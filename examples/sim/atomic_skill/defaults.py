@@ -41,6 +41,7 @@ SCENES = (
     "push_object",
 )
 ROBOTS = ("ur5", "franka", "ur10")
+REVO1_ARMS = ("ur10", "ur5")
 PLANNERS = ("trapezoidal", "toppra", "curobo")
 MULTI_ROBOT_SCENES = frozenset({"pickup", "place", "move_joint", "handover"})
 
@@ -77,6 +78,11 @@ class AtomicSkillRunCfg:
     mesh: str | None = None
     grasp_object: str | None = None
     grasp_count: int | None = None
+    approach_direction: list[list[float]] | None = None
+    approach_samples: int | None = None
+    approach_angle_deg: float | None = None
+    max_candidates: int | None = None
+    pregrasp_clearance: float | None = None
     candidate_id: int | None = None
     planner: str = "trapezoidal"
     variants: int = 1
@@ -143,6 +149,10 @@ def _sample_defaults(
     )
 
 
+def _default_robot(gripper: str) -> str:
+    return "ur10" if gripper == "revo1" else "ur5"
+
+
 def _add_gripper_args(
     parser: argparse.ArgumentParser, *, allow_so101: bool = True
 ) -> None:
@@ -150,8 +160,13 @@ def _add_gripper_args(
         "--gripper",
         choices=("default", "so101", "revo1") if allow_so101 else ("default", "revo1"),
         default="default",
-        help="UR5 hand preset. Revo1 validates grasp candidates before pickup or place.",
+        help="Hand preset. Revo1 defaults to UR10 and accepts UR5 for pickup or place.",
     )
+    _add_revo1_args(parser)
+
+
+def _add_revo1_args(parser: argparse.ArgumentParser) -> None:
+    """Share the sampling and archive options with the standalone arm tutorial."""
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--mesh", help="Revo1 target mesh in metres, Z up.")
     source.add_argument(
@@ -164,15 +179,68 @@ def _add_gripper_args(
         "--grasps", help="Reuse a Revo1 validated.npz with its validation records."
     )
     parser.add_argument(
-        "--grasp-count", type=int, help="Revo1 proposal budget (default: 96)."
+        "--grasp-count", type=int, help="Revo1 pair and preshape draws (default: 96)."
+    )
+    parser.add_argument(
+        "--approach-direction",
+        nargs=3,
+        type=float,
+        action="append",
+        metavar=("X", "Y", "Z"),
+        help="Repeat to request multiple world directions per Revo1 contact pair.",
+    )
+    parser.add_argument(
+        "--approach-samples", type=int, help="Revo1 rolls per direction (default: 3)."
+    )
+    parser.add_argument(
+        "--approach-angle-deg",
+        type=float,
+        help="Revo1 roll half-width (default: 30 degrees).",
+    )
+    parser.add_argument(
+        "--pregrasp-clearance",
+        type=float,
+        help="Revo1 open-hand approach clearance from the object in metres (default: 0.002).",
+    )
+    parser.add_argument(
+        "--max-candidates",
+        type=int,
+        help="Max Revo1 hand trials after geometric filtering (default: 32).",
     )
     parser.add_argument(
         "--candidate-id", type=int, help="Revo1 candidate ID in the validation archive."
     )
 
 
+def _revo1_sampling_args(args: argparse.Namespace) -> list[str]:
+    """Serialize the same direction set and budgets for both launchers."""
+    options = []
+    for name in (
+        "approach_samples",
+        "approach_angle_deg",
+        "max_candidates",
+        "pregrasp_clearance",
+    ):
+        value = getattr(args, name, None)
+        if value is not None:
+            options.extend(["--" + name.replace("_", "-"), str(value)])
+    for direction in getattr(args, "approach_direction", None) or ():
+        options.extend(["--approach-direction", *map(str, direction)])
+    return options
+
+
 def _validate_gripper(args: argparse.Namespace | AtomicSkillRunCfg) -> None:
     """Keep validated Revo1 grasps separate from parallel-jaw sampling."""
+    if args.robot is None:
+        args.robot = _default_robot(args.gripper)
+    sampling = (
+        args.grasp_count,
+        args.approach_direction,
+        args.approach_samples,
+        args.approach_angle_deg,
+        args.max_candidates,
+        args.pregrasp_clearance,
+    )
     if args.gripper != "revo1":
         if any(
             v is not None
@@ -181,19 +249,31 @@ def _validate_gripper(args: argparse.Namespace | AtomicSkillRunCfg) -> None:
                 args.candidate_id,
                 args.mesh,
                 args.grasp_object,
-                args.grasp_count,
+                *sampling,
             )
         ):
             raise ValueError("Revo1 mesh and grasp options require --gripper revo1")
         return
-    if args.grasp_count is not None:
-        if args.grasp_count < 1:
-            raise ValueError("--grasp-count must be positive")
-        if args.grasps is not None:
-            raise ValueError("--grasp-count cannot be used with --grasps")
-    if args.robot != "ur5" or args.skill not in ("pickup", "place"):
+    if args.grasps is not None and any(v is not None for v in sampling):
+        raise ValueError("Sampling options cannot be used with --grasps")
+    for name in ("grasp_count", "approach_samples", "max_candidates"):
+        value = getattr(args, name)
+        if value is not None and value < 1:
+            raise ValueError(f"--{name.replace('_', '-')} must be positive")
+    if args.approach_angle_deg is not None and not 0 <= args.approach_angle_deg <= 180:
+        raise ValueError("--approach-angle-deg must be in [0, 180]")
+    if (
+        args.pregrasp_clearance is not None
+        and not 0 <= args.pregrasp_clearance < math.inf
+    ):
+        raise ValueError("--pregrasp-clearance must be finite and nonnegative")
+    for direction in args.approach_direction or ():
+        length = math.hypot(*direction)
+        if not math.isfinite(length) or length < 1e-9:
+            raise ValueError("--approach-direction must be finite and nonzero")
+    if args.robot not in REVO1_ARMS or args.skill not in ("pickup", "place"):
         raise ValueError(
-            "--gripper revo1 requires --robot ur5 and --skill pickup or place"
+            "--gripper revo1 requires --robot ur10 or ur5 and --skill pickup or place"
         )
     count = args.variants if isinstance(args, AtomicSkillRunCfg) else args.num_envs
     if args.physics != "default" or count != 1:

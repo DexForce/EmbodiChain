@@ -34,6 +34,7 @@ from examples.sim.atomic_skill.defaults import (
     AtomicSkillRunCfg,
     _add_closing_args,
     _add_gripper_args,
+    _default_robot,
     _validate_gripper,
     _sample_defaults,
     _scene_args,
@@ -63,8 +64,7 @@ def _create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--robot",
         choices=ROBOTS,
-        default="ur5",
-        help="Sample robot preset (default: ur5).",
+        help="Sample robot preset (default: ur10 for Revo1, ur5 otherwise).",
     )
     _add_gripper_args(parser)
     parser.add_argument(
@@ -134,7 +134,7 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
     cfg = _sample_defaults(
         args.skill,
         physics=args.physics if args.physics is not None else default_physics,
-        robot=args.robot,
+        robot=args.robot or _default_robot(args.gripper),
         planner=args.planner,
     )
     cfg.gripper = args.gripper
@@ -160,6 +160,11 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         "mesh",
         "grasp_object",
         "grasp_count",
+        "approach_direction",
+        "approach_samples",
+        "approach_angle_deg",
+        "max_candidates",
+        "pregrasp_clearance",
         "candidate_id",
         "headless",
         "renderer",

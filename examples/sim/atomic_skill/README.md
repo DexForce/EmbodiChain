@@ -17,8 +17,9 @@ embodichain run-example sim/atomic_skill --skill place --variants 8 --expansion 
 
 The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
-`push_object`. The default robot is `ur5` and the default planner is
-`trapezoidal`. `move_joint` defaults to `--physics newton` (DexUni). The other
+`push_object`. The default robot is `ur10` for `--gripper revo1` and `ur5`
+otherwise. The default planner is `trapezoidal`.
+`move_joint` defaults to `--physics newton` (DexUni). The other
 samples default to `--physics default`.
 For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
 either physically validated jaw orientation. `--tcp-symmetry none` selects only
@@ -36,8 +37,10 @@ python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-
 
 ### Pick up a mesh with the Revo1 hand
 
-The UR5 example uses the right Revo1 hand and Default physics on CUDA.
-It samples a fresh batch of palm poses and joint targets, validates the
+The right Revo1 hand mounts on a UR10 by default. Pass `--robot ur5`
+to use a UR5 with the same palm mount, hand commands and motion settings.
+Both arms use Default physics on CUDA.
+The example samples a fresh batch of palm poses and joint targets, validates the
 batch and passes the first successful row in cost order to PickUp.
 Use `place` to add transport by 12 cm, release and withdrawal.
 
@@ -51,8 +54,13 @@ The built-in meshes are `cylinder` (upright, default), `box` and `cube`.
 Supply custom meshes in metres with Z up. Add `--headless --renderer no-render`
 to run without a viewer. A separate headless process runs the
 [Revo1 sampler and validator](../../../scripts/tutorials/grasp/dexterous_grasp_generator.py)
-before creating the arm world. By default it proposes 96 candidates and
-tests retained rows in batches of up to 32. Each run writes a fresh
+before creating the arm world. By default it draws 96 pairs with preshapes
+(`--grasp-count`) and tries three rotations over ±30° about each pair
+(`--approach-samples`, `--approach-angle-deg`). Repeat `--approach-direction X Y Z`
+to supply world directions in place of the side/top split. The open hand
+must clear the object by 2 mm throughout the 8 cm approach
+(`--pregrasp-clearance` in metres). After geometry and deduplication,
+`--max-candidates` limits physical trials to 32 by default. Each run writes a fresh
 `grasps-*` subdirectory under the output directory.
 
 Only complete lift, disturbance and hold successes without hand-table
@@ -63,17 +71,31 @@ passing row. Missing evidence, mismatched commands or an empty success set
 stop execution before the arm is created. A qualified grasp can still fail
 during planning or physical execution.
 
+To compare the first three validated grasps on each built-in object, run
+the [video gallery](../../../scripts/tutorials/grasp/revo1_grasp_gallery.py)
+from the project root. It records UR10 pickups and opens a standalone HTML
+player. Use `--no-open` to generate the page without launching a browser.
+
+```bash
+python scripts/tutorials/grasp/revo1_grasp_gallery.py --objects cylinder cube box --poses 3
+```
+
 Read [revo1.py](revo1.py) for the `engine.make_invocation("pick_up", ...)`
 call. [revo1_gripper.py](revo1_gripper.py) configures the mount, palm TCP
 and six active joints. Its `eef` profile takes `open`, `contact` and `grasp`
 from the same row as `PickUpOptions.fixed_object_to_eef`. Place uses that
-row's `measured_object_from_tcp` from the held grasp to plan release.
+row's `measured_object_from_tcp` from the held grasp to plan release at
+the supported object height. The validation rig and the mounted hand share
+hard coupling for the passive URDF mimic joints on the Default backend.
 
 The example compiles the complete motion before playback. Commands run
 at 100 Hz with four physics substeps per command. The object is a free
 rigid body. The example checks contact, lift and release during simulation.
 Add `--save-video` with a renderer to record the motion at 50 fps.
 
+For trials that reach hand opening, `result.json` includes a `pre_release`
+summary of opposing contact during transport, any unsupported contact loss,
+and the object pose error and table gap immediately before opening.
 Check `result.json` for physical success and `trajectory.npz` for measured
 poses, joint targets and contacts. The default directories are
 `/tmp/atomic-skill/pickup` and `/tmp/atomic-skill/place`. Use `--output-dir`

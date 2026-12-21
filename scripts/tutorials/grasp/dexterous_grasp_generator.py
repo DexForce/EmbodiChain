@@ -50,7 +50,41 @@ def _parse_args() -> argparse.Namespace:
     source.add_argument("--replay", type=Path, help="Read a previous output directory")
     parser.add_argument("--urdf", type=Path, help="Local Revo1 right hand URDF")
     parser.add_argument(
-        "--count", type=int, default=96, help="Number of grasp proposals"
+        "--count",
+        type=int,
+        default=96,
+        help="Base pair and preshape draws before sampling approach directions",
+    )
+    parser.add_argument(
+        "--approach-direction",
+        type=float,
+        nargs=3,
+        action="append",
+        metavar=("X", "Y", "Z"),
+        help="World direction into the grasp. Repeat to replace automatic side/top sampling.",
+    )
+    parser.add_argument(
+        "--approach-samples",
+        type=int,
+        default=3,
+        help="Roll samples per pair and direction (default: 3, use 1 for nominal only)",
+    )
+    parser.add_argument(
+        "--approach-angle-deg",
+        type=float,
+        default=30.0,
+        help="Roll half-width about the line through the point pair in degrees",
+    )
+    parser.add_argument(
+        "--max-candidates",
+        type=int,
+        help="Cap ranked rows after geometry (default: 32 with physics, all without)",
+    )
+    parser.add_argument(
+        "--pregrasp-clearance",
+        type=float,
+        default=0.002,
+        help="Minimum open hand to object gap during approach, in metres (default: 0.002)",
     )
     parser.add_argument("--seed", type=int, default=19)
     parser.add_argument(
@@ -84,6 +118,14 @@ def _parse_args() -> argparse.Namespace:
         parser.error(
             "--replay opens an existing run in Viser and takes no generation options"
         )
+    if args.approach_samples < 1 or not 0 <= args.approach_angle_deg <= 180:
+        parser.error(
+            "Use positive --approach-samples and --approach-angle-deg in [0, 180]"
+        )
+    if args.max_candidates is not None and args.max_candidates < 1:
+        parser.error("--max-candidates must be positive")
+    if not 0 <= args.pregrasp_clearance < np.inf:
+        parser.error("--pregrasp-clearance must be finite and nonnegative")
     if args.open_preshapes < 1 or args.count < 1:
         parser.error("Require positive --open-preshapes and --count")
     if (
@@ -295,17 +337,28 @@ def _generate(args: argparse.Namespace) -> None:
         urdf = Path(BrainCoRevo1Cfg.from_dict({"side": "right"}).fpath)
     urdf = urdf.resolve()
     hand = revo1_right_hand_cfg(open_preshapes=args.open_preshapes)
+    explicit = args.approach_direction is not None
+    direction = torch.tensor(
+        [args.approach_direction] if explicit else [0.0, 1.0, 0.0], dtype=torch.float64
+    )
+    # Physics accepts only ranked, geometrically qualified candidates.
+    direction_count = len(args.approach_direction) if explicit else 1
+    budget = args.count * args.approach_samples * direction_count
+    limit = args.max_candidates or (budget if args.geometry_only else 32)
     algorithm = DexterousGraspPoseGeneratorCfg(
         proposal_count=args.count,
-        max_candidates=args.count,
+        max_candidates=limit,
+        approach_direction_samples=args.approach_samples,
+        approach_deviation_angle=float(np.deg2rad(args.approach_angle_deg)),
         seed=args.seed,
-        side_axis=(0.0, 0.0, 1.0),
-        include_top_down=True,
+        side_axis=None if explicit else (0.0, 0.0, 1.0),
+        include_top_down=not explicit,
         approach_tolerance_deg=180.0,
         center_radius_m=0.018,
         # Match the validator's straight approach. In object coordinates
         # the table is at the mesh minimum. Reserve 2 mm for settling.
         approach_distance_m=0.08,
+        pregrasp_clearance_m=args.pregrasp_clearance,
         support_plane=(0.0, 0.0, 1.0, -float(mesh.bounds[0, 2]) - 0.002),
     )
     hand.validate()
@@ -318,7 +371,6 @@ def _generate(args: argparse.Namespace) -> None:
     # World and object coordinates coincide during synthesis. Simulation places
     # the target on its support and takes the object-relative TCP transform.
     # Sample above the midpoint to leave space below the palm.
-    direction = torch.tensor([0.0, 1.0, 0.0])
     upright = torch.tensor([0.0, 0.0, 1.0])
     rows = generator.get_grasp_candidates(
         mesh_vertices=np.asarray(mesh.vertices),
@@ -334,6 +386,7 @@ def _generate(args: argparse.Namespace) -> None:
         joint_names=np.asarray(rows.joint_names),
         full_joint_names=np.asarray(rows.full_joint_names),
         link_names=np.asarray(rows.link_names),
+        explicit_directions=np.asarray(explicit),
     )
     commands = {
         name: getattr(rows, name).numpy()
@@ -345,6 +398,9 @@ def _generate(args: argparse.Namespace) -> None:
             "pregrasp_qpos",
             "qpos_full",
             "preshape_id",
+            "pair_id",
+            "approach_id",
+            "roll_rad",
             "top_down",
             "costs",
             "contact_points",
@@ -355,7 +411,11 @@ def _generate(args: argparse.Namespace) -> None:
             "contact_gaps",
         )
     }
+    pairs = generator.prepare_mesh(
+        mesh_vertices=mesh.vertices, mesh_triangles=mesh.faces
+    )
     commands.update(
+        sampled_pair=pairs[rows.pair_id].numpy(),
         pregrasp_qpos_full=generator.expand_qpos(rows.pregrasp_qpos).numpy(),
         contact_qpos=rows.qpos.numpy(),
         target_qpos=generator.preload_targets(rows, ratio=args.preload_ratio).numpy(),
@@ -363,7 +423,8 @@ def _generate(args: argparse.Namespace) -> None:
     count = len(rows.qpos)
     geometric = rows.diagnostics.get("geometric", 0)
     print(
-        f"Proposals {rows.diagnostics.get('proposed', 0)} / geometric {geometric} / "
+        f"Base draws {rows.diagnostics.get('base_proposals', 0)} / "
+        f"proposals {rows.diagnostics.get('proposed', 0)} / geometric {geometric} / "
         f"retained {count}\n{rows.diagnostics}",
         flush=True,
     )

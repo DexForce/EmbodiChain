@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""A UR5 with a Revo1 right hand and a validated mesh grasp."""
+"""A UR10 or UR5 with a Revo1 right hand and a validated mesh grasp."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ import json
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING
+import xml.etree.ElementTree as ET
 
 import numpy as np
 
@@ -32,6 +33,8 @@ from embodichain.extensions.robots import URRobotCfg
 from embodichain.extensions.robots.brainco.revo1 import BrainCoRevo1Cfg
 from embodichain.lab.sim.atomic_skills import ControlPartCommandProfile
 from embodichain.lab.sim.cfg import RobotCfg
+from embodichain.lab.sim.utility._gripper_setup import _hard_mimic_compliance
+from examples.sim.atomic_skill.defaults import REVO1_ARMS
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
@@ -68,7 +71,7 @@ class Revo1Gripper:
         )
 
 
-def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray) -> RobotCfg:
+def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray, robot: str) -> RobotCfg:
     hand = HandFK(source.fpath, active_names=source.control_parts["eef"])
     # One IK seed shared by all candidate pregrasps.
     arm = [-0.200686, -1.685317, -2.089106, 4.039072, -1.982624, 1.752506]
@@ -81,8 +84,8 @@ def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray) -> RobotCfg:
     passive = [j for j in hand.full_names if j not in hand.active_names]
     cfg = URRobotCfg.from_dict(
         {
-            "robot_type": "ur5",
-            "uid": "ur5_revo1",
+            "robot_type": robot,
+            "uid": f"{robot}_revo1",
             "urdf_cfg": {
                 "components": [
                     {
@@ -93,6 +96,11 @@ def _robot_cfg(source: BrainCoRevo1Cfg, pregrasp: np.ndarray) -> RobotCfg:
                 ]
             },
             "control_parts": {"eef": list(hand.active_names)},
+            # Passive followers must have the same loaded response as the
+            # validation hand. Only the independent coordinates are driven.
+            "mimic_compliance": _hard_mimic_compliance(
+                ET.parse(source.fpath).getroot()
+            ),
             "solver_cfg": {"arm": {"tcp": ee_from_palm}},
             "root_props": {
                 "fixed_base": True,
@@ -169,17 +177,20 @@ def _check_validation(
 
 
 def load_revo1_gripper(
-    grasps: str | Path, candidate_id: int | None = None
+    grasps: str | Path, candidate_id: int | None = None, *, robot: str = "ur10"
 ) -> Revo1Gripper:
     """Load a mesh and its paired commands from a validation archive.
 
     Args:
         grasps: Right-hand validated.npz beside its trials and candidate files.
         candidate_id: Original generator ID. Defaults to the first validated row.
+        robot: UR arm to mount the right hand on, either ``ur10`` or ``ur5``.
 
     Returns:
         A mounted hand configuration and one verified palm pose and command set.
     """
+    if robot not in REVO1_ARMS:
+        raise ValueError(f"Revo1 requires an arm in {REVO1_ARMS}, got {robot!r}")
     source = BrainCoRevo1Cfg.from_dict({"side": "right"})
     joints = tuple(source.control_parts["eef"])
     path = Path(grasps).expanduser()
@@ -224,7 +235,7 @@ def load_revo1_gripper(
         target = data["target_qpos"][row, order]
 
     return Revo1Gripper(
-        robot_cfg=_robot_cfg(source, pregrasp),
+        robot_cfg=_robot_cfg(source, pregrasp, robot),
         candidate_id=candidate_id,
         object_from_tcp=pose,
         measured_object_from_tcp=held,

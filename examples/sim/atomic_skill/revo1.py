@@ -37,6 +37,7 @@ from embodichain.lab.sim.atomic_skills import (
     create_simulation_atomic_skill_engine,
 )
 from examples.sim.atomic_skill._revo1_scene import Revo1Scene
+from examples.sim.atomic_skill.defaults import _revo1_sampling_args
 from examples.sim.atomic_skill.revo1_gripper import Revo1Gripper, load_revo1_gripper
 from examples.sim.atomic_skill.support import create_tutorial_motion_generator
 
@@ -68,6 +69,7 @@ def _sample_grasps(args: argparse.Namespace, out: Path) -> Path:
         "scripts.tutorials.grasp.dexterous_grasp_generator",
         "--headless",
         *source,
+        *_revo1_sampling_args(args),
         "--seed",
         str(getattr(args, "sampling_seed", 0)),
         "--preload-ratio",
@@ -91,7 +93,7 @@ def _validated_gripper(args: argparse.Namespace) -> Revo1Gripper:
         archive = (
             Path(args.grasps) if args.grasps is not None else _sample_grasps(args, out)
         )
-        gripper = load_revo1_gripper(archive, args.candidate_id)
+        gripper = load_revo1_gripper(archive, args.candidate_id, robot=args.robot)
     except Exception as exc:
         result = dict(success=False, stage="grasp_validation", reason=str(exc))
         (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -104,7 +106,7 @@ def _validated_gripper(args: argparse.Namespace) -> Revo1Gripper:
 
 
 def run(args: argparse.Namespace) -> None:
-    """Run the UR5 + Revo1 preset from the pickup or place example."""
+    """Run the selected UR arm and Revo1 from the pickup or place example."""
     # -- PickUp --
     gripper = _validated_gripper(args)
     pre_grasp_distance = 0.08

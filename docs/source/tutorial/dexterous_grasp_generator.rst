@@ -4,7 +4,7 @@ Dexterous grasp generation with Revo1
 Use a mesh and the right BrainCo Revo1 URDF to generate paired hand poses
 and finger joint positions. The geometric search runs without a physics
 scene. The tutorial then mounts the independent hand on a translation stage
-and tests each candidate with a dynamic object. The test covers retention
+and tests the retained candidates with a dynamic object. The test covers retention
 by the hand. A mounted arm still needs an approach path and reachable IK.
 
 Run the tutorial
@@ -61,8 +61,69 @@ Run without a browser, then inspect the same trials later.
    python -m scripts.tutorials.grasp.dexterous_grasp_generator \
        --replay outputs/revo1/box
 
-Use ``--geometry-only`` for a preview without physics. These rows are
-unverified. Choose a separate output directory for this mode.
+To count distinct pose and joint combinations without starting physics
+or a browser, use a separate output directory for the geometry search.
+
+.. code-block:: bash
+
+   python -m scripts.tutorials.grasp.dexterous_grasp_generator \
+       --object cylinder --count 96 --seed 19 --geometry-only --headless \
+       --out outputs/revo1/cylinder_geometry
+
+Read the ``retained`` count after geometric checks and deduplication.
+Each row pairs one palm pose with its own finger commands. The count
+depends on the mesh, proposal budget and seed. These rows are unverified.
+
+.. code-block:: python
+
+   import numpy as np
+
+   with np.load("outputs/revo1/cylinder_geometry/candidates.npz") as data:
+       print(len(data["candidate_ids"]), data["joint_names"])
+       for cid, palm, contact, target in zip(
+           data["candidate_ids"], data["object_from_palm"],
+           data["contact_qpos"], data["target_qpos"], strict=True,
+       ):
+           print(cid, palm, contact, target)
+
+Sample several approaches per point pair
+-----------------------------------------
+
+The tutorial draws 96 point-pair and preshape combinations by default.
+It divides these draws between side and top approaches. For each draw,
+it rotates the entire calibrated hand about the line through the two
+points. The anchor stays at the midpoint. All rotations share the same
+open posture and hand calibration. Each rotation gets its own collision
+checks and finger closure.
+
+By default, ``--approach-samples 3 --approach-angle-deg 30`` tries
+−30°, 0° and +30° around each nominal approach. One sample uses the
+nominal direction. A half-width of 180° samples a full turn without
+repeating the endpoint. To specify directions into the grasp in world
+coordinates, repeat ``--approach-direction X Y Z``. This replaces the
+side/top split. Each draw tries every requested direction projected
+perpendicular to the pair axis. Parallel directions are skipped and
+coincident rotations are merged.
+
+.. code-block:: bash
+
+   python -m scripts.tutorials.grasp.dexterous_grasp_generator \
+       --object cylinder --geometry-only --headless --count 96 --seed 19 \
+       --approach-direction 0 1 0 --approach-direction 0 0 -1 \
+       --approach-direction 1 0 0 --approach-samples 1 \
+       --out outputs/revo1/directions
+
+The open hand must stay more than ``--pregrasp-clearance`` metres
+(default 0.002) from the object along the entire 8 cm approach, including
+the pose where closure starts. This margin ends when the fingers begin
+to close. If the solver cannot certify the whole path within its step
+budget, it rejects the row and records ``approach_budget`` in the diagnostics.
+The solver also checks self-collision, table clearance and
+required fingertip contacts. The ``geometric`` count precedes joint and
+pose deduplication. ``--max-candidates`` caps the remaining rows in cost
+order. The default retains all distinct rows with ``--geometry-only`` and
+at most 32 with physics. ``--num-envs`` controls parallelism within that
+limit. Only retained rows enter the validator.
 
 Generate paired poses and postures
 -----------------------------------
@@ -86,7 +147,9 @@ Generate paired poses and postures
        hand_urdf=urdf,
        hand_cfg=hand,
        algorithm_cfg=DexterousGraspPoseGeneratorCfg(
-           seed=19, proposal_count=96, max_candidates=96,
+           seed=19, proposal_count=96, max_candidates=32,
+           approach_direction_samples=3, approach_deviation_angle=np.pi / 6,
+           pregrasp_clearance_m=0.002,
            side_axis=(0., 0., 1.), include_top_down=True,
            approach_tolerance_deg=180.,
            center_radius_m=0.018, approach_distance_m=0.08,
@@ -116,6 +179,17 @@ Both cycle through the same resolved templates before joint ranking and
 deduplication. The generator checks an 8 cm approach and reserves 2 mm above
 the table at the mesh minimum for settling.
 
+The library defaults to a single roll and zero extra object clearance.
+With ``approach_direction`` of shape ``(3,)`` or ``(B, 3)``, the configured
+side/top settings apply. Pass ``(1, K, 3)`` to share K explicit directions
+across objects, or ``(B, K, 3)`` for separate sets. For one object with
+K > 1, ``(K, 3)`` also works.
+
+* ``pair_id`` indexes the pairs returned by ``prepare_mesh()``. The tutorial
+  stores those two seed points in ``sampled_pair``. The actual contact
+  points follow from closing the fingers. ``approach_id`` indexes the
+  requested direction (zero in automatic mode) and ``roll_rad`` gives
+  the rotation about the axis from the first seed point to the second.
 * ``preshape_id`` is the zero-based template index. The Boolean ``top_down``
   flags proposals from the top branch of the mixed sampler. The viewer
   shows the sampling mode, template and geometric contact count.
@@ -258,12 +332,13 @@ batching, replay and export workflow.
 
 .. _revo1-cylinder-pickup:
 
-Pick up a validated mesh with a UR5
+Pick up a validated mesh with a UR10
 ------------------------------------
 
 The Atomic Skill example samples multiple object-relative palm poses and
-their joint targets before constructing the UR5 scene. Run it from the same
-checkout with the right Revo1 hand and Default physics on CUDA.
+their joint targets before constructing the UR10 scene. Run it from the same
+checkout with the right Revo1 hand and Default physics on CUDA. Select
+``--robot ur5`` to use a UR5 with the same palm mount and motion settings.
 
 .. code-block:: bash
 
@@ -275,8 +350,10 @@ Choose ``--object cylinder`` (default), ``--object box``, ``--object cube`` or
 ``--mesh PATH``. Only mesh construction varies. Each run uses a fresh
 ``grasps-*`` directory under the output directory. The example starts the
 same headless sampler and validator in a separate process to release the
-validation world before creating the arm. The proposal budget defaults to
-96. Up to 32 candidates are tested in parallel. The arm uses one environment.
+validation world before creating the arm. Use ``--grasp-count`` for the
+base draw count (called ``--count`` in the sampler). The same direction,
+roll, clearance and candidate limit options apply. By default the validator
+tests at most 32 rows in parallel. The arm uses one environment.
 
 Only complete trials that passed lift, disturbance and hold without hand
 contact with the table are eligible. The first passing row in cost order
@@ -288,7 +365,28 @@ No built-in pose is substituted. An eligible grasp can still fail on the arm.
 ``pickup`` attempts a lift and a 1.2 second hold. ``place`` adds transport,
 release, withdrawal and a 1.2 second settling check. Use
 ``--headless --renderer no-render`` for unattended runs.
-``python -m scripts.tutorials.grasp.revo1_pick_place`` is a shortcut for place.
+
+The Python shortcut defaults to headless ``place``. Use ``--window`` to watch
+the UR10 in the native viewer with real-time pacing. The window opens after
+hand validation and arm planning. The first command attempts a lift
+and hold. The second also attempts transport and placement.
+
+.. code-block:: bash
+
+   python scripts/tutorials/grasp/revo1_pick_place.py --window --skill pickup \
+       --object cylinder --seed 19 --out outputs/revo1/cylinder_pickup
+   python scripts/tutorials/grasp/revo1_pick_place.py --window --skill place \
+       --robot ur10 --object cylinder --seed 19 --grasp-count 96 \
+       --approach-direction 0 1 0 --approach-direction 0 0 -1 \
+       --approach-direction 1 0 0 --approach-samples 3 --max-candidates 8 \
+       --out outputs/revo1/cylinder_place
+
+Changing the sampling options can change the poses associated with
+candidate IDs. Compare IDs only within a single run. If the hand passes
+validation but the object stays on
+the table, check ``robot_table`` and ``robot_object`` in the arm trajectory's
+``contacts`` array using ``contact_names``. The hand-only scene does not
+check clearance for the UR10 links.
 
 To reuse a validation, supply ``--grasps`` alone as the source. Keep
 ``trials.json`` and ``candidates.npz`` alongside ``validated.npz``. The loader
@@ -306,7 +404,10 @@ In ``examples/sim/atomic_skill/revo1.py``, ``GraspGoal`` identifies the
 settled object. ``PickUpOptions.fixed_object_to_eef`` takes the selected
 ``object_from_tcp`` transform. The IK tool frame is the palm root.
 ``revo1_gripper.py`` maps the six active joints by name to the ``eef``
-control part. The four mimic joints follow passively.
+control part. On the Default backend the validation stage and mounted hand
+both use hard coupling for the four passive followers. The URDF defines
+the multipliers and offsets. A compliant follower can bend differently
+under load even when the active joint targets match exactly.
 
 .. list-table::
    :header-rows: 1
@@ -330,7 +431,8 @@ closes over 40 steps, holds the final command for 20 steps and lifts 10 cm.
 For ``place``, the target lies 12 cm along world +Y. The example uses
 ``measured_object_from_tcp`` from the same validated row to account for
 how the object settled in the hand. Multiplying the desired object pose
-by this transform gives the palm target at release. After opening,
+at the support height by this transform gives the palm target at release.
+The open-hand approach margin does not raise the placement target. After opening,
 ``MoveEndEffector`` withdraws the hand while clearing the table.
 
 The example compiles all requested skills before playback. Adaptive
@@ -345,5 +447,48 @@ Look in ``/tmp/atomic-skill/pickup`` or ``/tmp/atomic-skill/place``, or set
 reports the physical checks. ``trajectory.npz`` stores per-step poses,
 joint measurements, commands and contacts. Check for opposing finger
 contact during lift and a stable, supported object after release.
+For ``place`` runs that reach the opening phase, ``result.json`` also
+reports ``pre_release``. Compare ``opposing_contact_frames`` and
+``carry_frames`` and inspect ``unsupported_loss_frames`` for any samples
+with neither hand nor table contact. Check ``complete_evidence`` first.
+The last transport frame supplies the horizontal error, tilt, support
+contact and signed gap between the lowest mesh vertex and the table.
+These measurements exclude opening, withdrawal and settling.
+
 A successful hand-only trial can still fail on the arm if the TCP is out
 of reach or the robot touches the table.
+
+Compare pickup videos across objects
+------------------------------------
+
+Run the gallery on a CUDA machine with the hybrid renderer. It validates
+the hand once per object, then records a separate UR10 pickup for each of
+the first three passing rows in archive order. All objects use the same
+pickup policy. Reduce ``--poses`` to limit the number of arm simulations.
+
+.. code-block:: bash
+
+   python scripts/tutorials/grasp/revo1_grasp_gallery.py \
+       --objects cylinder cube box --poses 3 --seed 19
+
+The script opens a self-contained ``index.html`` in your browser. Copy just
+this file to replay the videos offline. Select an object and a candidate ID
+to inspect its lift height, palm transform and target joint angles. Use the
+arrow buttons to move across objects or leave continuous playback on.
+The pass indicator includes the hold check after the video ends. The
+gallery shows missing recordings and failed pickups separately.
+
+To reuse hand validations, including those from custom meshes, pass the
+archives together. Keep the sibling evidence files mentioned above and use
+descriptive parent directory names as the object labels. Add ``--no-open``
+to print the page location without launching a browser.
+
+.. code-block:: bash
+
+   python scripts/tutorials/grasp/revo1_grasp_gallery.py --no-open \
+       --grasps outputs/revo1/cylinder/validated.npz outputs/revo1/cube/validated.npz \
+       --poses 2 --out outputs/revo1/gallery
+
+Each invocation creates a fresh ``run-*`` directory. The numbered subdirectories
+follow input order starting at ``00``. Each candidate directory holds the arm
+run log, video and physical measurements when available.

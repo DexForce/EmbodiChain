@@ -167,6 +167,11 @@ poses, including a different pose in each arena.
 
 For independent fingers, `DexterousGraspPoseGenerator` returns object-relative
 palm and TCP frames, world TCPs and matching active-joint contact postures.
+A world direction per object preserves the configured side/top sampler.
+Explicit `(B, K, 3)` or shared `(1, K, 3)` directions replace that split.
+Each pair and preshape draw can pivot around the pair axis. The geometry
+solver checks the open hand and straight approach against the target before
+closure. Ranking, deduplication and the candidate cap precede physics.
 `GraspValidator.for_dexterous_hand().validate_joint_targets()` consumes the
 object-relative TCP and each row's named pregrasp, contact and preloaded
 targets. It aggregates contact links into two opposing groups and keeps

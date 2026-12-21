@@ -359,6 +359,7 @@ class DexterousHand:
         end: np.ndarray,
         displacement: np.ndarray,
         plane: np.ndarray | None,
+        clearance: float,
     ) -> None:
         if displacement.shape != (3,) or not np.isfinite(displacement).all():
             raise ValueError("approach must be a finite translation vector")
@@ -373,7 +374,11 @@ class DexterousHand:
         remaining = distance
         direction = displacement / distance
         for _ in range(192):
-            gap = self._nearest(target, poses, tuple(self.parts)).gap
+            nearest = self._nearest(target, poses, tuple(self.parts))
+            # Advance only by the distance outside the requested envelope.
+            gap = nearest.gap - clearance
+            if clearance > 0 and gap <= 1e-10:
+                raise GraspRejected("approach_clearance:" + nearest.link)
             if gap >= remaining:
                 return
             remaining -= 0.9 * gap
@@ -428,6 +433,7 @@ class DexterousHand:
         *,
         support_plane: np.ndarray | None = None,
         approach: np.ndarray | None = None,
+        pregrasp_clearance_m: float = 0.0,
         additional_contacts: tuple[str, ...] = (),
         required_tip_groups: tuple[tuple[str, ...], ...] = (),
     ) -> tuple[np.ndarray, list[ContactHit]]:
@@ -446,6 +452,9 @@ class DexterousHand:
                 must remain on the side n dot x + d > 0.
             approach: Optional translation from start to pregrasp in the
                 object frame, in metres. The hand maintains q_pre throughout.
+            pregrasp_clearance_m: Optional positive separation from the object
+                for all open hand links at the grasp pose and along the approach.
+                This margin ends when the fingers start closing.
             additional_contacts: Other links allowed within contact tolerance
                 at the final posture, including a static palm. Earlier
                 obstruction of a moving finger still disqualifies the grasp.
@@ -503,12 +512,22 @@ class DexterousHand:
                 or np.linalg.norm(plane[:3]) == 0
             ):
                 raise ValueError("Expected a finite support plane with nonzero normal")
+        if not 0 <= pregrasp_clearance_m < np.inf:
+            raise ValueError("pregrasp_clearance_m must be finite and nonnegative")
         speeds = self._speeds(pre, end)
         q = pre.copy()
         poses = T @ self.kin.fk(pre)
-        for link in self.static:
-            if self._nearest(target, poses, (link,)).gap <= tol and link not in extra:
-                raise GraspRejected("palm_precontact")
+        if pregrasp_clearance_m:
+            nearest = self._nearest(target, poses, tuple(self.parts))
+            if nearest.gap <= pregrasp_clearance_m:
+                raise GraspRejected("pregrasp_clearance:" + nearest.link)
+        if pregrasp_clearance_m < tol:
+            for link in self.static:
+                if (
+                    self._nearest(target, poses, (link,)).gap <= tol
+                    and link not in extra
+                ):
+                    raise GraspRejected("palm_precontact")
         if not target.convex:
             # A pure mesh distance is unsigned for a hull entirely inside a solid.
             centers = np.vstack(
@@ -521,7 +540,9 @@ class DexterousHand:
             if target.mesh.contains(centers).any():
                 raise GraspRejected("contained_pregrasp")
         if approach is not None:
-            self._check_approach(target, poses, np.asarray(approach, float), plane)
+            self._check_approach(
+                target, poses, np.asarray(approach, float), plane, pregrasp_clearance_m
+            )
         alpha = np.zeros(len(self.fingers))
         missed = set()
         live = set(range(len(self.fingers)))

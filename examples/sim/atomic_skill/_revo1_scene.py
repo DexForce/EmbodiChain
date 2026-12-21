@@ -49,7 +49,7 @@ from examples.sim.atomic_skill.support import (
 __all__ = ["Revo1Scene"]
 
 _SUPPORT = (0.55, 0.0, 0.18)
-_CAMERA = ((1.02, -0.75, 0.72), (0.34, 0.02, 0.27), (0.0, 0.0, 1.0))
+_CAMERA = ((1.18, 0.32, 0.56), (0.48, 0.035, 0.30), (0.0, 0.0, 1.0))
 
 
 def _scene(sim: SimulationManager, gripper: Revo1Gripper):
@@ -176,11 +176,12 @@ class Revo1Scene:
         self.sim.disable_gizmo(robot.uid)
 
     def release_pose(self, offset_y: float) -> torch.Tensor:
-        """Map the desired object position to the paired palm pose."""
+        """Map the supported object pose to the palm using the measured grip."""
         self.place_target[1] = float(self.start[1, 3]) + offset_y
+        # The mesh minimum already sets the resting height. An extra vertical
+        # offset can leave the object unsupported when the fingers open.
         release = self.start.new_tensor(self.gripper.measured_object_from_tcp)
         release[:3, 3] += release.new_tensor(self.place_target)
-        release[2, 3] += 0.002
         return release
 
     @staticmethod
@@ -286,6 +287,9 @@ class Revo1Scene:
         return wait
 
     def _report(self, result, run):
+        if "place.release" in self.phases:
+            # Preserve the transport evidence even if a later release check aborts.
+            result["pre_release"] = _pre_release(self.out, self.gripper.mesh_vertices)
         text = json.dumps(result, indent=2, allow_nan=False)
         (self.out / "result.json").write_text(text + "\n")
         print(text, flush=True)
@@ -367,6 +371,36 @@ class Revo1Scene:
             target_qpos=self.gripper.target_qpos,
             place_target=self.place_target,
             **self.table,
+        )
+
+
+def _pre_release(out: Path, vertices: np.ndarray) -> dict:
+    """Measure transport through the last sample before opening the hand."""
+    with np.load(out / "trajectory.npz", allow_pickle=False) as data:
+        phases = data["phase"]
+        carry = phases == "place.approach"
+        if not carry.any():
+            return {"complete_evidence": False}
+        contacts = data["contacts"][carry]
+        thumb, fingers, touching, table, robot_table, missing = contacts.T
+        poses = data["world_from_object"][carry]
+        if not np.isfinite(poses).all():
+            return {"complete_evidence": False}
+        pose = poses[-1]
+        # Use the transformed mesh minimum. A tilted object's origin can sit
+        # above the requested height even when one edge is on the table.
+        bottom = (vertices @ pose[2, :3]).min() + pose[2, 3]
+        xy_error = np.linalg.norm(pose[:2, 3] - data["place_target"][:2])
+        return dict(
+            complete_evidence=not missing.any(),
+            carry_frames=len(touching),
+            opposing_contact_frames=int((thumb & fingers & ~missing).sum()),
+            unsupported_loss_frames=int((~touching & ~table & ~missing).sum()),
+            robot_table_frames=int(robot_table.sum()),
+            supported=bool(table[-1]),
+            mesh_gap_mm=float((bottom - data["table_z"]) * 1000),
+            xy_error_mm=float(xy_error * 1000),
+            tilt_deg=float(np.degrees(np.arccos(np.clip(pose[2, 2], -1, 1)))),
         )
 
 

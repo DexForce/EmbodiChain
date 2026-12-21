@@ -124,31 +124,93 @@ def _templates(hand: DexterousHand, cfg: DexterousHandCfg) -> list[_Template]:
     return result
 
 
+@dataclass(frozen=True, slots=True)
+class _Variant:
+    direction_id: int
+    roll: float
+    pose: np.ndarray
+    approach: np.ndarray
+    alignment: float
+
+
+def _roll_angles(cfg: DexterousGraspPoseGeneratorCfg) -> np.ndarray:
+    """Include the nominal approach for odd counts, without repeating a full turn."""
+    n, limit = cfg.approach_direction_samples, cfg.approach_deviation_angle
+    if n == 1 or limit == 0:
+        return np.zeros(1)
+    if limit == np.pi:
+        return np.arange(n) * (2 * np.pi / n)
+    return np.linspace(-limit, limit, n)
+
+
+def _variants(
+    axis: np.ndarray,
+    midpoint: np.ndarray,
+    frames: list[tuple[int, np.ndarray, np.ndarray]],
+    rolls: np.ndarray,
+    palm_rotation: np.ndarray,
+    offset: np.ndarray,
+    palm_approach: np.ndarray,
+) -> Iterator[_Variant]:
+    """Pivot the complete calibrated hand around the line through the pair."""
+    distinct: dict[tuple[float, ...], _Variant] = {}
+    for direction_id, direction, normal in frames:
+        tangent = np.cross(normal, axis)
+        for angle in rolls:
+            # Apply the roll in the pair frame, before the shared hand alignment.
+            c, s = np.cos(angle), np.sin(angle)
+            z = c * normal - s * tangent
+            y = c * tangent + s * normal
+            pose = np.eye(4)
+            rotation = np.column_stack((axis, y, z)) @ palm_rotation
+            pose[:3, :3] = rotation
+            pose[:3, 3] = midpoint - rotation @ offset
+            approach = rotation @ palm_approach
+            variant = _Variant(
+                direction_id,
+                float(angle),
+                pose,
+                approach,
+                float(np.clip(approach @ direction, -1.0, 1.0)),
+            )
+            if len(frames) == 1:
+                yield variant
+                continue
+            # Coincident projections can have very different alignment errors.
+            # Match against the best request before the angular acceptance check.
+            key = tuple(z.round(12))
+            if key not in distinct or variant.alignment > distinct[key].alignment:
+                distinct[key] = variant
+    yield from distinct.values()
+
+
 def _proposals(
     target: GraspTarget,
     pairs: np.ndarray,
     hand: DexterousHandCfg,
     cfg: DexterousGraspPoseGeneratorCfg,
-    direction: np.ndarray,
+    directions: np.ndarray,
     region: np.ndarray | None,
     *,
     top_down: bool = False,
-) -> Iterator[tuple[int, np.ndarray, np.ndarray, float]]:
-    """Yield preshape, palm transform, approach axis and object-frame cost."""
+) -> Iterator[tuple[int, int, float, Iterator[_Variant]]]:
+    """Draw a pair and hand alignment once, then stream its approach variants."""
     center = target.bounds.mean(0)
     mids = pairs.mean(1)
     axes = pairs[:, 1] - pairs[:, 0]
     axes /= np.linalg.norm(axes, axis=1, keepdims=True)
-    if cfg.side_axis is None or top_down:
-        z = direction - (axes @ direction)[:, None] * axes
-    else:
-        z = np.cross(_unit(cfg.side_axis), axes)
+    # Explicit direction sets replace the automatic side/top split.
+    automatic = directions.ndim == 1
+    side = automatic and cfg.side_axis is not None and not top_down
+    directions = np.atleast_2d(directions)
+    side_axis = _unit(cfg.side_axis) if side else None
     dist = np.linalg.norm(mids - center, axis=1)
-    lengths = np.linalg.norm(z, axis=1)
-    eligible = lengths > 1.0e-8
-    if top_down:
-        # Near-vertical pairs would project a top approach onto the side.
-        eligible &= lengths >= np.cos(np.pi / 4)
+    eligible = np.zeros(len(axes), dtype=bool)
+    # Avoid materializing the product of all mesh pairs and all directions.
+    for direction in directions:
+        ref = side_axis if side else direction
+        lengths = np.linalg.norm(np.cross(ref, axes), axis=1)
+        eligible |= lengths >= np.cos(np.pi / 4) if top_down else lengths > 1.0e-8
     if region is not None:
         projection = target.mesh.vertices @ region
         eligible &= mids @ region > 0.5 * (projection.min() + projection.max())
@@ -159,28 +221,32 @@ def _proposals(
         return
     rng = np.random.default_rng([cfg.seed, int(top_down)])
     count = cfg.proposal_count
-    if cfg.include_top_down:
+    if automatic and cfg.include_top_down:
         count = (count + int(not top_down)) // 2
     selected = rng.choice(valid, count, replace=len(valid) < count)
     calibration = np.asarray(hand.palm_from_contact_frame)
     jitter = np.asarray(hand.offset_jitter_m)
     scale = np.linalg.norm(np.ptp(target.bounds, axis=0)) * 0.5
+    rolls = _roll_angles(cfg)
     for i, index in enumerate(selected):
         template_id = i % len(hand.preshapes)
         template = hand.preshapes[template_id]
         x = axes[index]
-        normal = z[index] / lengths[index]
-        base = np.column_stack([x, np.cross(normal, x), normal]) @ calibration[:3, :3].T
+        frames = []
+        for j, direction in enumerate(directions):
+            z = np.cross(side_axis, x) if side else direction - (x @ direction) * x
+            length = np.linalg.norm(z)
+            if length > 1.0e-8:
+                frames.append((j, direction, z / length))
         angles = (
             rng.uniform(hand.rotation_min_rad, hand.rotation_max_rad)
             + template.rotation_rad
         )
-        rotation = base @ Rotation.from_euler("yxz", angles[[1, 0, 2]]).as_matrix()
+        rotation = (
+            calibration[:3, :3].T
+            @ Rotation.from_euler("yxz", angles[[1, 0, 2]]).as_matrix()
+        )
         offset = calibration[:3, 3] + template.offset_m + rng.uniform(-jitter, jitter)
-        pose = np.eye(4)
-        pose[:3, :3] = rotation
-        pose[:3, 3] = mids[index] - rotation @ offset
-        approach = rotation @ calibration[:3, 2]
-        alignment = np.clip(approach @ direction, -1.0, 1.0)
-        cost = 0.5 * (1 - alignment) + dist[index] / scale
-        yield template_id, pose, approach, float(cost)
+        yield template_id, int(index), dist[index] / scale, _variants(
+            x, mids[index], frames, rolls, rotation, offset, calibration[:3, 2]
+        )

@@ -1151,6 +1151,16 @@ def test_all_atomic_skill_tutorials_accept_both_robot_choices(
     assert trapezoidal_args.planner == "trapezoidal"
 
 
+@pytest.mark.parametrize("module_name", ("pickup", "place"))
+def test_standalone_revo1_defaults_to_ur10_and_accepts_ur5(module_name: str) -> None:
+    module = importlib.import_module(f"examples.sim.atomic_skill.{module_name}")
+    argv = [f"{module_name}.py", "--gripper", "revo1"]
+    with patch("sys.argv", argv):
+        assert module.parse_arguments().robot == "ur10"
+    with patch("sys.argv", [*argv, "--robot", "ur5"]):
+        assert module.parse_arguments().robot == "ur5"
+
+
 def test_place_tutorial_registers_pick_object_with_simulation_engine_factory() -> None:
     module = importlib.import_module("examples.sim.atomic_skill.place")
     args = Namespace(

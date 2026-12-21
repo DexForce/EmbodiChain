@@ -85,6 +85,7 @@ def parse_arguments() -> argparse.Namespace:
     """Parse command-line arguments for the Place tutorial."""
     parser = create_tutorial_argument_parser(
         "Pick up a cube and place it at a target pose.",
+        default_robot=None,
         features=("grasp_sampling", "trajectory_variants", "visualize_axes"),
     )
     parser.add_argument(

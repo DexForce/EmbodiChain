@@ -118,6 +118,7 @@ class DexterousGraspPoseGeneratorCfg:
 
     sample_count: int = 1024
     proposal_count: int = 96
+    """Number of base pair and preshape draws before approach expansion."""
     max_candidates: int = 50
     seed: int = 0
     ray_deviation_angle: float = 0.08
@@ -138,11 +139,19 @@ class DexterousGraspPoseGeneratorCfg:
     nms_joint_tolerance: float = 0.02
     include_top_down: bool = False
     """Share the proposal budget between side approaches and negative side_axis."""
+    approach_direction_samples: int = 1
+    """Number of rolls around each sampled pair for each requested approach."""
+    approach_deviation_angle: float = np.pi / 6
+    """Half-width of the roll interval in radians. One sample uses zero roll."""
+
+    pregrasp_clearance_m: float = 0.0
+    """Minimum object clearance of the open hand up to the start of closure."""
 
     def __post_init__(self) -> None:
         for name in (
             "sample_count",
             "proposal_count",
+            "approach_direction_samples",
             "max_candidates",
             "hull_count",
             "self_steps",
@@ -156,10 +165,12 @@ class DexterousGraspPoseGeneratorCfg:
                 raise ValueError(f"Invalid {name}: {value}")
         for name in (
             "approach_distance_m",
+            "pregrasp_clearance_m",
             "nms_distance_m",
             "nms_angle_rad",
             "nms_joint_tolerance",
             "approach_tolerance_deg",
+            "approach_deviation_angle",
             "ray_deviation_angle",
             "contact_tolerance_m",
         ):
@@ -170,6 +181,7 @@ class DexterousGraspPoseGeneratorCfg:
             raise ValueError("include_top_down requires side_axis")
         if (
             self.approach_tolerance_deg > 180
+            or self.approach_deviation_angle > np.pi
             or self.ray_deviation_angle > np.pi
             or self.nms_angle_rad > np.pi
         ):

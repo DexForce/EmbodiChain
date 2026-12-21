@@ -197,6 +197,10 @@ def _show(
                 result = f"Failed at {trial['failure_stage']}"
             if "top_down" in data:
                 approach = "Top" if data["top_down"][i] else "Side"
+                if data.get("explicit_directions", False):
+                    approach = f"Direction {data['approach_id'][i]}"
+                if "roll_rad" in data:
+                    approach += f" · roll {np.rad2deg(data['roll_rad'][i]):.1f}° · pair {data['pair_id'][i]}"
                 result += f" · {approach} · preshape {data['preshape_id'][i]}"
             details.content = (
                 f"**{result}**  \n"

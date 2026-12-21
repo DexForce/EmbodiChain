@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Shared physical mounting and headless preparation for parallel-jaw hands."""
+"""Physical mounting and validation setup for grippers and dexterous hands."""
 
 from __future__ import annotations
 
@@ -157,6 +157,15 @@ def _gripper_cfg(
     return cfg
 
 
+def _hard_mimic_compliance(root: ET.Element) -> dict[str, MimicComplianceCfg]:
+    """Use the same URDF follower constraints on a validation stage and a robot."""
+    masters = {mimic.attrib["joint"] for mimic in root.findall("joint/mimic")}
+    return {
+        name: MimicComplianceCfg(natural_frequency=0.0, damping_ratio=0.0)
+        for name in sorted(masters)
+    }
+
+
 def _stage(
     hand, directory, physics, close_qpos=None, *, open_qpos=None, palm_link=None
 ):
@@ -219,11 +228,7 @@ def _stage(
                     )
         hand.joint_commands[action] = command
     if physics == "default":
-        masters = {mimic.attrib["joint"] for mimic in root.findall("joint/mimic")}
-        hand.mimic_compliance = {
-            name: MimicComplianceCfg(natural_frequency=0.0, damping_ratio=0.0)
-            for name in sorted(masters)
-        }
+        hand.mimic_compliance = _hard_mimic_compliance(root)
     children = {joint.find("child").get("link") for joint in root.findall("joint")}
     (mount,) = [
         link.get("name")

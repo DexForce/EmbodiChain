@@ -177,7 +177,16 @@ terminal hold and ``run_tutorial()`` resource-cleanup boundary.
 PickUp with a configured Revo1 hand
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The UR5 example first samples multiple palm poses and joint commands.
+The right Revo1 hand uses a UR10 by default. Select ``--robot ur5`` to run
+the same example with a UR5. The arm selection sets the robot model and IK
+solver. Both use the same palm mount and motion settings.
+The example draws 96 point pairs with hand preshapes and tries three
+rotations about each pair. Repeat ``--approach-direction X Y Z`` to set
+world approach directions. Use ``--grasp-count``, ``--approach-samples``
+and ``--approach-angle-deg`` to change the draws, roll count and half-width.
+The open hand needs 2 mm of object clearance during approach by default
+(``--pregrasp-clearance`` in metres). The best distinct candidates after
+geometric checks proceed to physics (``--max-candidates``, default 32).
 A headless Revo1 validator tests lift, disturbance and hold. The arm only
 receives a passing candidate. If none pass, the example ends before PickUp.
 Both commands use Default physics on CUDA. Add
@@ -205,8 +214,11 @@ the same grasp's object-relative tool pose.
 palm relative to it. When ``scene.execute(engine, pick)`` runs, the fingers
 move from ``open`` to ``contact``, then to ``grasp`` for preload.
 For ``place``, the example uses the held palm pose measured by the grasp
-validator to plan release. It compiles the full motion before playback and
-checks physical contact at lift and release. See :ref:`revo1-cylinder-pickup`
+validator to plan release at support height. The arm and validation stage
+use the same hard coupling for the passive URDF mimic joints. The example
+compiles the full motion before playback, checks physical contact at lift
+and release and reports transport separately in ``result.json`` under
+``pre_release``. See :ref:`revo1-cylinder-pickup`
 to supply another grasp and inspect the results.
 
 Two arms: one HandOver invocation
