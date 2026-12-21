@@ -96,6 +96,16 @@ TASK_CONFIGS = (
         ("shac", "ahac", "ppo"),
     ),
     (
+        "DiffCartPoleShowcase-v1",
+        TASKS_ROOT / "classic_control" / "diff_cartpole_showcase",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
+        "DiffCartPoleCamera-v1",
+        TASKS_ROOT / "classic_control" / "diff_cartpole_camera",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
         "DiffCartDoublePendulum-v1",
         TASKS_ROOT / "classic_control" / "diff_double_pendulum",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -124,6 +134,8 @@ _FIXED_BASE_TASKS = frozenset(
         "DiffDexInHandCube-v1",
         "DiffBimanualFlip-v1",
         "DiffCartPole-v1",
+        "DiffCartPoleShowcase-v1",
+        "DiffCartPoleCamera-v1",
         "DiffOpenArmDrawer-v1",
         "DiffCartDoublePendulum-v1",
     }
