@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import pathlib
-import re
 import time as time  # Kept for callers that patch playback timing.
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Literal
@@ -129,7 +128,10 @@ from ._replay import (
     start_auto_play_recording,
     stop_auto_play_recording,
 )
-from ._robots import (
+from embodichain.extensions.robots._manipulation.gripper_geometry import (
+    get_hand_open_close_qpos,
+)
+from embodichain.extensions.robots._manipulation.arms import (
     _FRANKA_ARM_JOINTS as _FRANKA_ARM_JOINTS,
     _FRANKA_DEFAULT_INIT_QPOS as _FRANKA_DEFAULT_INIT_QPOS,
     _FRANKA_URDF_DIR as _FRANKA_URDF_DIR,
@@ -145,7 +147,7 @@ from ._robots import (
     create_ur5_gripper_robot_cfg,
     create_ur10_robotiq_robot_cfg,
 )
-from ._scene import (
+from embodichain.extensions.robots._manipulation.contacts import (
     broadcast_pose_batch,
     broadcast_waypoint_pose_batch,
     clone_local_pose_from_first_env,
@@ -534,70 +536,6 @@ def create_curobo_motion_generator(
                 use_cuda_graph=use_cuda_graph,
             )
         )
-    )
-
-
-def get_hand_open_close_qpos(
-    robot: Robot,
-    *,
-    hand_control_part: str = "eef",
-    close_qpos: float | Sequence[float] = DEFAULT_GRIPPER_CLOSE_QPOS,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return open and closed positions for a tutorial parallel gripper.
-
-    PGI and PGC hands use their lower position limit as the open command. A Robotiq
-    2F-140 hand is recognized from its six expanded finger/knuckle joint names;
-    its open command is zero and a scalar close magnitude is negated for the
-    three knuckle joints according to the URDF mimic directions. Supplying a
-    sequence always uses those explicit signed per-joint positions.
-
-    Args:
-        robot: Robot containing the gripper control part.
-        hand_control_part: Name of the gripper control part.
-        close_qpos: Desired scalar close magnitude or explicit per-joint closed
-            positions, clamped to joint limits.
-
-    Returns:
-        Open and closed joint-position tensors on the robot device.
-    """
-    hand_limits = robot.get_qpos_limits(name=hand_control_part)[0].to(
-        device=robot.device, dtype=torch.float32
-    )
-    hand_joint_names = tuple(robot.cfg.control_parts.get(hand_control_part, ()))
-    is_robotiq_2f_140 = len(hand_joint_names) == 6 and all(
-        re.fullmatch(ROBOTIQ_HAND_JOINT_PATTERN, joint_name)
-        for joint_name in hand_joint_names
-    )
-    if isinstance(close_qpos, Sequence) and not isinstance(close_qpos, (str, bytes)):
-        hand_close = torch.as_tensor(
-            close_qpos,
-            device=robot.device,
-            dtype=torch.float32,
-        )
-        if hand_close.shape != (hand_limits.shape[0],):
-            raise ValueError(
-                "close_qpos must contain one value per hand joint; expected "
-                f"{hand_limits.shape[0]}, got {tuple(hand_close.shape)}."
-            )
-    else:
-        hand_close = torch.full_like(hand_limits[:, 1], float(close_qpos))
-        if is_robotiq_2f_140:
-            directions = torch.tensor(
-                [
-                    -1.0 if "knuckle_joint" in joint_name else 1.0
-                    for joint_name in hand_joint_names
-                ],
-                device=robot.device,
-                dtype=torch.float32,
-            )
-            hand_close = hand_close * directions
-    hand_open = (
-        torch.zeros_like(hand_limits[:, 0]) if is_robotiq_2f_140 else hand_limits[:, 0]
-    )
-    return hand_open, torch.clamp(
-        hand_close,
-        min=hand_limits[:, 0],
-        max=hand_limits[:, 1],
     )
 
 

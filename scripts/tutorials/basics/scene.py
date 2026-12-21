@@ -40,13 +40,17 @@ SIDE = 0.05
 
 @contextmanager
 def make_sim(
-    count: int = 1, renderer: str = "no-render"
+    count: int = 1,
+    renderer: str = "no-render",
+    *,
+    physics: NewtonPhysicsCfg | None = None,
 ) -> Iterator[SimulationManager]:
-    """Create a CPU simulation with a fixed 100 Hz clock.
+    """Create a headless simulation, defaulting to a 100 Hz CPU clock.
 
     Args:
         count: Number of independent arenas.
-        renderer: Use Hybrid for the RGB-D lesson.
+        renderer: Use Hybrid for RGB-D or OfflineRT for recording.
+        physics: Optional physics configuration for the CUDA experiment.
 
     Yields:
         A headless manager that owns the scene for this exercise.
@@ -56,12 +60,14 @@ def make_sim(
             headless=True,
             startup_summary="off",
             enable_ground_plane=False,
-            device="cpu",
             num_envs=count,
             arena_space=2.0,
-            physics_dt=0.01,
-            physics_cfg=NewtonPhysicsCfg(
-                device="cpu", use_cuda_graph=False, solver_cfg={"solver_type": "dexuni"}
+            physics_cfg=physics
+            or NewtonPhysicsCfg(
+                physics_dt=0.01,
+                device="cpu",
+                use_cuda_graph=False,
+                solver_cfg={"solver_type": "dexuni"},
             ),
             render_cfg=RenderCfg(renderer=renderer),
             visualization=VisualizationCfg(),

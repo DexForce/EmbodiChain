@@ -36,10 +36,7 @@ from embodichain.lab.sim.motion.planners.bezier import (
     quintic_blend_segments,
 )
 from embodichain.lab.sim.motion.planners.se3 import plan_se3_line
-
-from examples.sim.motion.planners._profile_examples import plan_example
-
-_plan = plan_example
+from embodichain.lab.scripts._trajectory_profiles import plan_two_joint_profile as _plan
 
 
 def _print_tensor(name: str, value: torch.Tensor) -> None:

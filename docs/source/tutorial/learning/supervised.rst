@@ -1,43 +1,44 @@
 Behavior cloning on CPU
 ========================
 
-Learn to predict a recorded action from recent observations. This CPU lab
-uses fixed synthetic sequences and the supervised trainer. In behavior
-cloning (BC), the labels come from states already in the dataset.
+A joint is 0.4 radians short of its goal. An expert corrects 60% of the
+remaining error per step but caps each command at 0.08 radians. Can a
+network learn the cap just from observing the expert?
 
 Run the experiment
 ------------------
 
-Use a fresh output directory for each run.
+From the repository root, choose a fresh directory for the checkpoint.
 
 .. code-block:: bash
 
-   embodichain run-example learning/sl_data_source --encoder bc --output bc-run
+   python -m scripts.tutorials.learning.behavior_cloning --output bc-run
 
 Read the result
 ---------------
 
-Read the final loss and check for ``last.pt`` after 20 updates. The encoder
-flattens two observations for the network. Only the targets may use future
-actions. The loss mask excludes padding.
+The model sees 100 fixed error and command pairs. For the held-out input
+0.4, compare the initial command and learned command with **0.08 rad**.
+Inspect ``bc-run/metrics.jsonl`` for the training loss and ``last.pt`` for
+the saved learner. The simulator is never stepped in this experiment.
 
-.. literalinclude:: ../../../../examples/learning/sl_data_source/__main__.py
+.. literalinclude:: ../../../../scripts/tutorials/learning/behavior_cloning.py
    :language: python
-   :start-at: def encode_bc
-   :end-before: bridge = SequenceBatchSource
+   :start-at: error = torch.linspace
+   :end-before: policy = nn.Sequential
+   :dedent: 4
 
 Try it yourself
 ---------------
 
-Switch to ``--encoder transition --output transition-run``. Identify where the
-current action enters the input and the next observation becomes the label.
-The two losses measure different quantities.
+Repeat with ``--updates 10 --output short-run``. Try a negative error as
+the probe. Does the sign change? Does the model always stay within the cap?
+A small average error gives no guarantee about an individual command.
 
-.. dropdown:: Complete source
+Next, add a visual input in :doc:`act` or learn from new states in
+:doc:`../advanced/dagger`.
 
-   .. literalinclude:: ../../../../examples/learning/sl_data_source/__main__.py
+.. dropdown:: Complete lesson
+
+   .. literalinclude:: ../../../../scripts/tutorials/learning/behavior_cloning.py
       :language: python
-
-Next, try :doc:`act` with visual input or :doc:`../advanced/dagger` for interactive
-imitation learning. To run offline BC on the Panda arm, see
-:doc:`the comparison </examples/streaming>`.

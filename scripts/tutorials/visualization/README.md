@@ -38,8 +38,8 @@ own `--host`/`--port` options:
 
 ```bash
 python scripts/tutorials/sim/create_scene.py --viser
-python examples/sim/motion/solvers/srs_solver.py --viser
-python examples/sim/motion/workspace/analyze_joint_workspace.py --viser
+python scripts/tutorials/sim/srs_solver.py --viser
+python -m scripts.tutorials.atomic_skill.single_arm --viser
 embodichain run-task --gym_config path/to/task.ur5.yaml --viser
 ```
 
@@ -71,8 +71,8 @@ python scripts/tutorials/sim/create_softbody.py --physics newton --viser
 python scripts/tutorials/sim/create_cloth.py --physics newton --viser
 ```
 
-The Atomic Skill examples and two teaching walkthroughs receive the same
-options through `examples/sim/atomic_skill/support.py`. Gym tutorials pass the generated visualization
+The Atomic Skill walkthroughs share these options through
+`scripts/tutorials/atomic_skill/_lesson.py`. Gym tutorials pass the generated visualization
 configuration into their environment configuration. Gizmo examples accept
 `--viser`, which uses a headless simulation with browser-native transform
 controls. Omit `--viser` to use the DexSim native window instead.

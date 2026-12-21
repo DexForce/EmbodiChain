@@ -17,7 +17,7 @@
 """Teach two-participant resource binding with a complete HandOver action.
 
 Run with --is_horizontal for the PGC stick fixture, or omit it for the Robotiq
-can fixture. The runnable scene catalog lives in examples/sim/atomic_skill.
+can fixture.
 """
 
 from __future__ import annotations
@@ -38,28 +38,37 @@ from embodichain.lab.sim.atomic_skills import (
     MotionPolicy,
     create_simulation_atomic_skill_engine,
 )
-from examples.sim.atomic_skill import handover as scene
-from examples.sim.atomic_skill.support import (
-    _compile_demo,
+from embodichain.lab.sim import SimulationManager
+import argparse
+from embodichain.extensions.robots._manipulation.contacts import (
     clone_local_pose_from_first_env,
-    create_affordance_sampling_context,
     create_antipodal_semantics,
     create_parallel_jaw_grasp_pose_generator,
-    create_tutorial_motion_generator,
-    create_tutorial_simulation,
-    get_hand_open_close_qpos,
-    prepare_tutorial_scene,
-    replay_trajectory,
-    run_tutorial,
 )
+from embodichain.extensions.robots._manipulation.gripper_geometry import (
+    get_hand_open_close_qpos,
+)
+from scripts.tutorials.atomic_skill._lesson import (
+    compile_skills,
+    make_motion,
+    prepare_viewer,
+    replay,
+    skill_scene,
+)
+from scripts.tutorials.atomic_skill import _handover as scene
+from embodichain.lab.sim.atomic_skills import AffordanceSamplingContext
 
 
 def main() -> None:
     """Bind two arm/hand participants and let one skill plan their transfer."""
     args = scene.parse_arguments()
+    with skill_scene(args) as sim:
+        exercise(sim, args)
 
+
+def exercise(sim: SimulationManager, args: argparse.Namespace) -> None:
+    """Bind the resources, compile the plan and execute it."""
     # -- Scene setup --
-    sim = create_tutorial_simulation(args, arena_space=3.0)
     robot = scene.create_dual_robot(sim, args.robot, is_horizontal=args.is_horizontal)
     scene.create_support_surface(sim)
     obj = scene.create_handover_object(sim, args)
@@ -101,7 +110,7 @@ def main() -> None:
             gripper_data=model,
         )
     engine = create_simulation_atomic_skill_engine(
-        motion_generator=create_tutorial_motion_generator(robot, args.planner),
+        motion_generator=make_motion(robot, args.planner),
         scene_entities=(obj,),
         control_profiles=profiles,
         grasp_pose_generators=generators,
@@ -126,19 +135,27 @@ def main() -> None:
     )
 
     # -- Planning --
-    wait = prepare_tutorial_scene(sim, args, "Inspect both arms, then press Enter...")
+    wait = prepare_viewer(sim, args)
     context = engine.initial_context(
         control_dt=sim.sim_config.physics_dt,
-        affordance_sampling=create_affordance_sampling_context(args),
+        affordance_sampling=(
+            AffordanceSamplingContext(
+                count=args.affordance_branches,
+                seed=args.sampling_seed,
+                attempt_id=args.sampling_attempt,
+            )
+            if args.affordance_branches > 1
+            else None
+        ),
     )
-    compiled = _compile_demo(engine, args, (invocation,), context)
+    compiled = compile_skills(engine, (invocation,), context)
     if not bool(compiled.plan_success.all()):
         raise RuntimeError("The dual-arm walkthrough could not plan the transfer.")
 
     # -- Playback --
     # source/destination are action-local candidate participants. HandOver
     # chooses the nearer pickup arm and coordinates both hands inside its plan.
-    replay_trajectory(
+    replay(
         sim,
         robot,
         compiled.trajectory,
@@ -152,4 +169,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

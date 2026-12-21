@@ -28,7 +28,7 @@ from embodichain.lab.sim.motion.planners.trapezoidal_planner import (
 from embodichain.lab.sim.motion.planners.utils import PlanResult
 
 
-def plan_example(
+def plan_two_joint_profile(
     waypoints: torch.Tensor,
     profile: Literal["trapezoidal", "double_s"],
     *,

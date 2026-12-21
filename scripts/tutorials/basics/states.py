@@ -20,7 +20,13 @@ from __future__ import annotations
 
 import torch
 
+from embodichain.lab.sim.objects import RigidObject
 from scripts.tutorials.basics.scene import add_tabletop, make_sim
+
+
+def launch(cube: RigidObject) -> None:
+    """Change horizontal speed without changing the starting pose."""
+    cube.set_velocity(lin_vel=torch.tensor([[0.4, 0.0, 0.0]]))
 
 
 def main() -> None:
@@ -29,7 +35,7 @@ def main() -> None:
         cube = add_tabletop(sim)
         sim.prepare()
         start = cube.get_local_pose().clone()
-        cube.set_velocity(lin_vel=torch.tensor([[0.4, 0.0, 0.0]]))
+        launch(cube)
         sim.update(step=10)
         dx = cube.get_local_pose()[0, 0] - start[0, 0]
         print(f"After {sim.simulation_time:.2f} s: dx = {dx.item():.3f} m")

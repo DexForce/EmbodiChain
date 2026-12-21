@@ -207,8 +207,8 @@ and must equal N; `--no-expansion` requires N = 1. The old fixed-bank
 
 The same two invocations move a cube using interchangeable motion and grasp
 bindings. Use the measured task outcome and final placement error in the log.
-The first run prepares grasp labels. The earlier source command under
-`scripts/tutorials/atomic_skill/` forwards to this example.
+The first run prepares grasp labels. The independent source walkthroughs in
+`scripts/tutorials/atomic_skill/` use the same calibrated robot presets.
 
 ```bash
 embodichain run-example sim/atomic_skill/embodiment_switching --robot franka --n_sample 64 --headless --renderer no-render

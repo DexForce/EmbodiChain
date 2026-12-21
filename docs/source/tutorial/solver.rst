@@ -52,8 +52,7 @@ the translation error after computing FK on the selected solution.
 Repeat with 100 waypoints. Does the largest joint change get smaller?
 The same TCP pose can be achieved with different elbow configurations.
 
-For a single FK → IK → FK comparison run
-``embodichain run-example sim/motion/solvers/srs_solver`` with a viewer.
+Compare FK → IK → FK for one waypoint before interpolating the whole path.
 See :doc:`/overview/sim/motion/solvers/index` for solver configuration.
 
 See Also

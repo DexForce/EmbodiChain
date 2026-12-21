@@ -4,6 +4,19 @@ Control simulation states
 Launch the cube at 0.4 m/s along X. Before it lands, how far should it
 travel horizontally in 0.1 seconds?
 
+.. begin-preview
+
+.. raw:: html
+
+   <div class="tutorial-recording">
+     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/states.jpg" aria-label="The cube moves 40 mm along X before the position and velocity reset.">
+       <source src="../../_static/tutorials/fundamentals/states.mp4" type="video/mp4">
+       <a href="../../_static/tutorials/fundamentals/states.mp4">Watch the simulation</a>
+     </video>
+   </div>
+
+.. end-preview
+
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.states
@@ -17,7 +30,8 @@ starting pose with ``clone()`` so you can compare it with the later reading.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/states.py
    :language: python
-   :pyobject: main
+   :start-at: def launch(
+   :end-before: if __name__ == "__main__":
 
 The first three pose columns are X, Y and Z. In ``body_state``, four
 quaternion components follow the position, so columns ``7:10`` contain the

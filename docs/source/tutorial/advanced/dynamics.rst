@@ -1,35 +1,44 @@
-Learned dynamics and physical rollout
-=====================================
+Predict motion across an impact
+================================
 
-How far can a model predict after the last measured frame? Start with
-the :ref:`RigidFormer comparison <demo-prediction>` and look at the
-left and right spheres around a collision.
+Return to :doc:`the falling cube <../basics/scene>`. If you learn the
+velocity change from ten steps in free flight, how far can you predict
+before the model misses something important?
 
-Reproduce the comparison
-------------------------
-
-Install the RigidFormer extra on a CUDA host with camera rendering and
-FFmpeg. Use an empty output directory. This exercise loads published
-weights and a small geometry subset.
+Run the experiment
+------------------
 
 .. code-block:: bash
 
-   embodichain run-example learning/rigidformer prepare --dataset movi_sphere --assets all --limit-per-split 1
-   embodichain run-example learning/rigidformer demo --headless --output sphere-run
+   python -m scripts.tutorials.advanced.dynamics
 
 Read the result
 ---------------
 
-Newton advances the left scene. The model observes four samples, then
-rolls out freely on the right. Its visual objects do not collide with
-the physical scene. Compare ``rollout.mp4`` and the final-frame centre
-error in ``summary.json``.
+The CPU simulation supplies 41 measurements. Fit a constant change in
+vertical speed from the first ten intervals. Starting at step 10, the
+predictor uses only its own previous state. Compare both heights at
+steps 15, 25 and 40.
+
+.. literalinclude:: ../../../../scripts/tutorials/advanced/dynamics.py
+   :language: python
+   :start-at: delta_v = torch.diff
+   :end-before: if step % 5
+   :dedent: 4
+
+The fitted acceleration is close to **−9.81 m/s²**. The simulated cube
+settles near **0.425 m**. The predictor continues through the table
+because its free-flight data contained no contacts.
 
 Try it yourself
 ---------------
 
-Repeat the second command with ``--frames 25`` and a new output path.
-Compare the error at the two horizons. Are the largest discrepancies
-near a contact? A single scene cannot establish average accuracy.
-See :doc:`/resources/models/neural_dynamics/rigidformer` to train or evaluate
-on a larger corpus.
+Clamp predicted height to the resting height and zero the downward speed
+on impact. Where does the model still disagree with the simulation?
+Compare with :ref:`the RigidFormer rollout <demo-prediction>` for a
+learned model with more complex geometry.
+
+.. dropdown:: Complete lesson
+
+   .. literalinclude:: ../../../../scripts/tutorials/advanced/dynamics.py
+      :language: python

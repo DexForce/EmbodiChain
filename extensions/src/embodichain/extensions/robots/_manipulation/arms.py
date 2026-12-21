@@ -41,6 +41,7 @@ from embodichain.utils import configclass
 
 from .tcp_presets import (
     ToolPoint,
+    RobotPreset as TutorialRobot,
     sample_tool_tcp,
 )
 
@@ -48,7 +49,6 @@ if TYPE_CHECKING:
     import pytorch_kinematics as pk
 
 
-from ._arguments import TUTORIAL_ROBOTS, TutorialRobot
 from ._defaults import (
     _FRANKA_TUTORIAL_BASE_ROTATION,
     _UR_TUTORIAL_QPOS_LIMITS,
@@ -57,6 +57,8 @@ from ._defaults import (
     ROBOTIQ_2F_140_URDF_PATH,
     ROBOTIQ_HAND_JOINT_PATTERN,
 )
+
+TUTORIAL_ROBOTS = ("ur5", "franka", "ur10")
 
 
 def create_ur5_gripper_robot_cfg(
@@ -473,3 +475,6 @@ def create_tutorial_robot_cfg(
     raise ValueError(
         f"Unsupported tutorial robot {robot_type!r}; expected one of {TUTORIAL_ROBOTS}."
     )
+
+
+__all__: list[str] = []

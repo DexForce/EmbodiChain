@@ -89,7 +89,9 @@ class _Candidate:
 
 def _robot_cfg() -> RobotCfg:
     # Build the same UR5 and PGI in both modes without loading Gym in scene mode.
-    from examples.sim.atomic_skill._robots import create_ur5_gripper_robot_cfg
+    from embodichain.extensions.robots._manipulation.arms import (
+        create_ur5_gripper_robot_cfg,
+    )
 
     return create_ur5_gripper_robot_cfg(
         init_pos=[0.0, 0.0, TABLE_Z],
@@ -210,7 +212,9 @@ def _choose_grasp(
         ParallelJawGraspCollisionCfg,
     )
 
-    from examples.sim.atomic_skill.gripper_geometry import mounted_gripper_geometry
+    from embodichain.extensions.robots._manipulation.gripper_geometry import (
+        mounted_gripper_geometry,
+    )
 
     model, geometry = mounted_gripper_geometry(robot.cfg)
     mesh = trimesh.creation.box(extents=[CUBE_SIZE] * 3)

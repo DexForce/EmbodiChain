@@ -1,52 +1,52 @@
 Streaming DAgger
 ================
 
-When the learner finishes an update, which policy generated its data?
-Combine :doc:`ods` and :doc:`dagger` and trace one label from
-the producer to its first optimizer step. Use the :doc:`lab setup <index>`
-and a new output directory.
+Can a learner use a label before it reaches the archive? Combine
+:doc:`ods` and :doc:`dagger` to trace a label from the collecting policy
+to its first optimizer update. Use the :doc:`Panda setup <index>`.
 
-Run the comparison
+Run the experiment
 ------------------
 
 .. code-block:: bash
 
-   embodichain run-example learning/dagger/streaming --output panda-run --open
-
-Or :doc:`explore the recorded dashboard </examples/streaming>`. Select arena
-one, choose update 48, and press **Play**. Compare the target gap before and
-after training. The animation shows measured link origins. The score
-counts all eight held-out flange positions within 25 mm after 24 steps.
+   python -m scripts.tutorials.advanced.imitation streaming --output stream-run
 
 Follow one group
 ----------------
 
-#. At version 0, the teacher drives the first group. Training waits for it.
-#. Each later version can produce one group while the learner samples
-   archived history. After 48 updates the learner must refresh the snapshot.
-#. Read ``streaming/snapshots/events.jsonl`` below your output directory.
-   A snapshot identifies the frozen policy. An archive event identifies
-   an ODS generation. A first-update event lists distinct episode/frame pairs.
+Open ``stream-run/snapshots/events.jsonl`` and find three events.
 
-.. literalinclude:: ../../../../examples/learning/dagger/streaming/__main__.py
+#. ``snapshot`` records the frozen student sent to the worker.
+#. ``archived`` records the delivered group. The learner can now sample
+   the new data alongside earlier labels.
+#. ``first_update`` identifies episode and frame pairs used for the first
+   time. Compare its update number with the next archive event.
+
+.. literalinclude:: ../../../../scripts/tutorials/advanced/imitation.py
    :language: python
-   :start-at: result = StreamingDaggerTrainer(
+   :start-at: stream = StreamingDaggerCfg(
    :end-at: ).run()
    :dedent: 8
 
 Try it yourself
 ---------------
 
-Switch between Offline BC, Standard DAgger and Streaming DAgger. At the
-same update count, compare archive size and final error. Repeat with
-``--mode streaming --updates-per-group 12`` in a fresh directory.
+Compare the final error and archive size with :doc:`dagger`. Each snapshot
+allows up to 30 updates. Count distinct first uses. Does every archived
+frame contribute to a gradient?
 
 .. dropdown:: Why can some labels remain unused?
 
-   Training can finish before the last group arrives. Draining commits
-   it to storage with no further optimizer steps. Even earlier labels
-   might never be drawn. Check ``drained`` and ``first_uses`` in
-   ``report.json``. The streaming checkpoint supports warm start, not an
-   exact restart of a live producer.
+   Sampling may skip a frame. In addition, the final drain can archive a
+   pending group after the last optimizer step. Check the printed drain
+   count and compare it with the total of 192 labels.
 
-Next, move from online data loops to differentiable models in :doc:`train through FK <fk>`.
+The :doc:`Streaming DAgger dashboard </examples/streaming>` extends this
+idea to a three-joint reach with eight arenas and measured flange paths.
+Next, :doc:`train through FK <fk>`.
+
+.. dropdown:: Complete lesson
+
+   .. literalinclude:: ../../../../scripts/tutorials/advanced/imitation.py
+      :language: python

@@ -1,62 +1,57 @@
 Learn from corrections with DAgger
-==================================
+===================================
 
-What should the expert do if the student takes the arm to a state absent
-from the original demonstrations? Dataset Aggregation (DAgger) asks the
-expert to label each state the student actually visits.
+What should the expert do when the student takes the arm to an unfamiliar
+state? Dataset Aggregation (DAgger) labels the state actually visited.
+Use the :doc:`Panda setup <index>` and keep the label budget fixed.
 
 Compare two collection rules
 ----------------------------
 
-Use the :doc:`Panda lab setup <index>`. Both commands train
-the same network with the same budget on eight independent reach targets.
-
 .. code-block:: bash
 
-   embodichain run-example learning/dagger/streaming --mode bc --output offline --open
-   embodichain run-example learning/dagger/streaming --mode standard --output rounds --open
+   python -m scripts.tutorials.advanced.imitation bc --output offline
+   python -m scripts.tutorials.advanced.imitation standard --output rounds
 
-Offline BC collects every expert trajectory before fitting. Standard DAgger
-freezes the student each round, mixes expert and student actions, adds all
-new labels to history, then trains on that history. The expert action
-probability drops from 1 to 0.5 to 0. Even at zero it still supplies labels.
+Behavior cloning (BC) gathers all expert trajectories before fitting.
+DAgger alternates between collection and training. The probability that
+the teacher drives falls from 1 to 0.5 to 0 over three rounds.
+The teacher still labels every step in the last round.
 
 Read the feedback rule
 ----------------------
 
-.. literalinclude:: ../../../../examples/learning/dagger/streaming/_reach.py
+.. literalinclude:: ../../../../scripts/tutorials/advanced/panda.py
    :language: python
    :pyobject: Servo.label
 
-The first three observation columns contain the joint errors. A bounded
-correction drives the arm toward the sampled posture. This teacher can
-respond to a deviation because it sees the latest measured state.
+Column zero holds the measured joint error. The other seven columns
+provide reference angles. Compare the bounded correction with
+:doc:`../learning/supervised`. The robot expects absolute drive targets,
+so the teacher adds the correction to the measured angle.
 
 Try it yourself
 ---------------
 
-Compare **After student** in the two final rows. It counts frames reached
-after at least one student action in that episode. Predict the count for BC.
-Then inspect the error after 48 updates and after 240. Does more interactive
-data always imply a smaller error on these eight goals?
+Compare the count of frames **after a student action** and the mean
+absolute error on the same four held-out goals. Both runs collect 192
+labels. How many frames in a 16-step episode can follow a student action?
 
 .. dropdown:: Check your reasoning
 
-   BC has zero student-prefix frames. For DAgger, ``beta=0`` gives 23
-   such frames per 24-step episode. The first frame still starts at reset.
-   Evaluate performance separately on the same held-out targets.
+   The first observation comes from reset. At most 15 frames per episode
+   have a previous student command. BC has zero such frames. The count
+   measures exposure to student decisions. Use the held-out error to
+   judge performance separately.
 
-.. dropdown:: Minimal CPU version without robot assets
+Continue with :doc:`streaming` to overlap collection and training.
 
-   .. code-block:: bash
+.. dropdown:: Panda environment and expert
 
-      embodichain run-example learning/dagger/standard --rounds 2 --output point-run
-
-   The numerical point environment isolates drift correction. Inspect
-   ``point-run/summary.json`` and compare the accumulated labels across rounds.
-
-   .. literalinclude:: ../../../../examples/learning/dagger/standard.py
+   .. literalinclude:: ../../../../scripts/tutorials/advanced/panda.py
       :language: python
-      :pyobject: AnalyticExpert.label
 
-Next, :doc:`overlap collection with training <streaming>`.
+.. dropdown:: Complete lesson
+
+   .. literalinclude:: ../../../../scripts/tutorials/advanced/imitation.py
+      :language: python

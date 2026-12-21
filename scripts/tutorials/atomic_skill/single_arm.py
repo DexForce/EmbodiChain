@@ -16,7 +16,6 @@
 
 """Teach single-arm Atomic Skills by compiling PickUp followed by Place.
 
-Scene geometry and robot calibration belong to examples/sim/atomic_skill.
 This walkthrough exposes the typed application code that composes those skills.
 """
 
@@ -38,44 +37,47 @@ from embodichain.lab.sim.atomic_skills import (
     PlaceOptions,
     create_simulation_atomic_skill_engine,
 )
-from examples.sim.atomic_skill import place as scene
-from examples.sim.atomic_skill.support import (
-    _compile_demo,
-    add_tutorial_robot,
+from embodichain.lab.sim import SimulationManager
+import argparse
+from embodichain.extensions.robots._manipulation.contacts import (
     broadcast_waypoint_pose_batch,
     create_antipodal_semantics,
     create_parallel_jaw_grasp_pose_generator,
-    create_tutorial_argument_parser,
-    create_tutorial_motion_generator,
-    create_tutorial_simulation,
-    get_hand_open_close_qpos,
-    initialize_pre_pick_robot_pose,
-    prepare_tutorial_scene,
-    replay_trajectory,
-    run_tutorial,
 )
+from embodichain.extensions.robots._manipulation.gripper_geometry import (
+    get_hand_open_close_qpos,
+)
+from scripts.tutorials.atomic_skill._lesson import (
+    compile_skills,
+    lesson_parser,
+    make_motion,
+    prepare_viewer,
+    replay,
+    skill_scene,
+)
+from scripts.tutorials.atomic_skill import _pick as scene
 
 
 def main() -> None:
     """Build the scene, bind one arm/hand, compile two goals, and play the result."""
-    parser = create_tutorial_argument_parser(
-        "Single-arm walkthrough: PickUp -> Place.", features=("grasp_sampling",)
-    )
-    parser.set_defaults(n_sample=160)
-    args = parser.parse_args()
+    args = lesson_parser("Pick up and place a cube.").parse_args()
+    with skill_scene(args) as sim:
+        exercise(sim, args)
 
+
+def exercise(sim: SimulationManager, args: argparse.Namespace) -> None:
+    """Bind the resources, compile the plan and execute it."""
     # -- Scene setup --
-    sim = create_tutorial_simulation(args)
-    robot = add_tutorial_robot(sim, args.robot, tcp_point="grasp")
+    robot = scene.mount(sim, args.robot)
     obj = scene.create_pick_object(sim)
     sim.prepare()
     hand_open, hand_close = get_hand_open_close_qpos(robot)
-    initialize_pre_pick_robot_pose(robot, obj, hand_open)
+    scene.initialize_pre_pick_robot_pose(robot, obj, hand_open)
     semantics = create_antipodal_semantics(obj, label="cube")
 
     # -- Resources --
     engine = create_simulation_atomic_skill_engine(
-        motion_generator=create_tutorial_motion_generator(robot, args.planner),
+        motion_generator=make_motion(robot, args.planner),
         scene_entities=(obj,),
         control_profiles={
             "eef": ControlPartCommandProfile.joint_positions(
@@ -114,16 +116,16 @@ def main() -> None:
     )
 
     # -- Planning --
-    wait = prepare_tutorial_scene(sim, args, "Inspect the scene, then press Enter...")
+    wait = prepare_viewer(sim, args)
     context = engine.initial_context(control_dt=sim.sim_config.physics_dt)
-    compiled = _compile_demo(engine, args, (pick, place), context)
+    compiled = compile_skills(engine, (pick, place), context)
     if not bool(compiled.plan_success.all()):
         raise RuntimeError("The single-arm walkthrough could not plan both skills.")
 
     # -- Playback --
     # compile() projects the PickUp attachment for planning Place. Actual
     # physical grasp/release happens only when the host plays these commands.
-    replay_trajectory(
+    replay(
         sim,
         robot,
         compiled.trajectory,
@@ -136,4 +138,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

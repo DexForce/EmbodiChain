@@ -1,0 +1,155 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Record a Fundamentals experiment with the SDK's headless OfflineRT renderer.
+
+From the checkout root, run python -m docs.scripts.record_fundamentals 1.
+Use the matching simulation dependencies, a rendering GPU, ImageIO with
+FFmpeg, Pillow and DejaVu Sans. The lessons themselves need no video tools.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from PIL import Image
+
+from embodichain.lab.sim.cfg import LightCfg
+from embodichain.lab.sim.sensors import CameraCfg
+from scripts.tutorials.basics import (
+    scene,
+    objects,
+    parallel,
+    states,
+    multiphysics as multi,
+)
+from docs.scripts._lesson_video import encode
+
+
+def record(idx: int, folder: Path, output: Path) -> None:
+    """Capture one native exposure per physics step, then encode at 30 fps."""
+    cfgs = {
+        1: ((0.85, -0.60, 0.76), (0.50, 0.10, 0.51), 1550, 100),
+        2: ((0.15, -0.45, 1.44), (0.15, 0.00, 0.425), 1360, 50),
+        3: ((0.62, -0.28, 0.68), (0.52, 0.10, 0.574), 1640, 10),
+        4: ((0.85, -0.69, 0.84), (0.50, 0.10, 0.61), 1000, 60),
+        5: ((0.55, -1.14, 0.65), (0.0, 0.0, 0.155), 1470, 180),
+    }
+    eye, focus, f, steps = cfgs[idx]
+    count = 4 if idx == 4 else 1
+    width, height = 1280 // count, 560
+    values = []
+    root = folder / str(idx)
+    root.mkdir(exist_ok=True)
+    with scene.make_sim(
+        count, renderer="rt", physics=multi.physics_config() if idx == 5 else None
+    ) as sim:
+        if idx == 5:
+            cloth, gel = multi.build_scene(sim, 12000.0)
+        elif idx == 2:
+            bodies = objects.add_bodies(sim)
+        else:
+            cube = scene.add_tabletop(sim)
+        for name, direction, intensity in [
+            ("key", (-0.45, 0.32, -1), 3.0),
+            ("fill", (0.6, -0.5, -1), 1.3),
+        ]:
+            sim.add_light(
+                LightCfg(
+                    uid=name,
+                    light_type="direction",
+                    direction=direction,
+                    intensity=intensity,
+                )
+            )
+        cam = sim.add_sensor(
+            CameraCfg(
+                uid="preview",
+                width=width,
+                height=height,
+                near=0.01,
+                far=12.0,
+                intrinsics=(f, f, width / 2, height / 2),
+                enable_color=True,
+                enable_depth=False,
+                extrinsics=CameraCfg.ExtrinsicsCfg(
+                    eye=eye, target=focus, up=(0.0, 0.0, 1.0)
+                ),
+            )
+        )
+        sim.prepare()
+        if idx == 4:
+            parallel.set_heights(cube)
+        if idx == 3:
+            states.launch(cube)
+        if idx == 2:
+            objects.launch(bodies)
+
+        def sample(i: int) -> None:
+            sim.render_camera_group([cam.group_id])
+            cam.update(fetch_only=True)
+            frame = cam.get_data()["color"][..., :3].cpu().numpy()
+            if idx == 5:
+                state = [
+                    multi.vertical_span(m.data.nodal_pos_w).item() for m in (cloth, gel)
+                ]
+            elif idx == 2:
+                state = [b.get_local_pose()[0, 0].item() for b in bodies]
+            elif idx == 3:
+                state = (
+                    cube.get_local_pose()[0, :3].tolist()
+                    + cube.body_state[0, 7:10].tolist()
+                )
+            else:
+                state = cube.get_local_pose()[:, 2].tolist()
+            Image.fromarray(np.hstack(frame)).save(
+                root / f"{i:03}.png", compress_level=1
+            )
+            values.append([sim.physics_step_index, *state])
+
+        for _ in range(6):
+            sim.render_camera_group([cam.group_id])
+        sample(0)
+        for i in range(1, steps + 1):
+            sim.update(step=1, render_final_step=False)
+            sample(i)
+        if idx in (3, 4, 5):
+            sim.reset_objects_state(env_ids=[1, 3] if idx == 4 else [0])
+            for _ in range(4):
+                sim.render_camera_group([cam.group_id])
+            sample(steps + 1)
+    encode(output, idx, root, np.asarray(values))
+
+
+def main() -> None:
+    """Record one lesson per process to keep renderer ownership explicit."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("lesson", type=int, choices=range(1, 6))
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("docs/source/_static/tutorials/fundamentals"),
+    )
+    args = parser.parse_args()
+    with TemporaryDirectory() as folder:
+        record(args.lesson, Path(folder), args.output)
+
+
+if __name__ == "__main__":
+    main()

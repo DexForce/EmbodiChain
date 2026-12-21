@@ -24,10 +24,12 @@ several experiments at once. Then choose a project that fits your work.
 
       .. raw:: html
 
-         <video controls muted playsinline preload="none" poster="../_static/examples/featured/cloth.jpg" style="display:block;width:100%;border-radius:8px;margin-bottom:.5rem" aria-label="Blue cloth drapes over a beam while an orange gel cube lands on a platform">
-           <source src="../_static/examples/featured/cloth.mp4" type="video/mp4">
-           <a href="../_static/examples/featured/cloth.mp4">Watch the cloth and gel experiment</a>
-         </video>
+         <div class="tutorial-recording">
+           <video controls muted playsinline preload="none" poster="../_static/tutorials/fundamentals/multiphysics.jpg" aria-label="A sheet drapes over a beam while a gel cube lands on a platform">
+             <source src="../_static/tutorials/fundamentals/multiphysics.mp4" type="video/mp4">
+             <a href="../_static/tutorials/fundamentals/multiphysics.mp4">Watch the cloth and gel experiment</a>
+           </video>
+         </div>
 
       :doc:`Lesson 05 <basics/multiphysics>` · Measure how cloth and gel change shape on contact.
 

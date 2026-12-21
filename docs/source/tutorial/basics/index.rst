@@ -22,6 +22,42 @@ deform against rigid surfaces.
    * - :doc:`05 · Explore multiphysics <multiphysics>`
      - Measure cloth drape and gel compression on CUDA or follow the recording.
 
+Choose a recording to compare the motion with the measured values. The
+clock shows simulated time. Playback slows down brief events and holds the
+reset frame so you can inspect what changed.
+
+.. tab-set::
+
+   .. tab-item:: 01 · Drop
+
+      .. include:: scene.rst
+         :start-after: .. begin-preview
+         :end-before: .. end-preview
+
+   .. tab-item:: 02 · Friction
+
+      .. include:: objects.rst
+         :start-after: .. begin-preview
+         :end-before: .. end-preview
+
+   .. tab-item:: 03 · Reset
+
+      .. include:: states.rst
+         :start-after: .. begin-preview
+         :end-before: .. end-preview
+
+   .. tab-item:: 04 · Parallel
+
+      .. include:: parallel.rst
+         :start-after: .. begin-preview
+         :end-before: .. end-preview
+
+   .. tab-item:: 05 · Deform
+
+      .. include:: multiphysics.rst
+         :start-after: .. begin-preview
+         :end-before: .. end-preview
+
 Getting started
 ---------------
 
@@ -37,11 +73,16 @@ official extensions.
 The first cube should settle near **0.425 m**. Each lesson runs independently.
 Predict a result, run the script, then change one input to test your prediction.
 
-.. figure:: /_static/tutorials/drop_heights.svg
-   :alt: Four falling cubes start at 0.50 to 0.80 metres and reach the same resting height at different times.
-   :width: 100%
+.. dropdown:: Record your own experiment
 
-   :doc:`Lesson 04 <parallel>` · One row per arena, one physics clock.
+   With an OfflineRT-capable GPU, Pillow, ImageIO with FFmpeg and DejaVu
+   Sans, run the camera recorder from the repository root. Replace ``1``
+   with a lesson number from 1 to 5. It saves an MP4 and a poster in the
+   chosen directory. These tools are optional for running the lessons.
+
+   .. code-block:: bash
+
+      python -m docs.scripts.record_fundamentals 1 --output recordings
 
 .. toctree::
    :hidden:

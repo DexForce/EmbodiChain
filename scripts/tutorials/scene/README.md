@@ -1,5 +1,16 @@
-# Scene tutorials
+# Randomize grouped objects
 
-See the [grouped scene randomization demo](../../../examples/expansion/grouped_scene_randomization/README.md). Existing commands and explicit YAML inputs still work. The default configuration lives beside the demo.
+Run the exercise from the repository root with the Scene Engine dependencies.
 
-For the tabletop recipe and robot workspace, follow the [simulation guides](https://dexforce.github.io/EmbodiChain/main/tutorial/simulation/index.html).
+```bash
+python -m scripts.tutorials.scene.grouped_scene_randomization --output-root outputs/first-layouts
+```
+
+The script copies the registered TabletopFourBases export into a fresh
+workspace. Compare the number of changed poses in each saved layout.
+Set a different seed in [the policy](shared_scene_randomization.yaml)
+and choose a new output directory. Use `--preview` to inspect the layouts
+in Viser or `--render` to save comparison frames with the GPU renderer.
+
+For the procedural tabletop and robot experiments, start with
+[tabletop_recipe.py](tabletop_recipe.py) and [robot_workspace.py](robot_workspace.py).

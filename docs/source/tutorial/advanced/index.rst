@@ -2,7 +2,7 @@ Advanced Tutorials
 ==================
 
 Choose the question you want to answer. The first three labs share a
-Panda reach experiment. The last two explore what happens when a physical
+Panda base-joint control experiment. The last two explore what happens when a physical
 model is part of a learning system.
 
 .. toctree::

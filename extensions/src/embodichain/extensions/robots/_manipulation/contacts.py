@@ -334,9 +334,9 @@ def create_parallel_jaw_grasp_pose_generator(
         _validation_backend,
     )
 
-    from .gripper_geometry import _example_hand_binding
+    from .gripper_geometry import _mounted_hand_binding
 
-    binding = _example_hand_binding(robot.cfg, arm_control_part, collision_geometry)
+    binding = _mounted_hand_binding(robot.cfg, arm_control_part, collision_geometry)
     hand = dict(gripper_data) | _mounted_hand_physics(robot, binding)
     native_by_mounted = {
         mounted: native for native, mounted in binding["joint_names"].items()
@@ -474,3 +474,6 @@ def clone_local_pose_from_first_env(entity: RigidObject) -> torch.Tensor:
     shared_pose = pose[:1].clone().repeat(pose.shape[0], 1, 1)
     entity.set_local_pose(shared_pose)
     return shared_pose
+
+
+__all__: list[str] = []

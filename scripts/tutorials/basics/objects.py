@@ -27,6 +27,7 @@ from embodichain.lab.sim.cfg import (
     RigidBodyPhysicsCfg,
     RigidObjectCfg,
 )
+from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.shapes import CubeCfg, SphereCfg
 
@@ -56,18 +57,37 @@ def add_body(
     )
 
 
+def add_bodies(sim: SimulationManager) -> list[RigidObject]:
+    """Keep mass fixed, change friction first and then change the shape."""
+    add_table(sim)
+    smooth = VisualMaterialCfg(base_color=[0.02, 0.62, 0.54, 1.0])
+    rough = VisualMaterialCfg(base_color=[0.97, 0.23, 0.04, 1.0])
+    ball = VisualMaterialCfg(base_color=[0.97, 0.66, 0.04, 1.0])
+    return [
+        add_body(
+            sim, "smooth", CubeCfg(size=[SIDE] * 3, visual_material=smooth), -0.15, 0.05
+        ),
+        add_body(
+            sim, "rough", CubeCfg(size=[SIDE] * 3, visual_material=rough), 0.0, 0.8
+        ),
+        add_body(
+            sim, "ball", SphereCfg(radius=SIDE / 2, visual_material=ball), 0.15, 0.8
+        ),
+    ]
+
+
+def launch(bodies: list[RigidObject]) -> None:
+    """Give all three objects the same starting speed."""
+    for body in bodies:
+        body.set_velocity(lin_vel=torch.tensor([[0.8, 0.0, 0.0]]))
+
+
 def main() -> None:
     """Change one property at a time and compare displacement in metres."""
     with make_sim() as sim:
-        add_table(sim)
-        bodies = [
-            add_body(sim, "smooth", CubeCfg(size=[SIDE] * 3), -0.15, 0.05),
-            add_body(sim, "rough", CubeCfg(size=[SIDE] * 3), 0.0, 0.8),
-            add_body(sim, "ball", SphereCfg(radius=SIDE / 2), 0.15, 0.8),
-        ]
+        bodies = add_bodies(sim)
         sim.prepare()
-        for body in bodies:
-            body.set_velocity(lin_vel=torch.tensor([[0.8, 0.0, 0.0]]))
+        launch(bodies)
         sim.update(step=50)
         for body in bodies:
             x = body.get_local_pose()[0, 0].item()

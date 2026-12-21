@@ -13,19 +13,39 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-
-"""Compatibility entry for examples.sim.motion.planners.profile_plots."""
+"""Plot trajectory geometry and timing features without starting simulation."""
 
 from __future__ import annotations
 
-import sys
+import argparse
+import os
 from pathlib import Path
 
-if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+os.environ.setdefault("MPLCONFIGDIR", "/tmp/embodichain-matplotlib")
 
-from examples.sim.motion.planners.profile_plots import *  # noqa: F403
-from examples.sim.motion.planners.profile_plots import main
+import matplotlib.pyplot as plt
+
+from embodichain.lab.scripts._trajectory_plots import PLOTS
+
+
+def main() -> None:
+    """Generate and optionally display one diagnostic plot."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scenario", choices=PLOTS)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--show", action="store_true")
+    args = parser.parse_args()
+    output = args.output or Path("outputs/trajectory_plots") / f"{args.scenario}.png"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    figure = PLOTS[args.scenario]()
+    figure.savefig(output, dpi=160, bbox_inches="tight")
+    print(f"{args.scenario}: {len(figure.axes)} axes saved to {output}")
+    for axis in figure.axes:
+        print(axis.get_ylabel(), "range", axis.get_ylim())
+    if args.show:
+        plt.show()
+    plt.close(figure)
+
 
 if __name__ == "__main__":
     main()

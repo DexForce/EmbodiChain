@@ -20,7 +20,15 @@ from __future__ import annotations
 
 import torch
 
+from embodichain.lab.sim.objects import RigidObject
 from scripts.tutorials.basics.scene import SIDE, TABLE_Z, add_tabletop, make_sim
+
+
+def set_heights(cube: RigidObject) -> None:
+    """Assign one release height to each row of the batched pose."""
+    poses = cube.get_local_pose().clone()
+    poses[:, 2] = torch.tensor([0.50, 0.60, 0.70, 0.80])
+    cube.set_local_pose(poses)
 
 
 def main() -> None:
@@ -28,10 +36,8 @@ def main() -> None:
     with make_sim(count=4) as sim:
         cube = add_tabletop(sim)
         sim.prepare()
-        poses = cube.get_local_pose().clone()
-        poses[:, 2] = torch.tensor([0.50, 0.60, 0.70, 0.80])
-        cube.set_local_pose(poses)
-        print("Starting heights (m)", poses[:, 2])
+        set_heights(cube)
+        print("Starting heights (m)", cube.get_local_pose()[:, 2])
 
         threshold = TABLE_Z + SIDE / 2 + 0.001
         arrival = torch.full((sim.num_envs,), -1)

@@ -4,6 +4,19 @@ Work with objects
 Give two cubes and a ball the same horizontal speed. Which travels
 farther in half a second? All three start at X = 0 in separate lanes.
 
+.. begin-preview
+
+.. raw:: html
+
+   <div class="tutorial-recording">
+     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/objects.jpg" aria-label="The green cube slides and the yellow ball rolls past the rough red cube.">
+       <source src="../../_static/tutorials/fundamentals/objects.mp4" type="video/mp4">
+       <a href="../../_static/tutorials/fundamentals/objects.mp4">Watch the simulation</a>
+     </video>
+   </div>
+
+.. end-preview
+
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.objects
@@ -11,13 +24,13 @@ farther in half a second? All three start at X = 0 in separate lanes.
 Compare one property at a time
 ------------------------------
 
-The first pair has identical geometry and mass. Only the sliding friction
+The green and red cubes have identical geometry and mass. Only the sliding friction
 changes. The second pair shares the same mass and friction, but the ball
 can roll. The table's friction coefficient is 0.1 in all three lanes.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/objects.py
    :language: python
-   :pyobject: main
+   :pyobject: add_bodies
 
 The shape determines the collision surface. ``mass_props`` sets the mass in
 kilograms, and ``material_props`` describes how the surface interacts with
@@ -29,6 +42,11 @@ other objects. The same code can declare a cube or a sphere.
 
 Read the distances
 ------------------
+
+.. literalinclude:: ../../../../scripts/tutorials/basics/objects.py
+   :language: python
+   :start-at: def launch(
+   :end-before: if __name__ == "__main__":
 
 .. list-table:: One CPU run after 50 steps
    :header-rows: 1

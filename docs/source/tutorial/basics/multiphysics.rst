@@ -2,15 +2,21 @@ Explore multiphysics
 ====================
 
 What can a single position tell you about a body that changes shape?
-Watch the blue cloth drape over a rigid beam and the orange gel cube
+Watch the teal cloth drape over a rigid beam and the red gel cube
 compress as it hits the platform.
+
+.. begin-preview
 
 .. raw:: html
 
-   <video controls muted playsinline preload="metadata" poster="../../_static/examples/featured/cloth.jpg" style="display:block;width:100%;border-radius:8px;margin-bottom:1rem" aria-label="A sewn cloth falls over a rigid beam and a gel cube compresses on impact">
-     <source src="../../_static/examples/featured/cloth.mp4" type="video/mp4">
-     <a href="../../_static/examples/featured/cloth.mp4">Open the recorded experiment</a>
-   </video>
+   <div class="tutorial-recording">
+     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/multiphysics.jpg" aria-label="A sheet drapes over a beam while a gel cube lands on a rigid surface.">
+       <source src="../../_static/tutorials/fundamentals/multiphysics.mp4" type="video/mp4">
+       <a href="../../_static/tutorials/fundamentals/multiphysics.mp4">Watch the simulation</a>
+     </video>
+   </div>
+
+.. end-preview
 
 **Without a GPU**, pause the recording at impact. Compare the top and
 bottom of the gel, then look at the centre and edges of the cloth.
@@ -22,6 +28,19 @@ The script needs no renderer or video encoder.
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.multiphysics
+
+Build the scene
+---------------
+
+The script builds a single sheet from triangles and a solid cube from
+tetrahedra. The beam and platform are ordinary static rigid bodies.
+Declare the two deformable objects before calling ``prepare()``.
+
+.. literalinclude:: ../../../../scripts/tutorials/basics/multiphysics.py
+   :language: python
+   :start-at: cloth = sim.add_deformable_object(
+   :end-at: return cloth, gel
+   :dedent: 4
 
 Measure a shape
 ---------------
@@ -38,8 +57,7 @@ the lowest Z within each arena.
 The cloth starts flat. Its vertical span grows as its edges fall past
 the beam. The gel's span first decreases on impact and then recovers.
 Sample every step to catch the shortest height. This measures the vertical
-extent, which also depends on orientation. The gallery demo samples every
-other step after the first, so its reported minimum can be higher.
+extent, which also depends on orientation.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/multiphysics.py
    :language: python
@@ -62,7 +80,7 @@ The gel has a side length of 110 mm. Double Young's modulus from 12,000 to
 
    With the same mesh and drop, the minimum height rose from **96.2 mm**
    to **106.3 mm**. The stiffer cube compressed less. The cloth's final
-   vertical span stayed near **143 mm**. Use the direction of change as
+   vertical span stayed near **141 mm**. Use the direction of change as
    your check, since readings can vary across hardware and solver versions.
 
 .. dropdown:: Complete code for multiphysics.py
@@ -70,13 +88,13 @@ The gel has a side length of 110 mm. Double Young's modulus from 12,000 to
    .. literalinclude:: ../../../../scripts/tutorials/basics/multiphysics.py
       :language: python
 
-.. dropdown:: How the demo builds the shared scene
+.. dropdown:: How to build the rigid supports, cloth and gel
 
-   .. literalinclude:: ../../../../examples/sim/dexunicha/cloth_and_gel.py
+   .. literalinclude:: ../../../../scripts/tutorials/basics/multiphysics.py
       :language: python
-      :pyobject: add_cloth_and_gel
+      :pyobject: build_scene
 
 Explore :doc:`cloth meshes <../create_cloth>` and
 :doc:`volume meshes <../create_softbody>`, or
-:doc:`record the full demonstration </examples/cloth>`.
+:doc:`see a more complex scene with sewn panels </examples/cloth>`.
 For a different path, :doc:`choose your next project <../index>`.

@@ -1,36 +1,45 @@
 Train through forward kinematics
 ================================
 
-Use the official extensions on CPU. From a checkout install the viewer dependencies, then fit a joint predictor with pose supervision.
+Can a network predict joint angles when its loss sees only the position
+of the tool? Use the official Panda assets and run on CPU.
 
 Run the experiment
 ------------------
 
-Use a fresh output directory for each run.
-
 .. code-block:: bash
 
-   python -m pip install -r examples/learning/differentiable_fk/requirements.txt
-   embodichain run-example learning/differentiable_fk/learn_pose_reaching --device cpu --smoke --output fk-run
-   embodichain run-example learning/differentiable_fk/view_pose_reaching --run fk-run --port 8104
+   python -m scripts.tutorials.advanced.fk
 
-Read the result
----------------
+Trace the gradient
+------------------
 
-Open http://127.0.0.1:8104. Compare the blue initial posture with the green
-prediction for the same target. FK maps joint predictions to a tool pose.
-Pose loss sends gradients back to the predictor while robot geometry stays fixed.
+Generate reachable targets by evaluating forward kinematics (FK) near
+the home posture. The predictor maps desired tool displacement to seven
+joint corrections. The same fixed FK layer maps those angles back to
+Cartesian coordinates.
+
+.. literalinclude:: ../../../../scripts/tutorials/advanced/fk.py
+   :language: python
+   :start-at: q = home +
+   :end-at: optimizer.step()
+   :dedent: 8
+
+The optimizer sees 128 targets. The other 32 provide a held-out distance
+in millimetres. Compare step 0 and step 100. Gradients pass through the
+kinematic chain to the predictor while the robot geometry stays fixed.
 
 Try it yourself
 ---------------
 
-Move the target and inspect the position error. Repeat training without
-``--smoke`` in a fresh directory. Compare held-out errors, since the short
-20-update run only checks the training path.
+Halve the allowed joint correction in the expression for ``q``. Do all
+targets remain reachable? Explain why matching a tool position need not
+recover the original seven angles.
 
-.. dropdown:: Complete source
+Continue with :doc:`dynamics` or compare the
+:doc:`differentiable retiming demo </examples/retiming>`.
 
-   .. literalinclude:: ../../../../examples/learning/differentiable_fk/learn_pose_reaching.py
+.. dropdown:: Complete lesson
+
+   .. literalinclude:: ../../../../scripts/tutorials/advanced/fk.py
       :language: python
-
-Compare the :doc:`differentiable retiming demo </examples/retiming>`, where the optimized variables are path nodes.

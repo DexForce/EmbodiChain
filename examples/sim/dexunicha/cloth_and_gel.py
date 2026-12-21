@@ -35,7 +35,6 @@ from embodichain.lab.sim.cfg import (
     VolumeDeformablePhysicsCfg,
 )
 from embodichain.lab.sim.material import VisualMaterialCfg
-from embodichain.lab.sim.objects import SurfaceDeformableObject, VolumeDeformableObject
 from embodichain.lab.sim.shapes import CubeCfg, MeshCfg
 from embodichain.lab.visualization import (
     add_viser_args_to_parser,
@@ -78,7 +77,7 @@ def _panels() -> TriangleSurfaceModelCfg:
     )
 
 
-def _gel(youngs: float) -> TetrahedralModelCfg:
+def _gel() -> TetrahedralModelCfg:
     # Split each cell into six positively oriented tets around its long diagonal.
     axis = np.linspace(-0.055, 0.055, 5)
     xyz = np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), axis=-1)
@@ -97,22 +96,11 @@ def _gel(youngs: float) -> TetrahedralModelCfg:
             ),
         ),
         tetrahedra=corners[..., split].reshape(-1, 4),
-        attrs=VolumeDeformablePhysicsCfg(density=450.0, youngs=youngs, poissons=0.35),
+        attrs=VolumeDeformablePhysicsCfg(density=450.0, youngs=12000.0, poissons=0.35),
     )
 
 
-def add_cloth_and_gel(
-    sim: SimulationManager, *, youngs: float = 12000.0
-) -> tuple[SurfaceDeformableObject, VolumeDeformableObject]:
-    """Declare the same physical scene for the demonstration and the tutorial.
-
-    Args:
-        sim: Unprepared DexUniCHA simulation.
-        youngs: Young's modulus of the gel in pascals.
-
-    Returns:
-        The two deformable objects in declaration order.
-    """
+def _run(sim: SimulationManager, steps: int, video: Path | None) -> None:
     for name, size, position in [
         ("platform", [0.82, 0.46, 0.045], (0.0, 0.0, -0.0225)),
         ("beam", [0.075, 0.32, 0.18], (-0.13, 0.0, 0.09)),
@@ -154,14 +142,9 @@ def add_cloth_and_gel(
             init_pos=(0.205, 0.0, 0.31),
             init_rot=(0, 12, 0),
             particle_radius=0.003,
-            model=_gel(youngs),
+            model=_gel(),
         )
     )
-    return cloth, gel
-
-
-def _run(sim: SimulationManager, steps: int, video: Path | None) -> None:
-    cloth, gel = add_cloth_and_gel(sim)
     min_height = float("inf")
     for frame in frames(
         sim, steps, video, eye=(0.65, -1.22, 0.72), focus=(0.0, 0.0, 0.13), focal=1750.0

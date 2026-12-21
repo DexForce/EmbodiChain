@@ -50,7 +50,8 @@ from embodichain.extensions.benchmarks.motion_generation._atomic_fixtures import
 )
 from embodichain.utils.string import resolve_matching_names
 
-from examples.sim.atomic_skill import scenario, tcp_presets
+from examples.sim.atomic_skill import scenario
+from embodichain.extensions.robots._manipulation import dual, tcp_presets
 from examples.sim.atomic_skill.scenario import (
     create_dual_tutorial_robot_cfg,
 )
@@ -305,7 +306,7 @@ def test_dual_franka_preserves_authored_fep_options(
     native_solver.arm_angle_weight = 0.25
     native_solver.max_joint_step = 0.5
     monkeypatch.setattr(
-        scenario, "create_tutorial_robot_cfg", lambda robot: sample_franka_cfg
+        dual, "create_tutorial_robot_cfg", lambda robot: sample_franka_cfg
     )
     cfg = create_dual_tutorial_robot_cfg(
         robot_type="franka", uid="test_fep_options", urdf_name="test_fep_options"

@@ -32,7 +32,7 @@ physics and shows whether the object actually stayed in the hand.
 .. literalinclude:: ../../../scripts/tutorials/atomic_skill/single_arm.py
    :language: python
    :start-at: context = engine.initial_context
-   :end-before: if wait:
+   :end-before: # -- Playback --
    :dedent: 4
 
 .. _atomic-embodiment-switching:
@@ -40,10 +40,17 @@ physics and shows whether the object actually stayed in the hand.
 Try another robot
 -----------------
 
-Run :doc:`the same object goal on two robots </examples/embodiments>`.
+Keep the same object goal and switch robots from the command line.
+
+.. code-block:: bash
+
+   python -m scripts.tutorials.atomic_skill.embodiment_switching --robot ur5 --headless
+   python -m scripts.tutorials.atomic_skill.embodiment_switching --robot franka --headless
+
 Which pieces changed? Look at the control bindings, gripper commands and
-TCP calibration. Compare the measured lift and placement error separately
-from planning success.
+TCP calibration. Compare the final placement error with the planner’s success mask.
+Check the measured lift and release in the log. Compare with the
+:doc:`recorded runs </examples/embodiments>`.
 
 .. dropdown:: Complete walkthrough
 

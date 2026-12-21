@@ -123,12 +123,14 @@ framework-owned collision-scene preparation cannot be bypassed.
 Executable walkthroughs
 ------------------------
 
-``scripts/tutorials/atomic_skill`` contains two walkthroughs and a compatibility entry:
-``single_arm.py``, ``dual_arm.py`` and ``embodiment_switching.py``.
-Their robot, asset, TCP and recording helpers come from
-``examples/sim/atomic_skill``. The complete runnable scene catalog, including
-recovery and coordinated manipulation, lives in that examples directory and is
-installed with the package. Browse it with:
+The source checkout includes three independent walkthroughs in
+``scripts/tutorials/atomic_skill``. Use ``single_arm.py`` to bind one
+participant, ``dual_arm.py`` for a transfer and ``embodiment_switching.py``
+to change the robot. The official robot extension supplies shared
+calibration and gripper geometry. The tutorials own their scene setup,
+planning and playback.
+
+The installed demo catalog also covers recovery and coordinated manipulation.
 
 .. code-block:: bash
 
@@ -169,10 +171,9 @@ step physics or establish that the real grasp succeeded:
    :end-before: # -- Playback --
    :dedent: 4
 
-The host subsequently passes ``compiled.trajectory`` to the shared
-``replay_trajectory()`` helper. Its arrival intervals determine the simulation
-steps. The source script shows the complete setup, lift-boundary callback,
-terminal hold and ``run_tutorial()`` resource-cleanup boundary.
+The walkthrough passes ``compiled.trajectory`` to ``replay()`` in
+``_lesson.py``. Each arrival interval sets the duration of the matching
+command. The helper holds the final state before leaving ``skill_scene()``.
 
 Two arms: one HandOver invocation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -342,15 +343,15 @@ and replays their trajectory:
 
 .. dropdown:: Read the unchanged skill invocation code
 
-   .. literalinclude:: ../../../examples/sim/atomic_skill/embodiment_switching.py
+   .. literalinclude:: ../../../scripts/tutorials/atomic_skill/embodiment_switching.py
       :language: python
       :pyobject: pick_place
 
-   .. literalinclude:: ../../../examples/sim/atomic_skill/embodiment_switching.py
+   .. literalinclude:: ../../../scripts/tutorials/atomic_skill/embodiment_switching.py
       :language: python
       :pyobject: handover
 
-``examples/sim/atomic_skill/embodiments.py`` owns the replaceable physical
+``embodichain.extensions.robots._manipulation.embodiments`` owns the replaceable physical
 configuration: robot assets and control parts, initial IK seeds and branch
 limits, task frames, gripper installation transforms, full TCPs, command units
 and directions, mimic relations, grasp models and drive parameters. Pika uses
