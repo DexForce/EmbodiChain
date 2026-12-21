@@ -29,7 +29,9 @@ import trimesh
 
 from embodichain.data import get_data_path
 from embodichain.extensions.robots import DexforceH1Cfg
+from embodichain.extensions.robots._catalog import ROBOT_CONFIGS
 from embodichain.extensions.robots.dexforce.h1 import _appearance, motion
+from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.robot_registry import resolve_robot_cfg
 
 
@@ -110,9 +112,9 @@ def test_dexforce_h1_white_appearance_round_trips() -> None:
     fields = cfg.copy().to_dict()
     assert fields["fpath"] == str(source)
     assert DexforceH1Cfg.from_dict(fields).fpath == cfg.fpath
-    assert DexforceH1Cfg.from_dict({**fields, "appearance": "yellow"}).fpath == str(
-        source
-    )
+    yellow = DexforceH1Cfg.from_dict({**fields, "appearance": "yellow"})
+    assert yellow.fpath == str(source)
+    assert RobotCfg.from_dict(yellow.to_dict()).to_dict() == yellow.to_dict()
 
 
 @pytest.mark.no_sim
@@ -123,6 +125,28 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     source = Path(default.fpath)
     original = source.read_bytes()
     model = ET.fromstring(original)
+    # Both foot models must preserve the catalogued controller ordering and
+    # the limits of the offline physics reference.
+    spec = ROBOT_CONFIGS["DexforceH1"]
+    limits = {
+        joint.attrib["name"]: joint.find("limit").attrib
+        for joint in model.findall("joint[@type='revolute']")
+    }
+    assert len(limits) == spec["dof"] == 31
+    assert spec["control_parts"] == {
+        name: len(ids) for name, ids in default.control_parts.items()
+    }
+    assert default.joint_drive_props.max_effort == {
+        name: float(limit["effort"]) for name, limit in limits.items()
+    }
+    assert default.joint_drive_props.max_velocity == {
+        name: float(limit["velocity"]) for name, limit in limits.items()
+    }
+    chains = default.build_pk_serial_chain()
+    assert chains.keys() == {"left_arm", "right_arm"}
+    for part, chain in chains.items():
+        assert chain.get_joint_parameter_names() == default.control_parts[part]
+
     visual_only = {
         link.attrib["name"]
         for link in model.findall("link")
@@ -134,6 +158,10 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     spheres = motion.h1_motion_robot_cfg(foot_collision="spheres")
     for cfg in (box, spheres):
         cfg.validate()
+        assert cfg.control_parts == default.control_parts
+        assert {
+            joint for group in cfg.control_parts.values() for joint in group
+        } == limits.keys()
         assert not cfg.root_props.fixed_base and cfg.root_props.self_collision_enabled
         (group,) = cfg.link_attrs.values()
         assert set(group.link_names_expr) == visual_only
