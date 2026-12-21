@@ -58,6 +58,10 @@ def test_actuator_effort_limit_is_opt_in() -> None:
         assert limited[name].actuator_forcerange == (-limit, limit)
         assert limited[name].actuator_forcelimited is True
 
+    partial = _compile(max_effort={"proximal": 0.5}, actuator_effort_limit=True)
+    assert partial["proximal"].actuator_forcerange == (-0.5, 0.5)
+    assert partial["distal"].actuator_forcerange is None
+
 
 def test_actuator_effort_limit_requires_max_effort() -> None:
     with pytest.raises(ValueError, match="requires max_effort"):

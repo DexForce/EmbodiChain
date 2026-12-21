@@ -2009,17 +2009,20 @@ def _compile_joint_properties(
     ):
         if newton_solver_type is None:
             raise ValueError("actuator_effort_limit requires the Newton backend.")
+        limited = False
         for joint_name, (_, newton_desc) in joint_properties.items():
             limit = joint_common[joint_name].get("effort_limit")
-            if joint_target_modes.get(joint_name) not in {1, 2, 3}:
+            # Fixed joints and joints without an authored limit keep no range.
+            if limit is None or joint_target_modes.get(joint_name) not in {1, 2, 3}:
                 continue
-            if limit is None:
-                raise ValueError(
-                    "actuator_effort_limit requires max_effort for driven joint "
-                    f"{joint_name!r}."
-                )
             newton_desc.actuator_forcerange = (-limit, limit)
             newton_desc.actuator_forcelimited = True
+            limited = True
+        if not limited:
+            raise ValueError(
+                "actuator_effort_limit requires max_effort for at least one "
+                "driven joint."
+            )
 
     # Solvers that ignore Newton's target-mode enum still consume drive gains.
     # Masking inactive components makes NONE, EFFORT, and VELOCITY deterministic

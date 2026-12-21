@@ -520,8 +520,8 @@ class NewtonJointDrivePropertiesCfg(JointDrivePropertiesCfg):
     ``position`` actuator with ``forcerange`` is defined. The clamped force is
     the same, but MuJoCo's implicit integrators drop the velocity derivative of
     an actuator only while its own force range saturates it, so the two forms
-    integrate differently while the drive is saturated. Requires an explicit
-    :attr:`max_effort`.
+    integrate differently while the drive is saturated. Applies to the driven
+    joints that have an explicit :attr:`max_effort`; at least one is required.
     """
 
 
