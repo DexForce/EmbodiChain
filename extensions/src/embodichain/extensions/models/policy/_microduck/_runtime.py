@@ -18,12 +18,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from contextlib import ExitStack
 import math
 import os
-from pathlib import Path
 import sys
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from ._catalog import (
@@ -92,8 +93,6 @@ def run_scene(
     trace_path: Path | None = None,
 ) -> dict[str, Any]:
     """Drive the original scene using measured state and the Motion Policy evaluator."""
-    from embodichain.extensions.models.policy._providers._viewer import SceneViewer
-
     replay = REPLAYS[name]
     source = paths["source"]
     import torch  # noqa: F401  (load the SDK's CUDA dependencies before DexSim)
@@ -109,19 +108,29 @@ def run_scene(
         for path in (source / "src", paths["bam"]):
             sys.path.insert(0, str(path))
             stack.callback(sys.path.remove, str(path))
+        display = None
+        if viewer:
+            from ._motion_lab import LiveMotionLab
+
+            display = LiveMotionLab(
+                name, paths["venue"], Path(stack.enter_context(TemporaryDirectory()))
+            )
         actor = OnnxActor(paths["actor"], paths.get("fallback"))
         fixture = paths.get("fixture")
         try:
             if fixture is not None:
                 from ._fixture import NativeFixtureReplay
 
-                host = NativeFixtureReplay(name, replay, fixture, video, seed=seed)
+                host = NativeFixtureReplay(
+                    name, replay, fixture, video, seed=seed, display=display
+                )
             else:
                 host = Rehearsal(
                     replay,
                     source,
                     video,
                     seed,
+                    display=display,
                     position_drives=replay.group == "official"
                     and replay.motion == "sit",
                 )
@@ -137,16 +146,8 @@ def run_scene(
             ExitStack() as display_stack,
         ):
             recorder = trace_factory(host) if trace_factory else None
-            if viewer:
-                camera = host.camera
-                display = SceneViewer(
-                    host.model,
-                    azimuth=camera.azimuth,
-                    elevation=camera.elevation,
-                    distance=camera.distance,
-                )
+            if display is not None:
                 display_stack.callback(display.close)
-                host.display = display
             result = evaluator.run(
                 steps,
                 input_provider=recorder.observe if recorder is not None else None,

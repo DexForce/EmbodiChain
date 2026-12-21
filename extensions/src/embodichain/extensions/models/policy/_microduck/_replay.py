@@ -22,6 +22,7 @@ import math
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 
 import numpy as np
 from dexsim.kit.motion_policy.types import (
@@ -31,8 +32,11 @@ from dexsim.kit.motion_policy.types import (
     PolicyOutput,
     RobotDescription,
 )
-
 from embodichain.extensions.models.policy.microduck_actor import MicroDuckActor
+
+if TYPE_CHECKING:
+    from ._motion_lab import LiveMotionLab
+
 from ._catalog import JOINTS, Replay, load_script
 
 HOME = np.array(
@@ -190,7 +194,6 @@ class Rehearsal:
     """Replay on the source MJCF through the Motion Policy environment protocol."""
 
     physics_backend = "embodichain-dexuni"
-    display = None
 
     @property
     def viewer_is_open(self) -> bool:
@@ -204,10 +207,12 @@ class Rehearsal:
         seed: int,
         *,
         position_drives: bool = False,
+        display: LiveMotionLab | None = None,
     ) -> None:
         import mujoco
 
         self.mj = mujoco
+        self.display = display
         self.replay = replay
         self.seed = seed
         self.native = None
@@ -383,22 +388,19 @@ class Rehearsal:
         with TemporaryDirectory() as folder:
             xml = Path(folder) / "scene.xml"
             xml.write_text(self.native_spec.to_xml())
-            self.native = NativeScene(xml, self.model, self.data, self.physics_dt)
+            self.native = NativeScene(
+                xml, self.model, self.data, self.physics_dt, display=self.display
+            )
         if self.motor is not None:
             self.native.install_bam(
                 self.motor.model, self.motor.vin_drop_gain, self.motor.vin_min
             )
 
     def open_viewer(self, title: str) -> None:
-        """Use offscreen recording for headless replays."""
+        """The first poll opens the window after the native scene has been reset."""
 
     def poll(self) -> str | None:
-        """Present source-order measured state without changing the solver."""
-        if self.display is not None:
-            self.display.data.qpos[:] = self.data.qpos
-            if not self.display.show(self.data.time, self.data.xpos[self.trunk]):
-                return "viewer closed"
-        return None
+        return self.display.poll(self.step_count) if self.display is not None else None
 
     def reset(self) -> EvaluationFrame:
         """Reset pose, BAM state, history and scenario measurements."""

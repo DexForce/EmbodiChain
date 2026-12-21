@@ -81,9 +81,13 @@ without network access.
 ### Run the carrying and MicroDuck scenes
 
 Install the `policy-deploy` extra. Select a policy by ID or use `--robot` and
-`--scenario` to select a matching policy. The desktop viewer displays live
-measured poses in the original MJCF scene. Use `--headless` for unattended
-runs. These scenes run one episode in one World and use CPU ONNX inference.
+`--scenario` to select a matching policy. The desktop viewer uses the DexSim
+camera, materials and lighting from each example. RP1 uses FastRT and its
+converted USD scene. MicroDuck uses OfflineRT and follows the measured robot
+and props in the corresponding Motion Lab bay. Drag to orbit and scroll to
+zoom. The viewer requires a supported NVIDIA GPU and a desktop display.
+Use `--headless` to skip rendering and presentation assets. These scenes
+run one episode in one World and use CPU ONNX inference.
 They do not support WebRTC or external velocity commands.
 
 ```bash
@@ -115,6 +119,12 @@ mjlab environment only to export a reset. Set
 For the 318 Lab jump, supply `--checkpoint /path/to/jump.onnx`. The hash
 must match the release. Completion of a replay records the measured motion
 and does not certify success at climbing, jumping or other tasks.
+
+The first MicroDuck viewer launch downloads and checks the Motion Lab texture
+pack. Before using the viewer offline, launch once online or run
+`embodichain run-example learning/microduck_policies/motion_lab --prepare-assets`.
+With a custom policy cache, pass `--assets-cache <cache-dir>/microduck/motion-lab-v1`
+to the asset preparation command.
 
 Both providers reuse the original example caches by default when available.
 Use `--cache-dir` to isolate a deployment. `--control-steps` or `--duration`

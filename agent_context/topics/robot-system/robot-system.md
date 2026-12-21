@@ -118,6 +118,10 @@ The lightweight catalog reads `_microduck/replays.json` without importing
 either runtime. A robot-only launch can select its unique policy by scenario.
 Use the runtime mode flags for standalone launch support. A custom scene can
 support Playground without allowing attachment to an arbitrary DexPilot World.
+The desktop window presents the native DexSim camera. RP1 uses the USD capture
+path in `_partymimic/_rollout.py`. MicroDuck binds the render-only Motion Lab
+in `_microduck/_motion_lab.py` before the Newton World is prepared. Headless
+runs skip the presentation pack and camera.
 
 `embodichain/mcp/capabilities.py` reads both explicit capability YAMLs and
 session-attachable policies from `embodichain.policy_registry`. `prepare_capability`

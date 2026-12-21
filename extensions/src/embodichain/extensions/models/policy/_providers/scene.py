@@ -151,7 +151,7 @@ class MicroDuckProvider(MotionPolicyProvider):
 
         if (
             cache_dir == Path.home() / ".cache/embodichain/policies"
-            and DEFAULT_CACHE.is_dir()
+            and (DEFAULT_CACHE / "models").is_dir()
         ):
             return DEFAULT_CACHE
         return cache_dir / "microduck"
@@ -226,6 +226,18 @@ class MicroDuckProvider(MotionPolicyProvider):
                 replay.seconds,
                 seed,
                 prepare=options.auto_prepare and not options.offline,
+            )
+        if options.viewer:
+            from .._microduck._assets import DEFAULT_CACHE, resources
+
+            root = options.cache_dir or composed.cache_dir
+            venue_cache = (
+                DEFAULT_CACHE
+                if root == Path.home() / ".cache/embodichain/policies"
+                else artifacts.cache_dir / "motion-lab-v1"
+            )
+            paths["venue"] = resources(
+                venue_cache, prepare=options.auto_prepare and not options.offline
             )
         return _SceneSession(
             composed,

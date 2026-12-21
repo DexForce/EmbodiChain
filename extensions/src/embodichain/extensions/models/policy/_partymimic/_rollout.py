@@ -122,7 +122,7 @@ def run_scene(
         else reference.poses
     )
 
-    want_video = video_capture
+    want_camera = video_capture or viewer
     cpu_physics = device == "cpu"
     use_dexuni = solver == "dexuni"
     mujoco_options = {
@@ -162,7 +162,7 @@ def run_scene(
             enable_entity_gizmo=False,
             visualization=VisualizationCfg(backend="none"),
             render_cfg=RenderCfg(
-                renderer="fast-rt" if want_video else "no-render", spp=8
+                renderer="fast-rt" if want_camera else "no-render", spp=8
             ),
             physics_cfg=NewtonPhysicsCfg(
                 device=device,
@@ -181,7 +181,7 @@ def run_scene(
         robot = next(
             asset for asset in assets.values() if isinstance(asset, Articulation)
         )
-        if want_video:
+        if want_camera:
             for name, direction, intensity in (
                 ("key", (-0.52, 0.46, -0.71), 3.0),
                 ("fill", (0.38, -0.46, -0.80), 0.9),
@@ -331,16 +331,9 @@ def run_scene(
             if viewer:
                 from .._providers._viewer import SceneViewer
 
-                # The USD capture has its own key and fill lights. Give the
-                # display-only MJCF projection a fill light as well.
-                model.vis.headlight.ambient[:] = 0.55
-                model.vis.headlight.diffuse[:] = 0.8
-                display = SceneViewer(model, azimuth=125, elevation=-12, distance=3.0)
+                display = SceneViewer(*resolution)
                 stack.callback(display.close)
-                joints = [model.joint(name).qposadr[0] for name in policy.joint_names]
-            if want_video:
-                import imageio.v2 as imageio
-
+            if want_camera:
                 # The source platform's projected edges give a roughly 865 px focal
                 # length at this resolution. Allow some margin around the box.
                 step_intrinsics = (
@@ -359,6 +352,9 @@ def run_scene(
                     )
                 )
                 camera.open_camera()
+            if video_capture:
+                import imageio.v2 as imageio
+
                 video = stack.enter_context(
                     imageio.get_writer(
                         output / f"{stem}.mp4",
@@ -440,20 +436,9 @@ def run_scene(
                     )
                     if abs(torso_yaw_deg) > abs(peak_torso_yaw_deg):
                         peak_torso_yaw_deg = torso_yaw_deg
-                if display is not None:
-                    # The viewer is a passive copy of the measured scene, never a second solver.
-                    pose = display.data.joint("base_link_freejoint").qpos
-                    pose[:] = root[[0, 1, 2, 6, 3, 4, 5]]
-                    display.data.qpos[joints] = state.joint_position
-                    if crate is not None:
-                        display.data.joint("crate_free").qpos[:] = crate_pose[
-                            [0, 1, 2, 6, 3, 4, 5]
-                        ]
-                    if not display.show(
-                        (frame + 1) * CONTROL_DT, [root[0] + 0.1, root[1], root[2]]
-                    ):
-                        break
-                if video is not None:
+                if display is not None and not display.poll():
+                    break
+                if camera is not None:
                     if rp_hand_step:
                         center = np.array(
                             [
@@ -475,8 +460,11 @@ def run_scene(
                     else:
                         center = np.array([root[0] + 0.10, root[1], 0.69])
                         camera_offset = _CAMERA_OFFSET
+                    eye = center + camera_offset
+                    if display is not None:
+                        eye = display.eye(eye, center)
                     camera.look_at(
-                        (center + camera_offset).tolist(),
+                        eye.tolist(),
                         center.tolist(),
                         [0, 0, 1],
                     )
@@ -485,7 +473,10 @@ def run_scene(
                     rgb = np.array(camera.get_rgb_map(), copy=True)[..., :3]
                     if np.issubdtype(rgb.dtype, np.floating):
                         rgb = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
-                    video.append_data(rgb)
+                    if video is not None:
+                        video.append_data(rgb)
+                    if display is not None:
+                        display.show((frame + 1) * CONTROL_DT, rgb)
 
         dx, dy = (float(x) for x in root[:2] - start_xyz[:2])
         duration = sim.simulation_time - start_time
@@ -540,7 +531,7 @@ def run_scene(
             "platform_height_m": platform.size[2] if platform is not None else None,
             "platform_size_m": platform.size if platform is not None else None,
             "scene": str(usd),
-            "video": str(output / f"{stem}.mp4") if want_video else None,
+            "video": str(output / f"{stem}.mp4") if video_capture else None,
             "complete_reference": len(loop_ms) == reference.control_steps,
             "passed": (
                 None

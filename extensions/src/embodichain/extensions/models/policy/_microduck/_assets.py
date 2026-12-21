@@ -53,7 +53,9 @@ def resources(cache: Path, *, prepare: bool = False) -> Path:
     if not target.is_dir():
         if not prepare:
             raise FileNotFoundError(
-                f"Missing {target}. Run the Motion Lab with --prepare-assets."
+                f"Missing {target}. Start the viewer once with automatic downloads "
+                "or run 'embodichain run-example learning/microduck_policies/motion_lab "
+                f"--prepare-assets --assets-cache {cache}'."
             )
         archive = download(URL, cache / ARCHIVE, ARCHIVE_SHA256)
         with TemporaryDirectory(dir=cache) as temporary:

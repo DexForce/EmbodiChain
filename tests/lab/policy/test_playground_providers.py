@@ -171,6 +171,26 @@ def test_microduck_scenario_selects_the_matching_scene_and_clock(
         _fake_composed("microduck-jump", tmp_path).create_playground(headless=True)
 
 
+def test_microduck_motion_lab_covers_releases_and_frames_the_prop() -> None:
+    """Every registered scene has one bay. Keep the ball inside the close shot."""
+    from embodichain.extensions.models.policy._microduck._catalog import REPLAYS
+    from embodichain.extensions.models.policy._microduck._motion_lab import (
+        camera_rail,
+        zone_for,
+    )
+    from embodichain.extensions.models.policy._microduck._venue import load_layout
+
+    layout = load_layout()
+    assert {zone_for(name, layout) for name in REPLAYS} == set(layout["zones"])
+    assert zone_for("basketball", layout) == "ball"
+    root = np.array([[0.0, 0.0, 0.36], [0.35, 0.06, 0.37]])
+    eyes, targets, focal = camera_rail("basketball", root)
+    np.testing.assert_allclose(targets[:, :2], root[:, :2])
+    # The optical axis must stay below the robot's torso to frame its support.
+    assert np.all((targets[:, 2] > 0.1) & (targets[:, 2] < root[:, 2]))
+    assert np.all(eyes[:, 2] > targets[:, 2]) and focal > 0
+
+
 def test_rl_bundle_provider_capability_and_playground_session(
     official_registries: None, tmp_path: Path
 ) -> None:
