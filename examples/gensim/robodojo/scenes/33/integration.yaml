@@ -125,7 +125,7 @@ profile:
     place:
       kind: place
       release_settle_duration: 0.17
-      lift_height: 0.036
+      lift_height: 0.074
       max_approach_retract_z: 1.099
       approach_lift_height: 0.047
       cartesian_approach: true

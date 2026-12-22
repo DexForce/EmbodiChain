@@ -65,7 +65,6 @@ ground_plane_visible: false
 id: gensim_e768da0c74c77068-v1
 embodiment:
   component: ../../components/dual_arx5.yaml
-  variant: independent_arms
   overrides:
     init_pos: [-0.055, 0.04, 0.0025]
 task_program:

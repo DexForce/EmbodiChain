@@ -30,8 +30,7 @@ scene_binding:
       semantic_type: digit_tile
       collision_role: none
       affordances:
-        - {kind: antipodal_grasp, entity_id: left_zero_pinch}
-        - {kind: antipodal_grasp, entity_id: right_zero_pinch}
+        - {kind: antipodal_grasp, entity_id: left_zero_pinch, pick_object_to_eef: [-1.0, 0.0, 0.0, 0, 0.0, 0.731353702, 0.68199836, 0, 0, 0.68199836, -0.731353702, 0.016, 0, 0, 0, 1]}
     - entity_id: first_pad
       simulation_uid: pad_0
       dynamics: static
@@ -86,13 +85,7 @@ scene_binding:
       dynamics: static
       semantic_type: object
       collision_role: none
-      affordances:
-        - kind: support_surface
-          entity_id: zero_relay
-          native_name: zero_relay
-          object_target_pose: [1, 0, 0, -0.006, 0, 1, 0, -0.176, 0, 0, 1, 0.031, 0, 0, 0, 1]
-          object_target_frame: world_axes
-          is_default: false
+      affordances: []
     - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
 profile:
   defaults: {}

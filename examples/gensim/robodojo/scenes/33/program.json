@@ -5,7 +5,6 @@
   "program": {"kind": "sequence", "items": [
     {"kind": "segment", "name": "left_pick_figurine", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "figurine", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_figurine", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "figurine", "on": "figurine_stand", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "figurine", "preset": "figurine_on_stand"}]},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_pick_alarm_clock", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "alarm_clock", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_alarm_clock", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "alarm_clock", "on": "clock_on_front_section_of_drawer_top", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_mouse", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "mouse", "resources": {"primary": "right"}}}},
@@ -13,6 +12,6 @@
     {"kind": "segment", "name": "right_push_object_keyboard", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "keyboard", "target": "keyboard_forward_outer_target"}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_push_object_keyboard", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "keyboard", "target": "keyboard_frame"}, "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "left_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
   ]}
 }

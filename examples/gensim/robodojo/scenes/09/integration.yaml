@@ -14,7 +14,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: second_largest_doll_grasp
-          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.03, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [-0.906307787, 0.341905356, 0.248408782, 0, 0.422618262, 0.733218402, 0.532714351, 0, 0, 0.587785252, -0.809016994, 0.034, 0, 0, 0, 1]
     - entity_id: largest_doll
       simulation_uid: doll_002
       dynamics: dynamic
@@ -77,27 +77,17 @@ scene_binding:
         - kind: support_surface
           entity_id: third_row_position
           native_name: third_row_position
-          object_target_pose: [1, 0, 0, 0.026, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.009, 0, 0, 0, 1]
+          object_target_pose: [1, 0, 0, 0.022, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.009, 0, 0, 0, 1]
           object_target_frame: parent
         - kind: support_surface
           entity_id: fourth_row_position
           native_name: fourth_row_position
-          object_target_pose: [1, 0, 0, 0.104, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.031000000000000028, 0, 0, 0, 1]
+          object_target_pose: [1, 0, 0, 0.136, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.031000000000000028, 0, 0, 0, 1]
           object_target_frame: parent
         - kind: support_surface
           entity_id: fifth_row_position
           native_name: fifth_row_position
           object_target_pose: [1, 0, 0, 0.253, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.07400000000000002, 0, 0, 0, 1]
-          object_target_frame: parent
-        - kind: support_surface
-          entity_id: right_relay_tabletop
-          native_name: right_relay_tabletop
-          object_target_pose: [1, 0, 0, 0.008, 0, 1, 0, -0.149, 0, 0, 1, 0.031000000000000028, 0, 0, 0, 1]
-          object_target_frame: parent
-        - entity_id: second_largest_doll_relay
-          kind: support_surface
-          native_name: second_largest_doll_relay
-          object_target_pose: [1.0, 0.0, 0.0, 0.004, 0.0, 1.0, 0.0, -0.188, 0.0, 0.0, 1.0, 0.033, 0.0, 0.0, 0.0, 1.0]
           object_target_frame: parent
     - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
 profile:
@@ -123,7 +113,7 @@ profile:
       hand_interp_steps: 4
       preserve_current_object_orientation: false
       cartesian_approach: true
-      approach_lift_height: 0.043
+      approach_lift_height: 0.097
     simulation.park: {kind: move_joints}
 runtime_services:
   registered_semantic_lowerers: [{kind: park}]

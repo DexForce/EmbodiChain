@@ -102,20 +102,17 @@ scene_binding:
           native_name: hammer_stage
           object_target_pose: [1, 0, 0, 0.333, 0, 1, 0, -0.065, 0, 0, 1, 0.033, 0, 0, 0, 1]
           object_target_frame: world_axes
-        - kind: support_surface
-          entity_id: sneaker_stage
-          native_name: sneaker_stage
-          object_target_pose: [1, 0, 0, 0.268, 0, 1, 0, -0.196, 0, 0, 1, 0.032, 0, 0, 0, 1]
-          object_target_frame: world_axes
     - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
 profile:
   defaults: {}
   effect_monitors:
+    simulation.move_held_object: {monitor_id: builtin.composite_effect, revision: '1'}
     pick: {monitor_id: builtin.composite_effect, revision: '1'}
     place: {monitor_id: builtin.composite_effect, revision: '1'}
     simulation.place_relative: {monitor_id: builtin.composite_effect, revision: '1'}
   skill_presets: {pick_up: safe}
   skill_options:
+    simulation.move_held_object: {kind: move_held_object}
     pick:
       kind: pick_up
       pre_grasp_distance: 0.045
@@ -145,6 +142,14 @@ profile:
       preserve_current_object_orientation: true
 runtime_services:
   registered_semantic_lowerers:
+    - kind: move_held_object
+      routes:
+        - object_id: sneaker
+          target_id: clear_of_carton
+          pose:
+            kind: scene_entity
+            entity_id: table
+            relative_pose: [1, 0, 0, 0.273, 0, 1, 0, -0.164, 0, 0, 1, 0.144, 0, 0, 0, 1]
     - {kind: park}
     - kind: place_relative
       routes:

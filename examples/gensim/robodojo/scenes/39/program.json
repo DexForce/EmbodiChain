@@ -7,10 +7,9 @@
     {"kind": "segment", "name": "left_place_relative_left_toy_food", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "left_toy_food", "reference": "white_basket", "relation": "above"}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_right_toy_food", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "right_toy_food", "resources": {"primary": "right"}, "grasp": "right_toy_food_grasp"}}},
     {"kind": "segment", "name": "right_place_right_toy_food", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "right_toy_food", "on": "stage_right_toy_food", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "right_toy_food"}]},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_pick_yellow_pepper", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "yellow_pepper", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_pick_right_toy_food", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "right_toy_food", "resources": {"primary": "left"}, "grasp": "right_toy_food_left_regrasp"}}},
     {"kind": "segment", "name": "left_place_right_toy_food", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "right_toy_food", "inside": "white_basket_right_toy_food_drop", "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "right_pick_yellow_pepper", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "yellow_pepper", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_yellow_pepper", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "yellow_pepper", "inside": "blue_basket_yellow_pepper_drop", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_pick_left_green_pepper", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "left_green_pepper", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_left_green_pepper", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "left_green_pepper", "inside": "blue_basket_left_green_pepper_drop", "resources": {"primary": "left"}}}},
@@ -25,6 +24,6 @@
     {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_left_ring", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "left_ring", "resources": {"primary": "right"}, "grasp": "staged_left_ring_opposed_rim"}}},
     {"kind": "segment", "name": "right_place_left_ring", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "left_ring", "inside": "red_basket_left_ring_drop", "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
   ]}
 }

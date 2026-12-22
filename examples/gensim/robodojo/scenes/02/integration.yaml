@@ -17,7 +17,7 @@ profile:
     simulation.push_object:
       contact_frame_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -0.0025, 0.0, 0.0, 0.0, 1.0]
       kind: push_object
-      retract_height: 0.018
+      retract_height: 0.052
       approach_height: 0.04
       contact_distance: 0.036
       hand_interp_steps: 2
