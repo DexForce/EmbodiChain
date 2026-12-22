@@ -29,7 +29,7 @@ import numpy as np
 
 from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
 
-from embodichain.extensions.models.policy._partymimic._reference import (
+from embodichain.extensions.playground.scenarios.partymimic._reference import (
     CONTROL_DT,
     make_reference,
     mirror_sparse_poses,

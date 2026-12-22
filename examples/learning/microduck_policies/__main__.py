@@ -24,8 +24,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-from embodichain.extensions.models.policy._microduck._catalog import REPLAYS
-from embodichain.extensions.models.policy._microduck._runtime import (
+from embodichain.extensions.playground.scenarios.microduck._catalog import REPLAYS
+from embodichain.extensions.playground.scenarios.microduck._runtime import (
     DEFAULT_CACHE,
     resolve_inputs,
     run_scene,
@@ -49,7 +49,7 @@ def _run_case(args: argparse.Namespace, name: str) -> None:
         return
 
     from embodichain.learning.rl.policy_evaluation.report import write_evaluation_report
-    from embodichain.extensions.models.policy._microduck._replay import CONTROL_HZ
+    from embodichain.extensions.playground.scenarios.microduck._replay import CONTROL_HZ
 
     args.output.mkdir(parents=True, exist_ok=True)
     trace_factory = None

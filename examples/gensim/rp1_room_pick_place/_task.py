@@ -35,11 +35,11 @@ from embodichain.extensions.models.policy.partymimic import (
     sparse5_window,
 )
 from embodichain.utils import configclass
-from embodichain.extensions.models.policy._partymimic._reference import (
+from embodichain.extensions.playground.scenarios.partymimic._reference import (
     Reference,
     make_reference,
 )
-from embodichain.extensions.models.policy._partymimic._scene import write_mjcf
+from embodichain.extensions.playground.scenarios.partymimic._scene import write_mjcf
 
 from ._scene_inputs import CONTROL_DT, object_parts, smooth, table_geom
 

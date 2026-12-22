@@ -110,7 +110,7 @@ def run_scene(
             stack.callback(sys.path.remove, str(path))
         display = None
         if viewer:
-            from ._motion_lab import LiveMotionLab
+            from ...presentations.motion_lab._motion_lab import LiveMotionLab
 
             display = LiveMotionLab(
                 name, paths["venue"], Path(stack.enter_context(TemporaryDirectory()))

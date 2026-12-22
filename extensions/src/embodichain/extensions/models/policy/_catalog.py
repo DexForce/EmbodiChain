@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from importlib.resources import files
 from typing import Any
 
 _MOTION_POLICY_PROVIDER = (
@@ -28,7 +28,7 @@ _MOTION_POLICY_PROVIDER = (
 _RL_BUNDLE_PROVIDER = (
     "embodichain.extensions.models.policy._providers.rl_bundle:RLBundleProvider"
 )
-_SCENE_PROVIDERS = "embodichain.extensions.models.policy._providers.scene"
+_SCENE_PROVIDERS = "embodichain.extensions.playground.providers"
 
 _ANYMAL_C_JOINTS = (
     "LF_HAA",
@@ -451,7 +451,9 @@ def _microduck_spec(name: str, replay: dict[str, Any]) -> dict[str, Any]:
 
 
 # Read the same release manifest as the scene runtime without importing it.
-_MICRODUCK_RELEASES = Path(__file__).with_name("_microduck") / "replays.json"
+_MICRODUCK_RELEASES = files("embodichain.extensions").joinpath(
+    "playground", "scenarios", "microduck", "replays.json"
+)
 for _name, _replay in json.loads(
     _MICRODUCK_RELEASES.read_text(encoding="utf-8")
 ).items():

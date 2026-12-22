@@ -35,7 +35,7 @@ from dexsim.kit.motion_policy.types import (
 )
 
 if TYPE_CHECKING:
-    from ._motion_lab import LiveMotionLab
+    from ...presentations.motion_lab._motion_lab import LiveMotionLab
 
 from ._catalog import JOINTS, Replay
 from ._replay import CONTROL_HZ, FPS, HEIGHT, WIDTH, Recorder

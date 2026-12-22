@@ -23,7 +23,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from embodichain.extensions.models.policy._microduck._catalog import (
+from embodichain.extensions.playground.scenarios.microduck._catalog import (
     download,
     require_download,
 )

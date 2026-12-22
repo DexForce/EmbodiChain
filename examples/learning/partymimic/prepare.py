@@ -27,7 +27,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from embodichain.extensions.models.policy._partymimic._assets import (
+from embodichain.extensions.playground.scenarios.partymimic._assets import (
     _CACHE,
     _ROBOT_DIR,
     _XML,

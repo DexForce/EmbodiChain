@@ -30,7 +30,7 @@ __all__: list[str] = []
 class SceneViewer:
     """A synchronous desktop window for a live RGB camera and an optional orbit offset."""
 
-    def __init__(self, width: int, height: int) -> None:
+    def __init__(self, width: int, height: int, *, title: str) -> None:
         import glfw
         from OpenGL import GL
 
@@ -44,9 +44,7 @@ class SceneViewer:
                 "Cannot initialize GLFW. Use --headless without a desktop."
             )
         self.previous = glfw.get_current_context()
-        self.window = glfw.create_window(
-            width, height, "EmbodiChain Playground", None, None
-        )
+        self.window = glfw.create_window(width, height, title, None, None)
         if not self.window:
             raise RuntimeError("Cannot open the Playground window. Use --headless.")
         try:

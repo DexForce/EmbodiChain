@@ -27,18 +27,20 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from embodichain.extensions.models.policy._microduck._assets import (
+from embodichain.extensions.playground.presentations.motion_lab._assets import (
     DEFAULT_CACHE,
     resources,
 )
-from embodichain.extensions.models.policy._microduck._catalog import require_download
-from embodichain.extensions.models.policy._microduck._motion_lab import (
+from embodichain.extensions.playground.scenarios.microduck._catalog import (
+    require_download,
+)
+from embodichain.extensions.playground.presentations.motion_lab._motion_lab import (
     MotionLab,
     camera_rail,
     render_cfg,
     zone_for,
 )
-from embodichain.extensions.models.policy._microduck._venue import (
+from embodichain.extensions.playground.presentations.motion_lab._venue import (
     LAYOUT_PATH,
     load_layout,
 )

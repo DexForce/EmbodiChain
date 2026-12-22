@@ -236,7 +236,7 @@ def fixture_path(
             [
                 executable,
                 "-m",
-                "_microduck._fixture_export",
+                "microduck._fixture_export",
                 task,
                 str(source),
                 str(build),

@@ -35,7 +35,7 @@ from dexsim.kit.motion_policy.types import (
 from embodichain.extensions.models.policy.microduck_actor import MicroDuckActor
 
 if TYPE_CHECKING:
-    from ._motion_lab import LiveMotionLab
+    from ...presentations.motion_lab._motion_lab import LiveMotionLab
 
 from ._catalog import JOINTS, Replay, load_script
 

@@ -32,7 +32,7 @@ from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
 from embodichain.lab.visualization import VisualizationCfg
 
 if TYPE_CHECKING:
-    from ._motion_lab import LiveMotionLab
+    from ...presentations.motion_lab._motion_lab import LiveMotionLab
 
 
 def _solver_name(label: str) -> str:

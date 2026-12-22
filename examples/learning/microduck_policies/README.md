@@ -45,8 +45,8 @@ Apache-2.0. The upstream STL meshes retain their
 [CC BY-NC-SA 4.0 license](https://github.com/pollen-robotics/microduck_rl/blob/29fe1f1a50ba2f05f196c3979da8b42622413d21/LICENSE-MODELS.md).
 The [BAM motor model](https://github.com/Rhoban/bam) parameters and controller
 come from Rhoban's Apache-2.0 release. The version and digest references live
-in the [release manifest](../../../extensions/src/embodichain/extensions/models/policy/_microduck/replays.json)
-and [scene sources](../../../extensions/src/embodichain/extensions/models/policy/_microduck/_catalog.py).
+in the [release manifest](../../../extensions/src/embodichain/extensions/playground/scenarios/microduck/replays.json)
+and [scene sources](../../../extensions/src/embodichain/extensions/playground/scenarios/microduck/_catalog.py).
 
 Add `--trace` to capture poses and a local geometry sidecar for the
 [MicroDuck Motion Lab](motion_lab/README.md).

@@ -18,13 +18,13 @@
 
 from __future__ import annotations
 
-from hashlib import file_digest
 import json
-from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
 import tarfile
+from hashlib import file_digest
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
@@ -201,3 +201,35 @@ def _converter(cache: Path) -> None:
         ["uv", "pip", "install", "--python", str(python), *_CONVERTER_REQUIREMENTS],
         check=True,
     )
+
+
+def scene_paths(root: Path) -> dict[str, Path]:
+    """Locate the inputs used to build a standalone RP1 carrying scene."""
+    robot = root / "upstream" / _ROBOT_DIR
+    return {
+        "robot_xml": robot / _XML,
+        "torso": robot / _TORSO_MESH,
+        "converter": root / "converter/bin/python",
+    }
+
+
+def prepare_scene(root: Path, *, offline: bool) -> dict[str, Path]:
+    """Verify the scene resources and prepare missing files when allowed."""
+    from embodichain.data.dataset import _dataset_download_lock
+
+    paths = scene_paths(root)
+    if not offline:
+        with _dataset_download_lock(str(root), "partymimic"):
+            if not paths["robot_xml"].is_file():
+                upstream = root / "upstream"
+                _upstream(upstream)
+                _robot(upstream)
+            _repair_torso(paths["robot_xml"].parent)
+            if not paths["converter"].is_file():
+                _converter(root)
+    for key, path in paths.items():
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing RP1 scene resource {key}: {path}")
+    if _sha256(paths["torso"]) != _TORSO_SHA256:
+        raise ValueError("The cached RP1 torso does not match the pinned mesh.")
+    return paths

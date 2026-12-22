@@ -80,13 +80,18 @@ def _probe_artifact_status(
     """Lazily query the policy provider for local cache readiness."""
     try:
         from embodichain.lab.policy.provider import (
+            PlaygroundArtifactProvider,
             default_policy_cache_dir,
             resolve_policy_provider,
         )
 
         provider = resolve_policy_provider(spec)
         root = default_policy_cache_dir(cache_dir)
-        status = provider.artifact_status(spec, cache_dir=root)
+        status = (
+            provider.playground_artifact_status(spec, cache_dir=root)
+            if isinstance(provider, PlaygroundArtifactProvider)
+            else provider.artifact_status(spec, cache_dir=root)
+        )
         return status.to_dict()
     except Exception as exc:  # pragma: no cover - defensive fallback
         return {
@@ -667,6 +672,7 @@ def _handle_prepare(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         return
 
     from embodichain.lab.policy.composition import compose_robot_policy
+    from embodichain.lab.policy.provider import PlaygroundRunOptions
 
     results: list[dict[str, Any]] = []
     for spec in specs:
@@ -687,10 +693,13 @@ def _handle_prepare(args: argparse.Namespace, parser: argparse.ArgumentParser) -
             cache_dir=args.cache_dir,
         )
         with _progress_output(args.as_json):
-            prepared = composed.prepare(
-                cache_dir=args.cache_dir,
-                revision=args.revision,
-                offline=args.offline,
+            prepared = composed.prepare_playground(
+                PlaygroundRunOptions(
+                    headless=True,
+                    cache_dir=args.cache_dir,
+                    revision=args.revision,
+                    offline=args.offline,
+                )
             )
         results.append(
             {

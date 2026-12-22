@@ -270,6 +270,7 @@ def compose_from_yaml(
     robot_overrides: Mapping[str, Any] | None = None,
     policy_overrides: Mapping[str, Any] | None = None,
     physics_backend: str | None = None,
+    scenario: str | None = None,
     cache_dir: str | Path | None = None,
 ) -> tuple[ComposedRobotPolicy, RobotPolicyCfg]:
     """Load a declarative Robot-Policy YAML and build its :class:`ComposedRobotPolicy`."""
@@ -310,6 +311,7 @@ def compose_from_yaml(
         robot_id,
         selected_policy,
         variant=cfg.robot.variant,
+        scenario=scenario,
         physics_backend=(
             physics_backend if physics_backend is not None else cfg.runtime.physics
         ),

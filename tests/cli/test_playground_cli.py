@@ -38,7 +38,11 @@ from embodichain import robot_registry as rr
 from embodichain.cli import main as cli
 from embodichain.cli import playground as playground_cli
 from embodichain.lab.policy.playground import PlaygroundResult
-from embodichain.lab.policy.provider import ArtifactStatus, PreparedArtifacts
+from embodichain.lab.policy.provider import (
+    ArtifactStatus,
+    PlaygroundRunOptions,
+    PreparedArtifacts,
+)
 from embodichain.policy_registry import list_policy_specs
 
 pytestmark = pytest.mark.no_sim
@@ -279,20 +283,17 @@ def test_playground_prepare_forwards_selection_and_requires_target(
             self.robot_id = robot_id
             self.policy_id = policy_id
 
-        def prepare(
-            self,
-            *,
-            cache_dir: Path | None = None,
-            revision: str | None = None,
-            offline: bool = False,
+        def prepare_playground(
+            self, options: PlaygroundRunOptions
         ) -> PreparedArtifacts:
+            cache_dir = options.cache_dir
             calls.append(
                 {
                     "robot_id": self.robot_id,
                     "policy_id": self.policy_id,
                     "cache_dir": cache_dir,
-                    "revision": revision,
-                    "offline": offline,
+                    "revision": options.revision,
+                    "offline": options.offline,
                 }
             )
             return PreparedArtifacts(
@@ -449,6 +450,7 @@ class RejectRuntimeImports(importlib.abc.MetaPathFinder):
             fullname == "torch"
             or fullname.startswith("dexsim")
             or fullname.startswith("embodichain.lab")
+            or fullname.startswith("embodichain.extensions.playground")
             or fullname.startswith("embodichain.data")
             or (
                 fullname.startswith("embodichain.extensions.models.policy.")

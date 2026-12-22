@@ -22,9 +22,14 @@ import json
 from pathlib import Path
 
 import numpy as np
-from embodichain.extensions.models.policy._microduck._catalog import sha256_file
-from embodichain.extensions.models.policy._microduck._geometry import SceneGeometry
-from embodichain.extensions.models.policy._microduck._replay import CONTROL_HZ, FPS
+from embodichain.extensions.playground.scenarios.microduck._catalog import sha256_file
+from embodichain.extensions.playground.presentations.motion_lab._geometry import (
+    SceneGeometry,
+)
+from embodichain.extensions.playground.scenarios.microduck._replay import (
+    CONTROL_HZ,
+    FPS,
+)
 
 
 class SceneTrace(SceneGeometry):

@@ -89,10 +89,12 @@ def main(argv: list[str] | None = None) -> None:
     import onnxruntime as ort
 
     from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
-    from embodichain.extensions.models.policy._partymimic._rollout import (
+    from embodichain.extensions.playground.presentations._partymimic import (
+        RESOLUTION,
+        VIDEO_FPS,
+    )
+    from embodichain.extensions.playground.scenarios.partymimic._rollout import (
         run_scene,
-        _VIDEO_FPS,
-        _VIDEO_RESOLUTION,
     )
 
     provenance_path = args.policy.with_suffix(".provenance.json")
@@ -144,7 +146,7 @@ def main(argv: list[str] | None = None) -> None:
         from embodichain.data import get_data_path
         from embodichain.extensions.robots.roboparty.rp1.assets import RoboPartyRP1
 
-        from embodichain.extensions.models.policy._partymimic._rp_hand import (
+        from embodichain.extensions.playground.scenarios.partymimic._rp_hand import (
             RP_HAND_ASSET,
         )
 
@@ -168,8 +170,8 @@ def main(argv: list[str] | None = None) -> None:
         "hand_asset": hand_asset,
         "reference_source": "Reconstructed RP1 sparse5 references with authored footholds",
         "scene_source": "Geometry and appearance reconstructed from Carrying loads footage",
-        "video_resolution": _VIDEO_RESOLUTION,
-        "video_fps": _VIDEO_FPS,
+        "video_resolution": RESOLUTION,
+        "video_fps": VIDEO_FPS,
         "scenarios": results,
     }
     path = args.output_dir / "metrics.json"

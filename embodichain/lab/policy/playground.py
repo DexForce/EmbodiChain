@@ -21,9 +21,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
@@ -32,7 +35,6 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from embodichain.policy_registry import (
     PolicySpec,
-    find_policies_for_robot,
     get_policy_spec,
     load_policy_manifest,
 )
@@ -55,6 +57,7 @@ __all__ = [
     "NativeGymPlaygroundSession",
     "PlaygroundResult",
     "PlaygroundSession",
+    "ScenePlaygroundSession",
     "SimulationPlaygroundSession",
     "run_playground",
 ]
@@ -780,6 +783,116 @@ class MotionPolicyPlaygroundSession:
         self._closed = True
 
 
+class ScenePlaygroundSession(AbstractContextManager):
+    """Run one bounded episode using a provider's own physics loop.
+
+    The rollout receives a control-step limit and owns its World for one call.
+    It returns ``control_steps``, ``seconds``, ``reason``, ``metrics`` and any
+    scenario-specific measurements to include in the episode report.
+    """
+
+    def __init__(
+        self,
+        composed: ComposedRobotPolicy,
+        options: PlaygroundRunOptions,
+        rollout: Callable[[int], dict[str, Any]],
+    ) -> None:
+        _reject_unsupported_video_recording(options, backend_name=type(self).__name__)
+        self._composed = composed
+        self._options = options
+        self._rollout = rollout
+        self._closed = False
+        if composed.robot_overrides or composed.has_custom_robot_cfg:
+            raise ValueError(
+                "This policy uses its own scene robot and cannot apply robot overrides."
+            )
+        if options.web or options.renderer or options.termination_behavior:
+            raise ValueError(
+                "Use --viewer or --headless with the scene's own renderer and horizon."
+            )
+        if options.num_envs not in (None, 1):
+            raise ValueError("Scene policies require --num-envs 1.")
+
+    def __exit__(self, *args: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Prevent further launches from this session."""
+        self._closed = True
+
+    def set_command(self, command: Any) -> None:
+        """Autonomous scenes take no velocity commands."""
+        if command is not None:
+            raise ValueError(
+                "This policy follows its scene and takes no velocity command."
+            )
+
+    def reset(self, *, command: Any | None = None) -> None:
+        """Each subsequent run builds a fresh scene."""
+        self.set_command(command)
+
+    def step(self) -> None:
+        """Single-step access is unavailable for a provider-owned loop."""
+        raise NotImplementedError(
+            "This scene owns the physics loop. Use run(control_steps=...)."
+        )
+
+    def run(
+        self,
+        *,
+        duration: float | None = None,
+        control_steps: int | None = None,
+        episodes: int | None = None,
+        command: Sequence[float] | None = None,
+    ) -> PlaygroundResult:
+        """Run up to the selected limit or the scenario horizon."""
+        if self._closed:
+            raise RuntimeError("Playground session closed")
+        opts = self._options
+        self.set_command(command if command is not None else opts.command)
+        if (episodes if episodes is not None else opts.episodes) not in (None, 1):
+            raise ValueError("Scene policies run one episode at a time.")
+        spec = self._composed.policy_spec
+        hz = spec.runtime.control_frequency_hz
+        if not spec.interface.default_duration_s:
+            raise ValueError("Scene policies require a finite default duration.")
+        horizon = round(spec.interface.default_duration_s * hz)
+        seconds = duration if duration is not None else opts.duration
+        steps = control_steps if control_steps is not None else opts.control_steps
+        if seconds is not None:
+            if not math.isfinite(seconds) or seconds < 1 / hz or steps is not None:
+                raise ValueError(
+                    "Use a finite --duration of at least one control step or --control-steps, not both."
+                )
+            steps = round(seconds * hz)
+        if steps is not None and steps < 1:
+            raise ValueError("--control-steps must be positive.")
+        if (
+            opts.viewer
+            and sys.platform.startswith("linux")
+            and not os.getenv("DISPLAY")
+        ):
+            raise ValueError(
+                "The desktop viewer needs an X display. Use --headless on this host."
+            )
+        episode = self._rollout(min(steps or horizon, horizon))
+        count = episode["control_steps"]
+        result = PlaygroundResult(
+            policy_id=spec.policy_id,
+            robot_id=self._composed.robot_id,
+            variant=self._composed.variant,
+            mode=_mode_label(opts),
+            reason=episode["reason"],
+            physics_backend=self._composed.physics_backend,
+            simulation_time=episode["seconds"],
+            simulation_steps=count * spec.runtime.sim_steps_per_control,
+            control_steps=count,
+            episodes=(episode,),
+            metrics=episode["metrics"],
+        )
+        return _write_playground_report(opts.output_dir, result)
+
+
 class SimulationPlaygroundSession:
     """Generic EmbodiChain SimulationManager playground loop for any controller."""
 
@@ -1146,6 +1259,7 @@ def run_playground(
             robot_overrides=robot_overrides,
             policy_overrides=policy_overrides,
             physics_backend=opts.physics_backend,
+            scenario=opts.scenario,
             cache_dir=opts.cache_dir,
         )
         effective_opts = _merge_options(cfg.to_run_options(), options)
@@ -1167,28 +1281,11 @@ def run_playground(
                     "Specify a policy ID, --robot, --config, --manifest, or --run."
                 )
 
-        # A robot can have several authored scenes with different actors. Preserve
-        # the normal default-policy path for providers with dynamic scenario names.
-        if selected_policy is None and opts.scenario is not None:
-            matches = [
-                candidate
-                for candidate in find_policies_for_robot(
-                    effective_robot,
-                    variant=variant,
-                    physics_backend=opts.physics_backend,
-                )
-                if opts.scenario in candidate.interface.scenarios
-            ]
-            if len(matches) == 1:
-                selected_policy = matches[0]
-            elif len(matches) > 1:
-                raise ValueError(
-                    f"Several policies support scenario {opts.scenario!r}. Specify a policy ID."
-                )
         composed = compose_robot_policy(
             effective_robot,
             selected_policy,
             variant=variant,
+            scenario=opts.scenario,
             physics_backend=opts.physics_backend,
             robot_overrides=robot_overrides,
             policy_overrides=policy_overrides,

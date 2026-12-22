@@ -30,11 +30,12 @@ from PIL import Image
 from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.cfg import DenoisingCfg, DLSSCfg, RenderCfg, VisualObjectCfg
 from embodichain.lab.sim.material import VisualMaterialCfg
+from embodichain.lab.sim.scene import declare_fragment
 from embodichain.lab.sim.sensors import CameraCfg
 from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg, SphereCfg
 
-from ._catalog import REPLAYS
-from ._venue import Surface, add_venue, load_layout
+from ...scenarios.microduck._catalog import REPLAYS
+from ._venue import Surface, add_lighting, load_layout, venue_fragment
 
 if TYPE_CHECKING:
     import mujoco
@@ -126,9 +127,7 @@ def _shape(row: dict, material: VisualMaterialCfg, archive):
     raise ValueError(f"Unsupported measured presentation shape {kind!r}")
 
 
-def _add_fixture_markings(
-    scene: SimulationManager, parts: list[dict], first: np.ndarray
-) -> None:
+def _fixture_markings(parts: list[dict], first: np.ndarray) -> VisualObjectCfg | None:
     """Mark real take-off and contact surfaces using their recorded world sizes."""
     accents = Surface()
     for i, part in enumerate(parts):
@@ -173,8 +172,9 @@ def _add_fixture_markings(
                         (exterior - half, y_front, level + 0.002),
                     )
                 )
-    accents.bind(
-        scene,
+    if not accents.faces:
+        return None
+    return accents.config(
         "fixture_markings",
         VisualMaterialCfg(
             uid="lab_fixture_marks", base_color=[0.86, 0.72, 0.48, 1], roughness=0.51
@@ -282,7 +282,10 @@ class MotionLab:
         width: int,
         height: int,
     ) -> None:
-        add_venue(sim, layout, zone, textures, scratch)
+        markings = _fixture_markings(parts, first)
+        declare_fragment(sim, venue_fragment(layout, zone, textures, scratch, markings))
+        add_lighting(sim, zone)
+        # Keep handles to the moving meshes for per-frame pose updates.
         objects = []
         textures_by_key = {}
         for i, row in enumerate(parts):
@@ -302,7 +305,6 @@ class MotionLab:
                     ),
                 )
             )
-        _add_fixture_markings(sim, parts, first)
         lens = focal * width
         camera = sim.add_sensor(
             CameraCfg(
@@ -362,7 +364,7 @@ class LiveMotionLab:
     """Feed motion-lab visuals directly from measured transforms at video cadence."""
 
     def __init__(self, name: str, textures: Path, scratch: Path) -> None:
-        from ._replay import CONTROL_HZ, FPS
+        from ...scenarios.microduck._replay import CONTROL_HZ, FPS
 
         self.name = name
         self.textures = textures / "cinema_assets"
@@ -407,10 +409,12 @@ class LiveMotionLab:
         return self.window is not None and self.window.is_running()
 
     def poll(self, control_step: int) -> str | None:
-        from .._providers._viewer import SceneViewer
+        from embodichain.lab.visualization._camera_viewer import SceneViewer
 
         if self.window is None:
-            self.window = SceneViewer(self.width, self.height)
+            self.window = SceneViewer(
+                self.width, self.height, title="EmbodiChain Playground"
+            )
         if not self.window.poll():
             return "viewer closed"
         if control_step % self.interval:

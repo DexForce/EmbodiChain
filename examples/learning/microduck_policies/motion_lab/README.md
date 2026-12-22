@@ -2,7 +2,7 @@
 
 Five metre-scale render bays for EmbodiChain DexUni policy replays share the
 same wood, concrete, and rubber palette. The camera and floor markings use
-the [venue layout](../../../../extensions/src/embodichain/extensions/models/policy/_microduck/layout.json). Ball, platform, wheel and wall poses follow
+the [venue layout](../../../../extensions/src/embodichain/extensions/playground/presentations/motion_lab/layout.json). Ball, platform, wheel and wall poses follow
 the captured simulation rather than the presentation geometry.
 
 | Bay | Framing |

@@ -18,26 +18,20 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from collections.abc import Callable
 from contextlib import ExitStack
+from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import torch
-
     from dexsim.scene import ContactQuery
     from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
+
     from embodichain.lab.sim import SimulationManager
 
 __all__: list[str] = []
-
-_VIDEO_RESOLUTION = (1280, 720)
-_VIDEO_FPS = 50
-_CAMERA_OFFSET = (1.18, -2.18, 0.42)
-_STEP_CAMERA_OFFSET = (1.36, -2.51, 0.48)
-_RP_STEP_CAMERA_OFFSET = (1.65, -1.73, 0.49)
 
 
 def run_scene(
@@ -58,17 +52,15 @@ def run_scene(
 ) -> dict[str, Any]:
     """Run a bounded carrying reference against a freshly constructed Newton World."""
     import numpy as np
-    from scipy.spatial.transform import Rotation
     import torch
-
-    from dexsim import spawn
     from embodichain.extensions.models.policy.partymimic import (
         PartyMimicState,
         sparse5_window,
     )
+    from scipy.spatial.transform import Rotation
+
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
     from embodichain.lab.sim.cfg import (
-        LightCfg,
         NewtonPhysicsCfg,
         RenderCfg,
         UsdImportCfg,
@@ -148,11 +140,11 @@ def run_scene(
             "rne_mode": "disabled",
             **mujoco_options,
         }
-    resolution = _VIDEO_RESOLUTION
+    if want_camera:
+        from ...presentations import _partymimic as presentation
 
     def simulate(sim: SimulationManager) -> dict[str, Any]:
         # Release borrowed camera and contact views before the World closes.
-        camera = None
         assets = sim.add_usd(
             UsdImportCfg(name="rp1_carry", source=UsdSourceCfg(file_path=str(usd)))
         )
@@ -160,18 +152,7 @@ def run_scene(
             asset for asset in assets.values() if isinstance(asset, Articulation)
         )
         if want_camera:
-            for name, direction, intensity in (
-                ("key", (-0.52, 0.46, -0.71), 3.0),
-                ("fill", (0.38, -0.46, -0.80), 0.9),
-            ):
-                sim.add_light(
-                    LightCfg(
-                        uid=name,
-                        light_type="direction",
-                        direction=direction,
-                        intensity=intensity,
-                    )
-                )
+            presentation.add_lighting(sim)
         sim.prepare()
         scene = sim.spawn_result
         solver_features = (scene.get_solver_diagnostics() or {}).get("features", {})
@@ -304,45 +285,19 @@ def run_scene(
         physics_steps_per_command = round(CONTROL_DT / PHYSICS_DT)
 
         with ExitStack() as stack:
-            video = None
-            display = None
-            if viewer:
-                from .._providers._viewer import SceneViewer
-
-                display = SceneViewer(*resolution)
-                stack.callback(display.close)
-            if want_camera:
-                # The source platform's projected edges give a roughly 865 px focal
-                # length at this resolution. Allow some margin around the box.
-                step_intrinsics = (
-                    np.array(
-                        [[830.0, 0.0, 640.0], [0.0, 830.0, 360.0], [0.0, 0.0, 1.0]]
-                    )
-                    if rp_hand_step
-                    else None
+            view = (
+                presentation.CarryView(
+                    sim,
+                    stack,
+                    scenario=scenario,
+                    rp_hand_step=rp_hand_step,
+                    start_z=float(start_xyz[2]),
+                    viewer=viewer,
+                    video_path=output / f"{stem}.mp4" if video_capture else None,
                 )
-                camera = scene.add_camera(
-                    spawn.CameraDesc(
-                        name=f"{stem}_camera",
-                        resolution=resolution,
-                        fov=None if rp_hand_step else 70.0,
-                        intrinsic=step_intrinsics,
-                    )
-                )
-                camera.open_camera()
-            if video_capture:
-                import imageio.v2 as imageio
-
-                video = stack.enter_context(
-                    imageio.get_writer(
-                        output / f"{stem}.mp4",
-                        fps=_VIDEO_FPS,
-                        codec="libx264",
-                        pixelformat="yuv420p",
-                        quality=8,
-                        ffmpeg_log_level="error",
-                    )
-                )
+                if want_camera
+                else None
+            )
             horizon = min(
                 control_steps or reference.control_steps, reference.control_steps
             )
@@ -414,47 +369,8 @@ def run_scene(
                     )
                     if abs(torso_yaw_deg) > abs(peak_torso_yaw_deg):
                         peak_torso_yaw_deg = torso_yaw_deg
-                if display is not None and not display.poll():
+                if view is not None and not view.show(root, (frame + 1) * CONTROL_DT):
                     break
-                if camera is not None:
-                    if rp_hand_step:
-                        center = np.array(
-                            [
-                                0.28 + 0.66 * root[0],
-                                0.60 * root[1] - 0.26,
-                                0.76 + 0.90 * max(root[2] - start_xyz[2], 0.0),
-                            ]
-                        )
-                        camera_offset = _RP_STEP_CAMERA_OFFSET
-                    elif scenario == "step-up":
-                        center = np.array(
-                            [
-                                0.18 + 0.55 * root[0],
-                                0.60 * root[1],
-                                0.72 + 0.44 * max(root[2] - start_xyz[2], 0.0),
-                            ]
-                        )
-                        camera_offset = _STEP_CAMERA_OFFSET
-                    else:
-                        center = np.array([root[0] + 0.10, root[1], 0.69])
-                        camera_offset = _CAMERA_OFFSET
-                    eye = center + camera_offset
-                    if display is not None:
-                        eye = display.eye(eye, center)
-                    camera.look_at(
-                        eye.tolist(),
-                        center.tolist(),
-                        [0, 0, 1],
-                    )
-                    sim.sync_render_state()
-                    camera.render()
-                    rgb = np.array(camera.get_rgb_map(), copy=True)[..., :3]
-                    if np.issubdtype(rgb.dtype, np.floating):
-                        rgb = (np.clip(rgb, 0, 1) * 255).astype(np.uint8)
-                    if video is not None:
-                        video.append_data(rgb)
-                    if display is not None:
-                        display.show((frame + 1) * CONTROL_DT, rgb)
 
         dx, dy = (float(x) for x in root[:2] - start_xyz[:2])
         duration = sim.simulation_time - start_time
@@ -532,13 +448,15 @@ def run_scene(
             startup_summary="off",
             device=device,
             gpu_id=torch.device(device).index or 0,
-            width=resolution[0],
-            height=resolution[1],
+            width=presentation.RESOLUTION[0] if want_camera else 1280,
+            height=presentation.RESOLUTION[1] if want_camera else 720,
             enable_ground_plane=False,
             enable_entity_gizmo=False,
             visualization=VisualizationCfg(backend="none"),
-            render_cfg=RenderCfg(
-                renderer="fast-rt" if want_camera else "no-render", spp=8
+            render_cfg=(
+                presentation.render_cfg()
+                if want_camera
+                else RenderCfg(renderer="no-render")
             ),
             physics_cfg=NewtonPhysicsCfg(
                 device=device,
@@ -556,8 +474,8 @@ def _verify_payload_welds(
     sim: SimulationManager, wrists: tuple[str, ...], crate_name: str
 ) -> None:
     """Check both enabled welds survived DexUni scene partitioning."""
-    from dexsim.engine.newton_physics.backend_registry import get_newton_backend
     import mujoco
+    from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
     solver = get_newton_backend(sim.get_world()).mujoco_solver
     if solver is None:
@@ -643,9 +561,9 @@ def _cpu_platform_contacts(
     height: float,
 ) -> Callable[[], tuple[bool, ...]]:
     """Read active contacts from Newton's host MuJoCo solver."""
-    from dexsim.engine.newton_physics.backend_registry import get_newton_backend
     import mujoco
     import numpy as np
+    from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
     solver = get_newton_backend(sim.get_world()).mujoco_solver
     model, data = solver.mj_model, solver.mj_data
