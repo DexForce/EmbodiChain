@@ -10,7 +10,7 @@ trainer:
   segment_length: 16
   update_horizon: 16
   deterministic_actions: false
-  clip_actions_to_space: true
+  clip_actions_to_space: false
   action_adjoint_max_norm: 10.0
   normalize_observations: true
   enable_eval: false
@@ -32,7 +32,9 @@ policy:
       - 256
       - 128
       activation: elu
-      last_activation: tanh
+      # Unbounded mean, like the Isaac Lab Gaussian policy: the action is a joint-target offset of
+      # 0.02*a, and holding the arm against gravity takes |a| of about 1.5 at the elbow.
+      last_activation: null
   critic:
     type: mlp
     network_cfg:
