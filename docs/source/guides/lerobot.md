@@ -1,4 +1,5 @@
-# Using EmbodiChain with LeRobot
+(using-embodichain-with-lerobot)=
+# LeRobot
 
 EmbodiChain integrates LeRobot for demonstration datasets and official ACT
 imitation learning. The bundled visual PushCube workflow collects Franka

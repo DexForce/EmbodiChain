@@ -1,14 +1,47 @@
 EmbodiChain MCP
 ===============
 
-DexSim Runtime owns the simulator session and executes operations on the
-World's owner thread. DexSim MCP exposes native scene, articulation and
-simulation operations. EmbodiChain MCP adds robot configuration and
-control-part semantics. Both servers can connect independently to the same
-Runtime session. EmbodiChain MCP needs only that session for its queries.
+EmbodiChain exposes read-only tools and resources over the Model Context
+Protocol (MCP). The catalog describes installed robot presets, task deployments
+and physics backends. A connected DexSim Runtime session supplies live
+measurements from a specific robot.
 
-Follow :doc:`the MCP connection guide <../../guides/mcp>` to install the server
-and read joint state from a running World.
+For installation, client configuration and a runnable joint query, follow
+:doc:`the MCP connection guide <../../guides/mcp>`.
+
+Tools and resources
+-------------------
+
+The server flags determine what a client can discover.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 68
+
+   * - Server options
+     - Available capabilities
+   * - ``--catalog``
+     - Service discovery, robot and task metadata, and physics backend
+       names. No running World is required.
+   * - ``--session ID``
+     - ``embodichain_get_robot_state`` reads a live robot by scene path
+       and control part.
+   * - ``--catalog --session ID``
+     - Both sets of tools plus the World manifest for that session.
+
+With the catalog enabled, ``embodichain_list_service_capabilities`` reports
+the tools, resources, templates and prompts on the current connection.
+The JSON resources include ``embodichain://tasks/catalog`` and
+``embodichain://robots/{robot_id}/config``. The combined mode adds
+``embodichain://worlds/{session_id}/manifest`` for the connected World.
+
+How a live query reaches the World
+-----------------------------------
+
+DexSim Runtime owns the World and executes requests on its owner thread.
+EmbodiChain MCP resolves the robot configuration and control part. DexSim
+MCP exposes native scene, articulation and simulation operations. Either
+server can connect independently to the same Runtime session.
 
 The diagram follows a joint-state request through either server. Each server
 connects using the same session ID and selects a host-side handler

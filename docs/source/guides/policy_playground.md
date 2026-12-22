@@ -163,8 +163,8 @@ YAMLs:
   while `continuous` locomotion policies step for a bounded `duration_s` /
   `steps` horizon (defaulting to `default_duration_s` or `5.0` seconds).
 
-See {doc}`dexsim_session_controllers` for low-level `ControlHub` session
-attachment details.
+See {doc}`DexSim Runtime <dexsim_session_controllers>` to attach a controller
+to an existing session through `ControlHub`.
 
 (register-robot-policy)=
 ## Register a Policy for a Robot

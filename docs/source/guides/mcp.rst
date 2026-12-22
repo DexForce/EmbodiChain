@@ -3,27 +3,42 @@
 MCP
 ===
 
-DexSim Runtime owns the World. EmbodiChain MCP connects a local stdio client
-to that World and reads measured joints using a robot's configured control
-parts. A DexSim MCP server is optional. It can attach to the same session to
-inspect native scene objects. See :doc:`../features/mcp/index` for the
-component boundaries and tool contract.
+Connect a Model Context Protocol (MCP) client to EmbodiChain over local
+stdio. You can inspect the installed catalog immediately. To read measured
+joint positions and velocities, connect to an existing DexSim World.
+See :doc:`EmbodiChain MCP <../features/mcp/index>` for the available tools,
+resources and response fields.
+
+Install the server
+------------------
+
+Install the MCP extra and the official extensions in the environment that
+will run the server and the example client.
+
+.. code-block:: bash
+
+   python -m pip install -e '.[mcp]' -e ./extensions
+
+Check the catalog without a World
+----------------------------------
+
+Set your client's server executable to ``embodichain`` and its arguments to
+``mcp --catalog``. Ask the client to call ``embodichain_list_robots`` or
+``embodichain_list_tasks``. Check that the expected presets or deployments
+appear. If you run the command in a terminal, it waits for MCP messages
+on standard input.
 
 Locate the session and the robot
 --------------------------------
 
-Use a local DexSim Runtime host with a finalized scene and a loaded robot.
-Install the same EmbodiChain revision in the World host's Python environment
-and the stdio server environment. Install the MCP extra on the server.
-From a checkout of that revision:
+For live measurements, install the same EmbodiChain revision in the
+DexSim Runtime host environment. Start the host and finalize a scene
+containing the robot. The host can serve these queries without a separate
+DexSim MCP server.
 
 .. code-block:: bash
 
-   # In the host environment
    python -m pip install -e . -e ./extensions
-
-   # In the environment that will run the MCP server and the example client
-   python -m pip install -e '.[mcp]' -e ./extensions
 
 List local Runtime sessions and choose the ID for the running host. Replace
 the example ID below. Copy the object's exact scene path from the listing:
@@ -74,12 +89,16 @@ stdio server and handles the MCP handshake and tool discovery:
 
    print(asyncio.run(read_once()))
 
-Rerun the example to reconnect. Exiting the client closes its server process;
-the host retains the World. A robot moved by the host between reads will
-return its latest measured positions and velocities.
+Check that ``object_ref`` matches the selected robot. For the UR5 arm,
+``joint_names``, ``qpos`` and ``qvel`` should each have six entries. Rerun the
+example after moving that robot in the host. The new connection should
+report the same session ID and updated measurements.
 
-For another stdio client, set its executable to ``embodichain`` and its arguments
-to ``mcp --session <ID>``. If you launch that command directly, it waits for
-MCP requests on standard input. For a custom discovery directory use
-``dexsim session --directory DIR list`` and append ``--session-directory DIR``
-to the EmbodiChain server arguments.
+For another stdio client, use ``embodichain`` with ``mcp --session <ID>``.
+Add ``--catalog`` to browse the catalog and read the World manifest over
+the same connection. For a custom discovery directory, use
+``dexsim session --directory DIR list`` and pass ``--session-directory DIR``
+to the EmbodiChain server.
+
+To send commands to the robot, follow the
+:doc:`DexSim Runtime guide <dexsim_session_controllers>`.

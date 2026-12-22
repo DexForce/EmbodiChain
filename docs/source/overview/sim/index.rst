@@ -31,6 +31,10 @@ integration.
    boundary, and advance time explicitly with :meth:`SimulationManager.update`.
    The manager does not advance physics in the background.
 
+If DexSim Runtime already owns the World, use
+:doc:`DexSim Runtime <../../guides/dexsim_session_controllers>` to attach a
+controller or :doc:`MCP <../../guides/mcp>` to read a robot's joint state.
+
 Architecture
 ------------
 
