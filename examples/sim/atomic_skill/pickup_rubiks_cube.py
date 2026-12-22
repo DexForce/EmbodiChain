@@ -257,6 +257,9 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
                 tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
+                # The USD cube is upright. Sampling arbitrary resting faces
+                # can leave only side grasps for this top-down approach.
+                validation_support_up_axis=(0.0, 0.0, 1.0),
                 validation_approach_directions=(APPROACH_DIRECTION,),
             )
         },
