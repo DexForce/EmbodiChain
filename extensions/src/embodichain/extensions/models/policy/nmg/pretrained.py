@@ -36,7 +36,7 @@ __all__ = [
 
 
 _V2_REVISION = "a6849fe3bbfc788242ad9a827916a6b6a6dfc3c5"
-_V3_REVISION = "ef2f877c03099ecf5b0e453fd5cbc7625b03fcbb"
+_V3_REVISION = "b3cafa9fec3ca8e79a4f93b05f812c1477295554"
 
 
 @dataclass(frozen=True)
