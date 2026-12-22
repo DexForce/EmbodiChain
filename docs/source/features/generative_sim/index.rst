@@ -76,6 +76,22 @@ For execution, continue with :doc:`Task Program </overview/task_program/index>`
 and :doc:`scene preparation </overview/sim/scene/workflows>` to bind and validate
 the selected assets, scene, robot, and task declarations.
 
+Run a prepared Task20 example
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Task20 provides tasks 1171 through 1190 for Franka, UR10, and Tianji. You can
+run them from reset with :doc:`run-task </guides/run_task>` without generating
+a new scene.
+
+Use ``examples/gensim/task20/prepare_stock_cli.py`` to download and verify the
+assets pinned by ``sources.yaml``. For offline runs, prefetch with
+``--download-only``, transfer the dataset cache, then prepare the selected task
+and robot with ``--offline``. Use a fresh cache when switching revisions and a
+separate empty ``--state-root`` for each run.
+
+See the `Task20 walkthrough <https://github.com/DexForce/EmbodiChain/blob/940686bc2bcfd151b11322b902797cfd53bacd27/examples/gensim/task20/README.md#stage-assets-and-inspect-a-deployment>`_
+for the preparation and launch commands, including how to pass the grasp labels.
+
 Architecture
 ------------
 
