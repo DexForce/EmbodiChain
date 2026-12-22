@@ -24,7 +24,8 @@ when it reaches the table and reset only arenas 1 and 3.
 One row per arena
 -----------------
 
-``make_sim(count=4)`` repeats the same scene four times. Each row of
+``make_sim(count=4)`` repeats the same scene four times. Keep the contact
+settings from :doc:`scene` and vary only the release height. Each row of
 ``poses`` is local to its own arena. Write all four heights at once with
 ``poses[:, 2]``. Changing the spacing between arenas leaves these heights
 unchanged.

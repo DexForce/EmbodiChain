@@ -57,6 +57,12 @@ One hundred 10 ms steps advance the simulation by one second.
    time step. Read the cube pose inside ``with make_sim() as sim:``. Leaving
    the block closes this simulation, even if a step raises an exception.
 
+   Each 10 ms step contains ten 1 ms solver substeps. For the drop, the
+   cube and tabletop share ``DROP_SOLREF = (0.0021, 2.0)``. The first value
+   is the contact response time in seconds. The second is the damping
+   ratio. Together they limit how far the cube sinks on impact and how
+   much it rebounds. A small overlap can still occur before it settles.
+
    .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
       :language: python
       :pyobject: make_sim

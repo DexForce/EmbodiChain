@@ -30,21 +30,21 @@
     <text x="562" y="292" text-anchor="middle">25</text>
     <text x="657" y="292" text-anchor="middle">30</text>
     <text x="752" y="292" text-anchor="middle">35</text>
-    <polyline points="87,222.0 106,222.3 125,223.1 144,224.4 163,226.2 182,228.5 201,231.3 220,234.7 239,238.5 258,242.9 277,247.8 296,253.1 315,259.0 334,264.1" fill="none" stroke="#06796d" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline points="87,222.0 106,222.3 125,223.1 144,224.4 163,226.2 182,228.5 201,231.3 220,234.7 239,238.5 258,242.9 277,247.8 296,253.1 315,259.0 334,261.4" fill="none" stroke="#06796d" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="87" cy="222" r="4.5" fill="#06796d"/>
-    <circle cx="334" cy="264.1" r="5" fill="#06796d" stroke="white" stroke-width="1.5"/>
+    <circle cx="334" cy="261.4" r="5" fill="#06796d" stroke="white" stroke-width="1.5"/>
     <text x="343" y="249" fill="#06796d" font-weight="700">13</text>
-    <polyline points="87,170.0 106,170.3 125,171.1 144,172.4 163,174.2 182,176.5 201,179.3 220,182.7 239,186.5 258,190.9 277,195.8 296,201.1 315,207.0 334,213.4 353,220.3 372,227.8 391,235.7 410,244.1 429,253.1 448,262.5" fill="none" stroke="#225cba" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline points="87,170.0 106,170.3 125,171.1 144,172.4 163,174.2 182,176.5 201,179.3 220,182.7 239,186.5 258,190.9 277,195.8 296,201.1 315,207.0 334,213.4 353,220.3 372,227.8 391,235.7 410,244.1 429,253.1 448,261.6" fill="none" stroke="#225cba" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="87" cy="170" r="4.5" fill="#225cba"/>
-    <circle cx="448" cy="262.5" r="5" fill="#225cba" stroke="white" stroke-width="1.5"/>
+    <circle cx="448" cy="261.6" r="5" fill="#225cba" stroke="white" stroke-width="1.5"/>
     <text x="457" y="249" fill="#225cba" font-weight="700">19</text>
-    <polyline points="87,118.0 106,118.3 125,119.1 144,120.4 163,122.2 182,124.5 201,127.3 220,130.7 239,134.5 258,138.9 277,143.8 296,149.1 315,155.0 334,161.4 353,168.3 372,175.8 391,183.7 410,192.1 429,201.1 448,210.6 467,220.5 486,231.0 505,242.0 524,253.5 543,264.8" fill="none" stroke="#8050ac" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline points="87,118.0 106,118.3 125,119.1 144,120.4 163,122.2 182,124.5 201,127.3 220,130.7 239,134.5 258,138.9 277,143.8 296,149.1 315,155.0 334,161.4 353,168.3 372,175.8 391,183.7 410,192.1 429,201.1 448,210.6 467,220.5 486,231.0 505,242.0 524,253.5 543,261.7" fill="none" stroke="#8050ac" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="87" cy="118" r="4.5" fill="#8050ac"/>
-    <circle cx="543" cy="264.8" r="5" fill="#8050ac" stroke="white" stroke-width="1.5"/>
+    <circle cx="543" cy="261.7" r="5" fill="#8050ac" stroke="white" stroke-width="1.5"/>
     <text x="552" y="249" fill="#8050ac" font-weight="700">24</text>
-    <polyline points="87,66.0 106,66.3 125,67.1 144,68.4 163,70.2 182,72.5 201,75.3 220,78.7 239,82.5 258,86.9 277,91.8 296,97.1 315,103.0 334,109.4 353,116.3 372,123.8 391,131.7 410,140.1 429,149.1 448,158.6 467,168.5 486,179.0 505,190.0 524,201.5 543,213.5 562,226.0 581,239.1 600,252.6 619,265.8" fill="none" stroke="#c3501a" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <polyline points="87,66.0 106,66.3 125,67.1 144,68.4 163,70.2 182,72.5 201,75.3 220,78.7 239,82.5 258,86.9 277,91.8 296,97.1 315,103.0 334,109.4 353,116.3 372,123.8 391,131.7 410,140.1 429,149.1 448,158.6 467,168.5 486,179.0 505,190.0 524,201.5 543,213.5 562,226.0 581,239.1 600,252.6 619,262.2" fill="none" stroke="#c3501a" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="87" cy="66" r="4.5" fill="#c3501a"/>
-    <circle cx="619" cy="265.8" r="5" fill="#c3501a" stroke="white" stroke-width="1.5"/>
+    <circle cx="619" cy="262.2" r="5" fill="#c3501a" stroke="white" stroke-width="1.5"/>
     <text x="628" y="249" fill="#c3501a" font-weight="700">28</text>
     <text x="421" y="320" text-anchor="middle" font-weight="600">Physics step (10 ms each)</text>
   </g>

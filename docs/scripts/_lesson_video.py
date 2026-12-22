@@ -76,24 +76,23 @@ def _annotate(lesson: int, rgb: np.ndarray, rows: np.ndarray, i: int) -> np.ndar
         draw.rounded_rectangle((922, 143, 1226, 365), radius=14, fill=_INK)
         label(946, 177, "CUBE CENTRE", 19, _MUTED, bold=True)
         label(946, 224, f"{z:.3f} m", 36, _TEAL, bold=True)
-        # Keep the same graph scale during the entire fall.
+        # Keep the time axis fixed through the last measured step.
         points = [
-            (948 + k * 10, 333 - (h - 0.4) * 318)
-            for k, h in enumerate(rows[: min(i, 25) + 1, 1])
+            (948 + 250 * t / rows[-1, 0], 333 - (h - 0.4) * 318)
+            for t, h in rows[: i + 1]
         ]
         draw.line((948, 325, 1198, 325), fill="#6f8192", width=2)
         draw.line(points, fill=_TEAL, width=4)
         x, y = points[-1]
         draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill=_PAPER)
-        caption = (
-            "Release from 0.600 m"
-            if step == 0
-            else (
-                "Falling"
-                if step < 19
-                else "Resting on the table" if step > 34 else "Contact"
-            )
-        )
+        if step == 0:
+            caption = f"Release from {z:.3f} m"
+        elif z > 0.426:
+            caption = "Falling"
+        elif abs(z - 0.425) > 0.0001:
+            caption = "Contact"
+        else:
+            caption = "Resting on the table"
         label(32, 679, caption, bold=True)
         label(
             1246,

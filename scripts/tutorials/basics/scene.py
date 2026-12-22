@@ -33,6 +33,8 @@ from embodichain.lab.visualization import VisualizationCfg
 
 TABLE_Z = 0.4
 SIDE = 0.05
+# Contact time constant (seconds) and damping ratio for the two drop experiments.
+DROP_SOLREF = (0.0021, 2.0)
 
 
 def make_sim(
@@ -71,14 +73,18 @@ def make_sim(
     )
 
 
-def add_table(sim: SimulationManager) -> None:
+def add_table(
+    sim: SimulationManager, *, solref: tuple[float, float] | None = None
+) -> None:
     """Centre the slab half its thickness below the tabletop."""
     sim.add_rigid_object(
         cfg=RigidObjectCfg(
             uid="table",
             body_type="static",
             attrs=RigidBodyPhysicsCfg(
-                material_props=NewtonRigidBodyMaterialCfg(dynamic_friction=0.1)
+                material_props=NewtonRigidBodyMaterialCfg(
+                    dynamic_friction=0.1, solref=solref
+                )
             ),
             shape=CubeCfg(
                 size=[1.2, 1.0, 0.04],
@@ -89,13 +95,19 @@ def add_table(sim: SimulationManager) -> None:
     )
 
 
-def add_tabletop(sim: SimulationManager) -> RigidObject:
-    """Declare a table and a falling cube in each arena."""
-    add_table(sim)
+def add_tabletop(
+    sim: SimulationManager, *, solref: tuple[float, float] | None = None
+) -> RigidObject:
+    """Give both faces of the contact pair the same optional response."""
+    add_table(sim, solref=solref)
+    cube_attrs = RigidBodyPhysicsCfg()
+    if solref is not None:
+        cube_attrs.material_props = NewtonRigidBodyMaterialCfg(solref=solref)
     return sim.add_rigid_object(
         cfg=RigidObjectCfg(
             uid="cube",
             body_type="dynamic",
+            attrs=cube_attrs,
             shape=CubeCfg(
                 size=[SIDE] * 3,
                 visual_material=VisualMaterialCfg(base_color=[0.95, 0.22, 0.03, 1.0]),
@@ -108,7 +120,7 @@ def add_tabletop(sim: SimulationManager) -> RigidObject:
 def main() -> None:
     """Declare all bodies before preparing the simulation."""
     with make_sim() as sim:
-        cube = add_tabletop(sim)
+        cube = add_tabletop(sim, solref=DROP_SOLREF)
         sim.prepare()
         print(f"Initial height: {cube.get_local_pose()[0, 2].item():.3f} m")
         sim.update(step=100)

@@ -21,7 +21,13 @@ from __future__ import annotations
 import torch
 
 from embodichain.lab.sim.objects import RigidObject
-from scripts.tutorials.basics.scene import SIDE, TABLE_Z, add_tabletop, make_sim
+from scripts.tutorials.basics.scene import (
+    DROP_SOLREF,
+    SIDE,
+    TABLE_Z,
+    add_tabletop,
+    make_sim,
+)
 
 
 def set_heights(cube: RigidObject) -> None:
@@ -34,7 +40,7 @@ def set_heights(cube: RigidObject) -> None:
 def main() -> None:
     """Identify each first crossing of a one-millimetre height threshold."""
     with make_sim(count=4) as sim:
-        cube = add_tabletop(sim)
+        cube = add_tabletop(sim, solref=DROP_SOLREF)
         sim.prepare()
         set_heights(cube)
         print("Starting heights (m)", cube.get_local_pose()[:, 2])

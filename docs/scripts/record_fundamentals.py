@@ -65,7 +65,8 @@ def record(idx: int, folder: Path, output: Path) -> None:
         elif idx == 2:
             bodies = objects.add_bodies(sim)
         else:
-            cube = scene.add_tabletop(sim)
+            solref = scene.DROP_SOLREF if idx in (1, 4) else None
+            cube = scene.add_tabletop(sim, solref=solref)
         for name, direction, intensity in [
             ("key", (-0.45, 0.32, -1), 3.0),
             ("fill", (0.6, -0.5, -1), 1.3),
