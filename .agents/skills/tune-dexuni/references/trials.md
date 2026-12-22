@@ -9,11 +9,12 @@ Check who else loads that file. Leave the baseline untouched during discovery.
 
 - **Python example.** Follow the entry point, argument defaults, config loaders
   and final overrides into the physics and robot configs used at spawn.
-  For `revo1_qpos.py`, follow `_main` to `_configs`. Use `_DEFAULT` for the
-  recording. Without `--config`, the baseline uses no YAML overrides. The
-  bundled recordings already have a dedicated profile in
-  `assets/revo1_cylinder_134_155.yaml` beside the example. Compare it separately
-  and reuse its `overrides` mapping for those recordings. Keep it opt-in.
+  Record the command and effective settings without `--config`. If the user
+  supplied a profile, record its effects separately. For `revo1_qpos.py`,
+  trace `_main` to `_configs` for the selected trajectory (default `_DEFAULT`).
+  Check whether it loads `assets/revo1_cylinder_134_155.yaml` automatically.
+  Treat an unused profile as a candidate. Confirm the adapter's baseline
+  matches the normal launch before comparing changes.
 - **Task Program.** Run `python .agents/skills/tune-dexuni/scripts/inspect_task.py FILE`
   from the checkout. Open `components.environment` and compare its authored
   `physics_config` with the resolved values. Trace drive settings through
@@ -75,14 +76,17 @@ only the validated parameter differences to the configuration loaded by the
 requested task. Skip writeback for exploratory candidates, failed or
 incomplete validation, or a later failed replay. Leave holdout tasks unchanged.
 
-Update an existing task-specific setting in place. When the setting is
-inherited, create the smallest override the task can load. Preserve unrelated
-keys, shared defaults and other backends.
+Update the task's own code or automatically loaded configuration in place.
+For inherited settings, add the smallest task-local override. Keep unrelated
+keys, shared defaults and other backends unchanged. Never depend on a trial
+directory, an environment override or a manual `--config` argument.
 
-- **Python example.** Reuse its profile loader. If none exists, add a local
-  configuration block in the example's DexUni setup after shared settings
-  are constructed and before spawning. Scope it to the selected fixture.
-  Never leave a new YAML file that the entry point cannot load.
+- **Python example.** If the loader only reads a profile when `--config`
+  is supplied, make it load the validated profile automatically for the
+  selected fixture. Alternatively, apply the values in the example's
+  DexUni setup after shared settings are constructed and before spawning.
+  Preserve explicit profile precedence. Keep the trial adapter and normal
+  entry point on the same task settings before applying trial overrides.
 - **Gym or Task Program.** Put physics settings in the inline environment or
   the selected physical component. If shared, make a private copy, preserve
   relative references and point only this deployment's Newton selector at it.
@@ -91,9 +95,11 @@ keys, shared defaults and other backends.
   Never duplicate component-owned fields in the deployment.
   Use `embodiment.overrides.joint_drive_props` for supported drive changes.
 
-Reload through the normal entry point, including the profile flag for an
-opt-in profile. Verify the effective values and outcome without the trial
-adapter. Check that other consumers still resolve their original settings.
+Rerun each targeted input in a fresh process without `--config` or the trial
+adapter. Keep the other launch arguments unchanged. Compare each changed
+value read back from the prepared scene with the validated run and repeat
+the same physical checks. A successful process exit alone is insufficient.
+Check that explicit profiles still work and other consumers are unaffected.
 
 ## Adapting a new scene
 

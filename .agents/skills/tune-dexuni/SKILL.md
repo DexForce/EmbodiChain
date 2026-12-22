@@ -57,14 +57,16 @@ $tune-dexuni examples/sim/atomic_skill/revo1_qpos.py
    spread, failures, runtime cost and evidence paths. Separate an exploratory
    candidate from a validated improvement. If nothing qualifies, keep the
    baseline and give a minimal reproduction and next diagnostic.
-7. **Write validated changes to the target task's DexUni configuration.**
-   If the task inherits its settings, create a task-specific override and
-   connect it to the task's entry point. Skip edits for analysis or trials only.
+7. **Make validated settings take effect without `--config`.** Write the
+   parameter changes into the target task's code or a configuration it loads
+   automatically. A saved trial profile alone leaves tuning incomplete.
    Follow [task-specific writeback](references/trials.md#task-specific-writeback).
-   Never edit defaults or shared presets unless the user explicitly requests
-   that change. Preserve other tasks, solvers and the user's existing edits.
-8. After writeback, rerun the task through its normal entry point without
-   trial overrides. Verify the effective values and physical result. If
-   verification fails, undo only your writeback, including any new configuration
-   and its wiring. Report the file, parameter keys, old and new values,
-   replay command and outcome, or explain why no configuration was changed.
+   Skip writeback if the user requests analysis or trials only. Preserve
+   the user's edits. Leave shared defaults and presets unchanged unless
+   explicitly requested.
+8. **Verify without `--config`.** Start a fresh process through the normal
+   entry point with the same task inputs and no trial overrides. Confirm
+   the prepared scene uses the validated values and passes the physical
+   checks. If either check fails or cannot be verified, undo only your
+   writeback and its wiring. Report the files, keys, old and new values,
+   replay command and outcome, or explain why no changes were retained.

@@ -206,9 +206,13 @@ carry command. For excessive drift with contact, inspect
 `peak_rotation_rad` and the object track through descent. Geometric contact
 with a robot link does not establish fingertip force.
 
-After reviewing the verdict, use `python -m examples.sim.atomic_skill.revo1_qpos
---config "$D/transport/best_config.yaml"` for a viewer replay. An empty
-override replays the baseline.
+After [task-specific writeback](trials.md#task-specific-writeback), verify
+the default recording with `python -m examples.sim.atomic_skill.revo1_qpos`
+when it was targeted. For another targeted recording, keep its
+`--trajectory` argument. In both cases omit `--config` and verify the
+effective drives, solver settings, lift, contact and drift through carry.
+Keep unrelated trajectories unchanged. Passing `best_config.yaml` manually
+only previews a candidate.
 
 ## Other examples
 
