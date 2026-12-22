@@ -121,7 +121,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Install planner dependencies
         shell: bash
         run: |
@@ -231,9 +231,9 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .pytest-gpu-history
-          key: pytest-gpu-v2-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: pytest-gpu-v2-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            pytest-gpu-v2-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
+            pytest-gpu-v2-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
 
       - name: Freeze GPU weights in the test plan
         if: steps.plan.outputs.split_gpu == 'true'
@@ -427,9 +427,9 @@ jobs:
       HF_ENDPOINT: https://hf-mirror.com
       HF_HOME: /cache/huggingface
       PIP_CACHE_DIR: /cache/pip
-      WARP_CACHE_PATH: /cache/warp-py311-cu128
+      WARP_CACHE_PATH: /cache/warp-py312-cu128
       CUDA_CACHE_PATH: /cache/nv-compute-cu128
-      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py311
+      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py312
       PYTHONFAULTHANDLER: "1"
       SDL_VIDEODRIVER: dummy
       XDG_RUNTIME_DIR: /tmp/embodichain-ci-runtime
@@ -445,6 +445,8 @@ jobs:
       - name: Preserve Node path for login shells
         run: echo "CI_NODE_BIN_DIR=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
       - uses: ./.github/actions/activate-conda
+        with:
+          profile: py312
       - name: Download test plan
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -453,13 +455,13 @@ jobs:
       - name: Install test package
         shell: bash -l {0}
         run: |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           dev_args=(--extra mcp)
           if [[ "${NEEDS_GENSIM}" == "true" ]]; then
             dev_args+=(--extra gensim)
           fi
-          dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
+          dexsim_wheel="$(grep '^dexsim-engine @ ' "docker/profiles/$EMBODICHAIN_ENV.in")"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
@@ -488,16 +490,16 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .pytest-duration-history
-          key: pytest-cpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
+          key: pytest-cpu-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
           restore-keys: |
-            pytest-cpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
+            pytest-cpu-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-
 
       - name: Run selected tests
         env:
           SPLIT_GPU: ${{ needs.test_plan.outputs.split_gpu }}
         shell: bash -l {0}
         run: |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           install -d -m 0700 "$XDG_RUNTIME_DIR"
           for cache_dir in "${WARP_CACHE_PATH:-}" "${CUDA_CACHE_PATH:-}" "${TORCHINDUCTOR_CACHE_DIR:-}" "${HF_HOME:-}"; do
@@ -535,12 +537,12 @@ jobs:
             --coverage-output coverage.json
 
       - name: Qualify the DexUni adjoint with an isolated SDK
-        if: needs.test_plan.outputs.split_gpu != 'true' && needs.test_plan.outputs.needs_gpu == 'true' && vars.DEXSIM_ADJOINT_WHEEL_PY311 != ''
+        if: needs.test_plan.outputs.split_gpu != 'true' && needs.test_plan.outputs.needs_gpu == 'true' && vars.DEXSIM_ADJOINT_WHEEL_PY312 != ''
         shell: bash -l {0}
         env:
-          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY311 }}
+          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY312 }}
         run: &qualify_adjoint |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           sdk="$(mktemp -d)"
           trap 'rm -rf "$sdk"' EXIT
@@ -577,7 +579,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .pytest-duration-history
-          key: pytest-cpu-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
+          key: pytest-cpu-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}
 
   test_gpu:
     name: GPU tests (shard ${{ matrix.shard }})
@@ -599,9 +601,9 @@ jobs:
       HF_ENDPOINT: https://hf-mirror.com
       HF_HOME: /cache/huggingface
       PIP_CACHE_DIR: /cache/pip
-      WARP_CACHE_PATH: /cache/warp-py311-cu128
+      WARP_CACHE_PATH: /cache/warp-py312-cu128
       CUDA_CACHE_PATH: /cache/nv-compute-cu128
-      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py311
+      TORCHINDUCTOR_CACHE_DIR: /cache/torchinductor-py312
       PYTHONFAULTHANDLER: "1"
       SDL_VIDEODRIVER: dummy
       XDG_RUNTIME_DIR: /tmp/embodichain-ci-runtime
@@ -611,6 +613,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/activate-conda
+        with:
+          profile: py312
       - name: Download test plan
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -619,13 +623,13 @@ jobs:
       - name: Install test package
         shell: bash -l {0}
         run: |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           dev_args=(--extra mcp)
           if [[ "${NEEDS_GENSIM}" == "true" ]]; then
             dev_args+=(--extra gensim)
           fi
-          dexsim_wheel="$(grep '^dexsim-engine @ ' docker/profiles/py311.in)"
+          dexsim_wheel="$(grep '^dexsim-engine @ ' "docker/profiles/$EMBODICHAIN_ENV.in")"
           # The private index redirects public packages to a mirror with missing
           # msgspec wheel metadata. Resolve viser's dependency from PyPI first.
           python -m pip --isolated install --index-url https://pypi.org/simple \
@@ -648,7 +652,7 @@ jobs:
       - name: Run GPU tests
         shell: bash -l {0}
         run: |
-          source activate py311
+          source activate "$EMBODICHAIN_ENV"
           set -euo pipefail
           install -d -m 0700 "$XDG_RUNTIME_DIR"
           for cache_dir in "${WARP_CACHE_PATH:-}" "${CUDA_CACHE_PATH:-}" "${TORCHINDUCTOR_CACHE_DIR:-}" "${HF_HOME:-}"; do
@@ -671,10 +675,10 @@ jobs:
             --coverage-output coverage.json
 
       - name: Qualify the DexUni adjoint with an isolated SDK
-        if: matrix.shard == 1 && vars.DEXSIM_ADJOINT_WHEEL_PY311 != ''
+        if: matrix.shard == 1 && vars.DEXSIM_ADJOINT_WHEEL_PY312 != ''
         shell: bash -l {0}
         env:
-          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY311 }}
+          ADJOINT_WHEEL: ${{ vars.DEXSIM_ADJOINT_WHEEL_PY312 }}
         run: *qualify_adjoint
 
       - name: Upload GPU test phase metrics
@@ -709,7 +713,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Install docs test dependencies
         run: |
           python -m pip --isolated install --disable-pip-version-check \
@@ -820,7 +824,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .pytest-gpu-history
-          key: pytest-gpu-v2-${{ runner.os }}-py311-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: pytest-gpu-v2-${{ runner.os }}-py312-${{ hashFiles('pyproject.toml', 'tests/conftest.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   release-build:
     # Rehearse the tag build on packaging PRs. Only tag pushes produce publishable artifacts.

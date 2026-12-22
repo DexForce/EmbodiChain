@@ -350,9 +350,9 @@ def test_test_job_restores_git_access_before_running_selected_tests(
     tests = next(step for step in steps if step.get("name") == "Run selected tests")
     assert tests["shell"] == "bash -l {0}"
     preparation = tests["run"].split("python scripts/ci/run_test_plan.py", 1)[0]
-    preparation = preparation.replace("source activate py311", ":").replace(
-        "node --version", ":"
-    )
+    preparation = preparation.replace(
+        'source activate "$EMBODICHAIN_ENV"', ":"
+    ).replace("node --version", ":")
     repository = tmp_path / "checkout with spaces"
     repository.mkdir()
     config = tmp_path / "gitconfig"
@@ -417,11 +417,17 @@ def test_gpu_test_job_prepares_headless_sdl_runtime() -> None:
         ("test_gpu", "Run GPU tests"),
     ):
         job = jobs[job_name]
+        activation = next(
+            step
+            for step in job["steps"]
+            if step.get("uses") == "./.github/actions/activate-conda"
+        )
+        assert activation["with"]["profile"] == "py312"
         assert job["env"]["SDL_VIDEODRIVER"] == "dummy"
         assert job["env"]["XDG_RUNTIME_DIR"] == "/tmp/embodichain-ci-runtime"
-        assert job["env"]["WARP_CACHE_PATH"] == "/cache/warp-py311-cu128"
+        assert job["env"]["WARP_CACHE_PATH"] == "/cache/warp-py312-cu128"
         assert job["env"]["CUDA_CACHE_PATH"] == "/cache/nv-compute-cu128"
-        assert job["env"]["TORCHINDUCTOR_CACHE_DIR"] == "/cache/torchinductor-py311"
+        assert job["env"]["TORCHINDUCTOR_CACHE_DIR"] == "/cache/torchinductor-py312"
         assert job["env"]["HF_HOME"] == "/cache/huggingface"
         selected = next(step for step in job["steps"] if step.get("name") == step_name)
         assert 'install -d -m 0700 "$XDG_RUNTIME_DIR"' in selected["run"]

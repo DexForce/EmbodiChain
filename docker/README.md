@@ -61,7 +61,7 @@ docker run --rm --gpus all -it --shm-size 8g -e EMBODICHAIN_ENV=py311 \
 ```
 
 Use `EMBODICHAIN_ENV=py312` for the other environment; `py312` is the image
-default. CI explicitly activates `py311`.
+default. CI runs the main tests on `py312` and builds documentation on `py311`.
 
 The images contain the core and official extension wheels built from the source revision in
 [VALIDATION.md](VALIDATION.md). For source development, mount your checkout as
@@ -219,10 +219,10 @@ free to install their own Torch/codec profile.
 ## CI rollout and rollback
 
 CI uses the published internal `v4-py311-py312` image as its base and activates
-`py311` for the main test and documentation build jobs. Those jobs install the
-SDK wheel pinned in the checkout's `py311` profile. The dataset SDK compatibility
-matrix installs the wheel from each matching profile with its own CPU Torch
-dependencies. The image's interactive default is `py312`.
+`py312` for the CPU and GPU tests and `py311` for the documentation build.
+Each job installs the SDK wheel pinned in its matching Docker profile. The
+dataset SDK compatibility matrix installs the wheel from each matching profile
+with its own CPU Torch dependencies. The image's interactive default is `py312`.
 
 Builds continue producing source-commit candidate tags. After qualification
 and successful CI, promote the existing manifests to the public
