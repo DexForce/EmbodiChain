@@ -1,17 +1,30 @@
-# Dataset Functors
+(dataset-functors)=
+# Datasets
 
 ```{currentmodule} embodichain.lab.gym.envs.managers
 ```
 
-This page lists all available dataset functors that can be used with the Dataset Manager. Dataset functors are configured using {class}`~cfg.DatasetFunctorCfg` and are responsible for collecting and saving episode data during environment interaction.
+`DatasetManager` dispatches eligible, committed rows to dataset writers.
+The environment fills buffers during stepping. Writers consume the selected
+episode data at the reset boundary. See {doc}`recording` for the timing
+of submission, discard and finalization.
 
-```{note}
-This page covers structured dataset export. If you only need human-viewable debug or demo videos from a fixed camera, use {class}`~record.record_camera_data` on {doc}`event_functors`.
+## Configure a recorder
+
+This excerpt comes from the Default physical environment for the UR5
+pick-and-place deployment. The `dataset` block belongs under `env`.
+`lerobot` names the term and `func` selects its implementation.
+
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml
+:language: yaml
+:start-at: dataset:
+:dedent: 2
 ```
 
-````{tip}
-**Using an AI coding agent?** Use the **`/add-functor`** skill to scaffold a new dataset functor with the correct signature, `DatasetFunctorCfg` registration, and module placement in `datasets.py`.
-````
+Use {class}`~cfg.DatasetFunctorCfg` with `mode="save"`. The recorder needs
+a writable output path and its dataset dependencies. For camera-only
+video, use `record_camera_data` in {doc}`event_functors`. For a custom
+writer, see {doc}`/guides/custom_functors`.
 
 ## Recording Functors
 
@@ -313,10 +326,10 @@ depth_map = depth.get(
 
 ## Saving Strategies
 
-Saving is the part of data collection that most often bottlenecks the simulator. Each completed episode triggers a save on ``env.reset()``; with ``num_envs=N`` parallel envs truncating together, the recorder must persist N episodes worth of frames. Two independent levers control how expensive that is:
+When many eligible episodes finish on the same step, saving them can delay the next reset. Two settings affect this cost.
 
 1. **Per-frame image writing** — ``LeRobotRecorder`` writes each camera frame to PNG synchronously inside ``add_frame`` (``compress_level=6``). Set ``image_writer_threads`` (Opt A) to offload these writes to a thread pool.
-2. **Per-episode conversion + flush** — by default the whole convert + ``add_frame`` + ``save_episode`` loop runs inline on ``env.reset()``, blocking the sim. ``AsyncLeRobotRecorder`` (Opt B) clones the finished episode's buffer slice and runs that loop on a background worker, so ``env.reset()`` returns immediately.
+2. **Per-episode conversion + flush** — by default the whole convert + ``add_frame`` + ``save_episode`` loop runs inline on ``env.reset()``, blocking the sim. ``AsyncLeRobotRecorder`` (Opt B) clones the finished episode's buffer slice and runs that loop on a background worker, so reset can continue after the copy and enqueue. A full queue can still block the producer.
 
 ```{list-table} Choosing a recorder
 :header-rows: 1
@@ -392,20 +405,12 @@ dataset = {
 
 ### Recording Workflow
 
-1. **Initialization**: The Dataset Manager initializes the functor with the configured parameters
-2. **Data Collection**: During episode rollout, the functor receives observations and actions
-3. **Save Trigger**: Reset selected rows to commit them. Successful rows always
-   save; failed rows save only when ``save_failed_episodes=True``
-4. **Finalization**: After all episodes, call `finalize()` to drain committed writes and finalize storage metadata
-
-```python
-# Inside environment loop
-if episode_done:
-    dataset_manager.apply(mode="save", env_ids=completed_env_ids)
-
-# After collection completes. This raises if a committed write failed.
-dataset_manager.finalize()
-```
+For application code, keep the Gym environment in a context and commit
+eligible episodes with `env.reset(options={"save_data": True})`. The host
+handles the manager call before clearing the old rows. Use
+`env.reset(options={"save_data": False})` to discard an attempt. Closing
+the environment drains committed writes and reports failures. See
+{doc}`recording` for row selection and automatic resets.
 
 ### Parallel Collection (async recorder)
 
@@ -470,9 +475,6 @@ dataset = {
 
 ## Dataset Manager Modes
 
-The Dataset Manager supports the following modes:
-
-- ``save``: Save completed episodes for specified environment IDs
-- ``finalize``: Drain explicitly committed writes and finalize dataset resources
-
-See {class}`~managers.dataset_manager.DatasetManager` for more details.
+`save` is the configured functor mode. `DatasetManager.finalize()` is a
+separate lifecycle method that drains committed writes and releases writer
+resources. The environment calls it during shutdown.

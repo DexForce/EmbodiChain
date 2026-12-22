@@ -1,20 +1,49 @@
-# Event Functors
+(event-functors)=
+# Events & Randomization
 
 ```{currentmodule} embodichain.lab.gym.envs.managers
 ```
 
-This page lists all available event functors that can be used with the Event Manager. Event functors are configured using {class}`~cfg.EventCfg` and can be triggered at different stages: ``startup``, ``reset``, or ``interval``.
+`EventManager` runs named operations at three points in the environment
+lifecycle. Each `EventCfg` chooses a mode. Use `SceneEntityCfg` to identify
+the bodies, links or joints an operation can change.
 
-Set the task's top-level ``seed`` (or pass ``--seed`` to the common environment
-launcher) to make all standard-RNG event functors reproducible. The Event
-Manager isolates each named functor's Python, NumPy, and Torch random stream, so
-unrelated event or policy random draws do not change its sequence. Passing a
-seed again through ``env.reset(seed=...)`` rewinds that sequence. See
-{doc}`env` for the complete contract and limitations.
+| Mode | When it runs | Example |
+| --- | --- | --- |
+| `startup` | Once during scene initialization | Configure the initial scene. |
+| `reset` | When the selected rows begin an episode | Move a cube or sample a goal. |
+| `interval` | After physics on scheduled control steps, before observation capture | Change a material every 25 control steps. |
 
-````{tip}
-**Using an AI coding agent?** Use the **`/add-functor`** skill to scaffold a new event or randomization functor with the correct signature (`env, env_ids, ...`), function or class style, and module placement. Use **`/add-test`** to generate mock-based tests.
-````
+## Give the cube a goal
+
+This reset term in `env.events` stores a virtual target on the environment.
+The {doc}`observation <observation_functors>`, {doc}`reward <reward_functors>`
+and {doc}`success condition <termination_functors>` all use `goal_pose`.
+Changing the store key requires updating all three consumers.
+
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.configured_rl.yaml
+:language: yaml
+:start-at: randomize_goal:
+:end-before: observations:
+:dedent: 4
+```
+
+## Reproduce a reset
+
+Set the top-level `seed` or use `--seed`. With a seed, the manager isolates
+standard Python, NumPy and Torch random draws by term name, mode and call.
+Renaming a term changes its stream. Custom generators need their own seeding.
+
+- `env.reset(seed=7)` rewinds event streams and interval counters.
+- `env.reset()` continues the random sequence. A selected reset restarts
+  per-row interval counters for those rows. Use `is_global=True` for a
+  shared schedule.
+- `interval_step` counts control steps. The default is 10. For a 0.04 s
+  control interval, an interval of 25 represents one simulated second.
+
+Reproducing a sequence also requires the same event and reset schedule.
+Physics and rendering can vary across devices and software versions.
+See {doc}`/guides/custom_functors` for the `env, env_ids` interface.
 
 ## Physics Randomization
 

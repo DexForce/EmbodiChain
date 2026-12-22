@@ -195,5 +195,5 @@ Next Steps
 
 - :doc:`modular_env` — Build advanced config-driven environments with ``EmbodiedEnv``
 - :doc:`rl` — Train RL agents with PPO or GRPO
-- :doc:`/overview/gym/env` — Full environment architecture and manager reference
+- :doc:`/overview/gym/index` — Environment classes, lifecycle and managers
 - :doc:`/guides/custom_functors` — Write custom observation, reward, and event functors

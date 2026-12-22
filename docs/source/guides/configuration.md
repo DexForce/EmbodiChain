@@ -42,15 +42,20 @@ EmbodiedEnvCfg
 │   ├── joint_drive_props: JointDrivePropertiesCfg
 │   └── solver_cfg: Dict[str, SolverCfg]
 ├── sensor: List[SensorCfg]
-├── events: EventCfg
-├── observations: ObservationCfg
-├── rewards: RewardCfg
-├── actions: ActionTermCfg
-├── dataset: DatasetFunctorCfg
+├── events: named EventCfg terms
+├── observations: named ObservationCfg terms
+├── rewards: named RewardCfg terms
+├── actions: named ActionTermCfg terms
+├── rl_task: RLTaskCfg
+│   ├── success: named ConditionCfg terms
+│   ├── failure: named ConditionCfg terms
+│   └── truncation: named ConditionCfg terms
+├── dataset: named DatasetFunctorCfg terms
 └── extensions: Dict[str, Any]
 ```
 
-Each sub-config can be set independently, allowing fine-grained control over the environment.
+See {doc}`/overview/gym/configuration` for component ownership and
+{doc}`/overview/gym/managers` for how these terms participate in a control step.
 
 ---
 
@@ -70,11 +75,12 @@ class FunctorCfg:
 
 | Config Class | Extra Fields | Used By |
 |---|---|---|
-| `ObservationCfg` | `mode`, `name` | ObservationManager |
+| `ObservationCfg` | `mode`, `name`, `consumers` | ObservationManager |
 | `EventCfg` | `mode`, `interval_step`, `is_global` | EventManager |
 | `RewardCfg` | `weight`, `mode` | RewardManager |
-| `ActionTermCfg` | *(no extra fields)* | ActionManager |
-| `DatasetFunctorCfg` | `mode` | DatasetManager |
+| `ActionTermCfg` | `contract` | ActionManager |
+| `ConditionCfg` | Grouped by `RLTaskCfg` | TerminationManager |
+| `DatasetFunctorCfg` | `mode`, `save_failed_episodes` | DatasetManager |
 
 ### Python Config Example
 
@@ -629,7 +635,7 @@ This is automatically converted to a `SceneEntityCfg` object at runtime.
 ## See Also
 
 - [Custom Functors Guide](custom_functors.md) — How to write observation, reward, event, and action functors
-- [Embodied Environments](../overview/gym/env.md) — Full environment configuration reference
+- {doc}`/overview/gym/configuration` — Environment fields and deployment ownership
 - [Browser Visualization](../overview/sim/visualization/viser.md) — Viser configuration and runtime behavior
 - [Tutorial: Modular Environment](../tutorial/modular_env.rst) — Complete example using config-driven setup
 - [Tutorial: RL Training](../tutorial/rl.rst) — RL training configuration walkthrough
