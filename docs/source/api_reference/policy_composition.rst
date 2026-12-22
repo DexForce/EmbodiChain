@@ -90,6 +90,11 @@ validation, and manifest loading.
 
 .. autofunction:: load_policy_manifest
 
+embodichain.cli.playground_export
+----------------------------------
+
+.. autofunction:: embodichain.cli.playground_export.playground_launch
+
 embodichain.lab.policy
 ----------------------
 

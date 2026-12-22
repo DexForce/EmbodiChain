@@ -110,7 +110,10 @@ capability export, `RobotPolicyController` provides a uniform application step
 interface, `RobotPolicyCfg` loads standalone declarative YAML compositions
 without altering strict Gym task configs, and `run_playground` backs
 `embodichain playground {list,info,prepare,run}` (`embodichain list-policy` is
-the `list` alias).
+the `list` alias). Both `list --json` and `info --json` use the metadata-only
+`embodichain/cli/playground_export.py` for mode-specific commands and first-use
+resources. Declare provider requirements in `provider_config.playground_setup`.
+Keep downloads separate from installed extras, local inputs and cache readiness.
 
 For finite scenarios, `ScenePlaygroundSession` in
 `embodichain/lab/policy/playground.py` bounds one rollout and writes the
