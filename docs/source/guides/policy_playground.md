@@ -47,6 +47,24 @@ policy, the provider assembles the robot, fixtures and initial state. Check
 `supports_viewer`, `supports_headless` and `supports_web` for launch modes.
 Attachment to an existing DexPilot session is a separate capability.
 
+## Export launch commands and first-run requirements
+
+`embodichain playground list --json` includes a `playground` object on each
+record. To inspect one policy without probing the cache, run
+`embodichain playground info microduck-basketball --no-cache-check --json`.
+The same object is available from
+`embodichain.cli.playground_export.playground_launch(spec)`.
+
+Schema version 1 reports `sdk_version`, `auto_prepare`, `extras` and
+`requires_checkpoint`. Each entry in `launches` describes one supported
+scenario and mode. Use its `run` command directly, or choose `offline` or
+`cache` for a separate run. The ordered `prepare` commands populate the
+default cache, including presentation assets for the selected viewer.
+`downloads` and `dependencies` describe the expected resources and prerequisites
+on a fresh machine. A required checkpoint path is a placeholder for a local
+file. An empty launch list means standalone execution is unavailable.
+For a source build, record the Git commit alongside the SDK version.
+
 ## Prepare Artifacts and Launch in Playground
 
 `embodichain playground run` opens the interactive desktop viewer by default and

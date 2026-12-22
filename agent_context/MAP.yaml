@@ -196,6 +196,7 @@ topics:
   - embodichain/policy_registry.py
   - embodichain/lab/policy/
   - embodichain/cli/playground.py
+  - embodichain/cli/playground_export.py
   - embodichain/mcp/server.py
   - embodichain/mcp/_discovery.py
   - embodichain/mcp/capabilities.py

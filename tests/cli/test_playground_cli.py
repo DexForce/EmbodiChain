@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -163,6 +164,43 @@ def test_playground_list_json_filters_and_manifest(
     assert "g1-flat-ppo-newton" in ids
     assert "local-g1-demo" in ids
     assert all(item["runtime"]["supports_session_attach"] for item in payload)
+
+
+def test_catalog_commands_match_cli_and_scene_preparation(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Export only runnable combinations and distinguish local, shared and viewer inputs."""
+    cli.main(["playground", "list", "--json"])
+    catalog = {
+        p["policy_id"]: p["playground"] for p in json.loads(capsys.readouterr().out)
+    }
+    parser = playground_cli.build_parser()
+    for plan in catalog.values():
+        for row in plan["launches"]:
+            for command in [row["run"], row["offline"], row["cache"], *row["prepare"]]:
+                words = shlex.split(command)
+                if words[1] == "playground":
+                    parser.parse_args(words[2:])
+    rp = catalog["rp1-partymimic-sparse5"]
+    assert {(row["scenario"], row["mode"]) for row in rp["launches"]} == {
+        (scene, mode)
+        for scene in ("walk", "step-up")
+        for mode in ("viewer", "headless")
+    }
+    assert all("--scenario " + row["scenario"] in row["run"] for row in rp["launches"])
+    cli.main(
+        ["playground", "info", "microduck-basketball", "--no-cache-check", "--json"]
+    )
+    ball = json.loads(capsys.readouterr().out)["playground"]
+    assert ball == catalog["microduck-basketball"]
+    modes = {r["mode"]: r for r in ball["launches"]}
+    assert "mjlab" in modes["headless"]["dependencies"]
+    assert "motion_lab" not in modes["headless"]["downloads"]
+    assert "motion_lab" in modes["viewer"]["downloads"]
+    assert modes["viewer"]["prepare"][-1].endswith("motion_lab --prepare-assets")
+    for row in catalog["microduck-jump"]["launches"]:
+        assert "--checkpoint" in row["run"]
+        assert "onnx" not in row["downloads"] and "fallback_onnx" in row["downloads"]
 
 
 def test_playground_list_ready_invokes_cache_probe(

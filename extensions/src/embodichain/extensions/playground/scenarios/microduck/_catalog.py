@@ -88,6 +88,7 @@ class Replay:
     seed: int
     model: str | None = None
     mass: float | None = None
+    fallback: str | None = None
 
 
 REPLAYS = {
@@ -270,18 +271,7 @@ def actor_path(cache: Path, replay: Replay, *, prepare: bool = False) -> Path:
 
 def fallback_for(replay: Replay) -> Replay | None:
     """Select the matching gait for the lead-in and recovery of a one-shot."""
-    if replay.group == "hd" and replay.motion in {"roll", "pick"}:
-        name = (
-            "hd-walk_observer_hd1910_823g_ft11000"
-            if replay.mass
-            else "hd-walk_observer_hd1910_5000"
-        )
-        return REPLAYS[name]
-    if replay.motion == "roller-crouch":
-        return REPLAYS["roller"]
-    if replay.motion in {"pick", "roll", "kick-left", "kick-right", "jump"}:
-        return REPLAYS["velstand"]
-    return None
+    return REPLAYS[replay.fallback] if replay.fallback else None
 
 
 def load_script(path: Path) -> ModuleType:

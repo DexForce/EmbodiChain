@@ -362,6 +362,11 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "status": "verified",
         "default_for_robot": True,
         "provider_config": {
+            "playground_setup": {
+                "downloads": ("onnx_yaml", "rp1_assets", "usd_converter"),
+                "dependencies": ("Git", "uv"),
+                "viewer": {"dependencies": ("NVIDIA GPU", "display")},
+            },
             "session_backend": "custom_scene",
             "adapter_entrypoint": (
                 "embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter"
@@ -398,6 +403,14 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
 
 def _microduck_spec(name: str, replay: dict[str, Any]) -> dict[str, Any]:
     """Bind each actor to the scene, clock and reset used by the release."""
+    downloads = ["scene_source", "bam"]
+    dependencies = ["Git"]
+    if replay["group"] != "318":
+        downloads.append("onnx")
+    if replay.get("fallback"):
+        downloads.append("fallback_onnx")
+    if replay["group"] == "community":
+        dependencies.append("mjlab")
     return {
         "policy_id": f"microduck-{name}",
         "title": f"MicroDuck · {name}",
@@ -444,6 +457,15 @@ def _microduck_spec(name: str, replay: dict[str, Any]) -> dict[str, Any]:
         "status": "experimental" if replay["group"] == "community" else "example",
         "default_for_robot": name == "walking",
         "provider_config": {
+            "playground_setup": {
+                "downloads": downloads,
+                "dependencies": dependencies,
+                "viewer": {
+                    "downloads": ("motion_lab",),
+                    "dependencies": ("NVIDIA GPU", "display"),
+                    "prepare_example": "learning/microduck_policies/motion_lab",
+                },
+            },
             "replay_id": name,
             "requires_checkpoint": replay["group"] == "318",
         },

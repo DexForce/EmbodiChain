@@ -27,7 +27,8 @@
     "group": "official",
     "url": "https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/roulade.onnx",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "velstand"
   },
   "kick-left": {
     "file": "ball_kick_left.onnx",
@@ -37,7 +38,8 @@
     "group": "official",
     "url": "https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/ball_kick_left.onnx",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "velstand"
   },
   "kick-right": {
     "file": "ball_kick_right.onnx",
@@ -47,7 +49,8 @@
     "group": "official",
     "url": "https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/ball_kick_right.onnx",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "velstand"
   },
   "walking": {
     "file": "alpha_walking.onnx",
@@ -77,7 +80,8 @@
     "group": "official",
     "url": "https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/alpha_ground_pick.onnx",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "velstand"
   },
   "roller": {
     "file": "roller.onnx",
@@ -97,7 +101,8 @@
     "group": "official",
     "url": "https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/roller_crouch.onnx",
     "substeps": 2,
-    "seed": 28
+    "seed": 28,
+    "fallback": "roller"
   },
   "jump": {
     "file": "jump.onnx",
@@ -107,7 +112,8 @@
     "group": "318",
     "url": "https://github.com/Liyucheng1997/318_lab-microduck-simulator/tree/512d4bec6fc3ba321d29c93312be72856ad21268",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "velstand"
   },
   "long-jump": {
     "file": "policy.onnx",
@@ -226,7 +232,8 @@
     "group": "hd",
     "url": "https://raw.githubusercontent.com/Ley-WL/microduck-rl/4a4a34a5ab0bbef5b9229e7759abdac8030a149d/models/pick_hd1910_1001/policy.onnx",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "hd-walk_observer_hd1910_5000"
   },
   "hd-pick_hd1910_823g_1001": {
     "file": "pick_hd1910_823g_1001/policy.onnx",
@@ -237,7 +244,8 @@
     "mass": 0.823,
     "url": "https://raw.githubusercontent.com/Ley-WL/microduck-rl/4a4a34a5ab0bbef5b9229e7759abdac8030a149d/models/pick_hd1910_823g_1001/policy.onnx",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "hd-walk_observer_hd1910_823g_ft11000"
   },
   "hd-roll_hd1910_823g_10000": {
     "file": "roll_hd1910_823g_10000/policy.onnx",
@@ -248,7 +256,8 @@
     "mass": 0.823,
     "url": "https://raw.githubusercontent.com/Ley-WL/microduck-rl/4a4a34a5ab0bbef5b9229e7759abdac8030a149d/models/roll_hd1910_823g_10000/policy.onnx",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "hd-walk_observer_hd1910_823g_ft11000"
   },
   "hd-roulade_hd1910_1000": {
     "file": "roulade_hd1910_1000/policy.onnx",
@@ -258,7 +267,8 @@
     "group": "hd",
     "url": "https://raw.githubusercontent.com/Ley-WL/microduck-rl/4a4a34a5ab0bbef5b9229e7759abdac8030a149d/models/roulade_hd1910_1000/policy.onnx",
     "substeps": 1,
-    "seed": 28
+    "seed": 28,
+    "fallback": "hd-walk_observer_hd1910_5000"
   },
   "hd-sitstand_hd1910_3000": {
     "file": "sitstand_hd1910_3000/policy.onnx",
