@@ -1,6 +1,6 @@
 [build-system]
 # setup.py supplies SDK package discovery and resources.
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 
@@ -8,6 +8,8 @@ build-backend = "setuptools.build_meta"
 name = "embodichain"
 description = "Generative Simulation and Model Learning for Physical AI"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 authors = [ { name = "EmbodiChain Developers" } ]
 requires-python = ">=3.11"
 dynamic = ["version"]
@@ -141,7 +143,6 @@ version = { file = ["VERSION"] }
 
 [tool.setuptools]
 include-package-data = false
-license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 
 [tool.black]
 
