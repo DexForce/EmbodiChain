@@ -8,7 +8,9 @@ control recording.
 ## Choose the command source
 
 ::::{tab-set}
-:::{tab-item} Policy
+:::{tab-item} RL policy
+**Observation → policy → action terms → physics → outcome and reward**
+
 A policy supplies one row of actions per arena. In PushCube,
 `ActionManager` converts those six numbers into arm joint targets.
 The {doc}`reward <reward_functors>` measures progress and the
@@ -16,6 +18,8 @@ The {doc}`reward <reward_functors>` measures progress and the
 A Python task can implement `compute_task_state()` instead.
 :::
 :::{tab-item} Direct control
+**Script → controller command → physics → measured observation**
+
 A script or controller can provide `ControllerAction` to `EmbodiedEnv`.
 The normal direct path applies controller-ready joint commands, bypassing
 policy action processing. The environment still owns stepping, sensing and
@@ -23,12 +27,16 @@ reset. A deployment with policy-owned Task Program resources requires
 policy actions.
 :::
 :::{tab-item} Expert
+**Task → segment → actions → validation → commit or discard**
+
 A handwritten expert yields `DemoSegment` objects. A Task Program expert
 can instead generate the segments from a compiled plan. The demo executor
 checks terminal signals after each action and defers ordinary automatic
 reset until the episode can be validated and consumed.
 :::
 :::{tab-item} Replay
+**Trajectory → restore state → advance frames → inspect measurements**
+
 `ReplayWrapper` reads a recorded trajectory. Dynamic replay sends the
 recorded actions through the environment. Kinematic and control replay
 let you inspect state. Reaching the last frame is a playback boundary.

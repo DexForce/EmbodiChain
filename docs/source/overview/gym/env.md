@@ -10,7 +10,7 @@ The deployment determines which behavior is available.
 
 `EmbodiedEnvCfg` extends `EnvCfg`. The configuration describes the scene.
 The environment constructs the simulation, binds the managers to prepared
-entities and maintains an `EpisodeContext` for each row of the batch.
+entities and tracks each row's episode in `EpisodeContext`.
 
 | Question | Where to look |
 | --- | --- |
@@ -31,11 +31,14 @@ lifetime, and the environment closes its simulation. See the
 (file-based-component-ownership)=
 (baseenvcfg-parameters)=
 (embodiedenvcfg-parameters)=
-(example-configuration)=
 ## Configuration system
 
 Use {doc}`configuration` to resolve a task file or write a Python
-configuration. In the PushCube example, `robot` declares the arm and
+configuration.
+
+### Example configuration
+
+In {doc}`PushCube <index>`, `robot` declares the arm and
 gripper, `rigid_object` declares the cube, and the reset event creates
 a virtual target. A target stored as a tensor does not require another
 physical object.
@@ -78,6 +81,8 @@ Start with the smallest change that expresses the task.
   return per-row success and failure masks and a metrics dictionary.
   For an expert, implement `create_demo_segments()` and a measured final
   check in `is_task_success()`.
+
+## See also
 
 For a working configuration and environment subclass, follow
 {doc}`/tutorial/modular_env`. For a lower-level Gym loop, start with

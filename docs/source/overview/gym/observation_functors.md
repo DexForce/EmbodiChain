@@ -35,7 +35,10 @@ require an `add` functor returning a described `ObservationSample`. A
 `modify` term changes the policy view only. This lets a policy read
 normalized joint positions while a recorder retains the original units.
 
-See {doc}`recording` for frame alignment and {doc}`/guides/custom_functors`
+When history is enabled, `ObservationManager` can retrieve earlier
+samples by row and step. Use `snapshot_history()` when an export needs an
+owned copy of the numeric history and episode identities. See
+{doc}`recording` for frame alignment and {doc}`/guides/custom_functors`
 for the observation signature.
 
 ## Quick Reference

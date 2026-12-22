@@ -43,11 +43,11 @@ section references that cube by UID. Follow the goal from
 {doc}`reset <event_functors>` to {doc}`termination <termination_functors>`.
 :::
 :::{tab-item} Reusable pick-and-place
-This runnable deployment pairs alternative environment files with a UR5,
-its gripper and a Task Program. The paths below are relative to
-`manipulation/repeated_pick_place/task.ur5.yaml`.
+This runnable deployment pairs alternative environment files with a Franka
+arm, gripper and Task Program. Component paths are relative to the folder
+containing `task.franka.yaml` in `manipulation/repeated_pick_place`.
 
-```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
 :language: yaml
 ```
 

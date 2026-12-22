@@ -1,7 +1,7 @@
 # Terminations
 
-A reward answers **how useful was the action?** A termination condition
-answers **should this episode end?** Add a root `rl_task` to a supported
+A reward scores the action. A termination condition decides whether the
+episode should end. Add a root `rl_task` to a supported
 deployment to activate `TerminationManager` on `EmbodiedEnv`. A Python
 task without this field keeps its own success and termination logic.
 

@@ -76,24 +76,34 @@ values and widths. See {doc}`action_functors`.
 
 ## Replay a pick-and-place run
 
-For a runnable example, use the UR5 deployment from {doc}`configuration`.
-Install the official extensions and the deployment's recording dependencies.
-The first run can download assets and prepare grasp labels. Choose fresh
-output directories.
+Use the Franka deployment from {doc}`configuration` with the official
+extensions, a rendering GPU and the {doc}`LeRobot dependencies </guides/lerobot>`.
+Start in an empty directory. Generate the grasp labels for this robot and
+cube before asking the expert to execute three transfers. Reuse the label
+directory on later runs with the same hand, geometry and physics settings.
 
 ```bash
-TASK=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml
+TASK=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+embodichain affordance label-grasps --gym-config "$TASK" \
+    --physics default --output-dir outputs/grasps
 embodichain run-task --gym_config "$TASK" --physics default --headless \
-    --num_envs 1 --max_episodes 1 --seed 7 --dataset-dir outputs/pick-data \
-    --record_trajectory --trajectory_save_dir outputs/pick-motion
+    --grasp-labels outputs/grasps --num_envs 1 --max_episodes 1 --seed 7 \
+    --dataset-dir outputs/pick-data --record_trajectory \
+    --trajectory_save_dir outputs/pick-motion
 ```
 
-Use the trajectory filename printed by the recorder. For example, if the
-first saved episode was `traj_env0_000000.pt`, run the following.
+Look under `outputs/pick-data` for the numbered dataset directory. Check
+`meta/info.json` for the frame count and `meta/embodichain_episodes.jsonl`
+for success and segment boundaries. One run with seed 7 recorded six
+segments in a single 943-frame episode at 25 Hz. The length can vary.
+
+For replay, use the file in `outputs/pick-motion`. Replace the example
+filename with the one printed by the recorder. The dataset filter keeps
+playback from opening another dataset writer.
 
 ```bash
 embodichain run-task --gym_config "$TASK" --physics default --headless \
-    --num_envs 1 --replay --replay_mode dynamic \
+    --num_envs 1 --filter_dataset_saving --replay --replay_mode dynamic \
     --replay_trajectory outputs/pick-motion/traj_env0_000000.pt
 ```
 

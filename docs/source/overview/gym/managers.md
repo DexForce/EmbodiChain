@@ -6,7 +6,7 @@ its configuration. A **functor** is the function or callable object
 that implements the term. The manager determines the call signature,
 timing and result type.
 
-## Pick the boundary you need
+## Choose a manager
 
 | Change you want | Manager | Deployment field |
 | --- | --- | --- |
@@ -25,9 +25,8 @@ use a subset. The managed differentiable path has its own
 ## Trace a goal through PushCube
 
 The {doc}`PushCube deployment <index>` uses one physical cube and a virtual
-goal. Four names connect an observation to the scene.
-
-See the {doc}`two observation terms <observation_functors>` in the deployment.
+goal. The {doc}`two observation terms <observation_functors>` show how
+four names connect the scene to a policy.
 
 - `cube_pos` identifies the configured term. `func` selects its implementation.
 - `entity_cfg.uid: cube` resolves the **physical body** through `SceneEntityCfg`.

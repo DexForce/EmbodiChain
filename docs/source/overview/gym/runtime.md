@@ -82,7 +82,8 @@ zero actions. The shortened horizon makes the first time limit visible.
 
 ```{literalinclude} examples/inspect_push_cube.py
 :language: python
-:start-at: # Start a new episode
+:start-at: obs, info = env.reset(options=
+:end-before: if __name__
 :dedent: 8
 ```
 
@@ -98,11 +99,19 @@ In the seeded run, neither row reached its goal or failed physically.
 
 ### Which observation should you use?
 
-The **live** `obs["object"]["cube_pos"]` has shape `(2, 4, 4)`. The
-**terminal** value at `info["terminal_observation"]["object"]["cube_pos"]`
-has shape `(1, 4, 4)`. The first dimension of the latter counts completed
-rows. Map it back to the original batch with `info["terminal_env_ids"]`,
-which contains `[0]` here.
+The **live** batch has two rows. The **terminal** snapshot contains
+one row for each completed episode. Use the same key in both views.
+
+```python
+live = obs["object"]["cube_pos"]  # (2, 4, 4)
+terminal = info["terminal_observation"]
+last = terminal["object"]["cube_pos"]  # (1, 4, 4)
+arena_ids = info["terminal_env_ids"]  # [0]
+```
+
+Here `last[0]` is the cube pose at the end of arena 0's first episode.
+`live[0]` already shows the next episode. Always use `arena_ids` to map
+the compact snapshot back to its original rows.
 
 `info["terminal_observation_mask"]` is a full-batch mask for time-limit
 bootstrapping, equal to `truncated & ~terminated`. It can be false for a
