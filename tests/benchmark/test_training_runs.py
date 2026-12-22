@@ -31,6 +31,7 @@ import pytest
 import torch
 import yaml
 
+from embodichain.utils.config_paths import resolve_config_path
 from scripts.benchmark.rl.training_runs import (
     collect_run,
     metric_figures,
@@ -912,12 +913,22 @@ def test_sweep_of_a_task_without_parameters_scales_the_nominal_values() -> None:
     )
 
 
-@pytest.mark.parametrize("deployment", [None, "env.eval.yaml"])
+@pytest.mark.parametrize(
+    ("spelling", "other"),
+    [
+        (None, False),
+        ("env.eval.yaml", True),
+        ("{directory}/env.eval.yaml", True),
+        ("env.yaml", False),
+    ],
+    ids=["training", "relative", "absolute", "training_spelled_out"],
+)
 def test_every_evaluation_runs_in_an_environment_of_its_own(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deployment: str | None
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, spelling: str | None, other: bool
 ) -> None:
     (tmp_path / "agent.yaml").write_text("trainer: {gym_config: env.yaml}\n")
-    (tmp_path / "env.eval.yaml").write_text("id: Stub-v1\n")
+    for name in ("env.yaml", "env.eval.yaml"):
+        (tmp_path / name).write_text("id: Stub-v1\n")
     monkeypatch.chdir(tmp_path)
     opened: list[SimpleNamespace] = []
 
@@ -950,8 +961,8 @@ def test_every_evaluation_runs_in_an_environment_of_its_own(
 
     arguments = ["agent.yaml", "a_step_100.pt", "b_step_200.pt", "--out-dir", "out"]
     arguments += ["--device", "cpu", "--sweep", "body_mass=0.5,1.0"]
-    if deployment:
-        arguments += ["--gym-config", deployment]
+    if spelling:
+        arguments += ["--gym-config", spelling.format(directory=tmp_path)]
     assert score_worlds.main(arguments) == 0
 
     results = [json.loads(p.read_text()) for p in sorted(Path("out").glob("*.json"))]
@@ -959,9 +970,28 @@ def test_every_evaluation_runs_in_an_environment_of_its_own(
     assert len(results) == len(opened) == 4
     assert all(runtime.closed for runtime in opened)
     assert {result["success"] for result in results} == {100}
-    assert {result["gym_config"] for result in results} == {deployment}
-    expected = str((tmp_path / deployment).resolve()) if deployment else "env.yaml"
+    # Another deployment than the training one has one name, however its path
+    # was written; the gym config of the training has none.
+    deployment = (tmp_path / "env.eval.yaml").resolve()
+    named = deployment.as_posix() if other else None
+    assert {result["gym_config"] for result in results} == {named}
+    built = deployment if other else (tmp_path / "env.yaml").resolve()
+    expected = str(built) if spelling else "env.yaml"
     assert {runtime.gym_config for runtime in opened} == {expected}
+
+
+def test_a_packaged_gym_config_is_named_by_its_repository_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    name = "embodichain/extensions/tasks/configs/tasks/stub/env.eval.yaml"
+    packaged = resolve_config_path(name, base_dir=tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    # The same name from every checkout, so that runs can be compared.
+    assert packaged.is_absolute()
+    assert score_worlds.gym_config_name(packaged) == name
+    own = tmp_path / "env.eval.yaml"
+    assert score_worlds.gym_config_name(Path("env.eval.yaml")) == own.as_posix()
 
 
 @pytest.mark.parametrize(
@@ -1023,6 +1053,33 @@ def test_summary_refuses_a_record_with_two_numbers_of_environments(
 
     with pytest.raises(ValueError, match="different numbers of environments"):
         summarize_runs.load([path])
+
+
+def test_summary_refuses_runs_of_a_task_evaluated_on_different_gym_configs(
+    tmp_path: Path,
+) -> None:
+    def write(name: str, task: str, seed: int, gym_config: str | None) -> Path:
+        record = _record(
+            {"algorithm": {"name": "apg"}}, seed, [(1, 1.0, 256)], budget=1
+        )
+        record["task"] = task
+        if gym_config:
+            record["test"]["gym_config"] = gym_config
+        (tmp_path / name).write_text(json.dumps(record))
+        return tmp_path / name
+
+    paths = [
+        write("stub_s0.json", "Stub-v1", 0, None),
+        write("stub_s1.json", "Stub-v1", 1, None),
+        write("other_s0.json", "Other-v1", 0, "other/env.eval.yaml"),
+    ]
+    # Each task on one deployment of its own.
+    assert len(summarize_runs.load(paths)) == 3
+
+    # Seed 1 evaluated on full gravity is not a second seed of seed 0.
+    write("stub_s1.json", "Stub-v1", 1, "stub/env.eval.yaml")
+    with pytest.raises(ValueError, match="Stub-v1 were evaluated on different gym"):
+        summarize_runs.load(paths)
 
 
 def test_figures_of_a_task_stay_below_the_output_directory(

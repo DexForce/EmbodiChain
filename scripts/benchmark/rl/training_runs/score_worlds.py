@@ -29,7 +29,8 @@ outcome of earlier episodes), and that state must not pass from one evaluation
 to the next.
 
 ``--gym-config`` evaluates on another deployment of the task than the one the
-agent config trains on, for tasks that have a deployment for evaluation.
+agent config trains on, for tasks that have a deployment for evaluation. The
+results name it the same way however the path was written.
 
 ``--sweep GROUP=F1,F2,...`` repeats the evaluation with every entry of one
 physics parameter group (``body_mass``, ``geom_friction``, ...) multiplied by
@@ -57,6 +58,7 @@ import torch
 __all__ = [
     "ParameterGroupScale",
     "evaluate_policy",
+    "gym_config_name",
     "load_checkpoint",
     "main",
     "parse_sweeps",
@@ -267,6 +269,48 @@ def evaluate_policy(
     }
 
 
+#: The task configs in the repository and in the installed package.
+_TASK_CONFIGS = Path("embodichain/extensions/tasks/configs")
+
+
+def gym_config_name(path: Path) -> str:
+    """Return the name a gym config file gets in results and records.
+
+    One of the packaged task configs is named by its repository-style path
+    (``embodichain/extensions/tasks/configs/...``), which is the same from
+    every checkout and working directory. Any other file is named by its
+    absolute path.
+    """
+    from embodichain.utils.config_paths import resolve_config_path
+
+    resolved = Path(path).resolve()
+    # The directory that repository-style paths stand for; with a base
+    # directory a same-named directory below the working directory is ignored.
+    packaged = resolve_config_path(_TASK_CONFIGS / "tasks", base_dir=Path.cwd())
+    packaged = packaged.resolve().parent
+    if resolved.is_relative_to(packaged):
+        return (_TASK_CONFIGS / resolved.relative_to(packaged)).as_posix()
+    return resolved.as_posix()
+
+
+def _training_gym_config(config: Mapping[str, Any], agent_dir: Path) -> Path | None:
+    """Return the gym config file an agent config trains on, if it names one.
+
+    Found as the training entry point finds it: beside the agent config if a
+    relative reference names a file there, else as a config path.
+    """
+    from embodichain.utils.config_paths import resolve_config_path
+
+    value = (config.get("trainer") or {}).get("gym_config")
+    if not value:
+        return None
+    reference = Path(str(value)).expanduser()
+    beside = agent_dir / reference
+    if not reference.is_absolute() and beside.exists():
+        return beside.resolve()
+    return resolve_config_path(reference).resolve()
+
+
 def _register_tasks() -> None:
     """Make the task environments of the installed packages known to Gym."""
     from embodichain.lab.gym.utils.registration import (
@@ -355,10 +399,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     _register_tasks()
     agent = resolve_config_path(args.agent).resolve()
     config = load_config(str(agent))
+    # Named in the results only when it is not the gym config of the training,
+    # and by one name for every spelling of its path.
+    evaluated_on: str | None = None
     if args.gym_config is not None:
-        config["trainer"]["gym_config"] = str(
-            resolve_config_path(args.gym_config).resolve()
-        )
+        gym_config = resolve_config_path(args.gym_config).resolve()
+        if gym_config != _training_gym_config(config, agent.parent):
+            evaluated_on = gym_config_name(gym_config)
+        config["trainer"]["gym_config"] = str(gym_config)
     device = torch.device(args.device)
     if device.type == "cuda" and device.index is not None:
         torch.cuda.set_device(device)
@@ -391,7 +439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = {
             "task": task,
             "agent": str(args.agent),
-            "gym_config": None if args.gym_config is None else str(args.gym_config),
+            "gym_config": evaluated_on,
             "checkpoint": str(checkpoint),
             "worlds": args.worlds,
             "seed": args.seed,

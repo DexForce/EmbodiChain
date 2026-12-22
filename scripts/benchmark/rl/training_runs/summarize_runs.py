@@ -127,6 +127,12 @@ def load(paths: Iterable[str | Path]) -> dict[str, dict[str, Any]]:
         evaluation, the ``pass_rate`` line in percent, and per swept
         parameter group the ``(factors, rates)`` of the last checkpoint in
         ``sweeps``.
+
+    Raises:
+        ValueError: A record holds more than one number of evaluation
+            environments, two records are of the same task, method and seed,
+            or the runs of a task were evaluated on different gym configs:
+            their success rates then do not measure the same thing.
     """
     runs: dict[str, dict[str, Any]] = {}
     for path in sorted(str(item) for item in paths):
@@ -147,6 +153,7 @@ def load(paths: Iterable[str | Path]) -> dict[str, dict[str, Any]]:
             "task": str(record["task"]),
             "method": method_label(record["train_config"]),
             "seed": int(record["seed"]),
+            "test_gym_config": record["test"].get("gym_config"),
             "steps": np.array([t["step"] for t in tests], dtype=float),
             "wall": np.array([t["train_seconds"] for t in tests], dtype=float),
             "success": success,
@@ -164,6 +171,26 @@ def load(paths: Iterable[str | Path]) -> dict[str, dict[str, Any]]:
         if name in runs:
             raise ValueError(f"Two records of {name}: {path}.")
         runs[name] = run
+    # The methods and seeds of a task share curves and table rows, so all of
+    # its runs have to be evaluated on the same deployment.
+    evaluated: dict[str, dict[str | None, list[str]]] = {}
+    for name, run in runs.items():
+        on = evaluated.setdefault(run["task"], {})
+        on.setdefault(run["test_gym_config"], []).append(name)
+    for task, on in evaluated.items():
+        if len(on) > 1:
+            found = "; ".join(
+                f"{gym_config or 'the gym config of the training'}: "
+                f"{', '.join(names)}"
+                for gym_config, names in sorted(
+                    on.items(), key=lambda item: str(item[0])
+                )
+            )
+            raise ValueError(
+                f"The runs of {task} were evaluated on different gym configs, so "
+                f"their success rates cannot be compared ({found}). Summarize "
+                "them in separate calls."
+            )
     return runs
 
 
