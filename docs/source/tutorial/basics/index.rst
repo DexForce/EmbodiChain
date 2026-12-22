@@ -2,7 +2,8 @@ Fundamentals
 ============
 
 Start with a falling cube. Change its motion, run four drops in parallel,
-then compare a swinging hinge with a robot holding an angle.
+then compare a swinging hinge with a robot holding an angle. Finish by
+dropping a rigid ball onto a flexible sheet.
 
 .. list-table::
    :header-rows: 1
@@ -20,6 +21,8 @@ then compare a swinging hinge with a robot holding an angle.
      - Track four heights and reset only two arenas.
    * - :doc:`05 · Compare a hinge and a robot <joints>`
      - Compare a passive joint with a position drive.
+   * - :doc:`06 · Explore multiphysics <cloth_contact>`
+     - Track a ball's height and the sag of the cloth that catches it.
 
 Choose a recording to compare the motion with the measured values. The
 clock shows simulated time. Playback slows down brief events and holds the
@@ -57,13 +60,28 @@ reset frame so you can inspect what changed.
          :start-after: .. begin-preview
          :end-before: .. end-preview
 
+   .. tab-item:: 06 · Contact
+
+      .. include:: cloth_contact.rst
+         :start-after: .. begin-preview
+         :end-before: .. end-preview
+
+Multiphysics with DexUni
+------------------------
+
+DexUni's ``composed`` kernel can advance rigid bodies and deformable
+surfaces in the same scene. In :doc:`lesson 06 <cloth_contact>`, contact
+slows the rigid ball and pushes the flexible cloth down. Read the ball's
+pose with ``get_local_pose()`` and the cloth's node positions with
+``data.nodal_pos_w`` after the same step.
+
 Getting started
 ---------------
 
-All five scripts run headlessly on a CUDA GPU using the
+All six scripts run headlessly on a CUDA GPU using the
 :doc:`core SDK </quick_start/install>`. Each includes its own scene, so
-you can download any one file or run it from a checkout. Newton uses
-DexUni's default ``composed`` kernel throughout this sequence.
+you can download any one file or run it from a checkout. All six use
+Newton with the default DexUni kernel.
 
 .. code-block:: bash
 
@@ -80,7 +98,7 @@ Predict a result, run the script, then change one input to test your prediction.
 
    With an OfflineRT-capable GPU, Pillow, ImageIO with FFmpeg and DejaVu
    Sans, run the camera recorder from the repository root. Replace ``1``
-   with a lesson number from 1 to 5. It saves an MP4 and a poster in the
+   with a lesson number from 1 to 6. It saves an MP4 and a poster in the
    chosen directory. These tools are optional for running the lessons.
 
    .. code-block:: bash
@@ -96,3 +114,4 @@ Predict a result, run the script, then change one input to test your prediction.
    03 · Control simulation states <states>
    04 · Simulate in parallel <parallel>
    05 · Compare a hinge and a robot <joints>
+   06 · Explore multiphysics <cloth_contact>

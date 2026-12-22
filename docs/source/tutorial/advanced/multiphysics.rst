@@ -31,9 +31,10 @@ and run ``python multiphysics.py`` in the download directory.
 Choose the solver
 -----------------
 
-The :doc:`rigid-body lessons <../basics/index>` use the default
-``composed`` kernel. Here the sheet and gel interact with the rigid
-supports through the ``cha`` kernel. Select it in ``NewtonPhysicsCfg``
+The :doc:`ball and cloth experiment <../basics/cloth_contact>` uses the
+``composed`` kernel for rigid and deformable contact. This experiment uses
+``cha`` for a cloth panel with directional stretch and bending properties,
+a tetrahedral gel cube and rigid supports. Select it in ``NewtonPhysicsCfg``
 and set the contact parameters before constructing the simulation.
 
 .. literalinclude:: ../../../../scripts/tutorials/advanced/multiphysics.py

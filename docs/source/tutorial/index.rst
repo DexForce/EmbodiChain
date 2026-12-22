@@ -13,26 +13,27 @@ run it directly. You can also follow the module commands from a checkout.
 
    .. grid-item::
 
-      :doc:`Fundamentals <basics/index>` · Five experiments
+      :doc:`Fundamentals <basics/index>` · Six experiments
 
       #. :doc:`Build a simulation <basics/scene>`
       #. :doc:`Work with objects <basics/objects>`
       #. :doc:`Control simulation states <basics/states>`
       #. :doc:`Simulate in parallel <basics/parallel>`
       #. :doc:`Compare a hinge and a robot <basics/joints>`
+      #. :doc:`Explore multiphysics <basics/cloth_contact>`
 
    .. grid-item::
 
       .. raw:: html
 
          <div class="tutorial-recording">
-           <video controls muted playsinline preload="none" poster="../_static/tutorials/fundamentals/joints.jpg" aria-label="A free hinge swings while a one-joint robot tracks a target">
-             <source src="../_static/tutorials/fundamentals/joints.mp4" type="video/mp4">
-             <a href="../_static/tutorials/fundamentals/joints.mp4">Watch the two joints move</a>
+           <video controls muted playsinline preload="none" poster="../_static/tutorials/fundamentals/cloth_contact.jpg" aria-label="A rigid ball falls onto a flexible sheet and rebounds as the sheet sags.">
+             <source src="../_static/tutorials/fundamentals/cloth_contact.mp4" type="video/mp4">
+             <a href="../_static/tutorials/fundamentals/cloth_contact.mp4">Watch the ball and cloth</a>
            </video>
          </div>
 
-      :doc:`Lesson 05 <basics/joints>` · What changes when you drive the same joint?
+      :doc:`Lesson 06 <basics/cloth_contact>` · How does a sheet catch a falling ball?
 
 Choose a project
 ----------------

@@ -26,10 +26,10 @@ preserve four closed gripper joints.
 Multiphysics
 ------------
 
-After :doc:`comparing cloth and gel <../advanced/multiphysics>`, build the
-surface and volume meshes separately. The two exercises below use VBD
-particle options in DexUni. The custom solver lesson supplies its own
-Newton solver.
+Start with :doc:`rigid contact with cloth <../basics/cloth_contact>` in
+DexUni's composed kernel. The cloth and soft-body exercises below explore
+VBD particle settings. For panel materials and full surface contact,
+see :doc:`cloth and gel with DexUniCHA <../advanced/multiphysics>`.
 
 .. toctree::
    :maxdepth: 1

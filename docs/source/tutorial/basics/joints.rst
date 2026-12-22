@@ -97,6 +97,6 @@ two angles at step 40.
    .. literalinclude:: ../../../../scripts/tutorials/basics/joints.py
       :language: python
 
-Next, :doc:`mount a seven-joint Panda <../robotics/robot>`,
-:doc:`control a passive drawer with force <../articulation>` or
-:doc:`explore cloth and gel with DexUniCHA <../advanced/multiphysics>`.
+Next, :doc:`catch a rigid ball with cloth <cloth_contact>`. For more joint
+control, :doc:`mount a seven-joint Panda <../robotics/robot>` or
+:doc:`move a passive drawer with force <../articulation>`.

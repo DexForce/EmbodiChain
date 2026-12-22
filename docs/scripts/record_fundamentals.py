@@ -17,7 +17,7 @@
 """Record a Fundamentals experiment with the SDK's headless OfflineRT renderer.
 
 From the checkout root, run python -m docs.scripts.record_fundamentals 1.
-Use 1–5 for Fundamentals or cha for the advanced cloth and gel scene.
+Use 1–6 for Fundamentals or cha for the advanced cloth and gel scene.
 Use the matching simulation dependencies, a rendering GPU, ImageIO with
 FFmpeg, Pillow and DejaVu Sans. The lessons themselves need no video tools.
 """
@@ -39,11 +39,20 @@ from embodichain.lab.sim.cfg import (
     NewtonPhysicsCfg,
     RenderCfg,
     RigidObjectCfg,
+    VisualObjectCfg,
 )
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.sensors import CameraCfg
+from embodichain.lab.sim.shapes import CubeCfg
 from scripts.tutorials.advanced import multiphysics as multi
-from scripts.tutorials.basics import joints, objects, parallel, scene, states
+from scripts.tutorials.basics import (
+    cloth_contact,
+    joints,
+    objects,
+    parallel,
+    scene,
+    states,
+)
 from docs.scripts._lesson_video import encode
 
 
@@ -61,7 +70,7 @@ def _colored(cfg: RigidObjectCfg) -> RigidObjectCfg:
     return cfg
 
 
-def record(idx: int, folder: Path, output: Path) -> None:
+def record(idx: int | str, folder: Path, output: Path) -> None:
     """Capture one native exposure per physics step, then encode at 30 fps."""
     cfgs = {
         1: ((0.85, -0.60, 0.76), (0.50, 0.10, 0.51), 1550, 100),
@@ -69,7 +78,8 @@ def record(idx: int, folder: Path, output: Path) -> None:
         3: ((0.62, -0.28, 0.68), (0.52, 0.10, 0.574), 1640, 10),
         4: ((0.85, -0.69, 0.84), (0.50, 0.10, 0.61), 1000, 60),
         5: ((0.0, -1.4, 0.28), (0.0, 0.0, 0.28), 1480, 200),
-        6: ((0.55, -1.14, 0.65), (0.0, 0.0, 0.155), 1470, 180),
+        6: ((0.32, -1.40, 0.84), (0.0, 0.0, 0.395), 1800, 100),
+        "cha": ((0.55, -1.14, 0.65), (0.0, 0.0, 0.155), 1470, 180),
     }
     eye, focus, f, steps = cfgs[idx]
     count = 4 if idx == 4 else 1
@@ -85,13 +95,30 @@ def record(idx: int, folder: Path, output: Path) -> None:
         arena_space=2.0,
         physics_cfg=(
             multi.physics_config()
-            if idx == 6
+            if idx == "cha"
             else NewtonPhysicsCfg(device="cuda:0", physics_dt=0.01)
         ),
         render_cfg=RenderCfg(renderer="rt"),
     )
     with SimulationManager(sim_cfg) as sim:
         if idx == 6:
+            ball = sim.add_rigid_object(cfg=cloth_contact.BALL)
+            sheet = sim.add_deformable_object(cfg=cloth_contact.sheet_config())
+            # The rails mark the two fixed edges and have no collision geometry.
+            for side, x in (("left", -0.30), ("right", 0.30)):
+                sim.add_visual_object(
+                    VisualObjectCfg(
+                        uid=side,
+                        init_pos=(x, 0.0, cloth_contact.HEIGHT),
+                        shape=CubeCfg(
+                            size=(0.027, 0.40, 0.027),
+                            visual_material=VisualMaterialCfg(
+                                base_color=[0.08, 0.18, 0.26, 1.0]
+                            ),
+                        ),
+                    )
+                )
+        elif idx == "cha":
             cloth, gel = multi.build_scene(sim, 12000.0)
         elif idx == 5:
             model = root / "lever.urdf"
@@ -161,6 +188,13 @@ def record(idx: int, folder: Path, output: Path) -> None:
             frame = cam.get_data()["color"][..., :3].cpu().numpy()
             if idx == 6:
                 state = [
+                    ball.get_local_pose()[0, 2].item(),
+                    (
+                        cloth_contact.HEIGHT - sheet.data.nodal_pos_w[0, :, 2].min()
+                    ).item(),
+                ]
+            elif idx == "cha":
+                state = [
                     multi.vertical_span(m.data.nodal_pos_w).item() for m in (cloth, gel)
                 ]
             elif idx == 5:
@@ -189,7 +223,7 @@ def record(idx: int, folder: Path, output: Path) -> None:
         for i in range(1, steps + 1):
             sim.update(step=1, render_final_step=False)
             sample(i)
-        if idx in (3, 4, 6):
+        if idx in (3, 4, "cha"):
             sim.reset_objects_state(env_ids=[1, 3] if idx == 4 else [0])
             for _ in range(4):
                 sim.render_camera_group([cam.group_id])
@@ -200,7 +234,7 @@ def record(idx: int, folder: Path, output: Path) -> None:
 def main() -> None:
     """Record one lesson per process to keep renderer ownership explicit."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("lesson", choices=["1", "2", "3", "4", "5", "cha"])
+    parser.add_argument("lesson", choices=["1", "2", "3", "4", "5", "6", "cha"])
     parser.add_argument(
         "--output",
         type=Path,
@@ -212,7 +246,7 @@ def main() -> None:
         "advanced" if advanced else "fundamentals"
     )
     with TemporaryDirectory() as folder:
-        record(6 if advanced else int(args.lesson), Path(folder), output)
+        record("cha" if advanced else int(args.lesson), Path(folder), output)
 
 
 if __name__ == "__main__":
