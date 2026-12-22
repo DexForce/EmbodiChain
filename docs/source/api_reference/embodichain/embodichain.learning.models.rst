@@ -29,6 +29,35 @@ RL policy interfaces and construction belong to
 MLP and configuration builder
 -----------------------------
 
+``build_mlp_from_cfg`` reads ``type`` and ``network_cfg``. Two options select what
+a network reads from a flat input:
+
+- ``type: mlp`` with ``input_slice: [start, stop]`` reads only the features
+  ``start`` to ``stop - 1``. Without it the network reads the whole input.
+- ``type: image_mlp`` builds an ``ImageMLP``, which reads one image stored
+  inside the flat input and nothing else. ``image_shape`` is
+  ``[channels, height, width]`` and ``image_offset`` is the index of the first
+  image element (default ``0``); the image takes the next
+  ``channels * height * width`` elements, channel first. Three convolutions
+  (kernels 8, 4 and 3 with strides 4, 2 and 1) encode it, so height and width
+  must be at least 36, and an MLP head with ``hidden_sizes`` maps the features
+  to the output.
+
+.. code-block:: yaml
+
+   policy:
+     actor:
+       type: image_mlp
+       network_cfg:
+         image_shape: [3, 64, 64]
+         image_offset: 1595
+         hidden_sizes: [256, 128]
+     critic:
+       type: mlp
+       network_cfg:
+         hidden_sizes: [256, 128]
+         input_slice: [0, 1595]
+
 .. automodule:: embodichain.learning.models.mlp
    :members:
 

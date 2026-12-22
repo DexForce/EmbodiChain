@@ -1,4 +1,7 @@
 <?xml version="1.0"?>
+<!-- The KUKA iiwa and Allegro hand models of the Isaac Lab v3.0.0 Kuka-Allegro tasks, with approximated colliders.
+     KUKA iiwa: Drake, Copyright 2012-2022 Robot Locomotion Group @ CSAIL (BSD-3-Clause, licenses/Drake-BSD-3-Clause.txt).
+     Allegro hand: Copyright (c) 2016, SimLab (BSD-2-Clause, licenses/AllegroHand-BSD-2-Clause.txt). -->
 <robot name="kuka_allegro">
   <!-- Visuals mirror the colliders. The shaft_* cylinders are visual only and join the links
        that carry no collider, for scene cameras. Each one sits on a link that has a collider:

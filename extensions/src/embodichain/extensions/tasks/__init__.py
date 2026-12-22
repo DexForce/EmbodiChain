@@ -30,7 +30,7 @@ from .utils.importer import import_packages
 
 __all__: list[str] = []
 
-_BLACKLIST = ["utils"]
+_BLACKLIST = ["utils", "locomotion.tracking._training"]
 
 register_manager_modules(
     [

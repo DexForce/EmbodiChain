@@ -2,6 +2,7 @@ embodichain.lab.sim.atomic_skills
 ==================================
 
 .. automodule:: embodichain.lab.sim.atomic_skills
+   :no-autosummary:
    :members:
    :no-index:
 

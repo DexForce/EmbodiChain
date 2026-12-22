@@ -70,10 +70,15 @@ def bound_charge(
     see it. This charge stands in for it. With ``p`` the squared normalized
     distance towards the bound, zero at ``nominal`` and one at ``limit``, the
     charge is ``discount * p(after) - p(before)``: a step towards the bound is
-    charged and a step back refunded. The charges of an episode, discounted by
-    ``discount`` per step, add up to ``discount**n * p(last) - p(first)``, so an
-    episode that ends on the bound is charged one in total, however it got
-    there, and a detour that returns to ``nominal`` is charged nothing.
+    charged and a step back refunded. The charges of ``n`` steps, discounted by
+    ``discount`` per step, add up to ``discount**n * p(last) - p(first)``
+    whatever the path. In the discounted return of the learner a detour that
+    returns to ``nominal`` is therefore charged nothing, and an episode that
+    starts at ``nominal`` and ends on the bound is charged ``discount**n``: what
+    a penalty of one on its last step is worth at its first. The plain sum of
+    the charges is not that total. With ``discount`` below one, a step that
+    stays at ``p`` is refunded ``(1 - discount) * p``, so ``discount`` has to be
+    the discount of the learner.
 
     Unlike :func:`soft_bound`, ``p`` keeps growing past ``limit``, so the state
     an episode terminates in still has a gradient.

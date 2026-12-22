@@ -335,15 +335,6 @@ soap-film layer; it does not create a simulator World.
 .. autoclass:: DefaultMaterials
    :members: get_material_path
 
-embodichain.data.assets.planner_assets
---------------------------------------
-
-.. currentmodule:: embodichain.data.assets.planner_assets
-
-.. autosummary::
-
-   download_neural_planner_checkpoint
-
 embodichain.data.assets.policy_assets
 -------------------------------------
 
@@ -388,7 +379,7 @@ respect the configured download host, with the official Hub as fallback.
 .. autoclass:: CleanLab
 
 Captured Gaussian backgrounds
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 These versioned, visual-only packages provide a metre/Z-up USD entry and an
 AssetRevision inventory. They preserve upstream point data and licensing
@@ -659,6 +650,9 @@ assembles observation histories and maps actor output into joint targets.
    PartyMimicPolicy
    PartyMimicState
    sparse5_window
+
+.. autoclass:: PartyMimicPolicy
+   :members: from_onnx, joint_indices, reset, step, close
 
 embodichain.extensions.models.policy.anymal_c
 ---------------------------------------------
@@ -1909,7 +1903,7 @@ into predicate inputs.
    advance_observation
 
 embodichain.lab.expansion
-------------------------
+-------------------------
 
 .. currentmodule:: embodichain.lab.expansion
 
@@ -2128,7 +2122,7 @@ Coverage reservations belong to the session lifecycle. The default policy counts
    EpisodeCoverage
 
 embodichain.lab.expansion.engine
--------------------------------
+--------------------------------
 
 .. currentmodule:: embodichain.lab.expansion.engine
 
@@ -2188,7 +2182,7 @@ Stream confirmed numeric episodes and observation children through the existing 
    export_expansion_lerobot
 
 embodichain.lab.expansion.gym_workloads
---------------------------------------
+---------------------------------------
 
 The native workload facade owns one World containing W times B environments.
 Task packages supply pinned source declarations and row-local scene/plan ports;
@@ -2271,7 +2265,7 @@ Stage immutable numeric evidence and archived source attachments before publishi
    load_expansion_episode
 
 embodichain.lab.expansion.preview
---------------------------------
+---------------------------------
 
 Launch, wait for or stop a bounded native result-preview service. Status and logs
 remain separate from saved episodes; PID ownership is checked before signalling.
@@ -2384,7 +2378,7 @@ Source-independent session limits. These settings are separate from deployment-o
    ExpansionPersistenceCfg
 
 embodichain.lab.expansion.task_program_jobs
-------------------------------------------
+-------------------------------------------
 
 Load closed scene/motion declarations without simulator imports, derive local
 grasp policy snapshots and collect through the existing single-World workload
@@ -2412,14 +2406,14 @@ the facade owns configuration binding, preparation, export and optional preview.
 embodichain.lab.expansion.visual
 --------------------------------
 
-Apply one native visual profile per compatible World cohort. Render complete recorded scene states with physics disabled and preserve physical parent lineage.
+Load visual profiles for a World cohort and inspect the recorded observation
+variants in an output directory.
 
 .. currentmodule:: embodichain.lab.expansion.visual
 
 .. autosummary::
 
    load_visual_profiles
-   render_observation_variants
    inspect_observation_variants
 
 embodichain.lab.expansion.workloads
@@ -3082,7 +3076,7 @@ established. This distinguishes unavailable outcomes from measured negatives.
    :members:
 
 embodichain.lab.gym.envs.episode_context
---------------------------------------
+----------------------------------------
 
 .. currentmodule:: embodichain.lab.gym.envs.episode_context
 
@@ -3156,7 +3150,7 @@ embodichain.lab.gym.envs.managers.reward_manager
    RewardManager
 
 embodichain.lab.gym.envs.objectives
-----------------------------------
+-----------------------------------
 
 .. currentmodule:: embodichain.lab.gym.envs.objectives
 
@@ -3176,7 +3170,7 @@ per environment. Stable region occupancy does not establish gripper detachment.
    OrderedPlacementObjective
 
 embodichain.lab.gym.envs.objectives.config
------------------------------------------
+------------------------------------------
 
 .. currentmodule:: embodichain.lab.gym.envs.objectives.config
 
@@ -3191,7 +3185,7 @@ to its owning configuration and rejects unknown fields and invalid thresholds.
    load_objective_component
 
 embodichain.lab.gym.envs.objectives.ordered_placement
----------------------------------------------------
+-----------------------------------------------------
 
 .. currentmodule:: embodichain.lab.gym.envs.objectives.ordered_placement
 
@@ -3437,7 +3431,7 @@ preview with managed control-part Gizmos and optional joint controls.
 
 
 embodichain.lab.scripts.preview_scene
-------------------------------------
+-------------------------------------
 
 .. currentmodule:: embodichain.lab.scripts.preview_scene
 
@@ -3453,7 +3447,7 @@ output and portable stage diagnostics share the same owned lifecycle.
 
 
 embodichain.lab.scripts.run_task
--------------------------------
+--------------------------------
 
 .. currentmodule:: embodichain.lab.scripts.run_task
 
@@ -3899,7 +3893,7 @@ embodichain.lab.sim.atomic_skills.primitives
    BUILTIN_SKILL_TYPES
 
 embodichain.lab.sim.atomic_skills.primitives.pick_up
---------------------------------------------------
+----------------------------------------------------
 
 PickUp shares motion assembly between rigid-object pickup and contact-only
 pickup. Contact goals require explicit physical verification and retain no
@@ -4321,59 +4315,16 @@ embodichain.lab.sim.motion.planners.curobo.curobo_yaml
    visualize_curobo_robot_collision_model
    visualize_curobo_world_collision_model
 
-embodichain.neural_planning
----------------------------
-
-.. currentmodule:: embodichain.neural_planning
-
-Physical tensor contracts for registered neural planning providers. Requests
-carry explicit scene-row identities, synchronized groups and injected FK;
-providers own model semantics and task progression. Model capabilities
-separate complete goal capacity from visible window capacity and expose batch
-limits. Scene bindings name joints and links, while trajectory options select
-nominal sampling or arrival-preserving retiming.
-
-.. autosummary::
-
-   NeuralModelSpec
-   NeuralSceneBinding
-   NeuralTrajectoryOptions
-   NeuralPlanRequest
-   NeuralPlanOutput
-   NeuralPlanningProvider
-
-.. autoclass:: NeuralModelSpec
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralSceneBinding
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralTrajectoryOptions
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanRequest
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanOutput
-   :members:
-   :exclude-members: __init__
-
-.. autoclass:: NeuralPlanningProvider
-   :members:
-   :exclude-members: __init__
-
 embodichain.planner_registry
 ----------------------------
 
 .. currentmodule:: embodichain.planner_registry
 
 The shared, simulator-free factory registry serves MotionGenerator, Task Program
-and optional neural providers. A missing provider raises an actionable error;
-registration does not supply a model or a legacy artifact fallback.
+and optional neural providers. Explicit registrations take precedence over
+installed ``embodichain.neural_providers`` entry points. The official extensions
+register ``nmg``. Discovery lists provider names without loading model code.
+Missing or ambiguous providers raise an error when requested.
 
 .. autosummary::
 
@@ -4563,7 +4514,7 @@ embodichain.lab.sim.sensors.contact.sensor
    ContactSensorCfg
 
 embodichain.lab.sim.sensors.stereo
----------------------------------
+----------------------------------
 
 .. currentmodule:: embodichain.lab.sim.sensors.stereo
 
@@ -4576,9 +4527,6 @@ native views; ``StereoCamera`` owns their sensor lifecycle and image buffers.
    StereoCamera
    StereoCameraCfg
    PairCameraView
-
-.. autoclass:: PairCameraView
-   :members:
 
 embodichain.lab.sim.sim_manager
 -------------------------------
@@ -4855,7 +4803,7 @@ do not own another object registry or native-resource lifetime.
    UsdImportResult
 
 embodichain.lab.sim.utility.dynamic_pybind
-----------------------------------------
+------------------------------------------
 
 Install the projective UV helper on DexSim render bodies. The helper projects
 vertices across mesh segments and adapts UV storage to the installed DexSim
@@ -5177,7 +5125,7 @@ embodichain.lab.visualization.protocol
    pose_to_position_wxyz
 
 embodichain.lab.visualization.markers
-------------------------------------
+-------------------------------------
 
 Render-only marker groups share validated geometry and instance state between
 native simulation windows and browser visualization.
@@ -5193,7 +5141,7 @@ native simulation windows and browser visualization.
    MarkerFramePublisher
 
 embodichain.lab.visualization.markers.cfg
-----------------------------------------
+-----------------------------------------
 
 .. currentmodule:: embodichain.lab.visualization.markers.cfg
 
@@ -5219,7 +5167,7 @@ frames transform only visible instances. Publishing never advances physics.
    :members:
 
 embodichain.lab.visualization.markers.group
-------------------------------------------
+-------------------------------------------
 
 .. currentmodule:: embodichain.lab.visualization.markers.group
 
@@ -5258,9 +5206,18 @@ embodichain.learning.inference
 ------------------------------
 
 Execute a validated ONNX or torch.export graph with named tensor inputs and
-outputs. ``TensorSignature`` declares exact names, dtypes and shapes, including
+outputs. ``TensorSignature`` declares names, dtypes and shapes including
 shared symbolic dimensions. The executor validates these against the artifact
-and each call; it owns no robot, normalization or task-manifest semantics.
+and each call. For ONNX, omitting the signature reads it from the loaded graph.
+Check the resulting signature against your policy before issuing commands.
+PT2 requires an explicit signature. Use ``run_numpy()`` for named arrays on CPU
+and tensor calls for CUDA or differentiable PT2 execution.
+
+The model adapter owns observations, normalization and action
+scaling. A recurrent locomotion policy can pass hidden states as named
+tensors and retain the returned states until the next control tick. Reset
+these states at episode boundaries. TorchScript modules and training
+checkpoints use their own loaders.
 
 Outputs own storage and remain valid across later calls. ONNX inference does
 not provide autograd; PT2 execution preserves Torch's graph for supported
@@ -5302,6 +5259,51 @@ embodichain.learning.inference.executor
    TensorGraphExecutor
 
 
+embodichain.learning.inference.neural_planning
+----------------------------------------------
+
+.. currentmodule:: embodichain.learning.inference.neural_planning
+
+Physical tensor contracts for registered neural planning providers. Requests
+carry explicit scene-row identities, synchronized groups and injected FK.
+Providers own model semantics and task progression. Model capabilities
+separate complete goal capacity from visible window capacity and expose batch
+limits. Scene bindings name joints and links, while trajectory options select
+nominal sampling or arrival-preserving retiming.
+
+.. autosummary::
+
+   NeuralModelSpec
+   NeuralSceneBinding
+   NeuralTrajectoryOptions
+   NeuralPlanRequest
+   NeuralPlanOutput
+   NeuralPlanningProvider
+
+.. autoclass:: NeuralModelSpec
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralSceneBinding
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralTrajectoryOptions
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanRequest
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanOutput
+   :members:
+   :exclude-members: __init__
+
+.. autoclass:: NeuralPlanningProvider
+   :members:
+   :exclude-members: __init__
+
 embodichain.learning.inference.types
 ------------------------------------
 
@@ -5327,7 +5329,7 @@ embodichain.learning.rl.algo.apg
    segmented_discounted_return
 
 embodichain.learning.rl.algo.apg_actor_critic
--------------------------------------------
+---------------------------------------------
 
 .. currentmodule:: embodichain.learning.rl.algo.apg_actor_critic
 
@@ -5552,7 +5554,7 @@ embodichain.toolkits.graspkit.pg_grasp.collision_checker
    ConvexCollisionChecker
 
 embodichain.toolkits.graspkit.pg_grasp.fixed_geometry
----------------------------------------------------
+-----------------------------------------------------
 
 .. currentmodule:: embodichain.toolkits.graspkit.pg_grasp.fixed_geometry
 
@@ -5742,6 +5744,15 @@ reference-state resets and terminal snapshots before automatic row resets.
 .. automodule:: embodichain.extensions.tasks.locomotion.tracking.g1_motion
    :members:
 
+embodichain.extensions.tasks.locomotion.tracking.h1_motion
+----------------------------------------------------------
+
+The floating-base DexForce H1 task owns the measured functional state, clip-local
+resets and history for both direct and model-based motion tracking.
+
+.. automodule:: embodichain.extensions.tasks.locomotion.tracking.h1_motion
+   :members:
+
 embodichain.extensions.tasks.manipulation.drawer_storage
 ---------------------------------------------------------
 
@@ -5763,49 +5774,15 @@ embodichain.extensions.tasks.manipulation.push_cube
 
    PushCubeEnv
 
-embodichain.extensions.tasks.manipulation.repeated_pick_place
--------------------------------------------------------------
+.. _embodichain-extensions-tasks-manipulation-repeated-pick-place:
 
-RLinf-facing repeated pick-and-place task registrations with explicit EEF and
-joint-position action variants.
+Repeated pick and place
+-----------------------
 
-.. currentmodule:: embodichain.extensions.tasks.manipulation.repeated_pick_place
-
-.. autosummary::
-
-
-embodichain.extensions.tasks.manipulation.stack_cube
-----------------------------------------------------
-
-Physical measurements and manager functors for the dual-camera Panda two-cube
-scene. The baseline predicate retains its original height and finger-sign
-conventions; strict stability additionally checks intended layer heights and
-object speeds. Consecutive-control history belongs to ``StackCubeCompletion``.
-``StackCubeReset`` accepts frozen scene requests, including a finite reset queue;
-exhaustion raises instead of silently sampling a replacement scene.
-
-.. currentmodule:: embodichain.extensions.tasks.manipulation.stack_cube
-
-.. autosummary::
-
-   stack_cube_metrics
-   StackCubeCompletion
-   StackCubeReset
-   StackCubeReward
-   stack_cube_state
-
-.. autofunction:: stack_cube_metrics
-
-.. autoclass:: StackCubeCompletion
-   :members:
-
-.. autoclass:: StackCubeReset
-   :members:
-
-.. autoclass:: StackCubeReward
-   :members:
-
-.. autofunction:: stack_cube_state
+The ``repeated_pick_place`` Task Program moves a cube between two target poses.
+It is defined in the task catalog. See the
+:doc:`manipulation guide </resources/task/manipulation/index>` for the
+available robot deployments and a Franka launch example.
 
 embodichain.extensions.tasks.manipulation.tableware.blocks_ranking_size
 -----------------------------------------------------------------------
@@ -5885,7 +5862,7 @@ gradient alone.
    soft_gate
 
 Standalone simulation command-line options
------------------------------------------
+------------------------------------------
 
 ``embodichain.cli.sim`` builds simulation arguments without importing the
 simulation runtime. Gym launchers compose these options with configuration
@@ -5918,7 +5895,7 @@ embodichain.lab.sim.cfg.robot
 -----------------------------
 
 Robot construction and complete backend alternatives
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Robot configurations include optional mounted camera declarations.
 Standalone simulation initializes them only when ``enable_sensor`` is true;
@@ -6278,18 +6255,11 @@ the same force/torque and geometry; unmeasured health limits qualification.
    run_native_probe
    run_warp_probe
 
-Shared locomotion observation functor
-------------------------------------
-
-The observation package exposes task-built actor or critic state and preserves the
-existing locomotion configuration name while implementations move into a package.
-
-.. currentmodule:: embodichain.lab.gym.envs.managers.observations
-
-.. autofunction:: velocity_locomotion_observation
-
+.. toctree::
+   :maxdepth: 1
 
    assembly_robot_reference
+
 embodichain.extensions.tasks.manipulation.assembly.assets
 ---------------------------------------------------------
 
@@ -6316,11 +6286,9 @@ for training; policy configuration controls which observations reach the actor.
 
    velocity_locomotion_observation
 
-.. autofunction:: velocity_locomotion_observation
-
 
 Assembly task component callables
---------------------------------
+---------------------------------
 
 .. toctree::
    :maxdepth: 1
@@ -6329,7 +6297,7 @@ Assembly task component callables
 
 
 Stability execution ownership
-----------------------------
+-----------------------------
 
 A simulation factory with native support owns one unfinished bridge at a time.
 ``validate_runtime_bridge_creation`` rejects overlap before rebinding clocks;
@@ -6486,31 +6454,6 @@ Fixed world-axis relation operands are shared by geometric observation adapters.
 
 .. autodata:: DIRECTIONAL_RELATION_AXES
 
-This normative entry point evaluates normalized held-object facts using an explicit manipulation binding. Raw actor, query, receipt and phase validation belongs to the Lab adapter.
-
-.. currentmodule:: embodichain.gen_sim.task_spec.coordinated_evidence
-
-.. autosummary::
-
-   evaluate_coordinated_hold_evidence
-
-.. autofunction:: evaluate_coordinated_hold_evidence
-
-
-embodichain.gen_sim.task_spec.handover_evidence
------------------------------------------------
-
-This normative entry point evaluates normalized held-object facts using an explicit manipulation binding. Raw actor, query, receipt and phase validation belongs to the Lab adapter.
-
-.. currentmodule:: embodichain.gen_sim.task_spec.handover_evidence
-
-.. autosummary::
-
-   evaluate_handover_evidence
-
-.. autofunction:: evaluate_handover_evidence
-
-
 embodichain.gen_sim.task_spec.manipulation_evidence
 ---------------------------------------------------
 
@@ -6592,9 +6535,6 @@ Offline held-object adapters validate exact execution and acquisition identities
    normalize_pour_release_evidence
    validate_placement_declaration
 
-   held_observation_request
-   resolve_hold_observation_condition
-
 .. autoclass:: HandOverEvidenceBinding
    :members:
 
@@ -6628,7 +6568,7 @@ Offline held-object adapters validate exact execution and acquisition identities
 
 
 embodichain.lab.task_program.integrations.evidence.control_evidence
------------------------------------------------------------------
+-------------------------------------------------------------------
 
 Offline control adapters validate sealed source declarations, recheck original
 Press/Twist receipts against their acquired channels and emit normalized physical
@@ -6748,16 +6688,8 @@ Offline runtime adapters validate exact raw acquisition and execution identities
 
 .. autofunction:: normalize_coordinated_transport_evidence
 
-   held_observation_request
-   resolve_hold_observation_condition
-
-.. autofunction:: held_observation_request
-
-.. autofunction:: resolve_hold_observation_condition
-
-
 embodichain.data_pipeline.real2sim.demo_skill
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Task-specific demonstration contracts preserve raw observed state, submitted commands, manually confirmed interaction events and source mappings. Prepared assets require measured execution qualification before they can count as successful episodes.
 
@@ -6809,7 +6741,7 @@ Task-specific demonstration contracts preserve raw observed state, submitted com
 
 
 embodichain.data_pipeline.real2sim.demo_skill_io
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Portable, bounded JSON/NPZ bundles retain the raw recording separately from explicitly adapted nominal references. Loading verifies content identity and reconstructs preparation without simulation.
 
@@ -6832,7 +6764,7 @@ Portable, bounded JSON/NPZ bundles retain the raw recording separately from expl
 
 
 embodichain.lab.sim.atomic_skills.demo_skill
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Scene grounding and per-observation monitoring for one demonstration invocation. Evidence must match the physical row and observation timestamp; absent contact or task evidence cannot establish success.
 
@@ -6859,7 +6791,7 @@ Scene grounding and per-observation monitoring for one demonstration invocation.
 
 
 embodichain.lab.sim.atomic_skills.primitives.execute_demo_skill
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 One Atomic Skill executes a pinned demonstration asset through the ordinary planning, command, tracking and effect-verification lifecycle. Logical roles are resolved through the selected robot profile and scene integration.
 
@@ -6905,7 +6837,7 @@ lowering still validates calibrated scene and route bindings.
 .. autofunction:: validate_semantic_call_payload
 
 Native WebRTC viewer configuration
----------------------------------
+----------------------------------
 
 The experimental WebRTC viewer uses a dedicated observation camera in the
 existing World. It requires a WebRTC-enabled Linux/NVIDIA DexSim build; its
@@ -7191,14 +7123,14 @@ Shadow Hand fixed-grasp pen-spinning environment (``ShadowPenFixedRL-v1``).
 
 
 Parallel-jaw hand configuration and composition
-----------------------------------------------
+-----------------------------------------------
 
 Concrete hand configs own physical values. The lightweight catalog resolver
 returns detached declarations; collision surfaces and runtime TCP validation
 are constructed only by their explicit asset/runtime consumers.
 
 embodichain.data.urdf
-~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.data.urdf
 
@@ -7210,7 +7142,7 @@ embodichain.data.urdf
 .. autofunction:: materialize_urdf_subtree
 
 embodichain.lab.sim.cfg.gripper
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.lab.sim.cfg.gripper
 
@@ -7224,7 +7156,7 @@ embodichain.lab.sim.cfg.gripper
    :show-inheritance:
 
 embodichain.lab.sim.utility.gripper_binding
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.lab.sim.utility.gripper_binding
 
@@ -7236,7 +7168,7 @@ embodichain.lab.sim.utility.gripper_binding
 .. autofunction:: prepare_robot_grippers
 
 embodichain.robot_registry
-~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.robot_registry
 
@@ -7248,7 +7180,7 @@ embodichain.robot_registry
 .. autofunction:: resolve_gripper_defaults
 
 embodichain.extensions.robots
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots
 
@@ -7297,7 +7229,7 @@ embodichain.extensions.robots
    :show-inheritance:
 
 embodichain.extensions.robots.agilex.cobotmagic.gripper.cfg
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.agilex.cobotmagic.gripper.cfg
 
@@ -7311,7 +7243,7 @@ embodichain.extensions.robots.agilex.cobotmagic.gripper.cfg
    :show-inheritance:
 
 embodichain.extensions.robots.agilex.nero
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.agilex.nero
 
@@ -7321,7 +7253,7 @@ embodichain.extensions.robots.agilex.nero
    AgilexNeroCfg
 
 embodichain.extensions.robots.agilex.nero.assets
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.agilex.nero.assets
 
@@ -7334,7 +7266,7 @@ embodichain.extensions.robots.agilex.nero.assets
    :show-inheritance:
 
 embodichain.extensions.robots.agilex.nero.cfg
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.agilex.nero.cfg
 
@@ -7344,7 +7276,7 @@ embodichain.extensions.robots.agilex.nero.cfg
    AgilexNeroCfg
 
 embodichain.extensions.robots.agilex.pika.cfg
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.agilex.pika.cfg
 
@@ -7358,7 +7290,7 @@ embodichain.extensions.robots.agilex.pika.cfg
    :show-inheritance:
 
 embodichain.extensions.robots.dh_robotics.pgi_140_80.cfg
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.dh_robotics.pgi_140_80.cfg
 
@@ -7372,7 +7304,7 @@ embodichain.extensions.robots.dh_robotics.pgi_140_80.cfg
    :show-inheritance:
 
 embodichain.extensions.robots.franka.hand.cfg
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.franka.hand.cfg
 
@@ -7386,7 +7318,7 @@ embodichain.extensions.robots.franka.hand.cfg
    :show-inheritance:
 
 embodichain.extensions.robots.robotiq.arg2f140.cfg
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.robotiq.arg2f140.cfg
 
@@ -7400,7 +7332,7 @@ embodichain.extensions.robots.robotiq.arg2f140.cfg
    :show-inheritance:
 
 embodichain.extensions.robots.robotiq.arg2f85.cfg
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.robotiq.arg2f85.cfg
 
@@ -7414,7 +7346,7 @@ embodichain.extensions.robots.robotiq.arg2f85.cfg
    :show-inheritance:
 
 embodichain.extensions.robots.tianji.marvin.gripper.cfg
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.extensions.robots.tianji.marvin.gripper.cfg
 
@@ -7428,7 +7360,7 @@ embodichain.extensions.robots.tianji.marvin.gripper.cfg
    :show-inheritance:
 
 URDF mounting and name normalization
------------------------------------
+------------------------------------
 
 Single-component standalone hands can request an explicit fixed mounting root.
 Physical and semantic bindings share the assembler's native naming policy.
@@ -7456,7 +7388,7 @@ Physical and semantic bindings share the assembler's native naming policy.
 
 
 embodichain.lab.sim.cfg parallel-jaw facade
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 .. currentmodule:: embodichain.lab.sim.cfg
 
@@ -7479,32 +7411,23 @@ from one downloadable bundle.
 Fluid task interfaces
 ---------------------
 
-The pouring task supplies downloadable scene assets and a diagnostic fluid
-replay environment. Its runner executes the configured Task Program against
-live one-way rigid-to-fluid simulation.
+Use ``PourCupAssets`` for the scene meshes. ``PourCupDemoData`` provides a
+recorded trajectory and validation evidence for offline inspection.
 
 .. autosummary::
 
    embodichain.data.assets.task_assets.PourCupAssets
    embodichain.data.assets.task_assets.PourCupDemoData
-   embodichain.lab.gym.envs.fluid_replay.FluidReplayEnv
-   embodichain.lab.scripts.run_fluid_task_program.main
 
 .. autoclass:: embodichain.data.assets.task_assets.PourCupAssets
 
 .. autoclass:: embodichain.data.assets.task_assets.PourCupDemoData
 
-.. autoclass:: embodichain.lab.gym.envs.fluid_replay.FluidReplayEnv
-   :members:
-
-.. autofunction:: embodichain.lab.scripts.run_fluid_task_program.main
-
-
 Sensor extension contracts
 --------------------------
 
 Registration and runtime dependencies
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The sensor registry pairs configuration classes with factories for both Python
 and YAML. Installed entry points are discovered by name and loaded only when
@@ -7547,7 +7470,7 @@ constructors retain their existing signatures.
 .. autofunction:: list_sensor_types
 
 Implementation module imports
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 These are the implementation paths for the same public runtime and registry
 contracts. The package-level imports above are the convenient extension API.
@@ -7867,10 +7790,8 @@ environment while restoring the caller's existing global random states.
 Physical grasp validation
 =========================
 
-.. currentmodule:: embodichain.lab.sim.grasp_validation
-
-.. autoclass:: GraspValidator
-   :members: validate, close
+Run trials with :class:`~embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator`
+and summarize the results with the benchmark utilities below.
 
 .. currentmodule:: embodichain.extensions.benchmarks.grasp_pose_generator.metrics
 

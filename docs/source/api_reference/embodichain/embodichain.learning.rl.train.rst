@@ -1,7 +1,7 @@
 embodichain.learning.rl.train
 =============================
 
-.. automodule:: embodichain.learning.rl.train
+.. currentmodule:: embodichain.learning.rl.train
 
 Overview
 --------

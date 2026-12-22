@@ -79,6 +79,12 @@ simulator's `DifferentiableEnv` or differentiate contact physics.
 Their READMEs own physical setup, resource profiles and checkpoint qualification;
 native physics differences preclude strict upstream parity claims.
 
+A registered policy family can supply a task-owned workflow with
+`embodichain/learning/rl/_workflows.py`. Only recipes with an explicit
+`workflow` or `trainer.workflow` block take this path before generic
+environment assembly. The same provider scores motion runs in `eval-policy`.
+See the [online motion workflow](../robot-world-model/robot-world-model.md#online-motion-learning).
+
 ## Rollout and Trainer Routing
 
 | Kind | Trainer / payload | Algorithms |

@@ -23,6 +23,7 @@ import math
 import inspect
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 import subprocess
 import sys
@@ -39,7 +40,6 @@ from embodichain.lab.gym.utils.registration import (
     get_env_spec,
 )
 from embodichain.learning.rl import (
-    AdversarialDRCfg,
     DifferentiableTrainer,
     DifferentiableTrainerCfg,
     build_bptt_strategy,
@@ -47,6 +47,7 @@ from embodichain.learning.rl import (
 )
 from embodichain.learning.rl.algo import build_algo, get_registered_algo_names
 from embodichain.learning.rl.policies import build_policy
+from embodichain.learning.rl.train import _differentiable_config
 from embodichain.learning.rl.utils.trainer import Trainer
 from embodichain.utils.config_paths import resolve_config_path
 
@@ -300,6 +301,7 @@ _FIXED_BASE_TASKS = frozenset(
         "DiffCartDoublePendulum-v1",
     }
 )
+_SKIP_SENTINEL = "standard diff mujoco gpu checks skipped: "
 
 # The cube rests on the fingers of the hand, so contacts switch inside the
 # finite-difference step: the reward along the gradient direction is piecewise
@@ -377,6 +379,27 @@ def test_bound_charge_adds_up_over_a_path_and_keeps_its_gradient() -> None:
         assert float(clamped.grad) == 0.0
 
 
+def test_shadow_camera_replays_a_checkpoint_only_with_a_fixed_encoder() -> None:
+    """Verify a replay through an encoder that is still being fitted is refused."""
+    from embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_reorient_camera import (
+        DiffShadowReorientCameraEnv,
+    )
+
+    # The replay scope reads two attributes, so the check needs no simulator.
+    env = object.__new__(DiffShadowReorientCameraEnv)
+    env.differentiation_spec = SimpleNamespace(checkpoint_replay=True)
+    env.train_encoder = True
+    with pytest.raises(RuntimeError, match="fits its encoder"):
+        with env.checkpoint_replay():
+            pass
+    assert not env._replaying
+
+    env.train_encoder = False
+    with env.checkpoint_replay():
+        assert env._replaying
+    assert not env._replaying
+
+
 @pytest.mark.parametrize(
     ("env_id", "task_dir", "expected_agents", "env_file"), TASK_PARAMS
 )
@@ -420,20 +443,22 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
         if "rollout_mode" in cfg["trainer"]:
             mode = normalize_rollout_mode(cfg["trainer"]["rollout_mode"])
             use_cuda_graph = bool(cfg["trainer"].get("use_cuda_graph", False))
-            bptt_opts = dict(cfg["trainer"].get("bptt_options") or {})
-            strategy_opts = dict(bptt_opts)
+            strategy_opts = dict(cfg["trainer"].get("bptt_options") or {})
             if use_cuda_graph:
                 strategy_opts["use_cuda_graph"] = True
             strategy = build_bptt_strategy(mode, **strategy_opts)
             adv = cfg["trainer"].get("adversarial_dr")
-            diff_cfg = DifferentiableTrainerCfg(
-                rollout_mode=mode,
-                use_cuda_graph=use_cuda_graph,
-                segment_length=int(cfg["trainer"]["segment_length"]),
-                update_horizon=int(cfg["trainer"]["update_horizon"]),
-                adversarial_dr=AdversarialDRCfg(**adv) if adv else None,
-                bptt_options=bptt_opts or None,
+            # The trainer's own decoder, so every option of the file is checked.
+            diff_cfg = _differentiable_config(
+                cfg["trainer"],
+                seed=int(cfg["trainer"].get("seed", 0)),
+                checkpoint_dir="",
+                exp_name=str(cfg["trainer"]["exp_name"]),
+                eval_freq=int(cfg["trainer"].get("eval_freq", 0)),
+                eval_seed=int(cfg["trainer"].get("eval_seed", 0)),
+                use_wandb=False,
             )
+            assert normalize_rollout_mode(diff_cfg.rollout_mode) == mode
             strategy.validate_config(diff_cfg, diff_cfg.update_horizon)
             if agent_name.split(".")[0] == "shac":
                 assert use_cuda_graph is True
@@ -455,6 +480,11 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     """Run GPU FD/CG-SHAC/PPO checks in a fresh process so NoRender never clashes with a shard's native renderer."""
     if (env_id, env_file) in _GPU_CHECKS_ON_OTHER_DEPLOYMENT:
         pytest.skip(f"{env_id} runs its GPU checks on another deployment.")
+    if env_id in _FIXED_BASE_TASKS and _dexsim_lacks_static_mocap_adjoint():
+        pytest.skip(
+            f"{env_id} requires a DexSim pure_mujoco adjoint build with "
+            "per-world static mocap root support."
+        )
     result = subprocess.run(
         [
             sys.executable,
@@ -469,6 +499,10 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
         capture_output=True,
         text=True,
     )
+    if result.returncode == 0:
+        for line in result.stdout.splitlines():
+            if line.startswith(_SKIP_SENTINEL):
+                pytest.skip(line[len(_SKIP_SENTINEL) :])
     assert (
         result.returncode == 0
         and "standard diff mujoco gpu checks passed" in result.stdout
@@ -505,6 +539,23 @@ def _check_isaaclab_reward_changes_the_reward_only(
         assert bool(torch.isfinite(chosen[3]).all())
     if expect_change:
         assert any(not torch.equal(a[3], b[3]) for a, b in zip(with_option, without))
+
+
+def _check_kuka_restore_rolls_back_the_outcome_record(
+    env: Any, device: torch.device
+) -> None:
+    """A rollout that is run again from a checkpoint counts its episodes once."""
+    env.reset(seed=11)
+    snap_t, snap_m = env.capture_checkpoint_state()
+    record = (env._outcomes, env._cursor, env._played)
+    before = [buffer.clone() for buffer in record]
+    done = torch.ones(env.num_envs, dtype=torch.bool, device=device)
+    env._record_outcomes(env._task_state["row"], done, done)
+    assert int(env._played.sum()) > int(before[2].sum())
+    with torch.no_grad():
+        env.restore_checkpoint_state(tuple(t.clone() for t in snap_t), snap_m)
+    for buffer, saved in zip(record, before, strict=True):
+        assert torch.equal(buffer, saved)
 
 
 def _check_franka_arm_target_moves_once_per_control_step(
@@ -610,6 +661,8 @@ def _exercise_standard_diff_mujoco_task_gpu(
         if env_id not in _CONTACT_SWITCHING_TASKS:
             assert abs(ana - fd) / max(abs(fd), 1.0e-6) < 1.0e-2
         assert bool(torch.isfinite(grad_ana).all()) and float(grad_ana.norm()) > 0.0
+        if env_id.startswith("DiffKukaAllegro"):
+            _check_kuka_restore_rolls_back_the_outcome_record(env, device)
 
         # 2. Exact CG-SHAC vs eager SHAC parity from identical reset state.
         torch.manual_seed(123)
@@ -716,10 +769,14 @@ def _exercise_standard_diff_mujoco_task_gpu(
 
 
 if __name__ == "__main__":
-    _exercise_standard_diff_mujoco_task_gpu(
-        sys.argv[1],
-        Path(sys.argv[2]),
-        Path(sys.argv[3]),
-        sys.argv[4] if len(sys.argv) > 4 else "env.yaml",
-    )
-    print("standard diff mujoco gpu checks passed")
+    try:
+        _exercise_standard_diff_mujoco_task_gpu(
+            sys.argv[1],
+            Path(sys.argv[2]),
+            Path(sys.argv[3]),
+            sys.argv[4] if len(sys.argv) > 4 else "env.yaml",
+        )
+    except pytest.skip.Exception as exc:
+        print(f"{_SKIP_SENTINEL}{exc.msg or exc}")
+    else:
+        print("standard diff mujoco gpu checks passed")

@@ -309,35 +309,36 @@ class EmbodiedEnvCfg(EnvCfg):
     instance as attributes during initialization.
 
     Key fields
+
     - **robot**: `RobotCfg | RobotPresetCfg` (required) — one portable robot
-        definition or replace-only complete alternatives selected by the active
-        physics backend.
+      definition or replace-only complete alternatives selected by the active
+      physics backend.
     - **differentiation**: Optional functional transition for DifferentiableEnv tasks.
     - **control_parts**: Optional[List[str]] — named robot parts to control. If
-        `None`, all controllable joints are used.
+      `None`, all controllable joints are used.
     - **active_joint_ids**: List[int] — explicit joint indices to use for
-        control (alternative to `control_parts`).
+      control (alternative to `control_parts`).
     - **sensor**: List[`SensorCfg`] — independent sensors. Mounted cameras
-        declared by `robot.sensors` are included in the effective sensor suite.
+      declared by `robot.sensors` are included in the effective sensor suite.
     - **light**: `EnvLightCfg` — lighting configuration (direct lights now,
-        indirect/IBL planned for future releases).
+      indirect/IBL planned for future releases).
     - **background**, **rigid_object**, **rigid_object_group**, **articulation**:
-        scene object lists for static/kinematic props, dynamic objects, grouped
-        object pools, and articulated mechanisms respectively.
+      scene object lists for static/kinematic props, dynamic objects, grouped
+      object pools, and articulated mechanisms respectively.
     - **events**: Optional manager config — event functors for startup/reset/
-        periodic randomization and scripted behaviors.
+      periodic randomization and scripted behaviors.
     - **observations**, **rewards**, **dataset**: Optional manager configs to
-        compose observation transforms, reward functors, and dataset/recorder
-        settings (auto-saving on episode completion).
+      compose observation transforms, reward functors, and dataset/recorder
+      settings (auto-saving on episode completion).
     - **extensions**: Optional[Dict[str, Any]] — arbitrary task-specific key/value
-        pairs (e.g. `success_threshold`, `control_frequency`) that are automatically
-        set on the config *and* bound to the environment instance.
+      pairs (e.g. `success_threshold`, `control_frequency`) that are automatically
+      set on the config *and* bound to the environment instance.
     - **filter_visual_rand** / **filter_dataset_saving**: booleans to disable
-        visual randomization or dataset saving for debugging purposes.
+      visual randomization or dataset saving for debugging purposes.
     - **init_rollout_buffer**: bool — when true (or when a dataset manager is
-        present and dataset saving is enabled) the environment will initialize a
-        rollout buffer matching the observation/action spaces for episode
-        recording.
+      present and dataset saving is enabled) the environment will initialize a
+      rollout buffer matching the observation/action spaces for episode
+      recording.
 
     See `EmbodiedEnv` for usage patterns and the project documentation
     for full examples showing how to declare environments from these configs.
@@ -619,22 +620,25 @@ class EmbodiedEnv(BaseEnv):
     """Embodied AI environment that is used to simulate the Embodied AI tasks.
 
     Core simulation components for Embodied AI environments.
+
     - sensor: The sensors used to perceive the environment, which could be attached to the agent or the environment.
     - robot: The robot which will be used to interact with the environment.
     - light: The lights in the environment, which could be used to illuminate the environment.
-        - indirect: the indirect light sources, such as ambient light, IBL, etc.
-            The indirect light sources are used for global illumination which affects the entire scene.
-        - direct: The direct light sources, such as point light, spot light, etc.
-            The direct light sources are used for local illumination which mainly affects the arena in the scene.
+
+      - indirect: the indirect light sources, such as ambient light, IBL, etc.
+        The indirect light sources are used for global illumination which affects the entire scene.
+      - direct: The direct light sources, such as point light, spot light, etc.
+        The direct light sources are used for local illumination which mainly affects the arena in the scene.
+
     - background: Kinematic or Static rigid objects, such as obstacles or landmarks.
     - rigid_object: Dynamic objects that can be interacted with.
     - rigid_object_group: Groups of rigid objects that can be interacted with.
     - deformable_object: Deformable volumes or surfaces declared by the physical environment.
     - articulation: Articulated objects that can be manipulated, such as doors, drawers, etc.
     - event manager: The event manager is used to manage the events in the environment, such as randomization,
-        perturbation, etc.
+      perturbation, etc.
     - observation manager: The observation manager is used to manage the observations in the environment,
-        such as depth, segmentation, etc.
+      such as depth, segmentation, etc.
     - affordance_datas: The affordance data that can be used to store the intermediate results or information
     """
 

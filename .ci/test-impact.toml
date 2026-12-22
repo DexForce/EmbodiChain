@@ -627,6 +627,22 @@ tests = [
 risk = "medium"
 
 [[rules]]
+id = "exported-policy-adapters"
+paths = [
+  "embodichain/learning/inference/**",
+  "extensions/src/embodichain/extensions/models/policy/microduck_actor.py",
+  "extensions/src/embodichain/extensions/models/policy/partymimic.py",
+  "examples/learning/microduck_policies/**",
+  "examples/learning/partymimic/**",
+]
+tests = [
+  "tests/learning/inference/test_executor.py",
+  "tests/models/policy/test_onnx_actors.py",
+  "tests/lab/test_dexsim_session_rp1.py",
+]
+risk = "medium"
+
+[[rules]]
 id = "extensions-models-solvers"
 paths = [
   "extensions/src/embodichain/extensions/models/**",
@@ -686,10 +702,16 @@ risk = "medium"
 
 [[rules]]
 id = "planning-contracts"
-paths = ["embodichain/planning/**"]
+paths = [
+  "embodichain/planner_registry.py",
+  "embodichain/learning/inference/neural_planning.py",
+  "extensions/src/embodichain/extensions/models/policy/nmg/**",
+]
 tests = [
   "tests/sim/motion/test_motion_imports.py",
   "tests/sim/motion/planners/test_neural_provider.py",
+  "tests/sim/motion/planners/test_nmg_onnx_provider.py",
+  "tests/test_benchmark_package.py",
 ]
 risk = "medium"
 

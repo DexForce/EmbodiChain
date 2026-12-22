@@ -498,7 +498,7 @@ def test_all_zero_critic_weights_preserve_existing_adam_momentum():
             previous = deepcopy(current)
 
 
-def _target_trainer(**overrides):
+def _target_trainer(*, use_cuda_graph: bool = False, **overrides):
     p = policy()
     algo = build_algo(
         "apg_actor_critic",
@@ -515,7 +515,11 @@ def _target_trainer(**overrides):
         torch.device("cpu"),
     )
     return DifferentiableTrainer(
-        DifferentiableTrainerCfg(segment_length=3, deterministic_actions=True),
+        DifferentiableTrainerCfg(
+            segment_length=3,
+            deterministic_actions=True,
+            use_cuda_graph=use_cuda_graph,
+        ),
         LinearEnv(soft=False),
         p,
         algo,
@@ -603,6 +607,15 @@ def test_target_critic_checkpoint_round_trip_and_legacy_checkpoint(tmp_path):
         rtol=0,
         atol=0,
     )
+
+
+@pytest.mark.parametrize(
+    "option", [{"target_critic_alpha": 0.9}, {"schedule_critic_learning_rate": True}]
+)
+def test_captured_update_rejects_the_critic_options_it_does_not_run(option):
+    # The captured update bootstraps from the live critic at a fixed learning rate.
+    with pytest.raises(ValueError, match="use_cuda_graph=True does not support"):
+        _target_trainer(use_cuda_graph=True, **option)
 
 
 @pytest.mark.parametrize("alpha", [-0.1, 1.0])

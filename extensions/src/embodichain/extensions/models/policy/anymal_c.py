@@ -47,6 +47,7 @@ JOINT_NAMES = (
     "RH_HFE",
     "RH_KFE",
 )
+#: Nominal joint angles in radians, ordered by :data:`JOINT_NAMES`.
 DEFAULT_POSITION = np.asarray(
     (0.0, 0.4, -0.8, 0.0, -0.4, 0.8, 0.0, 0.4, -0.8, 0.0, -0.4, 0.8),
     dtype=np.float32,

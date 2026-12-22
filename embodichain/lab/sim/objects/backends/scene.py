@@ -37,6 +37,7 @@ from .base import ArticulationViewBase, RigidBodyViewBase
 from ._numeric_observations import _ACTIVE
 
 if TYPE_CHECKING:
+    from ..articulation import Articulation
     from dexsim.scene import (
         ArticulationBatch,
         RigidBodyBatch,
@@ -461,6 +462,71 @@ class SceneRigidBodyView(_SceneBatchSelectionAdapter, RigidBodyViewBase):
         body_ids: torch.Tensor,
     ) -> None:
         self._apply_rows("apply_collision_filter", data, body_ids, (4,))
+
+
+def _reset_mujoco_articulations(
+    batch: ArticulationBatch,
+    articulations: Sequence[Articulation],
+    env_ids: Sequence[int] | torch.Tensor | None,
+) -> None:
+    """Write each selected solver world once, in articulation-major batch order.
+
+    Sparse MuJoCo input will not consume intermediate per-articulation writes.
+    The native reset holds the supplied positions and clears solver history.
+    Different robots can have different DOF counts and column orders.
+    """
+    if not len(batch):
+        return
+    first = articulations[0]
+    ids = first._resolve_env_ids(env_ids)
+    count = len(ids)
+    reset_rows = count * len(articulations)
+    positions = torch.zeros(
+        (reset_rows, batch.dof_width), device=first.device, dtype=torch.float32
+    )
+    poses = []
+    targets = []
+    for index, obj in enumerate(articulations):
+        pose, qpos = obj._reset_values(ids)
+        if qpos.shape != (count, obj.dof):
+            raise ValueError(
+                f"Expected {obj.dof} joint positions for {obj.uid!r}, got {qpos.shape[-1]}."
+            )
+        poses.append(obj._pose_vector(pose))
+        limits = obj.body_data.qpos_limits[ids]
+        qpos = qpos.clamp(limits[..., 0], limits[..., 1])
+        rows = positions[index * count : (index + 1) * count]
+        view = obj.body_data.articulation_view
+        rows.index_copy_(1, view._joint_dof_columns, qpos)
+        targets.append(qpos)
+
+    fields = dict(root_pose=_batch_pose(torch.cat(poses)), joint_position=positions)
+    if reset_rows < len(batch):
+        # A topology rebuild can add a robot to an already running world.
+        # Carry the remapped state and drive commands through the native clear.
+        fields["joint_target_position"] = positions
+        for field, width in (
+            ("root_pose", 7),
+            ("root_linear_velocity", 3),
+            ("root_angular_velocity", 3),
+            ("joint_position", batch.dof_width),
+            ("joint_target_position", batch.dof_width),
+            ("joint_velocity", batch.dof_width),
+            ("joint_target_velocity", batch.dof_width),
+            ("joint_force", batch.dof_width),
+        ):
+            values = positions.new_empty((len(batch), width))
+            _checked_batch_call(batch, "fetch_" + field, values)
+            values[:reset_rows] = fields.get(field, 0.0)
+            fields[field] = values
+    _checked_batch_call(batch, "apply_state", clear_dynamics=True, **fields)
+    for obj, qpos in zip(articulations, targets, strict=True):
+        obj._record_written_targets(
+            {"target_qpos": qpos},
+            ids,
+            obj._resolve_joint_ids(None),
+            clamp_target_qpos=True,
+        )
 
 
 class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):

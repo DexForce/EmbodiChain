@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+from importlib.resources import files
 import json
 import time
 from pathlib import Path
@@ -117,7 +118,11 @@ def main() -> None:
     parser.add_argument(
         "--weights",
         type=Path,
-        default=Path(__file__).with_name("world_model_weights.yaml"),
+        default=Path(
+            files(
+                "embodichain.extensions.tasks.locomotion.tracking._training"
+            ).joinpath("world_model_weights.yaml")
+        ),
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(

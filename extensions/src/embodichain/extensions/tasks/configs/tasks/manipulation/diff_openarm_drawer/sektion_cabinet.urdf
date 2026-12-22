@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Adapted from IsaacGymEnvs Sektion cabinet (BSD-3-Clause); primitive box collisions simplified for differentiable MuJoCo. -->
+<!-- Adapted from IsaacGymEnvs Sektion cabinet (BSD-3-Clause, licenses/IsaacGymEnvs-BSD-3-Clause.txt); primitive box collisions simplified for differentiable MuJoCo. -->
 <robot name="sektion_cabinet">
   <link name="sektion">
     <inertial>

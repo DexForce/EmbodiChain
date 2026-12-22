@@ -1,0 +1,1 @@
+../../licenses/IsaacLab-BSD-3-Clause.txt

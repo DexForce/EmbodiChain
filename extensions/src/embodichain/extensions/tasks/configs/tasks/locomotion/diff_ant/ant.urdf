@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Converted from IsaacGymEnvs assets/mjcf/nv_ant.xml (BSD-3-Clause), the ant model of the Isaac Lab v3.0.0 ant task. -->
+<!-- Converted from IsaacGymEnvs assets/mjcf/nv_ant.xml (BSD-3-Clause, licenses/IsaacGymEnvs-BSD-3-Clause.txt), the ant model of the Isaac Lab v3.0.0 ant task. -->
 <robot name="lab_ant">
   <link name="torso">
     <inertial>

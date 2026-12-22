@@ -78,6 +78,8 @@ table below, `E` is the selected instance count.
 | `get_visibility(env_ids=...)` | Boolean tensor `(E,)`. |
 | `set_visible(visible, env_ids=...)` | Applies one boolean to selected instances. |
 | `get_body_scale(env_ids=...)` | Geometry scales `(E, 3)`, independent of the root pose. |
+| `get_user_ids(env_ids=...)` | Engine user IDs `(E,)` for the visual object instances. |
+| `get_render_ids(env_ids=...)` | Per-environment render entity IDs matching camera `mask` outputs (includes composed mesh/Gaussian companions and USD-native Gaussian visuals). |
 | `get_visual_material_inst(env_ids=...)` | One material wrapper or `None` per selected instance. |
 
 Use `set_visual_material(material, env_ids=...)` with a material created by
@@ -94,14 +96,22 @@ retain the source entities' physical types. See the USD import recipes in
 
 For explicit Gaussian appearance, configure
 `render_cfg=RenderCfg.for_gaussian()` before constructing the manager and
-supply `GaussianSplatCfg(file_path=...)` through `visuals`. Gaussian
-resources support pinhole color and view-Z depth. Camera mask, normal,
-position, and stereo combinations have additional restrictions.
+supply `GaussianSplatCfg(file_path=...)` through `visuals`. On DexSim 0.7.0+,
+Gaussian scenes support pinhole color, cumulative-opacity view-Z depth,
+world-space `normal` (with camera-facing/covariance proxy fallback when node
+normals are absent), and Entity ID `mask` outputs matching
+`VisualObject.get_render_ids()` and `RigidObject.get_render_ids()`. Camera
+`position` and `StereoCamera` combinations remain unsupported. For
+`approach="splatting"`, configure per-camera `"depth"` or `"radial"` ordering
+with `CameraCfg.gaussian_sort_mode` or `Camera.set_gaussian_sort_mode()`, and
+bind physics-free `VisualObject` targets for differentiable CUDA capture via
+`sim.bind_gaussian_capture()` or `sim.bind_gaussian_poses()`.
 
-USD-authored Gaussian references currently require Default physics and
-Hybrid rendering for native display. Explicit visual replacement on such
-references is unsupported. Check {doc}`sim_manager/rendering/configuration`
-for renderer and Gaussian configuration before loading the source.
+USD-authored Gaussian references require Default physics and a supported
+ray-tracing renderer (Hybrid, FastRT, or OfflineRT on DexSim 0.7.0+) for native
+display. Explicit visual replacement on such references is unsupported. Check
+{doc}`sim_manager/rendering/configuration` for renderer and Gaussian
+configuration before loading the source.
 
 ## Related topics
 

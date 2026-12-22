@@ -39,6 +39,7 @@ from embodichain.learning.rl.runtime import (
     build_gym_policy_runtime,
     build_learning_policy_runtime,
 )
+from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 
 from .manifest import RunManifest
@@ -151,6 +152,22 @@ def run(args: argparse.Namespace) -> Path:
         return _run_profile(args, resolved)
     discover_task_packages()
     execute_init_hooks()
+    from embodichain.learning.rl._workflows import resolve_workflow
+
+    if "train" in resolved.configs:
+        recipe = load_config(resolved.configs["train"])
+        workflow = resolve_workflow(recipe)
+        if workflow is not None:
+            try:
+                return workflow.evaluate_checkpoint(
+                    recipe,
+                    resolved.checkpoint,
+                    _output_parent(args.output, resolved),
+                    args,
+                    pretrained=resolved.pretrained,
+                )
+            finally:
+                _flush_simulator(True)
     _validate_native_options(args)
     if args.viewer:
         return _run_native_viewer(args, resolved)
@@ -193,7 +210,9 @@ def _resolve_input(args: argparse.Namespace) -> EvaluationInput:
             )
         configs = dict(manifest.configs)
         if args.config is not None:
-            configs["train"] = Path(args.config).expanduser().resolve()
+            configs["train"] = resolve_config_path(
+                Path(args.config).expanduser()
+            ).resolve()
         if args.gym_config is not None:
             configs["gym"] = Path(args.gym_config).expanduser().resolve()
         return EvaluationInput(
@@ -208,7 +227,7 @@ def _resolve_input(args: argparse.Namespace) -> EvaluationInput:
         raise ValueError("--checkpoint is required without RUN")
     configs = {}
     if args.config is not None:
-        configs["train"] = Path(args.config).expanduser().resolve()
+        configs["train"] = resolve_config_path(Path(args.config).expanduser()).resolve()
     if args.gym_config is not None:
         configs["gym"] = Path(args.gym_config).expanduser().resolve()
     if args.profile is None and "train" not in configs:
@@ -240,7 +259,8 @@ def _resolve_pretrained(args: argparse.Namespace) -> EvaluationInput:
             "--pretrained cannot be combined with RUN, --profile, --checkpoint, "
             "--config or --gym-config"
         )
-    _validate_native_options(args)
+    # A downloaded training recipe may select a headless motion workflow.
+    _validate_shared_options(args)
     run_path, source = download_pretrained_policy(
         args.pretrained, revision=args.revision, cache_dir=args.cache_dir
     )
@@ -448,7 +468,7 @@ def _build_native_runtime(
     )
 
 
-def _validate_native_options(args: argparse.Namespace) -> None:
+def _validate_shared_options(args: argparse.Namespace) -> None:
     if getattr(args, "web", False):
         budgets = (args.episodes, args.control_steps, args.duration)
         if all(value is None for value in budgets) or any(
@@ -479,6 +499,10 @@ def _validate_native_options(args: argparse.Namespace) -> None:
     ]
     if selected:
         raise ValueError(f"{', '.join(selected)} requires --profile")
+
+
+def _validate_native_options(args: argparse.Namespace) -> None:
+    _validate_shared_options(args)
     if not args.viewer and (
         args.control_steps is not None
         or args.duration is not None

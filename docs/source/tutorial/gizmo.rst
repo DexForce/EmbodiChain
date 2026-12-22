@@ -187,7 +187,7 @@ The tutorial paces the loop using ``physics_dt`` and releases resources with
 ``sim.destroy()`` on Ctrl+C.
 
 Gizmo Lifecycle Management
--------------------------
+--------------------------
 
 SimulationManager handles automatic robot control registration and cleanup.
 Closing a native window detaches input handlers; reopening it reuses existing

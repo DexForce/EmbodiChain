@@ -16,8 +16,8 @@
 
 """Render saved motion-tracking evaluation states with FastRT.
 
-The input is the self-contained NPZ written by evaluate_online.py. Recorded
-successor states and their corresponding reference states are replayed without
+The input is the self-contained NPZ written by evaluate_online.py or
+evaluate_h1.py. Recorded states and their corresponding reference states are replayed without
 advancing physics. Select several clips to produce a labelled video playlist.
 """
 
@@ -39,8 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--asset",
-        default="LAFAN1G1/robot/g1_29dof_rev_1_0.urdf",
-        help="Prepared robot asset ID or absolute URDF path.",
+        help="Override the recording's robot asset with a prepared asset ID or absolute URDF path.",
     )
     parser.add_argument(
         "--clips", help="Comma-separated clips in playback order; default: first clip."
@@ -76,6 +75,7 @@ def _load(args: argparse.Namespace) -> dict:
             raise ValueError(
                 f"Trajectory lacks {sorted(missing)}; record it with evaluate_online.py --trajectories."
             )
+        h1 = "robot" in data and str(data["robot"]) == "DexforceH1"
         names = data["names"].tolist()
         joints = data["joint_names"].tolist()
         tracked = data["tracked_link_names"].tolist()
@@ -113,6 +113,9 @@ def _load(args: argparse.Namespace) -> dict:
             clips.append(
                 {
                     "name": name,
+                    "robot": "DexForce H1" if h1 else "G1",
+                    # H1 recordings include the measured initial state.
+                    "first_frame": first if h1 else first + 1,
                     "state": actual,
                     "reference": target,
                     "world_actual": np.asarray(state[:length, index, :2]).copy(),
@@ -120,7 +123,13 @@ def _load(args: argparse.Namespace) -> dict:
                     "start": first,
                 }
             )
-    return {"clips": clips, "joint_names": joints, "tracked_links": tracked, "dt": dt}
+    return {
+        "clips": clips,
+        "joint_names": joints,
+        "tracked_links": tracked,
+        "dt": dt,
+        "h1": h1,
+    }
 
 
 def _poses(tree, states):
@@ -159,10 +168,10 @@ def _caption(image, *, clip, local_frame, segment, schedule, dt):
     )
     header, footer = round(54 * scale), round(86 * scale)
     draw.rectangle((0, 0, width, header), fill="#18232e")
-    source_time = (clip["start"] + local_frame + 1) * dt
+    source_time = (clip["first_frame"] + local_frame) * dt
     draw.text(
         xy(20, 13),
-        f"G1 | {clip['name']} | source {source_time:.2f} s",
+        f"{clip['robot']} | {clip['name']} | source {source_time:.2f} s",
         font=font,
         fill="#f2f6f8",
     )
@@ -280,7 +289,12 @@ def main() -> None:
     )
 
     torch.set_num_threads(4)
-    asset = Path(get_data_path(args.asset))
+    default_asset = (
+        "DexforceH1/h1.urdf"
+        if recording["h1"]
+        else "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf"
+    )
+    asset = Path(get_data_path(args.asset or default_asset))
     tree = TreeKinematics(asset.read_text(), recording["joint_names"])
     tracked = [tree.link_names.index(name) for name in recording["tracked_links"]]
     if not tracked:
@@ -357,13 +371,20 @@ def main() -> None:
                 intensity=3.0,
             )
         )
-        robot = sim.add_robot(
-            RobotCfg(
+        if recording["h1"]:
+            from embodichain.extensions.robots.dexforce.h1.motion import (
+                h1_motion_robot_cfg,
+            )
+
+            robot_cfg = h1_motion_robot_cfg(foot_collision="spheres", fpath=str(asset))
+            robot_cfg.uid = "recorded_policy"
+        else:
+            robot_cfg = RobotCfg(
                 uid="recorded_policy",
                 fpath=str(asset),
                 root_props=ArticulationRootPropertiesCfg(fixed_base=False),
             )
-        )
+        robot = sim.add_robot(robot_cfg)
         sim.prepare()
         joint_order = [
             recording["joint_names"].index(name) for name in robot.joint_names
@@ -425,7 +446,7 @@ def main() -> None:
             {
                 "clip": item["name"],
                 "frames": len(item["state"]),
-                "source_start_s": (item["start"] + 1) * dt,
+                "source_start_s": item["first_frame"] * dt,
             }
             for item in recording["clips"]
         ]

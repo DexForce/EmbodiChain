@@ -97,7 +97,8 @@ class APGActorCriticCfg(APGCfg):
     regression targets, and after every critic fit it becomes
     ``alpha * target + (1 - alpha) * critic``. ``None`` keeps the live critic
     for both. ``schedule_critic_learning_rate`` scales the critic learning rate
-    by the actor scheduler's current decay factor.
+    by the actor scheduler's current decay factor. Both need an eager rollout:
+    a trainer with ``use_cuda_graph`` rejects them.
     """
 
     critic_optimizer: OptimizerCfg = OptimizerCfg(learning_rate=2e-4)

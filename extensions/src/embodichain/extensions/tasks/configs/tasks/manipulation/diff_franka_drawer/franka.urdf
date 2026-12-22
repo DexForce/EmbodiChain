@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Adapted from MuJoCo Menagerie Panda (Apache-2.0); primitive box collisions for differentiable MuJoCo. -->
+<!-- Adapted from MuJoCo Menagerie Panda (Apache-2.0, licenses/MujocoMenageriePanda-Apache-2.0.txt); primitive box collisions for differentiable MuJoCo. -->
 <robot name="franka">
   <link name="panda_link0">
     <inertial>

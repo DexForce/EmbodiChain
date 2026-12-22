@@ -577,7 +577,7 @@ class DualArmRobotCfg(RobotCfg):
     The base robot's ``mimic_compliance`` entries are copied to the
     corresponding master joints on both assembled arms.
 
-    Example:
+    .. code-block:: python
 
         cfg = DualArmRobotCfg.from_dict(
             {"base_robot": "ur5",

@@ -710,7 +710,6 @@ def main(argv: list[str] | None = None) -> None:
     from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
     from embodichain.lab.sim import SimulationManager
 
-    policy = PartyMimicPolicy.from_onnx(args.policy)
     provenance_path = args.policy.with_suffix(".provenance.json")
     provenance = (
         json.loads(provenance_path.read_text(encoding="utf-8"))
@@ -729,13 +728,17 @@ def main(argv: list[str] | None = None) -> None:
         raise RuntimeError("The ONNX artifacts differ from their export provenance.")
     scenarios = _SCENARIOS if args.scenario == "all" else (args.scenario,)
     results = []
-    for scenario in scenarios:
-        try:
-            result = _run(args, scenario, policy)
-        finally:
-            SimulationManager.flush_cleanup_queue()
-        results.append(result)
-        print(json.dumps(result), flush=True)
+    policy = PartyMimicPolicy.from_onnx(args.policy)
+    try:
+        for scenario in scenarios:
+            try:
+                result = _run(args, scenario, policy)
+            finally:
+                SimulationManager.flush_cleanup_queue()
+            results.append(result)
+            print(json.dumps(result), flush=True)
+    finally:
+        policy.close()
     if args.solver == "dexuni":
         physics_backend = "Newton/DexUni"
     else:

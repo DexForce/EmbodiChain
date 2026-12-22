@@ -102,6 +102,10 @@ def test_repository_manifest_selectors_resolve() -> None:
             "tests/models/dynamics/test_rigidformer_official.py",
         ),
         (
+            "extensions/src/embodichain/extensions/models/policy/nmg/_model.py",
+            "tests/sim/motion/planners/test_nmg_onnx_provider.py",
+        ),
+        (
             "extensions/src/embodichain/extensions/solvers/physics/nerd/provider.py",
             "tests/solvers/physics/nerd/test_provider.py",
         ),

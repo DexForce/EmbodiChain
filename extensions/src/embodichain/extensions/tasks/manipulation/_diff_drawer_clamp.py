@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 import torch
 
+from embodichain.utils import configclass
 from embodichain.utils.math import matrix_from_quat
 
 if TYPE_CHECKING:
@@ -110,7 +111,7 @@ class DrawerLayout:
     right_pad: Box
 
 
-@dataclass(frozen=True)
+@configclass
 class ClampDrawerCfg:
     """Optional terms of the clamp reward. The defaults switch all of them off."""
 

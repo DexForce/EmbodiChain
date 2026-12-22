@@ -764,8 +764,6 @@ same schedule before assigning any physical environment row.
 
 .. autofunction:: schedule_digest
 
-.. autofunction:: round_robin_recipes
-
 .. currentmodule:: embodichain.lab.sim.motion.expansion.combined_runtime
 
 .. autosummary::

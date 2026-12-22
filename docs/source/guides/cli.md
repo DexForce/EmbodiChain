@@ -573,9 +573,55 @@ python -m embodichain.learning.rl.train --config embodichain/extensions/tasks/co
 | ``--run`` | ``None`` | Source training run for ``--resume latest`` or ``--resume best``. |
 | ``--resume-scheduler`` | ``restore`` | Continue the saved learning-rate curve. ``restart`` keeps optimizer momentum and starts the curve from the current config's learning rate. |
 
+### Motion tracking workflows
+
+Install the matching official extensions and prepare `LAFAN1G1` under
+`EMBODICHAIN_DATA_ROOT`. The {ref}`DexForce H1 guide <robot-dexforce-h1>`
+covers conversion to `LAFAN1H1`. Run each recipe in a separate directory.
+
+```bash
+TRACK=embodichain/extensions/tasks/configs/tasks/locomotion/tracking
+embodichain train-rl --config "$TRACK/g1_motion/agents/model_based_full.yaml" --output outputs/g1
+embodichain train-rl --config "$TRACK/h1_motion/agents/model_based_full.yaml" --output outputs/h1
+```
+
+The motion workflow uses a single GPU. Select one with `CUDA_VISIBLE_DEVICES`.
+For a short check, append `--num-envs 16 --updates 1 --eval-cap 32`.
+The optional flags below require a workflow recipe.
+
+| Flag | Meaning |
+|---|---|
+| `--output` | New or empty directory. A new run otherwise uses a timestamped directory under `outputs/`. Resuming defaults to the checkpoint directory. |
+| `--updates` | Absolute policy update target within the recipe budget. G1 translates it to collection steps using `workflow.utd`. |
+| `--num-envs` | Override parallel environments. For G1 this sets both physical collection and imagination batch sizes. |
+| `--eval-cap` | Maximum frames per clip during training evaluation, including frame zero. A capped check cannot establish convergence. |
+| `--wm-checkpoint` | Initialize G1 RWM weights from a fitted or online checkpoint. The fixed-model recipe needs this or a resume checkpoint. |
+
+For example, after the one-update H1 check above, continue to update two and
+evaluate its selected policy. Use the saved config to retain batch overrides.
+
+```bash
+embodichain train-rl --config outputs/h1/configs/train.json --run outputs/h1 \
+  --resume latest --updates 2 --eval-cap 32
+embodichain eval-policy outputs/h1 --checkpoint best --control-steps 31
+```
+
+For these workflows `latest.pt` resumes the optimizer and sampler state.
+`last.pt` and `best.pt` contain evaluation weights. G1 restores the learner
+and refills the measured replay buffer. H1 restores its physical rows and
+the full RWM replay when present. Distributed mode, environment profiling
+and scheduler restarts are unsupported for these recipes.
+
+`eval-policy RUN` reads `run-manifest.json` and scores each reference clip
+once from frame zero. Omit `--control-steps` for full evaluation. This headless
+mode uses the saved scene and clip selection. G1 assigns one environment per
+clip. H1 accepts `--num-envs` for evaluation batches. The report under
+`RUN/evaluations/` includes `metrics` and per-clip rows. See
+[model-based RL](../overview/rl/model_based.md) for counter semantics.
+
 ### Resume training
 
-PPO, GRPO, and APG use the same resume arguments:
+For standard runs outside the motion workflows, PPO, GRPO and APG use the same resume arguments:
 
 ```bash
 embodichain train-rl --config train.yaml --resume outputs/source/checkpoints/policy.pt
@@ -670,9 +716,17 @@ can select another repository snapshot; named revisions resolve to one commit
 before the index and model are downloaded. That snapshot must use a supported
 model format and an installed task package.
 
+For the {ref}`DexForce H1 motion policy <robot-dexforce-h1>`,
+prepare the local H1 motion library first. The headless workflow accepts
+a control-step limit per clip. Omit the limit to score all frames.
+
+```bash
+embodichain eval-policy --pretrained dexforce-h1-motion-rwm-dexuni --control-steps 250
+```
+
 The first run downloads only the selected model bundle, then resolves robot
 assets through the existing asset downloader. Later runs reuse downloaded
-files. The published locomotion configs default to `fast-rt`; `--duration 20`
+files. The published velocity tracking configs default to `fast-rt`; `--duration 20`
 bounds a Viewer run. Omit `--viewer` and use `--episodes 1 --num-envs 1` for
 Headless evaluation.
 

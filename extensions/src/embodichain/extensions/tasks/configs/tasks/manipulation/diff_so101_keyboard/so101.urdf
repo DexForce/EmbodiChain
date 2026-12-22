@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Adapted from the SO-101 system identification model (Apache-2.0), as used by the Isaac Lab v3.0.0 keyboard task; primitive box collisions. -->
+<!-- Adapted from the SO-101 system identification model (Apache-2.0, licenses/SO101-Apache-2.0.txt), as used by the Isaac Lab v3.0.0 keyboard task; primitive box collisions. -->
 <robot name="so101">
   <link name="base">
     <inertial>

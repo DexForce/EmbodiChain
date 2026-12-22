@@ -166,6 +166,16 @@ class DifferentiableTrainer:
         if cfg.gradient_accumulation_steps <= 0:
             raise ValueError("gradient_accumulation_steps must be positive.")
         strategy.validate_config(cfg, update_horizon)
+        if getattr(strategy, "use_cuda_graph", False) and (
+            getattr(algorithm.cfg, "target_critic_alpha", None) is not None
+            or getattr(algorithm.cfg, "schedule_critic_learning_rate", False)
+        ):
+            # The captured update bootstraps from the live critic and never runs
+            # the hooks that move the target critic or the critic learning rate.
+            raise ValueError(
+                "use_cuda_graph=True does not support target_critic_alpha or "
+                "schedule_critic_learning_rate; use an eager rollout."
+            )
         spec = _differentiation_spec(env)
         self._fixed_horizon = spec is not None and spec.lifecycle == "fixed_horizon"
         if eval_env is not None:

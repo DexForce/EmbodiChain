@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Adapted from OpenArm unimanual USD (Apache-2.0); primitive box collisions and joint drives simplified for differentiable MuJoCo. -->
+<!-- Adapted from OpenArm unimanual USD (Apache-2.0, licenses/OpenArm-Apache-2.0.txt); primitive box collisions and joint drives simplified for differentiable MuJoCo. -->
 <robot name="diff_openarm">
   <link name="openarm_link0">
     <inertial>

@@ -210,10 +210,185 @@ def _run_world(backend: str, urdf_path: str) -> None:
         print(f"{backend}: cleanup complete", flush=True)
 
 
+@pytest.mark.subprocess_sim
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("solver", "setup"), [("mujoco_warp", "together"), ("dexuni", "incremental")]
+)
+def test_sparse_mujoco_resets_complete_selected_worlds(
+    solver: str, setup: str, tmp_path: Path
+) -> None:
+    """Mixed DOF counts and free/fixed roots exercise the shared Scene write."""
+    subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), solver, str(tmp_path), setup],
+        check=True,
+    )
+
+
+def _run_sparse_reset(solver: str, directory: Path, setup: str) -> None:
+    import torch
+    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+    from embodichain.lab.sim.cfg import (
+        ArticulationRootPropertiesCfg,
+        JointDrivePropertiesCfg,
+        NewtonPhysicsCfg,
+        RenderCfg,
+        RigidObjectCfg,
+        RobotCfg,
+    )
+    from embodichain.lab.sim.shapes import CubeCfg
+
+    def slider(dof: int) -> str:
+        path = directory / f"slider{dof}.urdf"
+        links = [
+            f'<link name="link{i}"><inertial><mass value="1"/>'
+            '<inertia ixx="0.1" iyy="0.1" izz="0.1" ixy="0" ixz="0" iyz="0"/></inertial>'
+            '<collision><geometry><box size="0.1 0.1 0.1"/></geometry></collision></link>'
+            for i in range(dof + 1)
+        ]
+        joints = [
+            f'<joint name="slide{i}" type="prismatic"><parent link="link{i}"/>'
+            f'<child link="link{i+1}"/><origin xyz="0 0 0.4"/><axis xyz="1 0 0"/>'
+            '<limit lower="-1" upper="1" effort="100" velocity="10"/></joint>'
+            for i in range(dof)
+        ]
+        path.write_text('<robot name="slider">' + "".join(links + joints) + "</robot>")
+        return str(path)
+
+    options = dict(
+        update_data_interval=0, use_mujoco_contacts=True, separate_worlds=True
+    )
+    solver_cfg = (
+        dict(solver_type=solver, **options)
+        if solver == "mujoco_warp"
+        else dict(solver_type=solver, joint_mode="dynamic", mujoco_options=options)
+    )
+    sim = SimulationManager(
+        SimulationManagerCfg(
+            num_envs=3,
+            arena_space=3.0,
+            enable_ground_plane=False,
+            headless=True,
+            render_cfg=RenderCfg(renderer="no-render"),
+            physics_cfg=NewtonPhysicsCfg(
+                device="cuda:0",
+                physics_dt=0.005,
+                num_substeps=1,
+                use_cuda_graph=True,
+                solver_cfg=solver_cfg,
+            ),
+        )
+    )
+
+    def snapshot():
+        return [
+            tuple(
+                field.clone()
+                for field in (
+                    r.get_qpos(),
+                    r.get_qpos(target=True),
+                    r.get_qvel(),
+                    r.get_local_pose(),
+                    r.body_data.root_vel,
+                )
+            )
+            for r in robots
+        ]
+
+    robots = []
+    homes = ([0.19], [-0.13, 0.28])
+    try:
+        # A free box selects DexUni's hybrid path instead of pure MuJoCo.
+        if solver == "mujoco_warp":
+            box = sim.add_rigid_object(
+                RigidObjectCfg(uid="box", shape=CubeCfg(), init_pos=(0.0, 1.0, 1.0))
+            )
+        for i, home in enumerate(homes):
+            robot = sim.add_robot(
+                RobotCfg(
+                    uid=f"arm{i}",
+                    fpath=slider(len(home)),
+                    init_pos=(float(i), 0.0, 1.0),
+                    init_qpos=home,
+                    build_pk_chain=False,
+                    root_props=ArticulationRootPropertiesCfg(fixed_base=bool(i)),
+                    joint_drive_props=JointDrivePropertiesCfg(
+                        stiffness=100.0,
+                        damping=5.0,
+                        target_mode="position",
+                    ),
+                )
+            )
+            robots.append(robot)
+            if setup == "incremental" and i == 0:
+                sim.prepare()
+                robot.set_qpos(torch.full_like(robot.get_qpos(), -0.27))
+                sim.update(step=4, render_final_step=False)
+                retained = snapshot()[0]
+        sim.prepare()
+        if setup == "incremental":
+            for prior, current in zip(retained, snapshot()[0], strict=True):
+                torch.testing.assert_close(current, prior, rtol=0, atol=2e-6)
+            sim.reset_objects_state()
+
+        initial = snapshot()
+        for r, fields, home in zip(robots, initial, homes, strict=True):
+            expected = fields[0].new_tensor(home).expand_as(fields[0])
+            torch.testing.assert_close(fields[0], expected)
+            torch.testing.assert_close(fields[1], expected)
+            r.set_qpos(torch.full_like(fields[0], -0.35))
+        sim.update(step=5, render_final_step=False)
+        before = snapshot()
+        clock = (sim.physics_step_index, sim.simulation_time)
+        assert sim.physics.cuda_graph_status == "captured"
+        selected = [2, 0]
+        sim.reset_objects_state(env_ids=torch.tensor(selected, device=sim.device))
+        assert (sim.physics_step_index, sim.simulation_time) == clock
+        assert sim.physics.cuda_graph_status == "captured"
+        for home, moved, after in zip(initial, before, snapshot(), strict=True):
+            assert not torch.allclose(home[0], moved[0])
+            for start, old, new in zip(home, moved, after, strict=True):
+                torch.testing.assert_close(new[1], old[1], rtol=0, atol=0)
+                torch.testing.assert_close(
+                    new[selected], start[selected], rtol=0, atol=2e-6
+                )
+        # A facade-only write would revert to the stale MuJoCo positions here.
+        sim.update(step=1, render_final_step=False)
+        for home, old, new in zip(initial, before, snapshot(), strict=True):
+            torch.testing.assert_close(
+                new[0][selected], home[0][selected], atol=1e-5, rtol=0
+            )
+            assert not torch.equal(new[0][1], old[0][1])
+
+        if solver == "mujoco_warp":
+            # Compare the first step after a full reset to the same step after
+            # a partial reset. The unselected box must keep falling.
+            sim.reset_objects_state()
+            sim.update(step=1, render_final_step=False)
+            first_height = box.get_local_pose()[:, 2].clone()
+            assert torch.all(first_height > 0.999)
+            sim.update(step=11, render_final_step=False)
+            falling = box.get_local_pose()[:, 2].clone()
+            assert torch.all(falling < first_height)
+            sim.reset_objects_state(env_ids=selected)
+            sim.update(step=1, render_final_step=False)
+            height = box.get_local_pose()[:, 2]
+            torch.testing.assert_close(height[selected], first_height[selected])
+            assert height[1] < falling[1]
+    finally:
+        robot = None
+        robots.clear()
+        sim.destroy(exit_process=False)
+        SimulationManager.flush_cleanup_queue()
+
+
 if __name__ == "__main__":
     faulthandler.enable()
     faulthandler.dump_traceback_later(60, repeat=True)
     try:
-        _run_world(sys.argv[1], sys.argv[2])
+        if sys.argv[1] in ("mujoco_warp", "dexuni"):
+            _run_sparse_reset(sys.argv[1], Path(sys.argv[2]), sys.argv[3])
+        else:
+            _run_world(sys.argv[1], sys.argv[2])
     finally:
         faulthandler.cancel_dump_traceback_later()

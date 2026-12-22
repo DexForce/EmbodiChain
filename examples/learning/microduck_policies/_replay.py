@@ -32,6 +32,7 @@ from dexsim.kit.motion_policy.types import (
     RobotDescription,
 )
 
+from embodichain.extensions.models.policy.microduck_actor import MicroDuckActor
 from ._catalog import JOINTS, Replay, load_script
 
 HOME = np.array(
@@ -63,47 +64,7 @@ class OnnxActor:
     """Run the published actor with its embedded normalizer and optional LSTM."""
 
     def __init__(self, checkpoint: Path, fallback: Path | None = None) -> None:
-        import onnxruntime
-
-        opts = onnxruntime.SessionOptions()
-        opts.intra_op_num_threads = 1
-        opts.inter_op_num_threads = 1
-        providers = ["CPUExecutionProvider"]
-        self.session = onnxruntime.InferenceSession(
-            str(checkpoint), opts, providers=providers
-        )
-        self.fallback = (
-            onnxruntime.InferenceSession(str(fallback), opts, providers=providers)
-            if fallback
-            else None
-        )
-        self.state = self._validate(self.session)
-        if self.fallback and self._validate(self.fallback):
-            raise ValueError("MicroDuck fallback actor must be feed-forward")
-
-    @staticmethod
-    def _validate(session) -> dict[str, np.ndarray]:
-        inputs = {item.name: tuple(item.shape) for item in session.get_inputs()}
-        outputs = {item.name: tuple(item.shape) for item in session.get_outputs()}
-        if inputs.pop("obs", None) != (1, 61) or outputs.pop("actions", None) != (
-            1,
-            14,
-        ):
-            raise ValueError("MicroDuck ONNX requires obs [1,61] and actions [1,14]")
-        if not inputs and not outputs:
-            return {}
-        if inputs.keys() != {"h_in", "c_in"} or outputs.keys() != {"h_out", "c_out"}:
-            raise ValueError("Unrecognized recurrent MicroDuck ONNX signature")
-        for name, shape in inputs.items():
-            if (
-                len(shape) != 3
-                or shape[:2] != (1, 1)
-                or outputs[name.replace("_in", "_out")] != shape
-            ):
-                raise ValueError(f"Invalid recurrent state shape for {name}: {shape}")
-        return {
-            name: np.zeros(shape, dtype=np.float32) for name, shape in inputs.items()
-        }
+        self.actor = MicroDuckActor(checkpoint, fallback)
 
     def setup(self, context: PolicyContext) -> None:
         """Check that the simulator exposes the actor's joint and timing contract."""
@@ -116,30 +77,19 @@ class OnnxActor:
 
     def reset(self, frame: EvaluationFrame) -> None:
         """Clear recurrent memory at episode boundaries."""
-        for buffer in self.state.values():
-            buffer.fill(0)
+        self.actor.reset()
 
     def infer(self, frame: EvaluationFrame) -> PolicyOutput:
         """Compute one action from live state."""
-        obs = np.asarray(frame.observation, dtype=np.float32).reshape(1, 61)
-        if not np.isfinite(obs).all():
-            raise ValueError("Non-finite MicroDuck observation")
-        if frame.task_state.get("fallback") and self.fallback is not None:
-            action = self.fallback.run(["actions"], {"obs": obs})[0]
-        else:
-            outputs = ["actions", *(name.replace("_in", "_out") for name in self.state)]
-            action, *state = self.session.run(outputs, {"obs": obs, **self.state})
-            self.state.update(zip(self.state, state, strict=True))
-        if not np.isfinite(action).all():
-            raise ValueError("Non-finite MicroDuck action")
-        return PolicyOutput(action[0])
-
-    def metrics(self) -> dict[str, float]:
-        """The host supplies physical measurements."""
-        return {}
+        return PolicyOutput(
+            self.actor.step(
+                frame.observation, use_fallback=bool(frame.task_state.get("fallback"))
+            )
+        )
 
     def close(self) -> None:
-        """The ONNX Runtime sessions own no persistent output."""
+        """Release the actor and its optional fallback."""
+        self.actor.close()
 
 
 class Recorder:

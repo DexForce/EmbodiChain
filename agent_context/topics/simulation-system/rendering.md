@@ -12,9 +12,11 @@ through a separate visual object and tracks the physical owner's pose on Default
 and Newton. This also covers a compound physical shape whose default appearance
 mixes files and primitives. Physical collision pieces and semantic geometry stay
 independent; imported file materials and UVs use the native file importer.
-Camera foreground segmentation matches `RigidObject.get_render_ids()`, including
-mesh companion IDs in each selected environment. `get_user_ids()` retains only
-physical body IDs for physics consumers; Gaussian splats have no mesh mask IDs.
+Camera foreground segmentation matches `RigidObject.get_render_ids()` and
+`VisualObject.get_render_ids()`, including mesh and Gaussian companion Entity
+IDs (as well as USD-native Gaussian visuals on DexSim 0.7.0+) in each selected
+environment. `get_user_ids()` retains only physical body IDs for physics
+consumers.
 Without a companion, file-batch semantic queries still decode the physical shape
 or explicit proxy, including on NoRender; empty native render buffers are not a
 semantic source. Existing local files resolve before data-root or registry paths.
@@ -237,9 +239,17 @@ materials. Resource definitions and their reset baselines are owned by the
 
 ## Gaussian composition
 
-`RenderCfg.gaussian` configures native CUDA raster before World construction.
-`RenderCfg.for_gaussian()` composes a native renderer and compatible denoising;
-`RenderCfg.from_dict()` also resolves `preset: gaussian` for Gym YAML/JSON.
+`RenderCfg.gaussian` (`GaussianRenderCfg`) configures native Gaussian rendering
+before World construction, selecting `approach` (`splatting`,
+`hybrid_ray_tracing`, or `ray_tracing`), `shading_mode` (`captured_sh` or
+RTX-only `approximate_lambert`), `indirect_lighting_enabled`,
+`depth_opacity_threshold`, `min_projected_radius_px`,
+`capture_memory_limit_bytes`, and RTX relighting/proxy/traversal controls.
+`RenderCfg.for_gaussian()` composes a native renderer and compatible denoising
+(Hybrid + `off`/`optix` for `splatting`; FastRT + `off`/`dlss` for RTX
+approaches); `RenderCfg.from_dict()` also resolves `preset: gaussian` for Gym
+YAML/JSON. RTX approaches require flat uncompressed `.ply` assets with
+`lod_mode="disabled"`, reject standalone NRD, and reject OptiX on Hybrid.
 `GaussianRenderCfg.apply_display_srgb` sets DexSim's
 `raytrace_config.output_srgb` when Gaussian rendering is enabled. Set False
 before World construction for display-referred SuperSplat/Inria captures. The
@@ -264,13 +274,15 @@ completion can retry the staged publication before another camera read.
 USD visual Xforms may reference an external Gaussian PLY through DexSim's
 native parser. This produces a Gaussian render on its original USD rigid or
 visual owner, with USD collision and mass left independent. EmbodiChain binds
-that source through `add_usd()` or `UsdSourceCfg` with Default physics and Hybrid
-rendering. Qualified DexSim builds clone the parent and its Gaussian companions
-across Arenas, share immutable resources and retain independent transforms and
-visibility. EmbodiChain checks the public `get_gaussian_resource_ids()` capability
-before multi-Arena declaration; older SDKs retain singleton support. Native USD
-Gaussian appearance cannot be replaced by an explicit `visuals` list. The
-standalone `GaussianSplatCfg` path retains its per-instance randomization API.
+that source through `add_usd()` or `UsdSourceCfg` with Default physics and a
+supported ray-tracing renderer (Hybrid, FastRT, or OfflineRT on DexSim 0.7.0+;
+Hybrid only on older SDKs). Qualified DexSim builds clone the parent and its
+Gaussian companions across Arenas, share immutable resources and retain
+independent transforms and visibility. EmbodiChain checks the public
+`get_gaussian_resource_ids()` capability before multi-Arena declaration; older
+SDKs retain singleton support. Native USD Gaussian appearance cannot be
+replaced by an explicit `visuals` list. The standalone `GaussianSplatCfg` path
+retains its per-instance randomization API.
 A render-only `VisualObjectCfg` can use explicit Gaussian elements with
 Newton physics. Spawn borrows the finalized Scene to create and replicate
 the render handles, independently of Newton's physics model. Declaring the
@@ -283,12 +295,29 @@ NoRender omits the USD Gaussian render resource but keeps its authored physics
 and collision descriptions, including replicated bodies. Type queries retain
 the authored visual reference without allocating Gaussian points.
 
-Gaussian cameras currently support pinhole color and native view-Z depth.
-Hybrid standalone NRD, full Gaussian mask/normal/position/motion and StereoCamera
-metadata are rejected. Captured SH is not scene-light relighting. Completed
-CameraGroups retain their own status/calibration snapshot before another group
-can overwrite native last-frame status; failures prevent successful observations.
-Depth/alpha meanings come from the native output contract, not mesh assumptions.
+Gaussian cameras on DexSim 0.7.0+ support pinhole color, cumulative-opacity
+threshold view-Z depth (`depth_opacity_threshold`), world-space `normal`
+(camera-facing/covariance proxy fallback when node normals are absent), and
+Entity ID `mask` outputs across `splatting`, `hybrid_ray_tracing`, and
+`ray_tracing`. Public Gaussian `position`, `motion`, Hybrid standalone NRD, and
+`StereoCamera` metadata remain rejected. `CameraCfg.gaussian_sort_mode` and
+`Camera.set_gaussian_sort_mode()` / `get_gaussian_sort_mode()` configure
+per-camera `depth` or `radial` splat ordering (`splatting` only; RTX approaches
+reject `radial`). `Camera.set_render_pipeline(..., gaussians=...)`,
+`get_render_pipeline_state()`, and `get_gaussian_capabilities()` expose
+per-target unified pipeline switching and native capability queries.
+Completed CameraGroups retain their own status/calibration snapshot (with
+active target renderer, canonical `gaussian_approach`, `gaussian_shading_mode`,
+`depth_opacity_threshold`, and `gaussian_sort_modes`) before another group can
+overwrite native last-frame status; failures prevent successful observations.
+Depth/alpha/normal/mask meanings come from the native output contract, not mesh
+assumptions.
+
+`SimulationManager.bind_gaussian_capture()` and `bind_gaussian_poses()` wrap
+DexSim 0.7.0+'s differentiable CUDA capture and pose-fitting bindings for
+physics-free `VisualObject` targets (or empty targets for camera-only fitting)
+when `approach="splatting"` is active, syncing staged visual transforms before
+binding.
 
 
 ## Startup summaries

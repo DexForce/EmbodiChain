@@ -36,6 +36,7 @@ adapters and acceptance keep their own contract; use separate deployments.
 .. toctree::
    :hidden:
 
+   embodichain.lab.gym.envs.managers
    embodichain.lab.gym.envs.task_program
 
 .. currentmodule:: embodichain.lab.gym.envs
@@ -114,7 +115,6 @@ without changing the policy-facing Gym action space.
 
    EXPERT_TRAJECTORY_SCHEMA_VERSION
    ExpertActionSpec
-   ExpertJointTrajectory
    ExpertTrajectoryCfg
    JointCommandMode
    build_expert_action_spec
@@ -124,9 +124,6 @@ without changing the policy-facing Gym action space.
 .. autodata:: EXPERT_TRAJECTORY_SCHEMA_VERSION
 
 .. autoclass:: ExpertActionSpec
-    :members:
-
-.. autoclass:: ExpertJointTrajectory
     :members:
 
 .. autoclass:: ExpertTrajectoryCfg
