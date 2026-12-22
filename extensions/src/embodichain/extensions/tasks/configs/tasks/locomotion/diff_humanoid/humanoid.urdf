@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Converted from IsaacGymEnvs assets/mjcf/nv_humanoid.xml (BSD-3-Clause), the humanoid model of the Isaac Lab v3.0.0 humanoid task. -->
+<!-- Converted from IsaacGymEnvs assets/mjcf/nv_humanoid.xml (BSD-3-Clause, licenses/IsaacGymEnvs-BSD-3-Clause.txt), the humanoid model of the Isaac Lab v3.0.0 humanoid task. -->
 <robot name="lab_humanoid">
   <link name="torso">
     <inertial>
