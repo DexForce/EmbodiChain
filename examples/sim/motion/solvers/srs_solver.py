@@ -40,7 +40,7 @@ def main(visualization: VisualizationCfg | None = None) -> None:
 
     # Initialize simulation
     device = "cpu"
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=False,
             device=device,
@@ -48,7 +48,11 @@ def main(visualization: VisualizationCfg | None = None) -> None:
             height=1200,
             visualization=visualization or VisualizationCfg(),
         )
-    )
+    ) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     robot: Robot = sim.add_robot(cfg=DexforceW1Cfg.from_dict({"uid": "dexforce_w1"}))
     sim.prepare()

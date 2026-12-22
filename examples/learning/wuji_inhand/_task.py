@@ -32,7 +32,6 @@ from sharpa_rl_unilab.tasks.sharpa_inhand.terms.geometry import (
 from sharpa_rl_unilab.training.supermimic_mdp import SharpaSuperMimicMDP
 from unilab.base.torch_env import TorchEnvState
 
-from embodichain.lab.sim import SimulationManager
 from embodichain.utils.math import quat_mul
 
 __all__: list[str] = []
@@ -184,7 +183,6 @@ class _WujiTask:
             self.mdp = _WujiMDP(env, self.device, p, assets)
         except BaseException:
             p.close()
-            SimulationManager.flush_cleanup_queue()
             raise
         self.mdp.default = torch.cat([x[:, :20] for x in p.cache]).median(dim=0).values
         self.mdp.effort = torch.tensor(list(p.effort.values()), device=self.device)
@@ -354,4 +352,3 @@ class _WujiTask:
         self.sim = self.robot = self.object = None
         self.physical.close()
         self.physical = None
-        SimulationManager.flush_cleanup_queue()

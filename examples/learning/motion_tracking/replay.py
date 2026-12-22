@@ -599,14 +599,15 @@ def main() -> None:
         args.output.with_suffix(".json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result, indent=2))
     finally:
-        if floor_trajectory is not None:
-            floor_trajectory.close()
-        camera = None
-        balls.clear()
-        robots.clear()
-        robot = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if floor_trajectory is not None:
+                floor_trajectory.close()
+            camera = None
+            balls.clear()
+            robots.clear()
+            robot = None
+        finally:
+            sim.close()
 
 
 if __name__ == "__main__":

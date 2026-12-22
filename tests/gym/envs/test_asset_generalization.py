@@ -132,8 +132,7 @@ class _Env:
         if prepare is not None:
             prepare()
 
-    def close(self, *, exit_process):
-        assert exit_process is False
+    def close(self):
         self.events.append(("close", self.name))
         if self.close_error:
             raise self.close_error
@@ -200,7 +199,6 @@ def ports(monkeypatch):
     monkeypatch.setattr(module, "EventManager", ReplacementEvents)
     monkeypatch.setattr(module, "SimulationSceneExpansionHost", Host)
     monkeypatch.setattr(module, "execute_scene_variants", execute)
-    monkeypatch.setattr(module, "_flush_cleanup", lambda: events.append(("flush",)))
     return SimpleNamespace(events=events, envs=envs, factory=factory)
 
 
@@ -227,7 +225,7 @@ def test_batches_share_one_environment_and_finalize_once(tmp_path, ports):
         "reset",
         "execute",
         "reset",
-    ] * 2 + ["close", "flush"]
+    ] * 2 + ["close"]
     assert len(ports.envs) == 1
     assert [event[2] for event in ports.events if event[0] == "replace"] == [17, 18]
     saved = [
@@ -324,7 +322,6 @@ def test_execution_error_remains_primary_when_close_also_fails(
         )
     assert caught.value is failure
     assert any("close failed" in note for note in caught.value.__notes__)
-    assert ("flush",) not in ports.events
     report = json.loads((tmp_path / "report.json").read_text())
     assert report["batches"][0]["close_error"]["detail"] == "close failed"
 
@@ -352,7 +349,6 @@ def test_reset_submission_failure_does_not_become_persistence_success(tmp_path, 
     assert episode["accepted"] is True
     assert episode["reset_submitted"] is False
     assert report["batches"][0]["close_finalized"] is True
-    assert ("flush",) not in ports.events
 
 
 def test_final_close_failure_propagates_after_shared_batches(tmp_path, ports):
@@ -373,7 +369,6 @@ def test_final_close_failure_propagates_after_shared_batches(tmp_path, ports):
         )
     assert caught.value is failure
     assert len(ports.envs) == 1
-    assert ("flush",) not in ports.events
 
 
 def test_reporting_failure_does_not_replace_original_error(

@@ -161,11 +161,6 @@ class NativeScene:
             # data from the prepared World before the actor's first read.
             self.reset()
         except BaseException:
-            # Record the failure before native World teardown on SDK versions
-            # which exit the process when unwinding their last World.
-            import traceback
-
-            traceback.print_exc()
             self.close()
             raise
 
@@ -351,5 +346,4 @@ class NativeScene:
 
     def close(self) -> None:
         """Destroy the owning EmbodiChain World."""
-        self.sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()

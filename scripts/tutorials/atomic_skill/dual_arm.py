@@ -22,6 +22,8 @@ can fixture. The runnable scene catalog lives in examples/sim/atomic_skill.
 
 from __future__ import annotations
 
+import argparse
+
 import sys
 from pathlib import Path
 
@@ -31,6 +33,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
     HandOverGoal,
@@ -50,7 +53,6 @@ from examples.sim.atomic_skill.support import (
     get_hand_open_close_qpos,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 
 
@@ -59,7 +61,11 @@ def main() -> None:
     args = scene.parse_arguments()
 
     # -- Scene setup --
-    sim = create_tutorial_simulation(args, arena_space=3.0)
+    with create_tutorial_simulation(args, arena_space=3.0) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = scene.create_dual_robot(sim, args.robot, is_horizontal=args.is_horizontal)
     scene.create_support_surface(sim)
     obj = scene.create_handover_object(sim, args)
@@ -150,4 +156,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

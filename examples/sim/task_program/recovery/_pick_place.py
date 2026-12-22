@@ -559,7 +559,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
 
     output.mkdir(parents=True, exist_ok=True)
@@ -600,8 +599,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.no_video:
         cfg.sim_cfg.render_cfg.denoising.offscreen = "dlss"
 
-    env = REGISTERED_ENVS[data["id"]].make(cfg=cfg)
-    try:
+    with REGISTERED_ENVS[data["id"]].make(cfg=cfg) as env:
         recording = (
             nullcontext(None)
             if args.no_video
@@ -624,7 +622,4 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         _write_json(output / "report.json", report)
         print(json.dumps(report, indent=2), flush=True)
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
     return 0

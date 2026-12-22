@@ -48,8 +48,8 @@ object, and ``point_size`` is measured in renderer pixels.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/visualize_point_cloud.py
    :language: python
-   :start-at:     sim = SimulationManager(
-   :end-before:     try:
+   :start-at:     with SimulationManager(
+   :end-at:         _simulate(sim, args)
    :dedent: 4
 
 .. literalinclude:: ../../../scripts/tutorials/sim/visualize_point_cloud.py
@@ -78,9 +78,8 @@ horizontal Y axis, and a blue vertical Z axis. This verifies both point
 placement and per-point color handling. Press ``Ctrl+C`` in the terminal to
 stop the tutorial.
 
-The script explicitly uses ``destroy(exit_process=False)`` and then
-``SimulationManager.flush_cleanup_queue()`` so its simulation resources are
-released before Python exits.
+When the viewer loop returns, the manager closes the scene and releases its
+resources. An exception in the loop still propagates to the caller.
 
 Headless Rendering
 ~~~~~~~~~~~~~~~~~~

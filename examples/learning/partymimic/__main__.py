@@ -89,7 +89,6 @@ def main(argv: list[str] | None = None) -> None:
     import onnxruntime as ort
 
     from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
-    from embodichain.lab.sim import SimulationManager
     from embodichain.extensions.models.policy._partymimic._rollout import (
         run_scene,
         _VIDEO_FPS,
@@ -117,22 +116,19 @@ def main(argv: list[str] | None = None) -> None:
     policy = PartyMimicPolicy.from_onnx(args.policy)
     try:
         for scenario in scenarios:
-            try:
-                result = run_scene(
-                    scenario,
-                    policy,
-                    output_dir=args.output_dir,
-                    robot_xml=args.robot_xml,
-                    converter_python=args.converter_python,
-                    device=args.device,
-                    solver=args.solver,
-                    hand=args.hand,
-                    step_reference=args.step_reference,
-                    unloaded=args.unloaded,
-                    video_capture=not args.no_video,
-                )
-            finally:
-                SimulationManager.flush_cleanup_queue()
+            result = run_scene(
+                scenario,
+                policy,
+                output_dir=args.output_dir,
+                robot_xml=args.robot_xml,
+                converter_python=args.converter_python,
+                device=args.device,
+                solver=args.solver,
+                hand=args.hand,
+                step_reference=args.step_reference,
+                unloaded=args.unloaded,
+                video_capture=not args.no_video,
+            )
             results.append(result)
             print(json.dumps(result), flush=True)
     finally:

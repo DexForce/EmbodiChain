@@ -490,7 +490,7 @@ def test_embodied_env_writes_next_fields_into_external_rollout():
     from embodichain.lab.sim.cfg import RenderCfg
     from embodichain.lab.gym.utils.registration import build_env
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg, get_manager_modules
-    from embodichain.lab.sim import SimulationManagerCfg, SimulationManager
+    from embodichain.lab.sim import SimulationManagerCfg
     from embodichain.utils.utility import load_json
 
     gym_config = load_json(
@@ -506,8 +506,7 @@ def test_embodied_env_writes_next_fields_into_external_rollout():
         gpu_id=0,
     )
 
-    env = build_env(gym_config["id"], base_env_cfg=env_cfg)
-    try:
+    with build_env(gym_config["id"], base_env_cfg=env_cfg) as env:
         obs, _ = env.reset()
         obs_dim = flatten_dict_observation(obs).shape[-1]
         action_dim = env.action_space.shape[-1]
@@ -535,7 +534,3 @@ def test_embodied_env_writes_next_fields_into_external_rollout():
         assert torch.equal(rollout["done"][:, 0].cpu(), done)
         assert torch.equal(rollout["terminated"][:, 0].cpu(), terminated.cpu())
         assert torch.equal(rollout["truncated"][:, 0].cpu(), truncated.cpu())
-    finally:
-        env.close()
-        if SimulationManager.is_instantiated():
-            SimulationManager.get_instance().destroy()

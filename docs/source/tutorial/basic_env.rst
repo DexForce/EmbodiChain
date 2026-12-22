@@ -171,6 +171,10 @@ The script demonstrates:
 2. **Episode Loop**: Running multiple episodes with random actions
 3. **Performance Monitoring**: Calculating frames per second (FPS)
 
+The loop runs inside ``with gym.make(...) as env:``. When the loop ends, Gym
+finishes recording and releases the simulation. Try running a second episode
+loop in a new environment in the same script.
+
 Key Features Demonstrated
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 

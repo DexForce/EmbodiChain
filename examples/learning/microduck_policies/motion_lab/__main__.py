@@ -220,11 +220,12 @@ def render(args: argparse.Namespace) -> None:
         traceback.print_exc()
         raise
     finally:
-        if geometry is not protocol:
-            geometry.close()
-        protocol.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if geometry is not protocol:
+                geometry.close()
+            protocol.close()
+        finally:
+            sim.close()
 
 
 def main() -> None:

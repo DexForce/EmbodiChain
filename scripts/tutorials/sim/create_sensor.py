@@ -125,7 +125,11 @@ def main(args: argparse.Namespace | None = None) -> None:
         num_envs=args.num_envs,
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # Create robot configuration
     robot = create_robot(sim)
@@ -370,13 +374,7 @@ def run_simulation(
 
     except KeyboardInterrupt:
         print("Stopping simulation...")
-    finally:
-        print("Cleaning up...")
-        sim.destroy(exit_process=False)
 
 
 if __name__ == "__main__":
-    try:
-        main(_cli_args)
-    finally:
-        SimulationManager.flush_cleanup_queue()
+    main(_cli_args)

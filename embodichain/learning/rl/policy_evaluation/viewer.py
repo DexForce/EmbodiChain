@@ -354,10 +354,7 @@ class EmbodiChainTaskEnvironment:
             delattr(self._base_env, "_demo_no_auto_reset")
         else:
             self._base_env._demo_no_auto_reset = self._previous_no_auto_reset
-        if getattr(self._base_env, "sim", None) is not None:
-            self._base_env.close(exit_process=False)
-        else:
-            self.env.close()
+        self.env.close()
         self._closed = True
 
     def _make_frame(

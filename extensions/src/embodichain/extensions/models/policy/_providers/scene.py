@@ -341,7 +341,6 @@ class PartyMimicProvider(MotionPolicyProvider):
 
         def rollout(steps: int) -> dict[str, Any]:
             import torch
-            from embodichain.lab.sim import SimulationManager
             from ..partymimic import PartyMimicPolicy
             from .._partymimic._rollout import run_scene
 
@@ -356,7 +355,6 @@ class PartyMimicProvider(MotionPolicyProvider):
                 )
                 policy = PartyMimicPolicy.from_onnx(artifacts.paths["actor"])
                 stack.callback(policy.close)
-                stack.callback(SimulationManager.flush_cleanup_queue)
                 episode = run_scene(
                     scenario,
                     policy,

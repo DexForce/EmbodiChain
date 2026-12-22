@@ -30,7 +30,6 @@ import torch
 from embodichain.lab.gym.utils.gym_utils import build_env_cfg_from_args
 from embodichain.lab.gym.utils.registration import discover_task_packages, make
 from embodichain.lab.scripts.run_task import _create_parser
-from embodichain.lab.sim import SimulationManager
 
 __all__ = ["main"]
 
@@ -85,8 +84,7 @@ def main() -> None:
         "--no-headless" if args.viewer else "--headless",
     ]
     cfg, data, _ = build_env_cfg_from_args(_create_parser().parse_args(flags))
-    env = make(data["id"], cfg=cfg).unwrapped
-    try:
+    with make(data["id"], cfg=cfg).unwrapped as env:
         gain = torch.as_tensor(
             _balance_gain(env.step_dt), dtype=torch.float32, device=env.device
         )
@@ -117,9 +115,6 @@ def main() -> None:
         )
         if not success:
             raise SystemExit(1)
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

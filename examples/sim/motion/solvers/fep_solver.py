@@ -225,15 +225,16 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        print(
-            f"Solved {count} targets; max IK position error={max_ik_error * 1000:.4f} mm; "
-            f"max drive-tracking position error={max_tracking_error * 1000:.3f} mm; "
-            f"mean tracking error={tracking_error_sum / max(count, 1) * 1000:.3f} mm; "
-            f"max joint step={max_joint_step:.4f} rad.",
-            flush=True,
-        )
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            print(
+                f"Solved {count} targets; max IK position error={max_ik_error * 1000:.4f} mm; "
+                f"max drive-tracking position error={max_tracking_error * 1000:.3f} mm; "
+                f"mean tracking error={tracking_error_sum / max(count, 1) * 1000:.3f} mm; "
+                f"max joint step={max_joint_step:.4f} rad.",
+                flush=True,
+            )
+        finally:
+            sim.close()
 
 
 if __name__ == "__main__":

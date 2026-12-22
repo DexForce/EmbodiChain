@@ -38,7 +38,7 @@ from embodichain.lab.visualization import VisualizationCfg
 
 def main(root: Path) -> None:
     """Read the cup and tray bounding boxes from the native RT cameras."""
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             enable_ground_plane=False,
@@ -50,7 +50,11 @@ def main(root: Path) -> None:
                 tone_mapping_enabled=True,
             ),
         )
-    )
+    ) as sim:
+        _capture(sim, root)
+
+
+def _capture(sim: SimulationManager, root: Path) -> None:
     objects = sim.add_usd(
         UsdImportCfg(
             name="home",
@@ -107,8 +111,6 @@ def main(root: Path) -> None:
     for name, obj in objects.items():
         print(name, type(obj).__name__, obj.get_local_pose())
     objects = obj = camera = a = b = None
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

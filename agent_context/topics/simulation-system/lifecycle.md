@@ -97,13 +97,22 @@ reset. Explicit state writes can change Newton's joint defaults. Restore
 configured positions and hold targets, clear velocities and efforts, and
 reset materials, mass properties and interpolation caches for selected rows.
 
-`destroy(exit_process=False)` queues native cleanup. Flush with
-`SimulationManager.flush_cleanup_queue()` after caller scene/object locals
-unwind. Constructor failure before World allocation removes only the failed
-manager's registry entry; after allocation it queues that manager's cleanup.
-Teardown state exists before native allocation, and the manager owns the Viser
-runtime before starting it so partial startup can be stopped. Registry removal
-checks object identity and leaves other live managers intact.
+Use `with SimulationManager(cfg) as sim:` or call `sim.close()` from the
+owner. Both perform instance-local teardown without exiting the process.
+A successful close is idempotent. A failed close reports its error without
+retrying partial destruction. A failed constructor unregisters its own slot
+before World allocation and closes its own World after allocation. On error,
+clear unwound traceback frames retaining child views before teardown and
+preserve the primary error. Keep borrowed views in a function that returns
+before context exit. A Python `with` statement does not create a new scope.
+
+Outside a context, legacy `destroy()` honors `EMBODICHAIN_SIM_EXIT_PROCESS`
+(default immediate exit). `destroy(exit_process=False)` queues one request
+per instance. A subsequent `close()` claims only that request. Reserve
+`flush_cleanup_queue()` for legacy hosts owning all deferred requests.
+[Gym environments](../env-framework/env-framework.md) close their own manager.
+Registry removal checks object identity after ID reuse.
+
 `_deferred_destroy()` stops recording/window rendering, calls
 `PhysicsBackend.prepare_for_teardown()`, and drops facade data/material references
 before running GC while parents still live. Collect newly unreachable wrapper
