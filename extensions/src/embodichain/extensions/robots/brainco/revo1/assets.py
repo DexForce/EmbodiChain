@@ -63,7 +63,7 @@ class BrainCoHandRevo1(EmbodiChainDataset):
                 _EEF_ASSET_DIRECTORY,
                 "BrainCoHandRevo01.zip",
             ),
-            "ff9ac77e7e1493fd32d40c87fecbee6c",
+            "06638d6a9df3370055d96412e5e4440a",
         )
         prefix = type(self).__name__
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root

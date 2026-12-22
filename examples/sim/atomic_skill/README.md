@@ -34,6 +34,84 @@ same command reuses the labels. Add `--force_reannotate` to regenerate them.
 python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
 ```
 
+### Replay a Revo1 grasp from joint positions
+
+Use the recorded UR10 + right Revo1 commands to check DexUni transport up to
+release. Run from the checkout. Omit `--headless` for the native viewer.
+
+```bash
+python -m examples.sim.atomic_skill.revo1_qpos --headless
+python -m examples.sim.atomic_skill.revo1_qpos --trajectory examples/sim/atomic_skill/assets/grasp134.npz --headless
+```
+
+To replay the two bundled grasps with the same task-specific settings, use
+the opt-in profile below. Omitting `--config` preserves the original settings.
+
+```bash
+A=examples/sim/atomic_skill/assets
+for grasp in 134 155; do
+    python -m examples.sim.atomic_skill.revo1_qpos --headless \
+        --trajectory "$A/grasp$grasp.npz" --config "$A/revo1_cylinder_134_155.yaml"
+done
+```
+
+This profile adjusts active finger damping and joint inertia, adds inertia
+to the four passive PIP joints and disables VBD's small-motion snap for
+sticking dynamic pairs. It leaves the installed model's link masses, centers
+of mass, collision geometry and drive effort limits unchanged. The values are
+simulation settings for these recordings. A separate grasp lost contact
+during transport.
+
+To check both scenes before tuning, ask Codex to
+`$tune-dexuni check Revo1 cylinder grasps 134 and 155 for collision gaps before tuning`
+or run the check directly from the repository root.
+
+```bash
+S=.agents/skills/tune-dexuni/scripts
+A=examples/sim/atomic_skill/assets
+D=$(mktemp -d)
+python "$S/run_trials.py" --adapter "$S/revo1_trial.py" \
+    --case "$A/grasp134.npz" --holdout "$A/grasp155.npz" \
+    --preflight-only --output "$D/check"
+```
+
+Read `$D/check/preflight.md`. Resolve any flagged models before changing
+parameters. Both recordings informed this profile. Use a new recording to
+check generalization. See the [tuning guide](../../../.agents/skills/tune-dexuni/references/examples.md#revo1-cylinder-transport)
+for candidate sweeps and repeat counts.
+
+The default `assets/grasp155.npz` contains 547 commands from the upright
+cylinder reproduction. To supply your own arm and finger positions, keep
+the paired initial state (`q0` in `joint_names` order) and mesh in the archive.
+Each row of `targets` is a position command in radians. For both recordings
+the columns are UR10 Joint1–Joint6, then Revo1 thumb 1, thumb 2, index,
+middle, ring and pinky. Read the exact names from
+`joint_names[driven_joint_ids]`. Only these 12 joints receive commands. The
+four PIP joints follow the URDF mimic constraints.
+
+```python
+import numpy as np
+
+with np.load("examples/sim/atomic_skill/assets/grasp155.npz") as source:
+    data = dict(source)
+arm_qpos, finger_qpos = np.split(data["targets"], 2, axis=1)
+# Substitute matching (N, 6) command arrays here.
+data["targets"] = np.column_stack((arm_qpos, finger_qpos)).astype("f4")
+np.savez_compressed("replay.npz", **data)
+```
+
+Pass `--trajectory replay.npz`. Each `steps` entry holds its command for that
+many 10 ms ticks. The first carry command is index 288 for #155 and 299 for
+#134. For a different recording, supply `carry` and matching `steps`, with one
+tick per carry command. The example measures lift, contact and peak drift in
+the moving palm frame. It does not run IK or issue a release.
+
+The #134 recording uses an independent grasp on the same mesh. Its pre-warmup
+arm position was reconstructed from the recorded pregrasp transform. Both
+recordings retain the original command rows up to the start of release.
+To inspect a tuning result, add `--config /path/to/best_config.yaml` from
+`tune-dexuni`. Only this replay uses the supplied overrides.
+
 ### Pick up a cube with the SO101 jaw
 
 The UR5 example can mount the SO101 follower's gripper subtree. Its fixed

@@ -1,0 +1,4 @@
+interface:
+  display_name: "DexUni Physics Tuning"
+  short_description: "Check collision models before tuning DexUni physics"
+  default_prompt: "Use $tune-dexuni to check the atomic PickUp collision models and tune only after preflight passes."

@@ -343,7 +343,7 @@ EEF_ARCHIVES = {
     "DH_PGC_140_50_M": ("DH_PGC_140_50_M.zip", "3a9ab5f32639e03afb38dc033b44bb62"),
     "DH_AG95": ("DH_AG95.zip", "34b6f3c2f649697ea7f12814b6a50529"),
     "ZH_CTM2F110": ("ZH_CTM2F110.zip", "0e7c3310425609797fe010b2a76fe465"),
-    "BrainCoHandRevo1": ("BrainCoHandRevo01.zip", "ff9ac77e7e1493fd32d40c87fecbee6c"),
+    "BrainCoHandRevo1": ("BrainCoHandRevo01.zip", "06638d6a9df3370055d96412e5e4440a"),
     "InspireHand": ("InspireHand.zip", "c60132a6f03866fb021cca5b6d72845e"),
     "Robotiq": ("Robotiq_V2.zip", "9bcbf92946b200c903938d59323e7b2c"),
     "Robotiq2F85": ("Robotiq2F85.zip", "53ecbf2c953f43f1134aa7223e592292"),

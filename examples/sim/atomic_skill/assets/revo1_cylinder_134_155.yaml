@@ -1,0 +1,8 @@
+# Replay profile for the two bundled UR10 + Revo1 cylinder recordings only.
+# These numerical inertias are not hardware calibration. The separate grasp
+# 208 lost contact, so keep this profile opt-in and out of shared presets.
+overrides:
+  eef.damping: 0.18
+  eef.armature: 0.003
+  pip.armature: 0.0003
+  vbd_options.rigid_contact_stick_freeze_translation_eps: 0.0

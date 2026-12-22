@@ -166,6 +166,7 @@ Keep branches and PRs focused on one logical change and use the PR template.
 | `/add-embodiment-component` | Reuse a robot, sensors and optional skill profile |
 | `/add-semantic-call` | Expose an Atomic Skill as a Semantic Call |
 | `/add-atomic-skill` | Add typed action planning/execution |
+| `/tune-dexuni` | Diagnose and tune DexUni physics for examples and Task Programs |
 | `/add-robot` | Add robot config and kinematic-chain wiring |
 | `/add-solver` | Add IK/FK solver, docs, tests and benchmark |
 | `/add-functor` | Add observation, reward, event, action, dataset or randomization operation |
