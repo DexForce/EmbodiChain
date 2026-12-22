@@ -72,7 +72,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     from embodichain.lab.sim.material import VisualMaterialCfg
     from embodichain.lab.visualization import visualization_cfg_from_args
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             device=args.device,
             num_envs=args.num_envs,
@@ -88,9 +88,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             ),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-    cable = None
-    try:
+    ) as sim:
         # N + 1 local points define N segments. Fix the first segment in place.
         cable = sim.add_cable_object(
             CableObjectCfg(
@@ -128,10 +126,6 @@ def main(args: argparse.Namespace | None = None) -> None:
         sim.reset_objects_state()
         torch.testing.assert_close(cable.data.segment_state_w, initial)
         print("Restored the initial cable state without advancing physics.")
-    finally:
-        cable = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

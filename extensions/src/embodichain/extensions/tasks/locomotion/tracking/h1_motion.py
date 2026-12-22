@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -222,7 +224,6 @@ class DexForceH1MotionEnv(BaseEnv):
             [0.05, 0.05, 0.01, 0.1, 0.1, 0.2, 0.5, 0.5, 0.2, 0.52, 0.52, 0.78]
         )
         self.discount = 0.99
-        self._closed = False
         self.reset(seed=self.cfg.seed)
 
     def targets(self, f: Tensor) -> Tensor:
@@ -419,10 +420,7 @@ class DexForceH1MotionEnv(BaseEnv):
             self.obs = before
         return self.obs, reward, term, timeout, info
 
-    def close(self, *, exit_process: bool | None = False) -> None:
-        """Release all native resources for a later independent rebuild."""
-        if not self._closed:
-            self._closed = True
-            self._physics = None
-            self.sim.destroy(exit_process=exit_process)
-            self.sim.flush_cleanup_queue()
+    def _shutdown_steps(self, *, initializing: bool) -> Iterator[Callable[[], None]]:
+        """Drop the borrowed forward dynamics view before closing the World."""
+        self._physics = None
+        yield from super()._shutdown_steps(initializing=initializing)

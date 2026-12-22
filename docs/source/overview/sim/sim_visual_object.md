@@ -38,15 +38,14 @@ from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import RenderCfg, VisualObjectCfg
 from embodichain.lab.sim.shapes import CubeCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         device="cpu",
         num_envs=2,
         render_cfg=RenderCfg(renderer="hybrid"),
     )
-)
-try:
+) as sim:
     prop = sim.add_visual_object(
         VisualObjectCfg(
             uid="display_cube",
@@ -60,9 +59,6 @@ try:
     prop.set_local_pose(pose, env_ids=[0])
     prop.set_visible(False, env_ids=[0])
     prop.reset(env_ids=[0])
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ## Poses, visibility, and materials

@@ -23,7 +23,6 @@ from functools import wraps
 from datetime import datetime
 import logging
 import os
-import threading
 import copy
 from pathlib import Path
 import tempfile
@@ -1144,20 +1143,9 @@ class EmbodiedEnv(BaseEnv):
             self.episode_success_status: torch.Tensor = torch.zeros(
                 self.num_envs, dtype=torch.bool, device=self.device
             )
-            self._closed = False
-            self._close_error: BaseException | None = None
-            self._close_lock = threading.RLock()
-
             self._log_initialization_summary()
-        except Exception:
-            if self.dataset_manager is not None:
-                try:
-                    self.dataset_manager.finalize()
-                except Exception as cleanup_error:
-                    logger.log_warning(
-                        f"Failed to finalize dataset after initialization error: {cleanup_error!r}"
-                    )
-            self._cleanup_failed_initialization()
+        except BaseException as error:
+            self._cleanup_failed_initialization(error)
             raise
 
     def _initialization_summary_lines(self) -> list[str]:
@@ -5420,12 +5408,15 @@ class EmbodiedEnv(BaseEnv):
                         except Exception as error:
                             errors.append(f"{recorder_name} finalize: {error}")
 
-        if self._traj_steps is not None:
+        if getattr(self, "_traj_steps", None) is not None:
             try:
                 self._traj_steps.zero_()
             except Exception as error:
                 errors.append(f"trajectory discard: {error}")
-        if self.rollout_buffer is not None and self._rollout_buffer_mode != "rl":
+        if (
+            getattr(self, "rollout_buffer", None) is not None
+            and self._rollout_buffer_mode != "rl"
+        ):
             try:
                 env_ids = torch.arange(self.num_envs, device=self.device)
                 self._clear_expert_rollout_rows(env_ids)
@@ -5445,94 +5436,21 @@ class EmbodiedEnv(BaseEnv):
                 + "; ".join(errors)
             )
 
-    def close(self, *, exit_process: bool | None = None) -> None:
-        """Abort pending data, finalize committed writes, and release resources.
+    def _shutdown_steps(self, *, initializing: bool) -> Iterator[Callable[[], None]]:
+        """Discard uncommitted data and finish writes before closing the World.
 
-        Closing is idempotent and is never an implicit episode commit. A demo
-        episode enters the dataset only through ``reset(save_data=True)``;
-        partial data left by failure, cancellation, or interpreter shutdown is
-        discarded before recorder finalization.
-
-        Args:
-            exit_process: Forwarded to :meth:`SimulationManager.destroy` after
-                successful cleanup. Error paths always disable process exit so
-                the durability exception can propagate.
-
-        Raises:
-            RuntimeError: If one or more recorders fail their durability barrier.
+        Only an explicit reset with save_data=True commits an episode. Closing
+        does not advance physics or acknowledge an abandoned demo action.
         """
-        close_lock = getattr(self, "_close_lock", None)
-        if close_lock is None:
-            close_lock = threading.RLock()
-            self._close_lock = close_lock
-
-        with close_lock:
-            if getattr(self, "_closed", False):
-                close_error = getattr(self, "_close_error", None)
-                if close_error is not None:
-                    raise close_error
-                return
-
-            errors: list[Exception] = []
-            _close_raw_rollout(getattr(self, "_rollout_storage", None))
-            try:
-                self._discard_pending_recordings()
-            except Exception as error:
-                errors.append(error)
-            if self.dataset_manager:
-                try:
-                    self.dataset_manager.finalize()
-                except Exception as error:
-                    errors.append(error)
-
-            measurements = getattr(self, "_episode_measurements", None)
-            if measurements is not None:
-                self._episode_measurements = None
-                try:
-                    measurements.close()
-                except Exception as error:
-                    errors.append(error)
-
-            # The synchronous demo executor owns its normal abort/safe-hold
-            # handshake. Closing here is pure cleanup, including for an
-            # abandoned manual generator: never guess an action acknowledgement
-            # or advance physics while detaching runtime observation hooks.
-            adapter = getattr(self, "_task_program_adapter", None)
-            if adapter is not None:
-                try:
-                    adapter.close()
-                except Exception as error:
-                    errors.append(error)
-
-            # Report before sim.destroy(): the default destroy path exits the
-            # process, so diagnostics and durability checks must finish first.
-            try:
-                self._profiler.report()
-            except Exception as error:
-                errors.append(error)
-
-            if errors:
-                # Queue simulator cleanup without hiding persistence failures
-                # behind SimulationManager's default os._exit(0).
-                try:
-                    self.sim.destroy(exit_process=False)
-                except Exception as error:
-                    errors.append(error)
-                messages = "; ".join(str(error) for error in errors)
-                close_error = RuntimeError(
-                    f"Failed to close EmbodiedEnv cleanly: {messages}"
-                )
-                self._close_error = close_error
-                self._closed = True
-                raise close_error from errors[0]
-
-            try:
-                if exit_process is None:
-                    self.sim.destroy()
-                else:
-                    self.sim.destroy(exit_process=exit_process)
-            except Exception as error:
-                self._close_error = error
-                self._closed = True
-                raise
-            self._closed = True
+        yield lambda: _close_raw_rollout(getattr(self, "_rollout_storage", None))
+        yield self._discard_pending_recordings
+        if self.dataset_manager is not None:
+            yield self.dataset_manager.finalize
+        measurements = getattr(self, "_episode_measurements", None)
+        if measurements is not None:
+            self._episode_measurements = None
+            yield measurements.close
+        adapter = getattr(self, "_task_program_adapter", None)
+        if adapter is not None:
+            yield adapter.close
+        yield from super()._shutdown_steps(initializing=initializing)

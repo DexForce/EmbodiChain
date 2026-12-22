@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Check DexForce H1 motion geometry and configuration validation."""
+"""Check the DexForce H1 preset against its 31-joint asset."""
 
 from __future__ import annotations
 
@@ -25,10 +25,96 @@ from typing import Literal
 import xml.etree.ElementTree as ET
 
 import pytest
+import trimesh
 
+from embodichain.data import get_data_path
 from embodichain.extensions.robots import DexforceH1Cfg
-from embodichain.extensions.robots.dexforce.h1 import motion
+from embodichain.extensions.robots._catalog import ROBOT_CONFIGS
+from embodichain.extensions.robots.dexforce.h1 import _appearance, motion
+from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.robot_registry import resolve_robot_cfg
+
+
+@pytest.fixture
+def h1_appearance_asset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise material preparation and caching without downloading h1.zip."""
+    from embodichain.data import constants
+    from scripts.tools.prepare_dexforce_h1_assets import _align_plastics
+
+    # Supply source materials, then let the production converter author the
+    # palette textures and UVs. Each shell mesh needs its own cache entry.
+    scene = trimesh.Scene()
+    for name in ("塑胶", "塑胶 (1)", "塑胶 (2)"):
+        mesh = trimesh.creation.box()
+        mesh.visual = trimesh.visual.TextureVisuals(
+            material=trimesh.visual.material.PBRMaterial(
+                name=name, baseColorFactor=[0, 0, 0, 255], roughnessFactor=0.15
+            )
+        )
+        scene.add_geometry(mesh)
+    prepared = _align_plastics(scene.export(file_type="glb"))
+    root = tmp_path / "DexforceH1"
+    (root / "glb").mkdir(parents=True)
+    model = ET.parse(Path(__file__).parents[2] / "fixtures/kinematics/dexforce_h1.urdf")
+    # The prepared model has 25 shell meshes, including the head.
+    for link in model.findall("link[inertial]")[-25:]:
+        filename = f"glb/{link.attrib['name']}.glb"
+        geometry = ET.SubElement(ET.SubElement(link, "visual"), "geometry")
+        ET.SubElement(geometry, "mesh", filename=filename)
+        (root / filename).write_bytes(prepared)
+    model.write(root / "h1.urdf", encoding="utf-8")
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(_appearance, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
+
+
+@pytest.mark.no_sim
+@pytest.mark.usefixtures("h1_appearance_asset")
+@pytest.mark.parametrize(
+    ("appearance", "shell_rgb"),
+    [("yellow", (248, 195, 73)), ("white", (232, 231, 225))],
+)
+def test_dexforce_h1_plastics_use_catalog_palette(
+    appearance: str,
+    shell_rgb: tuple[int, int, int],
+) -> None:
+    """Read each shell finish and its trim with an independent GLB reader."""
+    cfg = resolve_robot_cfg("DexforceH1", variant=appearance)
+    if appearance == "white":
+        assert cfg.to_dict()["fpath"] == "DexforceH1/h1.urdf"
+    scene = trimesh.load_scene(
+        Path(cfg.fpath).parent / "glb/head_y_link.glb", process=False
+    )
+    visuals = {
+        mesh.visual.material.name: mesh.visual for mesh in scene.geometry.values()
+    }
+    for name, rgb in (("塑胶 (2)", shell_rgb), ("塑胶", (46, 46, 46))):
+        visual = visuals[name]
+        material = visual.material
+        assert material.baseColorTexture.getpixel((0, 0)) == rgb
+        assert material.baseColorFactor.tolist() == [255, 255, 255, 255]
+        assert material.metallicFactor == 0.0
+        assert material.roughnessFactor == pytest.approx(0.408248290463863)
+        assert visual.uv is not None
+
+    visor = visuals["塑胶 (1)"].material
+    assert visor.baseColorFactor.tolist() == [0, 0, 0, 255]
+    assert visor.roughnessFactor == pytest.approx(0.15)
+
+
+@pytest.mark.no_sim
+@pytest.mark.usefixtures("h1_appearance_asset")
+def test_dexforce_h1_white_appearance_round_trips() -> None:
+    """Check the white cache, the canonical URDF and selection after serialization."""
+    source = Path(get_data_path("DexforceH1/h1.urdf"))
+    cfg = resolve_robot_cfg("DexforceH1", {"appearance": "white", "fpath": str(source)})
+    assert cfg.appearance == "white"
+    assert Path(cfg.fpath).read_bytes() == source.read_bytes()
+    fields = cfg.copy().to_dict()
+    assert fields["fpath"] == str(source)
+    assert DexforceH1Cfg.from_dict(fields).fpath == cfg.fpath
+    yellow = DexforceH1Cfg.from_dict({**fields, "appearance": "yellow"})
+    assert yellow.fpath == str(source)
+    assert RobotCfg.from_dict(yellow.to_dict()).to_dict() == yellow.to_dict()
 
 
 @pytest.mark.no_sim
@@ -39,6 +125,28 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     source = Path(default.fpath)
     original = source.read_bytes()
     model = ET.fromstring(original)
+    # Both foot models must preserve the catalogued controller ordering and
+    # the limits of the offline physics reference.
+    spec = ROBOT_CONFIGS["DexforceH1"]
+    limits = {
+        joint.attrib["name"]: joint.find("limit").attrib
+        for joint in model.findall("joint[@type='revolute']")
+    }
+    assert len(limits) == spec["dof"] == 31
+    assert spec["control_parts"] == {
+        name: len(ids) for name, ids in default.control_parts.items()
+    }
+    assert default.joint_drive_props.max_effort == {
+        name: float(limit["effort"]) for name, limit in limits.items()
+    }
+    assert default.joint_drive_props.max_velocity == {
+        name: float(limit["velocity"]) for name, limit in limits.items()
+    }
+    chains = default.build_pk_serial_chain()
+    assert chains.keys() == {"left_arm", "right_arm"}
+    for part, chain in chains.items():
+        assert chain.get_joint_parameter_names() == default.control_parts[part]
+
     visual_only = {
         link.attrib["name"]
         for link in model.findall("link")
@@ -50,6 +158,10 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     spheres = motion.h1_motion_robot_cfg(foot_collision="spheres")
     for cfg in (box, spheres):
         cfg.validate()
+        assert cfg.control_parts == default.control_parts
+        assert {
+            joint for group in cfg.control_parts.values() for joint in group
+        } == limits.keys()
         assert not cfg.root_props.fixed_base and cfg.root_props.self_collision_enabled
         (group,) = cfg.link_attrs.values()
         assert set(group.link_names_expr) == visual_only

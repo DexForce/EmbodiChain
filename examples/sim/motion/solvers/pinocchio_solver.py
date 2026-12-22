@@ -47,7 +47,11 @@ def main(visualization: VisualizationCfg | None = None) -> None:
         device=device,
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     # Load robot URDF file
     urdf = get_data_path("DexforceW1V021/DexforceW1_v02_1.urdf")

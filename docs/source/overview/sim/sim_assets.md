@@ -47,15 +47,14 @@ from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import RenderCfg, RigidObjectCfg
 from embodichain.lab.sim.shapes import CubeCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         device="cpu",
         num_envs=2,
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     cube = sim.add_rigid_object(
         RigidObjectCfg(
             uid="cube",
@@ -66,9 +65,6 @@ try:
     sim.prepare()
     poses = cube.get_local_pose()  # (2, 7), ordered as xyz + xyzw
     sim.update(step=1, render_final_step=False)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ### Read the scene inventory

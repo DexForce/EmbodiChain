@@ -23,6 +23,7 @@ import math
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
     create_simulation_atomic_skill_engine,
@@ -50,7 +51,7 @@ from examples.sim.atomic_skill.support import (
     create_parallel_jaw_grasp_pose_generator,
     create_tutorial_argument_parser,
     create_tutorial_rigid_body_physics,
-    create_tutorial_simulation,
+    sample_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
@@ -61,7 +62,6 @@ from examples.sim.atomic_skill.support import (
     parse_trajectory_variant_arguments,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
     save_tool_path_view,
     save_variant_joint_plot,
     trajectory_variant_rows,
@@ -164,7 +164,7 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(
+    with sample_simulation(
         args,
         newton_solver_options=(
             {
@@ -177,7 +177,11 @@ def run(args: argparse.Namespace) -> None:
             if args.physics == "newton" and args.robot == "ur5"
             else None
         ),
-    )
+    ) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     use_vbd_grasp = args.robot == "ur5" and sim.physics.solver_type == "dexuni"
     robot = add_tutorial_robot(
         sim,
@@ -375,7 +379,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 def initialize_simulation(args) -> "SimulationManager":

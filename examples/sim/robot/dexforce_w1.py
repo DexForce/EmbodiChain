@@ -37,7 +37,11 @@ def main(visualization: VisualizationCfg | None = None) -> None:
     np.set_printoptions(precision=5, suppress=True)
 
     config = SimulationManagerCfg(visualization=visualization or VisualizationCfg())
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     cfg = DexforceW1Cfg.from_dict(
         {

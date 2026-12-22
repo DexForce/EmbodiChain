@@ -68,6 +68,8 @@ def test_scene_perturbations_precede_first_physics_step(monkeypatch) -> None:
         def open_window(self) -> None:
             events.append("open_window")
 
+    from contextlib import nullcontext
+
     sim = FakeSimulation()
     robot = object()
     cup = object()
@@ -77,7 +79,7 @@ def test_scene_perturbations_precede_first_physics_step(monkeypatch) -> None:
         "parse_arguments",
         lambda: SimpleNamespace(headless=True, seed=0),
     )
-    monkeypatch.setattr(demo, "initialize_simulation", lambda _args: sim)
+    monkeypatch.setattr(demo, "initialize_simulation", lambda _args: nullcontext(sim))
     monkeypatch.setattr(demo, "create_robot", lambda _sim: robot)
     monkeypatch.setattr(demo, "create_table", lambda _sim: object())
     monkeypatch.setattr(demo, "create_caffe", lambda _sim: caffe)

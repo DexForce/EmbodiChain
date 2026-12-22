@@ -19,6 +19,34 @@ EmbodiChain provides a hierarchy of environment classes for different task types
   * **Dataset Manager**: Built-in support for demonstration data collection.
 * **Action Manager**: Configurable action preprocessing for RL tasks (delta_qpos, eef_pose, qvel, etc.), integrated into {class}`~envs.EmbodiedEnv` when ``actions`` is configured.
 
+## Environment lifetime
+
+Open an environment with Gymnasium after registering the task and building its
+configuration. Keep the wrapper so its cleanup runs too.
+
+```python
+import gymnasium as gym
+
+with gym.make(task_id, cfg=cfg) as env:
+    observation, info = env.reset(seed=7)
+    action = policy(observation)
+    observation, reward, terminated, truncated, info = env.step(action)
+```
+
+Leaving the block closes the environment even on a failed step or Ctrl+C.
+Applications that retain the environment across calls can use `env.close()`.
+A successful close is idempotent. It releases only the owned simulation and
+returns control to Python, independent of `EMBODICHAIN_SIM_EXIT_PROCESS`.
+Only the explicit compatibility option `exit_process=True` requests process
+exit on a successful close of the underlying environment.
+
+For demonstrations, commit each complete episode with
+`env.reset(options={"save_data": True})` before leaving the block. Closing
+discards pending recordings, finishes committed writes, detaches task
+resources, reports profiling data and releases the simulator. A failed write
+is reported to the caller. If construction or stepping already failed,
+additional shutdown failures appear as notes on the original exception.
+
 ## Configuration System
 
 The environment is defined by inheriting from {class}`~envs.EmbodiedEnvCfg`. This configuration class serves as the single source of truth for the scene description.

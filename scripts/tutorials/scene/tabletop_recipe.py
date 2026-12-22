@@ -113,8 +113,7 @@ def run(seed: int) -> dict[str, object]:
         visualization=VisualizationCfg(backend="none"),
     )
     cfg.render_cfg.renderer = "no-render"
-    sim = SimulationManager(cfg)
-    try:
+    with SimulationManager(cfg) as sim:
         declare_fragment(sim, generated.fragment)
         sim.prepare()
         view = SceneView(sim, env_ids=(0,))
@@ -164,9 +163,6 @@ def run(seed: int) -> dict[str, object]:
         if not (stability.passed and measured.passed and restoration.passed):
             raise RuntimeError(json.dumps(result, indent=2))
         return result
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

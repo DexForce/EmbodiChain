@@ -84,7 +84,11 @@ def main(args: argparse.Namespace | None = None) -> None:
         visualization=visualization_cfg_from_args(args),
     )
 
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # Get UR10 URDF path
     ur10_urdf_path = get_data_path("UniversalRobots/UR10/UR10.urdf")
@@ -214,9 +218,6 @@ def run_simulation(sim: SimulationManager, native_control=None):
             time.sleep(max(0.0, sim.sim_config.physics_dt - elapsed))
     except KeyboardInterrupt:
         logger.log_info("\nStopping simulation...")
-    finally:
-        sim.destroy()
-        logger.log_info("Simulation terminated successfully")
 
 
 if __name__ == "__main__":
