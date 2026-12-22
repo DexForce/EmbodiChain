@@ -37,8 +37,8 @@ runtime_services:
           nodes: [3392, 3954, 3949, 3387, 5429]
           operation: pinch
           yaw: 3.7873644768276953
-          clearance: 0.005
-        - {name: left_hem, nodes: [835, 853, 733], operation: pinch, yaw: 2.670353755551324, clearance: 0.0048}
+          clearance: 0.0049
+        - {name: left_hem, nodes: [835, 853, 733, 852], operation: pinch, yaw: 2.652900463031381, clearance: 0.0046}
         - name: right_hem
           nodes: [122, 138, 1548, 123]
           operation: pinch
@@ -49,22 +49,22 @@ runtime_services:
       regions:
         - {name: fold_left_sleeve, operation: place, nodes: [443, 425, 433, 442], clearance: 0.028}
         - {name: left_clears_the_folded_sleeve, operation: retract, nodes: [4574, 4567, 4558, 4575], clearance: 0.052}
-        - {name: fold_right_sleeve, operation: place, nodes: [1122, 1142, 2183, 2174, 1141, 1134, 1152], clearance: 0.026}
+        - {name: fold_right_sleeve, operation: place, nodes: [1122, 1142, 2183, 2174, 1141, 1134, 1116], clearance: 0.024}
         - name: right_clears_the_folded_sleeve
           operation: retract
           nodes: [3387, 3380, 3371, 3388]
-          clearance: 0.02
+          clearance: 0.017
           edge_clearance: 0.032
         - {name: both_release_the_folded_hem, operation: release, nodes: [], clearance: 0.018}
         - {name: clear_left_hem, operation: retract, nodes: [835, 853, 733], clearance: 0.044}
         - name: clear_right_hem
           operation: retract
           nodes: [122, 138, 1548, 123]
-          clearance: 0.014
-          edge_clearance: 0.038
-      release_steps: 8
+          clearance: 0.012
+          edge_clearance: 0.034
+      release_steps: 9
     - kind: fold_fabric
       material_uid: cardigan
       regions:
-        - {name: fold_left_hem, operation: carry, nodes: [1268, 1257, 1258, 1244, 1280], clearance: 0.05}
-        - {name: fold_right_hem, operation: carry, nodes: [548, 560, 521, 535, 536], clearance: 0.05}
+        - {name: fold_left_hem, operation: carry, nodes: [1268, 1257, 1258, 1244, 1280], clearance: 0.046}
+        - {name: fold_right_hem, operation: carry, nodes: [548, 560, 521, 535, 536], clearance: 0.048}

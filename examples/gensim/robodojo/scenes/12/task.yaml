@@ -95,7 +95,7 @@ task_program:
       tracking: {in_flight_max_abs_error: 0.249, consecutive_violations: 4}
       recovery: {max_replans: 0, max_skill_retries: 0}
       timing:
-        by_resource: {both: {sample_count: 52, velocity_limit: 1.6, acceleration_limit: 12.0, interpolation_mode: trapezoidal}}
+        by_resource: {both: {sample_count: 47, velocity_limit: 1.6, acceleration_limit: 12.0, interpolation_mode: trapezoidal}}
 usd_scene:
   name: cardigan_source
   source: {file_path: ./assets/cardigan/cardigan-native-vbd.usdc}
