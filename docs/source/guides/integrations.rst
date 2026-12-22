@@ -1,8 +1,8 @@
 Integrations
 ============
 
-Train a policy with an external framework, query a robot from an agent, or
-run a controller in an existing simulation.
+Connect a model or scene generator to GenSim, train a policy with an
+external framework, or control a running simulation from an agent.
 
 Learning Frameworks
 -------------------
@@ -21,6 +21,24 @@ Learning Frameworks
       :link-type: doc
 
       Connect RLinf training workers to EmbodiChain environments.
+
+Generative Simulation
+---------------------
+
+.. grid:: 1 1 2 2
+   :gutter: 3
+
+   .. grid-item-card:: External Scene Providers
+      :link: scene_providers
+      :link-type: doc
+
+      Bring a complete scene generator into a GenSim run and qualify its output.
+
+   .. grid-item-card:: Configure Model Services
+      :link: gensim_model_services
+      :link-type: doc
+
+      Choose models for individual roles, configure profiles or supply an adapter.
 
 Runtime & Agent Integration
 ---------------------------
@@ -46,5 +64,7 @@ Runtime & Agent Integration
 
    lerobot
    rlinf
+   scene_providers
+   gensim_model_services
    mcp
    dexsim_session_controllers

@@ -63,7 +63,7 @@ installed package references. The MLLM frontend accepts the sequential subset
 with `pick`, `place`, or `hand_over` and uses host-owned resource bindings.
 See [choosing a form](authoring.md#choosing-a-form) for its JSON shape.
 
-The {doc}`/features/generative_sim/task_engine` is an upstream authoring path.
+The {doc}`/overview/generative_sim/task_engine` is an upstream authoring path.
 It produces candidate semantic graphs and requirements. The deployment binds
 their logical entities to a physical scene and selects a compatible embodiment
 and policy for the resulting Task Program.

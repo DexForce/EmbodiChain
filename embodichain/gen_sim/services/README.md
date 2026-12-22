@@ -6,7 +6,7 @@ The service layer imports no business engines, simulator or Blender. Importing
 its contracts does not load Torch, a provider SDK or credentials. Configuration
 uses the repository's `@configclass` and loads only when constructing a run.
 
-The Sphinx [model-service guide](../../../docs/source/features/generative_sim/model_services.md)
+The Sphinx [model-service guide](../../../docs/source/overview/generative_sim/model_services.md)
 provides the user-facing configuration and workflow overview.
 For service topology, deployment, role configuration and live validation, read
 the [model-service deployment guide](DEPLOYMENT.md).

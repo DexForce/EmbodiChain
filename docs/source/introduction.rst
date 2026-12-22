@@ -37,7 +37,7 @@ Key Features
   demonstrations, and instructions. Expand experience by varying
   layouts, motions, appearance, and physical properties under the same
   task objectives. See the `Real2Sim and Gen2Sim
-  settings <features/generative_sim/index.html#real2sim-and-gen2sim-settings>`__.
+  settings <overview/generative_sim/index.html#real2sim-and-gen2sim-settings>`__.
 - ⚡ **Policy and dynamics model learning** covers imitation learning,
   model-free and model-based reinforcement learning, and supervised
   dynamics fitting from measured transitions. Online Data Streaming

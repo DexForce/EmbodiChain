@@ -34,6 +34,7 @@
    overview/sim/index
    overview/gym/index
    overview/task_program/index
+   overview/generative_sim/index
    overview/learning/index
 
 .. toctree::
@@ -43,7 +44,6 @@
    :glob:
 
    features/online_data.md
-   features/generative_sim/index*
    features/workspace_analyzer/index*
    features/toolkits/index*
    features/mcp/index

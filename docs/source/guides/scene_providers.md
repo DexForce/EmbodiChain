@@ -1,7 +1,8 @@
-# External scene providers
+# External Scene Providers
 
-GenSim's `gensim run` can use an installed third-party generator to produce the
-scene for a Task Plan. The provider owns generation jobs and converts their
+Use this integration when your generator can deliver a complete scene for
+a [Task Engine plan](../overview/generative_sim/task_engine.md).
+The provider owns generation jobs and converts their
 results into a GenSim scene package. GenSim binds the task roles to scene
 objects, qualifies the scene against the plan, and prepares a deployment for
 the selected robot and execution policy.
@@ -21,9 +22,15 @@ flowchart LR
 The default provider ID, `legacy_scene_engine`, selects the built-in Scene
 Engine. Set `scene_provider.id` to select a third-party generator. For model
 capabilities such as segmentation or mesh reconstruction, see
-[Model services](model_services.md).
+[Configure Model Services](gensim_model_services.md). The
+[GenSim overview](../overview/generative_sim/index.rst) shows where either
+choice enters the workflow.
 
 ## Register and implement a provider
+
+Start with the [RoboHome example](#reproduce-the-cup-on-tray-example) to
+try a packaged provider. To integrate your own, implement the following
+job lifecycle and publish a scene package.
 
 Install an adapter distribution in the same Python environment as GenSim.
 Declare its factory as an entry point in the adapter's `pyproject.toml`.
@@ -76,7 +83,7 @@ coordinates in meters.
 Use `load_generated_scene` to check the publication. `qualify_task_scene`
 matches the plan's image and requirements digests, binds the logical roles
 to actual objects, and checks role requirements and placement geometry.
-`prepare_task_deployment` uses an accepted qualification and the matching
+[`prepare_task_deployment`](../overview/generative_sim/task_engine.md#continue-to-execution) uses an accepted qualification and the matching
 runtime and execution policy to prepare a Task Program. The native runner
 records physical outcomes in `execution_report.json`. A previously published
 candidate can reenter this workflow with `gensim run --scene /path/to/candidate`
@@ -138,7 +145,7 @@ In v1, the housing and furniture are immobile and doors use fixed pose proxies.
 
 Use a Linux x86-64 machine and an EmbodiChain environment that supports
 headless DexSim OfflineRT and OptiX on an NVIDIA GPU. Follow the
-[EmbodiChain installation guide](../../quick_start/install.md#optional-generative-simulation-gensim)
+[EmbodiChain installation guide](../quick_start/install.md#optional-generative-simulation-gensim)
 to install the `gensim` extra and include the `geometry` extra for `trimesh`.
 RoboHome needs `python3.10` with pip and `blender` on `PATH`. The recorded
 example used Python 3.12 for EmbodiChain, DexSim OfflineRT and Blender 5.2.2 LTS.

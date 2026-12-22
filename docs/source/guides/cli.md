@@ -87,7 +87,7 @@ embodichain data download --all
 ## Asset Engine
 
 Prepare one existing mesh directory with the
-[Asset Engine](../features/generative_sim/asset_engine.md).
+[Asset Engine](../overview/generative_sim/asset_engine.md).
 
 ```bash
 # Run the full SimReady pipeline on a single asset directory
@@ -117,7 +117,7 @@ Each run creates a UUID directory under ``--output_root`` and an entry in
 ``asset_source/``, final GLB/OBJ files under ``asset_simready/``, and a USD package
 under ``asset_usd/``. With the default format configuration, a top-level ``.urdf``
 or ``.usd`` selects direct-copy mode and returns before these processing stages.
-See the [pipeline guide](../features/generative_sim/asset_engine.md) for model
+See the [pipeline guide](../overview/generative_sim/asset_engine.md) for model
 settings, format selection, metadata, and preview commands.
 
 ---
@@ -147,7 +147,7 @@ Configure the shared GenSim model settings before running. The result includes
 candidates, TaskSpec, image evidence, a call-catalog snapshot, the semantic graph,
 validation and pending bindings, a run manifest, and `semantic_task_graph.html`.
 Its execution status is `not_run`; scene/robot binding and physical acceptance
-belong to a later integration. See [Task Engine](../features/generative_sim/task_engine.md)
+belong to a later integration. See [Task Engine](../overview/generative_sim/task_engine.md)
 for configuration, artifact meanings, Python use, and the execution handoff.
 
 ---

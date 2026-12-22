@@ -146,6 +146,12 @@ doc_redirects = {
     "tutorial/basics/multiphysics": "tutorial/advanced/multiphysics",
     "tutorial/basics/control": "tutorial/robotics/control",
     "tutorial/basics/reach": "tutorial/robotics/reach",
+    "features/generative_sim/index": "overview/generative_sim/index",
+    "features/generative_sim/asset_engine": "overview/generative_sim/asset_engine",
+    "features/generative_sim/scene_engine": "overview/generative_sim/scene_engine",
+    "features/generative_sim/task_engine": "overview/generative_sim/task_engine",
+    "features/generative_sim/model_services": "overview/generative_sim/model_services",
+    "features/generative_sim/scene_providers": "guides/scene_providers",
     "features/neural_dynamics": "resources/models/neural_dynamics/index",
     "resources/models/policy_models": "resources/models/policy/index",
     "resources/models/nmg": "resources/models/policy/nmg",
@@ -188,6 +194,16 @@ doc_redirects = {
     "overview/rl/dexterous": "resources/task/manipulation/dexterous",
 }
 doc_redirect_anchors = {
+    "features/generative_sim/model_services": {
+        section: f"guides/gensim_model_services#{section}"
+        for section in (
+            "preserve-existing-configuration",
+            "configure-a-normal-wheel-installation",
+            "define-profiles",
+            "inject-a-run-from-python",
+            "implement-an-adapter",
+        )
+    },
     "overview/rl/algorithm": {
         "apg": "overview/rl/model_based#rl-apg-variants",
         "apg-actor-critic": "overview/rl/model_based#rl-apg-variants",

@@ -5,8 +5,10 @@ table and visible objects, segments their masks, generates simulation-ready
 meshes, refines the object layout on the table, and exports a scene that can be
 loaded by EmbodiChain.
 
+Use the resulting layout directly for [scene preparation](../sim/scene/workflows.md)
+or pair it with the roles from a [Task Engine plan](task_engine.md#continue-to-execution).
 For generation with an installed third-party module in `gensim run`, see
-[External scene providers](scene_providers.md).
+[External scene providers](../../guides/scene_providers.md).
 
 ## Quick Start
 
@@ -14,7 +16,7 @@ Install EmbodiChain with the `gensim` extra first; see
 [Installation](../../quick_start/install.md#optional-generative-simulation-gensim).
 
 For a normal wheel installation, select an external JSON file as described in
-[Model services](model_services.md#configure-a-normal-wheel-installation). The
+[Model services](../../guides/gensim_model_services.md#configure-a-normal-wheel-installation). The
 legacy alternative is `embodichain/gen_sim/.env`. Then generate a scene:
 
 ```bash
@@ -75,9 +77,9 @@ readback services while owning its temporary simulation. Model calls, assets,
 the editable scene graph, hierarchy traversal, Y-up conversion and exports
 remain in Scene Engine.
 
-The [scene services overview](../../overview/sim/scene/index.md) and
-[integration map](../../overview/sim/scene/integrations.md) explain these
-boundaries. The [usage workflows](../../overview/sim/scene/workflows.md) include
+The [scene services overview](../sim/scene/index.md) and
+[integration map](../sim/scene/integrations.md) explain these
+boundaries. The [usage workflows](../sim/scene/workflows.md) include
 a model-free tabletop recipe. That
 recipe demonstrates explicit configuration composition, measured layout checks
 and state restoration; it is a separate entry point from image-based generation
@@ -88,7 +90,7 @@ advances all rows. The separate Task Program scene expansion host remains B=1.
 ## Configuration
 
 The following describes the legacy configuration path. For independent model
-roles, explicit profiles and Python injection, use [Model services](model_services.md).
+roles, explicit profiles and Python injection, see [Configure GenSim model services](../../guides/gensim_model_services.md).
 Unused services are resolved lazily; supplied clients/runs remain caller-owned.
 
 

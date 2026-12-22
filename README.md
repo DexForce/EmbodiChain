@@ -33,7 +33,7 @@ See the [EmbodiChain Technical Report (PDF)](https://dexforce.github.io/embodich
   scenes, and executable tasks from observations, demonstrations, and
   instructions. Expand experience by varying layouts, motions, appearance,
   and physical properties under the same task objectives.
-  See the [Real2Sim and Gen2Sim settings](https://dexforce.github.io/EmbodiChain/main/features/generative_sim/index.html#real2sim-and-gen2sim-settings).
+  See the [Real2Sim and Gen2Sim settings](https://dexforce.github.io/EmbodiChain/main/overview/generative_sim/index.html#real2sim-and-gen2sim-settings).
 - ⚡ **Policy and dynamics model learning** covers imitation learning,
   model-free and model-based reinforcement learning, and supervised dynamics
   fitting from measured transitions. Online Data Streaming delivers expert

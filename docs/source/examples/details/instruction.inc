@@ -21,4 +21,6 @@ from a checkout. This separate route may use paid services.
        --image /path/to/table.png --instruction "Put the cup on the tray" \
        --output outputs/live-generation
 
-See :doc:`/features/generative_sim/index` for the input and service requirements.
+See :doc:`/overview/generative_sim/index` for the handoff to execution.
+To use your own inputs, :doc:`configure the model services </guides/gensim_model_services>`
+and :doc:`try a photograph and instruction </tutorial/generative_sim>`.

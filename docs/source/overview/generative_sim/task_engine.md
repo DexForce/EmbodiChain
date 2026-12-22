@@ -22,10 +22,10 @@ supply assets, physical entities, robot bindings, execution, and measured eviden
 | Owner | Responsibility |
 | --- | --- |
 | Task Engine | Instruction interpretation, candidates, image references, TaskSpec projection, Semantic Call graphs, declaration checks, and graph display |
-| TaskSpec | Normative task identity, requirements, and evaluation against supplied evidence |
+| [Task Specification](task_spec.md) | Normative task identity, requirements, and evaluation against supplied evidence |
 | [Asset Engine](asset_engine.md) and [Scene Engine](scene_engine.md) | Asset preparation, scene generation/editing, and portable scene exports |
-| [Scene Services](../../overview/sim/scene/index.md) | Physical layout proposals, state operations, and measured scene preparation |
-| [Task Program](../../overview/task_program/index.md) | Language, compilation, configured Semantic Call lowering, execution sequencing, and runtime verification |
+| [Scene Services](../sim/scene/index.md) | Physical layout proposals, state operations, and measured scene preparation |
+| [Task Program](../task_program/index.md) | Language, compilation, configured Semantic Call lowering, execution sequencing, and runtime verification |
 | Simulation, Atomic Skills, motion, and Gym | Physical entities and observations, manipulation planning, explicit stepping, episodes, and recording |
 
 ```mermaid
@@ -51,7 +51,7 @@ runtime observations and the selected validators.
 ## Configure the model
 
 The following describes the legacy configuration path. For independent model
-roles, explicit profiles and Python injection, use [Model services](model_services.md).
+roles, explicit profiles and Python injection, see [Configure GenSim model services](../../guides/gensim_model_services.md).
 Unused services are resolved lazily; supplied clients/runs remain caller-owned.
 
 
@@ -118,8 +118,9 @@ The current hybrid and goal authors do not extract generalization declarations.
 
 ## Read the default publication
 
-Start at `task_plan_manifest.json`. It identifies the specific frozen
-`task_spec_v1.json` and selected `semantic_task_graph.json`. Use
+Start at `task_plan_manifest.json`. It identifies the frozen
+`task_spec_v1.json` and the selected `semantic_task_graph.json`. See
+[Task Specification](task_spec.md) for the goals and milestones. Use
 `load_task_plan` to verify the publication before handing it downstream.
 `coverage.json` describes whether the calls witness the declarations;
 `source_audits.json` and `planning_history.json` explain interpretation and
@@ -310,7 +311,7 @@ or source-image crops, rather than observations after each proposed call.
 
 ## Continue to execution
 
-1. Give the [scene provider](scene_providers.md) `scene_requirements.json` and
+1. Give the [scene provider](../../guides/scene_providers.md) `scene_requirements.json` and
    distinguish what must hold initially from what the scene must support later.
    For a task that places fruit on a tray, the initial scene must provide the
    fruit and an accessible tray. The task establishes the final placement.
@@ -326,8 +327,8 @@ For task1186 the two fruits must each pass from the right arm to the left and
 land on the same tray before both arms move it. The final test checks three
 relations **after** the move: apple on tray, orange on tray, and tray on service
 pad. Finishing the transport call alone does not establish any of them.
-See [Scene Registry](../../overview/task_program/scene_registry.md),
-[robot profiles](../../overview/task_program/robot_profiles.md) and the
+See [Scene Registry](../task_program/scene_registry.md),
+[robot profiles](../task_program/robot_profiles.md) and the
 [Task Program tutorial](../../tutorial/task_program.rst) for runtime integration.
 
 For already-authored and bound declarations, the Task Engine API also provides

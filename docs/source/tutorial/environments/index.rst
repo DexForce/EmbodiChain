@@ -19,6 +19,7 @@ Define a task
 .. toctree::
    :maxdepth: 1
 
+   Generate a scene and a task plan <../generative_sim>
    Write a Task Program in Python <../task_program_python>
    Edit an existing program </overview/task_program/quickstart>
    Bind a program to a robot <../task_program>

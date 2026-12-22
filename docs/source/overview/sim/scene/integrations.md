@@ -22,7 +22,7 @@ the scene geometry and layout strategies:
 
 The image/edit pipelines do not need to construct a `SceneRecipe`. That API is
 the explicit configuration-based route shown in the
-[usage workflows](workflows.md). See [Scene Engine](../../../features/generative_sim/scene_engine.md)
+[usage workflows](workflows.md). See [Scene Engine](../../generative_sim/scene_engine.md)
 and the [adapter reference](../../../api_reference/embodichain/embodichain.gen_sim.scene_adapters.rst)
 for generation commands and adapter APIs.
 

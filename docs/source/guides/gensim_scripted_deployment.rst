@@ -32,4 +32,6 @@ execution time. These scripted responses cannot measure image recognition.
    .. literalinclude:: ../../../examples/gensim/scripted_pick_place/__main__.py
       :language: python
 
-For real inputs see :doc:`/features/generative_sim/index`.
+To use your own photograph, try :doc:`/tutorial/generative_sim`. See
+:doc:`/overview/generative_sim/index` for the engine outputs and
+:doc:`/guides/scene_providers` to supply a complete scene generator.

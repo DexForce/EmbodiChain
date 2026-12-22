@@ -446,7 +446,8 @@ The installer applies the locked Blender dependencies and the wheel metadata
 correction described in the
 [Blender runtime notes](https://github.com/DexForce/EmbodiChain/blob/main/docker/README.md#blender-and-native-library-isolation).
 
-For Asset Engine usage and LLM configuration, see [Asset Engine](../features/generative_sim/asset_engine.md).
+Start with [Generative Simulation](../overview/generative_sim/index.rst) to choose an engine.
+For credentials and role selection, see [Configure GenSim model services](../guides/gensim_model_services.md).
 
 ## Troubleshooting
 

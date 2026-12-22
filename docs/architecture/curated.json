@@ -980,7 +980,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ],
@@ -2084,7 +2084,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/asset_engine",
+          "docname": "overview/generative_sim/asset_engine",
           "label": "Asset Engine guide"
         }
       ]
@@ -2112,7 +2112,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene editing documentation"
         }
       ]
@@ -2140,7 +2140,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene export documentation"
         }
       ]
@@ -2726,7 +2726,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2754,7 +2754,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2782,7 +2782,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2810,7 +2810,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene editing documentation"
         }
       ]
@@ -2838,7 +2838,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene export documentation"
         }
       ]
@@ -2866,7 +2866,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/asset_engine",
+          "docname": "overview/generative_sim/asset_engine",
           "label": "Asset Engine guide"
         }
       ]
@@ -2894,7 +2894,11 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/index",
+          "label": "Generative Simulation overview"
+        },
+        {
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -3663,6 +3667,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/generative_sim/task_spec",
+          "label": "Task Specification"
+        },
+        {
           "docname": "api_reference/public_api",
           "label": "TaskSpec protocol API"
         }
@@ -3714,7 +3722,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/task_engine",
+          "docname": "overview/generative_sim/task_engine",
           "label": "Task Engine workflow and artifact guide"
         },
         {

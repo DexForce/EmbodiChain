@@ -11,7 +11,7 @@ The former `embodichain simready` command has been renamed to
 
 Use the SimReady pipeline when you already have a mesh to prepare for scene
 construction. [Scene Engine](scene_engine.md) owns image-based scene generation,
-editing, support relationships, and export. [Scene Services](../../overview/sim/scene/index.md)
+editing, support relationships, and export. [Scene Services](../sim/scene/index.md)
 compose configurations and prepare physical layouts after asset preparation.
 
 ## Place in the architecture
@@ -35,10 +35,11 @@ under [articulated asset generation](#articulated-asset-generation).
 ## Model-service ownership
 
 Asset annotation can select separate orientation, dimension, semantic and physics
-roles through [Model services](model_services.md). ParserManager and ingestion
-accept a borrowed `GenSimServices` run; model clients are created on demand rather
-than during module import. The legacy environment/JSON precedence below remains
-available when explicit profiles are absent.
+roles through [Model services](model_services.md). For setup, follow
+[Configure GenSim model services](../../guides/gensim_model_services.md).
+`ParserManager` and ingestion accept a caller-owned `GenSimServices` run.
+Model clients are created on demand. The legacy environment and JSON settings
+below apply when explicit profiles are absent.
 
 ## Prerequisites
 
@@ -265,9 +266,9 @@ embodichain preview-asset \
 ```
 
 Replace `<asset_id>` with the generated directory name. Keep USD package
-resources together. Use the owning [object configuration](../../overview/sim/sim_assets.md)
+resources together. Use the owning [object configuration](../sim/sim_assets.md)
 when declaring the asset in a simulation; choose source-physics preservation
-or an explicit typed overlay there. [Scene Services](../../overview/sim/scene/workflows.md)
+or an explicit typed overlay there. [Scene Services](../sim/scene/workflows.md)
 then provide layout, settling, and measured preparation checks.
 
 ## Browser workflow
@@ -312,4 +313,4 @@ for client and generation entry points.
 
 For preview modes and asset loading, see [Previewing Assets](../../guides/preview_asset.md).
 For mesh preparation utilities outside this workflow, see
-{doc}`../toolkits/index`.
+{doc}`/features/toolkits/index`.

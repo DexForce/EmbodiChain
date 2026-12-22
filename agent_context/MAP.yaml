@@ -696,7 +696,7 @@ topics:
   - embodichain/gen_sim/task_engine/orchestration/contracts.py
   watch_paths: [embodichain/gen_sim/task_engine/, tests/gen_sim/task_engine/, web/task-engine/, web/graph-ui/]
   user_docs:
-  - docs/source/features/generative_sim/task_engine.md
+  - docs/source/overview/generative_sim/task_engine.md
   related_topics: [task-spec, task-programs, gen-sim]
   status: active
 - id: task-spec
@@ -721,6 +721,7 @@ topics:
   - embodichain/gen_sim/task_spec/canonicalization.py
   - embodichain/data/_json_contract.py
   watch_paths: [embodichain/gen_sim/task_spec/, tests/gen_sim/task_spec/]
+  user_docs: [docs/source/overview/generative_sim/task_spec.md]
   related_topics: [gen-sim, task-programs, task-engine]
   status: active
 - id: gen-sim
@@ -757,10 +758,12 @@ topics:
   watch_paths: [embodichain/gen_sim/, embodichain/cli/main.py, embodichain/cli/gensim.py, tests/gen_sim/, tests/cli/test_gensim.py,
     examples/gensim/]
   user_docs:
-  - docs/source/features/generative_sim/scene_engine.md
-  - docs/source/features/generative_sim/asset_engine.md
-  - docs/source/features/generative_sim/model_services.md
-  - docs/source/features/generative_sim/scene_providers.md
+  - docs/source/overview/generative_sim/index.rst
+  - docs/source/overview/generative_sim/scene_engine.md
+  - docs/source/overview/generative_sim/asset_engine.md
+  - docs/source/overview/generative_sim/model_services.md
+  - docs/source/guides/scene_providers.md
+  - docs/source/guides/gensim_model_services.md
   related_topics: [simulation-system, data-assets, env-framework, task-engine, assembly-assets]
   status: active
 - id: assembly-assets
