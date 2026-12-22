@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import faulthandler
 import math
 from pathlib import Path
 import subprocess
@@ -33,6 +34,7 @@ from embodichain.lab.sim.cfg import (
     DenoisingCfg,
     GaussianRenderCfg,
     GaussianSplatCfg,
+    LightCfg,
     NewtonPhysicsCfg,
     RenderCfg,
     RigidObjectCfg,
@@ -1065,51 +1067,62 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
 
 
 @pytest.mark.subprocess_sim
-def test_gaussian_rtx_relighting_and_fastrt_usd_capture(tmp_path):
+def test_gaussian_rtx_relighting_and_fastrt_usd_capture(tmp_path: Path) -> None:
     """Verify DexSim 0.7.0 RTX RAY_TRACING relighting and FastRT USD Gaussians."""
     import dexsim
 
     if not hasattr(dexsim.GaussianRenderApproach, "RAY_TRACING"):
         pytest.skip("requires DexSim 0.7.0+")
     usd = _write_usd_splat(tmp_path)
-    code = """
-import sys
-import numpy as np
-from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import (
-    DenoisingCfg,
-    GaussianRenderCfg,
-    LightCfg,
-    RenderCfg,
-    UsdImportCfg,
-    UsdSourceCfg,
-)
-from embodichain.lab.sim.sensors import CameraCfg
-
-sim = SimulationManager(
-    SimulationManagerCfg(
-        headless=True,
-        num_envs=1,
-        device="cpu",
-        enable_ground_plane=False,
-        enable_entity_gizmo=False,
-        startup_summary="off",
-        render_cfg=RenderCfg.for_gaussian(
-            renderer="fast-rt",
-            spp=4,
-            denoising=DenoisingCfg(window="off", offscreen="off"),
-            gaussian=GaussianRenderCfg(
-                enabled=True,
-                approach="ray_tracing",
-                shading_mode="approximate_lambert",
-                indirect_lighting_enabled=True,
-                relighting_intensity=2.0,
-                relighting_ambient=0.15,
-            ),
-        ),
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import runpy, sys; runpy.run_path(sys.argv[1])['_run_rtx_capture'](sys.argv[2])",
+            str(Path(__file__).resolve()),
+            str(usd),
+        ],
+        capture_output=True,
+        text=True,
+        # Outer bound includes Python startup, imports and native library unload.
+        timeout=300,
     )
-)
-try:
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def _run_rtx_capture(usd: str) -> None:
+    # A fresh process owns FastRT. Cold camera group initialization alone can
+    # consume most of the capture budget on a shared GPU runner.
+    faulthandler.dump_traceback_later(180, exit=True)
+    with SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            num_envs=1,
+            device="cpu",
+            enable_ground_plane=False,
+            enable_entity_gizmo=False,
+            startup_summary="off",
+            render_cfg=RenderCfg.for_gaussian(
+                renderer="fast-rt",
+                spp=4,
+                denoising=DenoisingCfg(window="off", offscreen="off"),
+                gaussian=GaussianRenderCfg(
+                    enabled=True,
+                    approach="ray_tracing",
+                    shading_mode="approximate_lambert",
+                    indirect_lighting_enabled=True,
+                    relighting_intensity=2.0,
+                    relighting_ambient=0.15,
+                ),
+            ),
+        )
+    ) as sim:
+        _check_rtx_capture(sim, usd)
+    faulthandler.cancel_dump_traceback_later()
+
+
+def _check_rtx_capture(sim: SimulationManager, usd: str) -> None:
+    """Release borrowed USD and camera handles before the manager closes."""
     sim.add_light(
         LightCfg(
             uid="key",
@@ -1119,7 +1132,9 @@ try:
             init_pos=(0.8, -1.2, 1.5),
         )
     )
-    imported = sim.add_usd(UsdImportCfg(name="sample", source=UsdSourceCfg(file_path=sys.argv[1])))
+    imported = sim.add_usd(
+        UsdImportCfg(name="sample", source=UsdSourceCfg(file_path=usd))
+    )
     asset = imported["/Asset"]
     camera = sim.add_sensor(
         CameraCfg(
@@ -1133,6 +1148,8 @@ try:
             extrinsics=CameraCfg.ExtrinsicsCfg(eye=(0, -1.5, 0.8), target=(0, 0, 0.8)),
         )
     )
+    # Restart the watchdog for preparation, capture, assertions and close.
+    faulthandler.dump_traceback_later(90, exit=True)
     sim.prepare()
     sim.enable_physics(False)
     sim.render_camera_group([camera.group_id])
@@ -1144,14 +1161,3 @@ try:
     assert int(data["color"][..., :3].max()) > 0
     center_mask = int(data["mask"][0, 32, 32].item()) & 0xFFFFFFFF
     assert center_mask in asset.get_render_ids()[0].tolist()
-finally:
-    sim.destroy(exit_process=False)
-    sim.flush_cleanup_queue()
-"""
-    completed = subprocess.run(
-        [sys.executable, "-c", code, str(usd)],
-        capture_output=True,
-        text=True,
-        timeout=90,
-    )
-    assert completed.returncode == 0, completed.stdout + completed.stderr
