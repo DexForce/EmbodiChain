@@ -51,8 +51,8 @@ class DiffAntEnv(DiffWalkEnv):
     ALIVE = 0.5
     FALL_PENALTY = 2.0
     EFFORT_COST = 0.005
-    # Isaac Lab weighs the joint power by 0.05 after scaling the joint rate by 0.2.
     POWER_COST = 0.01
+    ISAACLAB_POWER_COST = 0.05
     LIMIT_COST = 0.1
     LIMIT_START = 0.99
     TURN_RATE_SCALE = 1.0

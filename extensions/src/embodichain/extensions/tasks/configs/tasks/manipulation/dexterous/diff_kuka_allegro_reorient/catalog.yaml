@@ -14,3 +14,6 @@ deployments:
   evaluation:
     config: env.eval.yaml
     note: Full gravity, noise-free observations and held-out start states, for scoring a trained policy.
+  isaaclab_reward:
+    config: env.isaaclab_reward.yaml
+    note: Same task trained on the reward of the Isaac Lab task instead of the smooth default; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

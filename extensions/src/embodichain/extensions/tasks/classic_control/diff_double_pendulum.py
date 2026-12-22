@@ -57,6 +57,10 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
     the two identical rewards. An episode succeeds when it reaches the time
     limit with both links within 15 degrees of upright for the last second.
 
+    The default reward replaces the hard upright bonus of the Isaac Lab reward
+    with a soft gate and adds a smooth penalty for approaching the end of the
+    rail. ``env.extensions.isaaclab_reward`` selects the Isaac Lab reward.
+
     ``env.extensions.bound_charge`` prices the two termination bounds for
     methods that learn from the reward gradient alone. A terminated episode
     loses the reward of its remaining steps, which that gradient does not show.
@@ -114,6 +118,9 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
         # Reward of an episode that stays balanced: four unit terms per step, paid
         # to both agents.
         self._stake = 8.0 * self._control_dt * int(self.cfg.max_episode_steps)
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
+        )
 
     def _initial_physical_state(
         self,
@@ -207,9 +214,14 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
         upright_steps = torch.where(
             upright, task["upright_steps"] + 1.0, torch.zeros_like(steps)
         )
-        standing = soft_gate(pole.abs(), self.UPRIGHT, 0.0) * soft_gate(
-            tip.abs(), self.UPRIGHT, 0.0
-        )
+        if self._isaaclab_reward:
+            standing = upright.float()
+            edge = torch.zeros_like(standing)
+        else:
+            standing = soft_gate(pole.abs(), self.UPRIGHT, 0.0) * soft_gate(
+                tip.abs(), self.UPRIGHT, 0.0
+            )
+            edge = soft_bound(x.abs(), 0.0, self.CART_LIMIT)
         fell = terminated.float()
         shared = (
             (1.0 - fell)
@@ -220,7 +232,7 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
             - 0.01 * pole_rate.abs()
             - 0.01 * (pole_rate + elbow_rate).abs()
             + standing
-            - soft_bound(x.abs(), 0.0, self.CART_LIMIT)
+            - edge
             - 0.01 * action.square().sum(1)
         ) * self._control_dt
         info = {

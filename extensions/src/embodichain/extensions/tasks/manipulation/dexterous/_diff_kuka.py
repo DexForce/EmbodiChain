@@ -202,6 +202,14 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
     ``env.extensions.kuka_allegro.evaluation`` set to true selects full gravity,
     noise-free observations and the held-out start states; otherwise gravity
     grows with the success of the batch and observations carry noise.
+
+    ``env.extensions.isaaclab_reward`` selects the reward of the Isaac Lab
+    task. The default reward replaces its hard conditions with soft gates, so
+    that it has a gradient where the Isaac Lab reward is flat: the fingertip
+    force thresholds, the gain over the best error that pays a step, and the
+    joint speed limit, which Isaac Lab charges once when it ends the episode.
+    With the option the best error is kept as in Isaac Lab: it moves only on a
+    paid step, to the error of that step.
     """
 
     _supports_replay = True
@@ -253,6 +261,9 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
             )
         options = (self.cfg.extensions or {}).get("kuka_allegro") or {}
         self._evaluation = bool(options.get("evaluation", False))
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
+        )
 
         def new(values: Any) -> torch.Tensor:
             return torch.tensor(values, dtype=torch.float32, device=device)
@@ -764,6 +775,33 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
         )
         truncated = steps >= self.max_episode_steps
         done = terminated | truncated
+
+        if self._isaaclab_reward:
+            # The Isaac Lab reward: the same terms with hard conditions. A step
+            # makes progress when the object is held and the error beats the
+            # record by the full threshold, and only then does the record
+            # move. The speed limit is charged on the step it ends the episode,
+            # unless the time limit ends it as well.
+            grasp = held(0.01).float()
+            progress = held(0.1)[:, None] & (error < record - self._threshold)
+            best = torch.where(progress, error, record)
+            reward = (
+                -0.01 * action.square().sum(dim=1)
+                - 50.0 * (abnormal & ~truncated)
+                + 0.05 * (1.0 - torch.tanh(reach / 0.4)) * (0.1 + 0.9 * held(1.0))
+                + grasp
+                + 0.1 * (grip > 0.01).float().mean(dim=1)
+                + 5.0 * progress[:, 0]
+            )
+            if self._REORIENT:
+                reward = (
+                    reward
+                    + 10.0 * progress[:, 1]
+                    + 10.0 * grasp * near * (1.0 - torch.tanh(angle / 0.5))
+                )
+            else:
+                reward = reward + 10.0 * grasp * near.square()
+            reward = reward * self.step_dt
 
         if not self._replaying:
             self._record_outcomes(task["row"], success, done)

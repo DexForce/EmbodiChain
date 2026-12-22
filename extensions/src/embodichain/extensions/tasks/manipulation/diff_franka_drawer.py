@@ -69,6 +69,14 @@ class DiffFrankaDrawerEnv(DifferentiableEnv):
     pays the opening in proportion to that hold (see :class:`ClampDrawer`).
     ``env.extensions.clamp_drawer`` takes the optional reward terms of
     :class:`ClampDrawerCfg`.
+
+    ``env.extensions.isaaclab_reward`` selects the reward of the Isaac Lab
+    task, with its hard conditions and without the hold. That reward charges
+    arm joint speeds above 0.3 rad/s, which fits the action of the Isaac Lab
+    task: ``env.extensions.isaaclab_action`` selects it. The arm action then
+    spans the middle 90% of each joint range and the arm target moves 1% of
+    the way to it per control step; the gripper is open or shut. The success
+    measure stays the same.
     """
 
     _supports_replay = True
@@ -128,10 +136,17 @@ class DiffFrankaDrawerEnv(DifferentiableEnv):
         return self.robot
 
     def _setup_differentiation(self) -> None:
-        options = (self.cfg.extensions or {}).get("clamp_drawer")
+        extensions = self.cfg.extensions or {}
+        smoothed = bool(extensions.get("isaaclab_action", False))
         self._clamp = ClampDrawer(
-            self, FRANKA_DRAWER, ClampDrawerCfg.from_dict(options)
+            self,
+            FRANKA_DRAWER,
+            ClampDrawerCfg.from_dict(extensions.get("clamp_drawer")),
+            smoothing=(0.01, 0.9) if smoothed else None,
         )
+        # The smoothed arm target is task memory carried between control steps.
+        self._interval_control = smoothed
+        self._isaaclab_reward = bool(extensions.get("isaaclab_reward", False))
 
     def _initial_physical_state(
         self,
@@ -156,6 +171,15 @@ class DiffFrankaDrawerEnv(DifferentiableEnv):
         del state
         return self._clamp.map_action(action)
 
+    def _map_interval_action(
+        self,
+        state: FunctionalSolverState,
+        action: torch.Tensor,
+        task: dict[str, torch.Tensor],
+        interval: int,
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+        return self._clamp.map_smoothed_action(state, action, task, interval)
+
     def _observe(
         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
@@ -174,4 +198,20 @@ class DiffFrankaDrawerEnv(DifferentiableEnv):
         dict[str, torch.Tensor],
         dict[str, Any],
     ]:
-        return self._clamp.evaluate(previous, action, successor, task)
+        reward, terminated, truncated, next_task, info = self._clamp.evaluate(
+            previous, action, successor, task
+        )
+        if self._isaaclab_reward:
+            # The Franka task of Isaac Lab weighs the action change by 0.05 and the
+            # joint speeds by 5.0. It charges the arm joints 10 per radian outside
+            # the middle 90% of their range and 100 per rad/s above 0.3 rad/s.
+            reward = self._clamp.isaaclab_reward(
+                action,
+                successor,
+                task,
+                action_rate=0.05,
+                joint_speed=5.0,
+                arm_range=(0.9, 10.0),
+                arm_speed=(0.3, 100.0),
+            )
+        return reward, terminated, truncated, next_task, info

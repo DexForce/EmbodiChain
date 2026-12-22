@@ -736,9 +736,32 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   criterion, since Isaac Lab defines none for most of these tasks. The walkers
   succeed when they reach the time limit at least 15 m further along x without
   falling, and the ARL hover when it ends within 0.5 m of its target.
-- The walkers start from the rest pose and observe what the Isaac Lab tasks
-  observe. Their progress term is weighted by 2, because Isaac Lab divides the
-  distance covered in a control step by the physics step, half of it.
+- The walkers reset as the Isaac Lab v3.0.0 tasks do: every joint starts
+  within 0.2 rad of the rest pose and 0.1 rad/s of rest, and an episode lasts
+  16 s. Their observation leaves out the joint wrenches at the feet, which the
+  differentiable state does not provide. The default reward weighs progress by
+  2 and the joint power of the ant by 0.01, where the Isaac Lab reward has 1
+  and 0.05.
+- `DiffCartPoleShowcase-v1` is `DiffCartPole-v1` with the pole-first
+  observation order of the Box-Box showcase preset. In Isaac Lab v3.0.0 the
+  showcase inherits reset, reward and termination from the CartPole task.
+- The default rewards are smooth versions of the Isaac Lab rewards: hard
+  conditions become soft gates and a penalty grows before a termination bound
+  is reached, so the reward has a gradient where the Isaac Lab reward is flat.
+  The `isaaclab_reward` deployment of a task (`env.isaaclab_reward.yaml`,
+  `agents/ppo.isaaclab_reward.yaml`) trains PPO on the Isaac Lab reward
+  itself. It sets `env.extensions.isaaclab_reward`, which changes the reward
+  only: observation, action, reset, termination and success stay those of the
+  default deployment. `DiffArlHover-v1` and `DiffShadowHandover-v1` have no
+  such deployment because their default reward is the Isaac Lab reward.
+- The Isaac Lab v3.0.0 reward of the Franka drawer charges arm joint speeds
+  above 0.3 rad/s and belongs with the action of that task. The
+  `isaaclab_reward` deployment of `DiffFrankaDrawer-v1` therefore also sets
+  `env.extensions.isaaclab_action`: an arm action spans the middle 90% of each
+  joint range, the arm target moves 1% of the way to it per control step, and
+  the gripper is open or shut. The deployment also takes the arm damping of 80
+  and the 16 s episode of the Isaac Lab task. The default deployment keeps the
+  home posture plus the action as arm target and an 8 s episode.
 - `DiffAllegroReorient-v1` adds a reward of 1 per control step while the cube
   stays in the hand. A cube at rest lies 3 to 9 cm from the anchor, where the
   distance term outweighs the orientation term, so without it an episode

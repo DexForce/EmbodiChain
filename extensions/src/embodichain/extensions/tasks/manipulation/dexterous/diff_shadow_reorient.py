@@ -48,6 +48,11 @@ class DiffShadowReorientEnv(DiffShadowEnv):
     within 0.1 rad of the current one. The episode ends when the cube leaves
     the hand. An episode counts as a success when at least three targets are
     reached and the cube is never dropped.
+
+    The default reward pays the Isaac Lab bonus for a reached target gradually
+    while the cube closes in on it, and takes it back when the cube turns away.
+    ``env.extensions.isaaclab_reward`` selects the Isaac Lab reward, which pays
+    the whole bonus on the step the target is reached.
     """
 
     _ENV_ID: ClassVar[str] = "DiffShadowReorient-v1"
@@ -73,6 +78,9 @@ class DiffShadowReorientEnv(DiffShadowEnv):
             return torch.tensor(values, dtype=torch.float32, device=self.device)
 
         self._anchor = new(self._ANCHOR).expand(self.num_envs, 3)
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
+        )
 
     def _initial_task_state(
         self, ids: torch.Tensor, rng: torch.Generator | None
@@ -148,13 +156,18 @@ class DiffShadowReorientEnv(DiffShadowEnv):
 
         terminated = (distance >= self._DROPPED).detach()
         hit = (angle <= self._REACHED).detach()
-        # Credit for getting close to the target, completed when it is reached.
-        closeness = torch.where(
-            hit, torch.ones_like(angle), soft_gate(angle, self._NEAR, self._REACHED)
-        )
+        if self._isaaclab_reward:
+            # Isaac Lab pays the whole bonus on the step the target is reached.
+            credit = hit.float()
+        else:
+            # Credit for getting close to the target, completed when it is reached.
+            closeness = torch.where(
+                hit, torch.ones_like(angle), soft_gate(angle, self._NEAR, self._REACHED)
+            )
+            credit = closeness - soft_gate(before, self._NEAR, self._REACHED)
         reward = (
             (angle + 0.1).reciprocal()
-            + 250.0 * (closeness - soft_gate(before, self._NEAR, self._REACHED))
+            + 250.0 * credit
             - 10.0 * distance
             - 0.0002 * action.square().sum(dim=1)
         )

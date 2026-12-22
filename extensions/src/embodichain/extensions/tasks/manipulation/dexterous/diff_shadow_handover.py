@@ -49,6 +49,9 @@ class DiffShadowHandoverEnv(DiffShadowEnv):
     hand the ball came from, and so on. The episode ends when the ball falls.
     An episode counts as a success when the point has moved at least once,
     that is when the ball has been passed and held by the other hand.
+
+    The reward is the one of the Isaac Lab task, summed over its two hands, so
+    ``env.extensions.isaaclab_reward`` has no effect here.
     """
 
     _ENV_ID: ClassVar[str] = "DiffShadowHandover-v1"

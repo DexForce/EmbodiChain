@@ -237,6 +237,10 @@ class ClampDrawer:
         env: Managed differentiable environment, after its transition is bound.
         layout: Constants of the robot and cabinet in the scene.
         cfg: Optional reward terms.
+        smoothing: ``None`` for the default action mapping. Otherwise the weight
+            of a new action in the arm target and the share of each arm joint
+            range an action reaches, which select the action of the Isaac Lab
+            Franka task (see :meth:`map_smoothed_action`).
     """
 
     #: Hold above which a step with both pads on the handle counts as clamped.
@@ -249,7 +253,11 @@ class ClampDrawer:
     TOUCH = 1.0e-3
 
     def __init__(
-        self, env: DifferentiableEnv, layout: DrawerLayout, cfg: ClampDrawerCfg
+        self,
+        env: DifferentiableEnv,
+        layout: DrawerLayout,
+        cfg: ClampDrawerCfg,
+        smoothing: tuple[float, float] | None = None,
     ) -> None:
         view = env.dynamics_view
         new = lambda values: torch.tensor(  # noqa: E731
@@ -265,6 +273,16 @@ class ClampDrawer:
         lower, upper = view.joint_limits(layout.joints)
         self.lower, self.upper = lower[:7], upper[:7]
         self.reset_lower, self.reset_upper = lower, upper
+        self.smoothing = smoothing
+        if smoothing is not None:
+            if cfg.effort or cfg.margin < 1.0:
+                raise ValueError(
+                    "The smoothed action does not support the effort and margin "
+                    "options of clamp_drawer."
+                )
+            middle = 0.5 * (self.lower + self.upper)
+            reach = 0.5 * smoothing[1] * (self.upper - self.lower)
+            self.aim_lower, self.aim_upper = middle - reach, middle + reach
         self.stroke = float(view.joint_limits((layout.drawer_joint,))[1][0])
         # Opening counted as open: three quarters of the drawer's travel.
         self.line = 0.75 * self.stroke
@@ -309,18 +327,22 @@ class ClampDrawer:
             count: Number of worlds to initialise.
 
         Returns:
-            The previous action and the running measures of the pull.
+            The previous action and the running measures of the pull. With the
+            smoothed action also the arm target, infinite until the first step.
         """
         zeros = lambda *shape: torch.zeros(  # noqa: E731
             (count, *shape), dtype=torch.float32, device=self.device
         )
-        return {
+        task = {
             "prev_action": zeros(8),
             "peak": zeros(),
             "crossed": zeros(),
             "pull_steps": zeros(),
             "clamp_steps": zeros(),
         }
+        if self.smoothing is not None:
+            task["arm_target"] = torch.full_like(zeros(7), torch.inf)
+        return task
 
     def initial_joint_positions(self, rng: torch.Generator | None) -> torch.Tensor:
         """Sample the arm and finger start positions around the home posture.
@@ -344,7 +366,12 @@ class ClampDrawer:
 
         Returns:
             The command, equal to the action unless ``margin`` is below one.
+            With the smoothed action the gripper entry is -1 (shut) for a
+            negative action and 1 (open) otherwise.
         """
+        if self.smoothing is not None:
+            grip = torch.where(action[:, 7:8] < 0.0, -1.0, 1.0)
+            return torch.cat((action[:, :7], grip), dim=-1)
         if self.cfg.margin < 1.0:
             return (action / self.cfg.margin).clamp(-1.0, 1.0)
         return action
@@ -368,6 +395,47 @@ class ClampDrawer:
         )
         fingers = 0.5 * self.layout.opening * (1.0 + command[:, 7:8].clamp(-1.0, 1.0))
         return {"target": torch.cat((arm, fingers, fingers), dim=-1)}
+
+    def map_smoothed_action(
+        self,
+        state: FunctionalSolverState,
+        action: torch.Tensor,
+        task: dict[str, torch.Tensor],
+        interval: int,
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+        """Turn one action into the joint position targets of the Isaac Lab Franka task.
+
+        The arm action is held inside [-1, 1] and spans the reachable share of
+        each joint range. The arm target moves towards it by the smoothing
+        weight once per control step, starting from the joint positions of the
+        reset, and stays inside the same share of the range. The gripper is
+        open or shut.
+
+        Args:
+            state: Functional state at the start of the physics interval.
+            action: Policy action of shape ``(num_envs, 8)``.
+            task: Task memory holding the arm target of the previous step.
+            interval: Zero-based physics interval inside the control step.
+
+        Returns:
+            The control mapping with targets in ``layout.joints`` order, and the
+            task memory with the arm target of this control step.
+        """
+        if self.smoothing is None:
+            raise RuntimeError("The smoothed action is not selected.")
+        arm = task["arm_target"]
+        if interval == 0:
+            current = self.view.qpos(state)[:, self.qadr[:7]]
+            arm = torch.where(torch.isinf(arm), current, arm)
+            share = 0.5 * (action[:, :7].clamp(-1.0, 1.0) + 1.0)
+            aim = self.aim_lower + share * (self.aim_upper - self.aim_lower)
+            weight = self.smoothing[0]
+            arm = (weight * aim + (1.0 - weight) * arm).clamp(
+                self.aim_lower, self.aim_upper
+            )
+            task = {**task, "arm_target": arm}
+        fingers = 0.5 * self.layout.opening * (1.0 + self.command(action)[:, 7:8])
+        return {"target": torch.cat((arm, fingers, fingers), dim=-1)}, task
 
     def _poses(self, state: FunctionalSolverState) -> tuple[torch.Tensor, torch.Tensor]:
         """Positions and rotation matrices of hand, left finger, right finger, drawer."""
@@ -395,9 +463,13 @@ class ClampDrawer:
 
         Returns:
             Joint offsets from home, joint speeds, drawer position and speed,
-            hand-to-handle vector and previous action.
+            hand-to-handle vector and previous action. With the smoothed action
+            the previous action is held inside [-5, 5], as in Isaac Lab.
         """
         qpos, qvel = self.view.qpos(state), self.view.qvel(state)
+        last = task["prev_action"]
+        if self.smoothing is not None:
+            last = last.clamp(-5.0, 5.0)
         return torch.cat(
             (
                 qpos[:, self.qadr] - self.home,
@@ -405,7 +477,7 @@ class ClampDrawer:
                 qpos[:, self.drawer_qadr : self.drawer_qadr + 1],
                 qvel[:, self.drawer_dadr : self.drawer_dadr + 1],
                 self._offset(*self._poses(state)),
-                task["prev_action"],
+                last,
             ),
             dim=-1,
         )
@@ -678,6 +750,8 @@ class ClampDrawer:
             "pull_steps": pull_steps,
             "clamp_steps": clamp_steps,
         }
+        if self.smoothing is not None:
+            next_task["arm_target"] = task["arm_target"]
         info: dict[str, Any] = {
             "opening": opening,
             "hold": hold.detach(),
@@ -685,3 +759,85 @@ class ClampDrawer:
             "success": success,
         }
         return score / 60.0, terminated, torch.zeros_like(terminated), next_task, info
+
+    def isaaclab_reward(
+        self,
+        action: torch.Tensor,
+        successor: FunctionalSolverState,
+        task: dict[str, torch.Tensor],
+        action_rate: float = 0.01,
+        joint_speed: float = 0.0001,
+        arm_range: tuple[float, float] | None = None,
+        arm_speed: tuple[float, float] | None = None,
+    ) -> torch.Tensor:
+        """Score one transition with the reward of the Isaac Lab 3.0.0 drawer task.
+
+        The terms, weights, thresholds and hard conditions are those of Isaac
+        Lab. The default weights of the action change and of the joint speeds
+        are those of its OpenArm task.
+
+        Args:
+            action: Policy action of the control step.
+            successor: Functional state after the control step.
+            task: Task memory holding the previous action.
+            action_rate: Weight of the squared action change.
+            joint_speed: Weight of the squared joint speeds.
+            arm_range: Share of each arm joint range that is free of charge and
+                the weight of the distance past it, or ``None`` for no charge.
+            arm_speed: Arm joint speed that is free of charge [rad/s] and the
+                weight of the speed above it, or ``None`` for no charge.
+
+        Returns:
+            Reward of shape ``(num_envs,)``.
+        """
+        layout, view = self.layout, self.view
+        qpos, qvel = view.qpos(successor), view.qvel(successor)
+        q, v = qpos[:, self.qadr], qvel[:, self.dadr]
+        drawer = qpos[:, self.drawer_qadr]
+        pos, rot = self._poses(successor)
+        hand_r, drawer_r = rot[:, 0], rot[:, 3]
+
+        distance2 = self._offset(pos, rot).square().sum(1)
+        distance = distance2.sqrt()
+        reach = (1.0 + (distance <= 0.2).float()) / (1.0 + distance2).square()
+        # Isaac Lab compares hand z with the -x axis of its handle frame and hand x
+        # with the -y axis. In the drawer frame these are the y axis and the
+        # downward axis.
+        z = (hand_r[:, :, 2] * drawer_r[:, :, 1]).sum(1)
+        x = -(hand_r[:, :, 0] * drawer_r[:, :, 2]).sum(1)
+        orient = 0.5 * (z * z.abs() + x * x.abs())
+        handle = pos[:, 3, 2] + layout.handle_origin[1]
+        left = pos[:, 1, 2] + layout.finger_height * rot[:, 1, 2, 2]
+        right = pos[:, 2, 2] + layout.finger_height * rot[:, 2, 2, 2]
+        if layout.finger_y:
+            left = left - layout.finger_y * rot[:, 1, 2, 1]
+            right = right + layout.finger_y * rot[:, 2, 2, 1]
+        around = ((right < handle) & (left > handle)).float()
+        approach = around * (0.08 - (left - handle).abs() - (right - handle).abs())
+        grasp = (distance <= 0.03).float() * (2.0 * layout.opening - q[:, 7] - q[:, 8])
+        stages = 0.5 * (drawer > 0.01).float() + around * (
+            (drawer > 0.2).float() + (drawer > 0.3).float()
+        )
+        score = (
+            2.0 * reach
+            + 0.5 * orient
+            + 5.0 * approach
+            + 0.125 * around
+            + 0.5 * grasp
+            + 7.5 * (1.0 + around) * drawer
+            + stages
+            - action_rate * (action - task["prev_action"]).square().sum(1)
+            - joint_speed * v.square().sum(1)
+        )
+        if arm_range is not None:
+            share, weight = arm_range
+            middle = 0.5 * (self.lower + self.upper)
+            free = 0.5 * share * (self.upper - self.lower)
+            past = ((q[:, :7] - middle).abs() - free).clamp(min=0.0)
+            score = score - weight * past.sum(1)
+        if arm_speed is not None:
+            limit, weight = arm_speed
+            # Isaac Lab counts at most 1 rad/s above the limit per joint.
+            over = (v[:, :7].abs() - limit).clamp(0.0, 1.0)
+            score = score - weight * over.sum(1)
+        return score / 60.0
