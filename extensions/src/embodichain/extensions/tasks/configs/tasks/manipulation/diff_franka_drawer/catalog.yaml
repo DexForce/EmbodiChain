@@ -12,4 +12,4 @@ deployments:
     note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support.
   isaaclab_reward:
     config: env.isaaclab_reward.yaml
-    note: Same scene trained on the reward of the Isaac Lab task instead of the smooth default, with the action and the 16 s episode of that task, which its reward is written for; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.
+    note: Same scene trained on the reward of the Isaac Lab task instead of the smooth default, with the action, arm and finger drive and 16 s episode of that task, which its reward is written for; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

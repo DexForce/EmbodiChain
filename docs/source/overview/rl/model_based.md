@@ -772,9 +772,12 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   `isaaclab_reward` deployment of `DiffFrankaDrawer-v1` therefore also sets
   `env.extensions.isaaclab_action`: an arm action spans the middle 90% of each
   joint range, the arm target moves 1% of the way to it per control step, and
-  the gripper is open or shut. The deployment also takes the arm damping of 80
-  and the 16 s episode of the Isaac Lab task. The default deployment keeps the
-  home posture plus the action as arm target and an 8 s episode.
+  the gripper is open or shut. The deployment also takes the drive and the
+  16 s episode of the Isaac Lab task: the arm stiffness authored in its Franka
+  asset (1000, 1000, 750, 750, 300, 300 and 300 N m/rad from base to wrist)
+  with a damping of 80, and that asset's finger stiffness of 350 N/m and
+  damping of 10 N s/m. The default deployment keeps the home posture plus the
+  action as arm target, an arm stiffness of 80 and an 8 s episode.
 - `DiffAllegroReorient-v1` adds a reward of 1 per control step while the cube
   stays in the hand. A cube at rest lies 3 to 9 cm from the anchor, where the
   distance term outweighs the orientation term, so without it an episode
