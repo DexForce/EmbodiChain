@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shlex
 import subprocess
@@ -188,6 +189,11 @@ def build_commands(
                 elif lane == "distributed":
                     command.extend(("--run-gpu", "--ignore=tests/docs"))
                 elif lane == "gpu":
+                    if not include_slow:
+                        command.extend(
+                            f"--ignore={_safe_selector(path)}"
+                            for path in plan.get("deferred_gpu", [])
+                        )
                     command.extend(
                         (
                             "--run-gpu",
@@ -279,6 +285,7 @@ def _resource_collection_nodes(manifest: Path) -> list[str]:
         or not all(isinstance(path, str) for path in files)
         or not isinstance(nodes, list)
         or not all(isinstance(node, str) and "::" in node for node in nodes)
+        or len(nodes) != len(set(nodes))
         or not isinstance(markers, dict)
         or set(markers) != set(nodes)
         or not all(
@@ -303,25 +310,50 @@ def _resource_command_for_nodes(command: list[str], nodes: list[str]) -> list[st
     return [*command[:4], *nodes, *command[marker_index:]]
 
 
-def _load_lane_file_durations(history_dir: Path | None, lane: str) -> dict[str, float]:
-    """Load optional per-file durations for duration-balanced resource sharding."""
-    if history_dir is None or not history_dir.is_dir():
-        return {}
-    base_lane = lane.removeprefix(_SLOW_LANE_PREFIX)
-    weights: dict[str, float] = {}
-    for path in sorted(history_dir.glob("*.json")):
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        lane_map = payload.get("file_durations", {}).get(base_lane, {})
-        if isinstance(lane_map, dict):
-            for file_path, seconds in lane_map.items():
-                try:
-                    weights[str(file_path)] = float(seconds)
-                except (TypeError, ValueError):
-                    continue
+def _frozen_weights(plan: dict[str, Any]) -> dict[str, float]:
+    """Only the shared plan may supply weights. Worker-local caches can diverge."""
+    weights = plan.get("gpu_file_durations", {})
+    if not isinstance(weights, dict) or any(
+        not isinstance(t, (int, float)) or not math.isfinite(t) or t < 0
+        for t in weights.values()
+    ):
+        raise ValueError("invalid GPU duration snapshot")
     return weights
+
+
+def _discover_inventory(
+    plan: dict[str, Any], root: Path, executable: str
+) -> dict[str, list[str]]:
+    """Collect the candidate union once, before applying any resource filters."""
+    paths = {
+        _safe_selector(path)
+        for field in ("lanes", "slow_lanes")
+        for lane, selectors in plan.get(field, {}).items()
+        if lane not in {"docs", "slow-docs"}
+        for path in selectors
+    }
+    if not paths:
+        raise RuntimeError("Expected non-documentation test selectors")
+    with tempfile.TemporaryDirectory(prefix="embodichain-inventory-") as directory:
+        manifest = Path(directory) / "all.json"
+        command = [
+            executable,
+            "-m",
+            "pytest",
+            *(["tests"] if "tests" in paths else sorted(paths)),
+            "--ignore=tests/docs",
+            "--run-gpu",
+            "-m",
+            "slow or not slow",
+            "--collect-only",
+            "-q",
+            f"--ci-collect-manifest={manifest}",
+        ]
+        if subprocess.run(command, cwd=root, check=False).returncode:
+            raise RuntimeError("Cannot establish the CI test inventory")
+        nodes = _resource_collection_nodes(manifest)
+        markers = json.loads(manifest.read_text(encoding="utf-8"))["markers"]
+        return {n: markers[n] for n in nodes}
 
 
 def _select_shard_nodes(
@@ -388,68 +420,63 @@ def _run_resource_lane(
     freeze_native_imports: bool = False,
     shard_index: int = 1,
     shard_total: int = 1,
-    duration_history: Path | None = None,
+    file_durations: dict[str, float] | None = None,
+    inventory: dict[str, list[str]] | None = None,
+    selected_nodes: list[str] | None = None,
 ) -> int:
     """Discover ordered nodes, then run bounded native process segments."""
     with tempfile.TemporaryDirectory(prefix="embodichain-test-selection-") as directory:
         manifest = Path(directory) / "selection.json"
-        discovery = [
-            *command,
-            "--collect-only",
-            "-q",
-            f"--ci-collect-manifest={manifest}",
-        ]
-        print(
-            f"[CI] {lane}: discover selected nodes: {shlex.join(discovery)}", flush=True
-        )
-        result = subprocess.run(discovery, cwd=repository_root, check=False, env=None)
-        if result.returncode not in (0, 5):
-            return result.returncode
-        nodes = _resource_collection_nodes(manifest)
-        if not nodes:
-            return 5
-        if result.returncode == 5:
-            raise RuntimeError(
-                "nonempty resource collection returned pytest exit code 5"
-            )
-        if shard_total > 1:
-            file_durations = _load_lane_file_durations(duration_history, lane)
-            nodes = _select_shard_nodes(nodes, shard_index, shard_total, file_durations)
+        if inventory is None:
+            discovery = [
+                *command,
+                "--collect-only",
+                "-q",
+                f"--ci-collect-manifest={manifest}",
+            ]
             print(
-                f"[CI] {lane}: shard {shard_index}/{shard_total} selected {len(nodes)} nodes",
+                f"[CI] {lane}: discover selected nodes: {shlex.join(discovery)}",
                 flush=True,
             )
+            result = subprocess.run(
+                discovery, cwd=repository_root, check=False, env=None
+            )
+            if result.returncode not in (0, 5):
+                return result.returncode
+            nodes = _resource_collection_nodes(manifest)
             if not nodes:
                 return 5
+            if result.returncode == 5:
+                raise RuntimeError(
+                    "nonempty resource collection returned pytest exit code 5"
+                )
+            inventory = json.loads(manifest.read_text(encoding="utf-8"))["markers"]
+            nodes = _select_shard_nodes(nodes, shard_index, shard_total, file_durations)
+        else:
+            nodes = selected_nodes or []
+        if not nodes:
+            return 5
         chunks = (
             _resource_chunks(nodes, _GPU_NODES_PER_PROCESS)
             if lane == "gpu" and no_finalize_resource_lanes
             else [nodes]
         )
-        original = json.loads(manifest.read_text(encoding="utf-8"))
         for index, selected in enumerate(chunks):
-            expected = manifest
-            if len(chunks) > 1 or shard_total > 1:
-                expected = manifest.with_name(f"selection-{index}.json")
-                expected.write_text(
-                    json.dumps(
-                        {
-                            "version": 1,
-                            "files": list(
-                                dict.fromkeys(
-                                    node.split("::", 1)[0] for node in selected
-                                )
-                            ),
-                            "nodeids": selected,
-                            "markers": {
-                                node: original["markers"][node] for node in selected
-                            },
-                        },
-                        indent=2,
-                    )
-                    + "\n",
-                    encoding="utf-8",
+            expected = manifest.with_name(f"selection-{index}.json")
+            expected.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "files": list(
+                            dict.fromkeys(node.split("::", 1)[0] for node in selected)
+                        ),
+                        "nodeids": selected,
+                        "markers": {node: inventory[node] for node in selected},
+                    }
                 )
+                + "\n",
+                encoding="utf-8",
+            )
             narrowed = _resource_command_for_nodes(command, selected)
             # Keep the same failure and collection checks for every native process.
             narrowed.extend(
@@ -489,6 +516,7 @@ def run_plan(
     cpu_duration_history: Path | None = None,
     shard_index: int = 1,
     shard_total: int = 1,
+    coverage_output: Path | None = None,
 ) -> int:
     """Execute all selected lanes and return the first failing exit code.
 
@@ -507,6 +535,8 @@ def run_plan(
     ``freeze_native_imports`` additionally excludes static dependency imports
     from repeated cyclic GC in those owned processes. Domain/test objects stay
     collectible; successful exits require zero native Worlds/managers/queue.
+    With coverage_output, use one unfiltered inventory for all non-doc lanes
+    and require per-node results before emitting evidence for the test gate.
     """
     if freeze_native_imports and not no_finalize_resource_lanes:
         raise ValueError("freeze_native_imports requires no_finalize_resource_lanes")
@@ -524,15 +554,56 @@ def run_plan(
     ):
         raise ValueError("shard_index must be between 1 and shard_total")
     repository_root = Path(root).resolve()
+    weights = _frozen_weights(plan)
+    inventory = None
+    assigned: dict[str, list[str]] = {}
+    completed: dict[str, float] = {}
+    execution_plan = plan
+    if coverage_output is not None and not dry_run:
+        # The benchmark also imports this file standalone, without the CI package.
+        if __package__:
+            from . import coverage_audit
+        else:
+            import coverage_audit
+
+        if "docs" in (lanes or _LANE_ORDER) and (
+            plan["lanes"].get("docs") or plan.get("slow_lanes", {}).get("slow-docs")
+        ):
+            raise ValueError("run the separate docs lane without --coverage-output")
+        if lanes and len(lanes) != len(set(lanes)):
+            raise ValueError("duplicate CI lanes")
+        if metrics_dir is None or (metrics_dir.exists() and any(metrics_dir.iterdir())):
+            raise ValueError("coverage requires a fresh --metrics-dir")
+        coverage_output.unlink(missing_ok=True)
+        inventory = _discover_inventory(
+            plan, repository_root, python_executable or sys.executable
+        )
+        groups = coverage_audit.partition(plan, inventory, _DISTRIBUTED_TEST)
+        execution_plan = {**plan, "lanes": {}, "slow_lanes": {}}
+        for lane, nodes in groups.items():
+            if lane.removeprefix("slow-") == "gpu":
+                nodes = _select_shard_nodes(nodes, shard_index, shard_total, weights)
+            if not nodes:
+                continue
+            assigned[lane] = nodes
+            mapping = "slow_lanes" if lane.startswith("slow-") else "lanes"
+            # Preserve the original suite import order in xdist workers.
+            # Resource-only modules can register plugins during collection.
+            if lane == "fast" and plan["lanes"].get("fast") == ["tests"]:
+                execution_plan[mapping][lane] = ["tests"]
+            else:
+                execution_plan[mapping][lane] = list(
+                    dict.fromkeys(n.split("::", 1)[0] for n in nodes)
+                )
     commands = build_commands(
-        plan,
+        execution_plan,
         python_executable=python_executable,
         lanes=lanes,
         cpu_workers=cpu_workers,
         metrics_dir=metrics_dir,
         cpu_duration_history=cpu_duration_history,
     )
-    if not commands:
+    if not commands and inventory is None:
         if plan.get("selectors") and not lanes:
             raise RuntimeError("test plan contains selectors but no runnable lanes")
         print("No pytest lanes selected by test plan.")
@@ -556,7 +627,9 @@ def run_plan(
                 freeze_native_imports=freeze_native_imports,
                 shard_index=shard_index,
                 shard_total=shard_total,
-                duration_history=cpu_duration_history,
+                file_durations=weights,
+                inventory=inventory,
+                selected_nodes=assigned.get(lane),
             )
         else:
             returncode = subprocess.run(
@@ -567,6 +640,12 @@ def run_plan(
             f"[CI] {lane}: completed in {elapsed:.1f}s (exit {returncode}).",
             flush=True,
         )
+        if inventory is not None:
+            if returncode:
+                return returncode
+            completed.update(
+                coverage_audit.audit_lane(metrics_dir / lane, assigned[lane])
+            )
         if returncode == 5:
             if lane in {"docs", "slow-docs"}:
                 print("[CI] docs: no documentation tests were collected.")
@@ -575,6 +654,15 @@ def run_plan(
             continue
         if returncode:
             return returncode
+    if inventory is not None:
+        coverage_audit.write_report(
+            coverage_output,
+            plan,
+            groups,
+            completed,
+            os.environ.get("GITHUB_SHA", "local"),
+            inventory,
+        )
     return 0
 
 
@@ -588,6 +676,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--cpu-workers", type=int, default=4)
     parser.add_argument("--metrics-dir", type=Path)
     parser.add_argument("--cpu-duration-history", type=Path)
+    parser.add_argument(
+        "--coverage-output",
+        type=Path,
+        help="Audit non-doc lanes against a common pytest inventory",
+    )
     parser.add_argument("--shard-index", type=int, default=1)
     parser.add_argument("--shard-total", type=int, default=1)
     parser.add_argument(
@@ -621,6 +714,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             freeze_native_imports=args.freeze_native_imports,
             shard_index=args.shard_index,
             shard_total=args.shard_total,
+            coverage_output=args.coverage_output,
         )
     except (OSError, RuntimeError, ValueError) as error:
         print(f"test plan execution failed: {error}", file=sys.stderr)
