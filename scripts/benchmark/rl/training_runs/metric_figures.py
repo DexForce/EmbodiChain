@@ -98,6 +98,17 @@ def _task_title(task: str) -> str:
     return re.sub(r"^Diff|-v\d+$", "", task)
 
 
+def _file_name(label: str) -> str:
+    """Return a label read from a result file as one path component.
+
+    Task ids and parameter group names come from the JSON files that are
+    drawn. They name directories and files below ``--out``, so anything but
+    letters, digits, ``.``, ``_`` and ``-`` is replaced: a label with a path
+    separator or ``..`` cannot lead out of the output directory.
+    """
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", label).strip("._") or "unnamed"
+
+
 def _panel(ax: Any, title: str) -> None:
     ax.set_facecolor(_PANEL)
     ax.grid(True, which="major", color="white", lw=1.3)
@@ -278,7 +289,9 @@ def draw_run_figures(runs: Mapping[str, Mapping[str, Any]], out: Path) -> list[P
                 with_sweep = [seed for seed in seeds if group in seed["sweeps"]]
                 if with_sweep:
                     swept.setdefault(task, {})[method] = with_sweep
-        name = "robustness" if group == "body_mass" else f"robustness_{group}"
+        name = (
+            "robustness" if group == "body_mass" else f"robustness_{_file_name(group)}"
+        )
         present = {method for methods in swept.values() for method in methods}
         fig, panels, layout = _grid(
             len(swept),
@@ -507,8 +520,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     for path in args.engine:
         measurement = json.loads(path.read_text(encoding="utf-8"))
         by_task.setdefault(str(measurement["task"]), []).append(measurement)
+    directories: dict[str, str] = {}
     for task, measurements in sorted(by_task.items()):
-        directory = args.out if len(by_task) == 1 else args.out / _task_title(task)
+        directory = args.out
+        if len(by_task) > 1:
+            name = _file_name(_task_title(task))
+            if name in directories:
+                raise SystemExit(
+                    f"The engine figures of {directories[name]} and {task} would "
+                    f"both go to {args.out / name}; draw them in separate calls."
+                )
+            directories[name] = task
+            directory = args.out / name
         written += draw_engine_figures(measurements, directory)
     for path in written:
         print(f"Figure saved: {path}")

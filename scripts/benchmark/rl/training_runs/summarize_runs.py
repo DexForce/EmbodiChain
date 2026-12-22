@@ -132,7 +132,15 @@ def load(paths: Iterable[str | Path]) -> dict[str, dict[str, Any]]:
     for path in sorted(str(item) for item in paths):
         record = json.loads(Path(path).read_text(encoding="utf-8"))
         tests = record["tests"]
-        worlds = float(record["test"]["worlds"][0])
+        counts = record["test"]["worlds"]
+        if len(counts) != 1:
+            # collect_run writes no such record: every success count of a run
+            # is divided by the same number of episodes.
+            raise ValueError(
+                f"{path}: its evaluations use different numbers of "
+                f"environments ({counts})."
+            )
+        worlds = float(counts[0])
         success = np.array([t["success"] for t in tests], dtype=float)
         run: dict[str, Any] = {
             "record": record,

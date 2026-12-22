@@ -1,4 +1,4 @@
-# Training-run records for differentiable RL
+# Learning curves and run records for differentiable RL
 
 One training run is one task, one method and one seed, in a directory of its own. `run_one` trains it, evaluates every checkpoint on held-out start states while it trains, stops it once it has passed, repeats the last evaluation with scaled physics parameters and writes `run_record.json`. `summarize_runs` and `metric_figures` read nothing but those records. `measure_engine` measures the simulation of a task with random actions and needs no training.
 
@@ -10,11 +10,12 @@ All commands run from the repository root in the environment that trains (`impor
 
 | Item | Rule |
 |---|---|
-| Seeds | Five per task and method: 0, 1, 2, 3, 4. |
+| Seeds | Five per task and method. Any five different seeds; all five are reported. |
 | Task and trainer settings | The agent config of the task and method. Rewards and trainer settings may differ between methods. |
 | Evaluation | Outside the training process; `trainer.enable_eval` is `false`, so the training time holds no evaluation. |
 | Checkpoints | The same interval in environment steps for every method of a task (`--checkpoint-steps`). |
-| Evaluation starts | 256 parallel environments reset with seed 777. The first episode of every environment counts and the policy acts deterministically. |
+| Evaluation starts | 256 parallel environments reset with seed 777. The first episode of every environment counts and the policy acts deterministically. Every evaluation builds its own environment, so state a task keeps across resets (a curriculum level, start-state weights) does not pass from one checkpoint to the next. |
+| Evaluation deployment | The gym config of the training, or the task's deployment for evaluation if it has one (`--test-gym-config`; `env.eval.yaml` of the Kuka-Allegro tasks). |
 | Pass | At least 205 of the 256 episodes succeed (80%). Any checkpoint counts. |
 | End of a run | After the first passing checkpoint two more checkpoints are evaluated, then the training is stopped. A run that never passes trains its whole budget. |
 | Timings | Comparable only between runs on an exclusive GPU of the same model. The record keeps the GPU's load at the start of the run. |
@@ -35,6 +36,7 @@ python -m scripts.benchmark.rl.training_runs.run_one runs/cartpole/apg_s0 \
 |---|---|
 | `--resume` | Continue an interrupted run in the same directory from its last checkpoint. Steps and training time carry on; evaluated checkpoints are not evaluated again. For a run whose training had already finished, the trainer starts once more without training, and the missing evaluations, the sweep and the record are made. |
 | `--test-gpu N` | Run the evaluations on another GPU. Without it they share the GPU with the training and slow it down. |
+| `--test-gym-config FILE` | Evaluate and sweep on this gym config instead of the one the training uses. |
 | `--friction` | Sweep every friction coefficient as well as every body mass (tasks with contact). |
 | `--sweep GROUP=F1,F2,...` | Sweep these parameter groups and factors instead. |
 | `--no-sweep` | Skip the parameter sweep. |
@@ -63,7 +65,7 @@ The steps can be run one at a time:
 
 ```bash
 python -m scripts.benchmark.rl.training_runs.collect_run start <run dir>      # right before the training command; add --resumed-from <checkpoint> when it resumes
-python -m scripts.benchmark.rl.training_runs.score_worlds agent.yaml <checkpoint> ... --out-dir tests
+python -m scripts.benchmark.rl.training_runs.score_worlds agent.yaml <checkpoint> ... --out-dir tests   # add --gym-config <file> to evaluate on another deployment
 python -m scripts.benchmark.rl.training_runs.score_worlds agent.yaml <checkpoint> --out-dir sweep --sweep body_mass=0.5,0.6,0.7,0.8,0.9,1.0,1.1,1.2,1.3,1.4,1.5
 python -m scripts.benchmark.rl.training_runs.collect_run record <run dir>
 ```
@@ -84,10 +86,10 @@ The training time of a checkpoint is the time of its file minus the start time o
 | `machine` | `start.json`: the `nvidia-smi` row of the GPU that `trainer.device` is on, before the training started: `gpu_index`, `gpu` (model), `gpu_memory_used_mib`, `gpu_utilization_pct`. |
 | `task_settings` | `num_envs`, `episode_steps`, `physics_dt`, `physics_steps_per_control`, `control_dt` from the two saved configs; `observation_shape`, `action_shape`, `environment`, `gym_config_sha256` from the `metadata` of the last checkpoint. |
 | `train_config` | The whole `configs/train.yaml` as the trainer saved it. A `gym_config` that was given relative to the agent file is an absolute path here. |
-| `steps_per_update`, `budget_steps`, `checkpoint_every_steps`, `trainer_tests_enabled` | Derived from `train_config.trainer`. The budget is what the trainer of the run trains: the differentiable trainer stops at `total_timesteps` if the config has it and after `iterations` updates otherwise; the on-policy trainer runs `iterations` rollouts and does not read `total_timesteps`. One update collects `num_envs` times the rollout length: `update_horizon`, else `segment_length`, else 16 steps for the differentiable trainer; `buffer_size`, else `rollout_steps`, else 2048 steps for the on-policy trainer. |
+| `steps_per_update`, `budget_steps`, `checkpoint_every_steps`, `trainer_tests_enabled` | Derived from `train_config.trainer`. The budget is what the trainer of the run trains: the differentiable trainer stops at `total_timesteps` if the config has it and after `iterations` updates otherwise; the on-policy trainer runs `iterations` rollouts and does not read `total_timesteps`. One update collects `num_envs` times the rollout length: `update_horizon`, else `segment_length`, else 16 steps for the differentiable trainer, times `gradient_accumulation_steps` in the rollout modes `complete` and `checkpointed_bptt`; `buffer_size`, else `rollout_steps`, else 2048 steps for the on-policy trainer. |
 | `segments` | One entry per training process: `run_dir`, `output_dir`, `start_epoch`, `exit_code` (`train.rc`, known for the last process; one that ended before it created its output directory has no entry, and its exit code shows in `end` only), `resumed_from_step`, first and last checkpoint step (`null` for a process that ended before its first checkpoint). A run that was never interrupted has one. |
 | `tests` | One entry per evaluated checkpoint, by step: `step` (checkpoint file name), `train_seconds` (file time minus process start, plus the time of the checkpoint the process resumed from), `success`, `success_rate`, `mean_return`, `mean_length` (`tests/*.json`), the `checkpoint` file, the index `segment` of its process and the result `file`. |
-| `test` | `worlds` and `seed` (every value that occurs among the evaluations, so one each), `pass_count`, `extra_checkpoints_after_pass`. |
+| `test` | `worlds` and `seed` (one value each: `collect_run record` refuses a run whose evaluations or sweeps differ in them), `gym_config` (the gym config the evaluations ran on, `null` for the one of the training), `pass_count`, `extra_checkpoints_after_pass`. |
 | `first_pass` | `step` and `train_seconds` of the first entry of `tests` with `success >= pass_count`, or `null`. |
 | `held_after_pass` | Whether the `extra_checkpoints_after_pass` entries after it passed too; `null` when the run never passed or has fewer entries after it. |
 | `last` | The last entry of `tests`: the checkpoint the run ends with. |
@@ -137,9 +139,10 @@ Each process writes the JSON result and a Markdown report next to it. Wall time 
 
 ## Limits
 
-- The parameter sweep scales every entry of one parameter group of the MuJoCo-Warp differentiable backend. Most tasks declare no physics parameters, so there is no public call for it; `score_worlds.ParameterGroupScale` replaces the parameter binding of the environment's step executor (`env.unwrapped._executor`) for the evaluation and restores it afterwards. Tasks that declare parameters under `env.differentiation.params` can also be evaluated at their bounds with `differentiable_rl.py --eval-ood-corners`.
+- The parameter sweep scales every entry of one parameter group of the MuJoCo-Warp differentiable backend, on top of the values the task has set itself (a randomized mass, friction or gain stays in force). Most tasks declare no physics parameters, so there is no public call for it; `score_worlds.ParameterGroupScale` wraps the parameter binding of the environment's step executor (`env.unwrapped._executor`) for the evaluation. Tasks that declare parameters under `env.differentiation.params` can also be evaluated at their bounds with `differentiable_rl.py --eval-ood-corners`.
+- The sweep does not reach a copy of a parameter that a task keeps for itself. The Kuka-Allegro tasks compute the force that holds their parked objects from their own copy of the object mass, so a mass sweep is not consistent there.
 - Scaling `body_mass` scales the mass entries. Whether the backend rescales rotational inertia with them is not checked.
 - Peak memory of a training run is not recorded.
 - Tasks with camera observations are not covered: like the evaluation of `differentiable_rl.py`, `score_worlds` and `measure_engine` build the environment without a renderer.
 - A run is one training process on one GPU. With distributed training (several ranks) the steps per update and the budget derived from the config would be too small.
-- Up to `--batch` checkpoints are evaluated by one process, so a run can be told to stop a few checkpoints late; their evaluations go to `tests_beyond/` and the record ends at the right checkpoint.
+- Up to `--batch` checkpoints are evaluated by one process, each in an environment of its own, so a run can be told to stop a few checkpoints late; their evaluations go to `tests_beyond/` and the record ends at the right checkpoint.

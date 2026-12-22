@@ -22,8 +22,14 @@ parallel environments reset with ``--seed``. The first episode of every
 environment counts (``episode_allocation="balanced"``), the policy acts
 deterministically, the observation normalizer saved in the checkpoint is
 applied, and success is the task's own ``info["success"]`` at the step the
-episode ends. The environment is built once and reset with the same seed
-before every evaluation, so all checkpoints see the same start states.
+episode ends. Every evaluation builds its own environment and resets it with
+the same seed, so all checkpoints see the same start states: a task may keep
+state across resets (a curriculum level, start-state weights that follow the
+outcome of earlier episodes), and that state must not pass from one evaluation
+to the next.
+
+``--gym-config`` evaluates on another deployment of the task than the one the
+agent config trains on, for tasks that have a deployment for evaluation.
 
 ``--sweep GROUP=F1,F2,...`` repeats the evaluation with every entry of one
 physics parameter group (``body_mass``, ``geom_friction``, ...) multiplied by
@@ -39,12 +45,11 @@ Run: python -m scripts.benchmark.rl.training_runs.score_worlds <agent.yaml> <che
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 import json
 import os
 from pathlib import Path
 import time
-from types import SimpleNamespace
 from typing import Any
 
 import torch
@@ -78,15 +83,63 @@ def result_name(checkpoint: Path, group: str | None, factor: float) -> str:
     return checkpoint.stem + (f"__{group}_x{factor:g}" if group else "")
 
 
+class _ScaledStepParameters:
+    """Step parameters of a task with every entry of one group scaled.
+
+    Stands in for the parameter binding of a task's transition. The parameters
+    the task itself has set stay as they are, in the scaled group and in every
+    other group; calls other than :meth:`build_step_params` go to the task's
+    binding.
+    """
+
+    def __init__(self, binding: Any, dynamics: Any, group: str, factor: float) -> None:
+        self._binding = binding
+        self._dynamics = dynamics
+        self._group = group
+        self._factor = float(factor)
+        defaults = dynamics.param_spec.defaults((group,), batched=False)[group]
+        defaults = defaults.detach().to(
+            device=torch.device(dynamics.device), dtype=torch.float32
+        )
+        self.rows = int(defaults.shape[0])
+        worlds = int(dynamics.worlds)
+        # The values of a task that sets none of the group, one per row and
+        # environment, as ``param_spec.patch`` takes them.
+        self._nominal = {
+            row: defaults[row].expand(worlds, *defaults[row].shape) * self._factor
+            for row in range(self.rows)
+        }
+
+    def build_step_params(
+        self, overrides: Mapping[str, torch.Tensor] | None = None
+    ) -> Mapping[str, torch.Tensor]:
+        """Return the task's step parameters with the group scaled."""
+        own = self._binding.build_step_params(overrides)
+        base = self._dynamics.parameters() if own is None else own
+        if self._group in base:
+            # The task has set entries of the group: its tensor holds every
+            # row, with the nominal value where the task set none.
+            scaled = dict(base)
+            scaled[self._group] = base[self._group] * self._factor
+            return scaled
+        return self._dynamics.param_spec.patch(
+            base=base, **{self._group: self._nominal}
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._binding, name)
+
+
 class ParameterGroupScale:
     """Scale every entry of one physics parameter group of a differentiable task.
 
     ``DifferentiableEnv.set_physics_params`` reaches the parameters a task
     declares under ``env.differentiation.params``. A sweep scales a whole
-    group whether the task declares it or not, so this helper binds every row
-    of the group on the task's functional dynamics and lets the transition use
-    that binding for the evaluation. :meth:`restore` puts the task's own
-    binding back.
+    group whether the task declares it or not, so this helper lets the
+    transition take its step parameters from the task's own binding with the
+    group scaled on top: values the task has set (a randomized mass, friction
+    or gain) stay in force and are scaled where they belong to the group.
+    :meth:`restore` puts the task's own binding back.
 
     Args:
         env: A ``DifferentiableEnv`` task in ``dynamics`` mode.
@@ -102,7 +155,6 @@ class ParameterGroupScale:
             )
         self._transition = transition
         self._task_binding = transition.binding
-        self._bindings: dict[str, tuple[Any, dict[str, torch.Tensor], int]] = {}
 
     def apply(self, group: str, factor: float) -> int:
         """Multiply every entry of ``group`` by ``factor`` for the following steps.
@@ -110,30 +162,13 @@ class ParameterGroupScale:
         Returns:
             The number of scaled entries per environment.
         """
-        from embodichain.lab._mujoco_parameters import (
-            DiffMuJoCoParamBinding,
-            DiffPhysicsParamSpec,
-        )
-
-        if group not in self._bindings:
-            dynamics = self._transition.service
-            defaults = dynamics.param_spec.defaults((group,), batched=False)
-            rows = int(defaults[group].shape[0])
-            specs = tuple(
-                DiffPhysicsParamSpec(group=group, entity=row, name=f"{group}:{row}")
-                for row in range(rows)
-            )
-            binding = DiffMuJoCoParamBinding(dynamics, SimpleNamespace(params=specs))
-            nominal = binding.default_physics_params(batched=True)
-            self._bindings[group] = (binding, nominal, rows)
-        binding, nominal, rows = self._bindings[group]
-        binding.set_physics_params(
-            {name: value * factor for name, value in nominal.items()}
+        scaled = _ScaledStepParameters(
+            self._task_binding, self._transition.service, group, factor
         )
         # The transition asks its binding for the step parameters at every
         # control step.
-        self._transition.binding = binding
-        return rows
+        self._transition.binding = scaled
+        return scaled.rows
 
     def restore(self) -> None:
         """Put the task's own parameter binding back."""
@@ -232,6 +267,51 @@ def evaluate_policy(
     }
 
 
+def _register_tasks() -> None:
+    """Make the task environments of the installed packages known to Gym."""
+    from embodichain.lab.gym.utils.registration import (
+        discover_task_packages,
+        execute_init_hooks,
+    )
+
+    discover_task_packages()
+    execute_init_hooks()
+
+
+def _open_runtime(
+    config: dict[str, Any],
+    *,
+    config_dir: Path,
+    worlds: int,
+    seed: int,
+    device: torch.device,
+) -> Any:
+    """Build the task with ``worlds`` environments and the policy of ``config``."""
+    from embodichain.learning.rl.runtime import build_gym_policy_runtime
+
+    return build_gym_policy_runtime(
+        config,
+        device=device,
+        simulation_device=device,
+        num_envs=worlds,
+        headless=True,
+        renderer="no-render",
+        gpu_id=(
+            device.index if device.type == "cuda" and device.index is not None else 0
+        ),
+        seed=seed,
+        config_dir=config_dir,
+    )
+
+
+def _close_runtime(runtime: Any) -> None:
+    """Close an environment and release what the simulation holds for it."""
+    from embodichain.lab.sim.sim_manager import SimulationManager
+
+    runtime.close()
+    SimulationManager.flush_cleanup_queue()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Evaluate the given checkpoints and write one JSON per evaluation."""
     parser = argparse.ArgumentParser(
@@ -240,6 +320,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("agent", type=Path, help="training config of the run")
     parser.add_argument("checkpoints", type=Path, nargs="+")
     parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument(
+        "--gym-config",
+        type=Path,
+        help="gym config to evaluate on instead of the one the agent config trains on",
+    )
     parser.add_argument("--worlds", type=int, default=256)
     parser.add_argument("--seed", type=int, default=777)
     parser.add_argument("--device", default="cuda:0")
@@ -264,53 +349,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not pending:
         return 0
 
-    from embodichain.lab.gym.utils.registration import (
-        discover_task_packages,
-        execute_init_hooks,
-    )
-    from embodichain.lab.sim.sim_manager import SimulationManager
-    from embodichain.learning.rl.runtime import build_gym_policy_runtime
     from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
 
-    discover_task_packages()
-    execute_init_hooks()
+    _register_tasks()
     agent = resolve_config_path(args.agent).resolve()
     config = load_config(str(agent))
-    device = torch.device(args.device)
-    if device.type == "cuda":
-        torch.cuda.set_device(device)
-    runtime = build_gym_policy_runtime(
-        config,
-        device=device,
-        simulation_device=device,
-        num_envs=args.worlds,
-        headless=True,
-        renderer="no-render",
-        gpu_id=(
-            device.index if device.type == "cuda" and device.index is not None else 0
-        ),
-        seed=args.seed,
-        config_dir=agent.parent,
-    )
-    try:
-        scale = (
-            ParameterGroupScale(runtime.env)
-            if any(group for _, group, _ in pending)
-            else None
+    if args.gym_config is not None:
+        config["trainer"]["gym_config"] = str(
+            resolve_config_path(args.gym_config).resolve()
         )
-        loaded: Path | None = None
-        transform: Callable[[torch.Tensor], torch.Tensor] | None = None
-        for checkpoint, group, factor in pending:
-            if checkpoint != loaded:
-                transform = load_checkpoint(runtime.policy, checkpoint, device)
-                loaded = checkpoint
+    device = torch.device(args.device)
+    if device.type == "cuda" and device.index is not None:
+        torch.cuda.set_device(device)
+    for checkpoint, group, factor in pending:
+        # A new environment for every evaluation: state a task keeps across
+        # resets must not reach the next checkpoint or the next factor.
+        runtime = _open_runtime(
+            config,
+            config_dir=agent.parent,
+            worlds=args.worlds,
+            seed=args.seed,
+            device=device,
+        )
+        try:
+            transform = load_checkpoint(runtime.policy, checkpoint, device)
+            rows = ParameterGroupScale(runtime.env).apply(group, factor) if group else 0
             started = time.perf_counter()
-            rows = 0
-            if scale is not None:
-                scale.restore()
-                if group:
-                    rows = scale.apply(group, factor)
             metrics = evaluate_policy(
                 runtime.policy,
                 runtime.env,
@@ -319,36 +384,36 @@ def main(argv: Sequence[str] | None = None) -> int:
                 device=device,
                 observation_transform=transform,
             )
-            result = {
-                "task": runtime.env_id,
-                "agent": str(args.agent),
-                "checkpoint": str(checkpoint),
-                "worlds": args.worlds,
-                "seed": args.seed,
-                "group": group,
-                "factor": factor,
-                "scaled_rows": rows,
-                **metrics,
-                "seconds": round(time.perf_counter() - started, 1),
-            }
-            out = args.out_dir / f"{result_name(checkpoint, group, factor)}.json"
-            # In one step: a process stopped half-way leaves no cut-off file
-            # behind for run_one, which reads every result of the directory.
-            partial = out.with_name(out.name + ".partial")
-            partial.write_text(json.dumps(result), encoding="utf-8")
-            os.replace(partial, out)
-            summary = {
-                key: value
-                for key, value in result.items()
-                if key not in ("per_world", "agent")
-            }
-            summary["checkpoint"] = checkpoint.name
-            print("SCORE " + json.dumps(summary), flush=True)
-        if scale is not None:
-            scale.restore()
-    finally:
-        runtime.close()
-        SimulationManager.flush_cleanup_queue()
+            seconds = round(time.perf_counter() - started, 1)
+            task = runtime.env_id
+        finally:
+            _close_runtime(runtime)
+        result = {
+            "task": task,
+            "agent": str(args.agent),
+            "gym_config": None if args.gym_config is None else str(args.gym_config),
+            "checkpoint": str(checkpoint),
+            "worlds": args.worlds,
+            "seed": args.seed,
+            "group": group,
+            "factor": factor,
+            "scaled_rows": rows,
+            **metrics,
+            "seconds": seconds,
+        }
+        out = args.out_dir / f"{result_name(checkpoint, group, factor)}.json"
+        # In one step: a process stopped half-way leaves no cut-off file
+        # behind for run_one, which reads every result of the directory.
+        partial = out.with_name(out.name + ".partial")
+        partial.write_text(json.dumps(result), encoding="utf-8")
+        os.replace(partial, out)
+        summary = {
+            key: value
+            for key, value in result.items()
+            if key not in ("per_world", "agent")
+        }
+        summary["checkpoint"] = checkpoint.name
+        print("SCORE " + json.dumps(summary), flush=True)
     return 0
 
 

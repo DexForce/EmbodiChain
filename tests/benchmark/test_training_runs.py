@@ -23,7 +23,7 @@ import os
 import signal
 import time
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -31,7 +31,13 @@ import pytest
 import torch
 import yaml
 
-from scripts.benchmark.rl.training_runs import collect_run, run_one, summarize_runs
+from scripts.benchmark.rl.training_runs import (
+    collect_run,
+    metric_figures,
+    run_one,
+    score_worlds,
+    summarize_runs,
+)
 from scripts.benchmark.rl.training_runs.collect_run import build_record
 from scripts.benchmark.rl.training_runs.tb_summary import summarize_files
 
@@ -255,10 +261,23 @@ _ON_POLICY = "embodichain.learning.rl.utils.trainer.Trainer"
         (_ON_POLICY, {"buffer_size": 10}, 200, "budget"),
         (_ON_POLICY, {"rollout_steps": 10}, 200, "budget"),
         (_ON_POLICY, {}, 2 * 10 * 2048, "stopped_before_pass"),
+        # Without total_timesteps it runs its 2 iterations, each of them two
+        # accumulated rollouts of 10 envs x 10 steps.
+        (
+            "embodichain.learning.rl.differentiable_trainer.DifferentiableTrainer",
+            {
+                "update_horizon": 10,
+                "total_timesteps": None,
+                "rollout_mode": "full_bptt",
+                "gradient_accumulation_steps": 2,
+            },
+            400,
+            "stopped_before_pass",
+        ),
     ],
 )
 def test_record_budget_is_what_the_trainer_of_the_run_trains(
-    tmp_path: Path, trainer_type: str, rollout: dict[str, int], budget: int, end: str
+    tmp_path: Path, trainer_type: str, rollout: dict[str, Any], budget: int, end: str
 ) -> None:
     _write_run(
         tmp_path,
@@ -454,6 +473,25 @@ def test_stop_step_is_two_checkpoints_after_first_pass(
         ({"rollout_steps": 32}, 4),
         ({"update_horizon": 64}, 2),
         ({"update_horizon": 16}, 8),
+        # One update of these rollout modes collects two rollouts of 16 steps.
+        (
+            {
+                "update_horizon": 16,
+                "rollout_mode": "complete",
+                "gradient_accumulation_steps": 2,
+            },
+            4,
+        ),
+        (
+            {
+                "update_horizon": 16,
+                "rollout_mode": "checkpointed",
+                "gradient_accumulation_steps": 2,
+            },
+            4,
+        ),
+        # The segmented trainer does not read the setting.
+        ({"update_horizon": 16, "gradient_accumulation_steps": 2}, 8),
     ],
 )
 def test_prepare_agent_config_gives_methods_the_same_checkpoint_interval(
@@ -487,6 +525,7 @@ def test_prepare_agent_config_gives_methods_the_same_checkpoint_interval(
         run_one.prepare_agent_config(config, checkpoint_steps=500_000)
     for name in rollout:
         del config["trainer"][name]
+    config["trainer"].pop("rollout_mode", None)
     with pytest.raises(ValueError, match="rollout length"):
         run_one.prepare_agent_config(config, checkpoint_steps=524_288)
 
@@ -530,7 +569,12 @@ def _stub_run(
             os.utime(path, (saved, saved))
 
     save(0, existing)
-    seen: dict[str, Any] = {"training": None, "evaluation_gpus": set(), "scored": []}
+    seen: dict[str, Any] = {
+        "training": None,
+        "evaluation_gpus": set(),
+        "scored": [],
+        "deployments": [],
+    }
 
     def deliver(moment: str) -> None:
         if signal_while == moment and not seen.get("signalled"):
@@ -563,6 +607,11 @@ def _stub_run(
         tool, arguments = command[2].rsplit(".", 1)[-1], command[3:]
         if tool == "score_worlds":
             seen["evaluation_gpus"].add(options["env"].get("CUDA_VISIBLE_DEVICES"))
+            seen["deployments"].append(
+                arguments[arguments.index("--gym-config") + 1]
+                if "--gym-config" in arguments
+                else None
+            )
             out = Path(arguments[arguments.index("--out-dir") + 1])
             out.mkdir(exist_ok=True)
             sweeps = [
@@ -641,6 +690,34 @@ def test_run_one_stops_training_after_pass_and_sweeps_its_last_checkpoint(
         "geom_friction",
     }
     assert result["evaluation_gpus"] == {"2"}
+    assert set(result["deployments"]) == {None}
+
+
+def test_run_one_evaluates_and_sweeps_on_the_deployment_it_is_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A file is found from the run directory, where the evaluations run; a
+    # repository-style config path is passed on as it is.
+    deployment = tmp_path / "env.eval.yaml"
+    deployment.write_text("id: Stub-v1\n")
+    monkeypatch.chdir(tmp_path)
+    for given, passed in (
+        ("env.eval.yaml", str(deployment)),
+        ("embodichain/extensions/tasks/configs/stub/env.eval.yaml", None),
+    ):
+        run = tmp_path / f"run_{passed is None}"
+        run.mkdir()
+        result = _stub_run(
+            monkeypatch,
+            run,
+            [256, 256, 256],
+            ["--test-gym-config", given],
+            training_finished=True,
+        )
+
+        # The three checkpoints in one batch, then the sweep.
+        assert result["deployments"] == [passed or given] * 2
+        assert len(result["sweep"]) == 11
 
 
 def test_run_one_resumes_from_the_checkpoint_with_the_most_steps(
@@ -733,6 +810,251 @@ def test_run_one_does_not_train_from_scratch_over_existing_checkpoints(
         _stub_run(
             monkeypatch, tmp_path, [0] * 3, [], training_finished=True, existing=3
         )
+
+
+class _StubDynamics:
+    """Parameter side of a functional dynamics with two worlds.
+
+    Like the backend, :meth:`parameters` holds only the groups that were set,
+    and ``param_spec.patch`` returns a group as one tensor over all of its
+    rows, with the nominal value in the rows that were not given.
+    """
+
+    device = "cpu"
+    worlds = 2
+
+    def __init__(self) -> None:
+        nominal = {
+            "body_mass": torch.tensor([1.0, 2.0, 4.0]),
+            "geom_friction": torch.tensor([0.5, 1.0]),
+            "dof_damping": torch.tensor([0.1]),
+        }
+
+        def patch(base: Any, **groups: dict[int, torch.Tensor]) -> dict[str, Any]:
+            patched = dict(base)
+            for group, rows in groups.items():
+                values = nominal[group].expand(self.worlds, -1).clone()
+                for row, value in rows.items():
+                    values[:, row] = value
+                patched[group] = values
+            return patched
+
+        self.param_spec = SimpleNamespace(
+            defaults=lambda groups, batched: {g: nominal[g] for g in groups},
+            patch=patch,
+            index=lambda group, entity: entity,
+        )
+
+    def parameters(self) -> Any:
+        return MappingProxyType({})
+
+
+def _stub_task(randomized: bool) -> tuple[SimpleNamespace, Any, dict[str, Any]]:
+    """Return an environment, its own parameter binding and what the task set."""
+    dynamics = _StubDynamics()
+    own = (
+        dynamics.param_spec.patch(
+            dynamics.parameters(),
+            # One mass and one friction coefficient drawn per world.
+            body_mass={2: torch.tensor([3.0, 5.0])},
+            geom_friction={0: torch.tensor([0.6, 0.9])},
+        )
+        if randomized
+        else None
+    )
+    calls: list[Any] = []
+    binding = SimpleNamespace(
+        build_step_params=lambda overrides=None: own,
+        set_physics_params=calls.append,
+        calls=calls,
+    )
+    transition = SimpleNamespace(service=dynamics, binding=binding)
+    return SimpleNamespace(_executor=transition), binding, own
+
+
+def test_sweep_scales_a_group_on_top_of_what_the_task_has_set() -> None:
+    env, binding, own = _stub_task(randomized=True)
+    scale = score_worlds.ParameterGroupScale(env)
+
+    assert scale.apply("body_mass", 2.0) == 3
+    stepped = env._executor.binding.build_step_params()
+
+    # The mass the task drew per world is scaled, not its nominal value, and
+    # the friction it drew stays in force.
+    torch.testing.assert_close(
+        stepped["body_mass"], torch.tensor([[2.0, 4.0, 6.0], [2.0, 4.0, 10.0]])
+    )
+    assert stepped["geom_friction"] is own["geom_friction"]
+
+    # A group the task did not set starts from its nominal values.
+    assert scale.apply("dof_damping", 0.5) == 1
+    stepped = env._executor.binding.build_step_params()
+    torch.testing.assert_close(stepped["dof_damping"], torch.tensor([[0.05], [0.05]]))
+    assert stepped["body_mass"] is own["body_mass"]
+    assert stepped["geom_friction"] is own["geom_friction"]
+
+    # The task still reaches its own binding, and gets it back afterwards.
+    env._executor.binding.set_physics_params("drawn at a reset")
+    assert binding.calls == ["drawn at a reset"]
+    scale.restore()
+    assert env._executor.binding is binding
+
+
+def test_sweep_of_a_task_without_parameters_scales_the_nominal_values() -> None:
+    env, _, _ = _stub_task(randomized=False)
+
+    assert score_worlds.ParameterGroupScale(env).apply("geom_friction", 1.5) == 2
+    stepped = env._executor.binding.build_step_params()
+
+    assert set(stepped) == {"geom_friction"}
+    torch.testing.assert_close(
+        stepped["geom_friction"], torch.tensor([[0.75, 1.5], [0.75, 1.5]])
+    )
+
+
+@pytest.mark.parametrize("deployment", [None, "env.eval.yaml"])
+def test_every_evaluation_runs_in_an_environment_of_its_own(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, deployment: str | None
+) -> None:
+    (tmp_path / "agent.yaml").write_text("trainer: {gym_config: env.yaml}\n")
+    (tmp_path / "env.eval.yaml").write_text("id: Stub-v1\n")
+    monkeypatch.chdir(tmp_path)
+    opened: list[SimpleNamespace] = []
+
+    def open_runtime(config: dict[str, Any], **options: Any) -> SimpleNamespace:
+        env, _, _ = _stub_task(randomized=False)
+        # A task that keeps state across resets, as a curriculum does: the
+        # more episodes this environment has played, the easier its starts.
+        env.played = 0
+        runtime = SimpleNamespace(
+            env=env,
+            policy=None,
+            env_id="Stub-v1",
+            gym_config=config["trainer"]["gym_config"],
+            closed=False,
+        )
+        opened.append(runtime)
+        return runtime
+
+    def evaluate(policy: Any, env: Any, **options: Any) -> dict[str, Any]:
+        env.played += 1
+        return {"success": 100 * env.played}
+
+    monkeypatch.setattr(score_worlds, "_register_tasks", lambda: None)
+    monkeypatch.setattr(score_worlds, "_open_runtime", open_runtime)
+    monkeypatch.setattr(
+        score_worlds, "_close_runtime", lambda runtime: setattr(runtime, "closed", True)
+    )
+    monkeypatch.setattr(score_worlds, "load_checkpoint", lambda *args: None)
+    monkeypatch.setattr(score_worlds, "evaluate_policy", evaluate)
+
+    arguments = ["agent.yaml", "a_step_100.pt", "b_step_200.pt", "--out-dir", "out"]
+    arguments += ["--device", "cpu", "--sweep", "body_mass=0.5,1.0"]
+    if deployment:
+        arguments += ["--gym-config", deployment]
+    assert score_worlds.main(arguments) == 0
+
+    results = [json.loads(p.read_text()) for p in sorted(Path("out").glob("*.json"))]
+    # Two checkpoints times two factors, none of them in a used environment.
+    assert len(results) == len(opened) == 4
+    assert all(runtime.closed for runtime in opened)
+    assert {result["success"] for result in results} == {100}
+    assert {result["gym_config"] for result in results} == {deployment}
+    expected = str((tmp_path / deployment).resolve()) if deployment else "env.yaml"
+    assert {runtime.gym_config for runtime in opened} == {expected}
+
+
+@pytest.mark.parametrize(
+    ("setting", "other", "message"),
+    [
+        ("worlds", 64, "numbers of environments"),
+        ("seed", 1, "seeds"),
+        ("gym_config", "env.eval.yaml", "gym configs"),
+    ],
+)
+@pytest.mark.parametrize("directory", ["tests", "sweep"])
+def test_record_refuses_evaluations_that_do_not_share_their_settings(
+    tmp_path: Path, setting: str, other: Any, message: str, directory: str
+) -> None:
+    _write_run(
+        tmp_path,
+        processes=[(1000.0, "stub_a", {100: 1010.0, 200: 1020.0})],
+        evaluations={100: ("stub_a", 60), 200: ("stub_a", 256)},
+        exit_code=0,
+        budget=200,
+    )
+    result = json.loads((tmp_path / "tests" / "stub_step_200.json").read_text())
+    assert build_record([tmp_path])["test"]["gym_config"] is None
+    result[setting] = other
+    if directory == "sweep":
+        # 60 of 64 episodes would read as 23% beside evaluations of 256.
+        result.update(group="body_mass", factor=1.0, success=60)
+        (tmp_path / "sweep").mkdir()
+    name = "stub_step_200.json"
+    (tmp_path / directory / name).write_text(json.dumps(result))
+
+    with pytest.raises(ValueError, match=message):
+        build_record([tmp_path])
+
+
+def test_record_names_the_deployment_its_evaluations_ran_on(tmp_path: Path) -> None:
+    _write_run(
+        tmp_path,
+        processes=[(1000.0, "stub_a", {100: 1010.0})],
+        evaluations={100: ("stub_a", 256)},
+        exit_code=0,
+        budget=100,
+    )
+    path = tmp_path / "tests" / "stub_step_100.json"
+    path.write_text(
+        json.dumps({**json.loads(path.read_text()), "gym_config": "env.eval.yaml"})
+    )
+
+    assert build_record([tmp_path])["test"]["gym_config"] == "env.eval.yaml"
+
+
+def test_summary_refuses_a_record_with_two_numbers_of_environments(
+    tmp_path: Path,
+) -> None:
+    record = _record({"algorithm": {"name": "apg"}}, 0, [(100, 1.0, 60)], budget=100)
+    record["test"]["worlds"] = [64, 256]
+    path = tmp_path / "run_record.json"
+    path.write_text(json.dumps(record))
+
+    with pytest.raises(ValueError, match="different numbers of environments"):
+        summarize_runs.load([path])
+
+
+def test_figures_of_a_task_stay_below_the_output_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drawn: list[Path] = []
+    monkeypatch.setattr(
+        metric_figures,
+        "draw_engine_figures",
+        lambda measurements, directory: drawn.append(directory) or [],
+    )
+    out = tmp_path / "figures"
+    names = ("../../outside", "/elsewhere/DiffStub-v1", "DiffCartPole-v1")
+    files = []
+    for index, name in enumerate(names):
+        files.append(tmp_path / f"engine_{index}.json")
+        files[-1].write_text(json.dumps({"task": name}))
+
+    arguments = ["--out", str(out), "--engine", *map(str, files)]
+    assert metric_figures.main(arguments) == 0
+
+    assert sorted(drawn) == [
+        out / "CartPole",
+        out / "elsewhere_DiffStub",
+        out / "outside",
+    ]
+    assert metric_figures._file_name("a/../../b") == "a_.._.._b"
+    assert metric_figures._file_name("..") == "unnamed"
+    # Two tasks that would share a directory are not drawn over each other.
+    files[0].write_text(json.dumps({"task": "elsewhere_DiffStub"}))
+    with pytest.raises(SystemExit, match="separate calls"):
+        metric_figures.main(arguments)
 
 
 def test_trainer_log_summary_leaves_out_updates_after_the_last_evaluation(

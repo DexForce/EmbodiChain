@@ -119,13 +119,28 @@ def checkpoint_files(output: Path) -> list[Path]:
     )
 
 
+def _rollouts_per_update(trainer: Mapping[str, Any]) -> int:
+    """Return the rollouts one update of the differentiable trainer collects.
+
+    ``FullBPTTStrategy`` and ``CheckpointedBPTTStrategy`` accumulate the
+    gradient of ``gradient_accumulation_steps`` rollouts into one update; the
+    other rollout modes do not read the setting.
+    """
+    mode = str(trainer.get("rollout_mode", "segmented")).strip().lower()
+    if mode not in ("complete", "full_bptt", "checkpointed_bptt", "checkpointed"):
+        return 1
+    return int(trainer.get("gradient_accumulation_steps") or 1)
+
+
 def steps_per_update(trainer: Mapping[str, Any], on_policy: bool | None = None) -> int:
     """Return the environment steps one update of a trainer config collects.
 
     ``num_envs`` times the rollout length, as ``embodichain.learning.rl.train``
     reads it for a Gym task: ``update_horizon``, else ``segment_length``, else
     16 for the differentiable trainer; ``buffer_size``, else ``rollout_steps``,
-    else 2048 for the on-policy trainer.
+    else 2048 for the on-policy trainer. The differentiable trainer collects
+    ``gradient_accumulation_steps`` rollouts per update in the rollout modes
+    ``complete`` and ``checkpointed_bptt``.
 
     Args:
         trainer: The ``trainer`` block of a training config.
@@ -135,13 +150,11 @@ def steps_per_update(trainer: Mapping[str, Any], on_policy: bool | None = None) 
     """
     horizon = trainer.get("update_horizon") or trainer.get("segment_length")
     buffer = trainer.get("buffer_size") or trainer.get("rollout_steps")
-    if on_policy is None:
-        length = horizon or buffer or 0
-    elif on_policy:
-        length = buffer or 2048
+    if on_policy or (on_policy is None and not horizon):
+        length = int(buffer or (2048 if on_policy else 0))
     else:
-        length = horizon or 16
-    return int(trainer["num_envs"]) * int(length)
+        length = int(horizon or 16) * _rollouts_per_update(trainer)
+    return int(trainer["num_envs"]) * length
 
 
 def budget_steps(trainer: Mapping[str, Any], on_policy: bool | None = False) -> int:
@@ -471,8 +484,14 @@ def gather(
 
     Returns:
         ``segments``, ``checkpoints``, ``tests`` (ordered by step), ``sweeps``
-        (by parameter group), the evaluation ``worlds`` and ``seeds`` that
-        occur, the index ``first`` of the first passing evaluation and ``held``.
+        (by parameter group), the evaluation ``worlds``, ``seeds`` and
+        ``gym_configs`` that occur (one each), the index ``first`` of the
+        first passing evaluation and ``held``.
+
+    Raises:
+        ValueError: The run has no checkpoint or no evaluation, or its
+            evaluations differ in the number of environments, the seed or the
+            gym config: their success counts are then not comparable.
     """
     runs = [run.resolve() for run in run_dirs]
     home = runs[0]
@@ -491,6 +510,7 @@ def gather(
     sweeps: dict[str, list[dict[str, Any]]] = {}
     worlds: set[int] = set()
     seeds: set[int] = set()
+    gym_configs: set[str | None] = set()
     for directory in (tests_dir or home / "tests", sweep_dir or home / "sweep"):
         if not directory.is_dir():
             continue
@@ -502,6 +522,7 @@ def gather(
                 continue
             worlds.add(int(result["worlds"]))
             seeds.add(int(result["seed"]))
+            gym_configs.add(result.get("gym_config"))
             if result.get("group"):
                 sweeps.setdefault(result["group"], []).append(
                     {
@@ -532,6 +553,17 @@ def gather(
         rows.sort(key=lambda s: (s["step"], s["factor"]))
     if not tests:
         raise ValueError(f"{home}: no evaluation of any of its checkpoints.")
+    for what, values in (
+        ("numbers of environments", worlds),
+        ("seeds", seeds),
+        ("gym configs", gym_configs),
+    ):
+        if len(values) > 1:
+            raise ValueError(
+                f"{home}: its evaluations and sweeps use different {what} "
+                f"({sorted(values, key=str)}), so their success counts cannot be "
+                "compared. Evaluate all of them with the same settings."
+            )
     first = next((i for i, t in enumerate(tests) if t["success"] >= pass_count), None)
     after = (
         tests[first + 1 : first + 1 + extra_checkpoints] if first is not None else []
@@ -549,6 +581,7 @@ def gather(
         "sweeps": sweeps,
         "worlds": worlds,
         "seeds": seeds,
+        "gym_configs": gym_configs,
         "first": first,
         "held": held,
     }
@@ -736,6 +769,7 @@ def build_record(
         "test": {
             "worlds": sorted(gathered["worlds"]),
             "seed": sorted(gathered["seeds"]),
+            "gym_config": next(iter(gathered["gym_configs"])),
             "pass_count": pass_count,
             "extra_checkpoints_after_pass": extra_checkpoints,
         },

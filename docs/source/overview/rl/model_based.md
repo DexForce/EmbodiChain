@@ -582,7 +582,9 @@ the steps and time to the first pass as a table with the range over seeds.
 `measure_engine` adds the simulation throughput, the memory of a rollout and
 its backward pass, and a finite-difference check of the gradient. The rules of
 a run, the fields of the record and the source of every number are listed in
-`scripts/benchmark/rl/training_runs/README.md`.
+`scripts/benchmark/rl/training_runs/README.md`. For a task with a deployment
+for evaluation, such as `env.eval.yaml` of the Kuka-Allegro tasks, pass it
+with `--test-gym-config`.
 
 (rl-apg-pointmass)=
 ## Isaac Lab task ports

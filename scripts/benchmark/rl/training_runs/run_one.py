@@ -40,7 +40,9 @@ evaluated. ``--resume`` continues an interrupted run in the same directory
 from its last checkpoint: steps and training time carry on and evaluated
 checkpoints are not evaluated again. ``--test-gpu`` puts the evaluations on
 another card; without it they share the card with the training and slow it
-down. Stopping this command stops its training and its evaluation as well.
+down. ``--test-gym-config`` evaluates on another deployment of the task than
+the training one, for tasks that have a deployment for evaluation. Stopping
+this command stops its training and its evaluation as well.
 The exit code is non-zero when a step could not run or the training failed;
 a training that failed after its first checkpoint still gets its record.
 
@@ -195,6 +197,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--test-gpu", help="CUDA_VISIBLE_DEVICES of the evaluation processes"
     )
+    parser.add_argument(
+        "--test-gym-config",
+        type=Path,
+        help="gym config the evaluations run on instead of the training one",
+    )
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--commit", help="commit of a tree that is not a git checkout")
     args = parser.parse_args(arguments)
@@ -237,6 +244,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.test_gpu:
         test_environment["CUDA_VISIBLE_DEVICES"] = args.test_gpu
     commit = ["--commit", args.commit] if args.commit else []
+    # A path relative to where run_one was started still has to be found from
+    # the run directory, where the evaluation processes run.
+    test_gym_config = (
+        []
+        if args.test_gym_config is None
+        else [
+            "--gym-config",
+            str(
+                args.test_gym_config.resolve()
+                if args.test_gym_config.exists()
+                else args.test_gym_config
+            ),
+        ]
+    )
 
     def tool(name: str, *more: str, **options: Any) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -301,6 +322,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 *relative,
                 "--out-dir",
                 str(directory),
+                *test_gym_config,
                 *more,
                 stdout=log,
                 stderr=subprocess.STDOUT,
