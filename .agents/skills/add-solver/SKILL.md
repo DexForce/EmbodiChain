@@ -61,7 +61,7 @@ File: `embodichain/lab/sim/motion/solvers/<name>_solver.py`
 
 Required pieces (mirror `ur_solver.py`):
 
-- Apache 2.0 copyright header (the 15-line block).
+- [Default Apache-2.0 header](../../../CONTRIBUTING.md#licensing-contributions) with the file's creation year.
 - `from __future__ import annotations` after the header.
 - A `@configclass` config class `<Name>SolverCfg(SolverCfg)`:
   - Fields for any robot-specific parameters (DH params, OPW params, etc.).
@@ -84,10 +84,8 @@ Required pieces (mirror `ur_solver.py`):
 Template:
 
 ```python
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-# ... (full Apache 2.0 header) ...
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 

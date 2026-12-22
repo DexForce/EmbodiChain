@@ -5,9 +5,22 @@ Thank you for your interest in contributing to EmbodiChain! We welcome contribut
 ## Licensing contributions
 
 Submit code you are authorized to contribute under the [Apache License 2.0](LICENSE).
-Keep applicable copyright and attribution notices on existing code. For new
-files, use the Apache header with the actual copyright holder and year.
-Contributing a change does not by itself transfer copyright to DexForce.
+For new, original source files, including extensions, examples, tests and
+benchmarks, use this header by default. Use the year the file was created
+and the comment syntax of the language.
+
+```python
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+```
+
+`The EmbodiChain Project Developers` collectively credits the people and
+organizations [contributing to EmbodiChain](CONTRIBUTORS.md). Copyright
+remains with the respective rights holders. Contributors may identify a
+specific rights holder when appropriate.
+
+Leave existing file headers unchanged. Preserve all applicable copyright,
+license and attribution notices when importing or adapting third-party code.
 
 When including third-party code, models, or assets, identify the source,
 license and required notices in your pull request. For integrations with the

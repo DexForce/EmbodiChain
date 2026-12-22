@@ -77,33 +77,17 @@ LC_ALL=C.UTF-8 LANG=C.UTF-8 python -m sphinx -b dummy docs/source docs/build/doc
 
 ### 4. Check Apache 2.0 Copyright Header
 
-For new Apache-licensed Python files, use the applicable holder and years.
-The example below is for DexForce-owned files. Preserve existing copyrights
-and third-party license notices. Check that the Apache header starts with
-
-```
-# ----------------------------------------------------------------------------
-```
-
-The full header template:
+For new, original Python files, check the default header against the
+[contribution guidelines](../../../CONTRIBUTING.md#licensing-contributions).
+Use the file's creation year. Allow explicit rights-holder attribution.
 
 ```python
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 ```
+
+Leave existing file headers unchanged, including full Apache headers.
+Preserve third-party copyright, license and attribution notices.
 
 ### 5. Check `from __future__ import annotations`
 
@@ -253,7 +237,7 @@ every local change.
 | Mistake | Fix |
 |---------|-----|
 | Running `black` on only one file | Run `black .` on the whole project — CI checks everything |
-| Forgetting test Apache header | Test files also need the 15-line copyright block |
+| Forgetting test Apache header | Use the same header for new tests and other new source files |
 | Using `Union[A, B]` | Use `A \| B` (with `from __future__ import annotations`) |
 | Using bare `@dataclass` | Use `@configclass` from `embodichain.utils` |
 | Missing `__all__` in new module | Add `__all__` with all public symbols |
@@ -267,7 +251,7 @@ every local change.
 | Public API docs | `python docs/scripts/check_api_docs.py` |
 | Affected context & user docs | `python .agents/skills/project-dev-context/scripts/context.py affected --base origin/main --explain` |
 | Sphinx docs dry-run | `python -m sphinx -b dummy docs/source docs/build/docs-check` |
-| Header check | Verify first line is `# ---...---` |
+| Header check | Check new files against section 4 and preserve existing headers |
 | `__future__` import | Grep for `from __future__ import annotations` |
 | `__all__` export | Grep for `__all__` in module |
 | Run targeted tests | `pytest tests/<affected-path>` |

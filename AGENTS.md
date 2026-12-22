@@ -122,10 +122,9 @@ not switch it. Use a separate environment config for each backend.
 - When a change affects both a tutorial and production code, test the underlying
   production contract instead. For tutorial-only changes, use existing
   syntax/import/static checks and do not add a new test file unless requested.
-- New source files use the Apache 2.0 copyright header from
-  [.agents/skills/pre-commit-check/SKILL.md](.agents/skills/pre-commit-check/SKILL.md),
-  with the applicable copyright holder and years. Preserve existing copyright,
-  license and attribution notices. See [CONTRIBUTING.md](CONTRIBUTING.md).
+- For new, original source files, default to `The EmbodiChain Project Developers`
+  and the creation year in the [Apache-2.0 header](CONTRIBUTING.md#licensing-contributions).
+  Leave existing headers unchanged and preserve third-party notices.
 - Add `from __future__ import annotations`; fully annotate public APIs, prefer
   `A | B`, and guard circular imports with `TYPE_CHECKING`.
 - Use `@configclass` for configuration objects. Annotated `MISSING` defaults
