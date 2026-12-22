@@ -1,8 +1,22 @@
 Task Development
 ================
 
-Use Gym to turn a simulation into episodes with observations, actions
-and resets. Use a Task Program to describe the steps of a task.
+Choose what changes between episodes. Set up the scene, expose actions
+and observations in Gym, then define what counts as success.
+
+Scene construction
+------------------
+
+.. toctree::
+   :maxdepth: 1
+
+   Manage a group of objects <../rigid_object_group>
+   Generate and check tabletop layouts <tabletop_layout>
+
+Start with :doc:`one rigid object <../basics/scene>` if this is your
+first scene. For reusable assemblies and USD exchange, see
+:doc:`/overview/sim/scene/workflows` and the
+:ref:`USD examples <tabletop-usd>`.
 
 Build an environment
 --------------------

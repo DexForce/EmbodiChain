@@ -52,4 +52,4 @@ Try it yourself
 Follow :doc:`/overview/task_program/quickstart` to change the second transfer
 from the Y axis to the X axis. Record into fresh directories. Expect four Pick/Place segments in the
 edited episode. Compare the segment count separately from the frame count.
-Continue with :doc:`expansion` or isolate the layout step in :doc:`../simulation/tabletop_layout`.
+Continue with :doc:`expansion` or isolate the layout step in :doc:`../environments/tabletop_layout`.

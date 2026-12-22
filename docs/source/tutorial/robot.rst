@@ -23,7 +23,8 @@ The tutorial corresponds to the ``create_robot.py`` script in the ``scripts/tuto
 The Code Explained
 ~~~~~~~~~~~~~~~~~~
 
-Similar to the previous tutorial on creating a simulation scene, we use the :class:`SimulationManager` class to set up the simulation environment. If you haven't read that tutorial yet, please refer to :doc:`create_scene` first.
+Use the simulation lifecycle from :doc:`basics/scene`. This time you will
+compose a robot from a separate arm and hand before calling ``sim.prepare()``.
 
 Loading Robot URDF
 -------------------

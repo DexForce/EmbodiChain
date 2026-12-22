@@ -3,12 +3,16 @@ Creating a cloth simulation
 
 .. currentmodule:: embodichain.lab.sim
 
-This tutorial shows how to create a cloth simulation using ``SimulationManager``. It covers procedurally generating a grid mesh, configuring a deformable cloth object, adding a rigid body for interaction, and running the simulation loop.
+How does a mesh bend over a rigid support? In the
+:doc:`ball and cloth experiment <basics/cloth_contact>` the edges were
+fixed. Here a free panel drops onto a dynamic box. Change the grid
+resolution while keeping its physical dimensions fixed.
 
 The Code
 ~~~~~~~~
 
-The tutorial corresponds to the ``create_cloth.py`` script in the ``scripts/tutorials/sim`` directory.
+Use the CUDA physics setup from :doc:`basics/cloth_contact`. The
+commands below include a bounded run and an interactive view.
 
 .. dropdown:: Code for create_cloth.py
    :icon: code
@@ -24,11 +28,9 @@ The Code Explained
 Generating the cloth mesh
 --------------------------
 
-Unlike the soft-body tutorial where a pre-existing mesh file is loaded, cloth objects are typically defined by a flat 2-D surface. The helper function ``create_2d_grid_mesh`` generates a rectangular grid mesh procedurally using PyTorch, then saves it to a temporary ``.ply`` file via Open3D so that the simulation can load it.
-
-Loading a mesh from file also works for cloth objects, but generating a grid in code allows for easy customization of the cloth dimensions and resolution. 
-
-The function accepts the physical dimensions (``width``, ``height``) and the number of subdivisions (``nx``, ``ny``). A finer grid gives more cloth-like wrinkle detail at the cost of simulation performance.
+The grid is 0.30 m wide and 0.30 m long. A 12 × 12 grid has
+13 × 13 vertices and 288 triangles. Predict how many triangles you
+will get if you double both subdivision counts.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_cloth.py
    :language: python
@@ -38,12 +40,15 @@ The function accepts the physical dimensions (``width``, ``height``) and the num
 Configuring the simulation
 --------------------------
 
-The simulation environment is configured with :class:`SimulationManagerCfg`. For cloth simulation the device must be set to ``cuda``. The ``arena_space`` parameter controls the spacing between parallel environments so that objects in neighboring environments do not overlap.
+The script uses the composed DexUni kernel on CUDA.
+Four solver substeps divide each 10 ms physics step. Open3D writes
+the generated surface to a temporary PLY file.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_cloth.py
    :language: python
-   :start-at: # Configure the simulation
-   :end-at:     print("[INFO]: Scene setup complete!")
+   :start-at: physics_cfg=NewtonPhysicsCfg(
+   :end-before: visualization=visualization_cfg_from_args
+   :dedent: 8
 
 Adding a cloth object to the scene
 ------------------------------------
@@ -65,7 +70,8 @@ The object stores these properties in ``attrs``. Set ``particle_radius`` on
 .. literalinclude:: ../../../scripts/tutorials/sim/create_cloth.py
    :language: python
    :start-at:     cloth_verts, cloth_faces = create_2d_grid_mesh
-   :end-at:         padding_box_cfg = RigidObjectCfg
+   :end-before: padding_box_cfg = RigidObjectCfg
+   :dedent: 4
 
 Adding a rigid body for interaction
 -------------------------------------
@@ -115,4 +121,6 @@ Deformable updates are sampled separately from rigid-body poses; adjust
 
 See :doc:`/overview/sim/visualization/viser` for details.
 
-Now that we have a basic understanding of how to create a cloth scene, let's move on to more advanced topics.
+Try a 24 × 24 grid. Each cell still contains two triangles, giving
+1,152 triangles in total. Compare the drape at the same step. Next,
+:doc:`build a deformable volume <create_softbody>`.

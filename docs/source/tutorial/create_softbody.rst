@@ -3,12 +3,15 @@ Creating a soft-body simulation
 
 .. currentmodule:: embodichain.lab.sim
 
-This tutorial shows how to create a soft-body simulation using ``SimulationManager``. It covers the setup of the simulation context, adding a deformable mesh (soft object), and running the simulation loop.
+How does a surface mesh become a deformable solid? Load a cow mesh,
+generate a volume for physics, then compare its impact and recovery
+with the :doc:`cloth panel <create_cloth>`.
 
 The Code
 ~~~~~~~~
 
-The tutorial corresponds to the ``create_softbody.py`` script in the ``scripts/tutorials/sim`` directory.
+Use the CUDA physics setup from :doc:`basics/cloth_contact`. The
+commands below include a bounded run and an interactive view.
 
 .. dropdown:: Code for create_softbody.py
    :icon: code
@@ -24,22 +27,24 @@ The Code Explained
 Configuring the simulation
 --------------------------
 
-The first step is to configure the simulation environment. This is done using the :class:`SimulationManagerCfg` data class, which allows you to specify parameters like window dimensions, headless mode, physics timestep, simulation device (CPU/GPU), and rendering options like ray tracing. Soft-body simulation requires a CUDA device and the Newton backend; the script validates both options before creating the scene.
-
+The script uses the composed DexUni kernel on CUDA.
+Six solver substeps divide each 10 ms physics step. The VBD options
+control the particle solve and the contact settings govern interaction
+with the ground.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_softbody.py
    :language: python
-   :start-at: # Configure the simulation
-   :end-at:     print("[INFO]: Scene setup complete!")
+   :start-at: physics_cfg=NewtonPhysicsCfg(
+   :end-before: visualization=visualization_cfg_from_args
+   :dedent: 8
 
 Adding a soft body to the scene
 -------------------------------
 
-With the simulation context created, we can add a soft (deformable) object. This tutorial demonstrates adding a soft-body cow mesh to the scene using the :meth:`SimulationManager.add_deformable_object` method. The object's geometry and physical parameters are defined through configuration objects:
-
-- :class:`cfg.MeshCfg` for the mesh shape (``cow.obj``)
-- :class:`cfg.VolumeDeformableMeshingCfg` for voxelization and simulation mesh resolution
-- :class:`cfg.VolumeDeformablePhysicsCfg` for ``attrs`` (``youngs``, ``poissons``, volume density, and ``surface_props``)
+The OBJ file describes the outside of the object.
+``VolumeDeformableMeshingCfg`` controls the resolution of the volume
+used for simulation. ``VolumeDeformablePhysicsCfg`` sets material
+properties including Young's modulus, Poisson's ratio and density.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_softbody.py
    :language: python
@@ -82,4 +87,6 @@ environments.
 
 See :doc:`/overview/sim/visualization/viser` for details.
 
-Now that we have a basic understanding of how to create a soft-body scene, let's move on to more advanced topics.
+Try increasing ``youngs`` with the meshing parameters unchanged. Compare
+the deformation on impact. For a measured stiffness experiment,
+:doc:`compare two gel cubes with DexUniCHA <advanced/multiphysics>`.

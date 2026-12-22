@@ -63,4 +63,6 @@ Move the eye sideways and capture another frame in a fresh directory. Compare th
    .. literalinclude:: ../../../../scripts/tutorials/data/camera.py
       :language: python
 
-Next, :doc:`record a complete episode <record>` or compare :ref:`two cameras in a Gaussian scene <demo-gaussian>`.
+Next, :doc:`mount the camera on a robot <../sensor>` or
+:doc:`record a complete episode <record>`. For another camera comparison,
+see :ref:`the Gaussian scene <demo-gaussian>`.

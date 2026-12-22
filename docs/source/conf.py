@@ -142,6 +142,9 @@ doc_redirects = {
     "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics.opw_solver": "api_reference/embodichain/embodichain.utils.warp.kinematics#opw-kinematics-solver",
     "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics.warp_trajectory": "api_reference/embodichain/embodichain.utils.warp.kinematics#trajectory-warping-utilities",
     "introduction": "index",
+    "tutorial/simulation/index": "tutorial/index",
+    "tutorial/simulation/tabletop_layout": "tutorial/environments/tabletop_layout",
+    "tutorial/create_scene": "tutorial/basics/scene",
     "tutorial/simulation/panda_arm": "tutorial/robotics/robot",
     "tutorial/basics/multiphysics": "tutorial/advanced/multiphysics",
     "tutorial/basics/control": "tutorial/robotics/control",
@@ -194,6 +197,25 @@ doc_redirects = {
     "overview/rl/dexterous": "resources/task/manipulation/dexterous",
 }
 doc_redirect_anchors = {
+    "tutorial/simulation/index": {
+        "simulation": "tutorial/index#tutorials",
+        "scenes-and-assets": "tutorial/environments/index#scene-construction",
+        "multiphysics": "tutorial/advanced/index#advanced-physics",
+        "sensors-and-visualization": "tutorial/data/index#sensors-and-perception",
+    },
+    "tutorial/create_scene": {
+        "creating-a-simulation-scene": "tutorial/basics/scene#build-a-simulation",
+        "the-code": "tutorial/data/video#complete-script",
+        "the-code-explained": "tutorial/basics/scene#describe-the-two-bodies",
+        "configuring-the-simulation": "tutorial/basics/scene#create-the-simulation-and-measure-the-fall",
+        "adding-objects-to-the-scene": "tutorial/data/video#load-a-mesh",
+        "headless-recording": "tutorial/data/video#headless-recording",
+        "browser-visualization": "tutorial/data/video#browser-visualization",
+        "running-the-simulation": "tutorial/basics/scene#create-the-simulation-and-measure-the-fall",
+        "exiting-the-simulation": "tutorial/data/video#headless-recording",
+        "the-code-execution": "tutorial/data/video#try-it-yourself",
+        "next-steps": "tutorial/index#choose-a-project",
+    },
     "features/generative_sim/model_services": {
         section: f"guides/gensim_model_services#{section}"
         for section in (

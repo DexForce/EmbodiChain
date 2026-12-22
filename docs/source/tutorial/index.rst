@@ -1,26 +1,18 @@
 Tutorials
 =========
 
-Start with a falling cube. Learn to build a scene, change its state and run
-several experiments at once. Then choose a project that fits your work.
-
-Each Fundamentals and Robotics page includes a **standalone Python file**.
-Install the :doc:`SDK </quick_start/install>` once, download a lesson and
-run it directly. You can also follow the module commands from a checkout.
-
 .. grid:: 1 1 2 2
    :gutter: 3
 
    .. grid-item::
 
-      :doc:`Fundamentals <basics/index>` · Six experiments
+      **Start with** :doc:`Fundamentals <basics/index>`
 
-      #. :doc:`Build a simulation <basics/scene>`
-      #. :doc:`Work with objects <basics/objects>`
-      #. :doc:`Control simulation states <basics/states>`
-      #. :doc:`Simulate in parallel <basics/parallel>`
-      #. :doc:`Compare a hinge and a robot <basics/joints>`
-      #. :doc:`Explore multiphysics <basics/cloth_contact>`
+      :doc:`Drop a cube <basics/scene>`, control its motion and run four
+      arenas in parallel. Then drive a joint and catch a ball with cloth.
+
+      Each experiment has a recording and a standalone Python download.
+      :doc:`Install the SDK </quick_start/install>` to try one.
 
    .. grid-item::
 
@@ -38,47 +30,44 @@ run it directly. You can also follow the module commands from a checkout.
 Choose a project
 ----------------
 
-.. grid:: 1 2 3 3
+.. grid:: 1 1 2 2
    :gutter: 2
 
    .. grid-item-card:: Robotics
       :link: robotics/index
       :link-type: doc
 
-      Mount a Panda arm, command its joints and reach four targets.
-
-   .. grid-item-card:: Simulation
-      :link: simulation/index
-      :link-type: doc
-
-      Build scenes with meshes, constraints, deformable objects and sensors.
+      Move a Panda arm, solve inverse kinematics and plan a grasp.
 
    .. grid-item-card:: Task Development
       :link: environments/index
       :link-type: doc
 
-      Write a Gym loop, configure managers and define a Task Program.
+      Arrange a scene, build a Gym environment and write a Task Program.
 
    .. grid-item-card:: Data Generation
       :link: data/index
       :link-type: doc
 
-      Capture RGB-D, record a demonstration and vary the scene.
+      Capture RGB-D, record an episode and generate variations.
 
    .. grid-item-card:: Robot Learning
       :link: learning/index
       :link-type: doc
 
-      Train a policy from rewards, expert actions or camera frames.
+      Train from rewards, expert actions or images.
+
+.. grid:: 1
+   :gutter: 2
 
    .. grid-item-card:: Advanced Tutorials
       :link: advanced/index
       :link-type: doc
 
-      Explore cloth and gel with DexUniCHA, stream data with ODS or learn with DAgger.
+      Explore deformable bodies, write a custom solver or stream expert corrections to a learner.
 
-Use a :doc:`source checkout </quick_start/install>` for the lessons.
-For demos packaged with the SDK, visit the :doc:`examples gallery </examples/index>`.
+For simulator concepts, see :doc:`/overview/sim/index`. For runnable demos,
+browse the :doc:`example gallery </examples/index>`.
 
 .. toctree::
    :hidden:
@@ -86,7 +75,6 @@ For demos packaged with the SDK, visit the :doc:`examples gallery </examples/ind
 
    basics/index
    robotics/index
-   simulation/index
    environments/index
    data/index
    learning/index

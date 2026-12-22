@@ -149,6 +149,7 @@ articulation needs an actuator, opt in with
 
    articulation_cfg = ArticulationCfg(
        fpath="path/to/articulation.urdf",
+       asset_physics_mode="overlay",
        joint_drive_props=JointDrivePropertiesCfg(
            drive_type="force",
            stiffness=1.0e4,
@@ -167,6 +168,7 @@ For a controllable robot, prefer :class:`cfg.RobotCfg` and
 Next Steps
 ~~~~~~~~~~
 
+- :doc:`robot_articulation` — Move a passive drawer through robot contact
 - :doc:`robot` — Load and control a driven robot
 - :doc:`sensor` — Attach cameras and collect sensor data
 - :doc:`/overview/sim/sim_articulation` — Articulation configuration and API reference

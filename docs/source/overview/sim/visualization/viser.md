@@ -318,5 +318,5 @@ Viser port behind an authenticated gateway.
 - {doc}`../sensors/index`
 - {doc}`gizmo`
 - {doc}`/guides/preview_asset`
-- {doc}`/tutorial/create_scene`
+- {doc}`/tutorial/data/video`
 - {doc}`/tutorial/sensor`

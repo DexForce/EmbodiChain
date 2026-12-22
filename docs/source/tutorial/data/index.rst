@@ -1,16 +1,35 @@
 Data Generation
 ===============
 
-Inspect a camera frame, collect a complete episode and then change how
-the environment proposes new examples. The camera lesson requires GPU
-rendering. The next two exercises use their own calibrated deployments.
+Start with one observation. Then decide whether you need a video to
+inspect motion or a recorded episode for replay and learning.
+
+Sensors and perception
+----------------------
 
 .. toctree::
    :maxdepth: 1
 
-   Capture sensor observations <camera>
-   record
-   expansion
+   Capture RGB-D from a fixed camera <camera>
+   Attach a camera to the SR5 <../sensor>
+   Visualize a point cloud <../point_cloud_visualization>
 
-Next, :doc:`supply online batches <../advanced/ods>`. For the complete
-recording contract see :doc:`../data_expansion`.
+The camera lessons require GPU rendering. For browser inspection,
+see :doc:`/overview/sim/visualization/viser` and
+``scripts/tutorials/visualization/README.md``.
+
+Recording and augmentation
+---------------------------
+
+.. toctree::
+   :maxdepth: 1
+
+   Record a scene video <video>
+   Record and replay an episode <record>
+   Expand a UR5 demonstration <expansion>
+
+A video stores images. An episode can also preserve states, actions and
+task segments. The last two lessons use their own calibrated deployments.
+
+See :doc:`../data_expansion` for the expert recording contract or
+:doc:`supply online batches <../advanced/ods>` to train during collection.

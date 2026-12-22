@@ -215,6 +215,6 @@ linear_velocity = cube.body_data.lin_vel.clone()
 
 ## Related Topics
 
-- {doc}`Create Scene </tutorial/create_scene>` for a complete rendered setup.
+- {doc}`Record a scene video </tutorial/data/video>` for a complete rendered setup.
 - {doc}`sim_rigid_object_group` for batched collections with a member axis.
 - {doc}`sensors/contact_sensor` for selecting contact targets and observing forces.

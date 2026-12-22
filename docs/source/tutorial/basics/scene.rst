@@ -95,4 +95,5 @@ printed heights should change?
    .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
       :language: python
 
-Next, :doc:`compare three objects on this table <objects>`.
+Next, :doc:`compare three objects on this table <objects>`. To load a chair
+mesh and save a video, follow :doc:`../data/video`.

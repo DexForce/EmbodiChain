@@ -5,8 +5,8 @@ Find a deployment in :doc:`/resources/task/index`, then use :doc:`run_task` to
 preview, run, record, or replay it. Use :doc:`configuration` and
 :doc:`custom_functors` when building your own environment.
 
-For hands-on lessons, visit :doc:`/tutorial/environments/index` or
-:doc:`/tutorial/simulation/index`.
+For hands-on lessons, :doc:`build your first scene </tutorial/basics/scene>`
+or :doc:`develop a task </tutorial/environments/index>`.
 
 .. toctree::
    :maxdepth: 1

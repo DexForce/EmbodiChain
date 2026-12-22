@@ -5,12 +5,26 @@ Attach a camera to the SR5
 
 .. currentmodule:: embodichain.lab.sim
 
-After :doc:`data/camera`, compare a fixed camera with a wrist-mounted camera. Capture both runs with the same step budget and compare what moves relative to the image boundary.
+How does a wrist-mounted camera change what you see? Use the official
+SR5 preset and a rendering GPU to compare a fixed view with one attached
+to the end effector.
+
+Run these commands separately. Move the first pair of images to another
+directory before the second run because both use the same filenames.
+
+.. code-block:: bash
+
+   python scripts/tutorials/sim/create_sensor.py --headless --steps 101
+   python scripts/tutorials/sim/create_sensor.py --headless --steps 101 --attach_sensor
+
+Compare ``sensor_views_0.png`` and ``sensor_views_100.png`` from each run.
+Each contains colour, depth, a segmentation mask and normals for arena zero.
 
 Source Code
 ~~~~~~~~~~~
 
-The code for this tutorial is in ``scripts/tutorials/sim/create_sensor.py``.
+The :doc:`fixed RGB-D exercise <data/camera>` explains intrinsics and
+metric depth. This script adds the arm and switches the camera parent.
 
 .. dropdown:: Show code for create_sensor.py
    :icon: code
@@ -22,47 +36,43 @@ The code for this tutorial is in ``scripts/tutorials/sim/create_sensor.py``.
 Overview
 ~~~~~~~~
 
-This tutorial builds on the basic robot simulation example. If you are not familiar with robot simulation in SimulationManager, please read the :doc:`robot` tutorial first.
+Sensor creation and attachment
+------------------------------
 
-1. **Sensor Creation and Attachment**
--------------------------------------
-
-The camera sensor is created using :class:`CameraCfg` and can be attached to the robot's end-effector or placed freely in the scene. The attachment is controlled by the ``--attach_sensor`` argument.
+``--attach_sensor`` sets the parent to ``ee_link``. The position and
+quaternion now describe the camera relative to the moving link. In
+the fixed view they locate the camera in the scene. For details on
+the SR5 model, see :doc:`robot`.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_sensor.py
    :language: python
    :start-at: def create_sensor
    :end-at: return camera
 
-- The camera's intrinsics (focal lengths and principal point) and resolution are set.
-- The ``extrinsics`` specify the camera's pose relative to its parent (e.g., the robot's ``ee_link`` or the world).
-- The camera is added to the simulation with :meth:`sim.add_sensor`.
+Visualizing sensor output
+--------------------------
 
-2. **Visualizing Sensor Output**
---------------------------------
-
-The function ``get_sensor_image`` retrieves and visualizes the camera's color, depth, mask, and normal images. In GUI mode, images are shown in a 2x2 grid using OpenCV. In headless mode, images are saved to disk.
+The script rescales depth for the four-panel preview. To keep distances
+in metres, read the original depth buffer before normalization.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_sensor.py
    :language: python
-   :start-at: def get_sensor_image
-   :end-at: plt.close(fig)
+   :start-at: camera.update()
+   :end-at: normals = data["normal"]
+   :dedent: 4
 
-- The camera is updated to capture the latest data.
-- Four types of images are visualized: color, depth, mask, and normals.
-- Images are displayed in a window or saved as PNG files depending on the mode.
+Simulation loop
+---------------
 
-3. **Simulation Loop**
-----------------------
-
-The simulation loop moves the robot through different arm poses and periodically updates and visualizes the sensor output.
+The script advances physics before setting a new target at loop indices
+0 and 100. A new target takes effect over subsequent steps. The second
+snapshot therefore shows the response to the first command.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_sensor.py
    :language: python
-   :pyobject: run_simulation
-
-- The robot alternates between two arm positions.
-- After each movement, the sensor image is refreshed and visualized.
+   :start-at: sim.update(step=1)
+   :end-before: step_count += 1
+   :dedent: 12
 
 Running the Example
 ~~~~~~~~~~~~~~~~~~~
@@ -102,26 +112,18 @@ cameras** subfolders. The previews default to 2 FPS and can be changed with
 ``--viser-image-fps``. Depth, masks, and normals remain available through the
 sensor API but are not currently shown in the Viser image panel.
 
-Key Features Demonstrated
-~~~~~~~~~~~~~~~~~~~~~~~~~
+.. _key-features-demonstrated:
 
-This tutorial demonstrates:
+Try it yourself
+~~~~~~~~~~~~~~~
 
-1. **Camera sensor creation** using :class:`CameraCfg`
-2. **Sensor attachment** to a robot link or placement in the scene
-3. **Camera configuration** (intrinsics, extrinsics, clipping planes)
-4. **Real-time visualization** of color, depth, mask, and normal images
-5. **Robot-sensor integration** in a simulation loop
-6. **Browser camera inspection** with a selected frustum and all low-frequency RGB previews
+Choose one feature in the background. Does it move across the image
+when the wrist turns? Compare both camera placements. The fixed view
+keeps the background in place while the arm moves through it.
 
 Next Steps
 ~~~~~~~~~~
 
-After completing this tutorial, you can explore:
-
-- Using other sensor types (e.g., stereo cameras, force sensors)
-- Recording sensor data for offline analysis
-- Integrating sensor feedback into robot control or learning algorithms
-- Configuring :doc:`/overview/sim/visualization/viser` for remote camera inspection
-
-This tutorial provides a foundation for integrating perception into robotic simulation scenarios with SimulationManager.
+- :doc:`point_cloud_visualization` — Check the orientation of XYZ samples.
+- :doc:`data/record` — Save an episode for replay.
+- :doc:`/overview/sim/visualization/viser` — Inspect cameras remotely.

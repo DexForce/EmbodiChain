@@ -62,7 +62,11 @@ topics:
   - docs/source/overview/sim/sim_volume_deformable_object.md
   - docs/source/guides/preview_material.md
   - docs/source/tutorial/basics/
-  - docs/source/tutorial/simulation/
+  - docs/source/tutorial/articulation.rst
+  - docs/source/tutorial/rigid_constraint.rst
+  - docs/source/tutorial/create_cloth.rst
+  - docs/source/tutorial/create_softbody.rst
+  - docs/source/tutorial/advanced/multiphysics.rst
   - docs/source/tutorial/simple_newton_solver.rst
   related_topics: [env-framework, robot-system, sensor-system, sim-visualization, ik-solvers, motion-planning,
     atomic-actions, rl-learning, configclass-pattern, robot-workspace]
@@ -304,6 +308,7 @@ topics:
   user_docs:
   - docs/source/overview/sim/visualization/
   - docs/source/guides/preview_asset.md
+  - docs/source/tutorial/data/video.rst
   - docs/source/tutorial/gizmo.rst
   - docs/source/tutorial/point_cloud_visualization.rst
   related_topics: [simulation-system, env-framework, sensor-system, robot-system, configclass-pattern]
@@ -418,7 +423,8 @@ topics:
   watch_paths: [tests/sim/scene/, tests/compute/geometry/]
   user_docs:
   - docs/source/overview/sim/scene/
-  - docs/source/tutorial/create_scene.rst
+  - docs/source/tutorial/environments/tabletop_layout.rst
+  - docs/source/tutorial/rigid_object_group.rst
   related_topics: [simulation-system, scene-expansion, gen-sim, task-programs]
   status: active
 - id: scene-expansion

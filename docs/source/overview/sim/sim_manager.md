@@ -470,6 +470,6 @@ for signatures and return values.
 
 ### Related Documentation
 
-- {doc}`Basic scene creation </tutorial/create_scene>`
+- {doc}`Basic scene creation </tutorial/basics/scene>`
 - {doc}`Interactive Gizmos </overview/sim/visualization/gizmo>`
 - {doc}`Viser browser visualization <visualization/viser>`

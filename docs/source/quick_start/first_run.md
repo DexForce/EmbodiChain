@@ -9,7 +9,7 @@ With the official extensions installed, you can also
 ## Create your first scene
 
 From the repository root, drop a cube onto a table. This first lesson runs
-100 physics steps on CPU with the **Newton** backend and **DexUni** solver.
+100 physics steps on a CUDA GPU with Newton and DexUni.
 It needs no window, recording or asset downloads. See the
 {doc}`simulation manager </overview/sim/sim_manager>` for the equivalent
 Python configuration.
@@ -25,7 +25,7 @@ The cube centre should settle near **0.425 m**. Continue with
 
 ### Record a scene with mesh assets
 
-The {doc}`detailed scene walkthrough </tutorial/create_scene>` adds a chair.
+The {doc}`scene recording lesson </tutorial/data/video>` adds a chair.
 This separate script needs a working renderer and video encoder in headless mode.
 
 ```bash
