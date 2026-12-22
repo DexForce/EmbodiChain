@@ -398,6 +398,9 @@ def _train_learning_env(
                 save_frequency_updates=int(
                     trainer_cfg.get("save_frequency_updates", 0)
                 ),
+                random_initial_episode_progress=bool(
+                    trainer_cfg.get("random_initial_episode_progress", False)
+                ),
             )
         _configure_checkpoints(trainer, cfg_data, config_path, run_base)
         _resume_training(trainer, resume, run, resume_scheduler)
@@ -809,6 +812,9 @@ def train_from_config(
                 save_freq=save_freq,
                 save_frequency_updates=int(
                     trainer_cfg.get("save_frequency_updates", 0)
+                ),
+                random_initial_episode_progress=bool(
+                    trainer_cfg.get("random_initial_episode_progress", False)
                 ),
                 checkpoint_dir=checkpoint_dir,
                 exp_name=exp_name,

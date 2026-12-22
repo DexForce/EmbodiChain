@@ -49,6 +49,11 @@ class Trainer:
     Enabled ``event_cfg`` and ``eval_event_cfg`` declarations require the
     corresponding environment's ``add_events()`` lifecycle. Environments own
     event dispatch, reset and cleanup; empty or disabled events require no event API.
+
+    ``random_initial_episode_progress`` draws the elapsed step count of every
+    training environment once, uniformly below its time limit, after the
+    collector's initial reset, so the time limits of the environments do not
+    fall on the same step.
     """
 
     def __init__(
@@ -75,6 +80,7 @@ class Trainer:
         best_eval_metric: str = "eval/avg_reward",
         best_eval_mode: str = "max",
         save_frequency_updates: int = 0,
+        random_initial_episode_progress: bool = False,
     ) -> None:
         if best_eval_mode not in {"min", "max"}:
             raise ValueError("best_eval_mode must be 'min' or 'max'.")
@@ -168,6 +174,8 @@ class Trainer:
             ),
             bootstrap_timeouts=getattr(self.algorithm, "uses_value_bootstrap", True),
         )
+        if random_initial_episode_progress:
+            self._randomize_episode_progress()
 
         self.curr_ret = torch.zeros(num_envs, dtype=torch.float32, device=self.device)
         self.curr_len = torch.zeros(num_envs, dtype=torch.int32, device=self.device)
@@ -178,6 +186,47 @@ class Trainer:
         )
         self._episode_lengths = torch.empty(
             (self.buffer_size, num_envs), dtype=self.curr_len.dtype, device=self.device
+        )
+
+    def _randomize_episode_progress(self) -> None:
+        """Start every training environment at a random point of its time limit.
+
+        The collector resets all environments together, and they stay in phase
+        for as long as no episode ends before the time limit. A rollout shorter
+        than an episode then holds the same stretch of the episode for every
+        environment. Drawing the elapsed step count of each environment once,
+        uniformly below the time limit, spreads the time limits over the
+        rollouts. Only the first episode of an environment is cut short and
+        only its truncation moves: task state that counts steps on its own is
+        not shifted.
+
+        Raises:
+            ValueError: If the algorithm resets the environments before every
+                rollout, which would discard the drawn step counts.
+            RuntimeError: If the environment has no per-environment
+                ``elapsed_steps`` tensor or no positive ``max_episode_steps``.
+        """
+        if self.collector.reset_every_rollout:
+            raise ValueError(
+                "random_initial_episode_progress cannot be combined with an "
+                "algorithm that resets the environments before every rollout."
+            )
+        elapsed = _resolve_env_attr(self.env, "elapsed_steps")
+        limit = _resolve_env_attr(self.env, "max_episode_steps")
+        if not torch.is_tensor(elapsed) or limit is None or int(limit) <= 0:
+            raise RuntimeError(
+                "random_initial_episode_progress needs an environment with a "
+                "per-environment elapsed_steps tensor and a positive "
+                "max_episode_steps."
+            )
+        elapsed.copy_(
+            torch.randint(
+                0,
+                int(limit),
+                elapsed.shape,
+                device=elapsed.device,
+                dtype=elapsed.dtype,
+            )
         )
 
     @staticmethod
