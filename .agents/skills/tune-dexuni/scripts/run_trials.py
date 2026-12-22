@@ -255,7 +255,7 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
             data = json.loads(evidence.read_text())
             bodies = data["bodies"]
             if not isinstance(bodies, list) or not any(
-                row["status"] != "no_collision" for row in bodies
+                row["status"] != "helper_frame" for row in bodies
             ):
                 raise ValueError("No physical bodies were checked.")
             if any(
@@ -269,7 +269,7 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
             ):
                 raise ValueError("Missing finite COM or physical collision evidence.")
             issues = [
-                row for row in bodies if row["status"] not in ("inside", "no_collision")
+                row for row in bodies if row["status"] not in ("inside", "helper_frame")
             ]
         except (
             subprocess.CalledProcessError,
@@ -283,7 +283,7 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
             ]
             report.write_text("\n".join(lines) + "\n")
             raise SystemExit(f"{lines[-1]} See {report}") from exc
-        checked = sum(b["status"] != "no_collision" for b in bodies)
+        checked = sum(b["status"] != "helper_frame" for b in bodies)
         lines += [
             f"Checked {checked} bodies. Found {len(issues)} requiring review.",
             "",
@@ -384,7 +384,7 @@ def _main() -> None:
                     references[case] = (str(directory), result)
                 metrics = result["metrics"]
                 row.update(metrics)
-                samples.append(metrics)
+                samples.append({**metrics, "parameters": result["parameters"]})
             except (
                 subprocess.CalledProcessError,
                 OSError,
@@ -421,12 +421,28 @@ def _main() -> None:
         if all(m["success"] for m in baseline)
         else math.inf
     )
+    # A failed batch may have no readback. Match it to other runs of the
+    # same request before grouping aliases that produce identical physics.
+    batches = []
+    readbacks = {}
     for i, candidate in enumerate(args.candidate, 1):
         samples = evaluate(args.case, f"candidate-{i}", candidate)
+        requested = frozenset((ref["parameters"] | candidate).items())
+        if samples:
+            readbacks[requested] = frozenset(samples[0]["parameters"].items())
+        worst = math.inf
         if len(samples) == args.repeats and all(_qualified(m) for m in samples):
             worst = max(m["loss"] for m in samples)
-            if worst < bound:
-                bound, best = worst, candidate
+        batches.append((requested, candidate, worst))
+
+    scores = {}
+    for requested, candidate, worst in batches:
+        key = readbacks.get(requested, requested)
+        first, previous = scores.get(key, (candidate, 0.0))
+        scores[key] = first, max(previous, worst)
+    for candidate, worst in scores.values():
+        if worst < bound:
+            bound, best = worst, candidate
     verdict = "Baseline only" if not args.candidate else "No qualifying improvement"
     if best:
         verdict = "Candidate only, no holdout"

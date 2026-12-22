@@ -25,7 +25,7 @@ import numpy as np
 from scipy.spatial import ConvexHull
 import trimesh
 
-from _collision_sources import _sources
+from _collision_sources import _frame_links, _sources
 from run_trials import _solver_path, _write
 
 __all__ = []
@@ -144,20 +144,24 @@ def _inspect_scene(sim, directory: Path, owners: list[str]) -> None:
     )
     rows = []
 
-    def inspect_body(uid, cfg, link, position, get_shapes):
+    def inspect_body(uid, cfg, link, position, get_shapes, frames=()):
         row = {"uid": uid, "link": link}
         try:
             com = np.asarray(position, dtype=float)
             shapes = get_shapes()
             row["pieces"] = len(shapes)
-            if not shapes and link is not None:
-                row["status"] = "no_collision"
+            if not shapes and link in frames:
+                row["status"] = "helper_frame"
+            elif not shapes:
+                raise ValueError(
+                    "No enabled collision shapes. Check the source geometry and collision flags."
+                )
             else:
                 row.update(_classify(com, shapes))
                 row["com_mm"] = (1000 * com).tolist()
         except (ValueError, RuntimeError, TypeError, IndexError, ImportError) as exc:
             row.update(status="unresolved", error=str(exc)[:400])
-        if row["status"] not in ("inside", "no_collision"):
+        if row["status"] not in ("inside", "helper_frame"):
             try:
                 row.update(_sources(cfg, link, owners))
             except (
@@ -179,6 +183,7 @@ def _inspect_scene(sim, directory: Path, owners: list[str]) -> None:
         for uid in uids:
             robot = get(uid)
             links = robot.get_newton_link_properties()
+            frames = _frame_links(robot.cfg)
             for name, body in zip(robot.link_names, links, strict=True):
                 inspect_body(
                     uid,
@@ -186,6 +191,7 @@ def _inspect_scene(sim, directory: Path, owners: list[str]) -> None:
                     name,
                     body.com_position,
                     lambda: robot.get_link_collision_shapes(name),
+                    frames,
                 )
     for uid in sim.get_rigid_object_uid_list():
         obj = sim.get_rigid_object(uid)

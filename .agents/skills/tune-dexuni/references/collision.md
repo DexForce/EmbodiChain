@@ -29,8 +29,12 @@ adapter directly or exercising a different gripper.
   body frame. Inspect each articulated link separately, including the palm,
   and each dynamic object. The adapter checks a single prepared environment.
   Recheck each distinct variant or reset that alters geometry or inertia.
-  Static scenery and non-colliding helper links do not establish coverage of
-  the moving bodies. Investigate any expected contact link with no geometry.
+  Static scenery and `helper_frame` links do not count toward coverage.
+  Only empty URDF root or fixed frames without visual or collision geometry
+  and without physical inertia qualify. This includes the SO101 gripper
+  frame's zero inertia and 1e-9 kg placeholder. Any other link with no
+  enabled collision shapes stops tuning. Check both the source model and
+  the collision flags on the prepared link.
 - `inside` means the COM lies in at least one collision solid within 1 µm.
   `gap` means it lies outside **all** of them but inside their combined convex
   hull. `outside_hull` means it lies outside that hull too. Both findings halt

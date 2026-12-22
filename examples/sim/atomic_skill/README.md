@@ -47,7 +47,8 @@ python -m examples.sim.atomic_skill.revo1_qpos --trajectory examples/sim/atomic_
 These commands replay #155 and #134 with the [tuned profile](assets/revo1_cylinder_134_155.yaml)
 loaded automatically. Only the two bundled paths select this profile. Other
 recordings keep the original settings, even if they have the same filename.
-An explicit `--config` replaces the automatic profile. To compare with the
+A standalone physics YAML passed to `--config` replaces the automatic profile.
+To compare with the
 [original settings](assets/revo1_cylinder_original.yaml), run both grasps again.
 
 ```bash
@@ -113,7 +114,9 @@ The #134 recording uses an independent grasp on the same mesh. Its pre-warmup
 arm position was reconstructed from the recorded pregrasp transform. Both
 recordings retain the original command rows up to the start of release.
 To inspect a tuning result, add `--config /path/to/best_config.yaml` from
-`tune-dexuni`. Only this replay uses the supplied overrides.
+`tune-dexuni`. The trial report contains a `verdict` and `overrides`. Replay
+applies those overrides on top of the recording's automatic settings, just
+as the trial did. An empty override keeps the baseline.
 
 ### Pick up a cube with the SO101 jaw
 

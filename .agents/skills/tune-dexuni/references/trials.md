@@ -43,7 +43,9 @@ or outer physics clock, missing metrics and non-finite losses. Inspect
 `run.log` for contact capacity errors and convergence warnings. Preserve
 the native diagnostics when narrowing a reproduction.
 
-A candidate must succeed every time without a severe overlap flag. If the
+A candidate must succeed every time without a severe overlap flag. Repeated
+entries with the same effective settings share one score. A failed or
+incomplete batch disqualifies the setting for the entire search. If the
 baseline always succeeds, the candidate's worst loss must beat the baseline's
 best by more than the tolerance. Among eligible candidates prefer the lowest
 worst loss.

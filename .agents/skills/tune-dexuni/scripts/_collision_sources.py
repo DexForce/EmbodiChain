@@ -93,6 +93,52 @@ def _asset(prefix: str) -> dict | None:
     )
 
 
+def _frame_inertia(link: ET.Element) -> bool:
+    inertial = link.find("inertial")
+    if inertial is None:
+        return True
+    # SO101's fixed gripper frame carries a 1e-9 kg placeholder.
+    mass = inertial.find("mass")
+    inertia = inertial.find("inertia")
+    if mass is None or inertia is None:
+        return False
+    try:
+        return 0 <= float(mass.attrib["value"]) <= 1e-9 and all(
+            float(inertia.attrib[key]) == 0
+            for key in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")
+        )
+    except (KeyError, ValueError):
+        return False
+
+
+def _frame_links(cfg) -> set[str]:
+    """Find empty URDF frames. Newton can assign mass even to a bare frame."""
+    path = getattr(cfg, "fpath", None) or getattr(
+        getattr(cfg, "urdf_cfg", None), "fpath", None
+    )
+    if not path or Path(path).suffix.lower() != ".urdf":
+        return set()
+    try:
+        model = ET.parse(Path(path).expanduser())
+    except (ET.ParseError, OSError):
+        return set()
+    movable = {
+        child.get("link")
+        for joint in model.findall("joint")
+        if joint.get("type") != "fixed"
+        for child in joint.findall("child")
+    }
+    return {
+        name
+        for link in model.findall("link")
+        if (name := link.get("name"))
+        and name not in movable
+        and link.find("visual") is None
+        and link.find("collision") is None
+        and _frame_inertia(link)
+    }
+
+
 def _collisions(
     path: Path, link: str, prefix: str | None = None, case: str | None = None
 ) -> list[Path]:

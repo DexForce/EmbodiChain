@@ -427,9 +427,12 @@ planning is needed.
 
 The two bundled recordings (#155 and #134) automatically load
 ``assets/revo1_cylinder_134_155.yaml`` from the example directory. Other
-recordings keep the original settings. An explicit ``--config`` replaces the
-automatic profile. To replay either grasp with its original settings, add
+recordings keep the original settings. Passing a standalone physics YAML to
+``--config`` replaces the automatic profile. To restore the original settings, add
 ``--config examples/sim/atomic_skill/assets/revo1_cylinder_original.yaml``.
+To preview a tuning result, pass ``--config /path/to/best_config.yaml``.
+The replay recognizes a ``tune-dexuni`` report by its ``verdict`` field and
+applies its overrides on top of the recording's automatic settings.
 The tuned profile adds joint inertia (``pip.armature``) to the four passive
 finger joints while keeping their position and velocity drives off.
 This changes their response to contact without changing the link masses

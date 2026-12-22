@@ -63,15 +63,22 @@ def _load_overrides(
     trajectory: Path, config: Path | None = None
 ) -> dict[str, float | int]:
     """Apply the tuned profile only to the two bundled cylinder recordings."""
-    if config is None:
-        if trajectory.resolve() not in (_DEFAULT, _ASSETS / "grasp134.npz"):
-            return {}
-        config = _ASSETS / "revo1_cylinder_134_155.yaml"
-
     import yaml
 
-    overrides = yaml.safe_load(config.read_text(encoding="utf-8"))["overrides"]
-    print(f"Loaded physics profile {config}", flush=True)
+    def read(path: Path) -> dict:
+        profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+        print(f"Loaded physics profile {path}", flush=True)
+        return profile
+
+    overrides = {}
+    if config is not None:
+        profile = read(config)
+        overrides = profile["overrides"]
+        # Only trial reports store a delta against the recording's baseline.
+        if "verdict" not in profile:
+            return overrides
+    if trajectory.resolve() in (_DEFAULT, _ASSETS / "grasp134.npz"):
+        return read(_ASSETS / "revo1_cylinder_134_155.yaml")["overrides"] | overrides
     return overrides
 
 
@@ -316,7 +323,7 @@ def _main() -> None:
     parser.add_argument(
         "--config",
         type=Path,
-        help="Use this physics YAML for any trajectory, replacing the automatic profile",
+        help="Replace the automatic profile with a physics YAML, or apply a tune-dexuni trial delta on top of it",
     )
     args = parser.parse_args()
     overrides = _load_overrides(args.trajectory, args.config)
