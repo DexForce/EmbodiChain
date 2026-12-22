@@ -10,9 +10,8 @@ With the official extensions installed, you can also
 
 From the repository root, drop a cube onto a table. This first lesson runs
 100 physics steps on a CUDA GPU with Newton and DexUni.
-It needs no window, recording or asset downloads. See the
-{doc}`simulation manager </overview/sim/sim_manager>` for the equivalent
-Python configuration.
+It needs no window, recording or asset downloads. For a CPU example,
+see the {doc}`simulation manager guide </overview/sim/sim_manager>`.
 
 ```bash
 python -m scripts.tutorials.basics.scene

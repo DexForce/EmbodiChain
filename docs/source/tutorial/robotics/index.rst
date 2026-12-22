@@ -19,8 +19,8 @@ and official extensions are installed.
 
       **Before you start**
 
-      Run these lessons on CPU with the official robot presets. Install
-      both packages from the checkout root. The first run may download
+      The four Panda lessons run on CPU. Install the core SDK and
+      official extensions from the checkout root. The first run may download
       the Panda assets.
 
       .. code-block:: bash

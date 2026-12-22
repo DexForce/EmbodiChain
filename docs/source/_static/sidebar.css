@@ -30,7 +30,7 @@
   font-weight: 600;
 }
 
-/* Keep long configuration paths and controller names inside narrow guides. */
+/* Keep long configuration paths and controller names inside narrow guides and tutorials. */
 @media (max-width: 48rem) {
   .bd-article :is(
     #rlinf,
@@ -38,7 +38,22 @@
     #robotpolicy-composition-playground,
     #simulation-framework,
     #asset-engine,
-    #configure-gensim-model-services
+    #configure-gensim-model-services,
+    #loading-an-articulation,
+    #expand-a-ur5-demonstration,
+    #expert-data-expansion,
+    #change-a-layout-and-measure-it,
+    #robot-manipulation,
+    #robot-workspace-red-and-green-scene-initialization,
+    #configure-and-run-an-embodied-task-program,
+    #authoring-a-task-program-in-python,
+    #creating-a-cloth-simulation,
+    #data-generation,
+    #generate-a-scene-and-a-task-plan,
+    #interactive-robot-control-with-gizmo,
+    #visualizing-a-point-cloud,
+    #rigid-constraint-tutorial,
+    #build-a-custom-newton-solver
   ) p code.literal .pre {
     white-space: normal;
     overflow-wrap: anywhere;
