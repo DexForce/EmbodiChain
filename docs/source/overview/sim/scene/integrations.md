@@ -94,6 +94,7 @@ through reset before retrying. See the
 and [simulation host reference](../../../api_reference/embodichain/embodichain.lab.task_program.integrations.simulation.scene_expansion.rst)
 for the callback and restoration contracts.
 
+(expansion-scene-feasibility)=
 ## Expansion Engine and scene/robot feasibility
 
 The [Expansion Engine](../../generative_sim/expansion_engine.rst) uses these

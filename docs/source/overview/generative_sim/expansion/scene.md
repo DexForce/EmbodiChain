@@ -34,7 +34,7 @@ when the desired output is a collection of layouts. Use an expansion job
 when the desired output is a set of measured demonstrations.
 
 For a cohort with a feasibility atlas, keep each layout together with its
-robot installation. [Scene and robot feasibility](../../sim/scene/integrations.md#expansion-engine-and-scene-robot-feasibility)
+robot installation. {ref}`Scene and robot feasibility <expansion-scene-feasibility>`
 can screen proposals before collection. Recheck the task and collisions
 on every execution, including previously successful proposals.
 
