@@ -3,21 +3,203 @@
 ```{currentmodule} embodichain.lab.sim
 ```
 
-The {class}`SimulationManager` is the central class in EmbodiChain's simulation framework for managing the simulation lifecycle. It handles:
-- **Asset Management**: Loading and managing robots, rigid objects, soft objects, articulations, and lights.
-- **Simulation Loop**: Controlling the physics stepping and rendering updates.
-- **Rendering**: Managing the simulation window, camera rendering, material settings and ray-tracing configuration.
-- **Interaction**: Providing gizmo controls for interactive manipulation of objects.
+A {class}`SimulationManager` owns one simulation world. It builds the scene,
+advances physics and publishes state to sensors and viewers. Use it directly
+for a standalone simulation. In a Gym task, the environment owns the manager.
+
+(initialization)=
+## Simulation Lifecycle
+
+```text
+Create → Build → Prepare
+                    ↓
+         Reset ⇄ Simulate → Close
+```
+
+| Stage | What to do |
+| --- | --- |
+| Create | Use `SimulationManager(cfg)` to create a world with the chosen physics backend and renderer. |
+| Build | Add assets and sensors with methods such as `sim.add_robot(robot_cfg)` and `sim.add_sensor(cam_cfg)`. |
+| Prepare | Call `sim.prepare()` before reading state or joint metadata. Preparation does not advance time. |
+| Simulate | Call `sim.update(step=1)` for one physics step. The default `sim.update()` advances **10 steps**. |
+| Reset | Use `sim.reset_objects_state()` to restore object state without rewinding the clock or step counter. |
+| Close | Leave the `with` block or call `sim.close()` to release this world and return to Python. |
+
+(declare-prepare-then-step)=
+```{dropdown} When to call prepare()
+Declare all deformables and register any Newton trajectory or contact-material
+schedules before the first preparation. Newton builds the physical model at
+this point. Default can create assets earlier, but its CUDA buffers also need
+preparation.
+
+Call `prepare()` before reading state, metadata or native handles. Repeating
+it on an unchanged scene is safe and does not advance time. After a supported
+topology change, prepare again and reacquire native views.
+```
+
+## Usage Patterns
+
+Start with **Standalone Script** for a single simulation. Choose another tab
+if your application manages the lifetime, needs independent worlds or uses Gym.
+
+::::{tab-set}
+:::{tab-item} Standalone Script
+
+Drop a cube from 0.5 m, then reset it. The height changes from about
+0.448 m back to 0.5 m. Both readings show step 10.
+
+```python
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import RenderCfg, RigidObjectCfg
+from embodichain.lab.sim.shapes import CubeCfg
+
+cfg = SimulationManagerCfg(
+    headless=True, device="cpu", render_cfg=RenderCfg(renderer="no-render")
+)
+
+with SimulationManager(cfg) as sim:
+    cube = sim.add_rigid_object(
+        RigidObjectCfg(
+            uid="cube",
+            shape=CubeCfg(size=[0.1, 0.1, 0.1]),
+            body_type="dynamic",
+            init_pos=(0.0, 0.0, 0.5),
+        )
+    )
+    sim.prepare()
+    sim.update(step=10)
+    print(sim.physics_step_index, cube.get_local_pose()[0, 2].item())
+    sim.reset_objects_state()
+    print(sim.physics_step_index, cube.get_local_pose()[0, 2].item())
+```
+
+Leaving the block closes the manager on normal return, an exception or Ctrl+C.
+See the {doc}`falling cube walkthrough <sim_manager/physics/default>` for a longer run.
+:::
+
+:::{tab-item} Explicit Lifecycle
+
+If an application keeps a manager across calls, close it in the application's
+shutdown path. Use `finally` to cover early returns and exceptions.
+
+```python
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import RenderCfg
+
+cfg = SimulationManagerCfg(
+    headless=True, device="cpu", render_cfg=RenderCfg(renderer="no-render")
+)
+sim = SimulationManager(cfg)
+try:
+    sim.prepare()
+    sim.update(step=1)
+    print(sim.physics_step_index)
+finally:
+    sim.close()
+```
+
+`close()` releases this instance synchronously. Repeating a successful close
+is safe. Create a new manager to run another simulation after closing.
+:::
+
+:::{tab-item} Multiple Instances
+:name: multiple-instances
+
+Use `SimulationManagerCfg(num_envs=2)` for two arenas that step together. Create separate
+managers when worlds need independent clocks. Here the first world keeps
+running after the second closes.
+
+```python
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import RenderCfg
+
+
+def make_world() -> SimulationManager:
+    return SimulationManager(
+        SimulationManagerCfg(
+            headless=True, device="cpu", render_cfg=RenderCfg(renderer="no-render")
+        )
+    )
+
+
+with make_world() as first:
+    first.prepare()
+    with make_world() as second:
+        second.prepare()
+        first.update(step=1)
+        second.update(step=3)
+        print(first.physics_step_index, second.physics_step_index)  # 1 3
+    first.update(step=1)
+    print(first.physics_step_index)  # 2
+```
+
+Renderer selection is shared across the process. Use `no-render` for this
+example. The ray-tracing backend does not support multiple simultaneous worlds.
+:::
+
+:::{tab-item} Gym Environment
+
+Keep the Gymnasium wrapper and let `env.step(action)` advance physics.
+Run this example from a source checkout. Importing the
+{doc}`RandomReach tutorial </tutorial/basic_env>` registers the task.
+
+```python
+import gymnasium as gym
+import torch
+from scripts.tutorials.gym import random_reach  # Registers RandomReach-v1
+
+with gym.make(
+    "RandomReach-v1", headless=True, device="cpu", renderer="no-render"
+) as env:
+    obs, info = env.reset(seed=7)
+    home = torch.as_tensor(env.unwrapped.robot_init_qpos, dtype=torch.float32)
+    obs, reward, terminated, truncated, info = env.step(home.unsqueeze(0))
+```
+
+The environment finishes committed recordings and closes its manager.
+If you manage the environment explicitly, call `env.close()` once. Do not
+wrap `env.unwrapped.sim` in another context or close it separately.
+See {doc}`/overview/gym/env` for the full environment lifecycle.
+:::
+::::
+
+(closing-a-simulation)=
+```{dropdown} Cleanup and error handling
+A failed constructor releases its own resources and propagates the original
+error. Closing one manager leaves other managers and their pending cleanup
+requests alone. A closed manager cannot be prepared, stepped or re-entered.
+
+On normal context exit, a cleanup error propagates. If the body already
+raised an exception, that exception remains primary and carries a note about
+any cleanup failure. Native cleanup can clear locals in unwound traceback frames.
+
+A Python `with` block does not create a new variable scope. Keep borrowed
+native handles, views and callbacks inside a helper that returns before the
+manager closes. To keep a result, return a scalar with `.item()` or copy a
+tensor with `.detach().cpu().clone()`.
+```
+
+```{dropdown} Legacy API
+Use `prepare()` in place of `init_gpu_physics()` and `finalize_newton_physics()`.
+
+Outside a context, {meth}`SimulationManager.destroy` honors
+`EMBODICHAIN_SIM_EXIT_PROCESS` and exits the process immediately by default.
+If a legacy host calls `destroy(exit_process=False)`, it can finish that
+instance with `sim.close()`. Reserve {meth}`~SimulationManager.flush_cleanup_queue`
+for hosts that own **all** deferred requests. Scripts using `with` or
+`close()` need no environment override or queue flush.
+```
 
 ## Configuration
 
-The simulation is configured using the {class}`SimulationManagerCfg` class.
+Use {class}`SimulationManagerCfg` to configure the world before constructing
+the manager. This configuration runs ten arenas with a 10 ms physics step.
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
 from embodichain.lab.sim.cfg import DefaultPhysicsCfg
 
-sim_config = SimulationManagerCfg(
+cfg = SimulationManagerCfg(
     width=1920,               # Window width
     height=1080,              # Window height
     num_envs=10,              # Number of parallel environments
@@ -36,7 +218,7 @@ sim_config = SimulationManagerCfg(
 | `width` | `int` | `1920` | The width of the simulation window. |
 | `height` | `int` | `1080` | The height of the simulation window. |
 | `headless` | `bool` | `False` | Whether to run the simulation in headless mode (no Window). |
-| `scene_node_capacity` | `int` \| `None` | `None` | Optional DexSim scene-node allocation capacity; `None` keeps the native default. |
+| `scene_node_capacity` | `int` \| `None` | `None` | Optional DexSim scene-node allocation capacity. `None` keeps the native default. |
 | `render_cfg` | `RenderCfg` | `RenderCfg()` | The rendering configuration parameters. |
 | `gpu_id` | `int` | `0` | Rendering GPU index; also resolves an unindexed CUDA compute device. |
 | `thread_mode` | `ThreadMode` | `RENDER_SHARE_ENGINE` | The threading mode for the simulation engine. |
@@ -83,190 +265,13 @@ sim_manager/physics/index
 sim_manager/rendering/index
 ```
 
-## Initialization
+(assets-management)=
+## Asset Management
 
-Use a context manager for standalone scripts. The script controls each physics
-step. Leaving the block closes the simulation on return, on an exception and
-on Ctrl+C.
-
-```python
-from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-
-with SimulationManager(SimulationManagerCfg(headless=True)) as sim:
-    sim.prepare()
-    sim.update(step=1)
-    print(sim.physics_step_index)
-```
-
-### Declare, prepare, then step
-
-Use the same readiness boundary with both physics backends:
-
-1. Construct the manager and declare the initial assets and sensors.
-2. Register any Newton trajectory or contact-material schedules.
-3. Call `sim.prepare()` before reading asset state, joint/link metadata, or
-   native handles.
-4. Apply controls and advance time with `sim.update(step=1)`.
-5. Release resources when the simulation finishes.
-
-Newton defers physical model construction until preparation; Default may
-materialize assets earlier, but its CUDA buffers also require preparation.
-`prepare()` is idempotent for an unchanged scene and binds declared facades in
-place. It publishes initial render state without advancing simulation time.
-Declare all deformables before the first preparation. After supported topology
-changes, prepare again before consuming state and reacquire native views.
-
-The compatibility methods `init_gpu_physics()` and
-`finalize_newton_physics()` delegate to `prepare()`; new examples should use
-the shared method. See {doc}`sim_manager/physics/default` for a complete minimal loop and
-{doc}`sim_manager/physics/newton` for the matching backend configuration.
-
-### Closing a simulation
-
-Use one owner per manager. A failed constructor rolls back its own World
-before propagating the original error. Closing one manager leaves other
-managers, including pending legacy cleanup requests, alone. The process-wide
-renderer remains selected across Worlds.
-
-Keep borrowed native handles, callbacks and views inside a function called from
-the `with` block. A Python block does not create a new scope. Let that function
-return before closing, and copy any data you need afterwards. For example,
-return a scalar using `.item()` or an independent tensor using
-`.detach().cpu().clone()`. See the {doc}`falling cube example <sim_manager/physics/default>`.
-
-If an application must store a manager across calls, use
-{meth}`SimulationManager.close` in its shutdown path. This releases the
-manager synchronously and returns to Python. Repeating a successful close is
-safe. Do not step, prepare or re-enter a closed manager.
-
-```python
-sim = SimulationManager(sim_config)
-try:
-    sim.prepare()
-    sim.update(step=1)
-finally:
-    sim.close()
-```
-
-A cleanup error propagates on normal exit. When the body already failed, the
-original exception remains primary and carries a note about the cleanup failure.
-Completed traceback frames can lose their local variables during native cleanup.
-
-A Gym environment owns its simulation. Use `with gym.make(...) as env:` or
-`env.close()`. The environment finalizes recording and releases its own manager.
-See {doc}`/overview/gym/env`.
-
-**Legacy hosts.** Outside a manager context, {meth}`SimulationManager.destroy`
-still honors `EMBODICHAIN_SIM_EXIT_PROCESS` and by default terminates the
-process immediately. Hosts that call `destroy(exit_process=False)` can finish
-that instance with `sim.close()`. The process-wide
-{meth}`SimulationManager.flush_cleanup_queue` remains available to hosts that
-own all deferred requests. Standalone scripts using `with` or `close()` need
-no environment override or queue flush.
-
-## Profiling simulation updates
-
-Configure {class}`ProfilerCfg` directly on the simulation manager when using
-the simulation without a Gym environment:
-
-```python
-from embodichain.lab.sim import ProfilerCfg, SimulationManager, SimulationManagerCfg
-
-with SimulationManager(
-    SimulationManagerCfg(
-        profiler=ProfilerCfg(enable_time=True, warmup_steps=0),
-    )
-) as sim:
-    sim.update(step=4)
-    sim.profiler.report()
-```
-
-Each standalone {meth}`SimulationManager.update` call creates a `sim_update`
-root. The `physics_steps` section contains one `gizmo_update` and one
-`world_update` sample per physics substep, plus optional
-`window_record_capture` and `visualization_capture` samples when those features
-are enabled. Consequently, `world_update.calls` is the total number of physics
-substeps, its mean is the mean cost of one substep, and its total is the
-aggregate physics-update time.
-
-When a Gym environment owns the manager, it reuses the same profiler instance.
-Simulation sections compose below `step.sim_update` without adding another
-`sim_update` path component, so existing environment reports remain compatible.
-
-## Browser visualization
-
-{class}`SimulationManager` owns the optional Viser runtime. Configure it through
-{attr}`SimulationManagerCfg.visualization`:
-
-```python
-from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.visualization import VisualizationCfg
-
-with SimulationManager(
-    SimulationManagerCfg(
-        headless=True,
-        visualization=VisualizationCfg(
-            backend="viser",
-            env_ids=[0],
-        ),
-    )
-) as sim:
-    print(sim.visualization_health.endpoint)
-    sim.update(step=1)
-```
-
-When `backend="viser"`, the manager starts the server during construction.
-Assets added or removed later are published automatically on the next
-{meth}`SimulationManager.update`. The runtime is stopped by
-{meth}`SimulationManager.close`, or explicitly with
-{meth}`SimulationManager.stop_visualization`.
-
-The browser supports rigid objects and groups, robot and articulation links,
-cloth, soft bodies, camera frustums, low-frequency RGB preview, overlays, and a
-1 m ground grid. For configuration, performance behavior, deformable-object
-limitations, remote access, and troubleshooting, see
-{doc}`visualization/viser`.
-
-## Native point-cloud visualization
-
-Use {meth}`SimulationManager.visualize_point_cloud` to add static point-based
-debug or analysis data to the native DexSim viewer. It accepts NumPy arrays or
-Torch tensors with point positions shaped `(N, 3)`, plus optional per-point RGB
-or RGBA colors. Colors can be normalized floats or `uint8` values in `[0, 255]`;
-the manager converts them to renderer-ready RGB values. Omitting `colors`
-renders the point cloud in green.
-
-```python
-import numpy as np
-
-points = np.array([[0.0, 0.0, 0.2], [0.1, 0.0, 0.2]], dtype=np.float32)
-colors = np.array([[255, 0, 0], [0, 255, 0]], dtype=np.uint8)
-
-point_cloud = sim.visualize_point_cloud(
-    points,
-    colors=colors,
-    point_size=6.0,
-    name="debug_points",
-)
-```
-
-The returned native point-cloud handle can be queried or modified with the
-DexSim point-cloud API. This method targets the native window; use the
-browser-overlay APIs documented in {doc}`visualization/viser` for Viser.
-See {doc}`/tutorial/point_cloud_visualization` for a runnable color-and-position
-verification example.
-
-## Assets Management
-
-The manager provides methods to add, retrieve and remove various simulation assets including:
-- Rigid Objects
-- Soft Objects
-- Articulations
-- Robots
-- Lights
-- Materials
-
-For more details on simulation assets, please refer to their respective documentation pages.
+Declare objects on the open manager before calling `prepare()`. For example,
+use `add_rigid_object()` for a cube, `add_articulation()` for a drawer and
+`add_robot()` for a manipulator. The {doc}`asset guide <sim_assets>` lists
+the configuration and creation method for each asset type.
 
 ### USD Import and Export
 
@@ -298,17 +303,15 @@ robot = sim.add_articulation(cfg=robot_cfg)
 
 #### Exporting to USD
 
-You can export the current simulation scene to a USD file using the `export_usd()` method:
+Call `export_usd()` on the open manager to save the scene.
 
 ```python
 # Export the entire scene to USD
 sim.export_usd("my_scene.usda")
 ```
 
-This exports all objects, articulations, robots, and their current states to a USD file, which can be:
-- Reimported into EmbodiChain with preserved properties
-- Opened in USD-compatible tools (e.g., USD Viewer, Omniverse)
-- Used as assets for other simulations
+The USD file contains objects, articulations, robots and their current states.
+You can reimport it into EmbodiChain or inspect it in a USD viewer.
 
 See `scripts/tutorials/sim/export_usd.py` for a complete example.
 
@@ -319,16 +322,19 @@ Each call applies pending Gizmo controls before every physics step, then updates
 simulation time, recording, and browser visualization. Gym environments own this
 sequence through `env.step(action)`.
 
-Interactive applications can pace the same fixed-step loop against wall time:
+To pace an interactive simulation against wall time, call this function
+inside the manager context after preparing the scene.
 
 ```python
 import time
 
-while True:
-    step_start = time.perf_counter()
-    sim.update(step=1)
-    # Read sensors or process application state here.
-    time.sleep(max(0.0, sim.sim_config.physics_dt - (time.perf_counter() - step_start)))
+
+def run_realtime(sim, steps=100):
+    for _ in range(steps):
+        start = time.perf_counter()
+        sim.update(step=1)
+        elapsed = time.perf_counter() - start
+        time.sleep(max(0.0, sim.sim_config.physics_dt - elapsed))
 ```
 
 Wall-clock pacing limits playback speed without changing the configured physics
@@ -338,31 +344,115 @@ advancing physics.
 
 Pure IK/FK queries do not require a physics loop.
 
-## Mainly used methods
+## Visualization
 
-- **`SimulationManager.update(physics_dt=None, step=10)`**: Steps the physics simulation with optional custom time step and number of steps. If `physics_dt` is None, uses the configured physics time step.
-- **`SimulationManager.enable_physics(enable: bool)`**: Enable or disable physics simulation.
-- **`SimulationManager.start_visualization()`**: Start or return the configured visualization runtime.
-- **`SimulationManager.refresh_visualization()`**: Immediately republish scene topology.
-- **`SimulationManager.capture_visualization(force=False)`**: Capture the current scene state.
-- **`SimulationManager.capture_visualization_safely(force=False)`**: Capture without allowing a visualization failure to interrupt simulation progress.
-- **`SimulationManager.stop_visualization()`**: Stop Viser and release its server port.
-- **`SimulationManager.visualize_point_cloud(points, colors=None, point_size=2.0, name="point_cloud")`**: Add a static colored point cloud to the native DexSim viewer.
-- **`SimulationManager.visualization_health`**: Return endpoint, client count, revision, and worker status.
-- **`SimulationManager.visualization_stats`**: Return capture, queue, payload, and upload telemetry.
+### Browser visualization
 
+{class}`SimulationManager` owns the optional Viser runtime. Configure it through
+{attr}`SimulationManagerCfg.visualization`:
 
-## Multiple instances
+```python
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.visualization import VisualizationCfg
 
-`SimulationManager` supports multiple instances to run separate simulations world independently. Each instance maintains its own simulation state, assets, and configurations.
+with SimulationManager(
+    SimulationManagerCfg(
+        headless=True,
+        visualization=VisualizationCfg(
+            backend="viser",
+            env_ids=[0],
+        ),
+    )
+) as sim:
+    print(sim.visualization_health.endpoint)
+    sim.update(step=1)
+```
 
-- To get current instance number of `SimulationManager`: `SimulationManager.get_instance_num()`
-- To get specific instance: `SimulationManager.get_instance(instance_id)`.
+When `backend="viser"`, the manager starts the server during construction.
+Assets added or removed later are published automatically on the next
+{meth}`SimulationManager.update`. The runtime is stopped by
+{meth}`SimulationManager.close`, or explicitly with
+{meth}`~SimulationManager.stop_visualization`.
 
-> Currently, multiple instances are not supported for ray tracing rendering backend. Good news is that we are working on adding this feature in future releases.
+The browser supports rigid objects and groups, robot and articulation links,
+cloth, soft bodies, camera frustums, low-frequency RGB preview, overlays, and a
+1 m ground grid. For configuration, performance behavior, deformable-object
+limitations, remote access, and troubleshooting, see
+{doc}`visualization/viser`.
 
+### Native point-cloud visualization
 
-For more methods and details, see the {doc}`SimulationManager API </api_reference/embodichain/embodichain.lab.sim.sim_manager>`.
+Use {meth}`~SimulationManager.visualize_point_cloud` to add static point-based
+debug or analysis data to the native DexSim viewer. It accepts NumPy arrays or
+Torch tensors with point positions shaped `(N, 3)`, plus optional per-point RGB
+or RGBA colors. Colors can be normalized floats or `uint8` values in `[0, 255]`.
+The manager converts them to renderer-ready RGB values. Omitting `colors`
+renders the point cloud in green.
+
+```python
+import numpy as np
+
+points = np.array([[0.0, 0.0, 0.2], [0.1, 0.0, 0.2]], dtype=np.float32)
+colors = np.array([[255, 0, 0], [0, 255, 0]], dtype=np.uint8)
+
+point_cloud = sim.visualize_point_cloud(
+    points,
+    colors=colors,
+    point_size=6.0,
+    name="debug_points",
+)
+```
+
+Use the returned native handle inside the manager context to query or modify
+the point cloud. For browser overlays, see {doc}`visualization/viser`.
+See {doc}`/tutorial/point_cloud_visualization` for a runnable color-and-position
+verification example.
+
+(profiling-simulation-updates)=
+## Profiling
+
+Configure {class}`ProfilerCfg` on the manager to measure a standalone simulation.
+
+```python
+from embodichain.lab.sim import ProfilerCfg, SimulationManager, SimulationManagerCfg
+
+with SimulationManager(
+    SimulationManagerCfg(
+        profiler=ProfilerCfg(enable_time=True, warmup_steps=0),
+    )
+) as sim:
+    sim.prepare()
+    sim.update(step=4)
+    sim.profiler.report()
+```
+
+Each standalone {meth}`SimulationManager.update` call creates a `sim_update`
+root. The `physics_steps` section contains one `gizmo_update` and one
+`world_update` sample per physics substep, plus optional
+`window_record_capture` and `visualization_capture` samples when those features
+are enabled. Consequently, `world_update.calls` is the total number of physics
+substeps, its mean is the mean cost of one substep, and its total is the
+aggregate physics-update time.
+
+When a Gym environment owns the manager, it reuses the same profiler instance.
+Simulation sections compose below `step.sim_update` without adding another
+`sim_update` path component, so existing environment reports remain compatible.
+
+(mainly-used-methods)=
+## API Reference
+
+| Task | Methods and properties |
+| --- | --- |
+| Prepare and step | {meth}`~SimulationManager.prepare`, {meth}`~SimulationManager.update`, {meth}`~SimulationManager.enable_physics` |
+| Reset or close | {meth}`~SimulationManager.reset_objects_state`, {meth}`~SimulationManager.close` |
+| Look up a live manager | {meth}`~SimulationManager.get_instance_num`, {meth}`~SimulationManager.get_instance` |
+| Start, refresh or stop Viser | {meth}`~SimulationManager.start_visualization`, {meth}`~SimulationManager.refresh_visualization`, {meth}`~SimulationManager.stop_visualization` |
+| Publish a frame | {meth}`~SimulationManager.capture_visualization`, {meth}`~SimulationManager.capture_visualization_safely` |
+| Inspect the viewer | `sim.visualization_health`, `sim.visualization_stats` |
+| Display a native point cloud | {meth}`~SimulationManager.visualize_point_cloud` |
+
+See the {doc}`complete SimulationManager API </api_reference/embodichain/embodichain.lab.sim.sim_manager>`
+for signatures and return values.
 
 ### Related Documentation
 
