@@ -12,7 +12,6 @@ trainer:
   deterministic_actions: false
   clip_actions_to_space: true
   action_adjoint_max_norm: 10.0
-  action_adjoint_clip_quantile: 0.5
   normalize_observations: true
   enable_eval: false
   eval_freq: 0

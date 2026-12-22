@@ -39,7 +39,6 @@ from embodichain.lab.gym.utils.registration import (
     get_env_spec,
 )
 from embodichain.learning.rl import (
-    AdversarialDRCfg,
     DifferentiableTrainer,
     DifferentiableTrainerCfg,
     build_bptt_strategy,
@@ -47,6 +46,7 @@ from embodichain.learning.rl import (
 )
 from embodichain.learning.rl.algo import build_algo, get_registered_algo_names
 from embodichain.learning.rl.policies import build_policy
+from embodichain.learning.rl.train import _differentiable_config
 from embodichain.learning.rl.utils.trainer import Trainer
 from embodichain.utils.config_paths import resolve_config_path
 
@@ -421,20 +421,22 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
         if "rollout_mode" in cfg["trainer"]:
             mode = normalize_rollout_mode(cfg["trainer"]["rollout_mode"])
             use_cuda_graph = bool(cfg["trainer"].get("use_cuda_graph", False))
-            bptt_opts = dict(cfg["trainer"].get("bptt_options") or {})
-            strategy_opts = dict(bptt_opts)
+            strategy_opts = dict(cfg["trainer"].get("bptt_options") or {})
             if use_cuda_graph:
                 strategy_opts["use_cuda_graph"] = True
             strategy = build_bptt_strategy(mode, **strategy_opts)
             adv = cfg["trainer"].get("adversarial_dr")
-            diff_cfg = DifferentiableTrainerCfg(
-                rollout_mode=mode,
-                use_cuda_graph=use_cuda_graph,
-                segment_length=int(cfg["trainer"]["segment_length"]),
-                update_horizon=int(cfg["trainer"]["update_horizon"]),
-                adversarial_dr=AdversarialDRCfg(**adv) if adv else None,
-                bptt_options=bptt_opts or None,
+            # The trainer's own decoder, so every option of the file is checked.
+            diff_cfg = _differentiable_config(
+                cfg["trainer"],
+                seed=int(cfg["trainer"].get("seed", 0)),
+                checkpoint_dir="",
+                exp_name=str(cfg["trainer"]["exp_name"]),
+                eval_freq=int(cfg["trainer"].get("eval_freq", 0)),
+                eval_seed=int(cfg["trainer"].get("eval_seed", 0)),
+                use_wandb=False,
             )
+            assert normalize_rollout_mode(diff_cfg.rollout_mode) == mode
             strategy.validate_config(diff_cfg, diff_cfg.update_horizon)
             if agent_name.split(".")[0] == "shac":
                 assert use_cuda_graph is True
