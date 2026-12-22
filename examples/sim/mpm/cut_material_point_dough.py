@@ -146,7 +146,7 @@ def main() -> None:
         )
 
     draw = not args.headless or args.frames_dir is not None
-    sim = scene.create_simulation(
+    with scene.create_simulation(
         headless=args.headless,
         render_cfg=RenderCfg(
             renderer="rt" if draw else "no-render",
@@ -154,8 +154,7 @@ def main() -> None:
             spp=16,
             denoising=DenoisingCfg(window="off", offscreen="optix"),
         ),
-    )
-    try:
+    ) as sim:
         drive = add_fixture(sim, scene, targets[0])
         scene.add_environment(sim)
         bread = scene.add_material(sim)
@@ -335,9 +334,6 @@ def main() -> None:
             or (not cut.enabled and len(sizes) != 1)
         ):
             raise RuntimeError("Bread cutting acceptance failed")
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

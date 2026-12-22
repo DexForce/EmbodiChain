@@ -29,7 +29,6 @@ import numpy as np
 from embodichain.lab.gym.envs.demo import execute_demo_episode
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import discover_task_packages
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.sensors import CameraCfg
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
@@ -60,8 +59,8 @@ def main() -> None:
         bread = next(obj for obj in cfg.deformable_object if obj.uid == "bread")
         bread.model.cohesion = {**bread.model.cohesion, "damage_band": 0.0}
 
-    env = gym.make(deployment["id"], cfg=cfg).unwrapped
-    try:
+    with gym.make(deployment["id"], cfg=cfg) as wrapped:
+        env = wrapped.unwrapped
         env.reset()
         sim = env.sim
         material = sim.get_deformable_object("bread").data.entities[0]
@@ -120,9 +119,6 @@ def main() -> None:
         if args.trace:
             args.trace.parent.mkdir(parents=True, exist_ok=True)
             args.trace.write_text(json.dumps(records, indent=2) + "\n")
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

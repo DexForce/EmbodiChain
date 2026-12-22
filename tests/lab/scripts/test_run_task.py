@@ -682,10 +682,6 @@ def test_cli_selects_configured_real2sim_owner_and_explicit_profile_override(
     monkeypatch.setattr(run_task.gymnasium, "make", lambda **_: env)
     monkeypatch.setattr(run_task, "main", lambda *args, **kwargs: None)
     monkeypatch.setattr(run_task, "_abort_and_close_env", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     run_task.cli([])
 
@@ -1171,9 +1167,9 @@ def test_close_preserves_staged_real2sim_submission_without_reset() -> None:
     env = _LifecycleTrackingEnv()
     owner = SimpleNamespace(pending_episode=object(), finalize=MagicMock())
     env._real2sim_collection_owner = owner
-    run_task._abort_and_close_env(env, exit_process=False)
+    run_task._abort_and_close_env(env)
     assert env.reset_options == []
-    assert env.events == [("close", False)]
+    assert env.events == [("close", None)]
     owner.finalize.assert_called_once()
 
 
@@ -1523,10 +1519,6 @@ def test_cli_aborts_before_closing_environment_once(monkeypatch) -> None:
     )
     monkeypatch.setattr(run_task.gymnasium, "make", lambda **kwargs: env)
     monkeypatch.setattr(run_task, "generate_function", lambda *args, **kwargs: True)
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     run_task.cli([])
 
@@ -1574,10 +1566,6 @@ def test_cli_uses_loaded_program_with_scoped_renderer_default(
     monkeypatch.setattr(run_task, "build_env_cfg_from_args", build)
     monkeypatch.setattr(run_task.gymnasium, "make", make)
     monkeypatch.setattr(run_task, "main", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     run_task.cli([])
 
@@ -1636,17 +1624,13 @@ def test_cli_preserves_main_error_and_disables_fast_exit(monkeypatch) -> None:
         "main",
         MagicMock(side_effect=RuntimeError("generation failed")),
     )
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     with pytest.raises(RuntimeError, match="generation failed"):
         run_task.cli([])
 
     assert env.events == [
         ("reset", {"save_data": False}),
-        ("close", False),
+        ("close", None),
     ]
 
 
@@ -1671,10 +1655,6 @@ def test_zero_system_exit_cannot_hide_cleanup_failure(monkeypatch) -> None:
     )
     monkeypatch.setattr(run_task.gymnasium, "make", lambda **kwargs: env)
     monkeypatch.setattr(run_task, "main", MagicMock(side_effect=SystemExit(0)))
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: None,
-    )
 
     def fail_close(*, exit_process=None) -> None:
         raise OSError("dataset flush failed")

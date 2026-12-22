@@ -85,7 +85,7 @@ For example, keep both files outside the installation:
 
 `models.env` contains the variables referenced by the JSON profiles:
 
-```dotenv
+```text
 MY_MODEL_KEY=your-api-key
 ```
 

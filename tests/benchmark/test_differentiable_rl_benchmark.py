@@ -1,0 +1,239 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Unit tests for the standard differentiable RL benchmark & OOD evaluator."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from scripts.benchmark.rl.differentiable_rl import (
+    BENCHMARK_TASKS,
+    aggregate_records,
+    build_physics_corner_grid,
+    format_markdown_report,
+    resolve_agent_config,
+    summarize_ood_regimes,
+)
+
+
+def test_resolve_agent_config_maps_shac_eager(tmp_path: Path) -> None:
+    agents = tmp_path / "agents"
+    agents.mkdir()
+    shac_yaml = agents / "shac.yaml"
+    shac_yaml.write_text("trainer:\n  use_cuda_graph: true\n", encoding="utf-8")
+    ppo_yaml = agents / "ppo.yaml"
+    ppo_yaml.write_text("trainer:\n  iterations: 10\n", encoding="utf-8")
+
+    path, overrides = resolve_agent_config(tmp_path, "shac_eager")
+    assert path == shac_yaml
+    assert overrides["use_cuda_graph"] is False
+    assert overrides["__strip_cg_bptt_options__"] is True
+
+    path_ppo, overrides_ppo = resolve_agent_config(tmp_path, "ppo")
+    assert path_ppo == ppo_yaml
+    assert overrides_ppo == {}
+
+    with pytest.raises(FileNotFoundError):
+        resolve_agent_config(tmp_path, "nonexistent")
+
+
+def test_physics_corner_grid_and_ood_summary() -> None:
+    grid = build_physics_corner_grid(
+        nominal={"box_mass": 0.8, "box_friction": 0.05},
+        bounds={"box_mass": (0.5, 1.2), "box_friction": (0.02, 0.12)},
+    )
+    assert len(grid) == 5
+    assert grid[0]["regime"] == "nominal"
+    assert grid[0]["is_corner"] is False
+    assert grid[0]["params"] == {"box_mass": 0.8, "box_friction": 0.05}
+    corner_params = [entry["params"] for entry in grid[1:]]
+    assert corner_params == [
+        {"box_mass": 0.5, "box_friction": 0.02},
+        {"box_mass": 0.5, "box_friction": 0.12},
+        {"box_mass": 1.2, "box_friction": 0.02},
+        {"box_mass": 1.2, "box_friction": 0.12},
+    ]
+
+    regimes = [
+        {**grid[0], "metrics": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0}},
+        {**grid[1], "metrics": {"eval/avg_reward": 92.0, "eval/success_rate": 0.9}},
+        {**grid[2], "metrics": {"eval/avg_reward": 88.0, "eval/success_rate": 0.8}},
+        {**grid[3], "metrics": {"eval/avg_reward": 70.0, "eval/success_rate": 0.5}},
+        {**grid[4], "metrics": {"eval/avg_reward": 82.0, "eval/success_rate": 0.75}},
+    ]
+    summary = summarize_ood_regimes(regimes)
+    assert summary["nominal_return"] == pytest.approx(100.0)
+    assert summary["mean_corner_return"] == pytest.approx(83.0)
+    assert summary["worst_corner_return"] == pytest.approx(70.0)
+    assert summary["worst_corner_success_rate"] == pytest.approx(0.5)
+    assert summary["worst_corner_regime"] == "box_mass=1.2,box_friction=0.02"
+    assert summary["corner_drop_return"] == pytest.approx(30.0)
+
+
+def test_aggregate_and_markdown_report_rendering() -> None:
+    assert "force_slide" in BENCHMARK_TASKS
+    assert "diff_quadruped" in BENCHMARK_TASKS
+
+    ood_regimes = [
+        {
+            "regime": "nominal",
+            "is_corner": False,
+            "metrics": {"eval/avg_reward": 105.0, "eval/success_rate": 0.95},
+        },
+        {
+            "regime": "box_mass=1.2,box_friction=0.12",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 95.0, "eval/success_rate": 0.85},
+        },
+    ]
+    ood_summary = summarize_ood_regimes(ood_regimes)
+    records = [
+        {
+            "task": "force_slide",
+            "env_id": "ForceSlide-v1",
+            "algorithm": "shac",
+            "seed": 0,
+            "total_steps": 249856,
+            "wall_time_s": 10.0,
+            "sps": 24985.6,
+            "peak_vram_mb": 512.0,
+            "eval": {
+                "nominal": {"eval/avg_reward": 105.0, "eval/success_rate": 0.95},
+                "ood_regimes": ood_regimes,
+                "ood_summary": ood_summary,
+            },
+        },
+        {
+            "task": "force_slide",
+            "env_id": "ForceSlide-v1",
+            "algorithm": "shac_eager",
+            "seed": 0,
+            "total_steps": 249856,
+            "wall_time_s": 25.0,
+            "sps": 9994.24,
+            "peak_vram_mb": 480.0,
+            "eval": {
+                "nominal": {"eval/avg_reward": 104.0, "eval/success_rate": 0.94},
+                "ood_regimes": None,
+                "ood_summary": None,
+            },
+        },
+    ]
+
+    aggregated = aggregate_records(records)
+    assert len(aggregated) == 2
+    assert aggregated[0]["cg_speedup_sps"] == pytest.approx(2.5)
+
+    report = format_markdown_report(
+        {
+            "timestamp_utc": "2026-12-20T00:00:00Z",
+            "gpu_name": "TestGPU",
+            "python_version": "3.12",
+            "torch_version": "2.6",
+            "cuda_version": "12.4",
+            "embodichain_version": "0.1.0",
+            "dexsim_version": "0.7.0",
+            "eval_episodes": 32,
+            "eval_seed": 777,
+            "checkpoint_selection": "latest",
+        },
+        aggregated,
+    )
+    assert "Table 1 — Training Throughput & Nominal Evaluation" in report
+    assert "Table 2 — Physics-Corner OOD Robustness" in report
+    assert "2.50x" in report
+    assert "box_mass=1.2,box_friction=0.12" in report
+
+
+def test_aggregate_multi_seed_worst_corner_matches_cross_seed_mean() -> None:
+    """When seeds fail at different corners, worst_corner_* selects the worst cross-seed corner."""
+    regimes_seed0 = [
+        {
+            "regime": "nominal",
+            "is_corner": False,
+            "metrics": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0},
+        },
+        {
+            "regime": "corner_a",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 50.0, "eval/success_rate": 0.5},
+        },
+        {
+            "regime": "corner_b",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 90.0, "eval/success_rate": 0.9},
+        },
+    ]
+    regimes_seed1 = [
+        {
+            "regime": "nominal",
+            "is_corner": False,
+            "metrics": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0},
+        },
+        {
+            "regime": "corner_a",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 90.0, "eval/success_rate": 0.9},
+        },
+        {
+            "regime": "corner_b",
+            "is_corner": True,
+            "metrics": {"eval/avg_reward": 40.0, "eval/success_rate": 0.3},
+        },
+    ]
+    records = [
+        {
+            "task": "force_slide",
+            "env_id": "ForceSlide-v1",
+            "algorithm": "shac",
+            "seed": 0,
+            "total_steps": 1000,
+            "wall_time_s": 1.0,
+            "sps": 1000.0,
+            "peak_vram_mb": 100.0,
+            "eval": {
+                "nominal": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0},
+                "ood_regimes": regimes_seed0,
+                "ood_summary": summarize_ood_regimes(regimes_seed0),
+            },
+        },
+        {
+            "task": "force_slide",
+            "env_id": "ForceSlide-v1",
+            "algorithm": "shac",
+            "seed": 1,
+            "total_steps": 1000,
+            "wall_time_s": 1.0,
+            "sps": 1000.0,
+            "peak_vram_mb": 100.0,
+            "eval": {
+                "nominal": {"eval/avg_reward": 100.0, "eval/success_rate": 1.0},
+                "ood_regimes": regimes_seed1,
+                "ood_summary": summarize_ood_regimes(regimes_seed1),
+            },
+        },
+    ]
+
+    agg = aggregate_records(records)
+    ood = agg[0]["ood"]
+    # corner_a cross-seed mean = 70.0; corner_b cross-seed mean = 65.0.
+    assert ood["worst_corner_regime"] == "corner_b"
+    assert ood["worst_corner_return_mean"] == pytest.approx(65.0)
+    assert ood["worst_corner_success_mean"] == pytest.approx(0.6)
+    assert ood["per_seed_worst_corner_regimes"] == ["corner_a", "corner_b"]

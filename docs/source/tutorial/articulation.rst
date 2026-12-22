@@ -5,7 +5,7 @@ Loading an Articulation
 
 .. currentmodule:: embodichain.lab.sim
 
-This tutorial loads a URDF as a generic :class:`objects.Articulation`, inspects
+This tutorial loads a drawer as a generic :class:`objects.Articulation`, inspects
 its links and joints, and verifies the drive type applied to the constructed
 physics entities. Generic articulations are passive by default: unlike
 :class:`objects.Robot`, their joints use ``drive_type="none"`` unless a drive is
@@ -36,16 +36,15 @@ with native or browser visualization.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_articulation.py
    :language: python
-   :start-at: sim_cfg = SimulationManagerCfg(
-   :end-at: sim = SimulationManager(sim_cfg)
+   :start-at: def main(
+   :end-at: articulation = create_articulation(sim, asset=args.asset)
 
 Loading the URDF
 ----------------
 
-Resolve the bundled drawer asset, then pass its path to
-:class:`cfg.ArticulationCfg`. The example sets
-``joint_drive_props`` explicitly to request passive motion with
-``drive_type="none"``. ``SimulationManager.add_articulation`` loads one drawer
+The default example loads the URDF drawer. Pass ``--asset usd`` to load the
+three-drawer cabinet instead. Both configurations explicitly select the passive
+drive ``drive_type="none"``. ``SimulationManager.add_articulation`` loads one drawer
 into each configured environment and returns a batched
 :class:`objects.Articulation` handle.
 

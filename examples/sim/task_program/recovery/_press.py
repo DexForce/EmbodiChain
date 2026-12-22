@@ -400,6 +400,5 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sim.stop_window_record()
                 sim.wait_window_record_saves()
         finally:
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            sim.close()
     return 0

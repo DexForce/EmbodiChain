@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 import shutil
 import time
@@ -61,7 +60,7 @@ def make_env() -> Any:
     cfg.sim_cfg.headless = True
     cfg.sim_cfg.render_cfg.renderer = "no-render"
     cfg.sim_cfg.device = "cpu"
-    return gym.make("EmbodiedEnv-v1", cfg=cfg).unwrapped
+    return gym.make("EmbodiedEnv-v1", cfg=cfg)
 
 
 def online(dataset: DaggerDataset, root: Path) -> ODSDaggerCollector:
@@ -311,9 +310,6 @@ def main() -> None:
         parser.error(
             "Use at least three groups, positive updates and a nonnegative seed."
         )
-    # A normal worker return lets multiprocessing release its semaphores.
-    # The CLI owns the worker lifetime and respects an explicit SDK override.
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     torch.set_num_threads(2)
     if args.output.exists():
         parser.error("Choose a new --output directory for this run.")
@@ -336,24 +332,20 @@ def main() -> None:
     print(f"Dashboard: {page.resolve().as_uri()}")
     if args.open:
         webbrowser.open(page.resolve().as_uri())
-    env = None
     try:
-        env = make_env()
-        for method in (
-            ["streaming", "bc", "standard"] if args.mode == "compare" else [args.mode]
-        ):
-            train(Reach(env), args, report, method)
+        with make_env() as env:
+            for method in (
+                ["streaming", "bc", "standard"]
+                if args.mode == "compare"
+                else [args.mode]
+            ):
+                train(Reach(env), args, report, method)
         report["status"] = "done"
     except BaseException as error:
         report["status"] = "failed"
         report["error"] = str(error)
         raise
     finally:
-        if env is not None:
-            from embodichain.lab.sim import SimulationManager
-
-            env.close(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
         write_report(args.output, report)
         (args.output / "report.json").write_text(
             json.dumps(report, allow_nan=False), encoding="utf8"

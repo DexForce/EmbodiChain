@@ -45,7 +45,7 @@ from examples.sim.atomic_skill.support import (
     create_parallel_jaw_grasp_pose_generator,
     create_tutorial_argument_parser,
     create_tutorial_rigid_body_physics,
-    create_tutorial_simulation,
+    sample_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
@@ -54,10 +54,8 @@ from examples.sim.atomic_skill.support import (
     prepare_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
 )
 from examples.sim.atomic_skill.support import (
-    compute_pick_close_end_step,
     initialize_benchmark_simulation,
 )
 
@@ -217,8 +215,12 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     sampling = create_affordance_sampling_context(args)
-    sim = create_tutorial_simulation(args)
     so101 = getattr(args, "gripper", "default") == "so101"
     geometry = {}
     if so101:
@@ -361,7 +363,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 def initialize_simulation(args) -> "SimulationManager":

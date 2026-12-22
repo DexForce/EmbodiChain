@@ -41,7 +41,11 @@ def main(visualization: VisualizationCfg | None = None) -> None:
         physics_cfg=NewtonPhysicsCfg(device="cpu"),
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     cfg = DexforceW1Cfg.from_dict(
         {

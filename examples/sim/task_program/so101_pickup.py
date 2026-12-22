@@ -25,7 +25,6 @@ from pathlib import Path
 from embodichain.lab.gym.envs.demo import execute_demo_episode
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-from embodichain.lab.sim import SimulationManager
 from embodichain.utils import set_seed
 from embodichain.utils.utility import load_config
 from examples.sim.task_program.recovery._grasp_cache import prepare_initial_grasps
@@ -70,8 +69,7 @@ def main() -> int:
     program.program = pick
     program.instruction = pick.instruction
 
-    env = REGISTERED_ENVS[data["id"]].make(cfg=cfg)
-    try:
+    with REGISTERED_ENVS[data["id"]].make(cfg=cfg) as env:
         env.reset(seed=data["seed"], options={"save_data": False})
         if not args.headless:
             env.sim.viewer.set_look_at([0.47, -0.42, 0.36], [0.14, 0, 0.19], [0, 0, 1])
@@ -91,9 +89,6 @@ def main() -> int:
             f"SO101 PickUp after 2 s: {lift * 1000:.1f} mm (minimum {minimum * 1000:.1f} mm)"
         )
         return 0 if lift >= minimum else 1
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

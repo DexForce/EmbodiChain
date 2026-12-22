@@ -53,8 +53,9 @@ One hundred 10 ms steps advance the simulation by one second.
 
 .. dropdown:: How the CPU simulation is configured
 
-   The shared ``make_sim()`` helper creates a headless manager with a fixed
-   time step. It releases the simulation when the block ends.
+   The shared ``make_sim()`` helper returns a ``SimulationManager`` with a fixed
+   time step. Read the cube pose inside ``with make_sim() as sim:``. Leaving
+   the block closes this simulation, even if a step raises an exception.
 
    .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
       :language: python

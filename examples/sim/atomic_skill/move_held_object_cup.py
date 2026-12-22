@@ -29,6 +29,7 @@ if str(_REPO_ROOT) not in sys.path:
 import torch
 import trimesh
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.data import get_data_path
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
@@ -40,7 +41,7 @@ from embodichain.lab.sim.atomic_skills import (
     PickUpOptions,
 )
 from embodichain.lab.sim.cfg import RigidObjectCfg
-from embodichain.lab.sim.objects import RigidObject
+from embodichain.lab.sim.objects import RigidObject, Robot
 from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
 from examples.sim.atomic_skill.support import (
     _compile_demo,
@@ -59,12 +60,9 @@ from examples.sim.atomic_skill.support import (
     make_eef_pose_at,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 from examples.sim.atomic_skill.support import (
-    compute_pick_close_end_step,
     initialize_benchmark_simulation,
-    make_eef_pose_at,
 )
 
 OBJECT_MESH_PATH = "PaperCup/paper_cup.ply"
@@ -137,7 +135,11 @@ def make_object_target_pose(device: torch.device) -> torch.Tensor:
 def main() -> None:
     """Plan MoveEndEffector -> PickUp -> MoveHeldObject."""
     args = parse_arguments()
-    sim = create_tutorial_simulation(args)
+    with create_tutorial_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     use_dexuni_grasp = args.robot == "ur5" and sim.physics.solver_type == "dexuni"
     robot = add_tutorial_robot(
         sim,
@@ -250,7 +252,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 def initialize_simulation(args) -> "SimulationManager":

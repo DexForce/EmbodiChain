@@ -26,6 +26,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Literal
 
+import numpy as np
 import torch
 
 from .types import GraphCapabilities, TensorSignature, _validate_values
@@ -57,7 +58,9 @@ class TensorGraphExecutor:
 
     Args:
         artifact: Already validated graph path; no model manifest is interpreted.
-        signature: Named tensor signature compatible with the stored graph.
+        signature: Named tensor contract. Omit for ONNX to use the graph's own
+            names, dtypes and dimensions. Validate any policy-specific constraints
+            against ``executor.signature`` before use. PT2 requires a signature.
         format: Explicit artifact format, or infer it from .onnx/.pt2.
         device: Exact input/output device, CPU or CUDA.
         stream: Fixed CUDA execution stream; defaults to the current stream.
@@ -72,7 +75,7 @@ class TensorGraphExecutor:
     def __init__(
         self,
         artifact: str | Path,
-        signature: TensorSignature,
+        signature: TensorSignature | None = None,
         *,
         format: Literal["onnx", "pt2"] | None = None,
         device: str | torch.device = "cpu",
@@ -86,7 +89,9 @@ class TensorGraphExecutor:
         backend = format or path.suffix.removeprefix(".")
         if backend not in {"onnx", "pt2"}:
             raise ValueError("Expected an ONNX or PT2 graph artifact")
-        if not isinstance(signature, TensorSignature):
+        if signature is None and backend != "onnx":
+            raise TypeError("PT2 requires an explicit TensorSignature")
+        if signature is not None and not isinstance(signature, TensorSignature):
             raise TypeError("signature must be a TensorSignature")
         if type(intra_op_threads) is not int or intra_op_threads < 1:
             raise ValueError("intra_op_threads must be positive")
@@ -117,7 +122,6 @@ class TensorGraphExecutor:
             raise ValueError("A CUDA stream cannot be supplied for CPU execution")
         else:
             target = torch.device("cpu")
-        self.signature = signature
         self._device = target
         self._stream = stream
         self._lock = RLock()
@@ -149,14 +153,18 @@ class TensorGraphExecutor:
                     stream,
                     intra_op_threads=intra_op_threads,
                 )
+                signature = self._graph.signature
             else:
                 from ._torch_export import _TorchExportGraph
+
+                assert signature is not None
 
                 self._graph = _TorchExportGraph(
                     io.BytesIO(raw_bytes) if raw_bytes is not None else path,
                     signature,
                     target,
                 )
+        self.signature = signature
         leading = [spec.shape[0] for spec in signature.inputs.values() if spec.shape]
         fixed_batch = (
             leading[0]
@@ -229,6 +237,27 @@ class TensorGraphExecutor:
                 result, self.signature.outputs, self._device, symbols, label="Output"
             )
             return {name: result[name] for name in self.signature.outputs}
+
+    @torch.no_grad()
+    def run_numpy(self, inputs: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
+        """Run CPU inference on named arrays with the same validation as tensor calls.
+
+        Writable arrays with compatible strides share storage on input. Results
+        retain their storage across calls and after ``close()``. Use the tensor
+        interface for CUDA or input gradients.
+        """
+        if self._device.type != "cpu":
+            raise ValueError("run_numpy requires a CPU executor")
+        if not isinstance(inputs, Mapping):
+            raise TypeError("Expected a mapping of named NumPy arrays")
+        tensors = {}
+        for name, value in inputs.items():
+            if not isinstance(value, np.ndarray):
+                raise TypeError(f"Input {name!r} must be a NumPy array")
+            if not value.flags.writeable or any(stride < 0 for stride in value.strides):
+                value = value.copy()
+            tensors[name] = torch.from_numpy(value)
+        return {name: value.numpy() for name, value in self(tensors).items()}
 
     def close(self) -> None:
         """Finish queued CUDA work and release graph-owned resources."""

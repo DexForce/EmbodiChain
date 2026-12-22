@@ -14,19 +14,21 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Serve capability YAMLs as MCP tools on an existing DexSim Runtime session.
+"""Serve capability YAMLs and registered EmbodiChain policies as MCP tools.
 
 ``python -m embodichain.mcp.capabilities --session ID --capabilities DIR``
-offers the capability YAMLs in DIR by their ``id``, plus those
-``prepare_capability`` wrote into ``--data-directory``. It imports no simulation code, so
-it starts in well under a second. Attach and
-command run the capability loader in the World host through ``Session.invoke``;
-step and read results with DexSim's own tools.
+offers the capability YAMLs in DIR, those ``prepare_capability`` wrote into
+``--data-directory``, and session-attachable policies registered in
+:mod:`embodichain.policy_registry`. It imports no simulation code, so it starts
+in well under a second. Attach and command run the capability loader in the
+World host through ``Session.invoke``; step and read results with DexSim's own
+tools or ``execute_capability``.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import subprocess
 import sys
@@ -34,13 +36,18 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import yaml
 from dexsim.runtime import Session
 from dexsim.runtime.errors import DexSimRuntimeError
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-import yaml
+from embodichain.policy_registry import (
+    PolicySpec,
+    check_robot_policy_compatibility,
+    list_policy_specs,
+)
 
 __all__ = ["create_server", "main"]
 
@@ -48,13 +55,27 @@ _LOADER = "embodichain.lab.sim.dexsim_session.capabilities"
 _CONTROL = "dexsim.kit.motion_policy.session_control"
 
 
-def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
-    """Register the capability tools for the YAMLs in ``directory`` and those
-    prepared into ``data``."""
+def create_server(
+    session: Session,
+    directory: Path,
+    data: Path,
+    *,
+    include_registry: bool = True,
+    policy_cache_dir: Path | None = None,
+) -> MCPServer:
+    """Register capability tools for YAMLs in ``directory``, prepared YAMLs in
+    ``data``, and session-attachable EmbodiChain registry policies."""
     server = MCPServer("EmbodiChain capabilities")
 
-    def capabilities() -> dict[str, Path]:
+    def file_capabilities() -> dict[str, Path]:
         return _scan(directory, data)
+
+    def registry_policies() -> dict[str, PolicySpec]:
+        if not include_registry:
+            return {}
+        return {
+            spec.policy_id: spec for spec in list_policy_specs(session_attachable=True)
+        }
 
     def call(module: str, **arguments: Any) -> dict[str, Any]:
         try:
@@ -62,45 +83,112 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
         except DexSimRuntimeError as exc:
             raise ToolError(f"{exc.code}: {exc}") from exc
 
-    def find(capability: str) -> Path:
-        found = capabilities()
-        if capability not in found:
-            raise ToolError(f"unknown capability {capability!r}; has {sorted(found)}")
-        return found[capability]
+    def find_file(capability: str) -> Path | None:
+        return file_capabilities().get(capability)
+
+    def find(capability: str) -> tuple[Path | None, PolicySpec | None]:
+        file_path = find_file(capability)
+        reg_spec = registry_policies().get(capability)
+        if file_path is None and reg_spec is None:
+            available = sorted(set(file_capabilities()) | set(registry_policies()))
+            raise ToolError(f"unknown capability {capability!r}; has {available}")
+        return file_path, reg_spec
 
     def invoke(capability: str, **arguments: Any) -> dict[str, Any]:
-        path = find(capability)
+        path, reg_spec = find(capability)
+        if path is None:
+            assert reg_spec is not None
+            raise ToolError(f"{capability} needs prepare_capability first")
         if "prepare" in _read(path):
             raise ToolError(f"{capability} needs prepare_capability first")
         return call(_LOADER, capability=str(path), **arguments)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
-    def list_capabilities() -> list[dict[str, Any]]:
-        """List the capabilities: id, description, the roles to bind to Scene paths,
-        and each command with the roles or numeric fields it takes.
-        ``needs_prepare`` marks one whose models are not downloaded yet."""
-        return [_summary(_read(path)) for path in capabilities().values()]
+    def list_capabilities(
+        robot_id: str | None = None,
+        variant: str | None = None,
+        family: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List available capabilities and session-attachable EmbodiChain policies.
+
+        Optionally filter by integrated ``robot_id``, ``variant``, or ``family``.
+        Each entry includes ``execution_mode`` (``continuous`` or ``episodic``),
+        ``roles`` to bind to Scene paths, ``commands``, and ``needs_prepare``.
+        """
+        files = file_capabilities()
+        reg = registry_policies()
+        summaries: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        for cap_id, path in sorted(files.items()):
+            cap = _read(path)
+            summary = _summary(cap, registry_spec=reg.get(cap_id))
+            if _matches_filter(
+                summary, robot_id=robot_id, variant=variant, family=family
+            ):
+                summaries.append(summary)
+            seen.add(cap_id)
+
+        for policy_id, spec in sorted(reg.items()):
+            if policy_id in seen:
+                continue
+            if family is not None and spec.family != family:
+                continue
+            if robot_id is not None:
+                compat = check_robot_policy_compatibility(
+                    robot_id, spec, variant=variant
+                )
+                if not compat.compatible:
+                    continue
+            summaries.append(spec.to_capability_summary(needs_prepare=True))
+        return summaries
 
     @server.tool()
-    def prepare_capability(capability: str) -> dict[str, Any]:
-        """Download the models a policy capability needs and write its files;
-        once per machine, may take minutes."""
-        path = find(capability)
-        cap = _read(path)
-        if "prepare" not in cap:
-            return {"capability": capability, "directory": str(path.parent)}
+    def prepare_capability(capability: str, device: str = "cpu") -> dict[str, Any]:
+        """Download and verify models for a capability or registered EmbodiChain policy."""
+        path, reg_spec = find(capability)
+        if path is not None:
+            cap = _read(path)
+            if "prepare" not in cap:
+                return {"capability": capability, "directory": str(path.parent)}
+            output = data / capability
+            output.mkdir(parents=True, exist_ok=True)
+            script = path.parent / cap.pop("prepare")
+            done = subprocess.run(
+                [sys.executable, str(script), str(output)],
+                capture_output=True,
+                text=True,
+            )
+            if done.returncode:
+                raise ToolError(f"prepare {capability} failed:\n{done.stderr[-4000:]}")
+            (output / path.name).write_text(
+                yaml.safe_dump(cap, sort_keys=False), encoding="utf-8"
+            )
+            return {"capability": capability, "directory": str(output)}
+
+        assert reg_spec is not None
         output = data / capability
         output.mkdir(parents=True, exist_ok=True)
-        script = path.parent / cap.pop("prepare")
-        done = subprocess.run(
-            [sys.executable, str(script), str(output)],
-            capture_output=True,
-            text=True,
-        )
+        cmd = [
+            sys.executable,
+            "-m",
+            "embodichain.lab.policy._prepare_capability",
+            capability,
+            str(output),
+            "--device",
+            device,
+        ]
+        if policy_cache_dir is not None:
+            cmd.extend(["--cache-dir", str(policy_cache_dir)])
+        done = subprocess.run(cmd, capture_output=True, text=True)
         if done.returncode:
             raise ToolError(f"prepare {capability} failed:\n{done.stderr[-4000:]}")
-        (output / path.name).write_text(yaml.safe_dump(cap, sort_keys=False))
-        return {"capability": capability, "directory": str(output)}
+        return {
+            "capability": capability,
+            "directory": str(output),
+            "robot_id": reg_spec.robot.robot_id,
+            "source": "policy_registry",
+        }
 
     @server.tool()
     def attach_capability(
@@ -123,9 +211,8 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
         """Send one of the capability's commands to its attached controller.
 
         Give the roles the command uses in ``bindings`` and numeric fields in
-        ``values``. Then advance with dexsim_step_simulation until
-        controllers_idle, read controller_status, and check the objects' state
-        yourself.
+        ``values``. Then advance with dexsim_step_simulation or use
+        ``execute_capability``.
         """
         return invoke(
             capability,
@@ -135,6 +222,153 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
             bindings=bindings or {},
             values=values,
         )
+
+    @server.tool()
+    def execute_capability(
+        capability: str,
+        robot: str,
+        command: str | None = None,
+        bindings: dict[str, str] | None = None,
+        values: dict[str, float] | None = None,
+        duration_s: float | None = None,
+        steps: int | None = None,
+        max_steps: int = 20000,
+    ) -> dict[str, Any]:
+        """Command an attached capability and advance simulation appropriately.
+
+        For ``episodic`` capabilities (such as Atomic Skills or finite clips),
+        steps until ``controllers_idle`` (up to ``max_steps``). For ``continuous``
+        policies (such as velocity locomotion), advances for ``steps`` or
+        ``duration_s`` (falling back to the capability's ``default_duration_s``
+        or 5.0 s) so execution terminates cleanly without waiting for idle.
+        """
+        path, reg_spec = find(capability)
+        if path is None:
+            raise ToolError(f"{capability} needs prepare_capability first")
+        cap = _read(path)
+        if "prepare" in cap:
+            raise ToolError(f"{capability} needs prepare_capability first")
+
+        if command is not None:
+            invoke(
+                capability,
+                action="command",
+                robot=robot,
+                command=command,
+                bindings=bindings or {},
+                values=values,
+            )
+
+        execution_mode = str(
+            cap.get("execution_mode")
+            or (
+                reg_spec.interface.execution_mode
+                if reg_spec is not None
+                else "episodic"
+            )
+        )
+        default_dur = cap.get("default_duration_s")
+        if default_dur is None and reg_spec is not None:
+            default_dur = reg_spec.interface.default_duration_s
+
+        status = call(_CONTROL, action="status")
+        dt = float(status["physics_dt"])
+        controllers_list = status.get("controllers")
+        target_pre: Mapping[str, Any] | None = None
+        if isinstance(controllers_list, Sequence):
+            target_pre = next(
+                (
+                    entry
+                    for entry in controllers_list
+                    if isinstance(entry, Mapping) and entry.get("robot") == robot
+                ),
+                None,
+            )
+
+        def _horizon_budget(fallback_s: float | None) -> int:
+            if steps is not None:
+                return min(max(1, int(steps)), max_steps)
+            target_s = duration_s if duration_s is not None else default_dur
+            if target_s is None:
+                target_s = fallback_s
+            if target_s is None:
+                return max_steps
+            return min(max(1, math.ceil(float(target_s) / dt)), max_steps)
+
+        if execution_mode == "continuous":
+            step_budget = _horizon_budget(fallback_s=5.0)
+            stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
+        else:
+            # Adapters without a ``busy()`` hook report ``busy: None`` in ControlHub
+            # and would cause ``until="controllers_idle"`` to exit after one physics
+            # step. Advance them to their declared horizon instead.
+            adapter_has_busy = (target_pre is None) or (
+                target_pre.get("busy") is not None
+            )
+            if adapter_has_busy:
+                if steps is not None:
+                    step_budget = min(max(1, int(steps)), max_steps)
+                elif duration_s is not None:
+                    step_budget = min(
+                        max(1, math.ceil(float(duration_s) / dt)), max_steps
+                    )
+                else:
+                    step_budget = max_steps
+                stepped = call(
+                    _CONTROL,
+                    action="step",
+                    dt=dt,
+                    steps=step_budget,
+                    until="controllers_idle",
+                )
+            else:
+                step_budget = _horizon_budget(fallback_s=None)
+                stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
+
+        robot_status = call(_CONTROL, action="status", robot=robot)
+        hub_state = robot_status.get("state")
+        hub_reason = robot_status.get("reason")
+        report = robot_status.get("adapter_report") or {}
+        outcome = report.get("outcome") or robot_status.get("metrics") or {}
+        error = report.get("error")
+        report_state = report.get("state")
+
+        if hub_state == "failed":
+            state = "failed"
+            error = error or hub_reason or "controller failed"
+        elif hub_state == "paused" and execution_mode == "continuous":
+            state = "paused"
+            error = error or hub_reason
+        elif report_state == "failed":
+            state = "failed"
+            error = error or hub_reason
+        elif execution_mode == "continuous":
+            state = "done"
+        elif report_state:
+            state = str(report_state)
+        elif hub_state == "paused":
+            state = "done"
+        else:
+            state = "running"
+
+        if (
+            state == "done"
+            and isinstance(outcome, Mapping)
+            and outcome.get("grasped") is False
+        ):
+            state = "failed"
+        result: dict[str, Any] = {
+            "state": state,
+            "execution_mode": execution_mode,
+            "steps": stepped.get("steps", step_budget),
+            "error": error,
+            "outcome": outcome,
+        }
+        if hub_reason is not None:
+            result["reason"] = hub_reason
+        if "control_step" in robot_status:
+            result["control_steps"] = robot_status["control_step"]
+        return result
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
     def controller_status(robot: str | None = None) -> dict[str, Any]:
@@ -159,7 +393,29 @@ def create_server(session: Session, directory: Path, data: Path) -> MCPServer:
     return server
 
 
-def _summary(cap: Mapping[str, Any]) -> dict[str, Any]:
+def _matches_filter(
+    summary: Mapping[str, Any],
+    *,
+    robot_id: str | None,
+    variant: str | None,
+    family: str | None,
+) -> bool:
+    if family is not None and summary.get("family") != family:
+        return False
+    if robot_id is not None:
+        cap_robot = summary.get("robot_id")
+        if cap_robot is None or cap_robot != robot_id:
+            return False
+        if variant is not None:
+            variants = summary.get("variants")
+            if variants is not None and variant not in variants:
+                return False
+    return True
+
+
+def _summary(
+    cap: Mapping[str, Any], *, registry_spec: PolicySpec | None = None
+) -> dict[str, Any]:
     """What an Agent needs to call the capability."""
     commands = {
         name: (
@@ -169,25 +425,71 @@ def _summary(cap: Mapping[str, Any]) -> dict[str, Any]:
         )
         for name, template in cap.get("commands", {}).items()
     }
-    return {
+    execution_mode = cap.get("execution_mode")
+    if execution_mode is None:
+        if registry_spec is not None:
+            execution_mode = registry_spec.interface.execution_mode
+        elif any("fields" in t for t in cap.get("commands", {}).values()):
+            execution_mode = "continuous"
+        else:
+            execution_mode = "episodic"
+    robot_id = cap.get("robot_id") or (
+        registry_spec.robot.robot_id if registry_spec is not None else None
+    )
+    variants = cap.get("variants")
+    if (
+        variants is None
+        and registry_spec is not None
+        and registry_spec.robot.variants is not None
+    ):
+        variants = list(registry_spec.robot.variants)
+    family = cap.get("family") or (
+        registry_spec.family if registry_spec is not None else None
+    )
+    summary: dict[str, Any] = {
         "id": cap["id"],
         "description": cap.get("description", ""),
         "roles": cap.get("roles", {}),
         "commands": commands,
-        **({"needs_prepare": True} if "prepare" in cap else {}),
+        "execution_mode": execution_mode,
+        "source": "policy_registry" if registry_spec is not None else "capability_yaml",
     }
+    if robot_id is not None:
+        summary["robot_id"] = robot_id
+    if variants is not None:
+        summary["variants"] = list(variants)
+    if family is not None:
+        summary["family"] = family
+    if "default_duration_s" in cap:
+        summary["default_duration_s"] = cap["default_duration_s"]
+    elif (
+        registry_spec is not None
+        and registry_spec.interface.default_duration_s is not None
+    ):
+        summary["default_duration_s"] = registry_spec.interface.default_duration_s
+    if "supports_dry_run" in cap:
+        summary["supports_dry_run"] = bool(cap["supports_dry_run"])
+    elif registry_spec is not None:
+        summary["supports_dry_run"] = registry_spec.interface.supports_dry_run
+    if "supports_outcome" in cap:
+        summary["supports_outcome"] = bool(cap["supports_outcome"])
+    elif registry_spec is not None:
+        summary["supports_outcome"] = registry_spec.interface.supports_outcome
+    if "prepare" in cap:
+        summary["needs_prepare"] = True
+    return summary
 
 
 def _scan(directory: Path, data: Path) -> dict[str, Path]:
     """Capability YAMLs by id; a prepared copy in ``data`` replaces its template.
     Other YAMLs (Policy Specs) are skipped."""
-    return _capabilities(directory.glob("*.yaml")) | _capabilities(
-        data.glob("*/*.yaml")
-    )
+    dir_caps = _capabilities(directory.glob("*.yaml")) if directory.is_dir() else {}
+    data_caps = _capabilities(data.glob("*/*.yaml")) if data.is_dir() else {}
+    return dir_caps | data_caps
 
 
 def _capabilities(paths: Iterable[Path]) -> dict[str, Path]:
-    found = {}
+    found: dict[str, Path] = {}
     for path in sorted(paths):
         cap = _read(path)
         if not (isinstance(cap, dict) and ("entrypoint" in cap or "spec" in cap)):
@@ -215,7 +517,7 @@ def _roles(value: Any) -> set[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Serve the capabilities of a directory over stdio for one session."""
+    """Serve directory capabilities and registered EmbodiChain policies over stdio."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--session", required=True, help="DexSim Runtime session ID")
     parser.add_argument("--session-directory", help="DexSim discovery directory")
@@ -230,15 +532,29 @@ def main(argv: Sequence[str] | None = None) -> None:
         / "capabilities",
         help="Where prepare_capability writes models and prepared YAMLs",
     )
+    parser.add_argument(
+        "--policy-cache-dir",
+        type=Path,
+        help="Shared policy cache directory used when preparing registry policies.",
+    )
+    parser.add_argument(
+        "--no-registry",
+        action="store_true",
+        help="Disable automatic discovery from embodichain.policy_registry.",
+    )
     args = parser.parse_args(argv)
     with Session.connect(
         args.session,
         directory=args.session_directory,
         client={"kind": "embodichain-capabilities"},
     ) as session:
-        create_server(session, Path(args.capabilities), Path(args.data_directory)).run(
-            transport="stdio"
-        )
+        create_server(
+            session,
+            Path(args.capabilities),
+            Path(args.data_directory),
+            include_registry=not args.no_registry,
+            policy_cache_dir=args.policy_cache_dir,
+        ).run(transport="stdio")
 
 
 if __name__ == "__main__":

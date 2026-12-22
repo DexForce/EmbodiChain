@@ -31,7 +31,7 @@ Command-line arguments are parsed using ``argparse`` to allow for easy customiza
 .. literalinclude:: ../../../scripts/tutorials/sim/create_scene.py
    :language: python
    :start-at: # Parse command line arguments
-   :end-at: sim = SimulationManager(sim_cfg)
+   :end-at: _simulate(sim, args)
 
 Physics advances only when the caller invokes :meth:`SimulationManager.update`.
 Each call executes the requested number of physics steps; sleeping, waiting for
@@ -103,13 +103,13 @@ Inside the loop, :meth:`SimulationManager.update` is called to step the physics 
 Exiting the simulation
 ----------------------
 
-Upon exiting the simulation loop (e.g., by a ``KeyboardInterrupt``), it's important to clean up resources. The example stops any active recording, waits for the background video export to finish, then calls :meth:`SimulationManager.destroy` in a ``finally`` block to ensure that the simulation is properly terminated and all allocated resources are released.
+The ``with SimulationManager(sim_cfg) as sim:`` block owns the simulation.
+The function ``_simulate`` owns the cube and chair. Returning from the function
+releases its local references before the manager closes. The manager stops any
+recording, waits for video export, and releases the scene even if a step fails.
 
-.. literalinclude:: ../../../scripts/tutorials/sim/create_scene.py
-   :language: python
-   :start-at: except KeyboardInterrupt:
-   :end-at:         sim.destroy()
-
+Try a short run and check that the video is readable after the script exits.
+A failure during setup or stepping should still reach the terminal.
 
 The Code Execution
 ~~~~~~~~~~~~~~~~~~

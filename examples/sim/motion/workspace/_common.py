@@ -70,7 +70,7 @@ def workspace_scene(
     np.set_printoptions(precision=5, suppress=True)
     torch.set_printoptions(precision=5, sci_mode=False)
     window = {"width": 1080, "height": 1080} if reference_pose else {}
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             physics_cfg=NewtonPhysicsCfg(),
             headless=False,
@@ -78,8 +78,7 @@ def workspace_scene(
             visualization=visualization_cfg_from_args(args),
             **window,
         )
-    )
-    try:
+    ) as sim:
         robot = sim.add_robot(
             cfg=DexforceW1Cfg.from_dict(
                 {
@@ -112,9 +111,6 @@ def workspace_scene(
                 )
             )
         yield sim, robot, pose
-    finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
 
 
 def show_results(

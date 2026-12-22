@@ -183,10 +183,7 @@ import torch
 # source tree and may not be present in an older installed copy.
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.visualization import (
-    VisualizationCfg,
-    visualization_cfg_from_args,
-)
+from embodichain.lab.visualization import visualization_cfg_from_args
 from embodichain.lab.sim.atomic_skills import (
     SkillInvocation,
     AtomicSkillEngine,
@@ -274,29 +271,9 @@ def _check_runtime(curobo_gpu_id: int) -> None:
 
 
 def _build_scene(
-    headless: bool,
-    robot_type: str = "franka",
-    device: str = "cuda:0",
-    num_envs: int = 1,
-    renderer: str = "auto",
-    arena_space: float = 2.0,
-    gpu_id: int = 0,
-    visualization: VisualizationCfg | None = None,
-    physics: str = "newton",
-) -> tuple[SimulationManager, Robot, RigidObject, torch.Tensor, str]:
-    """Create the batched robot scene with an identical box mesh in each arena."""
-    sim = SimulationManager(
-        SimulationManagerCfg(
-            headless=True,
-            sim_device=device,
-            num_envs=num_envs,
-            arena_space=arena_space,
-            gpu_id=gpu_id,
-            render_cfg=RenderCfg(renderer=renderer),
-            physics_cfg=physics_cfg_for_backend(physics),
-            visualization=visualization or VisualizationCfg(),
-        )
-    )
+    sim: SimulationManager, robot_type: str
+) -> tuple[Robot, RigidObject, torch.Tensor, str]:
+    """Populate the batched robot scene with an identical box mesh in each arena."""
     if robot_type == "franka":
         control_part = "arm"
         robot = sim.add_robot(
@@ -522,7 +499,7 @@ def _build_scene(
         is_success, ik_qpos = robot.compute_ik(pose=target_xpos, name=control_part)
         print(f"robot compute ik success: {is_success}, ik_qpos: {ik_qpos}")
 
-    return sim, robot, demo_block, target_xpos, control_part
+    return robot, demo_block, target_xpos, control_part
 
 
 def _create_temporary_box_mesh(size: list[float]) -> Path:
@@ -773,19 +750,18 @@ def main(args: argparse.Namespace | None = None) -> None:
     )
     assert effective_gpu_id is not None
     _check_runtime(effective_gpu_id)
-    sim: SimulationManager | None = None
-    try:
-        sim, robot, demo_block, target_xpos, control_part = _build_scene(
-            args.headless,
-            args.robot,
-            sim_device,
-            args.num_envs,
-            args.renderer,
-            args.arena_space,
-            effective_gpu_id,
-            visualization_cfg_from_args(args),
-            physics=args.physics,
-        )
+    config = SimulationManagerCfg(
+        headless=True,
+        sim_device=sim_device,
+        num_envs=args.num_envs,
+        arena_space=args.arena_space,
+        gpu_id=effective_gpu_id,
+        render_cfg=RenderCfg(renderer=args.renderer),
+        physics_cfg=physics_cfg_for_backend(args.physics),
+        visualization=visualization_cfg_from_args(args),
+    )
+    with SimulationManager(config) as sim:
+        robot, demo_block, target_xpos, control_part = _build_scene(sim, args.robot)
 
         obstacles = [demo_block]
         obstacle_poses = _perturb_obstacles(
@@ -937,18 +913,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         )
         if not args.headless or getattr(args, "web", False):
             sim.wait_for_input("Press Enter to exit the cuRobo demo...")
-    finally:
-        # Guarantee GPU sim resources and the recorder subprocess are released
-        # even when planning/replay raises mid-demo.
-        if sim is not None:
-            if sim.is_window_recording():
-                sim.stop_window_record()
-                sim.wait_window_record_saves()
-            sim.destroy(exit_process=False)
 
 
 if __name__ == "__main__":
-    try:
-        main(_cli_args)
-    finally:
-        SimulationManager.flush_cleanup_queue()
+    main(_cli_args)

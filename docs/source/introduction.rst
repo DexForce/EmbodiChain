@@ -88,28 +88,31 @@ configurations, and task authoring guides.
 Third-party Training Frameworks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-EmbodiChain supports **RLinf** and **LeRobot** alongside its native
-trainers. EmbodiChain owns simulation, task configuration and
-demonstration collection; the selected framework owns its training
-runtime and checkpoints.
+EmbodiChain runs the simulation and records expert demonstrations. Each
+framework trains the policy and saves its own checkpoints. `Compare
+these workflows with EmbodiChain’s native
+trainers <guides/training_frameworks.html>`__.
 
-+-----------------------------------+------------------------------------------------------------------------------------------------+
-| Workflow                          | Entry point                                                                                    |
-+===================================+================================================================================================+
-| RLinf: train against EmbodiChain  | `RLinf integration <guides/rlinf.html>`__                                                      |
-| Gym environments; the upstream    |                                                                                                |
-| example uses CartPole PPO         |                                                                                                |
-+-----------------------------------+------------------------------------------------------------------------------------------------+
-| LeRobot: collect demonstrations,  | `LeRobot integration <guides/lerobot.html>`__ · `Runnable ACT                                  |
-| train official ACT and evaluate   | example <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/README.md>`__ |
-| in simulation                     |                                                                                                |
-+-----------------------------------+------------------------------------------------------------------------------------------------+
-| Export finalized recordings for   | `Dataset export <guides/lerobot_export.html>`__                                                |
-| LeRobot 0.6.1 consumers           |                                                                                                |
-+-----------------------------------+------------------------------------------------------------------------------------------------+
++-----------------------------------+-----------------------+-------------------------------------------------------------------------------------------------+
+| Framework                         | Use case              | Example                                                                                         |
++===================================+=======================+=================================================================================================+
+| `RLinf <guides/rlinf.html>`__     | Distributed           | `Train a CartPole policy with                                                                   |
+|                                   | reinforcement         | PPO <https://rlinf.readthedocs.io/en/latest/rst_source/examples/embodied/embodichain.html>`__   |
+|                                   | learning on           |                                                                                                 |
+|                                   | EmbodiChain Gym tasks |                                                                                                 |
++-----------------------------------+-----------------------+-------------------------------------------------------------------------------------------------+
+| `LeRobot <guides/lerobot.html>`__ | Visual imitation      | `Train and evaluate ACT on Franka                                                               |
+|                                   | learning from         | PushCube <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/README.md>`__ |
+|                                   | recorded              |                                                                                                 |
+|                                   | demonstrations        |                                                                                                 |
++-----------------------------------+-----------------------+-------------------------------------------------------------------------------------------------+
 
-See `training framework selection <guides/training_frameworks.html>`__
-for dependency profiles, ownership and compatibility boundaries.
+For CartPole, install RLinf separately in the worker environment. For
+PushCube, use Python 3.12 with LeRobot 0.7.1.
+
+To use finalized recordings with LeRobot 0.6.1, run the `standalone
+dataset exporter <guides/lerobot_export.html>`__ in a separate
+environment.
 
 Official Extensions
 -------------------

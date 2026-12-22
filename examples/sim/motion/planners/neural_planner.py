@@ -353,10 +353,11 @@ def main(args: argparse.Namespace | None = None) -> None:
 
             embed(header="NeuralPlanner example. Press Ctrl+D to exit.")
     finally:
-        if motion_generator is not None:
-            motion_generator.planner.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if motion_generator is not None:
+                motion_generator.planner.close()
+        finally:
+            sim.close()
 
 
 if __name__ == "__main__":

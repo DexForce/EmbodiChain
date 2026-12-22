@@ -138,6 +138,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="restore",
         help="Restore the saved LR curve, or restart it with the current config.",
     )
+    workflow = parser.add_argument_group("Task-owned workflows")
+    workflow.add_argument(
+        "--output", type=Path, help="Run directory for a workflow recipe."
+    )
+    workflow.add_argument(
+        "--updates",
+        type=int,
+        help="Absolute policy update target, including resumed updates.",
+    )
+    workflow.add_argument("--num-envs", type=int, help="Override workflow batch sizes.")
+    workflow.add_argument(
+        "--eval-cap", type=int, help="Bound a diagnostic tracking evaluation in frames."
+    )
+    workflow.add_argument(
+        "--wm-checkpoint", type=Path, help="Initialize G1 world-model weights."
+    )
     args = parser.parse_args(argv)
     if args.resume in {"latest", "best"} and args.run is None:
         parser.error("--resume latest/best requires --run")
@@ -208,6 +224,7 @@ def _differentiable_config(
             else adversarial
         ),
         bptt_options=dict(bptt_options) if bptt_options is not None else None,
+        use_cuda_graph=bool(trainer_cfg.get("use_cuda_graph", False)),
         segment_length=segment_length,
         update_horizon=update_horizon,
         rollout_mode=str(trainer_cfg.get("rollout_mode", "segmented")),
@@ -416,6 +433,11 @@ def train_from_config(
     resume: str | Path | None = None,
     run: str | Path | None = None,
     resume_scheduler: str = "restore",
+    output: str | Path | None = None,
+    updates: int | None = None,
+    num_envs: int | None = None,
+    eval_cap: int | None = None,
+    wm_checkpoint: str | Path | None = None,
 ) -> dict[str, object] | None:
     """Run training from a config file path.
 
@@ -429,6 +451,11 @@ def train_from_config(
         run: Source run directory when resume selects latest/best.
         resume_scheduler: Restore the saved LR curve or restart the configured
             curve with optimizer momentum retained.
+        output: Output directory for a registered workflow.
+        updates: Absolute policy update target for a workflow.
+        num_envs: Optional workflow batch override.
+        eval_cap: Diagnostic evaluation limit in frames.
+        wm_checkpoint: Initial world model for a compatible workflow.
 
     Returns:
         The trainer summary for lightweight or differentiable simulator
@@ -446,7 +473,35 @@ def train_from_config(
     config_path = str(resolve_config_path(config_path).absolute())
     cfg_data = load_config(config_path)
 
+    from ._workflows import resolve_workflow
+
     trainer_cfg = cfg_data["trainer"]
+    workflow = resolve_workflow(cfg_data)
+    if workflow is not None:
+        if (
+            profile
+            or resume_scheduler != "restore"
+            or (
+                distributed
+                if distributed is not None
+                else trainer_cfg.get("distributed", False)
+            )
+        ):
+            raise ValueError(
+                "The selected workflow requires single-device training without profiling or scheduler restart."
+            )
+        return workflow.train(
+            cfg_data,
+            config_path=Path(config_path),
+            output=output,
+            resume=_resolve_resume(resume, run),
+            updates=updates,
+            num_envs=num_envs,
+            eval_cap=eval_cap,
+            wm_checkpoint=wm_checkpoint,
+        )
+    if any(v is not None for v in (output, updates, num_envs, eval_cap, wm_checkpoint)):
+        raise ValueError("Workflow overrides require a registered workflow recipe")
     if "learning_env" in trainer_cfg:
         if "gym_config" in trainer_cfg:
             raise ValueError(
@@ -735,9 +790,11 @@ def train_from_config(
                 eval_env=eval_env,
             )
         else:
-            if getattr(gym_env_cfg, "differentiation", None) is not None:
+            if getattr(gym_env_cfg, "differentiation", None) is not None and (
+                distributed or train_event_cfg or eval_event_cfg
+            ):
                 raise ValueError(
-                    "A managed differentiable Gym task requires a differentiable algorithm."
+                    "Managed differentiable Gym training does not support distributed mode or trainer events."
                 )
             trainer = Trainer(
                 policy=policy,
@@ -1019,20 +1076,20 @@ def cli(argv: Sequence[str] | None = None) -> None:
     discover_task_packages()
     execute_init_hooks()
 
-    try:
-        train_from_config(
-            args.config,
-            distributed=args.distributed,
-            profile=args.profile,
-            profile_output=args.profile_output,
-            resume=args.resume,
-            run=args.run,
-            resume_scheduler=args.resume_scheduler,
-        )
-    finally:
-        from embodichain.lab.sim.sim_manager import SimulationManager
-
-        SimulationManager.flush_cleanup_queue()
+    train_from_config(
+        args.config,
+        distributed=args.distributed,
+        profile=args.profile,
+        profile_output=args.profile_output,
+        resume=args.resume,
+        run=args.run,
+        resume_scheduler=args.resume_scheduler,
+        output=args.output,
+        updates=args.updates,
+        num_envs=args.num_envs,
+        eval_cap=args.eval_cap,
+        wm_checkpoint=args.wm_checkpoint,
+    )
 
 
 if __name__ == "__main__":

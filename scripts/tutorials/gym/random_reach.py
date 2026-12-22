@@ -176,7 +176,7 @@ if __name__ == "__main__":
     seed = resolve_seed(args.seed)
     print(f"[INFO]: Environment seed: {seed}", flush=True)
 
-    env = gym.make(
+    with gym.make(
         "RandomReach-v1",
         seed=seed,
         num_envs=args.num_envs,
@@ -185,50 +185,49 @@ if __name__ == "__main__":
         renderer=args.renderer,
         physics_cfg=args.physics,
         visualization=visualization_cfg_from_args(args),
-    )
+    ) as env:
+        for episode in range(10):
+            print("Episode:", episode)
+            env.reset()
+            start_time = time.time()
+            total_steps = 0
 
-    for episode in range(10):
-        print("Episode:", episode)
-        env.reset()
-        start_time = time.time()
-        total_steps = 0
-
-        for i in range(100):
-            action = env.action_space.sample()
-            action = torch.as_tensor(
-                action, dtype=torch.float32, device=env.get_wrapper_attr("device")
-            )
-
-            init_pose = env.unwrapped.robot_init_qpos
-            init_pose = (
-                torch.as_tensor(
-                    init_pose,
-                    dtype=torch.float32,
-                    device=env.get_wrapper_attr("device"),
-                )
-                .unsqueeze_(0)
-                .repeat(env.get_wrapper_attr("num_envs"), 1)
-            )
-            action = (
-                init_pose
-                + torch.rand_like(
+            for i in range(100):
+                action = env.action_space.sample()
+                action = torch.as_tensor(
                     action, dtype=torch.float32, device=env.get_wrapper_attr("device")
                 )
-                * 0.2
-                - 0.1
-            )
 
-            obs, reward, done, truncated, info = env.step(action)
-            total_steps += env.get_wrapper_attr("num_envs")
+                init_pose = env.unwrapped.robot_init_qpos
+                init_pose = (
+                    torch.as_tensor(
+                        init_pose,
+                        dtype=torch.float32,
+                        device=env.get_wrapper_attr("device"),
+                    )
+                    .unsqueeze_(0)
+                    .repeat(env.get_wrapper_attr("num_envs"), 1)
+                )
+                action = (
+                    init_pose
+                    + torch.rand_like(
+                        action,
+                        dtype=torch.float32,
+                        device=env.get_wrapper_attr("device"),
+                    )
+                    * 0.2
+                    - 0.1
+                )
 
-        end_time = time.time()
-        elapsed_time = end_time - start_time
-        if elapsed_time > 0:
-            fps = total_steps / elapsed_time
-            print(f"Total steps: {total_steps}")
-            print(f"Elapsed time: {elapsed_time:.2f} seconds")
-            print(f"FPS: {fps:.2f}")
-        else:
-            print("Elapsed time is too short to calculate FPS.")
+                obs, reward, done, truncated, info = env.step(action)
+                total_steps += env.get_wrapper_attr("num_envs")
 
-    env.close()
+            end_time = time.time()
+            elapsed_time = end_time - start_time
+            if elapsed_time > 0:
+                fps = total_steps / elapsed_time
+                print(f"Total steps: {total_steps}")
+                print(f"Elapsed time: {elapsed_time:.2f} seconds")
+                print(f"FPS: {fps:.2f}")
+            else:
+                print("Elapsed time is too short to calculate FPS.")

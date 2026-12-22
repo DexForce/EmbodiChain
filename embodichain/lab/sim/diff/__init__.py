@@ -26,8 +26,10 @@ from .bridge import (
     NewtonStepFunc,
     tape_context,
 )
+from .dynamics_view import DifferentiableDynamicsView
 
 __all__ = [
+    "DifferentiableDynamicsView",
     "NewtonStepFunc",
     "tape_context",
 ]

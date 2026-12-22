@@ -68,7 +68,7 @@ def validate_capture(capture: dict[str, Any]) -> None:
         and capture.get("camera_id") in CAMERAS
         and capture.get("env_ids") == [0]
         and capture.get("outputs") == ["color"]
-        and capture.get("gaussian_approach") == "RASTER_CUDA"
+        and capture.get("gaussian_approach") in {"SPLATTING", "RASTER_CUDA"}
         and len(status.get("cameras", [])) == 1
         and status["cameras"][0]["selected_nodes"] > 0
     ):

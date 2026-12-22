@@ -12,6 +12,11 @@ Run the experiment
 
    python -m scripts.tutorials.advanced.imitation streaming --output stream-run
 
+The trainer owns the collector and stops the ODS worker when ``run()``
+returns or raises. The lesson creates a separate Gym environment for
+evaluation. Its ``with gym.make(...)`` block keeps it alive for the final
+measurement and closes it afterwards.
+
 Follow one group
 ----------------
 

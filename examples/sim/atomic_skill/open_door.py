@@ -49,7 +49,7 @@ from examples.sim.atomic_skill.support import (
     create_parallel_jaw_grasp_pose_generator,
     create_toppra_motion_generator,
     create_tutorial_argument_parser,
-    create_tutorial_simulation,
+    sample_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
     handle_validation_attrs,
@@ -58,7 +58,6 @@ from examples.sim.atomic_skill.support import (
     prepare_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
 )
 
 MICROWAVE_ASSET = "Microwave/microwave.urdf"
@@ -146,7 +145,11 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(args)
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     # A compliant arm tracks the curved handle path without breaking pad
     # contact during the pull. Keep the native Default drive preset.
     robot = add_ur5_handle_robot(
@@ -282,7 +285,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 __all__: list[str] = []

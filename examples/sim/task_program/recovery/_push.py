@@ -551,8 +551,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     sim.stop_window_record()
                 sim.wait_window_record_saves()
         finally:
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            sim.close()
     if recording and not (output / "native.mp4").is_file():
         raise RuntimeError("The native recorder did not save the contact-task clip.")
     return 0

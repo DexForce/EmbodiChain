@@ -94,10 +94,7 @@ def joint_path(
 def main() -> None:
     """Compare elapsed time and flange deviation for an identical starting pose."""
     args = parse_args()
-    arm = "left_arm"
-    paths = ("joint", "cartesian") if args.path == "both" else (args.path,)
-    profiles = tuple(PROFILE_SPECS) if args.profile == "both" else (args.profile,)
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=args.headless,
             sim_device=args.device,
@@ -106,7 +103,14 @@ def main() -> None:
             visualization=visualization_cfg_from_args(args),
             render_cfg=RenderCfg(renderer=args.renderer),
         )
-    )
+    ) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    arm = "left_arm"
+    paths = ("joint", "cartesian") if args.path == "both" else (args.path,)
+    profiles = tuple(PROFILE_SPECS) if args.profile == "both" else (args.profile,)
     figures = []
     try:
         robot = sim.add_robot(CobotMagicCfg.from_dict({"uid": "CobotMagic"}))
@@ -187,8 +191,6 @@ def main() -> None:
     finally:
         for figure in figures:
             plt.close(figure)
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

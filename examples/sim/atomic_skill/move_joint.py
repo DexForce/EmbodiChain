@@ -22,6 +22,8 @@ import argparse
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
+from embodichain.lab.sim.objects import Robot
 from embodichain.lab.sim.atomic_skills import (
     AtomicSkillEngine,
     ControlPartCommandProfile,
@@ -34,12 +36,11 @@ from examples.sim.atomic_skill.support import (
     add_tutorial_robot,
     create_curobo_motion_generator,
     create_tutorial_argument_parser,
-    create_tutorial_simulation,
+    sample_simulation,
     draw_axis_marker,
     prepare_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
 )
 from examples.sim.atomic_skill.support import (
     initialize_benchmark_simulation,
@@ -64,7 +65,11 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(args)
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot)
     sim.prepare()
     motion_gen = create_curobo_motion_generator(
@@ -158,7 +163,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 def initialize_simulation(args) -> "SimulationManager":

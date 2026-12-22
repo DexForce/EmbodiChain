@@ -184,7 +184,7 @@ def run_contact(
             device=device, num_substeps=6, solver_cfg={"solver_type": "dexuni"}
         )
     )
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -196,11 +196,10 @@ def run_contact(
             height=540,
             enable_ground_plane=False,
         )
-    )
-    times, poses, normal, friction, contact = [], [], [], [], []
-    grid_samples: list[GridSample] = []
-    quantity = ""
-    try:
+    ) as sim:
+        times, poses, normal, friction, contact = [], [], [], [], []
+        grid_samples: list[GridSample] = []
+        quantity = ""
         material = RigidBodyMaterialCfg(static_friction=0.55, dynamic_friction=0.45)
         sim.add_rigid_object(
             RigidObjectCfg(
@@ -300,10 +299,6 @@ def run_contact(
                         validity,
                     )
                 )
-
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
     active = np.flatnonzero(contact)
     if not len(active):

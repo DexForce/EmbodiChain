@@ -50,7 +50,7 @@ from examples.sim.atomic_skill.support import (
     create_toppra_motion_generator,
     create_tutorial_argument_parser,
     create_tutorial_rigid_body_physics,
-    create_tutorial_simulation,
+    sample_simulation,
     get_hand_open_close_qpos,
     log_affordance_branch_diagnostics,
     parse_affordance_sampling_arguments,
@@ -58,7 +58,6 @@ from examples.sim.atomic_skill.support import (
     publish_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
     serve_tutorial_scene,
 )
 
@@ -356,10 +355,14 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(
+    with sample_simulation(
         args,
         arena_space=3.0,
-    )
+    ) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = create_dual_robot(
         sim, args.robot, is_horizontal=bool(getattr(args, "is_horizontal", False))
     )
@@ -373,7 +376,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 __all__: list[str] = []

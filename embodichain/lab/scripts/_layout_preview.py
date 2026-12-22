@@ -89,7 +89,8 @@ def render_layouts(
     target = np.array([*table["center_xy"], table["surface_z"] + 0.1 * span])
     eye = target + span * np.array([0.62, -0.96, 1.52])
     focal = height / (2 * math.tan(math.radians(45) / 2))
-    sim = SimulationManager(
+    images = []
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             device="cpu",
@@ -97,9 +98,7 @@ def render_layouts(
             height=height,
             visualization=VisualizationCfg(backend="none"),
         )
-    )
-    images = []
-    try:
+    ) as sim:
         load_scene_export_into_sim(
             sim=sim, output_root=loaded.output_root, force_static_rigids=True
         )
@@ -140,9 +139,6 @@ def render_layouts(
             rgb = camera.get_data()["color"][0, ..., :3].cpu().numpy()
             images.append(Image.fromarray(rgb).copy())
             print(f"Rendered {index}/{len(loaded.variants)}", flush=True)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
     output.mkdir(parents=True, exist_ok=True)
     frames = output / "frames"

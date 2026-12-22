@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 
 import torch
@@ -28,7 +27,6 @@ import gymnasium as gym
 from embodichain.data_pipeline.engine import OnlineDataEngineCfg
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg, get_manager_modules
 from embodichain.lab.gym.utils.registration import discover_task_packages
-from embodichain.lab.sim import SimulationManager
 from embodichain.learning.il import (
     BetaScheduleCfg,
     CollectionRequest,
@@ -175,7 +173,6 @@ def main() -> None:
     args = parser.parse_args()
     if args.output.exists() and any(args.output.iterdir()):
         parser.error("Use a fresh output directory for each experiment.")
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     discover_task_packages()
     cfg = config_to_cfg(deployment(), manager_modules=get_manager_modules())
     cfg.init_rollout_buffer = False
@@ -183,12 +180,8 @@ def main() -> None:
     cfg.sim_cfg.headless = True
     cfg.sim_cfg.render_cfg.renderer = "no-render"
     cfg.sim_cfg.device = "cpu"
-    env = gym.make("EmbodiedEnv-v1", cfg=cfg).unwrapped
-    try:
+    with gym.make("EmbodiedEnv-v1", cfg=cfg) as env:
         train(Turn(env), args.mode, args.output)
-    finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

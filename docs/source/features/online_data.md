@@ -217,8 +217,6 @@ cfg = OnlineDataEngineCfg(
     gym_config=your_gym_cfg,    # parsed gym config for the task
     initialization_timeout=300, # maximum seconds for the initial fill
 )
-engine = OnlineDataEngine(cfg)
-engine.start()
 ```
 
 ### Shutdown
@@ -230,6 +228,18 @@ with OnlineDataEngine(cfg) as engine:
     batch = engine.sample_batch(batch_size=32, chunk_size=64)
     train_step(batch)
 ```
+
+The worker closes its own Gym environment, including writers and simulation.
+The creating process joins the worker and its monitor. It releases its shared
+rollout storage after shutdown, retaining detached validity metadata for
+`get_stats()` and quota audits. Sampled batches remain valid. Consumer
+processes and any direct references to the shared buffer keep their storage
+until released. No simulator exit flag or global cleanup call is required.
+
+An engine has one lifetime. Create a new engine for the next session. With
+Streaming DAgger, the trainer closes its ODS collector and the collector
+stops the engine. Keep a separate evaluation environment in its own Gym
+context.
 
 For an explicitly managed lifecycle, call `stop()` in the process that created
 the engine:

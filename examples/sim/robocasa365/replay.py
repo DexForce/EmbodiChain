@@ -386,7 +386,7 @@ def _run_scene(directory: Path, source: Path) -> dict[str, Any]:
     episode = json.loads((directory / "episode.json").read_text(encoding="utf-8"))
     positions, velocities, bias = _drive_targets(directory / "reference.npz", _DEVICE)
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -416,8 +416,7 @@ def _run_scene(directory: Path, source: Path) -> dict[str, Any]:
                 },
             ),
         )
-    )
-    try:
+    ) as sim:
         result = sim.add_usd(
             UsdImportCfg(
                 name="robocasa365",
@@ -526,9 +525,6 @@ def _run_scene(directory: Path, source: Path) -> dict[str, Any]:
                 for name, position in final_positions.items()
             },
         }
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def main() -> None:

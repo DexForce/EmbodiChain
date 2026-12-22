@@ -53,7 +53,11 @@ def main(
         num_envs=num_envs,
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim, visualize, num_envs)
+
+
+def _simulate(sim: SimulationManager, visualize: bool, num_envs: int) -> None:
 
     # Load robot URDF file
     urdf = get_data_path("Rokae/SR5/SR5.urdf")

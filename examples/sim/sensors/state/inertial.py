@@ -68,7 +68,7 @@ def run_inertial(
             ),
         )
     )
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
@@ -79,11 +79,10 @@ def run_inertial(
             width=720,
             height=540,
         )
-    )
-    times, images = [], []
-    reset_time = DT * (FRAMES // 2)
-    readings = {uid: [] for uid, _, _, _ in SCENARIOS}
-    try:
+    ) as sim:
+        times, images = [], []
+        reset_time = DT * (FRAMES // 2)
+        readings = {uid: [] for uid, _, _, _ in SCENARIOS}
         bodies = {
             uid: sim.add_rigid_object(
                 RigidObjectCfg(
@@ -181,9 +180,6 @@ def run_inertial(
                 record()
             sim.update(step=1, render_final_step=False)
             record()
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
     traces = {uid: np.asarray(samples) for uid, samples in readings.items()}
     if not (

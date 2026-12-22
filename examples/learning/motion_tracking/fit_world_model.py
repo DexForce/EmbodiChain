@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+from importlib.resources import files
 import json
 import time
 from pathlib import Path
@@ -117,7 +118,11 @@ def main() -> None:
     parser.add_argument(
         "--weights",
         type=Path,
-        default=Path(__file__).with_name("world_model_weights.yaml"),
+        default=Path(
+            files(
+                "embodichain.extensions.tasks.locomotion.tracking._training"
+            ).joinpath("world_model_weights.yaml")
+        ),
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
@@ -139,8 +144,7 @@ def main() -> None:
     config["num_envs"] = args.num_envs
     cfg = config_to_cfg(config)
     cfg.init_rollout_buffer = False
-    env = UnitreeG1MotionEnv(cfg)
-    try:
+    with UnitreeG1MotionEnv(cfg) as env:
         env.reset(seed=args.seed)
         task = env.task
         wm_cfg = KinematicWorldModelCfg(
@@ -318,8 +322,6 @@ def main() -> None:
         print(json.dumps(report, indent=2), flush=True)
         if not report["improved_over_identity"] or not report["improved_over_initial"]:
             raise RuntimeError("Held-out eight-step prediction did not improve")
-    finally:
-        env.close(exit_process=False)
 
 
 if __name__ == "__main__":

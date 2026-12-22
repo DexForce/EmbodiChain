@@ -565,6 +565,200 @@ def _make_runtime_control_sim_manager(
     return sim, spawn_scene.builder
 
 
+@pytest.fixture
+def isolated_managers(monkeypatch: pytest.MonkeyPatch) -> list[MagicMock]:
+    """Use real manager ownership and teardown with independent native doubles."""
+    worlds: list[MagicMock] = []
+
+    def create_world(config: object) -> MagicMock:
+        world = MagicMock()
+        worlds.append(world)
+        return world
+
+    monkeypatch.setenv("EMBODICHAIN_SIM_EXIT_PROCESS", "1")
+    monkeypatch.setattr(
+        sim_manager_module.os,
+        "_exit",
+        lambda code: pytest.fail(f"Unexpected process exit {code}"),
+    )
+    monkeypatch.setattr(SimulationManager, "_instances", {})
+    monkeypatch.setattr(
+        SimulationManager, "_cleanup_queue", sim_manager_module._CleanupQueue()
+    )
+    monkeypatch.setattr(SimulationManager, "_initialized_process_renderer", False)
+    monkeypatch.setattr(
+        SimulationManager,
+        "_convert_sim_config",
+        lambda *_: SimpleNamespace(renderer=dexsim.types.Renderer.NORENDER),
+    )
+    monkeypatch.setattr(sim_manager_module, "_initialize_warp_runtime", lambda *_: None)
+    monkeypatch.setattr(
+        sim_manager_module, "make_physics_backend", lambda *_: MagicMock()
+    )
+    monkeypatch.setattr(
+        sim_manager_module, "SpawnScene", lambda *args, **kwargs: MagicMock()
+    )
+    monkeypatch.setattr(sim_manager_module.dexsim, "World", create_world)
+    monkeypatch.setattr(SimulationManager, "enable_physics", lambda *_: None)
+    monkeypatch.setattr(
+        SimulationManager, "_declare_spawn_default_plane", lambda *_: None
+    )
+    monkeypatch.setattr(SimulationManager, "wait_scene_destruction", MagicMock())
+    return worlds
+
+
+def test_close_is_scoped_to_owner_and_safe_after_id_reuse(isolated_managers):
+    cfg = SimulationManagerCfg(
+        startup_summary="off", headless=True, render_cfg=RenderCfg(renderer="no-render")
+    )
+    queued = SimulationManager(cfg)
+    queued.destroy(exit_process=False)
+    queued.destroy(exit_process=False)
+    with SimulationManager(cfg) as first:
+        with SimulationManager(cfg) as second:
+            assert SimulationManager.get_instance(first.instance_id) is first
+            # Legacy Gym owners call destroy() during __exit__.
+            second.destroy()
+            assert SimulationManager._cleanup_queue.qsize() == 1
+        isolated_managers[2].quit.assert_called_once_with()
+        isolated_managers[1].quit.assert_not_called()
+        with SimulationManager(cfg) as replacement:
+            assert replacement.instance_id == second.instance_id
+            second.close()
+            second.destroy()
+            assert SimulationManager.get_instance(second.instance_id) is replacement
+        with pytest.raises(RuntimeError, match="closed"):
+            second.update()
+    isolated_managers[0].quit.assert_not_called()
+    SimulationManager.wait_scene_destruction.assert_not_called()
+    assert SimulationManager._cleanup_queue.qsize() == 1
+    queued.close()
+    assert SimulationManager._cleanup_queue.empty()
+    SimulationManager.flush_cleanup_queue()
+    SimulationManager.wait_scene_destruction.assert_called_once()
+    for world in isolated_managers:
+        world.quit.assert_called_once_with()
+    assert SimulationManager.get_instance_num() == 0
+
+
+@pytest.mark.parametrize("stage", ["config", "world", "scene"])
+def test_constructor_rolls_back_before_returning_to_caller(
+    isolated_managers, monkeypatch, stage
+):
+    cfg = SimulationManagerCfg(
+        startup_summary="off", headless=True, render_cfg=RenderCfg(renderer="no-render")
+    )
+    failure = ValueError("initialization failed")
+
+    def fail(*args):
+        raise failure
+
+    with SimulationManager(cfg) as live:
+        if stage == "world":
+            monkeypatch.setattr(sim_manager_module.dexsim, "World", fail)
+        else:
+            hook = (
+                "_convert_sim_config"
+                if stage == "config"
+                else "_declare_spawn_default_plane"
+            )
+            monkeypatch.setattr(SimulationManager, hook, fail)
+        with pytest.raises(ValueError) as caught:
+            with SimulationManager(cfg):
+                pytest.fail("A failed constructor cannot enter the context")
+        assert caught.value is failure
+        assert SimulationManager._cleanup_queue.empty()
+        assert SimulationManager.get_instance_num() == 1
+        assert SimulationManager.get_instance(live.instance_id) is live
+        isolated_managers[0].quit.assert_not_called()
+        if stage == "scene":
+            isolated_managers[1].quit.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("failed"), KeyboardInterrupt(), SystemExit(17)]
+)
+def test_exceptional_exit_releases_chained_views_and_preserves_failure(
+    isolated_managers, failure
+):
+    refs = []
+
+    class View:
+        pass
+
+    def use_view():
+        view = View()
+        refs.append(weakref.ref(view))
+        raise ValueError("native operation")
+
+    def step():
+        try:
+            use_view()
+        except ValueError as cause:
+            raise failure from cause
+
+    def check_release() -> None:
+        assert refs[0]() is None
+
+    with pytest.raises(type(failure)) as caught:
+        with SimulationManager(
+            SimulationManagerCfg(
+                startup_summary="off",
+                headless=True,
+                render_cfg=RenderCfg(renderer="no-render"),
+            )
+        ):
+            isolated_managers[0].quit.side_effect = check_release
+            step()
+    assert caught.value is failure
+    assert isinstance(failure.__cause__, ValueError)
+    assert not getattr(failure, "__notes__", ())
+    assert any(entry.name == "step" for entry in caught.traceback)
+    isolated_managers[0].quit.assert_called_once_with()
+    assert SimulationManager.get_instance_num() == 0
+
+
+def test_cleanup_failure_is_reported_once_without_replacing_body_error(
+    isolated_managers,
+):
+    with pytest.raises(ValueError, match="body") as caught:
+        with SimulationManager(
+            SimulationManagerCfg(
+                startup_summary="off",
+                headless=True,
+                render_cfg=RenderCfg(renderer="no-render"),
+            )
+        ) as sim:
+            isolated_managers[0].quit.side_effect = RuntimeError("quit failed")
+            raise ValueError("body")
+    assert "quit failed" in caught.value.__notes__[0]
+    with pytest.raises(RuntimeError, match="quit failed"):
+        sim.close()
+    isolated_managers[0].quit.assert_called_once_with()
+    assert SimulationManager.get_instance_num() == 0
+
+
+def test_failed_deferred_owner_does_not_strand_the_next_manager(isolated_managers):
+    cfg = SimulationManagerCfg(
+        startup_summary="off", headless=True, render_cfg=RenderCfg(renderer="no-render")
+    )
+    first, second = SimulationManager(cfg), SimulationManager(cfg)
+    first.stop_visualization = MagicMock(side_effect=RuntimeError("viewer failed"))
+    first.destroy(exit_process=False)
+    second.destroy(exit_process=False)
+    with pytest.raises(RuntimeError, match="viewer failed"):
+        SimulationManager.flush_cleanup_queue()
+    for world in isolated_managers:
+        world.quit.assert_called_once_with()
+    assert SimulationManager.get_instance_num() == 0
+
+
+def test_scene_timeout_is_observable_for_synchronous_owners(monkeypatch):
+    monkeypatch.setattr(dexsim, "get_world_num", lambda: 1)
+    with pytest.raises(TimeoutError, match="still alive"):
+        SimulationManager.wait_scene_destruction(timeout_ms=0, raise_on_timeout=True)
+
+
 def test_flush_cleanup_queue_returns_immediately_when_no_destroy_is_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2426,15 +2620,14 @@ def test_robot_mounted_camera_backend_lifecycle(
             },
         )
     )
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             enable_entity_gizmo=False,
             physics_cfg=physics_cfg,
             render_cfg=RenderCfg(renderer="hybrid"),
         )
-    )
-    try:
+    ) as sim:
         camera_cfg = (StereoCameraCfg if stereo else CameraCfg)(
             uid="mounted",
             width=32,
@@ -2499,9 +2692,6 @@ def test_robot_mounted_camera_backend_lifecycle(
         sim.remove_asset("robot")
         assert sim.get_sensor("mounted") is None
         assert not camera.is_attached
-    finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
 
 
 def test_default_plane_authors_repeated_uv_before_spawn() -> None:

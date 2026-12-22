@@ -136,7 +136,7 @@ def main() -> None:
         write_cube(cube)
         urdf = Path(directory) / "arm.urdf"
         write_arm(urdf)
-        sim = SimulationManager(
+        with SimulationManager(
             SimulationManagerCfg(
                 headless=True,
                 visualization=VisualizationCfg(backend="none"),
@@ -153,9 +153,8 @@ def main() -> None:
                     gaussian={"apply_display_srgb": args.apply_display_srgb},
                 ),
             )
-        )
-        room = body = arm = camera = None
-        try:
+        ) as sim:
+            room = body = arm = camera = None
             rotation = np.eye(4, dtype=np.float32)
             rotation[:3, :3] = Rotation.from_euler(
                 "xyz",
@@ -266,10 +265,6 @@ def main() -> None:
                 f"Saved {args.frames} capture records and mosaics to {args.output.resolve()}",
                 flush=True,
             )
-        finally:
-            room = body = arm = camera = None
-            sim.destroy(exit_process=False)
-            sim.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

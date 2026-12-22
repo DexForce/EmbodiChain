@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Built-in exported-graph (ONNX / PT2) NMG bundle provider and runtime contract tests."""
+"""Official exported-graph (ONNX / PT2) NMG bundle provider and tracking contract tests."""
 
 from __future__ import annotations
 
@@ -36,21 +36,46 @@ from embodichain.lab.sim.motion.motion_generator import (
 )
 from embodichain.lab.sim.motion.planners import (
     NeuralPlanOptions,
+    NeuralPlanner,
     NeuralPlannerCfg,
     PlanState,
 )
 from embodichain.lab.sim.sim_manager import SimulationManager
+from embodichain.extensions.models.policy.nmg import (
+    ModelBundle,
+    NeuralMotionGenerator,
+    TaskConfig,
+)
 from embodichain.planner_registry import (
     create_neural_provider,
     register_neural_provider,
 )
-from embodichain.planning._nmg_onnx import (
-    OnnxModelBundle,
-    OnnxMotionRuntime,
-    OnnxTaskConfig,
-)
 
 pytestmark = pytest.mark.no_sim
+
+
+def test_pretrained_download_rejects_corrupt_public_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mismatched Hub response must never populate the verified cache."""
+    import huggingface_hub
+
+    corrupt = tmp_path / "corrupt.json"
+    corrupt.write_bytes(b"{}")
+
+    def download(
+        *, repo_id: str, revision: str, filename: str, **kwargs: object
+    ) -> str:
+        assert repo_id == "GS-World/nmg"
+        assert len(revision) == 40
+        assert filename == "v2/piper/manifest.json"
+        return str(corrupt)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    cache = tmp_path / "cache"
+    with pytest.raises(ValueError, match="SHA256 mismatch"):
+        ModelBundle.from_pretrained("piper", format="pt2", cache_dir=cache)
+    assert not list(cache.rglob("manifest.json"))
 
 
 class _Pt2ProportionalController(torch.nn.Module):
@@ -360,14 +385,13 @@ class _FakeDualRobot:
         return pose
 
 
-def test_builtin_provider_plans_single_and_synchronized_arms(
+def test_extension_provider_plans_single_and_synchronized_arms(
     bundle_fixture, monkeypatch
 ):
     import embodichain.planner_registry as registry
 
     bundle_dir, manifest_sha, fmt = bundle_fixture
     monkeypatch.setattr(registry, "_PROVIDERS", {})
-    monkeypatch.setattr(registry.metadata, "entry_points", lambda **kw: [])
     robot = _FakeDualRobot()
     monkeypatch.setattr(
         SimulationManager,
@@ -416,7 +440,19 @@ def test_builtin_provider_plans_single_and_synchronized_arms(
         # 50 ms rollout upsampled by 5x onto dt=0.01 s.
         upsampled_len = int(result.policy_rollout_lengths[0].item())
         assert (upsampled_len - 1) % 5 == 0 and upsampled_len < 601
-        assert result.positions.shape[1] == 2 * 60 * 5 + 1
+        assert result.policy_rollout_positions.shape[1] == 2 * 60 * 5 + 1
+        # Model defaults apply only to the solved trajectory. Waypoint visits
+        # remain exact rest boundaries even after policy upsampling.
+        assert result.velocities.abs().max() <= 2.0 + 1e-6
+        assert result.accelerations.abs().max() <= 4.0 + 1e-6
+        visits = result.waypoint_indices[0]
+        torch.testing.assert_close(
+            result.positions[0, visits].float(),
+            result.policy_rollout_positions[0, result.policy_waypoint_indices[0]],
+        )
+        torch.testing.assert_close(
+            result.velocities[0, visits], torch.zeros_like(result.velocities[0, visits])
+        )
         torch.testing.assert_close(
             result.positions[0, -1].float(),
             torch.tensor([0.15, 0.25]),
@@ -441,7 +477,7 @@ def test_builtin_provider_plans_single_and_synchronized_arms(
         gen.planner.close()
 
 
-def test_builtin_nmg_provider_runs_in_subprocess_without_nmg_package(bundle_fixture):
+def test_extension_provider_runs_without_private_nmg_package(bundle_fixture):
     bundle_dir, manifest_sha, fmt = bundle_fixture
     script = """
 import importlib.abc
@@ -472,9 +508,10 @@ class HidePackages(importlib.abc.MetaPathFinder):
 sys.meta_path[:] = [HidePackages()]
 
 from embodichain.planner_registry import create_neural_provider, neural_provider_names
-from embodichain.neural_planning import NeuralPlanRequest
+from embodichain.learning.inference.neural_planning import NeuralPlanRequest
 
 assert "nmg" in neural_provider_names()
+assert "embodichain.extensions.models.policy.nmg" not in sys.modules
 provider = create_neural_provider(
     "nmg",
     {
@@ -486,6 +523,8 @@ provider = create_neural_provider(
     device="cpu",
 )
 try:
+    from embodichain.extensions.models.policy.nmg import NeuralMotionGenerator
+    assert isinstance(provider, NeuralMotionGenerator)
     q0 = torch.zeros(1, 2, dtype=torch.float32)
     goal_q = torch.tensor([[[0.2, -0.15]]], dtype=torch.float32)
     goal_p = torch.zeros(1, 1, 3, dtype=torch.float32)
@@ -516,33 +555,18 @@ finally:
     assert res.returncode == 0, res.stdout + res.stderr
 
 
-def test_online_runtime_step_acknowledgement_and_validation(
+def test_extension_provider_selection_and_bundle_validation(
     bundle_fixture, monkeypatch, tmp_path
 ):
     import embodichain.planner_registry as registry
 
     bundle_dir, manifest_sha, fmt = bundle_fixture
     monkeypatch.setattr(registry, "_PROVIDERS", {})
-    # Built-in "nmg" takes precedence over any external entry point named "nmg".
-    monkeypatch.setattr(
-        registry.metadata,
-        "entry_points",
-        lambda **kw: [
-            SimpleNamespace(
-                name="nmg",
-                load=lambda: (_ for _ in ()).throw(
-                    AssertionError(
-                        "External nmg entry point must not override built-in"
-                    )
-                ),
-            )
-        ],
-    )
-    bundle = OnnxModelBundle.load(bundle_dir, expected_manifest_sha256=manifest_sha)
+    bundle = ModelBundle.load(bundle_dir, expected_manifest_sha256=manifest_sha)
     assert bundle.resolve_format() == fmt
 
     with pytest.raises(ValueError, match="Manifest SHA256 mismatch"):
-        OnnxModelBundle.load(bundle_dir, expected_manifest_sha256="0" * 64)
+        ModelBundle.load(bundle_dir, expected_manifest_sha256="0" * 64)
     with pytest.raises(ValueError, match="format='onnx' or 'pt2'"):
         create_neural_provider(
             "nmg",
@@ -552,8 +576,7 @@ def test_online_runtime_step_acknowledgement_and_validation(
     with pytest.raises(ValueError, match="exactly one"):
         create_neural_provider("nmg", {}, device="cpu")
 
-    # Explicit register_neural_provider("nmg", ...) overrides built-in fallback cleanly.
-    monkeypatch.setattr(registry, "_PROVIDERS", {})
+    # Discovery does not reserve a name against an explicit application override.
     register_neural_provider("nmg", lambda cfg, *, device: ("custom", cfg, device))
     assert create_neural_provider("nmg", {"k": 1}, device="cpu") == (
         "custom",
@@ -561,38 +584,336 @@ def test_online_runtime_step_acknowledgement_and_validation(
         "cpu",
     )
 
-    # Online closed-loop step loop converges on plain tensors.
-    q = torch.zeros(1, 2)
-    tcp_pos = torch.zeros(1, 3)
-    tcp_quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
-    with OnnxMotionRuntime.from_bundle(
-        bundle,
-        format=fmt,
-        device="cpu",
-        task_config=OnnxTaskConfig(steps_per_goal=60),
-    ) as runtime:
-        runtime.reset(
-            q,
-            tcp_pos,
-            tcp_quat,
-            torch.zeros(1, 1, 3),
-            torch.tensor([[[0.0, 0.0, 0.0, 1.0]]]),
-            torch.tensor([[[0.2, -0.1]]]),
-            torch.tensor([[[False, False, True]]]),
-            torch.tensor([1], dtype=torch.int64),
-        )
-        cmd = runtime.step(q, tcp_pos, tcp_quat)
-        for _ in range(60):
-            if not bool(cmd.alive[0]):
-                break
-            q = cmd.joint_target
-            tcp_pos = torch.stack((q[:, 1], torch.zeros(1), torch.zeros(1)), dim=-1)
-            cmd = runtime.step(q, tcp_pos, tcp_quat, cmd.joint_velocity_target)
-        assert int(runtime.reached_count[0]) == 1
-
     # Tampering with policy.<fmt> fails SHA256 verification.
     tampered_dir = tmp_path / "tampered_bundle"
     shutil.copytree(bundle_dir, tampered_dir)
     (tampered_dir / f"policy.{fmt}").write_bytes(b"corrupted")
     with pytest.raises(ValueError, match="Artifact SHA256 mismatch"):
-        OnnxModelBundle.load(tampered_dir)
+        ModelBundle.load(tampered_dir)
+
+
+def test_tracking_uses_new_targets_and_explicit_history(bundle_fixture) -> None:
+    """Mixed targets share a forward call, with independent per-row feedback."""
+    bundle_dir, _, fmt = bundle_fixture
+    q = torch.zeros(2, 2)
+    observation = {
+        "joint_position": q,
+        "tcp_position": torch.zeros(2, 3),
+        "tcp_quaternion": torch.tensor([[0.0, 0.0, 0.0, 1.0]] * 2),
+    }
+    target = torch.full_like(q, 0.1, requires_grad=True)
+    with NeuralMotionGenerator.from_bundle(
+        bundle_dir, format=fmt, enable_grad=fmt == "pt2"
+    ) as model:
+        inputs = []
+        model.register_forward_pre_hook(lambda _, args: inputs.append(args[0]))
+        first, history = model.step(observation, {"target_joint_position": target})
+        assert not inputs[0]["stop_required"].any()
+        assert first.normalized_action.requires_grad == (fmt == "pt2")
+        # Hold the measured configuration fixed. The first target can influence
+        # the second command only through the returned state.
+        updated = {
+            "target_joint_position": -target.detach()[:, None],
+            "target_position": torch.tensor([[0.0, 0.0, 0.0], [0.1, 0.0, 0.0]]),
+            "joint_required": torch.tensor([True, False]),
+            "position_required": torch.tensor([[False], [True]]),
+            "stop_required": torch.tensor([False, True]),
+        }
+        second, _ = model.step(observation, updated, history)
+        assert len(inputs) == 2
+        assert inputs[1]["stop_required"].tolist() == [[False], [True]]
+        torch.testing.assert_close(
+            inputs[1]["previous_action"], first.normalized_action
+        )
+        torch.testing.assert_close(
+            inputs[1]["joint_velocity"], first.joint_velocity_target
+        )
+        assert second.normalized_action[0, 0] < 0 < second.normalized_action[1, 1]
+        if fmt == "pt2":
+            (gradient,) = torch.autograd.grad(second.joint_target[0].sum(), target)
+            assert torch.isfinite(gradient).all() and (gradient[0] != 0).all()
+            assert torch.count_nonzero(gradient[1]) == 0
+
+        # Branch from the same history with measured velocity. An invalid
+        # reference brakes just that row, without applying policy acceleration.
+        measured = torch.full_like(q, 0.4)
+        with torch.no_grad():
+            cmd, paused = model.step(
+                {**observation, "joint_velocity": measured},
+                {**updated, "valid": torch.tensor([False, True])},
+                history,
+            )
+        assert not cmd.joint_target.requires_grad
+        torch.testing.assert_close(inputs[-1]["joint_velocity"], measured)
+        torch.testing.assert_close(
+            inputs[-1]["previous_action"], first.normalized_action
+        )
+        assert (cmd.joint_velocity_target[0] < measured[0]).all()
+        assert (cmd.joint_velocity_target[0] > 0).all()
+        assert not paused.previous_action[0].any() and paused.previous_action[1].any()
+        with pytest.raises(ValueError, match="target_position"):
+            model.step(observation, {"target_position": torch.zeros(2, 2, 3)})
+        with pytest.raises(ValueError, match="stop_required"):
+            model.step(observation, {**updated, "stop_required": torch.ones(2)})
+
+
+def test_tracking_and_waypoints_share_the_provider_graph(
+    bundle_fixture, monkeypatch
+) -> None:
+    """A fixed rollout must not overwrite an independent stream or reload the graph."""
+    path, _, fmt = bundle_fixture
+    provider = create_neural_provider(
+        "nmg", {"bundle_path": str(path), "format": fmt}, device="cpu"
+    )
+    assert isinstance(provider, NeuralMotionGenerator)
+    with provider as model:
+        monkeypatch.setattr(
+            ModelBundle, "load_executor", lambda *a, **kw: pytest.fail("reloaded graph")
+        )
+        q = torch.zeros(1, 2)
+        xyz = torch.zeros(1, 3)
+        quat = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+        observation = dict(joint_position=q, tcp_position=xyz, tcp_quaternion=quat)
+        _, state = model.step(
+            observation, {"target_joint_position": q, "stop_required": True}
+        )
+        goal = torch.tensor([[0.16, -0.12]])
+        rollout = model.rollout(
+            initial_q=q,
+            targets=[{"target_joint_position": goal}],
+            forward_kinematics=lambda joints: torch.eye(4).unsqueeze(0),
+        )
+        assert rollout.success.all()
+        assert rollout.forward_calls == rollout.steps.item()
+        # Resume from the retained state and drive the same target one tick at
+        # a time. The continuous path and the final tolerance must agree.
+        for i in range(1, rollout.lengths.item()):
+            cmd, state = model.step(
+                observation,
+                {"target_joint_position": goal, "stop_required": True},
+                state,
+            )
+            torch.testing.assert_close(cmd.joint_target, rollout.positions[:, i])
+            observation["joint_position"] = cmd.joint_target
+        assert (
+            cmd.joint_target - goal
+        ).abs().max() <= model.task_config.joint_tolerance_rad
+        assert (
+            state.joint_velocity.abs().max()
+            <= model.task_config.stop_velocity_tolerance_rad_s
+        )
+    with pytest.raises(RuntimeError, match="closed"):
+        model.step(observation, {"target_joint_position": goal}, state)
+
+
+def test_rollout_advances_groups_independently(bundle_fixture) -> None:
+    """An early arrival waits for its partner while a third row advances."""
+    path, _, fmt = bundle_fixture
+    q = torch.zeros(3, 2)
+    target = torch.tensor([[0.0, 0.0], [0.15, 0.0], [0.0, 0.0]], requires_grad=True)
+    with NeuralMotionGenerator.from_bundle(
+        path, format=fmt, enable_grad=fmt == "pt2"
+    ) as model:
+        result = model.rollout(
+            initial_q=q,
+            targets=[{"target_joint_position": target}, {"target_joint_position": q}],
+            forward_kinematics=lambda joints: torch.eye(4).expand(len(joints), -1, -1),
+            groups=((0, 1), (2,)),
+        )
+        assert result.success.all()
+        assert result.arrival_indices[0, 0] == 1
+        assert result.arrival_indices[1, 0] > 1
+        assert result.completion_indices[0, 0] == result.arrival_indices[1, 0]
+        assert torch.equal(result.completion_indices[0], result.completion_indices[1])
+        assert result.completion_indices[2].tolist() == [1, 2]
+        assert result.lengths[2] == 3
+        assert result.positions.requires_grad == (fmt == "pt2")
+        if fmt == "pt2":
+            (grad,) = torch.autograd.grad(result.positions[1, 1, 0], target)
+            assert torch.isfinite(grad).all() and grad[1, 0] > 0
+            assert not grad[[0, 2]].any()
+
+
+def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
+    """A timed-out row holds its last sample and never records a false arrival."""
+    path, _, fmt = bundle_fixture
+    goals = torch.zeros(2, 2, 2)
+    goals[0, 0, 0] = 1.0
+    with NeuralMotionGenerator.from_bundle(
+        path,
+        format=fmt,
+        task_config=TaskConfig(steps_per_goal=1),
+    ) as model:
+        result = model.rollout(
+            torch.zeros(2, 2),
+            torch.zeros(2, 2, 3),
+            torch.tensor([0.0, 0.0, 0.0, 1.0]).expand(2, 2, 4),
+            goals,
+            torch.tensor([False, False, True]).expand(2, 2, 3),
+            torch.tensor([1, 2]),
+            lambda joints: torch.eye(4).expand(len(joints), -1, -1),
+            sample_dt=model.bundle.control_dt_s / 2,
+        )
+        assert result.success.tolist() == [False, True]
+        assert result.lengths.tolist() == [3, 5]
+        assert result.arrival_indices.tolist() == [[-1, -1], [2, 4]]
+        assert torch.equal(result.arrival_indices, result.completion_indices)
+        torch.testing.assert_close(
+            result.positions[0, 2:], result.positions[0, 2].expand(3, -1)
+        )
+
+
+def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):
+    """A cached ONNX sibling must not replace an explicitly requested PT2 graph."""
+    import huggingface_hub
+    from embodichain.extensions.models.policy.nmg import pretrained
+
+    root, _ = _write_proportional_bundle(tmp_path / "both", fmt="pt2")
+    manifest = root / "manifest.json"
+    data = json.loads(manifest.read_bytes())
+    onnx = root / "policy.onnx"
+    onnx.write_bytes(b"unused ONNX sibling")
+    data["artifacts"]["onnx"] = {
+        "file": onnx.name,
+        "sha256": hashlib.sha256(onnx.read_bytes()).hexdigest(),
+        "supports_autograd": False,
+        "batch_size_range": [1, 32],
+    }
+    manifest.write_text(json.dumps(data))
+    digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    spec = pretrained.PretrainedBundleSpec(
+        repo_id="example/fixture",
+        revision="d" * 40,
+        subfolder="v2/fixture",
+        joint_names=tuple(data["control"]["joint_names"]),
+        manifest_sha256=digest,
+        export_sha256={
+            key: entry["sha256"] for key, entry in data["artifacts"].items()
+        },
+    )
+    monkeypatch.setattr(pretrained, "PRETRAINED_BUNDLES", {"fixture": spec})
+    downloads = []
+
+    def download(*, repo_id, revision, filename, local_files_only, **kwargs):
+        assert (repo_id, revision) == (spec.repo_id, spec.revision)
+        assert local_files_only
+        downloads.append(filename)
+        return str(root / Path(filename).name)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    cache = tmp_path / "cache"
+    for fmt in ("onnx", "pt2"):
+        assert (
+            pretrained.get_cached_bundle_path("fixture", format=fmt, cache_dir=cache)
+            is None
+        )
+        directory = pretrained.download_pretrained_bundle(
+            "fixture", format=fmt, cache_dir=cache, local_files_only=True
+        )
+        assert (
+            pretrained.get_cached_bundle_path("fixture", format=fmt, cache_dir=cache)
+            == directory
+        )
+    assert downloads == [
+        "v2/fixture/manifest.json",
+        "v2/fixture/policy.onnx",
+        "v2/fixture/policy.pt2",
+    ]
+    (directory / "policy.pt2").write_bytes(b"damaged")
+    assert (
+        pretrained.get_cached_bundle_path("fixture", format="pt2", cache_dir=cache)
+        is None
+    )
+    bundle = ModelBundle.from_pretrained(
+        "fixture", format="pt2", cache_dir=cache, local_files_only=True
+    )
+    assert len(downloads) == 4 and downloads[-1] == "v2/fixture/policy.pt2"
+    with bundle.load_executor() as policy:
+        assert policy.capabilities.supports_autograd
+        inputs = {
+            name: torch.zeros(2, *spec.shape[1:], dtype=spec.dtype)
+            for name, spec in policy.signature.inputs.items()
+        }
+        inputs["valid"].fill_(True)
+        inputs["joint_required"].fill_(True)
+        q = inputs["joint_position"].requires_grad_()
+        target = inputs["target_joint_position"].requires_grad_()
+        action = policy(inputs)["normalized_action"]
+        with torch.no_grad():
+            assert not policy(inputs)["normalized_action"].requires_grad
+        dq, dtarget = torch.autograd.grad(action.sum(), (q, target))
+        torch.testing.assert_close(dq, torch.full_like(q, -4.0))
+        torch.testing.assert_close(dtarget, torch.full_like(target, 4.0))
+
+
+def test_nmg_pt2_grad_mode_and_nominal_timing(bundle_fixture, monkeypatch):
+    """Differentiate an unsaturated controller through the default time law."""
+    bundle_dir, _, fmt = bundle_fixture
+    config = {"bundle_path": str(bundle_dir), "enable_grad": True}
+    if fmt == "onnx":
+        with pytest.raises(ValueError, match="pt2"):
+            create_neural_provider("nmg", {**config, "format": fmt}, device="cpu")
+        return
+
+    robot = _FakeDualRobot()
+    monkeypatch.setattr(
+        SimulationManager,
+        "get_instance",
+        lambda *_: SimpleNamespace(get_robot=lambda uid: robot),
+    )
+    config["bindings"] = {
+        "left": {
+            "joint_names": robot.joint_names[:2],
+            "reference_link": "left_base",
+            "tcp_link": "left_tool",
+        }
+    }
+    target = torch.tensor([[0.16, -0.12]], requires_grad=True)
+
+    def plan(planner, q):
+        return planner.plan(
+            [PlanState.from_qpos(q)], NeuralPlanOptions(control_part="left")
+        )
+
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(robot_uid="robot", provider="nmg", provider_config=config)
+    )
+    try:
+        result = plan(planner, target)
+        assert result.is_all_success()
+        assert result.policy_rollout_positions.requires_grad
+        assert result.positions.requires_grad
+        loss = result.positions[0, result.waypoint_indices[0, 0], 0]
+        (grad,) = torch.autograd.grad(loss, target)
+        assert torch.isfinite(grad).all() and grad[0, 0].abs() > 0.1
+        with torch.no_grad():
+            eps = 1e-4
+            offset = target.new_tensor([[eps, 0.0]])
+            plus = plan(planner, target + offset)
+            minus = plan(planner, target - offset)
+            assert not plus.positions.requires_grad
+            assert torch.equal(
+                plus.policy_waypoint_indices, minus.policy_waypoint_indices
+            )
+            expected = (plus.positions[0, -1, 0] - minus.positions[0, -1, 0]) / (
+                2 * eps
+            )
+            torch.testing.assert_close(
+                grad[0, 0].double(), expected, rtol=0.01, atol=0.001
+            )
+    finally:
+        planner.close()
+
+    config.update(format=fmt, enable_grad=False, trajectory={"constraints": None})
+    planner = NeuralPlanner(
+        NeuralPlannerCfg(robot_uid="robot", provider="nmg", provider_config=config)
+    )
+    try:
+        raw = plan(planner, target)
+        assert not raw.positions.requires_grad
+        torch.testing.assert_close(raw.positions, raw.policy_rollout_positions)
+        torch.testing.assert_close(
+            raw.positions, result.policy_rollout_positions.detach()
+        )
+    finally:
+        planner.close()

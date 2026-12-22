@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
     from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.objects import Robot
+    from embodichain.extensions.models.policy.nmg import ModelBundle
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
 _FPS = 25
@@ -123,18 +124,18 @@ def _requested_joint_limits(args: argparse.Namespace) -> dict[str, float | list[
     }
 
 
-def _load_bundle(robot_name: str, args: argparse.Namespace):
-    from embodichain.planning._nmg_onnx import OnnxModelBundle
+def _load_bundle(robot_name: str, args: argparse.Namespace) -> ModelBundle:
+    from embodichain.extensions.models.policy.nmg import ModelBundle
 
     if args.bundle_path is not None and args.pretrained is not None:
         raise ValueError("Pass at most one of --bundle-path or --pretrained.")
     if args.bundle_path is not None:
-        bundle = OnnxModelBundle.load(
+        bundle = ModelBundle.load(
             args.bundle_path, expected_manifest_sha256=args.expected_manifest_sha256
         )
         bundle.resolve_format(args.format)
     else:
-        bundle = OnnxModelBundle.from_pretrained(
+        bundle = ModelBundle.from_pretrained(
             args.pretrained or robot_name, format=args.format
         )
         if (
@@ -148,7 +149,9 @@ def _load_bundle(robot_name: str, args: argparse.Namespace):
     return bundle
 
 
-def _make_sim(args: argparse.Namespace) -> tuple[SimulationManager, torch.device]:
+def _make_sim(
+    args: argparse.Namespace, *, dual_arm: bool = False
+) -> tuple[SimulationManager, torch.device]:
     import torch
 
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -161,6 +164,13 @@ def _make_sim(args: argparse.Namespace) -> tuple[SimulationManager, torch.device
     )
     if device.type == "cuda" and device.index is None:
         device = torch.device(f"cuda:{args.gpu_id}")
+    physics_cfg = physics_cfg_for_backend(args.physics)
+    if dual_arm and args.physics == "newton":
+        # Two FR3 arms with Robotiq hands can exceed the default 64 constraint rows.
+        physics_cfg.solver_cfg = {
+            "solver_type": "dexuni",
+            "mujoco_options": {"njmax": 256},
+        }
     sim = SimulationManager(
         SimulationManagerCfg(
             headless=args.headless,
@@ -171,7 +181,7 @@ def _make_sim(args: argparse.Namespace) -> tuple[SimulationManager, torch.device
             arena_space=args.arena_space,
             gpu_id=device.index if device.type == "cuda" else args.gpu_id,
             render_cfg=RenderCfg(renderer=args.renderer),
-            physics_cfg=physics_cfg_for_backend(args.physics),
+            physics_cfg=physics_cfg,
             visualization=visualization_cfg_from_args(args),
         )
     )
@@ -349,7 +359,6 @@ def run(
 
     import torch
 
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.motion.motion_generator import (
         MotionGenCfg,
         MotionGenOptions,
@@ -433,7 +442,7 @@ def run(
                     provider_config={
                         "bundle_path": str(bundle.root),
                         "format": args.format,
-                        "expected_manifest_sha256": args.expected_manifest_sha256,
+                        "expected_manifest_sha256": bundle.manifest_sha256,
                         "task_config": {
                             "goal_capacity": max(12, len(modalities)),
                             "steps_per_goal": 75,
@@ -544,8 +553,7 @@ def run(
                 playback = play_closed_loop(
                     sim,
                     robot,
-                    bundle.root,
-                    args.format,
+                    generator.planner,
                     targets,
                     modalities,
                     joints,
@@ -576,10 +584,8 @@ def run(
                 sim.update()
                 time.sleep(0.02)
     finally:
-        if generator is not None:
-            generator.planner.close()
-        if sim.is_window_recording():
-            sim.stop_window_record()
-        sim.wait_window_record_saves()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if generator is not None:
+                generator.planner.close()
+        finally:
+            sim.close()

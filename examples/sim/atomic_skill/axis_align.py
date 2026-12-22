@@ -23,6 +23,7 @@ import math
 
 import torch
 from typing import Sequence
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     AxisAlignAffordance,
     AxisAlignGoal,
@@ -46,7 +47,7 @@ from examples.sim.atomic_skill.support import (
     create_toppra_motion_generator,
     create_tutorial_argument_parser,
     create_tutorial_rigid_body_physics,
-    create_tutorial_simulation,
+    sample_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
@@ -55,7 +56,6 @@ from examples.sim.atomic_skill.support import (
     prepare_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
 )
 
 OBJECT_SIZE = (0.05, 0.05, 0.05)
@@ -149,7 +149,11 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(args)
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_ur5_gripper_robot(sim, tcp_point="grasp", newton_mimic_stabilizer=True)
     obj = create_align_object(sim)
     hand_open, hand_close = get_hand_open_close_qpos(
@@ -283,7 +287,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 __all__: list[str] = []

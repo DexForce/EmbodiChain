@@ -251,7 +251,6 @@ def run_dual_franka(
 
     import torch
 
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.motion.planners.neural_planner import (
         NeuralPlanner,
         NeuralPlannerCfg,
@@ -261,7 +260,7 @@ def run_dual_franka(
     from examples.sim.motion.planners.nmg._robots import make_dual_franka_cfg
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
-    sim, device = _make_sim(args)
+    sim, device = _make_sim(args, dual_arm=True)
     planner = None
     try:
         robot = sim.add_robot(cfg=make_dual_franka_cfg())
@@ -315,7 +314,7 @@ def run_dual_franka(
                 provider_config={
                     "bundle_path": str(bundle.root),
                     "format": args.format,
-                    "expected_manifest_sha256": args.expected_manifest_sha256,
+                    "expected_manifest_sha256": bundle.manifest_sha256,
                     "bindings": bindings,
                     "task_config": {
                         "goal_capacity": max(12, count),
@@ -425,10 +424,8 @@ def run_dual_franka(
                 sim.poll_viewer()
                 time.sleep(0.01)
     finally:
-        if planner is not None:
-            planner.close()
-        if sim.is_window_recording():
-            sim.stop_window_record()
-        sim.wait_window_record_saves()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if planner is not None:
+                planner.close()
+        finally:
+            sim.close()

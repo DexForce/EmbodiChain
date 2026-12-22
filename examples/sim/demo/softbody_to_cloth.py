@@ -145,17 +145,7 @@ def initialize_simulation(args: argparse.Namespace) -> SimulationManager:
         ),
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(cfg)
-    sim.set_emission_light(color=(0.5, 0.5, 0.5), intensity=90.0)
-    sim.add_light(
-        LightCfg(
-            uid="main_light",
-            intensity=100.0,
-            radius=10.0,
-            init_pos=(-4.0, 3.0, 4.5),
-        )
-    )
-    return sim
+    return SimulationManager(cfg)
 
 
 def create_box_surface_mesh(
@@ -418,7 +408,20 @@ def run_simulation(
 def main(args: argparse.Namespace | None = None) -> None:
     """Build and run the coupled soft-body/cloth scene."""
     args = parse_arguments() if args is None else args
-    sim = initialize_simulation(args)
+    with initialize_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    sim.set_emission_light(color=(0.5, 0.5, 0.5), intensity=90.0)
+    sim.add_light(
+        LightCfg(
+            uid="main_light",
+            intensity=100.0,
+            radius=10.0,
+            init_pos=(-4.0, 3.0, 4.5),
+        )
+    )
 
     try:
         soft_body = create_soft_body(sim)
@@ -430,8 +433,6 @@ def main(args: argparse.Namespace | None = None) -> None:
         run_simulation(sim, soft_body, cloth, args.iterations)
     except KeyboardInterrupt:
         logger.log_info("\nExit")
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

@@ -67,22 +67,18 @@ cfg = RobotCfg(
         )
     },
 )
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         device="cpu",
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     robot = sim.add_robot(cfg)
     sim.prepare()
     arm_qpos = robot.get_qpos(name="arm")  # (1, 1)
     robot.set_qpos(arm_qpos, name="arm", target=True)
     sim.update(step=1, render_final_step=False)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ## Robot Class

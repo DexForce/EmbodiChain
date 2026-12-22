@@ -18,9 +18,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 import copy
-from contextlib import suppress
+from contextlib import contextmanager
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -46,6 +46,27 @@ from .types import (
 )
 
 __all__ = ["DaggerTrainer"]
+
+
+@contextmanager
+def _collector_lifetime(collector: Any) -> Iterator[None]:
+    """Close a producer even on setup failure, preserving the trainer's error."""
+    close = getattr(collector, "close", None)
+    try:
+        yield
+    except BaseException as failure:
+        if close is not None:
+            try:
+                close()
+            except BaseException as cleanup_error:
+                if cleanup_error is not failure:
+                    failure.add_note(
+                        f"Collector cleanup also failed: {cleanup_error!r}"
+                    )
+        raise
+    else:
+        if close is not None:
+            close()
 
 
 def _rng_state() -> dict[str, Any]:
@@ -302,6 +323,10 @@ class DaggerTrainer:
         Returns:
             Committed round, update count, data size and round history.
         """
+        with _collector_lifetime(self.collector):
+            return self._run_rounds(stop_after)
+
+    def _run_rounds(self, stop_after: int | None) -> dict[str, Any]:
         if self._failed:
             raise RuntimeError(
                 "Restore the last committed checkpoint after a failed round"
@@ -392,14 +417,7 @@ class DaggerTrainer:
                 self.save(last)
             except BaseException:
                 self._failed, self._boundary = True, False
-                close = getattr(self.collector, "close", None)
-                if close:
-                    with suppress(Exception):
-                        close()
                 raise
-        close = getattr(self.collector, "close", None)
-        if close:
-            close()
         return dict(
             round=self.round_index,
             updates=self.learner.num_updates,

@@ -51,7 +51,7 @@ from examples.sim.atomic_skill.support import (
     create_toppra_motion_generator,
     create_tutorial_argument_parser,
     create_tutorial_rigid_body_physics,
-    create_tutorial_simulation,
+    sample_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
     handle_validation_attrs,
@@ -60,7 +60,6 @@ from examples.sim.atomic_skill.support import (
     prepare_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
 )
 
 DRAWER_ASSET = "Drawer/model_split_links_with_inertials.urdf"
@@ -210,7 +209,11 @@ def run(args: argparse.Namespace) -> None:
             "--translation_distance must not exceed the drawer limit 0.285."
         )
 
-    sim = create_tutorial_simulation(args)
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     # The drawer cannot move vertically to center itself between the pads.
     # Limit arm sag under gravity so both fingers maintain contact.
     robot = add_ur5_handle_robot(
@@ -329,7 +332,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 __all__: list[str] = []

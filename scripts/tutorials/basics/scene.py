@@ -18,9 +18,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     NewtonPhysicsCfg,
@@ -38,13 +35,12 @@ TABLE_Z = 0.4
 SIDE = 0.05
 
 
-@contextmanager
 def make_sim(
     count: int = 1,
     renderer: str = "no-render",
     *,
     physics: NewtonPhysicsCfg | None = None,
-) -> Iterator[SimulationManager]:
+) -> SimulationManager:
     """Create a headless simulation, defaulting to a 100 Hz CPU clock.
 
     Args:
@@ -52,10 +48,10 @@ def make_sim(
         renderer: Use Hybrid for RGB-D or OfflineRT for recording.
         physics: Optional physics configuration for the CUDA experiment.
 
-    Yields:
+    Returns:
         A headless manager that owns the scene for this exercise.
     """
-    sim = SimulationManager(
+    return SimulationManager(
         SimulationManagerCfg(
             headless=True,
             startup_summary="off",
@@ -73,11 +69,6 @@ def make_sim(
             visualization=VisualizationCfg(),
         )
     )
-    try:
-        yield sim
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def add_table(sim: SimulationManager) -> None:

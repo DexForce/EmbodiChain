@@ -469,9 +469,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     )
 
     # Create the simulation instance
-    sim = SimulationManager(sim_cfg)
-
-    try:
+    with SimulationManager(sim_cfg) as sim:
         robot = create_robot(sim)
         create_cloth(sim)
         create_padding_box(sim)
@@ -504,8 +502,6 @@ def main(args: argparse.Namespace | None = None) -> None:
         sim.update(step=grab_traj.shape[1] - 1)
         if not args.headless or getattr(args, "web", False):
             sim.wait_for_input("Press Enter to exit the simulation...")
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

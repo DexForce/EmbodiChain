@@ -809,7 +809,7 @@ def _run_embodichain(
             gravity=asset.source_options.get("gravity", [0, 0, -9.81])
         )
     )
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=not native_window,
             width=1280 if native_window else 1920,
@@ -831,9 +831,8 @@ def _run_embodichain(
             ground_plane_attrs=ground_attrs,
             visualization=visualization,
         )
-    )
-    objects: dict[str, Any] = {}
-    try:
+    ) as sim:
+        objects: dict[str, Any] = {}
         if cfg.route == "usd":
             path = asset.write_usd(Path(cfg.work_dir) / f"{asset.content_hash}.usda")
             if any(b.joint.kind == "hinge" for b in asset.bodies):
@@ -966,9 +965,6 @@ def _run_embodichain(
             "step_time_ms": elapsed * 1000 / steps / cfg.num_envs,
             "timing_scope": "SimulationManager end-to-end wall time per world-step; includes publication and control",
         }
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def _source_floor_attributes(

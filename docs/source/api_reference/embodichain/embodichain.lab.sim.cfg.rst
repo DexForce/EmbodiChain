@@ -1,7 +1,7 @@
 embodichain.lab.sim.cfg
 ============================
 
-.. automodule:: embodichain.lab.sim.cfg
+.. currentmodule:: embodichain.lab.sim.cfg
 
 Overview
 --------
@@ -87,6 +87,7 @@ UV seams and render detail.
    URDFCfg
    ArticulationCfg
    RobotCfg
+   RobotWorkspaceCfg
    RobotPresetCfg
 
 Gaussian visual composition
@@ -181,32 +182,55 @@ an explicit independent proxy. Layout and antipodal-grasp consumers use this
 surface instead of assuming that rendered appearance is a triangle mesh.
 
 Camera ``color`` retains its uint8 layout. ``capture_metadata`` records the
-completed group/frame, simulation time, calibration, instance-state snapshots
-and native output contract;
-Gym exposes it separately as ``sensor_capture_metadata``. Depth is the first
-accepted Gaussian contribution's view-Z with mesh fallback and invalid
-background, not selected-surface depth. Display alpha is not Gaussian coverage.
-Capture errors propagate before returning observations. Captured SH is not
-relit by ordinary light randomization. The existing native postprocess is the
-sole final exposure/tone-mapping owner.
+completed group/frame, simulation time, calibration, active renderer,
+Gaussian approach and shading mode, depth opacity threshold, per-camera sort
+modes, instance-state snapshots and native output contract;
+Gym exposes it separately as ``sensor_capture_metadata``. Depth is the
+cumulative-opacity view-Z selected by ``depth_opacity_threshold`` (default
+``0.5``) with mesh fallback and invalid background. Display alpha is not
+Gaussian coverage. Capture errors propagate before returning observations.
+With ``shading_mode="captured_sh"``, SH radiance is not relit by scene lights;
+on DexSim 0.7.0+, set ``approach="hybrid_ray_tracing"`` or ``"ray_tracing"``
+with ``shading_mode="approximate_lambert"`` (and optionally
+``indirect_lighting_enabled=True``) for dynamic scene relighting, shadows and
+secondary ray reflections. The existing native postprocess is the sole final
+exposure/tone-mapping owner.
+
+On DexSim 0.7.0+, Gaussian cameras also support world-space ``normal`` and
+Entity ID ``mask`` outputs matching ``VisualObject.get_render_ids()`` and
+``RigidObject.get_render_ids()`` (including composed companions and USD-native
+Gaussian visuals), per-camera ``depth``/``radial`` sorting via
+``CameraCfg.gaussian_sort_mode`` and ``Camera.set_gaussian_sort_mode()``
+(``approach="splatting"``), live pipeline toggles via
+``Camera.set_render_pipeline(renderer, gaussians=...)``, and differentiable
+CUDA capture via ``SimulationManager.bind_gaussian_capture()`` /
+``bind_gaussian_poses()`` on physics-free ``VisualObject`` targets.
 
 Current unsupported combinations are native viewer recording (use a
 managed Camera recorder instead), StereoCamera Gaussian metadata,
-complete Gaussian mask/normal/position/motion outputs, Hybrid standalone NRD,
-and browser visual-composition rendering. RigidObjectGroup composition and
+Gaussian ``position``/motion outputs, standalone NRD on RTX approaches,
+OptiX denoising on Hybrid with RTX approaches, compressed ``.gsq``/``.dgslod``
+assets with RTX approaches, ``radial`` sorting with RTX approaches, and
+browser visual-composition rendering. RigidObjectGroup composition and
 whole-scene ``add_usd(robot_cfgs=...)`` appearance overrides are not supported;
 use individual objects or selected ``UsdSourceCfg`` robot declarations.
 
 For USD-authored Gaussian references, use ``sim.add_usd()`` or select
 one object with ``UsdSourceCfg``. Native display requires Default physics
-and Hybrid rendering with Gaussian composition enabled before World creation.
-NoRender keeps the authored physics and omits the Gaussian render resources.
-See :doc:`/overview/sim/sim_visual_object` for appearance restrictions.
+and a supported ray-tracing renderer (Hybrid, FastRT, or OfflineRT on
+DexSim 0.7.0+; Hybrid only on older builds) with Gaussian composition enabled
+before World creation. NoRender keeps the authored physics and omits the
+Gaussian render resources. See :doc:`/overview/sim/sim_visual_object` for
+appearance restrictions.
 
-Run ``examples/sim/gaussian_visuals.py --background /assets/room.ply`` for a
-scanned-background, rigid and link composition example. The benchmark entry
-``scripts/benchmark/scene/gaussian_visuals.py`` compares native publication and
-EmbodiChain publication on the same prepared Scene and CameraGroups.
+Run ``examples/sim/gaussian_rendering_showcase.py`` for a self-contained
+4-panel capability showcase (RTX relighting/reflections, normal/mask/depth
+thresholds, depth vs radial sorting, and differentiable CUDA pose/color-gain
+fitting), or ``examples/sim/gaussian_visuals.py --background /assets/room.ply``
+for a scanned-background, rigid and link composition example. The benchmark
+entry ``scripts/benchmark/scene/gaussian_visuals.py`` compares native
+publication and EmbodiChain publication on the same prepared Scene and
+CameraGroups.
 
 USD source selection
 --------------------
@@ -497,3 +521,14 @@ accepts an optional ``priority`` for MuJoCo contact-parameter selection;
    RigidBodyMaterialCfg
    NewtonRigidBodyMaterialCfg
    RigidBodyPhysicsCfg
+
+Configuration reference
+-----------------------
+
+.. automodule:: embodichain.lab.sim.cfg
+   :members:
+   :undoc-members:
+   :show-inheritance:
+   :exclude-members: __init__, copy, replace, to_dict, validate, ParallelJawGripperCfg,
+      LightCfg, RigidObjectCfg, RigidObjectGroupCfg, ArticulationCfg, RobotCfg,
+      RobotWorkspaceCfg, DenoisingCfg, DLSSCfg, NRDCfg

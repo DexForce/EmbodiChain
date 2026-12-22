@@ -90,18 +90,7 @@ def initialize_simulation(args) -> SimulationManager:
         arena_space=2.5,
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(config)
-
-    light = sim.add_light(
-        cfg=LightCfg(
-            uid="main_light",
-            color=(0.6, 0.6, 0.6),
-            intensity=30.0,
-            init_pos=(1.0, 0, 3.0),
-        )
-    )
-
-    return sim
+    return SimulationManager(config)
 
 
 def create_robot(sim: SimulationManager) -> Robot:
@@ -267,7 +256,19 @@ def main(args: argparse.Namespace | None = None) -> None:
     Initializes the simulation and creates the robot and objects in the scene.
     """
     args = parse_arguments() if args is None else args
-    sim = initialize_simulation(args)
+    with initialize_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    sim.add_light(
+        cfg=LightCfg(
+            uid="main_light",
+            color=(0.6, 0.6, 0.6),
+            intensity=30.0,
+            init_pos=(1.0, 0, 3.0),
+        )
+    )
 
     robot = create_robot(sim)
     table = create_table(sim)

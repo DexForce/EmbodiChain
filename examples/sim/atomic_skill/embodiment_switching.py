@@ -22,7 +22,10 @@ The official robot extension supplies the calibration for each tool.
 
 from __future__ import annotations
 
+import argparse
+
 import torch
+from embodichain.lab.sim import SimulationManager
 from embodichain.utils import logger, set_seed
 
 from embodichain.lab.sim.atomic_skills import (
@@ -56,7 +59,6 @@ from examples.sim.atomic_skill.support import (
     prepare_tutorial_scene,
     publish_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
     serve_tutorial_scene,
 )
 
@@ -144,7 +146,13 @@ def main() -> None:
         f"Selected task={args.task}, robot={args.robot}, gripper={args.gripper}"
     )
     cfg = create_embodiment(args)
-    sim = create_tutorial_simulation(args, arena_space=3.0)
+    with create_tutorial_simulation(args, arena_space=3.0) as sim:
+        _simulate(sim, args, cfg)
+
+
+def _simulate(
+    sim: SimulationManager, args: argparse.Namespace, cfg: EmbodimentCfg
+) -> None:
     robot, obj, pad = create_scene(sim, cfg)
     publish_tutorial_scene(sim, args)
 
@@ -218,4 +226,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

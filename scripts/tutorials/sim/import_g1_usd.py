@@ -54,7 +54,7 @@ def main() -> None:
         "left_eef": ["idx41_gripper_l_outer_joint1"],
         "right_eef": ["idx81_gripper_r_outer_joint1"],
     }
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             device="cpu",
@@ -64,9 +64,7 @@ def main() -> None:
             render_cfg=RenderCfg(renderer="no-render"),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-    robot = None
-    try:
+    ) as sim:
         # add_usd keeps the scene-owned closure joints. robot_cfgs exposes the
         # articulation as a Robot facade for sending joint targets.
         robot = sim.add_usd(
@@ -84,10 +82,6 @@ def main() -> None:
             sim.update(step=1000)
             angles = {part: robot.get_qpos(name=part).item() for part in control_parts}
             print(f"target {target:.2f} rad, measured joint angles (rad): {angles}")
-    finally:
-        robot = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

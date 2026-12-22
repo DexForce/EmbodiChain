@@ -56,6 +56,16 @@ extension, using standardized public 3DGS backgrounds, independent collision
 supports, and third-person/wrist RGB cameras.
 Use `embodichain run-example gym/gaussian_pick_place/run --scene office`.
 
+The [Gaussian rendering capability showcase](sim/gaussian_rendering_showcase.py)
+demonstrates DexSim 0.7.0+ 3DGS features through EmbodiChain's public APIs using
+self-contained procedural 3DGS assets: `splatting` / `hybrid_ray_tracing` /
+`ray_tracing` approaches with `approximate_lambert` relighting and mirror
+reflections, world-space `normal` and Entity ID `mask` outputs,
+`depth_opacity_threshold` control, per-camera `depth` vs `radial` sorting, and
+differentiable CUDA 6-DoF pose and color-gain fitting via
+`SimulationManager.bind_gaussian_capture()`.
+Use `embodichain run-example sim/gaussian_rendering_showcase`.
+
 Use the path of any Python script under this directory, with or without `.py`:
 
 ```bash
@@ -274,11 +284,13 @@ capsules in the browser:
 python -m embodichain run-example sim/demo/cable_viser --num-envs 2 --port 8080 --duration 12
 ```
 
-The [NMG examples](sim/motion/planners/nmg/README.md) use pinned ONNX/PT2 policies
-to follow eight joint and Cartesian goals on Franka and PiPER. They record
-retimed free motion and live recovery from a simulated joint disturbance. Two
-dual Franka examples show synchronized free-space motion and a proximity
-interlock using paired NMG waypoints.
+The [NMG examples](sim/motion/planners/nmg/README.md) use ONNX/PT2 policies
+from [GS-World/nmg](https://huggingface.co/GS-World/nmg) to follow eight joint and
+Cartesian goals on Franka and PiPER. They record retimed free motion and
+live recovery from a simulated joint disturbance. Two dual Franka examples show synchronized free-space motion and a proximity
+interlock using paired NMG waypoints. The [dynamic tracking example](sim/motion/planners/nmg/dynamic_tracking.py)
+updates both references at each tick and differentiates their relative motion
+through the PT2 graph and forward kinematics.
 
 ### DexUni material points
 

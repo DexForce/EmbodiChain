@@ -66,7 +66,7 @@ yet wired through the helper.
 `env._profiler.report()` prints a tree (calls / mean / min / max / std / total /
 `%par` of parent, sorted by total within each parent; `(other)` = parent total
 minus measured children). It is also flushed automatically in `close()` **before
-`sim.destroy()`** (which exits the process). `%par` is relative to the immediate
+simulator teardown**. `%par` is relative to the immediate
 parent; the first `warmup_steps` samples are discarded.
 
 ---

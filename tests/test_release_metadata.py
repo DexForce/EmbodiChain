@@ -228,6 +228,7 @@ def test_build_staging_prunes_retired_packages(tmp_path: Path, dry_run: bool) ->
         for name in (
             "embodichain_tasks",
             "embodichain/extensions",
+            "embodichain/learning/inference/retired_policy",
             "embodichain/lab/_scene_config",
             "embodichain/lab/sim/atomic_actions",
             "embodichain/toolkits/graspkit/scripts",
@@ -236,6 +237,11 @@ def test_build_staging_prunes_retired_packages(tmp_path: Path, dry_run: bool) ->
     for stale_dir in stale_dirs:
         stale_dir.mkdir(parents=True)
         (stale_dir / "__init__.py").touch()
+    inference = tmp_path / "embodichain/learning/inference"
+    removed = inference / "obsolete.py"
+    removed.touch()
+    current = inference / "executor.py"
+    current.touch()
     stale_link = tmp_path / "embodichain_models"
     stale_link.symlink_to(stale_dirs[0], target_is_directory=True)
 
@@ -256,6 +262,8 @@ def test_build_staging_prunes_retired_packages(tmp_path: Path, dry_run: bool) ->
 
     for directory in stale_dirs:
         assert directory.exists() == dry_run
+    assert removed.exists() == dry_run
+    assert current.is_file()
     assert stale_link.is_symlink() == dry_run
     assert cable_config.is_file() == dry_run
 

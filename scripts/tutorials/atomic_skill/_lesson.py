@@ -96,7 +96,7 @@ def skill_scene(args: argparse.Namespace) -> Iterator[SimulationManager]:
                 "enable_multiccd": True,
             },
         }
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             num_envs=args.num_envs,
@@ -107,8 +107,7 @@ def skill_scene(args: argparse.Namespace) -> Iterator[SimulationManager]:
             render_cfg=RenderCfg(renderer=args.renderer),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-    try:
+    ) as sim:
         if sim.has_native_renderer:
             sim.add_light(
                 LightCfg(
@@ -119,9 +118,6 @@ def skill_scene(args: argparse.Namespace) -> Iterator[SimulationManager]:
                 )
             )
         yield sim
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def make_motion(robot: Robot, planner: str) -> MotionGenerator:

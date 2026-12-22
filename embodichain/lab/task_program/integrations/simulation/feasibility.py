@@ -330,22 +330,14 @@ class TaskProgramFeasibilityHost:
 
     def close(self) -> None:
         """Release the owned native environment without committing live recordings."""
-        try:
-            if self._env is not None:
-                self._env.close(exit_process=False)
-        finally:
-            try:
-                if (
-                    self._owned_environment is not None
-                    and self._owned_environment is not self._env
-                ):
-                    self._owned_environment.close()
-            finally:
-                self._env = None
-                self._owned_environment = None
-                from embodichain.lab.sim import SimulationManager
-
-                SimulationManager.flush_cleanup_queue()
+        owner = (
+            self._owned_environment
+            if self._owned_environment is not None
+            else self._env
+        )
+        self._env = self._owned_environment = None
+        if owner is not None:
+            owner.close()
 
     def _entities(self) -> dict[str, np.ndarray]:
         entities = {

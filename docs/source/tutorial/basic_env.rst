@@ -61,6 +61,10 @@ This W1 example adds a fork pose under a user-selected key.
    :language: python
    :pyobject: ObsCfg
 
+Use ``with gym.make(...) as env:`` around the episode loop. The environment
+owns its simulation. When the block ends, Gym finishes pending writes and
+releases the simulation.
+
 .. dropdown:: Complete Gym loop
 
    .. literalinclude:: ../../../scripts/tutorials/gym/random_reach.py

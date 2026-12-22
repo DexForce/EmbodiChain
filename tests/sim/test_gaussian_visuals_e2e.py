@@ -885,3 +885,273 @@ finally:
         timeout=60,
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def _write_splat_with_normal(
+    path: Path, normal: tuple[float, float, float] = (0.0, -1.0, 0.0)
+) -> None:
+    fields = (
+        "x y z f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 "
+        "rot_0 rot_1 rot_2 rot_3 nx ny nz"
+    ).split()
+    values = (
+        0,
+        0,
+        0,
+        1.4,
+        -1.2,
+        -1.2,
+        4.0,
+        *([math.log(0.2)] * 3),
+        1,
+        0,
+        0,
+        0,
+        *normal,
+    )
+    path.write_text(
+        "ply\nformat ascii 1.0\nelement vertex 1\n"
+        + "".join(f"property float {name}\n" for name in fields)
+        + "end_header\n"
+        + " ".join(map(str, values))
+        + "\n"
+    )
+
+
+def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_path):
+    """Verify DexSim 0.7.0 normal/mask AOVs, sort modes, and differentiable capture."""
+    import dexsim
+
+    if not hasattr(dexsim, "GaussianSortMode"):
+        pytest.skip("requires DexSim 0.7.0+")
+    from dexsim.render.gaussian import GaussianCameras, GaussianCaptureInputs
+
+    splat = tmp_path / "normal_splat.ply"
+    _write_splat_with_normal(splat, (0.0, -1.0, 0.0))
+    sim = SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            num_envs=1,
+            device="cpu",
+            enable_ground_plane=False,
+            enable_entity_gizmo=False,
+            startup_summary="off",
+            render_cfg=RenderCfg(
+                renderer="fast-rt",
+                denoising=DenoisingCfg(window="off", offscreen="off"),
+                gaussian=GaussianRenderCfg(
+                    enabled=True,
+                    approach="splatting",
+                    depth_opacity_threshold=0.45,
+                ),
+            ),
+        )
+    )
+    visual = camera = None
+    try:
+        visual = sim.add_visual_object(
+            VisualObjectCfg(
+                uid="splat_obj",
+                init_pos=(0.0, 0.0, 1.0),
+                visuals=GaussianSplatCfg(file_path=str(splat)),
+            )
+        )
+        camera = sim.add_sensor(
+            CameraCfg(
+                uid="cam",
+                width=64,
+                height=64,
+                intrinsics=(64.0, 64.0, 32.0, 32.0),
+                enable_color=True,
+                enable_depth=True,
+                enable_normal=True,
+                enable_mask=True,
+                gaussian_sort_mode="depth",
+                extrinsics=CameraCfg.ExtrinsicsCfg(
+                    eye=(0.0, -1.5, 1.0), target=(0.0, 0.0, 1.0)
+                ),
+            )
+        )
+        sim.prepare()
+        sim.render_camera_group([camera.group_id])
+        camera.update(fetch_only=True)
+        data = camera.get_data()
+        center_mask = int(data["mask"][0, 32, 32].item()) & 0xFFFFFFFF
+        assert center_mask in visual.get_render_ids()[0].tolist()
+        np.testing.assert_allclose(
+            data["normal"][0, 32, 32].cpu().numpy(), [0.0, -1.0, 0.0], atol=1e-3
+        )
+        meta = camera.capture_metadata
+        assert meta["gaussian_approach"] == "SPLATTING"
+        assert meta["depth_opacity_threshold"] == pytest.approx(0.45)
+        assert meta["gaussian_sort_modes"] == ("depth",)
+        assert (
+            "gaussian_normals"
+            in camera.get_gaussian_capabilities()["supported_outputs"]
+        )
+
+        camera.set_gaussian_sort_mode("radial")
+        assert camera.get_gaussian_sort_mode() == ("radial",)
+        assert camera.get_gaussian_sort_mode(env_ids=[0]) == ("radial",)
+        sim.render_camera_group([camera.group_id])
+        camera.update(fetch_only=True)
+        assert camera.capture_metadata["gaussian_sort_modes"] == ("radial",)
+        camera.reset()
+        assert camera.get_gaussian_sort_mode() == ("depth",)
+
+        if torch.cuda.is_available():
+            binding = sim.bind_gaussian_capture([visual])
+            world_to_optical = torch.tensor(
+                [
+                    [
+                        [1.0, 0.0, 0.0, 0.0],
+                        [0.0, 0.0, -1.0, 1.0],
+                        [0.0, 1.0, 0.0, 1.5],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ]
+                ],
+                dtype=torch.float32,
+                device="cuda",
+            )
+            intrinsics = torch.tensor(
+                [[[64.0, 0.0, 32.0], [0.0, 64.0, 32.0], [0.0, 0.0, 1.0]]],
+                dtype=torch.float32,
+                device="cuda",
+            )
+            cameras = GaussianCameras(
+                K=intrinsics,
+                world_to_optical=world_to_optical,
+                width=64,
+                height=64,
+                arenas=(sim._spawn_scene.arena_names[0],),
+            )
+            pose = (
+                binding.initial_object_to_world(device="cuda")
+                .clone()
+                .requires_grad_(True)
+            )
+            result = binding.capture(
+                GaussianCaptureInputs(cameras=cameras, object_to_world=pose)
+            )
+            loss = result.rgb.pow(2).mean()
+            loss.backward()
+            assert pose.grad is not None and torch.isfinite(pose.grad).all()
+            assert float(pose.grad.abs().sum().item()) > 0.0
+
+            # Applied fitted poses must update the managed VisualObject and survive
+            # subsequent render_camera_group() / sync_render_state() calls.
+            pose_binding = sim.bind_gaussian_poses([visual])
+            shifted = pose.detach().clone()
+            shifted[0, 0, 3] += 0.15
+            shifted[0, 2, 3] -= 0.08
+            pose_binding.apply_object_poses(shifted)
+            sim.render_camera_group([camera.group_id])
+            camera.update(fetch_only=True)
+            expected = shifted[0].cpu().numpy()
+            np.testing.assert_allclose(
+                visual.get_local_pose(to_matrix=True)[0].cpu().numpy(),
+                expected,
+                atol=1e-4,
+            )
+            np.testing.assert_allclose(
+                visual._visual_binding.handles[0][0].get_world_pose(),
+                expected,
+                atol=1e-4,
+            )
+    finally:
+        visual = camera = None
+        sim.destroy(exit_process=False)
+        sim.flush_cleanup_queue()
+
+
+@pytest.mark.subprocess_sim
+def test_gaussian_rtx_relighting_and_fastrt_usd_capture(tmp_path):
+    """Verify DexSim 0.7.0 RTX RAY_TRACING relighting and FastRT USD Gaussians."""
+    import dexsim
+
+    if not hasattr(dexsim.GaussianRenderApproach, "RAY_TRACING"):
+        pytest.skip("requires DexSim 0.7.0+")
+    usd = _write_usd_splat(tmp_path)
+    code = """
+import sys
+import numpy as np
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import (
+    DenoisingCfg,
+    GaussianRenderCfg,
+    LightCfg,
+    RenderCfg,
+    UsdImportCfg,
+    UsdSourceCfg,
+)
+from embodichain.lab.sim.sensors import CameraCfg
+
+sim = SimulationManager(
+    SimulationManagerCfg(
+        headless=True,
+        num_envs=1,
+        device="cpu",
+        enable_ground_plane=False,
+        enable_entity_gizmo=False,
+        startup_summary="off",
+        render_cfg=RenderCfg.for_gaussian(
+            renderer="fast-rt",
+            spp=4,
+            denoising=DenoisingCfg(window="off", offscreen="off"),
+            gaussian=GaussianRenderCfg(
+                enabled=True,
+                approach="ray_tracing",
+                shading_mode="approximate_lambert",
+                indirect_lighting_enabled=True,
+                relighting_intensity=2.0,
+                relighting_ambient=0.15,
+            ),
+        ),
+    )
+)
+try:
+    sim.add_light(
+        LightCfg(
+            uid="key",
+            light_type="point",
+            color=(1.0, 0.9, 0.8),
+            intensity=80.0,
+            init_pos=(0.8, -1.2, 1.5),
+        )
+    )
+    imported = sim.add_usd(UsdImportCfg(name="sample", source=UsdSourceCfg(file_path=sys.argv[1])))
+    asset = imported["/Asset"]
+    camera = sim.add_sensor(
+        CameraCfg(
+            uid="view",
+            width=64,
+            height=64,
+            intrinsics=(64, 64, 32, 32),
+            enable_depth=True,
+            enable_normal=True,
+            enable_mask=True,
+            extrinsics=CameraCfg.ExtrinsicsCfg(eye=(0, -1.5, 0.8), target=(0, 0, 0.8)),
+        )
+    )
+    sim.prepare()
+    sim.enable_physics(False)
+    sim.render_camera_group([camera.group_id])
+    camera.update(fetch_only=True)
+    meta = camera.capture_metadata
+    assert meta["gaussian_approach"] == "RAY_TRACING"
+    assert meta["gaussian_shading_mode"] == "APPROXIMATE_LAMBERT"
+    data = camera.get_data()
+    assert int(data["color"][..., :3].max()) > 0
+    center_mask = int(data["mask"][0, 32, 32].item()) & 0xFFFFFFFF
+    assert center_mask in asset.get_render_ids()[0].tolist()
+finally:
+    sim.destroy(exit_process=False)
+    sim.flush_cleanup_queue()
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", code, str(usd)],
+        capture_output=True,
+        text=True,
+        timeout=90,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr

@@ -140,9 +140,14 @@ fitting, freezing estimator parameters while retaining state gradients, and any
 soft survival multiplier. The common trainer does not fit a value function
 automatically.
 
-Complete mode can clamp actions to the environment space and install a
-per-environment action-adjoint norm hook. Non-finite adjoint rows are zeroed;
-finite rows are clipped independently with an overflow-safe norm. If every
+Differentiable rollouts can clamp actions to the environment space and install
+a per-environment action-adjoint norm hook. Non-finite adjoint rows are zeroed;
+finite rows are clipped independently with an overflow- and underflow-safe
+norm. Algorithms set `BatchedGradientNormStats.row_loss_scale` (and the CUDA
+Graph runner passes the matching static scale) before backward so
+`action_adjoint_max_norm` and reported pre-clip norms stay in unscaled
+per-environment return units—invariant to `num_envs`, `normalize_return`
+horizon averaging, and `gradient_accumulation_steps`. If every
 adjoint row was discarded and no other actor gradient remains, skip optimizer
 and scheduler steps. AHAC shortens the next segment cap for nonfinite rows,
 including mixed batches. A nonfinite contact metric triggers a cut when

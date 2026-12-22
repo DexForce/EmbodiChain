@@ -461,28 +461,27 @@ class RenderCfg:
     renderer: Literal["auto", "no-render", "hybrid", "fast-rt", "rt"] = "auto"
     """Renderer backend to use for the simulation.
 
-    Note:
     - 'no-render' selects DexSim's NoRender backend and requires headless mode.
-        Native camera sensors require 'hybrid', 'fast-rt', or 'rt'.
+      Native camera sensors require 'hybrid', 'fast-rt', or 'rt'.
     - 'auto' lets task environments select 'no-render' before World creation when
-        they have no enabled cameras, recording cameras, window, Viser or explicit
-        rendering demand. Custom camera/visual code must explicitly select a native
-        renderer or reserve rendering through its environment's demand hook.
-        The run-task launcher uses 'fast-rt' for native auto rendering
-        on every platform; other entry points retain GPU-based selection.
-        Explicit renderer selections and global defaults retain precedence.
+      they have no enabled cameras, recording cameras, window, Viser or explicit
+      rendering demand. Custom camera/visual code must explicitly select a native
+      renderer or reserve rendering through its environment's demand hook.
+      The run-task launcher uses 'fast-rt' for native auto rendering
+      on every platform; other entry points retain GPU-based selection.
+      Explicit renderer selections and global defaults retain precedence.
     - GPU-based auto selection: RTX-series cards use
-        'hybrid', while datacenter cards (A100/A800, H100/H800/H200/H20) use 'fast-rt'.
-        If no CUDA device is available or the GPU is unknown, it falls back to 'hybrid'.
+      'hybrid', while datacenter cards (A100/A800, H100/H800/H200/H20) use 'fast-rt'.
+      If no CUDA device is available or the GPU is unknown, it falls back to 'hybrid'.
     - 'hybrid' uses ray tracing for shadows and reflections while keeping rasterization for primary rendering,
-        providing a balance between performance and visual quality.
+      providing a balance between performance and visual quality.
     - 'fast-rt' is a fully ray-traced renderer for maximum visual fidelity, but may have higher computational cost.
     - 'rt' is an offline ray-traced renderer for maximum visual fidelity, suitable for high-quality rendering tasks.
     """
 
     gaussian: GaussianRenderCfg = field(default_factory=GaussianRenderCfg)
     __annotations__["gaussian"] = GaussianRenderCfg
-    """Optional native Gaussian raster composition."""
+    """Optional native Gaussian rendering configuration (splatting or RTX)."""
 
     spp: int = 1
     """Samples per pixel for ray tracing rendering. This parameter is only valid when renderer is 'hybrid', 'fast-rt' or 'rt'."""
@@ -534,7 +533,10 @@ class RenderCfg:
     def for_gaussian(cls, **overrides: Any) -> RenderCfg:
         """Build a Gaussian-enabled native rendering configuration.
 
-        Defaults to Hybrid, no window denoising and OptiX offscreen denoising.
+        For ``approach="splatting"`` (the default), this defaults to Hybrid,
+        no window denoising, and OptiX offscreen denoising. For RTX approaches
+        (``"hybrid_ray_tracing"`` or ``"ray_tracing"``), this defaults to
+        FastRT, no window denoising, and DLSS Ray Reconstruction offscreen.
         The World must receive this configuration before loading Gaussian assets.
 
         Args:
@@ -547,7 +549,7 @@ class RenderCfg:
 
         Raises:
             ValueError: If overrides disable Gaussians, select a non-native
-                renderer, or combine Hybrid with standalone NRD.
+                renderer, or select an unsupported renderer/denoising combination.
         """
         return cls.from_dict(dict(overrides, preset="gaussian"))
 
@@ -570,10 +572,22 @@ class RenderCfg:
         if preset not in (None, "gaussian"):
             raise ValueError(f"Unknown rendering preset: {preset!r}.")
         if preset == "gaussian":
-            values.setdefault("renderer", "hybrid")
+            raw_gaussian = values.get("gaussian")
+            requested_approach = (
+                raw_gaussian.get("approach", "splatting")
+                if isinstance(raw_gaussian, Mapping)
+                else getattr(raw_gaussian, "approach", "splatting")
+            )
+            is_rtx = requested_approach in {"hybrid_ray_tracing", "ray_tracing"}
+            values.setdefault("renderer", "fast-rt" if is_rtx else "hybrid")
+            denoising_defaults = (
+                {"window": "off", "offscreen": "dlss"}
+                if is_rtx
+                else {"window": "off", "offscreen": "optix"}
+            )
             for name, defaults in (
                 ("gaussian", {"enabled": True}),
-                ("denoising", {"window": "off", "offscreen": "optix"}),
+                ("denoising", denoising_defaults),
             ):
                 override = values.get(name, defaults)
                 values[name] = (
@@ -602,6 +616,25 @@ class RenderCfg:
                 raise ValueError("Hybrid standalone NRD omits Gaussian composition.")
         return cfg
 
+    def _validate_gaussian_pipeline_modes(self, resolved_renderer: str) -> None:
+        """Validate Gaussian approach constraints against a concrete renderer."""
+        if not self.gaussian.enabled or resolved_renderer == "no-render":
+            return
+        self.gaussian.__post_init__()
+        if not self.gaussian.uses_ray_tracing:
+            return
+        modes = (self.denoising.window, self.denoising.offscreen)
+        if "nrd" in modes:
+            raise ValueError(
+                "Gaussian RTX approaches do not support standalone NRD denoising; "
+                "use 'off', 'dlss', or 'optix' on 'fast-rt'/'rt'."
+            )
+        if resolved_renderer == "hybrid" and "optix" in modes:
+            raise ValueError(
+                "Hybrid RTX Gaussian rendering supports 'off' and 'dlss' denoising; "
+                "use 'fast-rt' or 'rt' for 'optix'."
+            )
+
     def __post_init__(self) -> None:
         """Validate rendering parameters."""
         if self.pipeline_residency not in (None, "fixed", "lazy", "prewarm"):
@@ -629,6 +662,7 @@ class RenderCfg:
             raise ValueError(
                 "RenderCfg.min_bounces must not exceed RenderCfg.max_bounces."
             )
+        self._validate_gaussian_pipeline_modes(self.renderer)
 
     def to_dexsim_flags(self) -> Renderer:
         """Convert the renderer name to DexSim's legacy or startup pass enum."""
@@ -661,6 +695,7 @@ class RenderCfg:
         world_config.renderer = renderer
         if self.renderer == "no-render":
             return
+        self._validate_gaussian_pipeline_modes(_renderer_name(renderer))
         residency = self.pipeline_residency
         set_fixed = getattr(world_config, "set_fixed_render_pipeline", None)
         unified = (

@@ -44,6 +44,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.data import get_data_path
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
@@ -72,7 +73,6 @@ from examples.sim.atomic_skill.support import (
     initialize_pre_pick_robot_pose,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 
 CUBE_UID = "rubiks_cube"
@@ -224,7 +224,11 @@ def cube_center_pose(cube: Articulation) -> torch.Tensor:
 def main() -> None:
     """Plan and replay a top-down PickUp of the articulated Rubik's cube."""
     args = parse_arguments()
-    sim = create_tutorial_simulation(args)
+    with create_tutorial_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot, tcp_z=0.15)
     cube = create_pick_object(sim, args.asset_path)
     sim.prepare()
@@ -315,4 +319,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

@@ -3787,13 +3787,13 @@
         "motion-planning"
       ],
       "summary": "Shares lazy planner and optional neural-provider discovery across motion frontends.",
-      "details": "MotionGenerator and Task Program resolve planner/config pairs through this public registry. A neural provider can be explicitly registered, discovered through its matching installed entry point, or resolved to a built-in ONNX bundle provider without eagerly importing a simulator or unrelated provider.",
+      "details": "MotionGenerator and Task Program resolve planner/config pairs through this public registry. Explicit neural provider registrations take precedence over matching installed entry points. The official extensions register NMG. Listing providers imports neither the simulator nor model implementations.",
       "boundaries": [
         "Registration and discovery do not load or interpret model artifacts."
       ],
       "evidence": [
         {
-          "path": "embodichain/planning/_registry.py",
+          "path": "embodichain/planner_registry.py",
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 17,

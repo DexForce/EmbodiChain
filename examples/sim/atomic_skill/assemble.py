@@ -75,7 +75,6 @@ from examples.sim.atomic_skill.support import (
     prepare_tutorial_scene,
     publish_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
     serve_tutorial_scene,
 )
 
@@ -410,14 +409,18 @@ def run_assemble_demo(
 def main() -> None:
     """Run the dual-arm object assembly demo."""
     args = parse_arguments()
-    sim = create_tutorial_simulation(
+    with create_tutorial_simulation(
         args,
         arena_space=3.0,
-    )
+    ) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = create_dual_robot(sim, args.robot)
     run_assemble_demo(args, sim, robot)
     serve_tutorial_scene(sim, args)
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

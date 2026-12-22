@@ -92,7 +92,6 @@ from examples.sim.atomic_skill.support import (
     get_hand_open_close_qpos,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 
 # Bake the GLB geometry into the authored Z-up frame before native loading.
@@ -844,19 +843,23 @@ def run_coordinated_placement_demo(
         sim.wait_for_input("Press Enter to exit the simulation...")
 
 
-def main() -> None:
-    """Run the coordinated placement demo."""
-    args = parse_arguments()
-    sim = create_tutorial_simulation(
+def _placement_simulation(args: argparse.Namespace) -> SimulationManager:
+    return create_tutorial_simulation(
         args,
         arena_space=3.0,
         # Resolve the finger release and the thin pan floor at 5 ms while
         # preserving the 10 ms manager clock and the planned command timing.
         default_num_substeps=2,
     )
-    robot = create_dual_robot(sim, args.robot)
-    run_coordinated_placement_demo(args, sim, robot)
+
+
+def main() -> None:
+    """Run the coordinated placement demo."""
+    args = parse_arguments()
+    with _placement_simulation(args) as sim:
+        robot = create_dual_robot(sim, args.robot)
+        run_coordinated_placement_demo(args, sim, robot)
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

@@ -153,10 +153,14 @@ RL deployments set `episode_context_in_info: false` in their environment configs
 explicit `episode_context.snapshot()` remains available. Row UUIDs/segments remain
 independently owned; see [scene expansion](../scene-expansion/scene-expansion.md).
 
-Failed constructors defer native cleanup and preserve the original error.
-Finalize initialized dataset managers first, release scene locals/tracebacks,
-then drain the simulation cleanup queue. Never flush while a failed constructor's
-traceback can still retain unregistered native children.
+Use `with gym.make(...) as env:` or `env.close()`. BaseEnv owns synchronous
+shutdown, including constructor rollback after World creation. Its
+`_shutdown_steps` hook releases task resources while the simulator is alive.
+EmbodiedEnv discards uncommitted recordings, finalizes writers, and releases
+measurement and Task Program resources. The profiler reports before
+[simulator close](../simulation-system/lifecycle.md). Keep cleanup failures
+observable and preserve a primary body or constructor error. Only an explicit
+`exit_process=True` on successful shutdown requests legacy process exit.
 
 ## Change sites and focused validation
 

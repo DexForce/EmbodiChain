@@ -354,44 +354,41 @@ def main(args: argparse.Namespace | None = None) -> None:
         vertices,
         args.iterations,
     )
-    sim = initialize_simulation(args)
-
     try:
-        cloth = create_cloth(
-            sim,
-            texture_path,
-            vertices,
-            triangles,
-            uv_coords,
-            particle_flags,
-        )
-        sim.register_kinematic_nodal_trajectory(
-            cloth.uid,
-            node_indices,
-            offsets,
-            rebuild_self_contact_bvh=True,
-        )
-        sim.prepare()
+        with initialize_simulation(args) as sim:
+            cloth = create_cloth(
+                sim,
+                texture_path,
+                vertices,
+                triangles,
+                uv_coords,
+                particle_flags,
+            )
+            sim.register_kinematic_nodal_trajectory(
+                cloth.uid,
+                node_indices,
+                offsets,
+                rebuild_self_contact_bvh=True,
+            )
+            sim.prepare()
 
-        if (not args.headless or getattr(args, "web", False)) and sim.open_viewer():
-            configure_window_camera(sim)
+            if (not args.headless or getattr(args, "web", False)) and sim.open_viewer():
+                configure_window_camera(sim)
 
-        particle_count = cloth.data.n_nodes
-        logger.log_info(
-            f"Running cloth twist for {args.iterations} frames at {FPS} Hz "
-            f"with {particle_count} particles."
-        )
-        for frame in range(args.iterations):
-            sim.update(step=1)
-            if frame % 50 == 0:
-                logger.log_info(
-                    f"Frame {frame}/{args.iterations}, sim_time={frame / FPS:.2f}s"
-                )
-        logger.log_info("Cloth twist simulation complete.")
+            particle_count = cloth.data.n_nodes
+            logger.log_info(
+                f"Running cloth twist for {args.iterations} frames at {FPS} Hz "
+                f"with {particle_count} particles."
+            )
+            for frame in range(args.iterations):
+                sim.update(step=1)
+                if frame % 50 == 0:
+                    logger.log_info(
+                        f"Frame {frame}/{args.iterations}, sim_time={frame / FPS:.2f}s"
+                    )
+            logger.log_info("Cloth twist simulation complete.")
     except KeyboardInterrupt:
         logger.log_info("\nExit")
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

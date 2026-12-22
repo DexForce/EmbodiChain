@@ -308,8 +308,8 @@ class MotionModelEnv:
             k: v[:, self._steps + self.task.future_offsets]
             for k, v in self._reference.items()
         }
-        clean_goal = self.task.goal(state, future)
-        goal = clean_goal
+        reference = {k: v[:, self._steps] for k, v in self._reference.items()}
+        goal, critic_goal = self.task.goals(state, reference, future)
         if noise_goal and self.cfg.goal_position_noise:
             offsets = len(self.task.cfg.future_offsets)
             split = goal.reshape(*goal.shape[:-1], offsets, goal.shape[-1] // offsets)
@@ -327,7 +327,7 @@ class MotionModelEnv:
                 "critic": torch.cat(
                     (
                         self._features,
-                        clean_goal,
+                        critic_goal,
                         self.context,
                         self._remaining[:, self._steps, None],
                     ),
@@ -458,7 +458,7 @@ class MotionModelEnv:
         history = torch.cat((history[:, 1:], observation[:, None]), 1)
         links = self.task.links(state_dict)
         features = self.task.features(state_dict, links)
-        goal = self.task.goal(state_dict, future)
+        goal, critic_goal = self.task.goals(state_dict, reference, future)
         policy_goal = goal
         if goal_noise is not None:
             offsets = len(self.task.cfg.future_offsets)
@@ -467,7 +467,7 @@ class MotionModelEnv:
                 (split[..., :3] + goal_noise, split[..., 3:]), -1
             ).flatten(-2)
         policy_observation = torch.cat((history.flatten(1), policy_goal), -1)
-        critic_observation = torch.cat((features, goal, context, remaining), -1)
+        critic_observation = torch.cat((features, critic_goal, context, remaining), -1)
         reward, terms = self.task.reward(
             state_dict, reference, action, previous, links, ref_links
         )
