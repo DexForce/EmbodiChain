@@ -222,6 +222,8 @@ class CubePoseEncoder(nn.Module):
         """Encode images shaped ``(B, H, W, 7)`` to features shaped ``(B, 27)``."""
         rgb, depth, seg = images.split((3, 1, 3), -1)
         seg = seg - seg.mean((1, 2), keepdim=True)
+        # Scaled by the largest depth of the batch, as the Isaac Lab feature
+        # extractor does: the features of one image depend on the others.
         depth = depth / depth.amax().clamp_min(1.0e-6)
         x = torch.cat(
             ((rgb - self.mean) / self.std, depth, (seg - self.mean) / self.std), -1

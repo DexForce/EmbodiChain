@@ -325,7 +325,12 @@ class DiffArlNavEnv(DiffArlHoverEnv):
     def _depth(
         self, position: torch.Tensor, rot: torch.Tensor, task: dict[str, torch.Tensor]
     ) -> torch.Tensor:
-        """Depth along the camera axis on a coarse pinhole grid, scaled to [0, 1]."""
+        """Depth along the camera axis on a coarse pinhole grid, scaled to [0, 1].
+
+        The image is a sensor reading without a gradient: a rollout is
+        differentiated through the other terms of the observation and through
+        the dynamics, not through what the camera sees after a move.
+        """
         rows = []
         for start in range(0, position.shape[0], 1024):
             s = slice(start, start + 1024)
