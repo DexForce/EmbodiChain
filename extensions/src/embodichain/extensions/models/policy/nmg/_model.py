@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from pathlib import Path
 from typing import Concatenate, ParamSpec, TypeVar
@@ -35,7 +35,7 @@ from embodichain.learning.inference.neural_planning import (
 )
 from embodichain.utils.math import quat_from_matrix
 from ._bundle import ModelBundle
-from ._kinodynamics import _integrate_joints
+from ._kinodynamics import _integrate_joints, _sample_command, _substep_count
 from ._waypoints import (
     _goal_reached,
     _goal_window,
@@ -69,19 +69,45 @@ class NMGState:
 
     joint_velocity: torch.Tensor
     previous_action: torch.Tensor
+    previous_joint_target: torch.Tensor | None = None
+    """Last sampled command endpoint, used only to join consecutive drive intervals."""
 
 
 @dataclass(frozen=True)
 class NMGCommand:
-    """Position (rad), velocity (rad/s) and normalized action for one tick."""
+    """Position (rad), velocity (rad/s) and normalized action for one tick.
+
+    Optional position and velocity samples have shape (B, S, J). They omit
+    the starting point and include the tick's final target at index S - 1.
+    """
 
     joint_target: torch.Tensor
     joint_velocity_target: torch.Tensor
     normalized_action: torch.Tensor
+    joint_position_samples: torch.Tensor | None = None
+    joint_velocity_samples: torch.Tensor | None = None
 
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
+_Limit = float | Sequence[float] | torch.Tensor
+
+
+def _joint_limit(
+    value: _Limit | None, default: torch.Tensor, q: torch.Tensor, name: str
+) -> torch.Tensor:
+    """Resolve one call's limits without modifying shared bundle defaults."""
+    if value is None:
+        return default.expand_as(q)
+    limit = torch.as_tensor(value)
+    if limit.dtype == torch.bool or limit.is_complex():
+        raise ValueError(f"{name} must contain real joint limits")
+    if limit.shape not in ((), q.shape[1:], q.shape):
+        raise ValueError(f"{name} must be a scalar or have shape (J,) or (B,J)")
+    limit = limit.to(dtype=q.dtype)
+    if not bool((torch.isfinite(limit) & (limit > 0)).all()):
+        raise ValueError(f"{name} must contain finite positive values")
+    return limit.to(device=q.device).expand_as(q)
 
 
 def _model_grad(
@@ -273,6 +299,10 @@ class NeuralMotionGenerator(nn.Module):
         observation: Mapping[str, torch.Tensor],
         target: Mapping[str, torch.Tensor | bool],
         state: NMGState | None = None,
+        *,
+        velocity_limit: _Limit | None = None,
+        acceleration_limit: _Limit | None = None,
+        sample_dt: float | None = None,
     ) -> tuple[NMGCommand, NMGState]:
         """Track one new target at the bundle control interval without a deadline.
 
@@ -285,27 +315,66 @@ class NeuralMotionGenerator(nn.Module):
                 default to the supplied modalities. Set ``stop_required`` to
                 request settling. Rows with ``valid=False`` brake toward rest.
             state: History returned by the previous tick, or None to start.
+            velocity_limit: Positive rad/s limit for this tick, as a scalar,
+                (J,) or (B,J) in model order. Defaults to the bundle values.
+            acceleration_limit: Positive rad/s² limit with the same shape
+                choices. Both limits feed the policy and the integrator.
+                If already overspeed, the integrator brakes toward the limit.
+            sample_dt: Optional drive period in seconds. It must divide the
+                model interval exactly. Apply each pair of command samples
+                for one drive period before supplying the next observation.
+                Pass the returned state to join intervals at the last target.
 
         Returns:
             A command and the next history. Arrival never ends this stream.
         """
         if self.bundle.window_capacity != 1:
             raise ValueError("Dynamic tracking requires a single-slot NMG graph")
+        dt = self.bundle.control_dt_s
+        count = None if sample_dt is None else _substep_count(dt, sample_dt)
         q = observation["joint_position"]
         if state is None:
             state = self.init_state(q)
         else:
             self._check_joints(q)
         window = _tracking_window(target, q)
-        return self._command(
+        velocity = observation.get("joint_velocity", state.joint_velocity)
+        command, history = self._command(
             q,
-            observation.get("joint_velocity", state.joint_velocity),
+            velocity,
             observation["tcp_position"],
             observation["tcp_quaternion"],
             state.previous_action,
             window,
+            speed=_joint_limit(velocity_limit, self._speed, q, "velocity_limit"),
+            accel=_joint_limit(
+                acceleration_limit, self._accel, q, "acceleration_limit"
+            ),
             alive=torch.ones_like(window["valid"][:, 0]),
             waiting=~window["valid"][:, 0],
+        )
+        if count is None:
+            return command, history
+        # Keep the actuator reference continuous even when the measured
+        # position used for inference lags the preceding drive target.
+        prior = state.previous_joint_target
+        positions, velocities = _sample_command(
+            q if prior is None else prior,
+            velocity if prior is None else state.joint_velocity,
+            command.joint_target,
+            command.joint_velocity_target,
+            self._lower,
+            self._upper,
+            dt,
+            count,
+        )
+        return (
+            replace(
+                command,
+                joint_position_samples=positions,
+                joint_velocity_samples=velocities,
+            ),
+            replace(history, previous_joint_target=command.joint_target.clone()),
         )
 
     def _command(
@@ -317,6 +386,8 @@ class NeuralMotionGenerator(nn.Module):
         previous_action: torch.Tensor,
         window: dict[str, torch.Tensor],
         *,
+        speed: torch.Tensor,
+        accel: torch.Tensor,
         alive: torch.Tensor,
         waiting: torch.Tensor,
         steps: torch.Tensor | None = None,
@@ -325,8 +396,6 @@ class NeuralMotionGenerator(nn.Module):
         """Run a single graph and integration path for streams and sequences."""
         if self._closed:
             raise RuntimeError("Motion generator is closed")
-        speed = self._speed.expand_as(q)
-        accel = self._accel.expand_as(q)
         raw = self(
             {
                 "joint_position": q,
@@ -372,6 +441,8 @@ class NeuralMotionGenerator(nn.Module):
         targets: Sequence[Mapping[str, torch.Tensor | bool]] | None = None,
         sample_dt: float | None = None,
         groups: Sequence[Sequence[int]] | None = None,
+        velocity_limit: _Limit | None = None,
+        acceleration_limit: _Limit | None = None,
     ) -> NeuralPlanOutput:
         """Follow ordered stops with progress local to this call.
 
@@ -384,11 +455,16 @@ class NeuralMotionGenerator(nn.Module):
         poses. Groups partition rows into sets that wait for each other at
         every stop. Each group shares a goal count and a deadline. Output
         includes the initial sample. The scene planner owns retiming.
+
+        Optional velocity_limit and acceleration_limit use the same units and
+        shapes as :meth:`step` and apply throughout this rollout.
         """
         if forward_kinematics is None:
             raise ValueError("rollout requires forward_kinematics")
         q = initial_q.clone()
         state = self.init_state(q)
+        speed = _joint_limit(velocity_limit, self._speed, q, "velocity_limit")
+        accel = _joint_limit(acceleration_limit, self._accel, q, "acceleration_limit")
         cfg = self.task_config
         if targets is not None:
             if any(
@@ -479,6 +555,8 @@ class NeuralMotionGenerator(nn.Module):
                 tcp_quat,
                 state.previous_action,
                 window,
+                speed=speed,
+                accel=accel,
                 alive=active,
                 waiting=waiting,
                 steps=steps,
@@ -549,4 +627,6 @@ class NeuralMotionGenerator(nn.Module):
             request.forward_kinematics,
             sample_dt=self.trajectory_options.dt,
             groups=request.groups,
+            velocity_limit=request.velocity_limit,
+            acceleration_limit=request.acceleration_limit,
         )

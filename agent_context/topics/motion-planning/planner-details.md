@@ -234,7 +234,8 @@ reads metadata and only loads the requested factory. Install both editable
 projects after changing entry points. The core SDK keeps the protocol and
 generic graph executor. `embodichain.extensions.models.policy.nmg` owns the
 model, bundle and factory. It accepts `pretrained` identifiers
-(`franka`, `piper`) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
+(`franka`, `piper`, `ur5`, `tianji_left` for v3, `franka_v2` and `piper_v2`
+for the earlier exports) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
 For discovery use `embodichain.extensions.models.policy.nmg.pretrained`.
@@ -243,7 +244,10 @@ Torch or starting downloads. The extension owns the repository ID, revisions,
 checksums and `download_pretrained_bundle()`. Preparation and model loading
 share the same verified cache. The NMG provider is `NeuralMotionGenerator`.
 Dynamic `step()` accepts one target per row at each tick and carries explicit
-`NMGState` across calls.
+`NMGState` across calls. With `sample_dt` dividing the control period it
+also returns paired position and velocity samples for (0, control_dt].
+The state carries the last drive target across observations. The host sends
+one pair per physics step and resets the reference on a drive reset.
 For live feedback the host decides when to advance from the measured state.
 `plan()` delegates to `rollout()` for fixed sequences. The rollout owns its
 progress, paired waits and deadlines locally. Both paths reuse the graph and
@@ -281,8 +285,14 @@ The official NMG provider defaults to retiming. It uses an empty trajectory
 constraints mapping to select per-joint model defaults for unspecified limits.
 The planner reorders those defaults into scene order. Request and provider
 limits already use scene order and intersect valid Robot speed caps. These
-bounds apply after rollout. Explicit `trajectory.constraints=None` without
-request constraints selects nominal timing, including raw benchmark rows.
+bounds apply to retiming alone by default. On providers advertising
+`supports_policy_limits`, `NeuralPlanOptions.apply_limits_to_policy=True`
+also packs the resolved positive symmetric limits into model joint order
+for the selected part's rollout. NMG uses the same limits in the graph and
+integrator. Direct `step()` and `rollout()` accept per-call `velocity_limit`
+and `acceleration_limit` in model order and fall back to bundle defaults.
+Explicit `trajectory.constraints=None` without request constraints or policy
+opt-in selects nominal timing, including raw benchmark rows.
 Other providers retain their own defaults.
 `policy_rollout_positions`/`policy_rollout_lengths` retain initial point and
 valid raw prefixes. `policy_waypoint_indices` identifies individual first

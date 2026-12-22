@@ -266,6 +266,7 @@ class ModelBundle:
             batch_size_range=self.batch_size_range,
             velocity_limit_rad_s=self.velocity_limit_rad_s,
             acceleration_limit_rad_s2=self.acceleration_limit_rad_s2,
+            supports_policy_limits=True,
         )
 
     def resolve_format(self, format: str | None = None) -> str:
