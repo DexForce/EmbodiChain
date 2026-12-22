@@ -72,6 +72,7 @@ _SCENE_SIMULATION_FIELDS = frozenset(
         "background",
         "rigid_object",
         "rigid_object_group",
+        "rigid_constraint",
         "articulation",
         "usd_scene",
         "replay_surface",

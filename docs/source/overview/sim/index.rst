@@ -160,8 +160,9 @@ second tensor-device selector in task configuration.
      - GPU rigid, particle, and deformable scenes, solver-specific experiments,
        and articulated/deformable coupling through DexUni.
      - Support depends on the resolved solver, device, finalized scene, and
-       requested operation. Manager-owned rigid constraints are unsupported by
-       Newton; differentiable simulation supports ``semi_implicit`` kinematics,
+       requested operation. Composed DexUni supports :doc:`fixed constraints
+       </tutorial/rigid_constraint>` within its dynamic MuJoCo partition.
+       Differentiable simulation supports ``semi_implicit`` kinematics,
        CUDA DexUni ``pure_mujoco`` analytic adjoint dynamics,
        and functional neural dynamics providers.
 

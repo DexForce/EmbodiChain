@@ -423,6 +423,25 @@ When `environment.component` is selected, that component exclusively owns
 deployment. This keeps backend choice next to the physical scene whose fields
 it validates.
 
+### Declare a fixed connection
+
+A physical environment or scene component can include `simulation.rigid_constraint`.
+For inline deployments place `rigid_constraint` next to `rigid_object`. Reference
+a link by the owner UID and the exact asset link name.
+
+```yaml
+simulation:
+  rigid_constraint:
+    - uid: tool_mount
+      body_a: {uid: robot, link_name: tool0}
+      body_b: {uid: tool}
+      enabled: true
+```
+
+The scene binds these pairs before startup events. A selected reset restores
+the declared activation and frames. See {doc}`/tutorial/rigid_constraint` for
+the backend requirements and an event-driven example.
+
 (gym-usd-scene)=
 ### Load a composite USD scene
 

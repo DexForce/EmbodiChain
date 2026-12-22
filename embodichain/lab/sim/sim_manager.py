@@ -36,7 +36,7 @@ import numpy as np
 import warp as wp
 
 from pathlib import Path
-from types import TracebackType
+from types import MappingProxyType, TracebackType
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from copy import deepcopy
@@ -182,7 +182,6 @@ from embodichain.utils import configclass, logger
 from embodichain.utils.math import (
     look_at_to_pose,
     matrix_from_quat,
-    pose_inv,
     quat_wxyz_to_xyzw,
 )
 
@@ -2334,6 +2333,8 @@ class SimulationManager:
         scene.prepare_runtime_config(result)
         self._prepare_spawn_runtime(result)
         scene.bind()
+        for constraint in getattr(self, "_constraints", {}).values():
+            constraint._bind(int(result.topology_revision))
         self._prepare_partitioned_particle_meshes()
         if getattr(scene, "has_visual_composition", False) is True:
             scene.bind_visuals()
@@ -4441,6 +4442,7 @@ class SimulationManager:
         was_materialized = self.spawn_result is not None
         for uid, descriptor, materials, rigid_obj in declarations:
             if replace:
+                self._forget_rigid_constraints(uid)
                 self._spawn_scene.remove(uid)
             self._spawn_scene.declare("rigid_object", uid, descriptor, facade=rigid_obj)
             self._rigid_objects[uid] = rigid_obj
@@ -4964,32 +4966,6 @@ class SimulationManager:
         return list(self._rigid_objects.keys())
 
     @staticmethod
-    def _broadcast_frame(
-        frame: np.ndarray | None,
-        num_envs: int,
-        env_ids: Sequence[int],
-        name: str,
-    ) -> list[np.ndarray]:
-        """Broadcast a local constraint frame to the selected environments."""
-        if frame is None:
-            identity = np.eye(4, dtype=np.float32)
-            return [identity for _ in env_ids]
-        frame_np = np.asarray(frame, dtype=np.float32)
-        if frame_np.shape == (4, 4):
-            return [frame_np for _ in env_ids]
-        if frame_np.ndim == 3 and frame_np.shape[1:] == (4, 4):
-            if frame_np.shape[0] != num_envs:
-                logger.log_error(
-                    f"Constraint '{name}' local frame has shape {frame_np.shape} "
-                    f"but num_envs is {num_envs}. Expected ({num_envs}, 4, 4)."
-                )
-            return [frame_np[i] for i in env_ids]
-        logger.log_error(
-            f"Constraint '{name}' local frame has invalid shape {frame_np.shape}. "
-            "Expected None, (4, 4), or (N, 4, 4)."
-        )
-
-    @staticmethod
     def _normalize_env_ids(
         env_ids: Sequence[int] | torch.Tensor | None,
         num_envs: int,
@@ -5009,195 +4985,261 @@ class SimulationManager:
         Returns:
             A list of int env indices.
         """
-        if env_ids is None:
-            return list(range(num_envs))
-        if isinstance(env_ids, torch.Tensor):
-            return env_ids.detach().cpu().tolist()
-        return [int(i) for i in env_ids]
+        from .common import _validated_env_ids
+
+        if isinstance(env_ids, torch.Tensor) and env_ids.ndim != 1:
+            raise ValueError("Constraint env_ids must be a vector.")
+        return _validated_env_ids(env_ids, num_envs)
+
+    @property
+    def rigid_constraints(self) -> Mapping[str, RigidConstraint]:
+        """All declared constraints, including inactive ones, keyed by UID."""
+        return MappingProxyType(self._constraints)
+
+    def add_rigid_constraint(self, cfg: RigidConstraintCfg) -> RigidConstraint:
+        """Declare a fixed constraint and return its stable batch.
+
+        Declare after the endpoints and before :meth:`prepare`. Adding a new
+        pair to a prepared scene may require a physical topology rebuild.
+
+        Args:
+            cfg: Endpoints, initial frames and initial activation.
+
+        Returns:
+            The scene-owned constraint. It stays registered while detached.
+        """
+        return self._register_rigid_constraint(cfg, on_demand=False)
+
+    def _register_rigid_constraint(
+        self, cfg: RigidConstraintCfg, *, on_demand: bool
+    ) -> RigidConstraint:
+        """Register a declaration or a new endpoint pair for a legacy create call."""
+        self._require_open()
+        if not self.physics.supports_rigid_constraints:
+            raise NotImplementedError(
+                f"The {self.physics.name} solver does not support rigid constraints."
+            )
+        cfg._validate_for_scene(self.num_envs)
+        previous = self._constraints.get(cfg.name)
+        if previous is not None:
+            if not on_demand:
+                raise RuntimeError(f"Constraint {cfg.name!r} already exists.")
+            if (
+                not previous._on_demand
+                or not previous.is_bound
+                or previous._has_active()
+            ):
+                raise ValueError(
+                    f"Constraint {cfg.name!r} is registered for different endpoints."
+                )
+
+        def endpoint(uid: str, link: str | None) -> RigidObject | Articulation:
+            if link is None:
+                obj = self._rigid_objects.get(uid)
+            else:
+                obj = self._robots.get(uid) or self._articulations.get(uid)
+            if obj is None or obj.num_instances != self.num_envs:
+                raise RuntimeError(
+                    f"Constraint {cfg.name!r} requires an endpoint {uid!r} in every arena."
+                )
+            if link is not None:
+                if obj.is_spawn_bound:
+                    names = obj.link_names
+                else:
+                    self._spawn_scene.resolve_sources()
+                    desc = next(
+                        item
+                        for item in self._spawn_scene.builder.articulations
+                        if item.name == uid
+                    )
+                    names = [item.name for item in desc.links]
+                if link not in names:
+                    raise ValueError(f"Unknown constraint link {link!r} on {uid!r}.")
+            return obj
+
+        cfg = cfg.copy()
+        first = endpoint(cfg.rigid_object_a_uid, cfg.link_name_a)
+        second = endpoint(cfg.rigid_object_b_uid, cfg.link_name_b)
+        if previous is not None:
+            self.delete_rigid_constraint(cfg.name)
+        view = self.physics._create_constraint_view(cfg, first, second)
+        constraint = RigidConstraint(
+            cfg=cfg,
+            rigid_object_a=first,
+            rigid_object_b=second,
+            device=self.device,
+            manager=self,
+            view=view,
+            on_demand=on_demand,
+        )
+        self._constraints[cfg.name] = constraint
+        if self._spawn_scene.builder.is_finalized:
+            try:
+                self.prepare()
+            except Exception:
+                self.delete_rigid_constraint(cfg.name)
+                raise
+        return constraint
+
+    def declare_rigid_constraint(self, cfg: RigidConstraintCfg) -> RigidConstraint:
+        """Reserve a named pair before preparation. Repeated matching reservations are safe.
+
+        Args:
+            cfg: Constraint declaration.
+
+        Returns:
+            The existing or newly declared constraint.
+        """
+        existing = self._constraints.get(cfg.name)
+        if existing is not None:
+            cfg._validate_for_scene(self.num_envs)
+            if not existing._matches_endpoints(cfg):
+                raise ValueError(
+                    f"Constraint {cfg.name!r} is registered for different endpoints."
+                )
+            return existing
+        if self._spawn_scene.builder.is_finalized:
+            raise RuntimeError("Declare rigid constraints before prepare().")
+        return self.add_rigid_constraint(cfg)
 
     def create_rigid_constraint(
         self,
         cfg: RigidConstraintCfg,
         env_ids: Sequence[int] | torch.Tensor | None = None,
     ) -> RigidConstraint:
-        """Create a fixed constraint between two rigid objects.
+        """Activate selected arenas using the original on-demand API.
 
-        Constraints are native Default-backend resources owned by each Arena.
-        Spawn owns the two actors; this method only borrows their native actor
-        handles while creating the constraint.
+        The first call selects the active arenas. Its ``enabled`` flag defines
+        the reset default. Once all arenas are released, an on-demand name
+        can be reused for a different pair. Explicit declarations keep their pair.
 
         Args:
-            cfg: The constraint configuration.
-            env_ids: Target environment indices. Accepts a tensor (as passed by
-                the :class:`EventManager`) or a sequence of ints. None -> all arenas.
+            cfg: Constraint endpoints and frames for this activation. An
+                omitted B frame captures the current offset, including frame A.
+            env_ids: Distinct arena indices, or all arenas when omitted.
 
         Returns:
-            The created constraint batch.
+            The persistent batch. Already active selections raise before mutation.
         """
-        if hasattr(self, "physics") and not self.physics.supports_rigid_constraints:
+        if not self.physics.supports_rigid_constraints:
             raise NotImplementedError(
-                f"The {self.physics.name} backend does not support rigid constraints."
+                f"The {self.physics.name} solver does not support rigid constraints."
             )
-        if cfg.constraint_type != "fixed":
-            logger.log_error(
-                f"Constraint '{cfg.name}' has unsupported type "
-                f"'{cfg.constraint_type}'. Only 'fixed' is supported."
+        ids = self._normalize_env_ids(env_ids, self.num_envs)
+        existing = self._constraints.get(cfg.name)
+        if not ids:
+            return existing or RigidConstraint(
+                cfg, [None] * self.num_envs, device=self.device
             )
-        if cfg.rigid_object_a_uid not in self._rigid_objects:
-            logger.log_error(
-                f"RigidObject '{cfg.rigid_object_a_uid}' not found for constraint "
-                f"'{cfg.name}'. Available: {list(self._rigid_objects.keys())}."
-            )
-        if cfg.rigid_object_b_uid not in self._rigid_objects:
-            logger.log_error(
-                f"RigidObject '{cfg.rigid_object_b_uid}' not found for constraint "
-                f"'{cfg.name}'. Available: {list(self._rigid_objects.keys())}."
-            )
-        if cfg.name in self._constraints:
-            logger.log_error(
-                f"Constraint '{cfg.name}' already exists. Remove it before recreating."
-            )
-
-        rigid_object_a = self._rigid_objects[cfg.rigid_object_a_uid]
-        rigid_object_b = self._rigid_objects[cfg.rigid_object_b_uid]
-        if hasattr(self, "_spawn_scene"):
-            self.prepare()
-
-        num_envs = self.num_envs
-        if rigid_object_a.num_instances != num_envs:
-            logger.log_error(
-                f"RigidObject '{cfg.rigid_object_a_uid}' has "
-                f"{rigid_object_a.num_instances} instances but num_envs is {num_envs}."
-            )
-        if rigid_object_b.num_instances != num_envs:
-            logger.log_error(
-                f"RigidObject '{cfg.rigid_object_b_uid}' has "
-                f"{rigid_object_b.num_instances} instances but num_envs is {num_envs}."
-            )
-
-        target_env_ids = self._normalize_env_ids(env_ids, num_envs)
-        frames_a = self._broadcast_frame(
-            cfg.local_frame_a, num_envs, target_env_ids, cfg.name
-        )
-        if cfg.local_frame_b is None:
-            pose_a = rigid_object_a.get_local_pose(to_matrix=True)
-            pose_b = rigid_object_b.get_local_pose(to_matrix=True)
-            frame_b = (
-                torch.bmm(pose_inv(pose_b), pose_a).cpu().numpy().astype(np.float32)
-            )
-            frames_b = [frame_b[i] for i in target_env_ids]
-        else:
-            frames_b = self._broadcast_frame(
-                cfg.local_frame_b, num_envs, target_env_ids, cfg.name
-            )
-
-        handles: list = [None] * num_envs
-        try:
-            for index, env_id in enumerate(target_env_ids):
-                actor_a = rigid_object_a._entities[env_id]
-                actor_b = rigid_object_b._entities[env_id]
-                if getattr(rigid_object_a, "is_spawn_bound", False) is True:
-                    actor_a = actor_a.native()
-                if getattr(rigid_object_b, "is_spawn_bound", False) is True:
-                    actor_b = actor_b.native()
-                if actor_a is None or actor_b is None:
-                    logger.log_error(
-                        f"Constraint '{cfg.name}' references a released Spawn actor "
-                        f"in environment {env_id}."
-                    )
-
-                arena = self.get_env(env_id)
-                name = cfg.name if num_envs <= 1 else f"{cfg.name}_{env_id}"
-                handle = arena.create_fixed_constraint(
-                    name,
-                    actor_a,
-                    actor_b,
-                    frames_a[index],
-                    frames_b[index],
+        if existing is not None and existing._matches_endpoints(cfg):
+            cfg._validate_for_scene(self.num_envs)
+            if existing._active_env_ids(ids):
+                raise RuntimeError(
+                    f"Constraint {cfg.name!r} already exists in selected arenas."
                 )
-                if handle is None:
-                    logger.log_error(
-                        f"Failed to create constraint '{name}' in arena {env_id}."
-                    )
-                handles[env_id] = handle
+            constraint = existing
+        else:
+            constraint = self._register_rigid_constraint(cfg, on_demand=True)
+        try:
+            if not constraint.is_bound:
+                self.prepare()
+            constraint._activate(constraint._indices(ids), cfg, capture=False)
         except Exception:
-            RigidConstraint(
-                cfg=cfg,
-                constraint_handles=handles,
-                rigid_object_a=rigid_object_a,
-                rigid_object_b=rigid_object_b,
-                device=self.device,
-            ).destroy(env_ids=target_env_ids, arena_resolver=self.get_env)
+            if constraint is not existing:
+                self.delete_rigid_constraint(cfg.name)
             raise
-
-        constraint = RigidConstraint(
-            cfg=cfg,
-            constraint_handles=handles,
-            rigid_object_a=rigid_object_a,
-            rigid_object_b=rigid_object_b,
-            device=self.device,
-        )
-        self._constraints[cfg.name] = constraint
         return constraint
+
+    def remove_rigid_constraint(
+        self, name: str, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> bool:
+        """Release selected arenas and retain the pair for future activations.
+
+        Args:
+            name: Constraint name.
+            env_ids: Arena indices, or all when omitted.
+
+        Returns:
+            False for an unknown or wholly inactive constraint.
+        """
+        constraint = self.get_rigid_constraint(name)
+        if constraint is None:
+            return False
+        constraint.detach(env_ids)
+        return True
+
+    def delete_rigid_constraint(self, name: str) -> bool:
+        """Release all arenas and permanently unregister a constraint.
+
+        Args:
+            name: Constraint name.
+
+        Returns:
+            Whether the declaration existed.
+        """
+        constraint = self._constraints.get(name)
+        if constraint is None:
+            return False
+        constraint._close()
+        del self._constraints[name]
+        return True
+
+    def get_rigid_constraint(
+        self, name: str, *, include_inactive: bool = False
+    ) -> RigidConstraint | None:
+        """Look up an active batch or optionally a dormant declaration.
+
+        Args:
+            name: Constraint name.
+            include_inactive: Include never-activated and fully released batches.
+
+        Returns:
+            The registered batch if it matches the selection.
+        """
+        constraint = self._constraints.get(name)
+        if constraint is not None and (include_inactive or constraint._has_active()):
+            return constraint
+        return None
+
+    def get_rigid_constraint_uid_list(
+        self, *, include_inactive: bool = False
+    ) -> list[str]:
+        """List constraint names in declaration order.
+
+        Args:
+            include_inactive: Include dormant declarations.
+
+        Returns:
+            Names of matching constraints.
+        """
+        return [
+            name
+            for name, c in self._constraints.items()
+            if include_inactive or c._has_active()
+        ]
+
+    def _forget_rigid_constraints(self, uid: str) -> None:
+        for name, constraint in tuple(getattr(self, "_constraints", {}).items()):
+            if uid in (
+                constraint.cfg.rigid_object_a_uid,
+                constraint.cfg.rigid_object_b_uid,
+            ):
+                self.delete_rigid_constraint(name)
+
+    def _reset_rigid_constraints(
+        self, env_ids: Sequence[int] | None, excluded: set[str]
+    ) -> None:
+        for constraint in getattr(self, "_constraints", {}).values():
+            cfg = constraint.cfg
+            if (
+                cfg.rigid_object_a_uid not in excluded
+                or cfg.rigid_object_b_uid not in excluded
+            ):
+                constraint.reset(env_ids)
 
     def get_deformable_object_uid_list(self) -> List[str]:
         """Return all deformable object UIDs in declaration order."""
         return list(self._deformable_objects.keys())
-
-    def remove_rigid_constraint(
-        self,
-        name: str,
-        env_ids: Sequence[int] | torch.Tensor | None = None,
-    ) -> bool:
-        """Remove a rigid constraint by name.
-
-        With ``env_ids=None`` the constraint is removed from every arena and
-        dropped from the registry. With a subset, only those arenas are cleared;
-        the registry entry is kept until all handles become None.
-
-        Args:
-            name: The base constraint name.
-            env_ids: Subset of arenas to clear. Accepts a tensor (as passed by
-                the :class:`EventManager`) or a sequence of ints. None -> all.
-
-        Returns:
-            True if the constraint was found (and removed or partially removed),
-            False if the name is unknown.
-        """
-        constraint = self._constraints.get(name, None)
-        if constraint is None:
-            logger.log_warning(f"Constraint '{name}' not found. Nothing to remove.")
-            return False
-
-        target_env_ids = self._normalize_env_ids(env_ids, constraint.num_envs)
-        constraint.destroy(env_ids=target_env_ids, arena_resolver=self.get_env)
-
-        # drop from registry if no handles remain active
-        if all(h is None for h in constraint.constraint_handles):
-            del self._constraints[name]
-        return True
-
-    def get_rigid_constraint(self, name: str) -> RigidConstraint | None:
-        """Get a rigid constraint by its base name.
-
-        Args:
-            name: The base constraint name.
-
-        Returns:
-            The constraint, or None if not found.
-        """
-        if name not in self._constraints:
-            logger.log_warning(f"Constraint '{name}' not found.")
-            return None
-        return self._constraints[name]
-
-    def get_rigid_constraint_uid_list(self) -> List[str]:
-        """Get the list of registered constraint base names.
-
-        Returns:
-            List[str]: list of constraint names.
-        """
-        return list(self._constraints.keys())
 
     def add_rigid_object_group(self, cfg: RigidObjectGroupCfg) -> RigidObjectGroup:
         """Add a rigid object group to the scene.
@@ -6318,6 +6360,7 @@ class SimulationManager:
         for group in tuple(getattr(self, "_marker_groups", {}).values()):
             group._detach_parent(uid)
         was_materialized = scene.builder.is_finalized
+        self._forget_rigid_constraints(uid)
         scene.remove(uid)
         visual = getattr(self, "_visual_objects", {}).get(uid)
         if visual is not None:
@@ -7631,7 +7674,9 @@ class SimulationManager:
         Cable, material-point and deformable attachment/control scenes restore each selected environment through
         one native episode reset. This restores every physical asset in those
         environments and the native solver history while preserving global time.
-        The scene reset rejects physical exclusions.
+        The scene reset rejects physical exclusions. Both backends restore the
+        declared activation and frames of constraints touching a reset owner.
+        Exclude both owners to leave a constraint unchanged.
 
         Args:
             env_ids (Sequence[int] | None): The environment IDs to reset. If None, reset all environments.
@@ -7641,8 +7686,11 @@ class SimulationManager:
         """
         excluded_uids = set(excluded_uids) if excluded_uids is not None else set()
         excluded_sensor_uids = set(excluded_sensor_uids or ())
+        if getattr(self, "_constraints", None):
+            env_ids = self._normalize_env_ids(env_ids, self.num_envs)
         reset_ids = self.physics._reset_scene_state(env_ids, excluded_uids)
         if reset_ids is not None:
+            self._reset_rigid_constraints(reset_ids, excluded_uids)
             # The backend restored physical state and solver history.
             if reset_ids:
                 for uid, visual in getattr(self, "_visual_objects", {}).items():
@@ -7717,6 +7765,7 @@ class SimulationManager:
                 [actors[uid] for uid in reset_articulation_uids],
                 env_ids,
             )
+        self._reset_rigid_constraints(env_ids, excluded_uids)
         for uid, fluid_obj in self._fluid_objects.items():
             if uid not in excluded_uids:
                 fluid_obj.reset(env_ids)
@@ -7982,6 +8031,8 @@ class SimulationManager:
 
         # Release backend-owned views before Scene closes the native
         # resources that back them. Newton also synchronizes its device here.
+        for name in tuple(getattr(self, "_constraints", {})):
+            self.delete_rigid_constraint(name)
         self.physics.prepare_for_teardown()
 
         # Render-only cameras may be attached to Spawn articulation link

@@ -25,7 +25,8 @@ from unittest.mock import MagicMock
 
 from dataclasses import MISSING
 
-from embodichain.lab.sim.cfg import RigidConstraintCfg
+from embodichain.lab.sim.cfg import BodyRefCfg, RigidConstraintCfg
+from embodichain.lab.sim.physics import DefaultPhysicsBackend
 from embodichain.lab.sim.objects.constraint import RigidConstraint
 from embodichain.lab.sim.sim_manager import SimulationManager
 
@@ -270,6 +271,10 @@ class _RigidConstraintTestSim:
         self._fluid_objects = {}
         self._articulations = {}
         self._constraints = {}
+        self.physics = DefaultPhysicsBackend(self)
+        self._is_pending_kill = False
+        self._spawn_scene = MagicMock()
+        self._spawn_scene.builder.is_finalized = False
         self.device = torch.device("cpu")
         if num_envs == 1:
             self._arenas = []
@@ -287,12 +292,21 @@ class _RigidConstraintTestSim:
             return self._arenas[arena_index]
         return self._env
 
+    def prepare(self) -> None:
+        self._spawn_scene.builder.is_finalized = True
+        for constraint in self._constraints.values():
+            constraint._bind(0)
+
+    _require_open = SimulationManager._require_open
+    _register_rigid_constraint = SimulationManager._register_rigid_constraint
+    add_rigid_constraint = SimulationManager.add_rigid_constraint
+    delete_rigid_constraint = SimulationManager.delete_rigid_constraint
+    rigid_constraints = SimulationManager.rigid_constraints
     # bind the real method under test
     create_rigid_constraint = SimulationManager.create_rigid_constraint
     remove_rigid_constraint = SimulationManager.remove_rigid_constraint
     get_rigid_constraint = SimulationManager.get_rigid_constraint
     get_rigid_constraint_uid_list = SimulationManager.get_rigid_constraint_uid_list
-    _broadcast_frame = staticmethod(SimulationManager._broadcast_frame)
     _normalize_env_ids = staticmethod(SimulationManager._normalize_env_ids)
     asset_uids = SimulationManager.asset_uids
 
@@ -466,40 +480,29 @@ def test_create_rigid_constraint_failure_rolls_back_prior_envs():
         sim.create_rigid_constraint(cfg)
 
     assert "weld_0" in sim._arenas[0].removed
-    assert "weld" not in sim._constraints
+    assert "weld" not in sim.rigid_constraints
 
 
-def test_broadcast_frame_none_to_identity():
-    """None frame broadcasts to identity per env."""
+def test_shared_and_per_arena_frames_follow_selected_environment_order():
     sim = _RigidConstraintTestSim(num_envs=3)
-    frames = sim._broadcast_frame(None, num_envs=3, env_ids=[0, 1, 2], name="weld")
-    assert len(frames) == 3
-    for f in frames:
-        np.testing.assert_allclose(f, np.eye(4))
-
-
-def test_broadcast_frame_4x4_repeats():
-    """A single 4x4 matrix repeats across all envs."""
-    sim = _RigidConstraintTestSim(num_envs=3)
-    frame = np.eye(4, dtype=np.float32) * 2
-    frames = sim._broadcast_frame(frame, num_envs=3, env_ids=[0, 1, 2], name="weld")
-    assert len(frames) == 3
-    for f in frames:
-        np.testing.assert_allclose(f, frame)
-
-
-def test_broadcast_frame_N4x4_indexes():
-    """An (N,4,4) array indexes per env and requires N == num_envs."""
-    sim = _RigidConstraintTestSim(num_envs=3)
-    frames_in = np.stack([np.eye(4) * i for i in range(3)], axis=0).astype(np.float32)
-    frames = sim._broadcast_frame(frames_in, num_envs=3, env_ids=[0, 1, 2], name="weld")
-    for i, f in enumerate(frames):
-        np.testing.assert_allclose(f, frames_in[i])
-
-    # wrong N raises
-    bad = np.stack([np.eye(4)] * 2, axis=0).astype(np.float32)
-    with pytest.raises(RuntimeError):
-        sim._broadcast_frame(bad, num_envs=3, env_ids=[0, 1, 2], name="weld")
+    _register_object(sim, "a", 3)
+    _register_object(sim, "b", 3)
+    a = np.eye(4, dtype=np.float32)
+    a[1, 3] = 0.25
+    b = np.tile(np.eye(4, dtype=np.float32), (3, 1, 1))
+    b[:, 0, 3] = [1, 2, 3]
+    cfg = RigidConstraintCfg("weld", "a", "b", local_frame_a=a, local_frame_b=b)
+    with pytest.raises(ValueError, match="frames"):
+        sim.add_rigid_constraint(cfg.replace(local_frame_b=b[:2]))
+    with pytest.raises(ValueError, match="rigid transforms"):
+        sim.add_rigid_constraint(cfg.replace(local_frame_a=2 * a))
+    assert not sim.rigid_constraints
+    weld = sim.create_rigid_constraint(cfg, [2, 0])
+    for i in (2, 0):
+        np.testing.assert_allclose(sim._arenas[i].created[0][3], a)
+        np.testing.assert_allclose(sim._arenas[i].created[0][4], b[i])
+    np.testing.assert_allclose(weld.get_local_pose(1, [2, 0]), b[[2, 0]])
+    assert sim._arenas[1].created == []
 
 
 def test_normalize_env_ids_handles_tensor_and_none():
@@ -548,7 +551,7 @@ def test_remove_rigid_constraint_all_envs():
 
     removed = sim.remove_rigid_constraint("weld")
     assert removed is True
-    assert "weld" not in sim._constraints
+    assert "weld" not in sim.get_rigid_constraint_uid_list()
     # each arena got remove_constraint with its per-env name
     for i, arena in enumerate(sim._arenas):
         assert f"weld_{i}" in arena.removed
@@ -576,6 +579,13 @@ def test_remove_rigid_constraint_subset_keeps_others():
     assert "weld_2" in sim._arenas[2].removed
     assert sim._arenas[1].removed == []
 
+    # Reuse the same batch without disturbing arenas that never detached.
+    weld = sim.get_rigid_constraint("weld")
+    retained = weld.constraint_handles[1]
+    assert sim.create_rigid_constraint(cfg, env_ids=[2, 0]) is weld
+    assert weld.constraint_handles[1] is retained
+    assert weld.is_valid() == [True] * 4
+
 
 def test_remove_rigid_constraint_unknown_name_warns_false():
     """remove on an unknown name returns False without raising."""
@@ -598,19 +608,20 @@ def test_get_rigid_constraint_and_uid_list():
     assert sim.get_rigid_constraint_uid_list() == ["weld"]
 
 
-def test_partial_remove_then_all_drops_registry():
-    """Subset remove then removing remaining envs drops the registry entry."""
+def test_partial_remove_then_all_keeps_a_dormant_batch():
+    """The last release hides a batch from active lookups while retaining its pair."""
     sim = _RigidConstraintTestSim(num_envs=2)
     _register_object(sim, "cube", 2)
     _register_object(sim, "block", 2)
     cfg = RigidConstraintCfg(
         name="weld", rigid_object_a_uid="cube", rigid_object_b_uid="block"
     )
-    sim.create_rigid_constraint(cfg)
+    weld = sim.create_rigid_constraint(cfg)
     sim.remove_rigid_constraint("weld", env_ids=[0])
-    assert "weld" in sim._constraints
+    assert sim.get_rigid_constraint("weld") is weld
     sim.remove_rigid_constraint("weld", env_ids=[1])
-    assert "weld" not in sim._constraints
+    assert "weld" not in sim.get_rigid_constraint_uid_list()
+    assert sim.rigid_constraints["weld"] is weld
 
 
 def test_create_rigid_constraint_default_frame_b_preserves_relative_pose():
@@ -646,7 +657,8 @@ def test_create_rigid_constraint_explicit_frame_b_used_verbatim():
     _register_object(sim, "cube_a", 2, z=1.4)
     _register_object(sim, "cube_b", 2, z=1.2)
 
-    explicit = np.eye(4, dtype=np.float32) * 3.0
+    explicit = np.eye(4, dtype=np.float32)
+    explicit[0, 3] = 0.125
     cfg = RigidConstraintCfg(
         name="weld",
         rigid_object_a_uid="cube_a",
@@ -657,3 +669,104 @@ def test_create_rigid_constraint_explicit_frame_b_used_verbatim():
     for arena in sim._arenas:
         frame_b = arena.created[0][4]
         np.testing.assert_allclose(frame_b, explicit)
+
+
+def test_declared_batch_keeps_configured_frames_and_owns_native_cleanup():
+    sim = _RigidConstraintTestSim(num_envs=2)
+    _register_object(sim, "a", 2)
+    b = _register_object(sim, "b", 2, z=0.3)
+    weld = sim.add_rigid_constraint(
+        RigidConstraintCfg(uid="grasp", body_a=BodyRefCfg("a"), body_b=BodyRefCfg("b"))
+    )
+    sim.prepare()
+    b.get_local_pose.return_value[1, 2, 3] = 0.8
+    weld.attach([1])
+    np.testing.assert_allclose(weld.get_local_pose(1)[0][2, 3], -0.8, atol=1e-6)
+    weld.detach([1])
+    weld.enable([1])
+    np.testing.assert_allclose(weld.get_local_pose(1)[0][2, 3], -0.3, atol=1e-6)
+    weld.reset([1])
+    assert weld.data.active.tolist() == [False, False]
+    assert sim.rigid_constraints["grasp"] is weld
+    weld.attach([0])
+    weld.destroy()
+    assert sim.get_rigid_constraint("grasp", include_inactive=True) is None
+    assert sim._arenas[0].removed == ["grasp_0"]
+    assert sim._arenas[1].removed == ["grasp_1", "grasp_1"]
+    with pytest.raises(RuntimeError, match="prepared scene"):
+        weld.attach()
+
+
+def test_invalid_selection_or_conflicting_constraint_leaves_existing_rows_unchanged():
+    sim = _RigidConstraintTestSim(num_envs=2)
+    for uid in ("a", "b", "c"):
+        _register_object(sim, uid, 2)
+    cfg = RigidConstraintCfg("hold", "a", "b")
+    weld = sim.create_rigid_constraint(cfg, [0])
+    with pytest.raises(ValueError, match="endpoints"):
+        sim.create_rigid_constraint(cfg.replace(rigid_object_b_uid="c"), [1])
+    with pytest.raises(ValueError):
+        weld.set_enabled(torch.tensor([True, False]), [1])
+    with pytest.raises(ValueError):
+        weld.attach([1, 1])
+    assert weld.data.active.tolist() == [True, False]
+    assert not sim._arenas[1].created
+
+
+def test_inference_created_batch_can_be_destroyed_during_normal_teardown():
+    sim = _RigidConstraintTestSim(num_envs=2)
+    for uid in ("a", "b"):
+        _register_object(sim, uid, 2)
+    with torch.inference_mode():
+        weld = sim.create_rigid_constraint(RigidConstraintCfg("hold", "a", "b"), [0])
+    weld.destroy()
+    assert not weld.is_bound
+    assert "hold" not in sim.rigid_constraints
+    assert sim._arenas[0].removed == ["hold_0"]
+
+
+def test_implicit_frames_keep_simulation_precision_under_float64_default():
+    sim = _RigidConstraintTestSim(num_envs=2)
+    _register_object(sim, "a", 2)
+    _register_object(sim, "b", 2, z=0.3)
+    previous = torch.get_default_dtype()
+    try:
+        torch.set_default_dtype(torch.float64)
+        weld = sim.create_rigid_constraint(RigidConstraintCfg("hold", "a", "b"))
+        assert weld.data.local_pose_a.dtype == torch.float32
+        np.testing.assert_allclose(weld.get_local_pose(1)[0][2, 3], -0.3)
+    finally:
+        torch.set_default_dtype(previous)
+
+
+def test_on_demand_enabled_is_a_reset_default_not_an_initial_selection():
+    sim = _RigidConstraintTestSim(num_envs=3)
+    for uid in ("a", "b"):
+        _register_object(sim, uid, 3)
+    cfg = RigidConstraintCfg("hold", "a", "b", enabled=True)
+    weld = sim.create_rigid_constraint(cfg, [2])
+    assert weld.data.active.tolist() == [False, False, True]
+    assert weld.cfg.enabled
+    weld.detach()
+    weld.reset([0, 2])
+    assert weld.data.active.tolist() == [True, False, True]
+
+
+def test_only_fully_released_implicit_welds_can_change_endpoints():
+    sim = _RigidConstraintTestSim(num_envs=2)
+    for uid in ("tool", "a", "b"):
+        _register_object(sim, uid, 2)
+    a = RigidConstraintCfg("grasp", "tool", "a")
+    b = a.replace(rigid_object_b_uid="b")
+    old = sim.create_rigid_constraint(a)
+    sim.remove_rigid_constraint("grasp")
+    new = sim.create_rigid_constraint(b, [1])
+    assert new.rigid_object_b is sim._rigid_objects["b"]
+    assert not old.is_bound
+    old.destroy()
+    assert sim.get_rigid_constraint("grasp") is new
+    new.destroy()
+    fixed = sim.add_rigid_constraint(a)
+    with pytest.raises(ValueError, match="endpoints"):
+        sim.create_rigid_constraint(b, [0])
+    assert sim.rigid_constraints["grasp"] is fixed
