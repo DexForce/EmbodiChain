@@ -105,6 +105,8 @@ _SHAPES: tuple[tuple[int, float, float, float], ...] = (
 #: Distance within which a contact point counts as lying on a collider, in metres.
 _TOUCH = 0.003
 _GRAVITY = 9.81
+#: Episodes remembered for each start state when weighting the draw.
+_RECORD = 10
 
 
 def rotate(q: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
@@ -192,6 +194,10 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
     from the arm, so worlds differ in the object they handle. An episode counts
     as a success when the object is held by the thumb and another finger within
     5 cm of the target (and within 0.5 rad of it for reorientation).
+
+    Episodes start from a bank of collision-free states. As in the source task,
+    each start state keeps the outcome of its last ten episodes and is drawn
+    most often when about half of them succeeded.
 
     ``env.extensions.kuka_allegro.evaluation`` set to true selects full gravity,
     noise-free observations and the held-out start states; otherwise gravity
@@ -307,6 +313,17 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
         self._points = new(data["points"])[shape]
         bank = data["eval_states" if self._evaluation else "train_states"]
         self._bank = new(bank[ids])
+        # Outcomes of the last episodes started from each state. The extra row
+        # takes the writes of worlds that did not finish an episode.
+        states = count * self._bank.shape[1]
+        self._outcomes = torch.zeros(states + 1, _RECORD, device=device)
+        self._cursor = torch.zeros(states, dtype=torch.long, device=device)
+        self._played = torch.zeros_like(self._cursor)
+        self._weights = torch.ones(count, self._bank.shape[1], device=device)
+        self._reset_row = torch.zeros(num, dtype=torch.long, device=device)
+        # Rollouts replayed from checkpoints must draw the same start states,
+        # so the weights then change only when a checkpoint is taken.
+        self._checkpointed = False
         table = new([_SHAPES[k] for k in ids])[self._which]
         self._kind, self._size = table[:, 0].long(), table[:, 1:]
         # A point inside every shape: the cone frame sits on its base.
@@ -394,9 +411,11 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
         del ids, base
-        pick = torch.randint(
-            self._bank.shape[1], (self.num_envs,), device=self.device, generator=rng
-        )
+        edges = self._weights[self._which].cumsum(dim=1)
+        draw = self._random(rng, 1) * edges[:, -1:]
+        pick = torch.searchsorted(edges, draw).squeeze(1)
+        pick = pick.clamp_max(self._bank.shape[1] - 1)
+        self._reset_row = self._which * self._bank.shape[1] + pick
         rows = self._bank[self._which, pick]
         st = self.dynamics_view.empty_mujoco_state()
         st[:, self._arm_q] = rows[:, :23]
@@ -407,6 +426,52 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
         # The first observation frame of the episode is built from this state.
         self._reset_x = st
         return self._functional_state_from_mujoco(st)
+
+    def _record_outcomes(
+        self, row: torch.Tensor, success: torch.Tensor, done: torch.Tensor
+    ) -> None:
+        """Store the outcome of finished episodes against their start states."""
+        states = self._cursor.shape[0]
+        slot = torch.where(done, row, torch.full_like(row, states))
+        counts = torch.zeros(states + 1, dtype=torch.long, device=self.device)
+        counts.index_add_(0, slot, torch.ones_like(slot))
+        order = torch.argsort(slot, stable=True)
+        slot = slot[order]
+        # Several episodes of one state finishing together fill consecutive
+        # entries; those beyond the record length are dropped, oldest first.
+        offset = torch.arange(len(slot), device=self.device)
+        offset = offset - (counts.cumsum(0) - counts)[slot]
+        offset = offset - (counts[slot] - _RECORD).clamp(min=0)
+        slot = torch.where(
+            (offset >= 0) & (slot < states), slot, torch.full_like(slot, states)
+        )
+        entry = (self._cursor[slot.clamp(max=states - 1)] + offset) % _RECORD
+        self._outcomes[slot, entry] = success[order].float()
+        written = counts[:states].clamp(max=_RECORD)
+        self._cursor.add_(written).remainder_(_RECORD)
+        self._played.add_(written).clamp_(max=_RECORD)
+
+    def _update_weights(self) -> None:
+        """Weight each start state by how close its success rate is to one half."""
+        rate = self._outcomes[:-1].sum(dim=1) / self._played.clamp(min=1)
+        weight = ((rate + 1.0e-4) * (1.0 - rate + 1.0e-4)).sqrt().clamp_min(1.0e-4)
+        self._weights.copy_(weight.view_as(self._weights))
+
+    def capture_checkpoint_state(
+        self,
+    ) -> tuple[tuple[torch.Tensor, ...], dict[str, Any]]:
+        tensors, metadata = super().capture_checkpoint_state()
+        if not self._replaying:
+            self._checkpointed = True
+            self._update_weights()
+        metadata["start_weights"] = self._weights.clone()
+        return tensors, metadata
+
+    def restore_checkpoint_state(
+        self, state_tensors: tuple[torch.Tensor, ...], metadata: dict[str, Any]
+    ) -> torch.Tensor:
+        self._weights.copy_(metadata["start_weights"])
+        return super().restore_checkpoint_state(state_tensors, metadata)
 
     def _command(
         self, rng: torch.Generator | None
@@ -458,6 +523,7 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
             "best": torch.full((num, 2), torch.inf, device=device),
             "success": torch.zeros(num, dtype=torch.bool, device=device),
             "steps": torch.zeros(num, dtype=torch.long, device=device),
+            "row": self._reset_row,
             "level": level,
             "stage": stage,
             # Fraction of gravity this episode runs under.
@@ -699,6 +765,11 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
         truncated = steps >= self.max_episode_steps
         done = terminated | truncated
 
+        if not self._replaying:
+            self._record_outcomes(task["row"], success, done)
+            if not self._checkpointed:
+                self._update_weights()
+
         level = task["level"]
         if not self._evaluation:
             # Finished episodes move their world one level up or down; gravity
@@ -726,6 +797,7 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
             "best": best,
             "success": success,
             "steps": steps,
+            "row": task["row"],
             "level": level,
             "stage": stage,
             "gravity": task["gravity"],
