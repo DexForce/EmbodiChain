@@ -108,6 +108,7 @@ sessions. Detailed signatures appear in the submodule sections below.
    MotionPolicyAdapterController
    MotionPolicyPlaygroundSession
    NativeGymPlaygroundSession
+   PlaygroundArtifactProvider
    PlaygroundResult
    PlaygroundRunOptions
    PlaygroundRuntimeCfg
@@ -122,6 +123,7 @@ sessions. Detailed signatures appear in the submodule sections below.
    RobotPolicyController
    RobotSelectionCfg
    SessionCapabilitySpec
+   ScenePlaygroundSession
    SimulationPlaygroundSession
    attach_policy_to_robot
    compose_from_yaml
@@ -147,6 +149,7 @@ and lazy provider resolution.
    SessionCapabilitySpec
    PlaygroundRunOptions
    PolicyProvider
+   PlaygroundArtifactProvider
    LocalRunResolver
    default_policy_cache_dir
    iter_registered_providers
@@ -164,6 +167,9 @@ and lazy provider resolution.
 .. autoclass:: PlaygroundRunOptions
 
 .. autoclass:: PolicyProvider
+   :members:
+
+.. autoclass:: PlaygroundArtifactProvider
    :members:
 
 .. autoclass:: LocalRunResolver
@@ -271,6 +277,7 @@ Unified Playground session backends and high-level execution orchestrator.
    PlaygroundSession
    NativeGymPlaygroundSession
    MotionPolicyPlaygroundSession
+   ScenePlaygroundSession
    SimulationPlaygroundSession
    run_playground
 
@@ -284,6 +291,9 @@ Unified Playground session backends and high-level execution orchestrator.
    :members:
 
 .. autoclass:: MotionPolicyPlaygroundSession
+   :members:
+
+.. autoclass:: ScenePlaygroundSession
    :members:
 
 .. autoclass:: SimulationPlaygroundSession

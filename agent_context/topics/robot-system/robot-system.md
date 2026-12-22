@@ -79,8 +79,9 @@ adapter lives in `extensions/models/policy/anymal_c.py`. Guide:
 `tests/lab/test_dexsim_session_{capabilities,policies,skills,act,rp1}.py`.
 
 `rp1.py` (`RP1ClipAdapter`) follows a sparse5 reference clip exported by
-`examples/learning/partymimic/export_clip.py`; task-specific step-up generation
-stays in the example and only mirroring (`_partymimic_mirror.py`) and windowing
+`examples/learning/partymimic/export_clip.py`. The example and Playground
+share `extensions/src/embodichain/extensions/playground/scenarios/partymimic/_reference.py`.
+Only mirroring (`_partymimic_mirror.py`) and windowing
 run in the adapter. See `examples/learning/partymimic/README.md`.
 
 ## Robot-policy composition, Playground, and DexPilot MCP discovery
@@ -110,6 +111,23 @@ interface, `RobotPolicyCfg` loads standalone declarative YAML compositions
 without altering strict Gym task configs, and `run_playground` backs
 `embodichain playground {list,info,prepare,run}` (`embodichain list-policy` is
 the `list` alias).
+
+For finite scenarios, `ScenePlaygroundSession` in
+`embodichain/lab/policy/playground.py` bounds one rollout and writes the
+standard report. Robot-only launches select a unique actor by scenario.
+The catalog reads the MicroDuck release manifest without loading providers,
+simulation or renderers. Standalone launch and DexPilot attachment have
+independent capability flags. The optional `PlaygroundArtifactProvider`
+resolves run-specific assets so attaching an RP1 controller to a prepared
+scene needs only its model pair and caller-supplied clip and MJCF.
+
+`extensions/src/embodichain/extensions/playground/` owns `providers.py`,
+the example and CLI rollouts under `scenarios/`, and optional cameras,
+lights and Motion Lab assets under `presentations/`. The host owns the
+World. Keep the RP1 USD intact for cross-tree wrist welds. MicroDuck
+imports its native motor model and declares the static court through
+`lab.sim.scene.SceneFragment` before preparation. Headless runs skip
+the presentation. Desktop views share `embodichain/lab/visualization/_camera_viewer.py`.
 
 `embodichain/mcp/capabilities.py` reads both explicit capability YAMLs and
 session-attachable policies from `embodichain.policy_registry`. `prepare_capability`

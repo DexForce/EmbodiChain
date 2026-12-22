@@ -15,6 +15,14 @@ and action scaling in the official extensions.
 
 ## Prepare and run
 
+Playground prepares and runs the same RP Hand carrying scenes directly.
+Use the example commands below for video capture and local checkpoint export.
+
+```bash
+embodichain playground run rp1-partymimic-sparse5 --scenario walk
+embodichain playground run --robot RoboPartyRP1 --scenario step-up --headless --output outputs/rp1
+```
+
 Use an EmbodiChain Python environment with DexSim's Newton and USD support.
 The recommended command uses CUDA for DexUni and offscreen capture. The
 preparation command requires Git and `uv`. Install the runtime packages if needed.

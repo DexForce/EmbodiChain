@@ -182,7 +182,7 @@ topics:
   keywords: [embodichain_get_robot_state, embodichain mcp, embodichain_server_info, MCP catalog, MCP Resources, URDFGravityCompensation, encoder gravity compensation, 编码器重力补偿, AgibotG1, AgibotG1Cfg, UnitreeGo1Cfg, UnitreeGo2Cfg, UnitreeG1Cfg, UnitreeH12Cfg, ANYmalCCfg, MicroDuckCfg, load_locomotion_robot_profile, RobotCfg, RobotPresetCfg, control_parts, get_qvel_limits, build_pk_serial_chain, DexforceW1Cfg, CobotMagicCfg, ARX5Cfg, ARX5, FlexivRizon4SCfg, FlexivRizon4S,
     FrankaCfg, FrankaPandaCfg, YamI2rtCfg, URRobotCfg, BrainCoRevo1Cfg, DualArmRobotCfg, merge_robot_cfg, JointDrivePropertiesCfg,
     asset_physics_mode, target_mode, mimic joint, quaternion, xyzw, embodichain.extensions.robots, resolve_robot_cfg, list-robot, preview-robot,
-    policy_registry, PolicySpec, find_policies_for_robot, robot_policy_index, check_robot_policy_compatibility, compose_robot_policy, ComposedRobotPolicy, RobotPolicyController, RobotPolicyCfg, run_playground, list-policy, embodichain playground, FlatVelocityRLSessionAdapter, execute_capability,
+    policy_registry, PolicySpec, find_policies_for_robot, robot_policy_index, check_robot_policy_compatibility, compose_robot_policy, ComposedRobotPolicy, RobotPolicyController, RobotPolicyCfg, run_playground, ScenePlaygroundSession, embodichain.extensions.playground, PartyMimic, MicroDuck, list-policy, embodichain playground, FlatVelocityRLSessionAdapter, execute_capability,
     RobotHandGeometryCfg, RobotHandGeometryProvider, RobotCoordinatedGraspProvider, ParallelJawGripperCfg, resolve_gripper_defaults, GripperOpeningCalibration, 夹具标定, 二指夹爪, 机器人手部几何采样, Rizon4S,
     RoboPartyRPO, RoboPartyRP1, RoboPartyRPHand, RoboPartyRPOCfg, RoboPartyRP1Cfg, RoboPartyRPHandCfg,
     XHumanoidTianyi2Pro, XHumanoidTiangong3, XHumanoidTianyi2ProCfg, XHumanoidTiangong3Cfg, 天轶, 天工3.0]
@@ -212,6 +212,7 @@ topics:
   - extensions/src/embodichain/extensions/robots/
   - extensions/src/embodichain/extensions/models/policy/_catalog.py
   - extensions/src/embodichain/extensions/models/policy/_providers/
+  - extensions/src/embodichain/extensions/playground/
   - extensions/src/embodichain/extensions/models/policy/flat_velocity_rl.py
   - embodichain/lab/sim/cfg/
   - embodichain/lab/gym/envs/embodied_env.py

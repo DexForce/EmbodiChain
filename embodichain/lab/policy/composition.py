@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -39,6 +39,7 @@ from embodichain.robot_registry import _robot_specs, resolve_robot_cfg
 
 from .provider import (
     ArtifactStatus,
+    PlaygroundArtifactProvider,
     PlaygroundRunOptions,
     PolicyProvider,
     PreparedArtifacts,
@@ -90,6 +91,7 @@ def _select_policy_for_robot(
     *,
     variant: str | None,
     physics_backend: str | None,
+    scenario: str | None,
 ) -> PolicySpec:
     candidates = find_policies_for_robot(
         robot_id,
@@ -103,6 +105,15 @@ def _select_policy_for_robot(
             + (f" (physics={physics_backend!r})" if physics_backend else "")
             + ". Use 'embodichain playground list' to inspect available policies."
         )
+    if scenario is not None:
+        matches = [spec for spec in candidates if scenario in spec.interface.scenarios]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise ValueError(
+                f"Several policies support scenario {scenario!r}. Specify a policy ID."
+            )
+        # Providers can also support dynamic scenario names.
     if len(candidates) == 1:
         return candidates[0]
     defaults = [spec for spec in candidates if spec.default_for_robot]
@@ -300,6 +311,23 @@ class ComposedRobotPolicy:
         controller.reset(command=effective_command)
         return controller
 
+    def prepare_playground(self, options: PlaygroundRunOptions) -> PreparedArtifacts:
+        """Resolve the files for a specific Playground run without opening a World."""
+        provider = self.provider
+        if isinstance(provider, PlaygroundArtifactProvider):
+            return provider.prepare_playground(
+                self.policy_spec,
+                cache_dir=default_policy_cache_dir(options.cache_dir or self.cache_dir),
+                options=options,
+            )
+        return self._ensure_artifacts(
+            cache_dir=options.cache_dir,
+            auto_prepare=options.auto_prepare,
+            offline=options.offline,
+            revision=options.revision,
+            checkpoint=options.checkpoint_override,
+        )
+
     def create_playground(
         self,
         options: PlaygroundRunOptions | None = None,
@@ -323,19 +351,50 @@ class ComposedRobotPolicy:
                     f"Playground launch (scene_mode={spec.runtime.scene_mode!r})."
                 )
             )
-        self._require_runtime_dependencies()
         resolved_options = (
             options if options is not None else PlaygroundRunOptions(**kwargs)
         )
-        artifacts = self._ensure_artifacts(
-            cache_dir=resolved_options.cache_dir,
-            auto_prepare=resolved_options.auto_prepare,
-            offline=resolved_options.offline,
-            revision=resolved_options.revision,
-            checkpoint=resolved_options.checkpoint_override,
+        # Controller configurations can also supply these launch selections.
+        # Give explicit run options precedence and keep scene parameters separate.
+        composed = self
+        if isinstance(self.provider, PlaygroundArtifactProvider) and (
+            "scenario" in self.policy_overrides or "checkpoint" in self.policy_overrides
+        ):
+            overrides = dict(self.policy_overrides)
+            scenario = overrides.pop("scenario", None)
+            checkpoint = overrides.pop("checkpoint", None)
+            resolved_options = replace(
+                resolved_options,
+                scenario=resolved_options.scenario or scenario,
+                checkpoint_override=resolved_options.checkpoint_override or checkpoint,
+            )
+            composed = replace(self, policy_overrides=overrides)
+        mode = (
+            "web"
+            if resolved_options.web
+            else ("viewer" if resolved_options.viewer else "headless")
         )
-        return self.provider.create_playground_session(
-            self,
+        if not getattr(spec.runtime, f"supports_{mode}"):
+            raise ValueError(f"Policy {spec.policy_id!r} does not support --{mode}.")
+        if (
+            resolved_options.scenario is not None
+            and spec.interface.scenarios
+            and resolved_options.scenario not in spec.interface.scenarios
+        ):
+            raise ValueError(
+                f"Choose --scenario from {spec.interface.scenarios} for {spec.policy_id}."
+            )
+        if (
+            spec.provider_config.get("requires_checkpoint")
+            and not resolved_options.checkpoint_override
+        ):
+            raise ValueError(
+                f"{spec.policy_id} requires --checkpoint pointing to its local ONNX file."
+            )
+        self._require_runtime_dependencies()
+        artifacts = composed.prepare_playground(resolved_options)
+        return composed.provider.create_playground_session(
+            composed,
             artifacts=artifacts,
             options=resolved_options,
         )
@@ -360,7 +419,7 @@ class ComposedRobotPolicy:
             paths = dict(status.paths)
             paths["checkpoint"] = ckpt
             if status.ready or not self.policy_spec.artifacts.requires_prepare:
-                return PreparedArtifacts(cache_dir=root, paths=paths)
+                return PreparedArtifacts(cache_dir=status.cache_dir, paths=paths)
         if auto_prepare:
             return self.prepare(cache_dir=root, revision=revision, offline=offline)
         status = self.provider.artifact_status(self.policy_spec, cache_dir=root)
@@ -379,6 +438,7 @@ def compose_robot_policy(
     *,
     variant: str | None = None,
     physics_backend: str | None = None,
+    scenario: str | None = None,
     robot_overrides: Mapping[str, Any] | None = None,
     policy_overrides: Mapping[str, Any] | None = None,
     cache_dir: str | Path | None = None,
@@ -396,6 +456,7 @@ def compose_robot_policy(
             the robot's unique/default policy.
         variant: Optional robot variant ID.
         physics_backend: Optional explicit physics backend (validated against policy).
+        scenario: Named scenario to run. With no policy ID, prefer a unique matching actor.
         robot_overrides: Optional robot configuration overrides (highest precedence).
         policy_overrides: Optional policy runtime overrides (checkpoint, command, etc.).
         cache_dir: Optional artifact cache directory override.
@@ -415,9 +476,14 @@ def compose_robot_policy(
     else:
         raise TypeError("robot must be a registered robot ID string or a RobotCfg.")
 
+    if scenario is not None:
+        policy_overrides = {**(policy_overrides or {}), "scenario": scenario}
     if policy is None:
         spec = _select_policy_for_robot(
-            robot_id, variant=variant, physics_backend=physics_backend
+            robot_id,
+            variant=variant,
+            physics_backend=physics_backend,
+            scenario=(policy_overrides or {}).get("scenario"),
         )
     elif isinstance(policy, str):
         spec = get_policy_spec(policy)

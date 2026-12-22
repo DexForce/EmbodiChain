@@ -22,6 +22,7 @@ import math
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 
 import numpy as np
 from dexsim.kit.motion_policy.types import (
@@ -31,8 +32,11 @@ from dexsim.kit.motion_policy.types import (
     PolicyOutput,
     RobotDescription,
 )
-
 from embodichain.extensions.models.policy.microduck_actor import MicroDuckActor
+
+if TYPE_CHECKING:
+    from ...presentations.motion_lab._motion_lab import LiveMotionLab
+
 from ._catalog import JOINTS, Replay, load_script
 
 HOME = np.array(
@@ -86,6 +90,10 @@ class OnnxActor:
                 frame.observation, use_fallback=bool(frame.task_state.get("fallback"))
             )
         )
+
+    def metrics(self) -> dict[str, float]:
+        """The environment owns the physical measurements."""
+        return {}
 
     def close(self) -> None:
         """Release the actor and its optional fallback."""
@@ -186,7 +194,10 @@ class Rehearsal:
     """Replay on the source MJCF through the Motion Policy environment protocol."""
 
     physics_backend = "embodichain-dexuni"
-    viewer_is_open = False
+
+    @property
+    def viewer_is_open(self) -> bool:
+        return self.display is not None and self.display.is_running()
 
     def __init__(
         self,
@@ -196,15 +207,17 @@ class Rehearsal:
         seed: int,
         *,
         position_drives: bool = False,
+        display: LiveMotionLab | None = None,
     ) -> None:
         import mujoco
 
         self.mj = mujoco
+        self.display = display
         self.replay = replay
         self.seed = seed
         self.native = None
         # Keep the wheel contact integration finer during the crouch transition.
-        self.physics_substeps = 2 if replay.motion == "roller-crouch" else 1
+        self.physics_substeps = replay.substeps
         self.physics_dt = 0.005 / self.physics_substeps
         self.decimation = round(
             1 / CONTROL_HZ / (self.physics_dt * self.physics_substeps)
@@ -375,17 +388,19 @@ class Rehearsal:
         with TemporaryDirectory() as folder:
             xml = Path(folder) / "scene.xml"
             xml.write_text(self.native_spec.to_xml())
-            self.native = NativeScene(xml, self.model, self.data, self.physics_dt)
+            self.native = NativeScene(
+                xml, self.model, self.data, self.physics_dt, display=self.display
+            )
         if self.motor is not None:
             self.native.install_bam(
                 self.motor.model, self.motor.vin_drop_gain, self.motor.vin_min
             )
 
     def open_viewer(self, title: str) -> None:
-        """Use offscreen recording for headless replays."""
+        """The first poll opens the window after the native scene has been reset."""
 
-    def poll(self) -> None:
-        """There are no interactive events in recordings."""
+    def poll(self) -> str | None:
+        return self.display.poll(self.step_count) if self.display is not None else None
 
     def reset(self) -> EvaluationFrame:
         """Reset pose, BAM state, history and scenario measurements."""
