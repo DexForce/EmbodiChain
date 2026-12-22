@@ -556,6 +556,7 @@ def test_compiled_program_owns_source_and_each_emitted_mutable_config() -> None:
         count=2,
         body=SegmentCfg(
             name="inspect_and_place",
+            wait_before=WaitStablePostCfg(entity="cube"),
             steps=SequenceCfg(
                 items=(
                     InvokeCfg(call=registered),
@@ -596,6 +597,8 @@ def test_compiled_program_owns_source_and_each_emitted_mutable_config() -> None:
 
     first_pass = list(compiled)
     assert len(first_pass) == 2
+    # Policy observations are keyed by identity, including in a repeated segment.
+    assert first_pass[0].wait_before is not first_pass[1].wait_before
     first_registered = first_pass[0].calls[0].call
     assert type(first_registered) is RegisteredSemanticCall
     assert first_registered.arguments["settings"]["enabled"] is True
