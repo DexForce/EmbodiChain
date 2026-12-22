@@ -605,10 +605,29 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   have a `camera` deployment (`env.camera.yaml`, `agents/*.camera.yaml`) that
   reads the frames from the scene camera instead.
 - The agent configs of the state-observation tasks train 4096 parallel
-  environments (`trainer.num_envs`) and score 256 held-out environments.
-  CUDA-graph SHAC of the Franka drawer, the OpenArm `clamp` deployment and the
-  two Kuka-Allegro state tasks keeps 256, because the captured graph does not
-  fit an 80 GB GPU at 4096. The image tasks keep their smaller counts.
+  environments (`trainer.num_envs`) and score 256 held-out environments. The
+  CartPole PPO agent keeps its earlier recipe with only `num_envs` and the
+  fields that depend on it changed. CUDA-graph SHAC of the Franka drawer, the
+  OpenArm `clamp` deployment and the two Kuka-Allegro state tasks keeps 256,
+  because the captured graph does not fit an 80 GB GPU at 4096. The image
+  tasks, the OpenArm default deployment and the CartPole `shac` and `ahac`
+  agents keep their earlier counts.
+- Each task reports the per-episode success that the standard score counts
+  (`info["success"]` at the end of the episode); the task docstring states the
+  criterion, since Isaac Lab defines none for most of these tasks. The walkers
+  succeed when they reach the time limit at least 15 m further along x without
+  falling, and the ARL hover when it ends within 0.5 m of its target.
+- The walkers start from the rest pose and observe what the Isaac Lab tasks
+  observe. Their progress term is weighted by 2, because Isaac Lab divides the
+  distance covered in a control step by the physics step, half of it.
+- `DiffAllegroReorient-v1` adds a reward of 1 per control step while the cube
+  stays in the hand. A cube at rest lies 3 to 9 cm from the anchor, where the
+  distance term outweighs the orientation term, so without it an episode
+  scores higher by dropping the cube at once than by holding it.
+- The SO-101 keyboard agents use an unbounded policy mean
+  (`last_activation: null`), as the Isaac Lab Gaussian policy does: the action
+  is a joint-target offset of `0.02 * a`, and holding the arm against gravity
+  takes `|a|` of about 1.5 at the elbow.
 - A scene replicates the same bodies in every world, so each Kuka-Allegro world
   holds six of the sixteen Isaac Lab object shapes, uses one and parks the
   others. Score a trained policy on the `evaluation` deployment
