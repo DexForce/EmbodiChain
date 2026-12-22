@@ -2,6 +2,7 @@ embodichain.lab.task_program.runtime
 ====================================
 
 .. automodule:: embodichain.lab.task_program.runtime
+   :no-autosummary:
    :members:
    :undoc-members:
 

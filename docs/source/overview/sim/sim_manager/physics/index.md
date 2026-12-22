@@ -32,7 +32,7 @@ upstream solver does not imply that every asset or operation exposes it here.
 | Manager rigid constraints | Supported | Unsupported |
 | Camera and stereo camera | Supported | Supported |
 | `ContactSensor` | Supported on CPU and GPU | Solver/device dependent |
-| Differentiable simulation | Unsupported | `semi_implicit` only |
+| Differentiable simulation | Unsupported | CUDA DexUni `pure_mujoco` adjoint (`dynamics`), `semi_implicit` (`kinematics`), or functional `ndm` providers |
 
 See {doc}`../../sensors/backend_support` for sensor-specific solver, device,
 and SDK requirements.

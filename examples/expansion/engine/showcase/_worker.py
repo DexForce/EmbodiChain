@@ -122,7 +122,7 @@ def main() -> None:
     p.add_argument("--backend", default="default")
     p.add_argument("--fault", choices=("after_commit", "export"))
     args = p.parse_args()
-    os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
+
     metrics = ProcessMetrics(
         args.root, args.operation + "-" + (args.job.stem if args.job else args.backend)
     )

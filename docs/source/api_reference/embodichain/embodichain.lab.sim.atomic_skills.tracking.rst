@@ -7,6 +7,7 @@ contracts for in-flight recovery checks and terminal acceptance without
 mixing joint, base-pose, or whole-body error units.
 
 .. automodule:: embodichain.lab.sim.atomic_skills.tracking
+   :no-autosummary:
    :members:
    :no-index:
 

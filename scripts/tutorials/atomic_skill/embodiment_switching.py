@@ -22,6 +22,8 @@ Physical calibration is owned by examples/sim/atomic_skill/embodiments.py.
 
 from __future__ import annotations
 
+import argparse
+
 import sys
 from pathlib import Path
 
@@ -30,6 +32,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 import torch
+from embodichain.lab.sim import SimulationManager
 from embodichain.utils import logger, set_seed
 
 from embodichain.lab.sim.atomic_skills import (
@@ -63,7 +66,6 @@ from examples.sim.atomic_skill.support import (
     prepare_tutorial_scene,
     publish_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
     serve_tutorial_scene,
 )
 
@@ -149,8 +151,12 @@ def main() -> None:
     logger.log_info(
         f"Selected task={args.task}, robot={args.robot}, gripper={args.gripper}"
     )
+    with create_tutorial_simulation(args, arena_space=3.0) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     cfg = create_embodiment(args)
-    sim = create_tutorial_simulation(args, arena_space=3.0)
     robot, obj, pad = create_scene(sim, cfg)
     publish_tutorial_scene(sim, args)
 
@@ -224,4 +230,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

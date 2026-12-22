@@ -14,6 +14,7 @@ installed; ACT additionally needs the Python 3.12 profile with
 | Controller | Module | Input | Output |
 |---|---|---|---|
 | Motion Profile policy | `policies` | Policy Spec + adapter from a registered Motion Profile | the profile adapter's joint targets |
+| Flat-Velocity RL bundle | `embodichain.extensions.models.policy.flat_velocity_rl:FlatVelocityRLSessionAdapter` | trained flat-velocity RL checkpoint + velocity command | joint position targets for `g1_flat`, `go1_flat`, `go2_flat`, `h1_2_flat`, `anymal_c_flat`, or `microduck_flat` |
 | Atomic Skills | `skills:AtomicSkillAdapter` | skill commands sent with `command` | one planned trajectory sample per control period |
 | Visual ACT | `act:ACTAdapter` | session camera RGB + measured joints | arm joint targets + parallel-gripper opening |
 | RP1 reference carry | `rp1:RP1ClipAdapter` | sparse5 reference clip + measured state | named whole-body joint targets |
@@ -21,7 +22,8 @@ installed; ACT additionally needs the Python 3.12 profile with
 EmbodiChain registers none of them with DexSim: the host imports an adapter by
 its full `module:Class` path, or from a Policy Spec file, when it is attached.
 `dexsim_list_controllers` therefore does not list them; the deployment tells
-clients which controllers it offers through capability YAMLs (below).
+clients which controllers it offers through capability YAMLs and the shared
+`embodichain.policy_registry` catalog (below).
 
 All examples below assume `session` is a connected `dexsim.runtime.Session` and
 
@@ -47,14 +49,16 @@ timing: {physics_dt: 0.008333333333333333, sim_steps_per_control: 4}
 config:
   arm_joints: [joint1, joint2, joint3, joint4, joint5, joint6]
   end_link: ee_link
-  gripper: {joints: [gripper_finger1_joint_1, gripper_finger2_joint_1], open: [0.0, 0.0], grasp: [0.024, 0.024]}
+  gripper: {joints: [gripper_finger1_joint_1, gripper_finger2_joint_1], open: [0.0, 0.0], grasp: [0.04, 0.04]}
 commands:
-  pick: {skill: pick_up, goal: {object: "$object", grasp_offset: [...]}, options: {lift_height: 0.15}}
+  pick: {skill: pick_up, goal: {object: "$object", grasp_offset: [[1, 0, 0, 0], [0, -1, 0, 0], [0, 0, -1, 0.167], [0, 0, 0, 1]]}, options: {lift_height: 0.15}}
   place: {skill: place, goal: {object: "$object", support: "$destination", clearance: 0.005}}
 ```
 
 ```python
-cap = "embodichain/lab/sim/dexsim_session/dexpilot_plugin/capabilities/ur5_pgi_pick_place.yaml"
+from pathlib import Path
+
+cap = str(Path.home() / "dexpilot-plugins/plugins/embodichain/capabilities/ur5_pgi_pick_place.yaml")
 session.invoke(CAPABILITIES, action="attach", capability=cap, robot="ur5",
                bindings={"object": "cube"})
 session.invoke(CAPABILITIES, action="command", capability=cap, robot="ur5",
@@ -76,7 +80,44 @@ with `support` is resolved when the command is sent: the held object's pose is
 moved onto the centre of the support's top face, keeping the object's current
 orientation, with its bottom `clearance` metres above the face.
 
-`examples/sim/dexsim_session/` holds the UR5 + PGI, ANYmal-C and RP1 examples.
+The example above uses a local checkout of `dexpilot-plugins` in the user's
+home directory. Pass a path readable by the World host. The EC repository
+also provides ANYmal-C and RP1 examples in `examples/sim/dexsim_session/`.
+
+### Unified Discovery in DexPilot MCP
+
+Install `plugins/embodichain` from the separate `dexpilot-plugins` repository
+with DexPilot 0.2.0. The plugin supplies the manifest, preparation scripts,
+capability YAMLs and agent skill. The Agent Python environment runs
+`python -m embodichain.mcp.capabilities` and needs `embodichain[mcp]`.
+The World host needs the matching SDK and controllers. Both Python environments
+need a DexSim build with `Session.invoke_cancellable`, `ControlHub.adapter` and
+`session_control.step_session(watch=True)`. The original DexSim 0.7.0 wheel
+does not provide these interfaces.
+
+`embodichain.mcp.capabilities` exposes both directory capability YAMLs and
+session-attachable policies registered in `embodichain.policy_registry` through
+the same MCP tools:
+
+* `list_capabilities(robot_id=..., variant=..., family=...)` filters across
+  both sources and reports `execution_mode` (`continuous` or `episodic`),
+  `needs_prepare`, `roles`, and `commands`.
+* `prepare_capability(capability, device=...)` downloads and verifies policy
+  weights into the shared cache via
+  `python -m embodichain.lab.policy._prepare_capability` and writes a ready
+  capability YAML under `--data-directory`.
+* `describe_command` lists the accepted overrides. Pass `dry_run=True` to
+  `command_capability` to plan a skill or sequence without starting it.
+* `execute_capability(...)` steps `episodic` skills with
+  `until="controllers_idle"` and advances `continuous` locomotion policies over
+  a finite `duration_s` / `steps` horizon (falling back to `default_duration_s`
+  or `5.0` s). Clips without a busy signal use their declared duration or
+  step budget. The result distinguishes the controller's measured `outcome`
+  from `disturbed`, the other bodies moved during execution.
+
+Pass `--no-registry` to `python -m embodichain.mcp.capabilities` to expose only
+explicit directory YAMLs. See {doc}`policy_playground` for the unified policy
+catalog and Playground CLI.
 
 ## Motion Profile policies
 

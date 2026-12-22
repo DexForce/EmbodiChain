@@ -36,6 +36,7 @@ adapters and acceptance keep their own contract; use separate deployments.
 .. toctree::
    :hidden:
 
+   embodichain.lab.gym.envs.managers
    embodichain.lab.gym.envs.task_program
 
 .. currentmodule:: embodichain.lab.gym.envs
@@ -86,8 +87,9 @@ Differentiable Environment
   ``_make_kinematic_step_fn``, and ``_read_outputs`` with tape-aware stepping
   and deferred resets after backward without advancing the Newton solver.
 
-See :doc:`/overview/rl/model_based` for full configuration, BPTT strategies,
-and Grad-AdvDR usage.
+See :doc:`/overview/rl/model_based` for configuration and BPTT strategies.
+The :doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` explains how to
+randomize bounded physical parameters.
 
 .. currentmodule:: embodichain.lab.gym.envs.differentiable_env
 
@@ -112,7 +114,6 @@ without changing the policy-facing Gym action space.
 
    EXPERT_TRAJECTORY_SCHEMA_VERSION
    ExpertActionSpec
-   ExpertJointTrajectory
    ExpertTrajectoryCfg
    JointCommandMode
    build_expert_action_spec
@@ -122,9 +123,6 @@ without changing the policy-facing Gym action space.
 .. autodata:: EXPERT_TRAJECTORY_SCHEMA_VERSION
 
 .. autoclass:: ExpertActionSpec
-    :members:
-
-.. autoclass:: ExpertJointTrajectory
     :members:
 
 .. autoclass:: ExpertTrajectoryCfg

@@ -13,20 +13,34 @@ independent. Validate capabilities before collection.
 
 Registered `DifferentiableEnv(EmbodiedEnv)` tasks accept `env.differentiation`
 through `config_to_cfg`. Use `physics: newton`, `requires_grad: true`, headless
-NoRender and an explicit solver. The Gym host owns reset, observation, step
-and close. It calls task hooks `_initial_task_state`, `_map_action`, `_observe`
-and `_evaluate_transition` on functional tensors. Do not run live controller
-writes, ordinary manager terms, native sensors, recording or a second
-`sim.update` in a functional trajectory.
+NoRender and an explicit solver. The Gym host owns reset, observation, step,
+and close. It calls `_setup_differentiation()` once after binding the functional
+transition (and before the initial preview reset) so subclasses can cache
+indices from `self.dynamics_view`
+(`embodichain.lab.sim.diff.DifferentiableDynamicsView`) without reaching into
+private DexSim/MuJoCo solver handles. It then invokes task hooks
+`_initial_physical_state` (optional), `_initial_task_state`, `_map_action`,
+`_observe` and `_evaluate_transition` on functional tensors, plus
+`_functional_state_from_mujoco` for MuJoCo-coordinate resets. Setting
+`graph_capture_mode = True` switches `_functional_step` to branchless on-device
+`torch.where` auto-resets and skips host RNG copies so CUDA Graph mode
+(`TruncatedBPTTStrategy(use_cuda_graph=True)` built on
+`embodichain/utils/cuda_graph.py`) can capture full rollouts. Do not run live
+controller writes, ordinary manager terms, native sensors, recording or a
+second `sim.update` in a functional trajectory.
 
 The Scene binding in `lab/sim/diff/_transition.py` selects:
 
 - `kinematics` uses `semi_implicit` for model preparation and owned Warp FK
   for the control step. No native integration runs.
 - `dynamics` uses the CUDA DexUni `composed` kernel with the pure MuJoCo
-  adjoint. DexUniCHA requires gradients disabled. Declare the complete
-  target actuator order. Named parameters patch only selected
-  rows. External body wrenches are explicit step inputs.
+  adjoint. DexUniCHA requires gradients disabled. Bind actuated models either
+  with `env.differentiation.controlled_joints` (preferred: resolves each named
+  joint's native position actuator and zeroes paired velocity-damping slots
+  automatically) or with the complete `env.differentiation.actuator_names`
+  list (mutually exclusive). Named parameters patch only selected rows.
+  External body wrenches are explicit step inputs (helper:
+  `self.dynamics_view.body_wrench_tensor(body, wrench)`).
 - `ndm` uses a functional effort provider such as NeRD. Match the export
   time step, set `num_substeps=1` and disable the external collision
   pipeline. Provider history and valid lengths belong to the state.
@@ -41,9 +55,24 @@ index. Preserve the full terminal observation before same-step replacement.
 Keep unselected state and gradients intact. New tasks must explicitly
 qualify deterministic checkpoint replay, including RNG and task memory.
 
-See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py`
-and its task-local agents. A free-body hover does not qualify an arbitrary
-fixed-root URDF or a mimic-constrained scene for the adjoint.
+See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py`,
+`extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py`, and
+`extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py`
+and their task-local agents. The CUDA DexUni `pure_mujoco` adjoint currently
+requires dense models (`nv <= 60`), native MuJoCo contacts
+(`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
+`condim` in `{1, 3}`; convex mesh contacts are differentiated by default
+(`mesh_contact_mode="manifold"`; enable `mujoco_options.enable_multiccd=True`
+for non-plane mesh pairs) and `FunctionalSolverState.history` exposes
+substep-aggregated `adjoint_valid` and `adjoint_invalid_reason` (zero-seed
+safe). Floating-base scenes qualify the adjoint (`ForceSlide-v1` exercises
+multi-entity differentiable contact forces and Grad-AdvDR;
+`DiffQuadrupedTrack-v1` exercises 18-DOF articulated joint drives), whereas
+fixed-root mocap URDFs, equalities (including mimic constraints), tendons,
+`dof_frictionloss`, passive springs, `gravcomp`, elliptic cones, and
+`condim=4/6` scenes are rejected. See the
+[DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
+for the complete parameter and coverage boundary.
 
 ## Lightweight path
 

@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
     from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.objects import Robot
+    from embodichain.extensions.models.policy.nmg import ModelBundle
     from examples.sim.motion.planners.nmg._visuals import TrajectoryMarkers
 
 _FPS = 25
@@ -62,12 +63,15 @@ def _demo_parser(description: str) -> argparse.ArgumentParser:
     parser.add_argument(
         "--bundle-path",
         type=Path,
-        required=True,
-        help="Explicit NMG bundle directory or manifest; no published weights are assumed.",
+        default=None,
+        help="Optional local NMG ONNX bundle directory or manifest.",
     )
     parser.add_argument(
-        "--format", choices=("weights", "pt2", "onnx"), default="weights"
+        "--pretrained",
+        default=None,
+        help="Pretrained NMG bundle on Hugging Face (defaults to robot name).",
     )
+    parser.add_argument("--format", choices=("onnx", "pt2"), default="onnx")
     parser.add_argument("--expected-manifest-sha256", default=None)
     parser.add_argument(
         "--check-only",
@@ -120,23 +124,34 @@ def _requested_joint_limits(args: argparse.Namespace) -> dict[str, float | list[
     }
 
 
-def _model_path(robot_name: str, args: argparse.Namespace) -> Path:
-    from nmg.deployment import ModelBundle
-    from nmg.integrations.embodichain import register_provider
+def _load_bundle(robot_name: str, args: argparse.Namespace) -> ModelBundle:
+    from embodichain.extensions.models.policy.nmg import ModelBundle
 
-    register_provider()
-    bundle = ModelBundle.load(
-        args.bundle_path, expected_manifest_sha256=args.expected_manifest_sha256
-    )
-    if args.format not in bundle.artifacts:
-        raise ValueError(f"Bundle does not contain {args.format!r}")
+    if args.bundle_path is not None and args.pretrained is not None:
+        raise ValueError("Pass at most one of --bundle-path or --pretrained.")
+    if args.bundle_path is not None:
+        bundle = ModelBundle.load(
+            args.bundle_path, expected_manifest_sha256=args.expected_manifest_sha256
+        )
+        bundle.resolve_format(args.format)
+    else:
+        bundle = ModelBundle.from_pretrained(
+            args.pretrained or robot_name, format=args.format
+        )
+        if (
+            args.expected_manifest_sha256 is not None
+            and bundle.manifest_sha256 != args.expected_manifest_sha256.lower()
+        ):
+            raise ValueError("Manifest SHA256 mismatch")
     print(
         f"NMG {robot_name} bundle: {bundle.root} (manifest SHA256 {bundle.manifest_sha256})"
     )
-    return bundle.root
+    return bundle
 
 
-def _make_sim(args: argparse.Namespace) -> tuple[SimulationManager, torch.device]:
+def _make_sim(
+    args: argparse.Namespace, *, dual_arm: bool = False
+) -> tuple[SimulationManager, torch.device]:
     import torch
 
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
@@ -149,6 +164,13 @@ def _make_sim(args: argparse.Namespace) -> tuple[SimulationManager, torch.device
     )
     if device.type == "cuda" and device.index is None:
         device = torch.device(f"cuda:{args.gpu_id}")
+    physics_cfg = physics_cfg_for_backend(args.physics)
+    if dual_arm and args.physics == "newton":
+        # Two FR3 arms with Robotiq hands can exceed the default 64 constraint rows.
+        physics_cfg.solver_cfg = {
+            "solver_type": "dexuni",
+            "mujoco_options": {"njmax": 256},
+        }
     sim = SimulationManager(
         SimulationManagerCfg(
             headless=args.headless,
@@ -159,7 +181,7 @@ def _make_sim(args: argparse.Namespace) -> tuple[SimulationManager, torch.device
             arena_space=args.arena_space,
             gpu_id=device.index if device.type == "cuda" else args.gpu_id,
             render_cfg=RenderCfg(renderer=args.renderer),
-            physics_cfg=physics_cfg_for_backend(args.physics),
+            physics_cfg=physics_cfg,
             visualization=visualization_cfg_from_args(args),
         )
     )
@@ -329,7 +351,7 @@ def run(
     )
     args = parser.parse_args()
     _configure_renderer(args)
-    model_path = _model_path(robot_name, args)
+    bundle = _load_bundle(robot_name, args)
     if args.check_only:
         return
     if args.num_envs != 1:
@@ -337,7 +359,6 @@ def run(
 
     import torch
 
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.motion.motion_generator import (
         MotionGenCfg,
         MotionGenOptions,
@@ -408,7 +429,10 @@ def run(
             )
             for i, kind in enumerate(modalities)
         ]
-        control_dt = 4 * sim.sim_config.physics_dt
+        control_dt = (
+            max(1, round(bundle.control_dt_s / sim.sim_config.physics_dt))
+            * sim.sim_config.physics_dt
+        )
         generator = MotionGenerator(
             MotionGenCfg(
                 planner_cfg=NeuralPlannerCfg(
@@ -416,12 +440,12 @@ def run(
                     sim_instance_id=sim.instance_id,
                     provider="nmg",
                     provider_config={
-                        "bundle_path": str(model_path),
+                        "bundle_path": str(bundle.root),
                         "format": args.format,
-                        "expected_manifest_sha256": args.expected_manifest_sha256,
+                        "expected_manifest_sha256": bundle.manifest_sha256,
                         "task_config": {
                             "goal_capacity": max(12, len(modalities)),
-                            "steps_per_goal": 30,
+                            "steps_per_goal": 75,
                         },
                         "trajectory": {"dt": control_dt},
                     },
@@ -529,8 +553,7 @@ def run(
                 playback = play_closed_loop(
                     sim,
                     robot,
-                    model_path,
-                    args.format,
+                    generator.planner,
                     targets,
                     modalities,
                     joints,
@@ -561,10 +584,8 @@ def run(
                 sim.update()
                 time.sleep(0.02)
     finally:
-        if generator is not None:
-            generator.planner.close()
-        if sim.is_window_recording():
-            sim.stop_window_record()
-        sim.wait_window_record_saves()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if generator is not None:
+                generator.planner.close()
+        finally:
+            sim.close()

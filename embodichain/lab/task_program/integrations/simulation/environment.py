@@ -56,7 +56,7 @@ from embodichain.lab.sim.atomic_skills import (
     TaskState,
 )
 from embodichain.lab.sim.motion.motion_generator import MotionGenCfg, MotionGenerator
-from embodichain.planning._registry import resolve_planner_type
+from embodichain.planner_registry import resolve_planner_type
 from embodichain.lab.sim.motion.planners import (
     BasePlannerCfg,
     CuroboAutoGenCfg,

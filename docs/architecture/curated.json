@@ -3761,7 +3761,7 @@
       "summary": "Maps named scene parts and physical goals to an optional neural planning provider.",
       "details": "The facade validates joint limits/order, selected scene rows and fixed reference/TCP transforms. Providers own model semantics and task progression. Corresponding multi-part rows share completion boundaries; retiming maps those boundaries into returned trajectory indices.",
       "boundaries": [
-        "EC does not interpret NMG manifests or hold its active-goal state; missing providers are errors."
+        "The facade itself does not interpret model manifests or hold active-goal state; providers own model semantics and missing providers are errors."
       ],
       "evidence": [
         {
@@ -3787,13 +3787,13 @@
         "motion-planning"
       ],
       "summary": "Shares lazy planner and optional neural-provider discovery across motion frontends.",
-      "details": "MotionGenerator and Task Program resolve planner/config pairs through this public registry. A neural provider can be explicitly registered or discovered through its matching installed entry point without eagerly importing a simulator or unrelated provider.",
+      "details": "MotionGenerator and Task Program resolve planner/config pairs through this public registry. Explicit neural provider registrations take precedence over matching installed entry points. The official extensions register NMG. Listing providers imports neither the simulator nor model implementations.",
       "boundaries": [
         "Registration and discovery do not load or interpret model artifacts."
       ],
       "evidence": [
         {
-          "path": "embodichain/planning/_registry.py",
+          "path": "embodichain/planner_registry.py",
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 17,

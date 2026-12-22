@@ -21,7 +21,7 @@ feature does not imply that every asset or operation exposes it here.
 | VBD, CUDA | Limited by scene | Volume/surface | Geometry-only where available | Deformable-focused path. |
 | DexUni composed, CUDA | Supported, including interaction with deformables | Cloth, tetrahedral soft bodies, and material-point volumes | Scene-dependent | See {doc}`dexuni` for supported scene combinations and the contact requirements below. |
 | {ref}`DexUniCHA <dexunicha>`, CUDA | Supported | Panel cloth and tetrahedral soft bodies | Check capabilities at runtime | Use one Arena for mixed rigid and deformable scenes. Rigid-only scenes support selected-Arena reset. |
-| DexUni, CUDA, adjoint | Functional rigid dynamics (`env.differentiation.mode: dynamics`) | Unsupported | Differentiable contact forces / `contact_impulse` (`num_substeps=1`) | Requires CUDA and an adjoint-capable DexSim build (`MuJoCoAdjointCfg`); free-body tasks only until fixed-root mocap export is lifted. |
+| DexUni, CUDA, adjoint | Functional rigid dynamics (`env.differentiation.mode: dynamics`) | Unsupported | Differentiable contact forces (`DifferentiableContactView`) / `contact_impulse` (`num_substeps=1`) | CUDA dense `pure_mujoco` (`nv <= 60`, `newton` + `implicitfast` + `pyramidal`, `condim` in `{1, 3}`, 11 primitive + 6 convex mesh pairs); rejects fixed-root mocap bodies, equalities, tendons, frictionloss, springs, gravcomp, and external contacts. |
 | Semi-implicit, CUDA, gradients | Owned FK (`env.differentiation.mode: kinematics`) or legacy Warp callbacks | Unsupported | Unsupported | Kinematics-only; does not advance Newton dynamics or collisions. |
 
 The matrix is an admission guide, not a substitute for a task-level rollout.
@@ -127,13 +127,23 @@ Graph capture) supports three explicit differentiable paths through
    Newton dynamics or collision pipelines.
 
 2. **Functional rigid dynamics (`env.differentiation.mode: dynamics`)** with
-   CUDA DexUni's `composed` kernel and an enabled native MuJoCo adjoint (`MuJoCoAdjointCfg` /
-   {class}`~embodichain.learning.rl.DiffMuJoCoCfg`). The analytic adjoint
-   manages its own forward CUDA graph, automatically aligns
-   `mujoco_options["njmax"]` to a multiple of 16 across worlds, and requires an
-   adjoint-capable DexSim build (`python -m scripts.ci.check_mujoco_adjoint`).
-   Current adjoint builds reject fixed-root articulations lowered as mocap
-   bodies, so free-body examples do not qualify fixed-base arms.
+   CUDA DexUni's `composed` kernel (`pure_mujoco`) and an enabled native MuJoCo
+   adjoint (`solver_cfg.adjoint` / DexSim `MuJoCoAdjointCfg`). The analytic
+   adjoint manages its own forward CUDA graph, automatically aligns
+   `mujoco_options["njmax"]` to a multiple of 16 across worlds, enables convex
+   mesh contact differentiation by default (`mesh_contact_mode="manifold"`;
+   pass `mujoco_options={"enable_multiccd": True}` for non-plane mesh pairs),
+   warns on uncovered collider pairs (`unsupported_pair_policy="warn"`), and
+   records per-world `adjoint_valid` / `adjoint_invalid_reason` flags on
+   `FunctionalSolverState.history`. Verify locally with
+   `python -m scripts.ci.check_mujoco_adjoint`. The current adjoint requires
+   dense CUDA models (`nv <= 60`), native MuJoCo contacts
+   (`update_data_interval=1`), `newton` + `implicitfast` + `pyramidal` cone,
+   and `condim` in `{1, 3}`; it rejects fixed-root articulations lowered as
+   mocap bodies (`nmocap > 0`), equalities, tendons, `dof_frictionloss`,
+   passive springs, `gravcomp`, elliptic cones, and `condim` in `{4, 6}`. See
+   {ref}`dexuni-mujoco-adjoint` for the full parameter table and coverage
+   boundary.
 
 3. **Functional neural dynamics (`env.differentiation.mode: ndm`)** with a
    functional effort provider such as NeRD (`num_substeps=1`,
@@ -143,8 +153,9 @@ Graph capture) supports three explicit differentiable paths through
 Managed functional training runs on headless `NoRender` isolated scenes
 (`arena_collision_policy="isolated"`, `Scene.functional_step(..., publish=False)`)
 without ordinary manager terms, sensors, recording, or live `sim.update()`
-calls. See {doc}`/overview/rl/model_based` for full configuration, BPTT
-strategies, and Grad-AdvDR usage.
+calls. See {doc}`/overview/rl/model_based` for configuration and BPTT
+strategies and the {doc}`Grad-AdvDR guide </overview/rl/adversarial_dr>`
+for training with bounded physical parameters.
 
 ## CUDA Graph and rendering status
 

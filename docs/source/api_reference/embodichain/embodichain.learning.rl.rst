@@ -9,69 +9,69 @@ Overview
 The ``embodichain.learning.rl`` package contains algorithm registries, rollout
 collection logic, policy/model builders, and training entry points.
 
-   .. rubric:: Submodules
+.. rubric:: Submodules
 
-   .. autosummary::
-      :toctree: .
+.. autosummary::
 
-      algo
-      buffer
-      collector
-      policies
-      policy_evaluation
-      train
-      utils
+   algo
+   buffer
+   collector
+   policies
+   policy_evaluation
+   train
+   utils
 
-   .. rubric:: Top-level APIs
+.. toctree::
+   :hidden:
 
-   .. autosummary::
+   embodichain.learning.rl.policy_evaluation
 
-      AdaptiveTruncatedBPTTStrategy
-      AdversarialDRCfg
-      BPTTStrategy
-      BPTTStrategyFactory
-      CheckpointedBPTTStrategy
-      CheckpointedDifferentiableEnvProtocol
-      DIFF_MUJOCO_PARAM_KEYS
-      DIFF_MUJOCO_PRECISIONS
-      DiffMuJoCoCfg
-      DiffMuJoCoEnvMixin
-      DiffMuJoCoParamBinding
-      DiffPhysicsParamSpec
-      DifferentiablePhysicsParamsProtocol
-      GradAdvDRController
-      DifferentiableRolloutChunk
-      DifferentiableTrainer
-      DifferentiableTrainerCfg
-      DifferentiableRolloutSpec
-      DifferentiationSpec
-      DifferentiableEnvProtocol
-      EpisodeBoundaryMode
-      FullBPTTStrategy
-      TruncatedBPTTStrategy
-      build_bptt_strategy
-      get_registered_bptt_strategy_names
-      normalize_rollout_mode
-      register_bptt_strategy
-      LearningEnvProtocol
-      ScheduledDifferentiableEnvProtocol
-      RunningObservationNormalizer
-      BatchedGradientNormStats
-      build_learning_env
-      clip_batched_gradient_norm
-      evaluate_episodes
-      get_trainer_class
-      register_learning_env
-      stratified_rollout_value
+.. rubric:: Top-level APIs
+
+.. autosummary::
+
+   AdaptiveTruncatedBPTTStrategy
+   AdversarialDRCfg
+   BPTTStrategy
+   BPTTStrategyFactory
+   CheckpointedBPTTStrategy
+   CheckpointedDifferentiableEnvProtocol
+   DifferentiableObservation
+   DifferentiablePhysicsParamsProtocol
+   GradAdvDRController
+   DifferentiableRolloutChunk
+   DifferentiableTrainer
+   DifferentiableTrainerCfg
+   DifferentiableRolloutSpec
+   DifferentiationSpec
+   DifferentiableEnvProtocol
+   EpisodeBoundaryMode
+   FullBPTTStrategy
+   TruncatedBPTTStrategy
+   build_bptt_strategy
+   get_registered_bptt_strategy_names
+   normalize_rollout_mode
+   register_bptt_strategy
+   LearningEnvProtocol
+   ScheduledDifferentiableEnvProtocol
+   RunningObservationNormalizer
+   BatchedGradientNormStats
+   build_learning_env
+   check_learning_env
+   get_registered_learning_env_names
+   clip_batched_gradient_norm
+   evaluate_episodes
+   get_trainer_class
+   register_learning_env
+   stratified_rollout_value
 
 Algorithms
 ----------
 
-.. automodule:: embodichain.learning.rl.algo
-   :no-index:
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.learning.rl.algo
 
 Environments
 ------------
@@ -129,15 +129,10 @@ Routing
 Adversarial Domain Randomization
 --------------------------------
 
+See the :doc:`Grad-AdvDR guide </overview/rl/adversarial_dr>` for the
+update rule, configuration defaults and a runnable Hover example.
+
 .. automodule:: embodichain.learning.rl.adversarial_dr
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Differentiable MuJoCo Configuration
------------------------------------
-
-.. automodule:: embodichain.learning.rl.diff_mujoco
    :members:
    :undoc-members:
    :show-inheritance:
@@ -163,18 +158,18 @@ Differentiable Trainer
 Rollout Buffer
 --------------
 
-.. automodule:: embodichain.learning.rl.buffer
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.learning.rl.buffer
 
 Collectors
 ----------
 
-.. automodule:: embodichain.learning.rl.collector
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.learning.rl.collector
 
 Policies
 --------
@@ -198,15 +193,15 @@ Runtime Reconstruction
 Training
 --------
 
-.. automodule:: embodichain.learning.rl.train
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.learning.rl.train
 
 Utilities
 ---------
 
-.. automodule:: embodichain.learning.rl.utils
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.learning.rl.utils

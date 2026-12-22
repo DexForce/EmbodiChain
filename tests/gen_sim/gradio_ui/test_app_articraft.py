@@ -210,8 +210,10 @@ def test_remote_server_environment_check_uses_health_endpoint(
 
 
 def test_remote_server_environment_check_requires_explicit_url(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    monkeypatch.delenv("EMBODICHAIN_MODEL_SERVICES_CONFIG", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(app_articraft, "ARTICULATION_SERVER_BASE_URL", "")
 
     result = app_articraft._configure_selected_articulation_provider("Remote server")

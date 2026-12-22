@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -182,6 +183,30 @@ def run(context, urdf, start):
 """
 
 
+def _shutdown_session(session) -> None:
+    """Allow a slow World teardown only after the host accepted shutdown."""
+    from dexsim.runtime.errors import ExecutionError
+
+    try:
+        session.shutdown()
+    except ExecutionError as error:
+        # DexSim 0.7 waits 15 seconds for its child, independently of the
+        # request timeout. A closed socket alone does not prove a clean exit.
+        if str(error) != "DexSim World host accepted shutdown but did not exit":
+            raise
+        deadline = time.monotonic() + 45
+        try:
+            while time.monotonic() < deadline:
+                status = session.heartbeat()
+                if status["state"] == "exited":
+                    assert status["exit_code"] == 0, status
+                    return
+                time.sleep(0.25)
+            raise
+        finally:
+            session.close()
+
+
 @pytest.mark.gpu
 def test_skills_drive_one_ur5_while_another_stays_manual():
     from dexsim.runtime import Session
@@ -250,7 +275,7 @@ def test_skills_drive_one_ur5_while_another_stays_manual():
         assert qpos_b[0] == pytest.approx(0.5, abs=5e-3)
         assert control("detach", robot="ur5_a")["state"] == "detached"
     finally:
-        session.shutdown()
+        _shutdown_session(session)
 
 
 def test_pick_up_grasps_the_object_centre_with_the_current_orientation():
@@ -440,7 +465,7 @@ def test_pick_up_and_place_a_session_cube(monkeypatch):
         control("step", dt=0.005, steps=100)
         placed = np.asarray(session.evaluate(cube)["result"])
     finally:
-        session.shutdown()
+        _shutdown_session(session)
     assert placed[1] - start[1] == pytest.approx(0.25, abs=0.05)
     assert placed[2] == pytest.approx(start[2], abs=0.01)  # back on the ground
 

@@ -276,11 +276,8 @@ def test_newton_gradient_mode_rejects_default_solver(solver_cfg) -> None:
 
 def test_adjoint_requires_a_capable_sdk(monkeypatch) -> None:
     from dexsim.engine import newton_physics
-    from embodichain.learning.rl import DiffMuJoCoCfg
 
     monkeypatch.delattr(newton_physics, "MuJoCoAdjointCfg", raising=False)
-    with pytest.raises(RuntimeError, match="MuJoCoAdjointCfg"):
-        DiffMuJoCoCfg().to_dexsim_adjoint_cfg()
     with pytest.raises(RuntimeError, match="MuJoCoAdjointCfg"):
         NewtonPhysicsCfg(requires_grad=True, solver_cfg={"adjoint": {}}).to_dexsim_cfg(
             0
@@ -290,7 +287,6 @@ def test_adjoint_requires_a_capable_sdk(monkeypatch) -> None:
 @pytest.mark.parametrize("form", ["native", "mapping", "registered"])
 def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
     from dexsim.engine import newton_physics
-    from embodichain.learning.rl import DiffMuJoCoCfg
 
     options = {
         "kernel": "composed",
@@ -298,9 +294,12 @@ def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
         "mujoco_options": {"njmax": 513},
     }
     if form == "native":
-        solver = DiffMuJoCoCfg(
-            backward_precision="mixed", trainable_param_groups=("body_mass",)
-        ).to_dexsim_solver_cfg(mujoco_options=options["mujoco_options"])
+        solver = newton_physics.DexUniSolverCfg(
+            adjoint=newton_physics.MuJoCoAdjointCfg(
+                precision="mixed", trainable_params=("body_mass",)
+            ),
+            mujoco_options=dict(options["mujoco_options"]),
+        )
     elif form == "registered":
         solver = newton_physics.RegisteredNewtonSolverCfg("dexuni", options=options)
     else:

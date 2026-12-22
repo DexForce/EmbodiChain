@@ -47,7 +47,7 @@ observation:
     |-- PhysicsBackend -> Default or Newton
     |-- registries -> assets, sensors, materials, gizmos, and markers
     |-- renderer -> native DexSim window or optional Viser browser runtime
-    `-- explicit prepare / update / reset / destroy lifecycle
+    `-- explicit prepare / update / reset / close lifecycle
                          |
                          v
     batched scene state and sensor observations
@@ -79,7 +79,7 @@ Core components
        preparation, imports/exports USD, advances physics, optionally profiles
        updates, publishes render state, and tears down native resources.
      - Use ``add_*``/``get_*`` methods and :meth:`SimulationManager.prepare`,
-       :meth:`SimulationManager.update`, and ``reset``/``destroy``; task logic
+       :meth:`SimulationManager.update`, and ``reset``/``close``; task logic
        does not belong here.
    * - Scene assets
      - Rigid objects and groups, articulations, robots, volume/surface
@@ -161,8 +161,9 @@ second tensor-device selector in task configuration.
        and articulated/deformable coupling through DexUni.
      - Support depends on the resolved solver, device, finalized scene, and
        requested operation. Manager-owned rigid constraints are unsupported by
-       Newton; the differentiable route is the documented ``semi_implicit``
-       kinematics bridge.
+       Newton; differentiable simulation supports ``semi_implicit`` kinematics,
+       CUDA DexUni ``pure_mujoco`` analytic adjoint dynamics,
+       and functional neural dynamics providers.
 
 ``physics: default`` and ``physics: newton`` in a Gym configuration identify
 the integration, not a blanket capability guarantee. Newton's automatic solver
@@ -192,7 +193,7 @@ All backends share one declaration-to-step contract:
         -> sim.prepare()
         -> apply targets / read state
         -> sim.update(...)
-        -> reset selected arenas or destroy the manager
+        -> reset selected arenas or close the manager
 
 Call :meth:`SimulationManager.prepare` after the initial ``add_*`` calls and
 before reading joint/link metadata, native handles, or state that depends on a
@@ -363,9 +364,9 @@ Typical workflow
 7. For learning or declarative tasks, place the same manager logic under
    ``EmbodiedEnv`` or the Task Program integration and let that layer own
    episode/segment bookkeeping.
-8. Call ``destroy(exit_process=False)`` for embedded/test lifecycles, then call
-   ``SimulationManager.flush_cleanup_queue()`` after local scene references are
-   released.
+8. Use ``with SimulationManager(cfg) as sim:`` for a standalone simulation.
+   For a longer-lived owner, call :meth:`SimulationManager.close` after releasing
+   borrowed native views.
 
 Choosing where to start
 -----------------------

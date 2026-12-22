@@ -51,7 +51,9 @@ The optional `learning/il/ods.py` backend exports owned policy weights and uses
 an importable worker factory returning the same collector, policy and expert
 contracts. Complete groups are durably archived before release; release and
 bounded copies are owned by [online sampling](../data-pipeline/online-sampling.md).
-ODS generation and policy version are separate identities. Whole-group quotas
+Both trainers close owned collectors on return and failure, including setup
+errors. ODS collectors stop their worker. The application owns any independent
+evaluation environment. ODS generation and policy version are separate identities. Whole-group quotas
 are required for this backend. Historical helper-only and task intervention launchers are not maintained
 by this increment; integrations select the common collection and learner APIs.
 

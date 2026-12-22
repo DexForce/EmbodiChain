@@ -32,6 +32,7 @@ from embodichain.utils import logger
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
+    from embodichain.lab.sim.diff import DifferentiableDynamicsView
 
 __all__ = ["DifferentiableEnv"]
 
@@ -52,6 +53,7 @@ class DifferentiableEnv(EmbodiedEnv):
         **kwargs: Any,
     ) -> None:
         self._validate_diff_cfg(cfg)
+        self.graph_capture_mode: bool = False
         super().__init__(cfg, *args, **kwargs)
         self._truncate_backward_at: int | None = getattr(
             cfg, "truncate_backward_at", None
@@ -75,6 +77,7 @@ class DifferentiableEnv(EmbodiedEnv):
     _managed = False
     _replaying = False
     _supports_replay = False
+    graph_capture_mode = False
 
     def _setup_scene(self, **kwargs: Any) -> None:
         cfg = self.cfg
@@ -182,13 +185,37 @@ class DifferentiableEnv(EmbodiedEnv):
         )
         self._started = False
         self._state = self._executor.initial
+        self._all_env_ids = torch.arange(
+            self.num_envs, device=self.device, dtype=torch.long
+        )
+        self._setup_differentiation()
         # BaseEnv asks for the space before the first user reset.
         with torch.no_grad():
             preview_rng = torch.Generator(device=self.device).manual_seed(0)
-            self._task_state = self._initial_task_state(
-                torch.arange(self.num_envs, device=self.device), preview_rng
+            custom_phys = self._initial_physical_state(
+                self._all_env_ids, preview_rng, self._executor.initial
             )
+            if custom_phys is not None:
+                self._state = custom_phys
+            self._task_state = self._initial_task_state(self._all_env_ids, preview_rng)
             self._obs = self._observe(self._state, self._task_state)
+
+    def _setup_differentiation(self) -> None:
+        """Optional hook run after transition binding and before preview reset.
+
+        Override to resolve joint/body handles from :attr:`dynamics_view` or
+        configure task-owned buffers without repeating preview resets.
+        """
+
+    @property
+    def dynamics_view(self) -> DifferentiableDynamicsView:
+        """Read-only view over DexUni differentiable MuJoCo dynamics state."""
+        if not self._managed or self.cfg.differentiation.mode != "dynamics":
+            raise RuntimeError(
+                "dynamics_view is only available in managed dynamics mode."
+            )
+        self._require_active_managed()
+        return self._executor.dynamics_view
 
     def _differentiation_signals(self) -> frozenset[str]:
         """Declare per-transition info signal names exposed by this managed task."""
@@ -201,12 +228,39 @@ class DifferentiableEnv(EmbodiedEnv):
         return frozenset()
 
     def _require_active_managed(self) -> None:
-        if self._closed:
+        if getattr(self, "_closed", False):
             raise RuntimeError("DifferentiableEnv is closed.")
         self._executor.check_current()
 
+    def _initial_physical_state(
+        self,
+        ids: torch.Tensor,
+        rng: torch.Generator | None,
+        base: FunctionalSolverState,
+    ) -> FunctionalSolverState | None:
+        """Return an optional full-batch physical reset state for selected rows.
+
+        Returning ``None`` resets selected environments to ``base`` (the
+        detached scene initial state). Subclasses that randomize initial joint
+        or body states return a full-batch ``FunctionalSolverState`` matching
+        ``base``; only rows corresponding to ``ids`` are applied on partial
+        resets.
+        """
+        return None
+
+    def _functional_state_from_mujoco(
+        self, mj_state: torch.Tensor
+    ) -> FunctionalSolverState:
+        """Build a detached ``FunctionalSolverState`` from batched MuJoCo ``(B, nq + nv)``."""
+        if not self._managed:
+            raise RuntimeError(
+                "_functional_state_from_mujoco requires a managed DifferentiableEnv."
+            )
+        self._require_active_managed()
+        return self._executor.functional_state_from_mujoco(mj_state)
+
     def _initial_task_state(
-        self, ids: torch.Tensor, rng: torch.Generator
+        self, ids: torch.Tensor, rng: torch.Generator | None
     ) -> dict[str, torch.Tensor]:
         """Return fresh task memory for selected rows, in the supplied order."""
         return {}
@@ -290,14 +344,23 @@ class DifferentiableEnv(EmbodiedEnv):
                 return self._obs, {}
             if seed is not None:
                 self._set_seed(seed)
-            state = self._executor.reset_rows(self._state, ids, rows)
+            rng = self.get_generator("differentiation")
+            base = getattr(self._executor, "initial", None)
+            reset_phys = None
+            if base is not None:
+                with torch.no_grad():
+                    reset_phys = self._initial_physical_state(ids, rng, base)
+            if reset_phys is None:
+                state = self._executor.reset_rows(self._state, ids, rows)
+            else:
+                state = self._executor.reset_rows(
+                    self._state, ids, rows, reset_state=reset_phys
+                )
             if not self._replaying:
                 context._begin_episode(ids)
             try:
                 with torch.no_grad():
-                    fresh = self._initial_task_state(
-                        ids, self.get_generator("differentiation")
-                    )
+                    fresh = self._initial_task_state(ids, rng)
                 if fresh.keys() != self._task_state.keys():
                     raise ValueError("Task state layout changed during reset.")
                 task = {}
@@ -372,12 +435,58 @@ class DifferentiableEnv(EmbodiedEnv):
         if self.cfg.ignore_terminations:
             terminated = torch.zeros_like(terminated)
         info = {**info, **signals}
-        ids = (terminated | truncated).nonzero().flatten()
-        if ids.numel():
-            info["terminal_observation"] = obs.clone()
+        done = terminated | truncated
+        if self.graph_capture_mode:
+            info["terminal_observation"] = obs
             info["terminal_observation_mask"] = truncated & ~terminated
-            obs, _ = self.reset(options={"reset_ids": ids})
+            obs = self._branchless_auto_reset(done)
+        else:
+            ids = done.nonzero().flatten()
+            if ids.numel():
+                info["terminal_observation"] = obs.clone()
+                info["terminal_observation_mask"] = truncated & ~terminated
+                obs, _ = self.reset(options={"reset_ids": ids})
         return obs, reward, terminated, truncated, info
+
+    def _branchless_auto_reset(self, done: torch.Tensor) -> torch.Tensor | TensorDict:
+        """Reset completed environments purely on-device without CPU-GPU syncs."""
+        ids = self._all_env_ids
+        rng = self.get_generator("differentiation")
+        with torch.no_grad():
+            reset_phys = self._initial_physical_state(ids, rng, self._executor.initial)
+            fresh_task = self._initial_task_state(ids, rng)
+        state = self._executor.reset_rows_branchless(
+            self._state, done, reset_state=reset_phys
+        )
+        if fresh_task.keys() != self._task_state.keys():
+            raise ValueError("Task state layout changed during reset.")
+        task: dict[str, torch.Tensor] = {}
+        for key, old in self._task_state.items():
+            value = fresh_task[key]
+            if value.shape != old.shape:
+                raise ValueError(f"Invalid reset layout for {key!r}.")
+            mask = done.reshape((-1,) + (1,) * (old.ndim - 1))
+            task[key] = torch.where(mask, value.detach(), old)
+        fresh_obs = self._observe(state, task)
+        if isinstance(fresh_obs, TensorDict):
+            obs: torch.Tensor | TensorDict = TensorDict(
+                {
+                    k: torch.where(
+                        done.reshape((-1,) + (1,) * (v.ndim - 1)), v, self._obs[k]
+                    )
+                    for k, v in fresh_obs.items()
+                },
+                batch_size=fresh_obs.batch_size,
+                device=fresh_obs.device,
+            )
+        else:
+            obs_mask = done.reshape((-1,) + (1,) * (fresh_obs.ndim - 1))
+            obs = torch.where(obs_mask, fresh_obs, self._obs)
+        self._state, self._task_state, self._obs = state, task, obs
+        self._elapsed_steps = torch.where(
+            done, torch.zeros_like(self._elapsed_steps), self._elapsed_steps
+        )
+        return self._obs
 
     def detach_state(self) -> torch.Tensor | TensorDict:
         """Detach recurrent tensors while keeping episode progress and parameters."""
@@ -465,7 +574,11 @@ class DifferentiableEnv(EmbodiedEnv):
                 else s.valid_history_lengths.clone()
             ),
             "elapsed": self._elapsed_steps.clone(),
-            "rng": self.get_generator("differentiation").get_state(),
+            "rng": (
+                None
+                if self.graph_capture_mode
+                else self.get_generator("differentiation").get_state()
+            ),
         }
 
     def restore_checkpoint_state(
@@ -497,7 +610,9 @@ class DifferentiableEnv(EmbodiedEnv):
         lengths = None if metadata["lengths"] is None else metadata["lengths"].clone()
         state = type(self._state)(physical, history, lengths)
         self._elapsed_steps = metadata["elapsed"].clone()
-        self.get_generator("differentiation").set_state(metadata["rng"].cpu())
+        rng_state = metadata.get("rng")
+        if rng_state is not None and not self.graph_capture_mode:
+            self.get_generator("differentiation").set_state(rng_state.cpu())
         self._state, self._task_state = state, task
         self._obs = self._observe(state, task)
         return self._obs

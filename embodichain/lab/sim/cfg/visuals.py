@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import field
+from numbers import Real
 from pathlib import Path
 from typing import Literal
 import math
@@ -325,23 +326,63 @@ def _descriptor_visual_env_ids(cfg: object, env_ids: list[int]) -> list[int]:
     ]
 
 
+_GAUSSIAN_APPROACHES = {
+    "splatting": ("SPLATTING", "RASTER_CUDA"),
+    "hybrid_ray_tracing": ("HYBRID_RAY_TRACING",),
+    "ray_tracing": ("RAY_TRACING",),
+}
+
+_GAUSSIAN_SHADING_MODES = {
+    "captured_sh": "CAPTURED_SH",
+    "approximate_lambert": "APPROXIMATE_LAMBERT",
+}
+
+_GAUSSIAN_DEPTH_OPACITY_MAX = 1.0 - 1e-4
+
+
+def _is_finite_real(value: object) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, Real)
+        and math.isfinite(float(value))
+    )
+
+
 @configclass
 class GaussianRenderCfg:
-    """Native CUDA Gaussian raster settings; disabled for existing scenes.
+    """Native Gaussian rendering configuration; disabled for existing scenes.
 
-    Budgets retain DexSim semantics: resource_attribute_budget_mb is per new
-    resource and workspace_memory_budget_mb excludes resource residency.
+    Supports CUDA Gaussian splatting (``approach="splatting"``) as well as
+    DexSim 0.7.0+ ray-traced approaches (``"hybrid_ray_tracing"`` and
+    ``"ray_tracing"``), optional RTX Lambert relighting and indirect lighting,
+    cumulative-opacity depth thresholding, and differentiable capture budgets.
+
+    Budgets retain DexSim semantics: ``resource_attribute_budget_mb`` is per new
+    resource and ``workspace_memory_budget_mb`` excludes resource residency.
     A smaller LoD frontier does not imply reduced resident memory.
     """
 
     enabled: bool = False
+    approach: Literal["splatting", "hybrid_ray_tracing", "ray_tracing"] = "splatting"
+    """Gaussian rendering algorithm: ``splatting``, ``hybrid_ray_tracing`` or ``ray_tracing``."""
+    shading_mode: Literal["captured_sh", "approximate_lambert"] = "captured_sh"
+    """Gaussian shading mode. ``approximate_lambert`` requires an RTX approach."""
+    indirect_lighting_enabled: bool = False
+    """Sample indirect diffuse radiance at Gaussian receivers (RTX approaches only)."""
+    depth_opacity_threshold: float = 0.5
+    """Cumulative Gaussian opacity threshold in ``(0, 1 - 1e-4]`` for depth selection."""
+    min_projected_radius_px: float = 0.01
+    """Minimum projected maximum-axis radius in pixels for splat culling."""
     enable_render_profiler: bool = False
     """Enable native render counters for residency and workspace measurements."""
     lod_mode: Literal["disabled", "dynamic_hierarchy"] = "disabled"
+    """Runtime hierarchy selection; ``dynamic_hierarchy`` requires ``splatting``."""
     max_resident_nodes: int = 0
     resource_attribute_budget_mb: int = 0
     workspace_memory_budget_mb: int = 0
     workspace_slot_count: int = 0
+    capture_memory_limit_bytes: int = 0
+    """Per-device native differentiable capture budget in bytes (0 = on-demand)."""
     lod_target_pixel_size: float = 2.0
     lod_max_nodes_per_camera: int = 0
     apply_display_srgb: bool = True
@@ -352,14 +393,72 @@ class GaussianRenderCfg:
     sets the World-construction default for the entire ray-traced frame, including
     meshes, backgrounds and overlays. Tone mapping remains a separate setting.
     """
+    relighting_intensity: float = 1.0
+    """RTX Lambert direct-light multiplier; finite and nonnegative."""
+    relighting_ambient: float = 0.0
+    """RTX Lambert ambient radiance; finite and nonnegative."""
+    relighting_blend: float = 1.0
+    """RTX Lambert blend factor in ``[0, 1]``."""
+    use_normal_confidence: bool = True
+    """Weight RTX Lambert relighting by authored normal confidence."""
+    relighting_min_confidence: float = 0.25
+    """Minimum authored-normal confidence in ``[0, 1]`` when confidence weighting is enabled."""
+    proxy_sigma_scale: float = 1.0
+    """Proxy ellipsoid radius in Gaussian sigmas for RTX secondary/GI proxies."""
+    raster_proxy_fraction: float = 0.0
+    """Inclusion probability in ``[0, 1]`` for ``hybrid_ray_tracing`` secondary proxies."""
+    proxy_min_opacity: float = 0.05
+    """Minimum effective opacity in ``[0, 1]`` for RTX secondary/GI proxies."""
+    split_glass_paths: bool = True
+    """Trace separate reflection and refraction glass branches in ``ray_tracing`` DLSS RR."""
+    use_shadow_threshold: bool = False
+    """Enable Gaussian shadow hit-count cutoff when ``num_shadow_bounce > 0``."""
+    num_shadow_bounce: int = 0
+    """Maximum contributing splats a shadow ray may traverse (0 disables cutoff)."""
+    use_trace_threshold: bool = True
+    """Enable ``ray_tracing`` splat traversal limits on primary/secondary segments."""
+    num_primary_bounce: int = 0
+    """Maximum contributing splats per primary ray segment (0 disables limit)."""
+    num_secondary_bounce: int = 1
+    """Maximum contributing splats per secondary ray segment (0 disables limit)."""
+    use_first_splat_ray_origin: bool = False
+    """Launch shadow and diffuse indirect rays from the nearest primary splat in ``ray_tracing``."""
+
+    @property
+    def uses_ray_tracing(self) -> bool:
+        """Whether the configured approach uses DexSim's RTX Gaussian pipeline."""
+        return self.approach in {"hybrid_ray_tracing", "ray_tracing"}
 
     def __post_init__(self) -> None:
+        bool_fields = (
+            "enabled",
+            "apply_display_srgb",
+            "enable_render_profiler",
+            "indirect_lighting_enabled",
+            "use_normal_confidence",
+            "split_glass_paths",
+            "use_shadow_threshold",
+            "use_trace_threshold",
+            "use_first_splat_ray_origin",
+        )
+        for name in bool_fields:
+            if type(getattr(self, name)) is not bool:
+                raise TypeError(
+                    f"Gaussian boolean flags must be booleans; got invalid {name}."
+                )
+        if type(self.approach) is not str or self.approach not in _GAUSSIAN_APPROACHES:
+            choices = ", ".join(repr(item) for item in _GAUSSIAN_APPROACHES)
+            raise ValueError(
+                f"Unsupported Gaussian approach {self.approach!r}; expected one of {choices}."
+            )
         if (
-            type(self.enabled) is not bool
-            or type(self.apply_display_srgb) is not bool
-            or type(self.enable_render_profiler) is not bool
+            type(self.shading_mode) is not str
+            or self.shading_mode not in _GAUSSIAN_SHADING_MODES
         ):
-            raise TypeError("Gaussian enable flags must be booleans.")
+            choices = ", ".join(repr(item) for item in _GAUSSIAN_SHADING_MODES)
+            raise ValueError(
+                f"Unsupported Gaussian shading_mode {self.shading_mode!r}; expected one of {choices}."
+            )
         if self.lod_mode not in {"disabled", "dynamic_hierarchy"}:
             raise ValueError("Unsupported Gaussian lod_mode.")
         for name in (
@@ -367,22 +466,75 @@ class GaussianRenderCfg:
             "resource_attribute_budget_mb",
             "workspace_memory_budget_mb",
             "workspace_slot_count",
+            "capture_memory_limit_bytes",
             "lod_max_nodes_per_camera",
+            "num_shadow_bounce",
+            "num_primary_bounce",
+            "num_secondary_bounce",
         ):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError(f"Gaussian {name} must be a nonnegative integer.")
-        if (
-            not math.isfinite(self.lod_target_pixel_size)
-            or self.lod_target_pixel_size <= 0
+        for name in ("lod_target_pixel_size", "proxy_sigma_scale"):
+            value = getattr(self, name)
+            if not _is_finite_real(value) or float(value) <= 0.0:
+                raise ValueError(f"{name} must be finite and positive.")
+        for name in (
+            "min_projected_radius_px",
+            "relighting_intensity",
+            "relighting_ambient",
         ):
-            raise ValueError("lod_target_pixel_size must be finite and positive.")
+            value = getattr(self, name)
+            if not _is_finite_real(value) or float(value) < 0.0:
+                raise ValueError(f"{name} must be finite and nonnegative.")
+        for name in (
+            "relighting_blend",
+            "relighting_min_confidence",
+            "raster_proxy_fraction",
+            "proxy_min_opacity",
+        ):
+            value = getattr(self, name)
+            if not _is_finite_real(value) or not 0.0 <= float(value) <= 1.0:
+                raise ValueError(f"{name} must be finite and in [0, 1].")
+        if (
+            not _is_finite_real(self.depth_opacity_threshold)
+            or not 0.0
+            < float(self.depth_opacity_threshold)
+            <= _GAUSSIAN_DEPTH_OPACITY_MAX
+        ):
+            raise ValueError(
+                "depth_opacity_threshold must be finite and in (0, 1 - 1e-4]."
+            )
+        if self.shading_mode == "approximate_lambert" and not self.uses_ray_tracing:
+            raise ValueError(
+                "shading_mode='approximate_lambert' requires approach='hybrid_ray_tracing' or 'ray_tracing'."
+            )
+        if self.indirect_lighting_enabled and not self.uses_ray_tracing:
+            raise ValueError(
+                "indirect_lighting_enabled requires approach='hybrid_ray_tracing' or 'ray_tracing'."
+            )
+        if self.lod_mode == "dynamic_hierarchy" and self.uses_ray_tracing:
+            raise ValueError(
+                "Gaussian RTX approaches require lod_mode='disabled' (flat PLY assets only)."
+            )
+        if self.raster_proxy_fraction > 0.0 and self.approach != "hybrid_ray_tracing":
+            raise ValueError(
+                "Nonzero raster_proxy_fraction requires approach='hybrid_ray_tracing'."
+            )
+        if self.use_first_splat_ray_origin and self.approach != "ray_tracing":
+            raise ValueError(
+                "use_first_splat_ray_origin requires approach='ray_tracing'."
+            )
 
     def apply(self, world_config: object) -> None:
         """Configure the native World before startup; require APIs only when enabled.
 
         Args:
             world_config: Native DexSim WorldConfig to configure before creation.
+
+        Raises:
+            RuntimeError: If the installed DexSim build lacks Gaussian rendering support.
+            NotImplementedError: If requested DexSim 0.7.0+ options are unavailable in the SDK.
         """
         self.__post_init__()
         if not self.enabled:
@@ -397,7 +549,34 @@ class GaussianRenderCfg:
         world_config.enable_render_profiler = self.enable_render_profiler
         native.enabled = True
         world_config.raytrace_config.output_srgb = self.apply_display_srgb
-        native.approach = dexsim.GaussianRenderApproach.RASTER_CUDA
+
+        approach_enum = dexsim.GaussianRenderApproach
+        native_approach = None
+        for attr in _GAUSSIAN_APPROACHES[self.approach]:
+            native_approach = getattr(approach_enum, attr, None)
+            if native_approach is not None:
+                break
+        if native_approach is None:
+            raise NotImplementedError(
+                f"Gaussian approach {self.approach!r} requires DexSim 0.7.0+."
+            )
+        native.approach = native_approach
+
+        shading_enum = getattr(dexsim, "GaussianShadingMode", None)
+        shading_attr = _GAUSSIAN_SHADING_MODES[self.shading_mode]
+        native_shading = (
+            getattr(shading_enum, shading_attr, None)
+            if shading_enum is not None
+            else None
+        )
+        if native_shading is None:
+            if self.shading_mode != "captured_sh":
+                raise NotImplementedError(
+                    f"Gaussian shading_mode {self.shading_mode!r} requires DexSim 0.7.0+."
+                )
+        elif hasattr(native, "shading_mode"):
+            native.shading_mode = native_shading
+
         native.lod_mode = (
             dexsim.GaussianLodMode.DISABLED
             if self.lod_mode == "disabled"
@@ -411,5 +590,35 @@ class GaussianRenderCfg:
             "lod_max_nodes_per_camera",
         ):
             setattr(native, name, getattr(self, name))
-        native.lod_target_pixel_size = self.lod_target_pixel_size
+        native.lod_target_pixel_size = float(self.lod_target_pixel_size)
+        if hasattr(native, "min_projected_radius_px"):
+            native.min_projected_radius_px = float(self.min_projected_radius_px)
+
+        optional_v07_fields: dict[str, object] = {
+            "depth_opacity_threshold": (float(self.depth_opacity_threshold), 0.5),
+            "capture_memory_limit_bytes": (self.capture_memory_limit_bytes, 0),
+            "indirect_lighting_enabled": (self.indirect_lighting_enabled, False),
+            "relighting_intensity": (float(self.relighting_intensity), 1.0),
+            "relighting_ambient": (float(self.relighting_ambient), 0.0),
+            "relighting_blend": (float(self.relighting_blend), 1.0),
+            "use_normal_confidence": (self.use_normal_confidence, True),
+            "relighting_min_confidence": (float(self.relighting_min_confidence), 0.25),
+            "proxy_sigma_scale": (float(self.proxy_sigma_scale), 1.0),
+            "raster_proxy_fraction": (float(self.raster_proxy_fraction), 0.0),
+            "proxy_min_opacity": (float(self.proxy_min_opacity), 0.05),
+            "split_glass_paths": (self.split_glass_paths, True),
+            "use_shadow_threshold": (self.use_shadow_threshold, False),
+            "num_shadow_bounce": (self.num_shadow_bounce, 0),
+            "use_trace_threshold": (self.use_trace_threshold, True),
+            "num_primary_bounce": (self.num_primary_bounce, 0),
+            "num_secondary_bounce": (self.num_secondary_bounce, 1),
+            "use_first_splat_ray_origin": (self.use_first_splat_ray_origin, False),
+        }
+        for name, (value, default) in optional_v07_fields.items():
+            if hasattr(native, name):
+                setattr(native, name, value)
+            elif value != default:
+                raise NotImplementedError(
+                    f"GaussianRenderCfg.{name} requires DexSim 0.7.0+."
+                )
         world_config.gaussian_config = native

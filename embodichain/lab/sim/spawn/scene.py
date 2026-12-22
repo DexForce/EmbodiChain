@@ -662,6 +662,7 @@ class SpawnScene:
             raise RuntimeError("Spawn scene must be materialized before binding.")
 
         self._restore_material_assignments()
+        pending = []
         for uid, declaration in self._assets.items():
             facade = declaration.facade
             if facade is None or not facade.is_declared:
@@ -678,7 +679,40 @@ class SpawnScene:
                 continue
             if not facade._entities:
                 facade.attach_spawn_handles(self.handles(uid))
+            if declaration.kind == "articulation":
+                from ..objects.backends.newton import _requires_mujoco_reset
+
+                if _requires_mujoco_reset(result):
+                    pending.append(facade)
+                    continue
             facade.bind_spawn(result)
+
+        if not pending:
+            return
+        retained = [
+            item.facade
+            for item in self._assets.values()
+            if item.kind == "articulation"
+            and item.facade is not None
+            and item.facade.is_spawn_bound
+        ]
+        if len(pending) == 1 and not retained:
+            pending[0].bind_spawn(result)
+        else:
+            from ..objects.backends.scene import _reset_mujoco_articulations
+
+            # Keep every facade retryable if binding or the shared reset fails.
+            with ExitStack() as bindings:
+                for obj in pending:
+                    bindings.enter_context(obj._spawn_binding(result))
+                # Rebuilds keep existing robots live. Append them after the new
+                # rows to satisfy the complete-world restriction without rehoming.
+                handles = [
+                    handle for obj in (*pending, *retained) for handle in obj._entities
+                ]
+                _reset_mujoco_articulations(
+                    result.create_articulation_batch(handles), pending, None
+                )
 
     def bind_visuals(self) -> None:
         """Bind render companions after physical and sensor metadata is ready."""

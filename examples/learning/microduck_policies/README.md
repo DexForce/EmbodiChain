@@ -8,7 +8,9 @@ actions at 50 Hz. Reports identify the actual DexUni dispatch and SDK version.
 ## Run
 
 Use an EmbodiChain environment with the repository's DexSim wheel and install
-`onnxruntime` and `colorama` in that environment. Video capture also uses
+the matching `embodichain-extensions` package, `onnxruntime` and `colorama`
+in that environment. The [MicroDuck actor](../../../docs/source/resources/models/policy/locomotion.md)
+runs the main and optional fallback graphs and owns LSTM memory. Video capture also uses
 `PyOpenGL`, system FFmpeg and an EGL-capable renderer.
 
 ```bash

@@ -119,13 +119,19 @@ class HeightScanner:
         self.height = torch.empty((num_envs, 187), device=device)
         self._pose = torch.empty((num_envs, 7), device=device)
         self._pose_warp = wp.from_torch(self._pose)
+        from embodichain.utils.cuda_graph import WarpGraphRunner
+
         self._graph = None
         self._scan_stream = wp.Stream(str(device)) if device.type == "cuda" else None
-        self._torch_stream = (
-            wp.stream_to_torch(self._scan_stream)
-            if self._scan_stream is not None
-            else None
+        self._graph_runner = WarpGraphRunner(
+            self._compute_height,
+            device=device,
+            warp_stream=self._scan_stream,
+            enabled=device.type == "cuda",
+            sync_torch_stream=True,
+            launch_on_capture=False,
         )
+        self._torch_stream = self._graph_runner.torch_stream
         if physics_model is not None:
             if physics_state is None:
                 raise ValueError("The physics height scanner requires the model state.")
@@ -146,25 +152,8 @@ class HeightScanner:
         Physics-backed deployments query the global collision heightfield through
         the same Newton BVH ray interface as the reference sensor.
         """
-        if pose.is_cuda:
-            caller = torch.cuda.current_stream(pose.device)
-            self._torch_stream.wait_stream(caller)
-            with (
-                wp.ScopedStream(self._scan_stream),
-                torch.cuda.stream(self._torch_stream),
-            ):
-                self._pose.copy_(pose)
-                if self._graph is None:
-                    self._compute_height()
-                    with wp.ScopedCapture(stream=self._scan_stream) as capture:
-                        self._compute_height()
-                    self._graph = capture.graph
-                else:
-                    wp.capture_launch(self._graph, stream=self._scan_stream)
-            caller.wait_stream(self._torch_stream)
-        else:
-            self._pose.copy_(pose)
-            self._compute_height()
+        self._graph_runner.run(prepare=lambda: self._pose.copy_(pose))
+        self._graph = self._graph_runner.graph
         return self.height
 
     def _compute_height(self) -> None:

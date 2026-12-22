@@ -2,6 +2,7 @@ embodichain.lab.gym.envs.task_program
 =====================================
 
 .. automodule:: embodichain.lab.gym.envs.task_program
+   :no-autosummary:
    :members:
    :no-index:
 

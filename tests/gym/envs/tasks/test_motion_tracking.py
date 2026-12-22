@@ -32,7 +32,10 @@ from embodichain.lab.gym.envs.managers.cfg import ActionTermCfg
 from embodichain.extensions.tasks.locomotion.managers.actions import (
     ReferenceJointPositionAction,
 )
-from embodichain.extensions.tasks.locomotion.tracking._task import MotionTrackingTask
+from embodichain.extensions.tasks.locomotion.tracking._task import (
+    MotionTrackingCfg,
+    MotionTrackingTask,
+)
 
 
 @pytest.mark.subprocess_sim
@@ -191,6 +194,49 @@ def task_and_state():
     return task, state
 
 
+def test_g1_untagged_ppo_and_strided_preview() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import G1MotionCfg
+
+    task, state = task_and_state()
+    legacy = G1MotionCfg._from_options({"observation_noise": False})
+    task.reference_displacement = legacy.reference_displacement
+    shifted = dict(state, pos=state["pos"] + 1)
+    preview = {key: value[:, None] for key, value in state.items()}
+    actor, critic = task.goals(shifted, state, preview)
+    torch.testing.assert_close(actor, critic)
+    torch.testing.assert_close(actor[:, :3], -torch.ones_like(state["pos"]))
+
+    offsets = list(range(0, 50, 5))
+    cfg = G1MotionCfg._from_options(
+        dict(
+            future_offsets=offsets,
+            align_body_velocity_heading=True,
+            reference_displacement=True,
+        )
+    )
+    assert cfg.task.future_offsets == tuple(offsets)
+    assert cfg.task.align_body_velocity_heading
+    for invalid in ((-1, 1), (0, 0), (0, 2, 1), (0, 1.5)):
+        with pytest.raises(ValueError, match="offsets"):
+            MotionTrackingCfg(future_offsets=invalid)
+
+
+def test_heading_alignment_rotates_only_reference_body_velocities() -> None:
+    task, ref = task_and_state()
+    ref["v"][0, 0] = 1
+    ref["w"][0, 0] = 2
+    yaw = ref["rot"].new_tensor([[[0, -1, 0], [1, 0, 0], [0, 0, 1]]])
+    state = dict(ref, rot=yaw, v=ref["v"].roll(1, -1), w=ref["w"].roll(1, -1))
+    raw = task.tracking_errors(state, ref)
+    assert raw["body_lin"].item() > 0 and raw["body_ang"].item() > 0
+    task.cfg.align_body_velocity_heading = True
+    aligned = task.tracking_errors(state, ref)
+    for key in ("body_lin", "body_ang"):
+        torch.testing.assert_close(aligned[key], torch.zeros_like(raw[key]))
+    for key in ("body_pos", "body_ori", "root_pos", "root_ori"):
+        torch.testing.assert_close(aligned[key], raw[key])
+
+
 def test_reference_reward_and_gradient_point_toward_target():
     task, ref = task_and_state()
     action = torch.zeros(1, 1, dtype=torch.float64)
@@ -324,7 +370,7 @@ def test_rotation_error_has_correct_values_and_gradients_near_zero_and_pi(
     )
 
 
-@pytest.mark.parametrize("future_offsets", [(1, 2), (5, 10)])
+@pytest.mark.parametrize("future_offsets", [(1, 2), (5, 10), tuple(range(0, 50, 5))])
 def test_control_uses_next_frame_independent_of_goal_offsets(future_offsets):
     task, _ = task_and_state()
     task.future_offsets = torch.tensor(future_offsets)

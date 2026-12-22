@@ -18,10 +18,8 @@
 
 From the repository root::
 
-    python examples/sim/motion/planners/neural_planner.py --headless \
-        --bundle-path /path/to/nmg-bundle --format weights
-    python examples/sim/motion/planners/neural_planner.py --headless \
-        --device cuda:1 --bundle-path /path/to/nmg-bundle --format weights
+    python examples/sim/motion/planners/neural_planner.py --headless
+    python examples/sim/motion/planners/neural_planner.py --headless --device cuda:1
 """
 
 from __future__ import annotations
@@ -39,11 +37,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--bundle-path",
         default=None,
-        help="Path to an explicit NMG bundle directory or manifest.",
+        help="Optional path to a local NMG ONNX bundle directory or manifest.",
     )
     parser.add_argument(
-        "--format", choices=("weights", "pt2", "onnx"), default="weights"
+        "--pretrained",
+        default=None,
+        help="Pretrained NMG bundle name on Hugging Face (defaults to 'franka').",
     )
+    parser.add_argument("--format", choices=("onnx", "pt2"), default="onnx")
     parser.add_argument(
         "--num-waypoints",
         type=int,
@@ -231,8 +232,8 @@ def play_trajectory(
 
 def main(args: argparse.Namespace | None = None) -> None:
     args = parse_args() if args is None else args
-    if not args.bundle_path:
-        raise ValueError("--bundle-path is required to run NeuralPlanner.")
+    if args.bundle_path and args.pretrained:
+        raise ValueError("Pass at most one of --bundle-path or --pretrained.")
     if args.num_envs != 1:
         raise ValueError("This authored demonstration requires --num-envs 1.")
     if args.num_waypoints < 1:
@@ -241,10 +242,13 @@ def main(args: argparse.Namespace | None = None) -> None:
         raise ValueError("--step-repeat must be at least 1.")
     if args.hold_steps < 0:
         raise ValueError("--hold-steps must be non-negative.")
-    from nmg.integrations.embodichain import register_provider
-
-    register_provider()
-    bundle_path = args.bundle_path
+    provider_cfg = (
+        {"bundle_path": args.bundle_path}
+        if args.bundle_path
+        else {"pretrained": args.pretrained or "franka"}
+    )
+    provider_cfg["format"] = args.format
+    provider_cfg["task_config"] = {"steps_per_goal": 75}
 
     device = args.device or (
         "cuda" if args.physics == "newton" or torch.cuda.is_available() else "cpu"
@@ -300,7 +304,7 @@ def main(args: argparse.Namespace | None = None) -> None:
                     robot_uid=robot.uid,
                     sim_instance_id=sim.instance_id,
                     provider="nmg",
-                    provider_config={"bundle_path": bundle_path, "format": args.format},
+                    provider_config=provider_cfg,
                 )
             )
         )
@@ -349,10 +353,11 @@ def main(args: argparse.Namespace | None = None) -> None:
 
             embed(header="NeuralPlanner example. Press Ctrl+D to exit.")
     finally:
-        if motion_generator is not None:
-            motion_generator.planner.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if motion_generator is not None:
+                motion_generator.planner.close()
+        finally:
+            sim.close()
 
 
 if __name__ == "__main__":

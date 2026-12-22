@@ -574,7 +574,7 @@ class SuiteCfg:
             task = provider.get("task_config", {})
             if not isinstance(task, Mapping):
                 raise TypeError("NMG provider_config.task_config must be a mapping")
-            for field, default in (("goal_capacity", 12), ("steps_per_goal", 30)):
+            for field, default in (("goal_capacity", 12), ("steps_per_goal", 75)):
                 _positive_int(task.get(field), name=f"NMG {field}", default=default)
             for field, default in (
                 ("position_tolerance_m", 0.01),

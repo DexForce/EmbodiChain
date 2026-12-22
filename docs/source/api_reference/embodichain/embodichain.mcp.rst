@@ -78,8 +78,9 @@ ones a deployment enables.
 .. autofunction:: load_capability
 .. autofunction:: run
 
-The DexPilot plugin in ``embodichain/lab/sim/dexsim_session/dexpilot_plugin``
-serves the capability YAMLs as MCP tools through this server.
+The standalone DexPilot plugin in ``dexpilot-plugins/plugins/embodichain``
+supplies capability YAMLs and launches the SDK's MCP server. Other clients can
+pass their own YAML directory with ``--capabilities``.
 
 .. currentmodule:: embodichain.mcp.capabilities
 

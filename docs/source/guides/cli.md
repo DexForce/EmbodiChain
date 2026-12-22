@@ -207,6 +207,7 @@ Discover installed robot families and their supported configurations:
 
 ```bash
 embodichain list-robot
+embodichain list-robot --with-policies
 python -m embodichain list-robot
 embodichain list-robot --help
 ```
@@ -221,6 +222,11 @@ configurations, initializing simulation, or downloading assets.
 | `Control DOF` | Unique independent joints in the default control parts; mimic followers are excluded and overlapping groups count once |
 | `Control Parts` | Default group names and joint counts; `eef (1+1m)` means one independent joint and one mimic follower |
 | `Mimic Joints` | Follower joint names from the default URDF, including passive followers outside the control parts |
+| `Class` | Explicit vendor, morphology, and arm count metadata |
+| `Policies` | Count of registered runnable policies for this robot (`*` marks that a default policy exists) |
+
+Pass `--with-policies` to filter the table to robots with at least one
+registered runnable policy.
 
 `-` means unavailable metadata. `None` in the mimic column means that the
 catalog declares no mimic joints. A count marked `total` includes all joints
@@ -233,7 +239,42 @@ the table width is bounded between 80 and 120 columns.
 `NO_COLOR=1 embodichain list-robot` disables terminal colors.
 
 See {doc}`robot_catalog` for variant selection, DOF examples, third-party
-catalog registration, and the current import paths.
+catalog registration, and the current import paths, and {doc}`policy_playground`
+to inspect or launch policies for a listed robot.
+
+---
+
+(cli-playground)=
+## Playground & Policy Catalog
+
+Discover, inspect, prepare, and run policies bound to integrated robots through
+the unified Playground CLI (`embodichain list-policy` is an alias for
+`embodichain playground list`):
+
+```bash
+# List all registered runnable policies or filter by robot / capability
+embodichain playground list
+embodichain list-policy --robot UnitreeG1
+embodichain playground list --session-ready --json
+
+# Inspect robot binding, timing, DexPilot capability schema, and cache status
+embodichain playground info g1-flat-ppo-newton
+
+# Pre-download and verify local weights
+embodichain playground prepare g1-flat-ppo-newton
+embodichain playground prepare --robot ANYmalC
+
+# Run in interactive viewer (default), WebRTC (--web), or --headless mode
+embodichain playground run g1-flat-ppo-newton
+embodichain playground run --robot ANYmalC
+embodichain playground run anymal-c-newton-velocity --headless --command 0.8 0.0 0.0 --control-steps 200
+embodichain playground run --config my_robot_policy.yaml
+```
+
+Cold `playground list`, `list-policy`, and `playground info --no-cache-check`
+read pure catalog metadata without importing PyTorch, DexSim, or simulation
+modules. See {doc}`policy_playground` for complete workflow details, YAML
+schemas, and DexPilot MCP integration.
 
 ---
 
@@ -441,7 +482,7 @@ In environment code, set
 ``cfg.sim_cfg.profiler`` is configured directly). The profiler remains
 available as ``env._profiler``; call
 ``env._profiler.report()`` to print mid-run. The report is flushed in
-``close()`` **before** ``sim.destroy()`` (which exits the process).
+``env.close()`` before the environment releases its simulation and returns to Python.
 
 The profiler is owned by the simulation layer and can also be used without a
 Gym environment:
@@ -573,9 +614,55 @@ python -m embodichain.learning.rl.train --config embodichain/extensions/tasks/co
 | ``--run`` | ``None`` | Source training run for ``--resume latest`` or ``--resume best``. |
 | ``--resume-scheduler`` | ``restore`` | Continue the saved learning-rate curve. ``restart`` keeps optimizer momentum and starts the curve from the current config's learning rate. |
 
+### Motion tracking workflows
+
+Install the matching official extensions and prepare `LAFAN1G1` under
+`EMBODICHAIN_DATA_ROOT`. The {ref}`DexForce H1 guide <robot-dexforce-h1>`
+covers conversion to `LAFAN1H1`. Run each recipe in a separate directory.
+
+```bash
+TRACK=embodichain/extensions/tasks/configs/tasks/locomotion/tracking
+embodichain train-rl --config "$TRACK/g1_motion/agents/model_based_full.yaml" --output outputs/g1
+embodichain train-rl --config "$TRACK/h1_motion/agents/model_based_full.yaml" --output outputs/h1
+```
+
+The motion workflow uses a single GPU. Select one with `CUDA_VISIBLE_DEVICES`.
+For a short check, append `--num-envs 16 --updates 1 --eval-cap 32`.
+The optional flags below require a workflow recipe.
+
+| Flag | Meaning |
+|---|---|
+| `--output` | New or empty directory. A new run otherwise uses a timestamped directory under `outputs/`. Resuming defaults to the checkpoint directory. |
+| `--updates` | Absolute policy update target within the recipe budget. G1 translates it to collection steps using `workflow.utd`. |
+| `--num-envs` | Override parallel environments. For G1 this sets both physical collection and imagination batch sizes. |
+| `--eval-cap` | Maximum frames per clip during training evaluation, including frame zero. A capped check cannot establish convergence. |
+| `--wm-checkpoint` | Initialize G1 RWM weights from a fitted or online checkpoint. The fixed-model recipe needs this or a resume checkpoint. |
+
+For example, after the one-update H1 check above, continue to update two and
+evaluate its selected policy. Use the saved config to retain batch overrides.
+
+```bash
+embodichain train-rl --config outputs/h1/configs/train.json --run outputs/h1 \
+  --resume latest --updates 2 --eval-cap 32
+embodichain eval-policy outputs/h1 --checkpoint best --control-steps 31
+```
+
+For these workflows `latest.pt` resumes the optimizer and sampler state.
+`last.pt` and `best.pt` contain evaluation weights. G1 restores the learner
+and refills the measured replay buffer. H1 restores its physical rows and
+the full RWM replay when present. Distributed mode, environment profiling
+and scheduler restarts are unsupported for these recipes.
+
+`eval-policy RUN` reads `run-manifest.json` and scores each reference clip
+once from frame zero. Omit `--control-steps` for full evaluation. This headless
+mode uses the saved scene and clip selection. G1 assigns one environment per
+clip. H1 accepts `--num-envs` for evaluation batches. The report under
+`RUN/evaluations/` includes `metrics` and per-clip rows. See
+[model-based RL](../overview/rl/model_based.md) for counter semantics.
+
 ### Resume training
 
-PPO, GRPO, and APG use the same resume arguments:
+For standard runs outside the motion workflows, PPO, GRPO and APG use the same resume arguments:
 
 ```bash
 embodichain train-rl --config train.yaml --resume outputs/source/checkpoints/policy.pt
@@ -670,9 +757,17 @@ can select another repository snapshot; named revisions resolve to one commit
 before the index and model are downloaded. That snapshot must use a supported
 model format and an installed task package.
 
+For the {ref}`DexForce H1 motion policy <robot-dexforce-h1>`,
+prepare the local H1 motion library first. The headless workflow accepts
+a control-step limit per clip. Omit the limit to score all frames.
+
+```bash
+embodichain eval-policy --pretrained dexforce-h1-motion-rwm-dexuni --control-steps 250
+```
+
 The first run downloads only the selected model bundle, then resolves robot
 assets through the existing asset downloader. Later runs reuse downloaded
-files. The published locomotion configs default to `fast-rt`; `--duration 20`
+files. The published velocity tracking configs default to `fast-rt`; `--duration 20`
 bounds a Viewer run. Omit `--viewer` and use `--episodes 1 --num-envs 1` for
 Headless evaluation.
 

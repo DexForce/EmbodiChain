@@ -172,7 +172,7 @@ step physics or establish that the real grasp succeeded:
 The host subsequently passes ``compiled.trajectory`` to the shared
 ``replay_trajectory()`` helper. Its arrival intervals determine the simulation
 steps. The source script shows the complete setup, lift-boundary callback,
-terminal hold and ``run_tutorial()`` resource-cleanup boundary.
+terminal hold and automatic cleanup when the simulation context exits.
 
 Two arms: one HandOver invocation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -456,10 +456,10 @@ It selects the non-neural backend used to construct its
        the tutorial supplies one. Select this explicitly when CUDA-backed
        collision-aware planning is needed.
 
-``NeuralPlanner`` is intentionally not a choice here: it requires a
-tutorial-specific ONNX model and frame configuration rather than being a
-drop-in backend for these examples. For example, the same pose tutorial can
-be run with each supported backend as follows:
+These tutorials omit ``NeuralPlanner`` because it requires a policy and frame
+bindings for the selected robot. See the :doc:`NMG guide </resources/models/policy/nmg>`
+for ONNX and PT2 examples. The commands below run the same pose tutorial
+with each supported backend.
 
 Unless noted below, omitting ``--planner`` selects ``trapezoidal``.
 

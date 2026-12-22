@@ -1,0 +1,8 @@
+schema_version: 1
+id: rp1_loaded_step_up
+robot_id: RoboPartyRP1
+family: onnx_controller
+execution_mode: episodic
+entrypoint: embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter
+roles: {robot: articulation}
+commands: {}

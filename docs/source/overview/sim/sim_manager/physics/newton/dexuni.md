@@ -106,7 +106,7 @@ scene combinations are summarized at the end of this page.
 | Object material settings | Supported | Object-specific elasticity, friction, and damping |
 | GPU execution and CUDA Graphs | Supported | CUDA simulation and repeated execution for compatible scenes |
 | Batched environments | Supported | Independent environments, batched state access, and selected-environment reset |
-| Differentiable rigid dynamics (MuJoCo adjoint) | Supported on CUDA | Analytic backward gradients through rigid controls, contacts, and named physics parameters via `solver_cfg.adjoint` and `requires_grad=True`; see {doc}`runtime_qualification` and {doc}`/overview/rl/model_based` |
+| Differentiable rigid dynamics (MuJoCo adjoint) | Supported on CUDA | Analytic backward gradients through rigid controls, contacts, convex meshes, and 8 named physics parameter groups via `solver_cfg.adjoint` and `requires_grad=True`; see {ref}`dexuni-mujoco-adjoint`, {doc}`runtime_qualification`, and {doc}`/overview/rl/model_based` |
 
 ## Typical applications
 
@@ -191,6 +191,138 @@ scenes that need contact feedback, select `coupling="two_way"`.
 
 Elasticity, friction, and damping belong to the object or articulation material
 configuration. See the asset guides linked above for material settings.
+
+(dexuni-mujoco-adjoint)=
+## Differentiable rigid dynamics (MuJoCo adjoint)
+
+DexUni's `composed` kernel provides a native C++/CUDA analytic adjoint for
+rigid-only scenes that resolve to the `pure_mujoco` execution path. It
+differentiates controls (`target` and/or body `wrench`), contact
+forces/kinematics (including convex hulls), and named physics parameters
+through `Scene.functional_step(..., publish=False)` and
+`Scene.functional_dynamics` (`PureMuJoCoFunctionalDynamics`) without allocating
+Warp tape `.grad` arrays on the Newton model or state.
+
+### Enabling parameters
+
+Enable the adjoint by pairing `NewtonPhysicsCfg(requires_grad=True)` on CUDA
+with `solver_cfg={"solver_type": "dexuni", "adjoint": ...}` (a
+`MuJoCoAdjointCfg` instance or its field mapping). Keep `kernel="composed"`
+(default) and `collision_cfg=None`:
+
+```python
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
+
+physics_cfg = NewtonPhysicsCfg(
+    device="cuda:0",
+    physics_dt=0.01,
+    num_substeps=2,
+    requires_grad=True,
+    solver_cfg={
+        "solver_type": "dexuni",
+        "request_body_acceleration": False,
+        "mujoco_options": {
+            "enable_multiccd": True,  # Required for non-plane convex mesh manifolds.
+            "njmax": 384,             # Rounded up to a multiple of 16 automatically.
+        },
+        "adjoint": {
+            "enabled": True,
+            "precision": "fp32_refined",
+            "refinement_steps": 1,
+            "mesh_contact_mode": "manifold",
+            "unsupported_pair_policy": "warn",
+            "trainable_params": ["body_mass", "dof_damping"],
+            "params_batched": True,
+        },
+    },
+    collision_cfg=None,
+)
+```
+
+For YAML Gym tasks (`DifferentiableEnv`), place the same block under
+`physics_config` and set `env.differentiation.mode: dynamics` (see
+{ref}`rl-differentiable-scene-tasks`). For direct `NewtonBackend` scripts,
+pass DexSim's `MuJoCoAdjointCfg` (with presets `for_rl`, `for_fast_rl`, and
+`for_verification`) directly to `DexUniSolverCfg(adjoint=...)`.
+
+#### `solver_cfg.adjoint` (`MuJoCoAdjointCfg`) parameters
+
+`NewtonPhysicsCfg` forwards every field of `solver_cfg.adjoint` directly to
+DexSim's `MuJoCoAdjointCfg` (whose factory presets `for_rl`, `for_fast_rl`, and
+`for_verification` set the precision, refinement, residual-check, and forward
+CUDA graph defaults):
+
+| Parameter | Default (`MuJoCoAdjointCfg`) | Purpose and selection guidance |
+| :--- | :--- | :--- |
+| `enabled` | `True` | Enable the native C++/CUDA analytic adjoint. Requires `requires_grad=True` on CUDA and `pure_mujoco` dispatch. |
+| `precision` | `"fp32_refined"` | Backward linear-solve and VJP precision: `"fp32_refined"` (FP64 Hessian + FP32 Cholesky + FP64 refinement + FP32 VJP; recommended RL default), `"fp32"` (end-to-end FP32; highest throughput), `"mixed"` (FP64 Hessian/Cholesky + FP32 VJP), or `"fp64"` (full FP64 reference accuracy). |
+| `refinement_steps` | `1` | Non-negative FP64 iterative-refinement steps used by `"fp32_refined"` (`0` in `for_fast_rl` and `for_verification`). |
+| `check_residual` | `False` | Check linear-solve residual during backward and flag failing worlds with `residual_check_failed` (`True` in `for_verification`). |
+| `max_contacts` | `None` | Per-world differentiable contact buffer capacity (`None` follows solver capacity). Overflow marks the world invalid (`max_contacts_exceeded`). |
+| `mesh_contact_mode` | `"manifold"` | Convex-hull mesh contact VJP mode: `"manifold"` (default; full closed-form vertex-face, clipped/skew edge-edge, and parallel-face VJP), `"face_following"` (lightweight supporting-face normal rotation VJP), or `"invalid"` (disable mesh VJP and mark contacting worlds invalid, zero-seed safe). |
+| `unsupported_pair_policy` | `"warn"` | Build-time static check on potentially colliding geom pairs outside adjoint coverage or non-plane mesh pairs missing `enable_multiccd=True`: `"warn"` (`UserWarning`), `"raise"` (`ValueError`), or `"ignore"`. |
+| `trainable_params` | `()` | Sequence of whole physics parameter groups exposed as differentiable tensors. Supported keys: scalar per-entity `body_mass`, `dof_damping`, `actuator_kp`, `actuator_kv`, `geom_friction`; 2-element per-entity `pair_friction`, `pair_solref`, `geom_solref`. |
+| `params_batched` | `False` | Allocate `trainable_params` per world `(num_envs, ...)` when `True` or shared across worlds when `False`. |
+| `use_forward_cuda_graph` | `True` | Capture the adjoint's own forward CUDA graph independently of `NewtonPhysicsCfg.use_cuda_graph` (`False` in `for_verification`). |
+| `use_tiled_linalg` / `use_split_vjp` | `True` / `True` | Enable tiled CUDA linear algebra and split VJP kernels in the backward pass. |
+| `allow_free_flight` / `allow_impedance_ramp` / `allow_joint_limits` / `allow_clamped_actuators` | All `True` | Regime guards. Setting any flag to `False` marks worlds entering that regime invalid with the corresponding reason bit instead of differentiating through it. |
+| `normal_mode` / `normal_eps` | `"exact"` / `1e-3` | Contact normal derivative policy (`"exact"`, `"frozen"`, `"regularized"`, `"frozen_below_eps"`) and positive regularization threshold. |
+| `parallel_capsule_freeze` / `parallel_eps` | `False` / `1.2e-3` | Freeze contact-normal derivatives for near-parallel capsule-capsule contacts below `parallel_eps`. |
+| `clamp_kv_exact` | `True` | Exact derivative handling when actuator velocity-gain clamping is active. |
+
+#### Related `NewtonPhysicsCfg` and `mujoco_options` settings
+
+| Parameter | Default / requirement | Effect on the adjoint |
+| :--- | :--- | :--- |
+| `NewtonPhysicsCfg.requires_grad` | Must be `True` | Enables functional stepping and disables Newton's outer `use_cuda_graph`; the adjoint keeps Warp model `.grad` buffers unallocated and owns its forward graph. |
+| `NewtonPhysicsCfg.dexuni_mujoco_joints_per_arena` | `None` | Optional explicit count of all joints per arena (including fixed and free joints) to force rigid ownership onto MuJoCo when automatic dispatch would split. |
+| `solver_cfg.request_body_acceleration` | `True` (set `False` when unused) | Setting `False` skips unnecessary post-constraint RNE body-acceleration work during differentiable rollouts. |
+| `mujoco_options["njmax"]` | Auto-aligned to a multiple of 16 | Dense constraint rows per world. EmbodiChain rounds `njmax` up to a multiple of 16 (default budget `4 * max(nconmax or 64, max_contacts or 0) + 128`, aligned to 16) so padded and unpadded MuJoCo Warp constraint arrays share one stride across worlds. Increase explicitly for contact-dense scenes. |
+| `mujoco_options["nconmax"]` | `None` (`max(64, 8 * shapes)`) | Contact point budget per world; increase for dense contact scenes so neither forward contacts nor `max_contacts` overflow. |
+| `mujoco_options["enable_multiccd"]` | `False` (set `True` for non-plane meshes) | Generates up to 4 contact points per convex pair. Required for multi-point manifolds on non-plane convex mesh pairs (`sphere`/`capsule`/`cylinder`/`box`/`mesh` vs `mesh`); omitting it triggers `mesh_contact_without_multiccd` under `unsupported_pair_policy`. |
+| `mujoco_options["use_mujoco_contacts"]` | Must remain `True` | Native MuJoCo collision detection is required; external Newton contacts (`False`) are rejected. |
+| `mujoco_options["update_data_interval"]` | Must remain `1` | Required by the adjoint validator. |
+| `mujoco_options["solver"]` / `integrator` / `cone` | `"newton"` / `"implicitfast"` / pyramidal | Required solver, integrator, and friction cone. |
+| `mujoco_options["iterations"]` / `ls_iterations` | Model / MuJoCo defaults (`100` / `50`) | Higher forward convergence improves implicit-differentiation stationarity accuracy on stiff contacts. |
+
+### Supported scope and boundaries
+
+- **Scene and solver requirements.** CUDA only (`use_mujoco_cpu=False`),
+  rigid-only `pure_mujoco` dispatch, dense MuJoCo Warp constraints
+  (`nv <= 60`), native MuJoCo contacts (no speculative contacts),
+  `mjSOL_NEWTON` + `mjINT_IMPLICITFAST` + `mjCONE_PYRAMIDAL`, zero fluid
+  density/viscosity, and `noslip_iterations == 0`.
+- **Joints and actuators.** At most one joint per movable body: standalone
+  6-DOF `free` trees, `hinge`, and `slide` joints (with joint limits and
+  passive `dof_damping`). Actuators must be stateless fixed-gain joint
+  actuators (`mjTRN_JOINT`, `mjDYN_NONE`, `mjGAIN_FIXED`, `mjBIAS_NONE` or
+  `mjBIAS_AFFINE`, never targeting free joints); external body `wrench` inputs
+  are also differentiable.
+- **Contact coverage.** Supports `condim` in `{1, 3}` across 11 primitive
+  pairs (`plane`/`sphere` vs `sphere`/`capsule`/`cylinder`/`box`,
+  `capsule`-`capsule`, `capsule`-`box`, `box`-`box`) plus 6 convex mesh pairs
+  (`plane`/`sphere`/`capsule`/`cylinder`/`box`/`mesh` vs `mesh`, enabled by
+  default via `mesh_contact_mode="manifold"`).
+- **Validity diagnostics and zero-seed safety.** Forward stepping stays finite
+  even when a world encounters an uncovered contact or capacity overflow.
+  `FunctionalSolverState.history` exposes `"contacts"`, substep-aggregated
+  `"adjoint_valid"` (`bool[num_envs]`), and `"adjoint_invalid_reason"`
+  (`int32[num_envs]` bitmask, decodable with
+  `dexsim.engine.newton_physics.decode_adjoint_invalid_reason`).
+  `DifferentiableContactView.from_state(state)` exposes the same flags
+  alongside differentiable `dist`, `pos`, `frame`, `normal`, `force`,
+  `normal_force`, and `tangent_force`. Invalid worlds are zero-seed safe:
+  masking their loss to zero keeps shared policy and parameter gradients finite
+  while unmasked invalid rows fail loudly with `NaN`.
+- **Current limitations.** Fixed-root articulations lowered to mocap
+  bodies (`nmocap > 0`), sparse constraint matrices (`nv > 60`), elliptic
+  friction cones, `condim` in `{4, 6}`, collider pairs (`capsule-cylinder`,
+  `cylinder-cylinder`, `cylinder-box`, `ellipsoid-*`, `hfield-*`), equalities
+  (`neq > 0`, including mimic/connect/weld), tendons (`ntendon > 0`), stateful
+  actuator activations (`na > 0`), `dof_frictionloss`, passive `jnt_stiffness`,
+  `body_gravcomp` / `jnt_actgravcomp`, polynomial stiffness/damping, flex or
+  plugins, external Newton collision pipelines, and any deformable/particle/fluid
+  content.
 
 ## Composed kernel limitations
 

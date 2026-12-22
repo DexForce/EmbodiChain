@@ -123,6 +123,15 @@ class _CollisionBatches:
         )
         if self.stream is not None:
             wp.synchronize_device(checker.device)
+        from embodichain.utils.cuda_graph import WarpGraphRunner
+
+        self._graph_runner = WarpGraphRunner(
+            self._run,
+            device=checker.device,
+            warp_stream=self.stream,
+            enabled=bool(self.stream is not None and checker._use_cuda_graph),
+            launch_on_capture=True,
+        )
 
     def _run(self):
         from embodichain.compute.geometry._warp.batch_contact_query import (
@@ -267,23 +276,19 @@ class _CollisionBatches:
             checker._max_effective_tolerance = max(
                 checker._max_effective_tolerance, float(tolerance.max())
             )
+
             # Solvers may temporarily borrow external CUDA streams. Own this
             # query's stream through assignment, capture, launch and readback.
             # Inputs have already crossed a measured CPU boundary above.
-            with self.wp.ScopedStream(self.stream, sync_enter=False):
+            def _prepare_batch() -> None:
                 self.state.body_q.assign(packed.reshape(-1, 7))
                 self.tolerance.assign(tolerance.astype(np.float32))
-                if self.graph is None:
-                    self._run()
-                    if self.stream is not None and checker._use_cuda_graph:
-                        self.wp.synchronize_stream(self.stream)
-                        with self.wp.ScopedCapture(stream=self.stream) as capture:
-                            self._run()
-                        self.graph = capture.graph
-                        self.wp.capture_launch(self.graph, stream=self.stream)
-                else:
-                    self.wp.capture_launch(self.graph, stream=self.stream)
-                summary = self.output.numpy()
+
+            summary = self._graph_runner.run(
+                prepare=_prepare_batch,
+                post=self.output.numpy,
+            )
+            self.graph = self._graph_runner.graph
             for row in rows:
                 if (
                     math.isfinite(summary[row, 2])
@@ -318,6 +323,10 @@ class _CollisionBatches:
 
     def close(self):
         with self.wp.ScopedStream(getattr(self, "stream", None), sync_enter=False):
+            runner = getattr(self, "_graph_runner", None)
+            if runner is not None:
+                runner.reset()
+                self._graph_runner = None
             self.graph = self.contacts = self.pipeline = self.state = self.model = None
             for name in ("explicit", "active", "tolerance", "output", "empty_count"):
                 setattr(self, name, None)

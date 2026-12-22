@@ -60,7 +60,6 @@ from embodichain.lab.scripts.run_task import (
     discover_task_packages,
     execute_init_hooks,
 )
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.motion.expansion.real2sim_collision import (
     BoxCollisionBody,
     SampledRobotCollisionChecker,
@@ -462,8 +461,7 @@ def prepare(source_directory: Path, output: Path) -> None:
         execution_policy="execution_policy.yaml",
     )
     write_yaml(output / "task.qualification.yaml", task)
-    env = make_environment(output / "task.qualification.yaml")
-    try:
+    with make_environment(output / "task.qualification.yaml") as env:
         env.reset(seed=0, options={"save_data": False})
         target = env.unwrapped
         bodies = tuple(
@@ -661,9 +659,6 @@ def prepare(source_directory: Path, output: Path) -> None:
                 calibration=calibration,
             ),
         )
-    finally:
-        env.unwrapped.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def main() -> None:

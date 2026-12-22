@@ -35,10 +35,7 @@ from embodichain.lab.sim.dexsim_session.capabilities import (
 )
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples/sim/dexsim_session"
-PLUGIN = (
-    Path(__file__).resolve().parents[2]
-    / "embodichain/lab/sim/dexsim_session/dexpilot_plugin/capabilities"
-)
+CAPABILITIES = Path(__file__).resolve().parents[1] / "fixtures/dexsim_session"
 
 _PICK = {
     "schema_version": 1,
@@ -234,7 +231,7 @@ def test_commands_reach_only_the_capability_that_attached(tmp_path, monkeypatch)
 @pytest.mark.parametrize(
     "name, adapter",
     [
-        (PLUGIN / "ur5_pgi_pick_place.yaml", "skills:AtomicSkillAdapter"),
+        (CAPABILITIES / "ur5_pgi_pick_place.yaml", "skills:AtomicSkillAdapter"),
         (EXAMPLES / "rp1_loaded_step_up.yaml", "rp1:RP1ClipAdapter"),
     ],
 )
