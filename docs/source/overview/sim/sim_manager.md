@@ -193,8 +193,9 @@ For changes to older scripts, see the
 ## Configuration
 
 Use {class}`SimulationManagerCfg` to select the backend before constructing
-the manager. This example makes DexUni explicit. It advances ten arenas
-together, using ten solver substeps per 10 ms physics step.
+the manager. Specify `num_envs` and all subsequent arguments by name.
+This example runs ten arenas together with DexUni, using ten solver substeps
+per 10 ms physics step.
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
@@ -229,8 +230,6 @@ below lists SDK defaults. Omitting `physics_cfg` entirely still selects
 | `scene_node_capacity` | `int` \| `None` | `None` | Optional DexSim scene-node allocation capacity. `None` keeps the native default. |
 | `render_cfg` | `RenderCfg` | `RenderCfg()` | The rendering configuration parameters. |
 | `gpu_id` | `int` | `0` | Rendering GPU index; also resolves an unindexed CUDA compute device. |
-| `thread_mode` | `ThreadMode` | `RENDER_SHARE_ENGINE` | The threading mode for the simulation engine. |
-| `cpu_num` | `int` | `1` | The number of CPU threads to use for the simulation engine. |
 | `num_envs` | `int` | `1` | The number of parallel environments (arenas) to simulate. |
 | `arena_space` | `float` | `5.0` | The distance between each arena when building multiple arenas. |
 | `device` | `str` \| `torch.device` \| `None` | `None` | Optional explicit compute-device override. When omitted, the selected physics config keeps its backend default. |

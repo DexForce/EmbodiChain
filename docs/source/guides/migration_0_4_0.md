@@ -19,6 +19,30 @@ These changes apply to EmbodiChain's simulation manager. DexSim's native
 World methods and object-specific operations such as `sensor.destroy()`
 retain their own contracts.
 
+## Remove thread settings from `SimulationManagerCfg`
+
+Remove `thread_mode` and `cpu_num` from constructor calls and saved
+`SimulationManagerCfg` dictionaries. EmbodiChain uses DexSim's default
+`RENDER_SHARE_ENGINE` mode and keeps the native CPU thread budget at `1`.
+If you used the previous defaults, no replacement settings are needed.
+Custom values no longer have an equivalent in `SimulationManagerCfg`.
+
+The first five parameters (`width`, `height`, `headless`, `render_cfg` and
+`gpu_id`) still accept positional arguments. Pass `num_envs` and all later
+parameters by keyword so old thread settings cannot become arena settings.
+
+```python
+from embodichain.lab.sim import SimulationManagerCfg
+
+# 0.3.x positional call
+# SimulationManagerCfg(1280, 720, True, None, 0, ThreadMode.RENDER_SHARE_ENGINE, 1, 4)
+
+cfg = SimulationManagerCfg(width=1280, height=720, headless=True, num_envs=4)
+```
+
+Code that creates `dexsim.WorldConfig` directly can still use its native
+thread settings.
+
 ## Keep native views inside the simulation lifetime
 
 Move the **work** into a function if it holds native materials, cameras,
