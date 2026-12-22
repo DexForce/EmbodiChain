@@ -145,6 +145,7 @@
   "seed": [
    777
   ],
+  "gym_config": null,
   "pass_count": 205,
   "extra_checkpoints_after_pass": 2
  },
