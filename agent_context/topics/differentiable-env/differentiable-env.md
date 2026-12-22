@@ -77,7 +77,13 @@ Kuka-Allegro hand tasks under `manipulation/dexterous/`) are listed with their
 config directories in `docs/source/overview/rl/model_based.md` under "Isaac Lab
 task ports"; task-owned state (keys, obstacles, target banks, image encoders)
 lives in the task state, and per-deployment configs (`env.clamp.yaml`,
-`env.play.yaml`, `env.bound_charge.yaml`) are selected through `catalog.yaml`.
+`env.play.yaml`, `env.bound_charge.yaml`, `env.isaaclab_reward.yaml`) are
+selected through `catalog.yaml`. The default rewards are smooth versions of the
+Isaac Lab rewards; `env.extensions.isaaclab_reward` switches a task to the
+Isaac Lab reward itself and changes nothing else (PPO reference,
+`agents/ppo.isaaclab_reward.yaml`). The Franka drawer deployment also sets
+`env.extensions.isaaclab_action`, because that reward is written for the
+slowly moving arm target of the Isaac Lab task.
 A termination has no reward gradient, so pure APG does not see what a
 terminated episode loses; a `bound_charge` deployment prices the bound with
 `bound_charge` from `tasks/utils/smooth_reward.py`

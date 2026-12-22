@@ -1,0 +1,52 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole/env.isaaclab_reward.yaml
+  exp_name: diff_cartpole_ppo_isaaclab_reward
+  num_envs: 4096
+  device: cuda:0
+  seed: 0
+  iterations: 100
+  buffer_size: 32
+  headless: true
+  enable_eval: true
+  eval_freq: 3276800
+  num_eval_envs: 64
+  num_eval_episodes: 64
+  eval_seed: 777
+  save_frequency_updates: 10
+policy:
+  name: actor_critic
+  actor_obs_normalization: true
+  critic_obs_normalization: true
+  initial_action_std: 0.6
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes: [256, 128]
+      activation: elu
+      last_activation: tanh
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes: [256, 128]
+      activation: elu
+algorithm:
+  name: ppo
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0005
+    schedule: adaptive
+    desired_kl: 0.015
+    minimum_learning_rate: 1.0e-05
+    maximum_learning_rate: 0.003
+    n_epochs: 5
+    num_mini_batches: 4
+    batch_size: 8192
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_coef: 0.2
+    ent_coef: 0.005
+    vf_coef: 0.5
+    use_clipped_value_loss: true
+    max_grad_norm: 1.0

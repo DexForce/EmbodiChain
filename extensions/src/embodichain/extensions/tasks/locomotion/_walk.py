@@ -65,9 +65,17 @@ class DiffWalkEnv(DifferentiableEnv):
     """Run toward a far target along world x with a floating-base walker.
 
     A subclass names its URDF, the joints in policy order and the drive target
-    per unit action. An episode starts from the rest pose and ends early when
-    the torso drops below ``FLOOR``. It succeeds when it reaches the time limit
-    at least ``ADVANCE`` metres further along world x than it started.
+    per unit action. An episode starts with every joint within ``RESET_ANGLE``
+    of the rest pose and ``RESET_RATE`` of rest, and ends early when the torso
+    drops below ``FLOOR``. It succeeds when it reaches the time limit at least
+    ``ADVANCE`` metres further along world x than it started.
+
+    ``env.extensions.isaaclab_reward`` selects the reward of the Isaac Lab
+    task. The default reward differs from it in three places, so that it has a
+    gradient where the Isaac Lab reward is flat: the upright bonus is a soft
+    gate, a torso below its standing height is penalized before it reaches
+    ``FLOOR``, and progress weighs ``PROGRESS`` instead of 1. The ant also
+    weighs the joint power differently (``POWER_COST``).
     """
 
     _supports_replay = True
@@ -84,16 +92,20 @@ class DiffWalkEnv(DifferentiableEnv):
     FALL_PENALTY: ClassVar[float]
     EFFORT_COST: ClassVar[float]
     POWER_COST: ClassVar[float]
+    #: Weight of the joint power in the Isaac Lab reward.
+    ISAACLAB_POWER_COST: ClassVar[float]
     LIMIT_COST: ClassVar[float]
     LIMIT_START: ClassVar[float]
     TURN_RATE_SCALE: ClassVar[float]
     JOINT_RATE_SCALE: ClassVar[float]
     TARGET: ClassVar[tuple[float, float]] = (1000.0, 0.0)
-    #: Weight of the speed towards the target. Isaac Lab divides the distance
-    #: covered in one control step by the physics step, which is half of it.
+    #: Weight of the speed towards the target in the default reward.
     PROGRESS: ClassVar[float] = 2.0
-    #: Distance along world x that counts as running, 1 m/s over the episode.
+    #: Distance along world x that counts as running, about 1 m/s over the episode.
     ADVANCE: ClassVar[float] = 15.0
+    #: Largest reset offset of a joint angle [rad] and of a joint rate [rad/s].
+    RESET_ANGLE: ClassVar[float] = 0.2
+    RESET_RATE: ClassVar[float] = 0.1
 
     def _setup_scene(self, **kwargs: Any) -> None:
         if self.cfg.sim_cfg.ground_plane_attrs is None:
@@ -151,6 +163,9 @@ class DiffWalkEnv(DifferentiableEnv):
         # A host float: reading a tensor element is not allowed in a captured step.
         self._stand_height = float(home[0, 2])
         self._home = home
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
+        )
 
     def _initial_physical_state(
         self,
@@ -158,9 +173,18 @@ class DiffWalkEnv(DifferentiableEnv):
         rng: torch.Generator | None,
         base: FunctionalSolverState,
     ) -> FunctionalSolverState | None:
-        del ids, rng, base
-        # Isaac Lab resets the walkers to the rest pose without randomization.
-        return self._functional_state_from_mujoco(self._home.clone())
+        del ids, base
+        # Isaac Lab offsets every joint angle and rate uniformly at reset and
+        # clamps the angles to the joint range. The root starts at rest.
+        draw = torch.rand(
+            (self.num_envs, 2, len(self.JOINTS)), device=self.device, generator=rng
+        )
+        offset = 2.0 * draw - 1.0
+        home = self._home.clone()
+        angle = home[:, self._qadr] + self.RESET_ANGLE * offset[:, 0]
+        home[:, self._qadr] = angle.clamp(self._lo, self._hi)
+        home[:, self._dadr] = self.RESET_RATE * offset[:, 1]
+        return self._functional_state_from_mujoco(home)
 
     def _initial_task_state(
         self, ids: torch.Tensor, rng: torch.Generator | None
@@ -241,19 +265,29 @@ class DiffWalkEnv(DifferentiableEnv):
         fell = height < self.FLOOR
         steps = task["steps"] + 1.0
         timeout = steps >= self.max_episode_steps
-        upright = soft_gate(rot[:, 2, 2], 0.93, 1.0)
         power = (action * x[:, self._dadr] * self._gear).abs().sum(1)
         over = ((joint.abs() - self.LIMIT_START) / (1.0 - self.LIMIT_START)).relu()
-        score = (
-            self.PROGRESS * progress
-            + self.ALIVE * (~fell).float()
-            - self.ALIVE * soft_bound(height, self._stand_height, self.FLOOR)
-            + 0.1 * upright
-            + 0.5 * (heading / 0.8).clamp_max(1.0)
-        )
+        if self._isaaclab_reward:
+            power_cost = self.ISAACLAB_POWER_COST
+            score = (
+                progress
+                + self.ALIVE * (~fell).float()
+                + 0.1 * (rot[:, 2, 2] > 0.93).float()
+                + 0.5 * (heading / 0.8).clamp_max(1.0)
+            )
+        else:
+            power_cost = self.POWER_COST
+            upright = soft_gate(rot[:, 2, 2], 0.93, 1.0)
+            score = (
+                self.PROGRESS * progress
+                + self.ALIVE * (~fell).float()
+                - self.ALIVE * soft_bound(height, self._stand_height, self.FLOOR)
+                + 0.1 * upright
+                + 0.5 * (heading / 0.8).clamp_max(1.0)
+            )
         cost = (
             self.EFFORT_COST * action.square().sum(1)
-            + self.POWER_COST * power
+            + power_cost * power
             + self.LIMIT_COST * (over * self._gear).sum(1)
         )
         reward = (score - cost) * self._control_dt - self.FALL_PENALTY * fell.float()

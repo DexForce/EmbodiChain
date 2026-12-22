@@ -109,6 +109,7 @@ class DiffHumanoidEnv(DiffWalkEnv):
     FALL_PENALTY = 1.0
     EFFORT_COST = 0.01
     POWER_COST = 0.005
+    ISAACLAB_POWER_COST = 0.005
     LIMIT_COST = 0.25
     LIMIT_START = 0.98
     TURN_RATE_SCALE = 0.25

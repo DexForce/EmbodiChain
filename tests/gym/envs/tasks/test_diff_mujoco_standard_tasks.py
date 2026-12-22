@@ -23,6 +23,7 @@ import math
 import inspect
 import os
 from pathlib import Path
+from typing import Any
 import subprocess
 import sys
 
@@ -225,9 +226,56 @@ TASK_CONFIGS = (
     ),
 )
 
+# Deployments that train PPO on the reward of the Isaac Lab task.
+_ISAACLAB_REWARD_ENV = "env.isaaclab_reward.yaml"
+_ISAACLAB_REWARD_TASKS = (
+    ("DiffCartPole-v1", TASKS_ROOT / "classic_control" / "diff_cartpole"),
+    (
+        "DiffCartPoleShowcase-v1",
+        TASKS_ROOT / "classic_control" / "diff_cartpole_showcase",
+    ),
+    (
+        "DiffCartDoublePendulum-v1",
+        TASKS_ROOT / "classic_control" / "diff_double_pendulum",
+    ),
+    ("DiffAnt-v1", TASKS_ROOT / "locomotion" / "diff_ant"),
+    ("DiffHumanoid-v1", TASKS_ROOT / "locomotion" / "diff_humanoid"),
+    ("DiffOpenArmDrawer-v1", TASKS_ROOT / "manipulation" / "diff_openarm_drawer"),
+    ("DiffFrankaDrawer-v1", TASKS_ROOT / "manipulation" / "diff_franka_drawer"),
+    ("DiffSo101Keyboard-v1", TASKS_ROOT / "manipulation" / "diff_so101_keyboard"),
+    (
+        "DiffAllegroReorient-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_allegro_reorient",
+    ),
+    (
+        "DiffShadowReorient-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_shadow_reorient",
+    ),
+    (
+        "DiffKukaAllegroLift-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_lift",
+    ),
+    (
+        "DiffKukaAllegroReorient-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_kuka_allegro_reorient",
+    ),
+)
+# Tasks whose two rewards coincide until a hard event of the Isaac Lab reward
+# occurs, which a short random rollout does not reach.
+_ISAACLAB_REWARD_EVENT_ONLY = frozenset(
+    {
+        "DiffShadowReorient-v1",
+        "DiffKukaAllegroLift-v1",
+        "DiffKukaAllegroReorient-v1",
+    }
+)
+
 # An entry may name the deployment config it checks; the default is env.yaml.
 TASK_PARAMS = tuple(
     entry if len(entry) == 4 else (*entry, "env.yaml") for entry in TASK_CONFIGS
+) + tuple(
+    (env_id, task_dir, ("ppo.isaaclab_reward",), _ISAACLAB_REWARD_ENV)
+    for env_id, task_dir in _ISAACLAB_REWARD_TASKS
 )
 
 _FIXED_BASE_TASKS = frozenset(
@@ -427,6 +475,59 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     ), (result.stdout + result.stderr)
 
 
+def _check_isaaclab_reward_changes_the_reward_only(
+    env: Any, device: torch.device, *, expect_change: bool
+) -> None:
+    """Replay one rollout with and without the option and compare everything but the reward."""
+    assert env._isaaclab_reward is True
+    env.reset(seed=11)
+    snap_t, snap_m = env.capture_checkpoint_state()
+    act_dim = env.single_action_space.shape[-1]
+    actions = torch.empty((6, 8, act_dim), device=device).uniform_(-0.25, 0.25)
+
+    def _rollout(option: bool) -> list[tuple[torch.Tensor, ...]]:
+        env._isaaclab_reward = option
+        steps = []
+        with torch.no_grad():
+            env.restore_checkpoint_state(tuple(t.clone() for t in snap_t), snap_m)
+            for t in range(6):
+                obs, rew, terminated, truncated, _ = env.step(actions[t])
+                steps.append((obs, terminated, truncated, rew))
+        return steps
+
+    with_option, without = _rollout(True), _rollout(False)
+    for chosen, default in zip(with_option, without):
+        # A replay repeats the observation up to the rounding of the contact
+        # solver, whose warm start is not part of the checkpoint state.
+        assert torch.allclose(chosen[0], default[0], rtol=0.0, atol=1e-5)
+        assert torch.equal(chosen[1], default[1])
+        assert torch.equal(chosen[2], default[2])
+        assert bool(torch.isfinite(chosen[3]).all())
+    if expect_change:
+        assert any(not torch.equal(a[3], b[3]) for a, b in zip(with_option, without))
+
+
+def _check_franka_arm_target_moves_once_per_control_step(
+    env: Any, device: torch.device
+) -> None:
+    """The Isaac Lab action moves the arm target 1% of the way to the action per step."""
+    clamp = env._clamp
+    env.reset(seed=11)
+    start = clamp.view.qpos(env._state)[:, clamp.qadr[:7]].clone()
+    action = torch.zeros((env.num_envs, 8), device=device)
+    action[:, 0], action[:, 3], action[:, 7] = 1.0, -3.0, -1.0
+    with torch.no_grad():
+        env.step(action)
+    # An action of 1 asks for the upper end of the middle 90% of the range; one
+    # below -1 counts as -1.
+    middle = 0.5 * (clamp.lower + clamp.upper)
+    reach = 0.45 * (clamp.upper - clamp.lower)
+    aim = middle + reach * action[:, :7].clamp(-1.0, 1.0)
+    expected = (0.01 * aim + 0.99 * start).clamp(middle - reach, middle + reach)
+    assert torch.allclose(env._task_state["arm_target"], expected, atol=1e-6)
+    assert env.max_episode_steps == 960
+
+
 def _exercise_standard_diff_mujoco_task_gpu(
     env_id: str,
     task_dir: Path,
@@ -461,6 +562,16 @@ def _exercise_standard_diff_mujoco_task_gpu(
         raise
     try:
         device = torch.device(env.device)
+
+        if env_file == _ISAACLAB_REWARD_ENV:
+            # The Isaac Lab rewards have hard conditions, which a two-point
+            # difference steps across, so this deployment gets its own check.
+            _check_isaaclab_reward_changes_the_reward_only(
+                env, device, expect_change=env_id not in _ISAACLAB_REWARD_EVENT_ONLY
+            )
+            if env_id == "DiffFrankaDrawer-v1":
+                _check_franka_arm_target_moves_once_per_control_step(env, device)
+            return
 
         # 1. Multi-step central FD directional gradient check along gradient direction.
         env.reset(seed=11)

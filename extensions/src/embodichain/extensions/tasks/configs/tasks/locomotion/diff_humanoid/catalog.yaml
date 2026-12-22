@@ -10,3 +10,6 @@ deployments:
   dynamics:
     config: env.yaml
     note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.
+  isaaclab_reward:
+    config: env.isaaclab_reward.yaml
+    note: Same task trained on the reward of the Isaac Lab task instead of the smooth default; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

@@ -129,6 +129,10 @@ class DiffSo101KeyboardEnv(DifferentiableEnv):
     arm. A key is typed when it travels through the middle of its stroke, and
     Backspace erases the last character. An episode succeeds when the typed
     buffer equals the target string.
+
+    The default reward adds credit for the travel of the next key to the Isaac
+    Lab reward and uses smooth versions of its joint power and speed limit
+    terms. ``env.extensions.isaaclab_reward`` selects the Isaac Lab reward.
     """
 
     _supports_replay = True
@@ -268,6 +272,9 @@ class DiffSo101KeyboardEnv(DifferentiableEnv):
         self._bank: dict[str, torch.Tensor] | None = None
         self._fresh: dict[str, torch.Tensor] = {}
         self._scene_of: tuple[torch.Tensor, tuple[torch.Tensor, ...]] | None = None
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
+        )
 
     # ------------------------------------------------------------------
     # Arm kinematics and keyboard geometry
@@ -658,22 +665,35 @@ class DiffSo101KeyboardEnv(DifferentiableEnv):
 
         progress = (prefix > task["high"]).float() - (prefix < task["low"]).float()
         complete = (buffer == target).all(1)
-        travel = self._next_key_potential(
-            target, buffer, after, low, level
-        ) - self._next_key_potential(target, typed, before, low, level)
         torque = (self._kp * (task["command"] - q) - self._kd * v).clamp(
             -self._effort, self._effort
         )
-        power = ((torque * v).square() + 1e-12).sqrt().sum(1)
         speed = v.abs().amax(1)
-        too_fast = _soft_gate(speed / self.SPEED_LIMIT, 1.0, 1.1)
-        reward = 0.04 * (
-            travel
-            + 2.0 * progress.squeeze(1)
-            + 50.0 * complete
-            - 0.0005 * power
-            - 10.0 * too_fast
-        )
+        if self._isaaclab_reward:
+            # Isaac Lab reward: no credit for key travel, absolute joint power, and
+            # a hard speed limit penalty that is left out on the time-limit step.
+            power = (torque * v).abs().sum(1)
+            power = torch.where(power.isfinite(), power, torch.zeros_like(power))
+            timeout = task["steps"][:, 0] + 1.0 >= self.max_episode_steps
+            reward = 0.04 * (
+                2.0 * progress.squeeze(1)
+                + 50.0 * complete
+                - 0.0005 * power
+                - 10.0 * ((speed > self.SPEED_LIMIT) & ~timeout)
+            )
+        else:
+            travel = self._next_key_potential(
+                target, buffer, after, low, level
+            ) - self._next_key_potential(target, typed, before, low, level)
+            power = ((torque * v).square() + 1e-12).sqrt().sum(1)
+            too_fast = _soft_gate(speed / self.SPEED_LIMIT, 1.0, 1.1)
+            reward = 0.04 * (
+                travel
+                + 2.0 * progress.squeeze(1)
+                + 50.0 * complete
+                - 0.0005 * power
+                - 10.0 * too_fast
+            )
         abnormal = (speed > self.SPEED_LIMIT) | (task["load"][:, 0] > self.FORCE_LIMIT)
 
         next_task = {

@@ -79,9 +79,13 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
     orientation each time the cube comes within 0.2 rad of the current one. Start
     and target orientations are turns about the x and y axes, as in that task.
     The episode ends when the cube leaves the hand. An episode counts as a success
-    when at least three targets are reached and the cube is never dropped. The
-    reward is that of the source task with one term added, a constant for each
-    control step the cube stays in the hand.
+    when at least three targets are reached and the cube is never dropped.
+
+    The default reward differs from the source reward in three places: the
+    bonus for a reached target is paid as credit for getting close to it, a
+    constant is added for each control step the cube stays in the hand, and the
+    sum is scaled by the control step. ``env.extensions.isaaclab_reward``
+    selects the reward of the Isaac Lab direct task.
     """
 
     _supports_replay = True
@@ -168,6 +172,9 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
         self._cube_start = new(self._CUBE_START)
         self._home = new([self._HOME.get(j, 0.0) for j in joints])
         self._tip_signs = new(self._TIP_QUAT_SIGNS).view(1, -1, 1)
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
+        )
 
     def _initial_physical_state(
         self,
@@ -288,17 +295,28 @@ class DiffAllegroReorientEnv(DifferentiableEnv):
         done = terminated | truncated
         near = (angle < self._REACHED).detach()
         hit = near & ~done
-        # Credit for getting close to the target, completed when it is reached.
-        closeness = torch.where(
-            hit, torch.ones_like(angle), soft_gate(angle, 0.4, self._REACHED)
-        )
-        reward = (
-            (angle + 0.1).reciprocal()
-            + 250.0 * (closeness - soft_gate(before, 0.4, self._REACHED))
-            - 10.0 * distance
-            - 0.0002 * action.square().sum(dim=1)
-            + self._HELD * (~terminated).float()
-        ) / 30.0
+        if self._isaaclab_reward:
+            # Reward of the Isaac Lab direct task. The bonus is also paid on the
+            # step that ends an episode, and the sum is not scaled by the control
+            # step.
+            reward = (
+                (angle + 0.1).reciprocal()
+                + 250.0 * (angle <= self._REACHED).float()
+                - 10.0 * distance
+                - 0.0002 * action.square().sum(dim=1)
+            )
+        else:
+            # Credit for getting close to the target, completed when it is reached.
+            closeness = torch.where(
+                hit, torch.ones_like(angle), soft_gate(angle, 0.4, self._REACHED)
+            )
+            reward = (
+                (angle + 0.1).reciprocal()
+                + 250.0 * (closeness - soft_gate(before, 0.4, self._REACHED))
+                - 10.0 * distance
+                - 0.0002 * action.square().sum(dim=1)
+                + self._HELD * (~terminated).float()
+            ) / 30.0
 
         reached = task["reached"] + hit.long()
         next_task = {

@@ -1,0 +1,58 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/diff_ant/env.isaaclab_reward.yaml
+  exp_name: diff_ant_ppo_isaaclab_reward
+  seed: 0
+  device: cuda:0
+  num_envs: 4096
+  iterations: 1000
+  total_timesteps: 131072000
+  buffer_size: 32
+  enable_eval: false
+  eval_freq: 0
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 777
+  save_freq: 0
+  save_frequency_updates: 25
+policy:
+  name: actor_critic
+  actor_obs_normalization: false
+  critic_obs_normalization: false
+  initial_action_std: 1.0
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 400
+      - 200
+      - 100
+      activation: elu
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 400
+      - 200
+      - 100
+      activation: elu
+algorithm:
+  name: ppo
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0005
+    batch_size: 32768
+    num_mini_batches: 4
+    n_epochs: 5
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_coef: 0.2
+    ent_coef: 0.0
+    vf_coef: 1.0
+    max_grad_norm: 1.0
+    use_clipped_value_loss: true
+    schedule: adaptive
+    desired_kl: 0.01
+    minimum_learning_rate: 1.0e-05
+    maximum_learning_rate: 0.01

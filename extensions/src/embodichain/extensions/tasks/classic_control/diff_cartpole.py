@@ -54,6 +54,10 @@ class DiffCartPoleEnv(DifferentiableEnv):
     Ported from the Isaac Lab v3 CartPole formulation onto the managed
     :class:`DifferentiableEnv` contract so ``embodichain train-rl`` runs paired
     CG-SHAC, eager SHAC, AHAC, and PPO on the exact same scene.
+
+    The default reward adds a smooth penalty for approaching the end of the
+    rail to the Isaac Lab reward. ``env.extensions.isaaclab_reward`` leaves it
+    out.
     """
 
     _supports_replay = True
@@ -100,6 +104,9 @@ class DiffCartPoleEnv(DifferentiableEnv):
             [1.0, math.pi / 4.0, 0.5, math.pi / 4.0],
             dtype=torch.float32,
             device=self.device,
+        )
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
         )
 
     def _initial_physical_state(
@@ -178,8 +185,10 @@ class DiffCartPoleEnv(DifferentiableEnv):
         angle = torch.atan2(torch.sin(raw_angle), torch.cos(raw_angle))
         term = x.abs() > self.CART_LIMIT
         penalty = angle.square() + 0.01 * speed.abs() + 0.005 * omega.abs()
-        edge = (x.abs() / self.CART_LIMIT).clamp(0.0, 1.0).square()
-        reward = (1.0 - 3.0 * term.float() - penalty - edge) / 60.0
+        reward = 1.0 - 3.0 * term.float() - penalty
+        if not self._isaaclab_reward:
+            reward = reward - (x.abs() / self.CART_LIMIT).clamp(0.0, 1.0).square()
+        reward = reward / 60.0
 
         truncated = torch.zeros_like(term)
         success = (~term) & (angle.abs() < 0.25)
