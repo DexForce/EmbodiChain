@@ -273,9 +273,14 @@ class NeuralPlanner(BasePlanner):
         reference = self.robot.get_link_pose(
             binding.reference_link or spec.reference_link, env_ids=rows, to_matrix=True
         )
-        world_from_reference = _rigid(
-            reference, device=self.device, name="reference frame"
-        ) @ _pose_matrix(spec.reference_offset, self.device)
+        world_from_link = _rigid(reference, device=self.device, name="reference frame")
+        link_from_reference = _pose_matrix(spec.reference_offset, self.device)
+        if binding.reference_offset is not None:
+            link_from_reference = (
+                _pose_matrix(binding.reference_offset, self.device)
+                @ link_from_reference
+            )
+        world_from_reference = world_from_link @ link_from_reference
         runtime_tcp = _rigid(solver.get_tcp(), device=self.device, name="solver TCP")
         runtime_from_policy = (
             torch.linalg.inv(runtime_tcp)
