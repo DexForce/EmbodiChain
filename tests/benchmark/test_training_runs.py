@@ -58,26 +58,46 @@ def _write_run(
     processes: list[tuple[float, str, dict[int, float]]],
     evaluations: dict[int, tuple[str, int]],
     exit_code: int,
+    budget: int = 10_000,
+    resumed_from: dict[str, int] | None = None,
 ) -> None:
     """Write the files one training run leaves behind, with controlled times.
 
     Args:
         run: Run directory.
         processes: ``(start time, output directory, {step: save time})`` of
-            every training process.
+            every training process. Like the trainer, a process that saved
+            nothing leaves an empty ``checkpoints`` directory and no configs.
         evaluations: ``{step: (output directory of the checkpoint, successes)}``.
         exit_code: Exit code of the last training process.
+        budget: Training budget in steps (one update collects 100).
+        resumed_from: ``{output directory: step}`` of the processes whose
+            start names the checkpoint they resumed from.
     """
+    train_config = {
+        **_TRAIN_CONFIG,
+        "trainer": {**_TRAIN_CONFIG["trainer"], "iterations": budget // 100},
+    }
     starts = []
     for start, output, saved in processes:
-        starts.append({"epoch": start, "code": {"commit": "abc"}, "machine": {}})
+        starts.append(
+            {
+                "epoch": start,
+                "resumed_from_step": (resumed_from or {}).get(output),
+                "code": {"commit": "abc"},
+                "machine": {},
+            }
+        )
+        checkpoints = run / "outputs" / output / "checkpoints"
+        checkpoints.mkdir(parents=True)
+        os.utime(checkpoints, (start + 1.0, start + 1.0))
+        if not saved:
+            continue
         configs = run / "outputs" / output / "configs"
-        configs.mkdir(parents=True)
-        (configs / "train.yaml").write_text(yaml.safe_dump(_TRAIN_CONFIG))
+        configs.mkdir()
+        (configs / "train.yaml").write_text(yaml.safe_dump(train_config))
         (configs / "gym.yaml").write_text(yaml.safe_dump(_GYM_CONFIG))
         os.utime(configs / "train.yaml", (start + 1.0, start + 1.0))
-        checkpoints = run / "outputs" / output / "checkpoints"
-        checkpoints.mkdir()
         for step, time in saved.items():
             path = checkpoints / f"stub_step_{step}.pt"
             torch.save({"metadata": {"action_space": {"shape": [1]}}}, path)
@@ -161,6 +181,7 @@ def test_record_of_run_that_never_passes_ends_with_its_budget(tmp_path: Path) ->
         processes=[(1000.0, "stub_a", {100: 1010.0, 200: 1020.0})],
         evaluations={100: ("stub_a", 0), 200: ("stub_a", 204)},
         exit_code=0,
+        budget=200,
     )
 
     record = build_record([tmp_path], pass_count=205, extra_checkpoints=2)
@@ -169,6 +190,91 @@ def test_record_of_run_that_never_passes_ends_with_its_budget(tmp_path: Path) ->
     assert record["held_after_pass"] is None
     assert record["end"] == "budget"
     assert record["last"]["success"] == 204
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "successes", "expected"),
+    [
+        # An interrupted trainer exits with 0 as well; 300 of 10,000 steps.
+        (0, [0, 0, 0], "stopped_before_pass"),
+        (1, [0, 0, 0], "failed"),
+        # Crashed before the two evaluations the stop rule asks for.
+        (1, [0, 0, 250], "failed"),
+        # The rule was met; what the training did afterwards is not the run.
+        (1, [250, 250, 250], "stopped_after_pass"),
+        (-15, [0, 0, 250], "stopped_after_pass"),
+    ],
+)
+def test_record_end_tells_a_stopped_run_from_a_failed_one(
+    tmp_path: Path, exit_code: int, successes: list[int], expected: str
+) -> None:
+    saved = {100: 1010.0, 200: 1020.0, 300: 1030.0}
+    _write_run(
+        tmp_path,
+        processes=[(1000.0, "stub_a", saved)],
+        evaluations={
+            step: ("stub_a", success) for step, success in zip(saved, successes)
+        },
+        exit_code=exit_code,
+    )
+
+    record = build_record([tmp_path], pass_count=205, extra_checkpoints=2)
+
+    assert record["end"] == expected
+
+
+def test_record_keeps_the_last_checkpoint_of_a_run_resumed_at_its_budget(
+    tmp_path: Path,
+) -> None:
+    # The training had finished; the resumed process trained nothing and saved
+    # step 200 once more under the same file name.
+    _write_run(
+        tmp_path,
+        processes=[
+            (1000.0, "stub_a", {100: 1010.0, 200: 1020.0}),
+            (2000.0, "stub_b", {200: 2030.0}),
+        ],
+        evaluations={100: ("stub_a", 0), 200: ("stub_a", 204)},
+        exit_code=0,
+        budget=200,
+        resumed_from={"stub_b": 200},
+    )
+
+    record = build_record([tmp_path], pass_count=205, extra_checkpoints=2)
+
+    assert [t["step"] for t in record["tests"]] == [100, 200]
+    assert [t["train_seconds"] for t in record["tests"]] == [10.0, 20.0]
+    assert record["untested_checkpoint_steps"] == []
+    assert record["checkpoints_after_last_test"] == 0
+    assert record["segments"][1]["resumed_from_step"] == 200
+    assert record["end"] == "budget"
+
+
+def test_record_counts_processes_that_ended_before_their_first_checkpoint(
+    tmp_path: Path,
+) -> None:
+    _write_run(
+        tmp_path,
+        processes=[
+            (1000.0, "stub_a", {}),
+            (2000.0, "stub_b", {100: 2010.0, 200: 2020.0}),
+            (3000.0, "stub_c", {}),
+        ],
+        evaluations={100: ("stub_b", 0), 200: ("stub_b", 10)},
+        exit_code=1,
+    )
+
+    record = build_record([tmp_path], pass_count=205, extra_checkpoints=2)
+
+    assert [s["output_dir"] for s in record["segments"]] == [
+        "outputs/stub_a",
+        "outputs/stub_b",
+        "outputs/stub_c",
+    ]
+    assert [s["last_checkpoint_step"] for s in record["segments"]] == [None, 200, None]
+    assert [t["train_seconds"] for t in record["tests"]] == [10.0, 20.0]
+    assert record["segments"][2]["exit_code"] == 1
+    assert record["end"] == "failed"
 
 
 @pytest.mark.parametrize(
@@ -279,6 +385,8 @@ def _stub_run(
                 arguments[i + 1] for i, a in enumerate(arguments) if a == "--sweep"
             ]
             for checkpoint in arguments[1 : arguments.index("--out-dir")]:
+                # Like the real tool, which runs in the run directory.
+                assert (run / checkpoint).is_file(), checkpoint
                 stem = Path(checkpoint).stem
                 for sweep in sweeps:
                     group, factors = sweep.split("=")
@@ -288,6 +396,8 @@ def _stub_run(
                     success = successes[run_one.step_of(Path(checkpoint)) // 100 - 1]
                     (out / f"{stem}.json").write_text(json.dumps({"success": success}))
         stdout = ""
+        if tool == "collect_run" and arguments[0] == "start":
+            seen["start"] = arguments
         if tool == "collect_run" and arguments[0] == "last":
             last = max((run / "tests").glob("*.json"), key=run_one.step_of)
             stdout = f"{checkpoints / last.stem}.pt\n"
@@ -315,9 +425,11 @@ def test_run_one_stops_training_after_pass_and_sweeps_its_last_checkpoint(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Passes at the third of ten checkpoints while the training is running.
+    run = tmp_path / "run with spaces"
+    run.mkdir()
     result = _stub_run(
         monkeypatch,
-        tmp_path,
+        run,
         [0, 100, 210, 190, 220, 230, 240, 250, 255, 256],
         ["--friction", "--test-gpu", "2"],
         training_finished=False,
@@ -350,6 +462,7 @@ def test_run_one_resumes_from_the_checkpoint_with_the_most_steps(
 
     assert result["training"][-2] == "--resume"
     assert Path(result["training"][-1]).name == "stub_step_1000.pt"
+    assert result["start"][-2:] == ["--resumed-from", result["training"][-1]]
     assert result["tests"] == [100 * (index + 1) for index in range(12)]
     assert result["beyond"] == [] and result["sweep"] == []
 
@@ -392,6 +505,34 @@ def test_trainer_log_summary_leaves_out_updates_after_the_last_evaluation(
     assert summarize_files(events)["steps"] == 4000
 
 
+def test_trainer_log_summary_takes_the_skipped_total_from_the_last_process(
+    tmp_path: Path,
+) -> None:
+    from torch.utils.tensorboard import SummaryWriter
+
+    # The directory of the second process sorts before the one of the first.
+    for directory, first_time, skipped in (
+        ("b_first", 100.0, 1),
+        ("a_second", 500.0, 3),
+    ):
+        writer = SummaryWriter(str(tmp_path / directory))
+        for index in range(2):
+            wall_time = first_time + 10.0 * index
+            writer.add_scalar("charts/SPS", 0.0, 1000 * (index + 1), walltime=wall_time)
+            writer.add_scalar(
+                "train/num_skipped_updates",
+                skipped,
+                1000 * (index + 1),
+                walltime=wall_time,
+            )
+        writer.close()
+
+    summary = summarize_files(sorted(tmp_path.rglob("events.out.tfevents.*")))
+
+    assert summary["segments"] == 2
+    assert summary["skipped"] == 3
+
+
 def _record(
     method: dict[str, Any],
     seed: int,
@@ -416,7 +557,7 @@ def _record(
         ],
         "first_pass": passed and {"step": passed[0], "train_seconds": passed[1]},
         "held_after_pass": None,
-        "trainer_log": {"sps": 1000.0, "skipped": 0},
+        "trainer_log": {"sps": 1000.0, "skipped": 0, "clipped": 0.25},
         "whole_run_steps_per_s": 500.0,
         "sweeps": {
             "body_mass": [
@@ -506,6 +647,7 @@ def test_summary_measures_methods_over_the_same_step_range(tmp_path: Path) -> No
     assert by_run["APG", 1]["first_pass_step_M"] == ""
     # 256 -> 192 of 256 within +-20% is a drop of 25 points; x1.5 is outside.
     assert by_run["PPO", 0]["worst_drop_within_20pct_pts"] == pytest.approx(25.0)
+    assert by_run["PPO", 0]["clipped_grad_max"] == 0.25
     apg_summary = summarize_runs.method_summary(rows)[1]
     assert (apg_summary["seeds"], apg_summary["passed"]) == (2, 1)
     assert apg_summary["last_rate_pct"] == pytest.approx((75.0, 50.0, 100.0))

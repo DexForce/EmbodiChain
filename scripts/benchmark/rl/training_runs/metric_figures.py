@@ -24,6 +24,7 @@ From run records (``collect_run``), one panel per task:
     Success rate against training time.
 ``robustness.png``
     Success rate of the last checkpoint against the body-mass scale factor.
+    Every other swept parameter group gets ``robustness_<group>.png``.
 
 The line is the mean over the seeds of a method and the band their range,
 from the latest first evaluation to the latest last evaluation of the seeds.
@@ -57,6 +58,11 @@ METHOD_COLORS = dict(
     zip(METHOD_ORDER, ("#257de0", "#f47230", "#00b894", "#7a4fd0", "#b8860b"))
 )
 _OTHER_METHOD = "#5c6670"
+#: Axis label of the robustness figure per swept parameter group.
+_SWEEP_LABELS = {
+    "body_mass": "body-mass scale factor",
+    "geom_friction": "friction scale factor",
+}
 _FORWARD, _BACKWARD = "#b8860b", "#7a4fd0"
 #: One hue from light to dark for an ordered series.
 _RAMP = ("#bda9ef", "#9a78e2", "#7446cc", "#4a2591")
@@ -230,24 +236,34 @@ def draw_run_figures(runs: Mapping[str, Mapping[str, Any]], out: Path) -> list[P
                 ax.set_ylabel("Success rate (%)", color=_INK, fontsize=13.5)
         written.append(_finish(fig, layout, out / f"{name}.png"))
 
-    swept: dict[str, dict[str, list[Mapping[str, Any]]]] = {}
-    for task, methods in tasks.items():
-        for method, seeds in methods.items():
-            with_sweep = [seed for seed in seeds if "body_mass" in seed["sweeps"]]
-            if with_sweep:
-                swept.setdefault(task, {})[method] = with_sweep
-    if swept:
+    groups = sorted(
+        {
+            group
+            for methods in tasks.values()
+            for seeds in methods.values()
+            for seed in seeds
+            for group in seed["sweeps"]
+        },
+        key=lambda group: (group != "body_mass", group),
+    )
+    for group in groups:
+        swept: dict[str, dict[str, list[Mapping[str, Any]]]] = {}
+        for task, methods in tasks.items():
+            for method, seeds in methods.items():
+                with_sweep = [seed for seed in seeds if group in seed["sweeps"]]
+                if with_sweep:
+                    swept.setdefault(task, {})[method] = with_sweep
         fig, panels, layout = _grid(len(swept), _method_handles(swept))
         for index, (ax, (task, methods)) in enumerate(zip(panels, swept.items())):
             _panel(ax, _task_title(task))
             for method, seeds in methods.items():
                 color = METHOD_COLORS.get(method, _OTHER_METHOD)
-                factors = seeds[0]["sweeps"]["body_mass"][0]
+                factors = seeds[0]["sweeps"][group][0]
                 stack = np.stack(
                     [
-                        seed["sweeps"]["body_mass"][1]
+                        seed["sweeps"][group][1]
                         for seed in seeds
-                        if np.array_equal(seed["sweeps"]["body_mass"][0], factors)
+                        if np.array_equal(seed["sweeps"][group][0], factors)
                     ]
                 )
                 if len(stack) > 1:
@@ -263,10 +279,12 @@ def draw_run_figures(runs: Mapping[str, Mapping[str, Any]], out: Path) -> list[P
                 ax.plot(factors, stack.mean(0), color=color, lw=2.0, zorder=4)
             ax.set_ylim(-4, 104)
             ax.set_yticks([0, 20, 40, 60, 80, 100])
-            ax.set_xlabel("body-mass scale factor", color=_INK, fontsize=13.5)
+            label = _SWEEP_LABELS.get(group, f"{group} scale factor")
+            ax.set_xlabel(label, color=_INK, fontsize=13.5)
             if index % min(4, len(swept)) == 0:
                 ax.set_ylabel("Success rate (%)", color=_INK, fontsize=13.5)
-        written.append(_finish(fig, layout, out / "robustness.png"))
+        name = "robustness" if group == "body_mass" else f"robustness_{group}"
+        written.append(_finish(fig, layout, out / f"{name}.png"))
     return written
 
 
@@ -364,7 +382,7 @@ def draw_engine_figures(
         left.minorticks_off()
         left.set_ylabel("Steps per second", color=_INK, fontsize=13.5)
 
-        _panel(right, f"{title}, {envs:,} environments")
+        _panel(right, f"{title}, {envs:,} envs")
         reference = _spread([r["steps_per_s"] / 1e3 for r in rows[envs]["forward"]])
         ends = [lengths[0], lengths[-1]]
         right.fill_between(
@@ -404,7 +422,7 @@ def draw_engine_figures(
         ax.set_yscale("log")
         ax.minorticks_off()
         ax.set_xlabel("rollout length (steps)", color=_INK, fontsize=13.5)
-        ax.set_ylabel("Peak GPU memory (MiB)", color=_INK, fontsize=13.5)
+        ax.set_ylabel("PyTorch peak memory (MiB)", color=_INK, fontsize=13.5)
         written.append(_finish(fig, layout, out / "memory.png"))
 
     gradient = next(

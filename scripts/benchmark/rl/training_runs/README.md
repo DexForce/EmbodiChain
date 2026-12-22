@@ -4,7 +4,7 @@ One training run is one task, one method and one seed, in a directory of its own
 
 `scripts/benchmark/rl/differentiable_rl.py` trains every run to the end and evaluates one checkpoint. This package evaluates every checkpoint instead, which gives the success-rate curve against environment steps and against training time, the steps and time to the first pass, and a run that ends early once it has passed. Both evaluate with `embodichain.learning.rl.evaluation.evaluate_episodes`.
 
-All commands run from the repository root in the environment that trains (`import embodichain` works). `summarize_runs` and `metric_figures` need only NumPy and Matplotlib.
+All commands run from the repository root in the environment that trains (`import embodichain` works); `metric_figures` also needs Matplotlib. `summarize_runs` and `metric_figures` read only the records, so they can run on another machine than the one that trained.
 
 ## Rules of a benchmark run
 
@@ -23,7 +23,7 @@ All commands run from the repository root in the environment that trains (`impor
 
 ```bash
 python -m scripts.benchmark.rl.training_runs.run_one runs/cartpole/apg_s0 \
-  --agent extensions/src/embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole/agents/apg.yaml \
+  --agent embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole/agents/apg.yaml \
   --seed 0 --checkpoint-steps 524288
 ```
 
@@ -31,13 +31,15 @@ python -m scripts.benchmark.rl.training_runs.run_one runs/cartpole/apg_s0 \
 
 | Option | Effect |
 |---|---|
-| `--resume` | Continue an interrupted run in the same directory from its last checkpoint. Steps and training time carry on; evaluated checkpoints are not evaluated again. |
+| `--resume` | Continue an interrupted run in the same directory from its last checkpoint. Steps and training time carry on; evaluated checkpoints are not evaluated again. For a run whose training had already finished, the trainer starts once more without training, and the missing evaluations, the sweep and the record are made. |
 | `--test-gpu N` | Run the evaluations on another GPU. Without it they share the GPU with the training and slow it down. |
 | `--friction` | Sweep every friction coefficient as well as every body mass (tasks with contact). |
 | `--sweep GROUP=F1,F2,...` | Sweep these parameter groups and factors instead. |
 | `--no-sweep` | Skip the parameter sweep. |
 | `--extra-checkpoints K` | Evaluate `K` checkpoints after the first passing one before stopping (default 2). |
 | `--pass-count N` | Successes at which an evaluation passes (default 205). |
+| `--batch N` | Most checkpoints one evaluation process takes (default 4). |
+| `--poll SECONDS` | Wait between two looks for a new checkpoint (default 20). |
 | `--commit SHA` | Commit to record when the code is not a git checkout. |
 | `-- <arguments>` | Passed on to `python -m embodichain.learning.rl.train`. |
 
@@ -46,9 +48,10 @@ Files in the run directory:
 | File | Written by | Content |
 |---|---|---|
 | `agent.yaml` | `run_one --agent` | The training config of the run. |
-| `start.json` | `collect_run start` | Per training process: start time, commit, uncommitted changes, package versions, GPU model and its load. |
+| `start.json` | `collect_run start` | Per training process: start time, the step of the checkpoint it resumed from, commit, uncommitted changes, package versions, GPU model and its load. |
 | `train.log`, `outputs/<exp_name>_<stamp>/` | the trainer | Log; `checkpoints/<exp_name>_step_<steps>.pt`, `configs/train.yaml`, `configs/gym.yaml`, `logs/<exp_name>/events.out.tfevents.*`. |
 | `tests/<checkpoint>.json` | `score_worlds` | Successes, mean return and mean length of one checkpoint, and success, return and length of every episode. |
+| `tests.log` | `run_one` | Output of the evaluation processes. |
 | `tests_beyond/` | `run_one` | Evaluations of checkpoints saved after the run ended. They are not part of the run. |
 | `train.rc` | `run_one` | Exit code of the training process. |
 | `sweep/<checkpoint>__<group>_x<factor>.json` | `score_worlds --sweep` | The same evaluation with one parameter group scaled. |
@@ -57,9 +60,9 @@ Files in the run directory:
 The steps can be run one at a time:
 
 ```bash
-python -m scripts.benchmark.rl.training_runs.collect_run start <run dir>      # right before the training command
+python -m scripts.benchmark.rl.training_runs.collect_run start <run dir>      # right before the training command; add --resumed-from <checkpoint> when it resumes
 python -m scripts.benchmark.rl.training_runs.score_worlds agent.yaml <checkpoint> ... --out-dir tests
-python -m scripts.benchmark.rl.training_runs.score_worlds agent.yaml <checkpoint> --out-dir sweep --sweep body_mass=0.5,0.75,1.0,1.25,1.5
+python -m scripts.benchmark.rl.training_runs.score_worlds agent.yaml <checkpoint> --out-dir sweep --sweep body_mass=0.5,0.6,0.7,0.8,0.9,1.0,1.1,1.2,1.3,1.4,1.5
 python -m scripts.benchmark.rl.training_runs.collect_run record <run dir>
 ```
 
@@ -77,13 +80,13 @@ The training time of a checkpoint is the time of its file minus the start time o
 | `task_settings` | `num_envs`, `episode_steps`, `physics_dt`, `physics_steps_per_control`, `control_dt` from the two saved configs; `observation_shape`, `action_shape`, `environment`, `gym_config_sha256` from the `metadata` of the last checkpoint. |
 | `train_config` | The whole `configs/train.yaml`. |
 | `steps_per_update`, `budget_steps`, `checkpoint_every_steps`, `trainer_tests_enabled` | Derived from `train_config.trainer`. |
-| `segments` | One entry per training process: `start_epoch`, `exit_code` (`train.rc`), `resumed_from_step`, first and last checkpoint step. A run that was never interrupted has one. |
+| `segments` | One entry per training process: `start_epoch`, `exit_code` (`train.rc`, known for the last process), `resumed_from_step`, first and last checkpoint step (`null` for a process that ended before its first checkpoint). A run that was never interrupted has one. |
 | `tests` | One entry per evaluated checkpoint, by step: `step` (checkpoint file name), `train_seconds` (file time minus process start, plus the time of the checkpoint the process resumed from), `success`, `success_rate`, `mean_return`, `mean_length` (`tests/*.json`). |
-| `test` | `worlds`, `seed`, `pass_count`, `extra_checkpoints_after_pass` of the evaluations. |
+| `test` | `worlds` and `seed` (every value that occurs among the evaluations, so one each), `pass_count`, `extra_checkpoints_after_pass`. |
 | `first_pass` | `step` and `train_seconds` of the first entry of `tests` with `success >= pass_count`, or `null`. |
 | `held_after_pass` | Whether the `extra_checkpoints_after_pass` entries after it passed too; `null` when the run never passed or has fewer entries after it. |
 | `last` | The last entry of `tests`: the checkpoint the run ends with. |
-| `end` | `budget`, `stopped_after_pass`, `stopped_before_pass` or `failed`. |
+| `end` | `budget`: the last evaluated checkpoint is at the training budget. `stopped_after_pass`: the run passed and was stopped, by the rule or from outside. `stopped_before_pass`: it was stopped from outside without a pass. `failed`: the training process ended with an error before the budget and before the stop rule was met. |
 | `untested_checkpoint_steps`, `checkpoints_after_last_test` | Checkpoints before the last evaluated one without an evaluation (should be empty), and the number saved after it. |
 | `trainer_log` | `tb_summary` over the trainer's TensorBoard files up to the last evaluated step: `steps`, `seconds`, `sps` between the first and last log line, `skipped` updates, the largest `nonfinite` and `clipped` action-gradient fractions, `grad_p10`, `grad_p90`, `grad_max` of the action-gradient norm. |
 | `whole_run_steps_per_s` | `last.step / last.train_seconds`; start-up and compilation are included. |
@@ -99,8 +102,8 @@ The training time of a checkpoint is the time of its file minus the start time o
 | Held after the first pass | `held_after_pass` | Table |
 | Area under the success-rate curve | `tests`, over the smallest budget among the methods of a task | Table |
 | Training throughput | `trainer_log.sps`, `whole_run_steps_per_s` | Table |
-| Robustness to a parameter change | `sweeps.body_mass`, `sweeps.geom_friction` | Curve with a band over seeds, `robustness.png`; worst drop within ±20% in the table |
-| Gradient health during training | `trainer_log.skipped`, `nonfinite`, `clipped`, `grad_*` | Per-run CSV |
+| Robustness to a parameter change | `sweeps.<group>` | Curve with a band over seeds: `robustness.png` for `body_mass`, `robustness_<group>.png` for any other group. The table has the worst drop for body-mass factors 0.8 to 1.2 and needs the factors 0.8, 1.0 and 1.2 |
+| Gradient health during training | `trainer_log.skipped`, `nonfinite`, `clipped`, `grad_*` | Per-run CSV (`skipped_updates`, `nonfinite_grad_max`, `clipped_grad_max`, `grad_p10`, `grad_p90`, `grad_max`) |
 | Simulation throughput, forward and with backward | `measure_engine`: `forward`, `both` | Curves, `forward_throughput.png`, `backward_throughput.png` |
 | Memory of a rollout and its backward pass | `measure_engine`: `both.<steps>[].peak_bytes` | Curves, `memory.png` |
 | Gradient against finite differences | `measure_engine --grad-check`: `gradient.<steps>.relative_error` | Curve with a band over environments, `gradient_quality.png` |
@@ -132,4 +135,5 @@ Each process writes the JSON result and a Markdown report next to it. Wall time 
 - The parameter sweep scales every entry of one parameter group of the MuJoCo-Warp differentiable backend. Most tasks declare no physics parameters, so there is no public call for it; `score_worlds.ParameterGroupScale` replaces the parameter binding of the environment's step executor (`env.unwrapped._executor`) for the evaluation and restores it afterwards. Tasks that declare parameters under `env.differentiation.params` can also be evaluated at their bounds with `differentiable_rl.py --eval-ood-corners`.
 - Scaling `body_mass` scales the mass entries. Whether the backend rescales rotational inertia with them is not checked.
 - Peak memory of a training run is not recorded.
+- A run is one training process on one GPU. With distributed training (several ranks) the steps per update and the budget derived from the config would be too small.
 - Up to `--batch` checkpoints are evaluated by one process, so a run can be told to stop a few checkpoints late; their evaluations go to `tests_beyond/` and the record ends at the right checkpoint.

@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Sequence
 import json
+import os
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -331,7 +332,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "seconds": round(time.perf_counter() - started, 1),
             }
             out = args.out_dir / f"{result_name(checkpoint, group, factor)}.json"
-            out.write_text(json.dumps(result), encoding="utf-8")
+            # In one step: run_one reads the directory while this process runs.
+            partial = out.with_name(out.name + ".partial")
+            partial.write_text(json.dumps(result), encoding="utf-8")
+            os.replace(partial, out)
             summary = {
                 key: value
                 for key, value in result.items()

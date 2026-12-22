@@ -35,6 +35,13 @@ The numbers of a run (``run_record.json`` of ``collect_run``):
     them, so start-up and compilation are left out.
 ``whole_run_steps_per_s``
     Steps of the last checkpoint over its training time (start-up included).
+``skipped_updates`` / ``nonfinite_grad_max`` / ``clipped_grad_max``
+    Trainer log of the differentiable methods: updates the trainer skipped,
+    and the largest fraction of non-finite and of clipped action gradients
+    in one update.
+``grad_p10`` / ``grad_p90`` / ``grad_max``
+    Trainer log: 10th and 90th percentile over the updates of the mean
+    action-gradient norm before clipping, and the largest norm.
 ``mass_x0.8`` ... ``mass_x1.2`` / ``worst_drop_within_20pct_pts``
     Successes of the last checkpoint with every body mass scaled, and the
     largest loss of success rate for factors 0.8 to 1.2 in percentage points.
@@ -227,6 +234,7 @@ def _row(name: str, run: Mapping[str, Any], area_steps: float) -> dict[str, Any]
         ),
         "skipped_updates": "" if log.get("skipped") is None else int(log["skipped"]),
         "nonfinite_grad_max": logged("nonfinite"),
+        "clipped_grad_max": logged("clipped"),
         "grad_p10": logged("grad_p10"),
         "grad_p90": logged("grad_p90"),
         "grad_max": logged("grad_max"),

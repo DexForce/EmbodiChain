@@ -81,6 +81,7 @@ def _summarize_process(
         return float(how(values)) if values else None
 
     return {
+        "first_time": sps[0][0],
         "first_step": sps[0][1],
         "last_step": sps[-1][1],
         "log_seconds": sps[-1][0] - sps[0][0],
@@ -117,11 +118,14 @@ def summarize_files(
     """
     parts = [
         part
-        for events in sorted(Path(item) for item in files)
-        if (part := _summarize_process(_read_scalars(events, upto_step))) is not None
+        for events in files
+        if (part := _summarize_process(_read_scalars(Path(events), upto_step)))
+        is not None
     ]
     if not parts:
         return {}
+    # In the order the processes ran, whatever their directories are called.
+    parts.sort(key=lambda part: part["first_time"])
     steps = sum(part["last_step"] - part["first_step"] for part in parts)
     seconds = sum(part["log_seconds"] for part in parts)
     merged: dict[str, Any] = {

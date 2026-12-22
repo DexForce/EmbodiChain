@@ -16,9 +16,10 @@
 
 """Collect one training run (one task, one method, one seed) into one record.
 
-``start <run dir>``
+``start <run dir> [--resumed-from <checkpoint>]``
     Call it right before the training command. Appends the start time, the
-    code version and the state of the GPU to ``<run dir>/start.json``.
+    code version and the state of the GPU to ``<run dir>/start.json``, and the
+    step of the checkpoint the training resumes from.
 
 ``last <run dir> [<run dir of a continuation> ...]``
     Prints the last evaluated checkpoint, the one the parameter sweep runs on.
@@ -40,6 +41,8 @@ run is either started again in the same directory (``start`` is called again)
 or continued in a second directory that is passed after the first. The
 training time of a checkpoint is its file time minus the start time of its
 process, plus the training time of the checkpoint that process resumed from.
+A process whose start names no checkpoint is taken to continue from the last
+checkpoint before the first one it saved.
 Make the record where the files were written, or copy them with their times.
 
 Run: python -m scripts.benchmark.rl.training_runs.collect_run record <run dir>
@@ -223,12 +226,27 @@ def gpu_state() -> dict[str, Any]:
     }
 
 
-def record_start(run: Path, commit: str | None = None) -> int:
+def _write_json(path: Path, content: Any) -> None:
+    """Write a JSON file in one step, so a reader never sees half of it."""
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(content, indent=1), encoding="utf-8")
+    os.replace(partial, path)
+
+
+def record_start(
+    run: Path, commit: str | None = None, resumed_from_step: int | None = None
+) -> int:
     """Append the start of a training process to ``<run>/start.json``.
 
     Checkpoints are timed by their file times, so the start is taken from a
     file written into the same directory: a file server whose clock is off
     against this machine then does not shift the training time.
+
+    Args:
+        run: Run directory.
+        commit: Commit to record when the code is not a git checkout.
+        resumed_from_step: Step of the checkpoint the process resumes from,
+            ``None`` for a training from scratch.
 
     Returns:
         The number of starts recorded for the run directory so far.
@@ -241,27 +259,32 @@ def record_start(run: Path, commit: str | None = None) -> int:
         {
             "epoch": stamp.stat().st_mtime,
             "host_epoch": time.time(),
+            "resumed_from_step": resumed_from_step,
             "code": code_state(commit),
             "machine": gpu_state(),
         }
     )
     stamp.unlink()
-    path.write_text(json.dumps(entries, indent=1), encoding="utf-8")
+    _write_json(path, entries)
     return len(entries)
 
 
 def _segments(run_dirs: Sequence[Path]) -> list[dict[str, Any]]:
-    """Return one entry per training process that saved something, in order.
+    """Return one entry per training process that created its output, in order.
 
     A start belongs to the output directory the trainer created after it; a
-    start that never got as far as creating one is left out.
+    start that never got as far as creating one is left out. A process that
+    ended before its first checkpoint has an entry without checkpoints.
     """
     segments: list[dict[str, Any]] = []
     for run in run_dirs:
         starts = json.loads((run / "start.json").read_text(encoding="utf-8"))
 
         def born(output: Path) -> float:
-            return (output / "configs" / "train.yaml").stat().st_mtime
+            # The trainer writes configs/train.yaml with its first checkpoint;
+            # before that only the directories it created at its start exist.
+            saved = output / "configs" / "train.yaml"
+            return (saved if saved.exists() else output / "checkpoints").stat().st_mtime
 
         outputs = sorted(
             (p for p in (run / "outputs").iterdir() if (p / "checkpoints").is_dir()),
@@ -305,19 +328,29 @@ def _timeline(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return the checkpoints of the final run with their training time.
 
     A later process replaces the checkpoints it trained again, and its clock
-    continues from the checkpoint it resumed from.
+    continues from the checkpoint it resumed from. That checkpoint is the one
+    its start names; a copy of it that the process saved without training any
+    further (a resumed run that was already at its budget) is the same policy
+    and is left out. A start that names none is taken to continue from the
+    last checkpoint before the first one the process saved.
     """
     kept: list[dict[str, Any]] = []
     for index, segment in enumerate(segments):
         segment["resumed_from_step"] = None
         if not segment["checkpoints"]:
             continue
-        first = segment["checkpoints"][0]["step"]
-        kept = [c for c in kept if c["step"] < first]
+        named = segment["start"].get("resumed_from_step")
+        if named is not None and any(c["step"] == named for c in kept):
+            kept = [c for c in kept if c["step"] <= named]
+            added = [c for c in segment["checkpoints"] if c["step"] > named]
+        else:
+            first = segment["checkpoints"][0]["step"]
+            kept = [c for c in kept if c["step"] < first]
+            added = segment["checkpoints"]
         offset = kept[-1]["train_seconds"] if kept else 0.0
         segment["resumed_from_step"] = kept[-1]["step"] if kept else None
         start = float(segment["start"]["epoch"])
-        for checkpoint in segment["checkpoints"]:
+        for checkpoint in added:
             kept.append(
                 {
                     **checkpoint,
@@ -440,18 +473,40 @@ def _run_end(
     last_step: int,
     exit_code: int | None,
     passed: bool,
+    rule_met: bool,
     later_checkpoints: int,
 ) -> str:
-    """Name how the run ended."""
-    if (budget and last_step >= budget) or (exit_code == 0 and not later_checkpoints):
+    """Name how the run ended.
+
+    Args:
+        budget: Training budget in steps, 0 when the config states none.
+        last_step: Step of the last evaluated checkpoint.
+        exit_code: Exit code of the last training process, if known.
+        passed: Whether an evaluation passed.
+        rule_met: Whether the evaluations the stop rule asks for after the
+            first passing one are there.
+        later_checkpoints: Checkpoints saved after the last evaluated one.
+
+    Returns:
+        ``budget``: the last evaluated checkpoint is at the budget.
+        ``stopped_after_pass``: the run passed and was stopped, by the rule or
+        from outside. ``failed``: the training process ended with an error
+        before the budget and before the stop rule was met.
+        ``stopped_before_pass``: it was stopped from outside without a pass.
+    """
+    if budget:
+        at_budget = last_step >= budget
+    else:
+        # No budget in the config: the process ended by itself and its last
+        # checkpoint is evaluated. (An interrupted trainer exits with 0 too.)
+        at_budget = exit_code == 0 and not later_checkpoints
+    if at_budget:
         return "budget"
-    if passed:
+    if rule_met:
         return "stopped_after_pass"
-    if exit_code == 0:
-        return "budget"
-    if exit_code is None or exit_code in _STOP_CODES:
-        return "stopped_before_pass"
-    return "failed"
+    if exit_code not in (None, 0, *_STOP_CODES):
+        return "failed"
+    return "stopped_after_pass" if passed else "stopped_before_pass"
 
 
 def build_record(
@@ -497,7 +552,8 @@ def build_record(
     )
     segments, checkpoints = gathered["segments"], gathered["checkpoints"]
     tests, sweeps = gathered["tests"], gathered["sweeps"]
-    configs = segments[-1]["output"] / "configs"
+    saved = next(segment for segment in reversed(segments) if segment["checkpoints"])
+    configs = saved["output"] / "configs"
     train_cfg = yaml.safe_load((configs / "train.yaml").read_text(encoding="utf-8"))
     gym_cfg = yaml.safe_load((configs / "gym.yaml").read_text(encoding="utf-8"))
     trainer = train_cfg["trainer"]
@@ -579,6 +635,8 @@ def build_record(
             last_step=final["step"],
             exit_code=segments[-1]["exit_code"],
             passed=passed is not None,
+            rule_met=passed is not None
+            and len(tests) - 1 - gathered["first"] >= extra_checkpoints,
             later_checkpoints=later,
         ),
         "trainer_log": summarize_files(events, upto_step=final["step"]),
@@ -633,6 +691,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--pass-count", type=int, default=205)
     parser.add_argument("--extra-checkpoints", type=int, default=2)
     parser.add_argument("--commit", help="commit of a tree that is not a git checkout")
+    parser.add_argument(
+        "--resumed-from",
+        type=Path,
+        help="with 'start': the checkpoint the training command resumes from",
+    )
     args = parser.parse_args(argv)
     options = {
         "tests_dir": args.tests,
@@ -641,14 +704,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "extra_checkpoints": args.extra_checkpoints,
     }
     if args.command == "start":
-        count = record_start(args.runs[0], args.commit)
+        resumed = step_of(args.resumed_from) if args.resumed_from else None
+        count = record_start(args.runs[0], args.commit, resumed)
         print(f"start {count} of {args.runs[0] / 'start.json'}")
     elif args.command == "last":
         print(gather(args.runs, **options)["tests"][-1]["path"])
     else:
         record = build_record(args.runs, commit=args.commit, **options)
         out = args.out or args.runs[0] / "run_record.json"
-        out.write_text(json.dumps(record, indent=1), encoding="utf-8")
+        _write_json(out, record)
         summary = {
             "out": str(out),
             "task": record["task"],

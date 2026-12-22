@@ -254,10 +254,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     existing = checkpoints()
+    resumed: list[str] = []
     if args.resume:
         if not existing:
             raise SystemExit(f"--resume: no checkpoint under {run / 'outputs'}.")
         train_arguments = ["--resume", str(existing[-1]), *train_arguments]
+        resumed = ["--resumed-from", str(existing[-1])]
     elif existing:
         # A second training from scratch would save checkpoints under the names
         # that are already evaluated.
@@ -265,7 +267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{run} already holds checkpoints; pass --resume to continue the run "
             "or start in a new directory."
         )
-    if tool("collect_run", "start", ".", *commit).returncode:
+    if tool("collect_run", "start", ".", *commit, *resumed).returncode:
         raise SystemExit("collect_run start failed.")
 
     def score(targets: list[Path], directory: Path, *more: str) -> None:
@@ -365,13 +367,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if not args.no_sweep:
         last = tool("collect_run", "last", ".", capture_output=True, text=True)
-        if last.returncode or not last.stdout.split():
+        # The path is the last line; it may hold spaces.
+        lines = last.stdout.strip().splitlines()
+        if last.returncode or not lines:
             raise SystemExit(f"collect_run last failed: {last.stderr.strip()}")
         sweeps = args.sweep or [f"body_mass={SWEEP_FACTORS}"] + (
             [f"geom_friction={SWEEP_FACTORS}"] if args.friction else []
         )
         score(
-            [Path(last.stdout.split()[-1])],
+            [Path(lines[-1].strip())],
             run / "sweep",
             *[item for sweep in sweeps for item in ("--sweep", sweep)],
         )
