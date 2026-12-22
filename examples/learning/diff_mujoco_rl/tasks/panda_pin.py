@@ -58,6 +58,7 @@ class PandaPin(DiffMuJoCoBaseEnv):
     wm_state_dim = 33
     wm_delta_dim = 32
     robot = "pin"
+    record_pin_geoms = False
 
     def __init__(
         self,
@@ -248,9 +249,10 @@ class PandaPin(DiffMuJoCoBaseEnv):
                 audit.observe(self.adjoint, st, c, None)
             if self.validity_trace is not None:
                 self.validity_trace.append(self.adjoint.last_adjoint_valid)
-            forces.append(
-                torch.stack((c[:, :, 0], c[:, :, 3], c[:, :, 16]), dim=2).detach()
-            )
+            sample = (c[:, :, 0], c[:, :, 3], c[:, :, 16])
+            if self.record_pin_geoms:
+                sample += self.adjoint.last_contact_geoms.unbind(-1)
+            forces.append(torch.stack(sample, dim=2).detach())
         C = torch.stack(forces)
         wall = (
             (C[:, :, :, 1] > 0.001) & (C[:, :, :, 1] < 0.02505) & (C[:, :, :, 2] > 0.01)

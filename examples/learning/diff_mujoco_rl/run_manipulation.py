@@ -103,6 +103,35 @@ def _put(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
+def _guarded_metrics(
+    trace: np.ndarray, reference: np.ndarray, extra: dict[str, np.ndarray]
+) -> dict[str, int]:
+    """Keep the original endpoint distinct from safety and persistence tests."""
+    if "pad_wall" in extra:
+        clear = ~extra["pad_wall"].any(0)
+        held = extra["pad_grip"][-8:].all(0)
+        strict = trace[-1, :, 3].astype(bool)
+        return dict(
+            pad_wall_scenes=int((~clear).sum()),
+            true_grip_hits=int(held.sum()),
+            clear_hits=int((strict & held & clear).sum()),
+            joint_hits=int((reference[-1] & strict & held & clear).sum()),
+        )
+    valid = extra["seat_valid"]
+    loads = extra["load_limit_n"]
+    if len(valid) != 600 or len(loads) != 600 or len(reference) != 600:
+        raise ValueError("Expected the original 450 steps and a 150-step extension")
+    overloaded = loads[..., 0] > loads[..., 1]
+    endpoint = valid[442:450].all(0) & ~overloaded[:450].any(0)
+    held = valid[442:].all(0) & ~overloaded.any(0)
+    return dict(
+        reference_450=int(reference[449].sum()),
+        safe_450=int(endpoint.sum()),
+        uninterrupted=int(held.sum()),
+        joint_hits=int((held & reference[449]).sum()),
+    )
+
+
 @torch.no_grad()
 def _evaluate(
     ev: TableLift | PandaPin,
@@ -130,6 +159,7 @@ def _evaluate(
         load_samples = []
         assembly_samples = []
         reference_samples = []
+        contacts, seated = [], []
         paired_qpos, paired_actions = [], []
         rotation_deltas = []
         opposed_terminal = None
@@ -145,6 +175,21 @@ def _evaluate(
                 states.append(ev.extract_wm_state(ev._phys_state))
                 commands.append(a.clamp(-1, 1))
             obs, r, term, tr, i = ev.step(a.clamp(-1, 1))
+            if getattr(ev, "persistence", False):
+                seated.append(i["held"] > 0)
+            if getattr(ev, "clearance", False):
+                contacts.append(
+                    torch.stack(
+                        (
+                            i["pad_wall"],
+                            i["pad_grip"],
+                            i["pad_wall_um"],
+                            i["pad_wall_n"],
+                            i["pin_wall_um"],
+                        ),
+                        dim=-1,
+                    )
+                )
             if "isaac_valid" in i:
                 if path.stem == "test":
                     # Before automatic reset, both assembly and peg observations
@@ -335,6 +380,19 @@ def _evaluate(
             safe_hits=int((~overloaded & a[-1, :, 3].astype(bool)).sum()),
             peak_load_p95_n=float(np.percentile(loads[..., 0].max(0), 95)),
         )
+    if contacts or seated:
+        if contacts:
+            flags = torch.stack(contacts).detach().cpu().numpy()
+            extra.update(
+                pad_wall=flags[..., 0].astype(bool),
+                pad_grip=flags[..., 1].astype(bool),
+                pad_wall_um=flags[..., 2],
+                pad_wall_n=flags[..., 3],
+                pin_wall_um=flags[..., 4],
+            )
+        if seated:
+            extra["seat_valid"] = torch.stack(seated).cpu().numpy()
+        res.update(_guarded_metrics(a, extra["isaac_valid"], extra))
     np.savez_compressed(path, initial=init, trace=a, **extra)
     if ev.robot == "pin":
         res.update(

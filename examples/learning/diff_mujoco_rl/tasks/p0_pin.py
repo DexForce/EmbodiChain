@@ -120,11 +120,19 @@ class P0Pin(StudyPin, _FactoryScene):
     Only the travel limit changes. The signed command, rewards and original
     26.6 mm observation scale are preserved.
 
+    With clearance=True the stroke is 26.6 mm even with refinement enabled.
+    A positive curriculum_steps counts training transitions across all worlds.
+    It changes only reset poses and the matching command, never the controller.
+    Use zero for evaluation. Contact diagnostics use the original collisions.
+
     The isaac_valid info entry is the instantaneous Isaac Lab v3.0.0 PegInsert
     criterion. The isaac_success entry scores it at timeout and success keeps the
     original eight-tick strict criterion. The isaac_reward entry excludes the
     optional tip alignment term. Friction factors cycle by world index.
     """
+
+    clearance = False
+    curriculum_steps = 0
 
     def __init__(
         self,
@@ -136,7 +144,13 @@ class P0Pin(StudyPin, _FactoryScene):
         precision_mode: str = "fp32_refined",
         align_tip: bool = True,
         refinement: bool = False,
+        clearance: bool = False,
+        curriculum_steps: int = 0,
     ) -> None:
+        if curriculum_steps < 0 or (curriculum_steps and not clearance):
+            raise ValueError(
+                "Pin curriculum requires clearance and a nonnegative budget"
+            )
         super().__init__(
             num_envs,
             seed=seed,
@@ -147,12 +161,65 @@ class P0Pin(StudyPin, _FactoryScene):
         )
         self.align_tip = align_tip
         self.refinement = refinement
-        self.knots = self.initial.new_tensor(_upright_knots(269 if refinement else 266))
+        self.clearance = self.record_pin_geoms = clearance
+        self.curriculum_steps = curriculum_steps
+        if clearance:
+            if not hasattr(self.adjoint, "record_contact_geoms"):
+                raise RuntimeError("Pin clearance requires packed contact geometry IDs")
+            self.adjoint.record_contact_geoms = True
+            # Newton may add a path prefix and numeric suffix to each name.
+            names = [
+                self.mj_model.geom(i).name.split("/")[-1]
+                for i in range(self.mj_model.ngeom)
+            ]
+            expected = [
+                "table",
+                *(f"wall{i}" for i in range(32)),
+                "palm",
+                "left_finger_pad",
+                "right_finger_pad",
+                "pin",
+            ]
+            if len(names) != len(expected) or not all(
+                n == e or n.startswith(e + "_") for n, e in zip(names, expected)
+            ):
+                raise ValueError("Unexpected pin collision geometry ordering")
+        intervals = 269 if refinement and not clearance else 266
+        self.knots = self.initial.new_tensor(_upright_knots(intervals))
         self.filtered = torch.zeros_like(self._prev_action)
         self.origin = self.filtered[:, :2].clone()
 
+    def _start_feed_mm(self) -> float:
+        # The bottom starts 2 mm above the mouth. Start 40 um into the
+        # 200 um chamfer so initial grip settling clears the straight walls.
+        if self.interactions >= self.curriculum_steps:
+            return 0.0
+        return 2.04 * (1 - self.interactions / self.curriculum_steps)
+
+    def _sample_initial_state(self, count, generator=None):
+        state = super()._sample_initial_state(count, generator)
+        feed = self._start_feed_mm()
+        if not feed:
+            return state
+        # Reuse both random draws. Keep radial spread below 28 um inside the
+        # 57 um clearance and widen only after the bottom exits the mouth.
+        spread = 0.075 + 0.925 * max(0.0, 1 - feed / 2)
+        state[:, 9:11] = torch.lerp(self.target[:2], state[:, 9:11], spread)
+        state[:, 11] -= 0.001 * feed
+        u = 10 * feed
+        k = int(u)
+        ref = torch.lerp(self.knots[k], self.knots[k + 1], u - k)
+        state[:, :7] = ref + state[:, 10:11] * self.lateral[1]
+        return state
+
     def _reset_task_buffers(self, reset_mask):
         super()._reset_task_buffers(reset_mask)
+        feed = self._start_feed_mm()
+        if feed:
+            if reset_mask is None:
+                self.feed = torch.full_like(self.feed, feed)
+            else:
+                self.feed = torch.where(reset_mask, feed, self.feed)
         # In the paired precision reset the hand follows only the Y offset.
         y = self._phys_state[:, 10].detach()
         origin = torch.stack((torch.zeros_like(y), y), dim=1)
@@ -195,6 +262,37 @@ class P0Pin(StudyPin, _FactoryScene):
             (super()._obs(x, feed, t, prev), self.filtered, self.origin * 1000), 1
         )
 
+    def _load_metrics(self, samples: torch.Tensor) -> dict[str, torch.Tensor]:
+        if not self.clearance:
+            return {}
+        dist, _, force, a, b = samples.unbind(-1)
+        low, high = torch.minimum(a, b), torch.maximum(a, b)
+        wall = (low >= 1) & (low <= 32)
+        pad = wall & ((high == 34) | (high == 35))
+        overlap = pad & (dist < 0)
+        # The last substep must have both pad-to-pin reactions at once.
+        grip = torch.stack(
+            [
+                torch.where((low[-1] == i) & (high[-1] == 36), force[-1], 0.0).sum(-1)
+                for i in (34, 35)
+            ],
+            1,
+        )
+        hits = overlap.any(-1).T
+        return dict(
+            pad_wall=hits.any(1),
+            pad_wall_substeps=hits,
+            pad_wall_loaded=(overlap & (force > 0.01)).any((0, 2)),
+            pad_wall_um=torch.where(overlap, -dist, 0.0).amax((0, 2)) * 1e6,
+            pad_wall_n=torch.where(pad, force, 0.0).sum(-1).amax(0),
+            pin_wall_um=torch.where(wall & (high == 36), -dist, 0.0)
+            .clamp_min(0)
+            .amax((0, 2))
+            * 1e6,
+            pad_grip=(grip > 0.01).all(1),
+            pad_grip_n=grip,
+        )
+
     def _control_reward(self, x, st, a, prev, contacts):
         valid, reward = _factory_score(st, self.target)
         self._isaac_valid = valid
@@ -204,6 +302,14 @@ class P0Pin(StudyPin, _FactoryScene):
             # keypoint distance alone is dominated by Z before the peg enters.
             radial = _pin_tip_mm(st, self.target).square().sum(1)
             reward = reward + 0.03 / (1 + radial / 0.257**2)
+            if self.clearance:
+                # Measured bottom relative to the mouth, including shaft tilt.
+                # Reward actual insertion through the lead-in, not command travel
+                # or force against the fixture. Saturate once engaged.
+                depth = (0.05 - st[:, 11]) * 1000 - 50 * st[:, 13:15].square().sum(1)
+                center = ((st[:, 9:11] - self.target[:2]) * 1000).square().sum(1)
+                alignment = 1 / (1 + radial / 0.257**2 + center / 0.6**2)
+                reward = reward + 0.55 * torch.sigmoid((depth + 0.5) / 1.5) * alignment
         return reward
 
     def step(self, action: torch.Tensor) -> tuple:

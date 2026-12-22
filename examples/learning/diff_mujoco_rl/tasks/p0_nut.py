@@ -21,8 +21,10 @@ from __future__ import annotations
 from math import pi
 from typing import Any
 
+from gymnasium.spaces import Box
 import torch
 
+from .cad_assembly import _wrap, _yaw
 from .perturbed_assembly import PerturbedAssembly
 
 __all__ = ["P0Nut"]
@@ -100,13 +102,50 @@ def _seating_bonus(
     return reward, error
 
 
+def _persistence_terms(
+    step: torch.Tensor,
+    error: torch.Tensor,
+    drift: torch.Tensor,
+    drive_z: torch.Tensor,
+    drive_angle: torch.Tensor,
+    pitch: torch.Tensor,
+    turn: torch.Tensor,
+    lateral: torch.Tensor,
+    milestones: torch.Tensor,
+    bonus: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Value a stable handover at step 450 and a further 150 steps of retention.
+
+    Error is signed distance above the center of the overlap. Measure drift on
+    the carrier, which can descend while the commanded tool rises. A separate
+    continued-drive scenario converts spindle lead to pitch-equivalent travel.
+    Neither prediction enters the controller or either success test.
+    """
+    ramp = ((step - 300) / 130).clamp(0, 1)
+    late = ramp.square() * (3 - 2 * ramp)
+    # Bound extrapolation away from the seat and after brief contacts.
+    forecast = error + 0.00030 * torch.tanh(drift / 0.000002)
+    demand = drive_z - pitch * drive_angle / (2 * pi)
+    continued = forecast + 64 * demand
+    alignment = 1 / (1 + lateral + ((turn - 2 * pi) / (0.2 * pi)).square())
+
+    def band(distance: torch.Tensor) -> torch.Tensor:
+        return (1 + (distance / 0.000060).square()).reciprocal()
+
+    stable = alignment * (band(error) + band(forecast) + band(continued))
+    # Keep continuous approach rewards and all force/safety costs. Avoid
+    # paying a full binary milestone for every extra early frame.
+    correction = late * stable - (1 - late) * (milestones + 0.6 * bonus)
+    return correction, forecast
+
+
 class P0Nut(PerturbedAssembly):
     """Limit spindle speed during free approach while keeping both drives independent.
 
     The reduced Panda tool, free carrier, ten 1 ms physics steps, action and
     observation layouts and exogenous disturbances match PerturbedAssembly.
     The physical hand yaw and geometric base determine the instantaneous
-    isaac_valid and the timeout isaac_success. The original success still
+    isaac_valid and the original step-450 isaac_success. The original success still
     requires eight consecutive valid samples of the one-turn test.
 
     The isaac_reward entry reports the Factory keypoints and gates. FORGE
@@ -115,10 +154,13 @@ class P0Nut(PerturbedAssembly):
     R13 threading and hold objective. This transfers the original geometric
     score to the local M16 CAD assembly. With refinement enabled, an
     additional reward favors both depth margins, centering and short-term
-    stability. Observations, dynamics and both pass criteria are unchanged.
+    stability. With persistence, FORGE runs 600 steps, adds relative motion
+    and a hold clock to the policy input, and retains the Factory result at
+    step 450. The historical eight-step success is reported at timeout.
     """
 
     refinement = False
+    persistence = False
 
     def __init__(
         self,
@@ -128,14 +170,103 @@ class P0Nut(PerturbedAssembly):
         device: str = "cuda:0",
         condition: str = "mixed",
         refinement: bool = False,
+        persistence: bool = False,
         **kwargs: Any,
     ) -> None:
         if task not in ("nut", "forge_nut"):
             raise ValueError("P0Nut requires nut or forge_nut")
+        if persistence and (task != "forge_nut" or not refinement):
+            raise ValueError("Persistence requires forge_nut and refinement=True")
+        self.persistence = persistence
         self.refinement = refinement
         super().__init__(
             task, num_envs, seed=seed, device=device, condition=condition, **kwargs
         )
+
+        if persistence:
+            self.max_episode_steps = 600
+            self.obs_dim += 9
+            self.single_observation_space = Box(
+                -float("inf"), float("inf"), shape=(self.obs_dim,)
+            )
+            self._motion = self._phys_state.new_zeros((num_envs, 7))
+
+    def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
+        if self.persistence:
+            return clock.clamp_max(450) / 450
+        return super()._observation_phase(clock)
+
+    def _features(self, phys_state, previous, clock):
+        obs = super()._features(phys_state, previous, clock)
+        if not self.persistence:
+            return obs
+        rel, slip, yaw, dz, rotation = self._motion.split((3, 1, 1, 1, 1), 1)
+        spindle = self.command[:, 1:2] - phys_state[:, self.arm_dof : self.arm_dof + 1]
+        return torch.cat(
+            (
+                obs,
+                ((clock[:, None] - 450) / 150).clamp(0, 1),
+                rel * 1000,
+                slip * 1e5,
+                yaw,
+                spindle,
+                dz * 1e5,
+                rotation * 100,
+            ),
+            1,
+        )
+
+    def _relative_pose(self, state, xpos, xmat):
+        hand = int(self.mj_model.jnt_bodyid[self.arm_dof])
+        carrier = int(self.mj_model.jnt_bodyid[self.j])
+        tcp = xpos[:, hand] + 0.1029 * xmat[:, hand, :, 2]
+        relative = state[:, self.j : self.j + 3] - tcp
+        # Signed sine of relative orientation about the hand axis.
+        yaw = (xmat[:, hand, :, 1] * xmat[:, carrier, :, 0]).sum(1)
+        return relative, yaw
+
+    def _sample_initial_state(self, count, generator=None):
+        if self.persistence:
+            self._live_plan = getattr(self, "plan", None)
+        state = super()._sample_initial_state(count, generator)
+        if self.persistence:
+            self._spawn = state
+        return state
+
+    def _reset_task_buffers(self, reset_mask):
+        super()._reset_task_buffers(reset_mask)
+        if self.persistence:
+            # During autoreset _phys_state still contains the outgoing state.
+            if reset_mask is None:
+                # A paired evaluation may supply its own frozen initial batch.
+                self._spawn = self._phys_state
+            elif getattr(self, "_live_plan", None) is not None:
+                self.plan = torch.where(reset_mask[:, None], self.plan, self._live_plan)
+            state = self._spawn
+            pos, mat = self.fk.forward(state[:, : self.nq])
+            rel, yaw = self._relative_pose(state, pos, mat)
+            zeros = torch.zeros_like(yaw[:, None])
+            fresh = torch.cat((rel, zeros, yaw[:, None], zeros, zeros), 1)
+            self._motion = (
+                fresh
+                if reset_mask is None
+                else torch.where(reset_mask[:, None], fresh, self._motion)
+            )
+
+    def _extra_checkpoint_tensors(self):
+        extra = super()._extra_checkpoint_tensors()
+        return (*extra, self._motion) if self.persistence else extra
+
+    def _restore_extra_checkpoint_tensors(self, extra):
+        if self.persistence:
+            extra, self._motion = extra[:-1], extra[-1]
+        super()._restore_extra_checkpoint_tensors(extra)
+
+    def detach_state(self) -> torch.Tensor:
+        """End the velocity filter's gradient history at the rollout boundary."""
+        if self.persistence:
+            self._motion = self._motion.detach()
+        return super().detach_state()
 
     def _action_to_ctrl(self, action):
         # Compare the measured spindle angle to the turn accumulated inside
@@ -163,9 +294,45 @@ class P0Nut(PerturbedAssembly):
         con_out,
         step_count,
     ):
-        retention, terminated, truncated, info = super()._compute_reward_and_done(
-            prev_state, next_state, xpos, xmat, action, prev_action, con_out, step_count
+        # The parent uses step_count / max_episode_steps in its retention
+        # objective. Keep that phase on the original clock through step 450.
+        phase_step = (
+            step_count.clamp_max(450) / 450 * 600 if self.persistence else step_count
         )
+        retention, terminated, truncated, info = super()._compute_reward_and_done(
+            prev_state, next_state, xpos, xmat, action, prev_action, con_out, phase_step
+        )
+        if self.persistence:
+            truncated = step_count >= self.max_episode_steps
+            rel, tool_yaw = self._relative_pose(next_state, xpos, xmat)
+            # Exponential mean of signed one-step differences. Use the same
+            # time constant for relative slip, carrier motion and turn rate.
+            increment = torch.stack(
+                (
+                    rel[:, 2] - self._motion[:, 2],
+                    next_state[:, self.j + 2] - prev_state[:, self.j + 2],
+                    -_wrap(
+                        _yaw(next_state[:, self.j + 3 : self.nq])
+                        - _yaw(prev_state[:, self.j + 3 : self.nq])
+                    ),
+                ),
+                1,
+            )
+            old = torch.cat((self._motion[:, 3:4], self._motion[:, 5:]), 1)
+            rates = torch.lerp(old, increment, 1 / 16)
+            self._motion = torch.cat(
+                (rel, rates[:, :1], tool_yaw[:, None], rates[:, 1:]), 1
+            )
+            info.update(
+                terminal_observation=self._features(next_state, action, step_count),
+                success=truncated & (self.held >= 8),
+                held=self.held.detach(),
+                load=self.load.detach(),
+                limit=self.limit.detach(),
+                command=self.command.detach(),
+                relative_velocity_z_mps=(100 * rates[:, 0]).detach(),
+                carrier_velocity_z_mps=(100 * rates[:, 1]).detach(),
+            )
         hand = int(self.mj_model.jnt_bodyid[self.arm_dof])
         carrier = int(self.mj_model.jnt_bodyid[self.j])
         # The mesh is expressed about the nut base and carried 68 mm below
@@ -200,7 +367,8 @@ class P0Nut(PerturbedAssembly):
             )
         info.update(
             isaac_valid=valid,
-            isaac_success=valid & truncated,
+            isaac_success=valid
+            & ((step_count == 450) if self.persistence else truncated),
             isaac_reward=score.detach(),
             factory_reward=factory_score.detach(),
             retention_reward=retention.detach(),
@@ -228,4 +396,23 @@ class P0Nut(PerturbedAssembly):
                 refinement_reward=bonus.detach(), seating_error_m=error.detach()
             )
             reward = reward + bonus
+            if self.persistence:
+                engaged = (xy < 0.0025) & (base[:, 2] < 0.5 * pitch)
+                adjustment, forecast = _persistence_terms(
+                    step_count,
+                    error,
+                    self._motion[:, 5],
+                    self._drive_z,
+                    self._drive_angle,
+                    pitch,
+                    self.turn,
+                    (info["error_mm"] / 0.65).square(),
+                    engaged.float() + valid.float(),
+                    bonus,
+                )
+                info.update(
+                    persistence_reward=adjustment.detach(),
+                    forecast_error_m=forecast.detach(),
+                )
+                reward = reward + adjustment
         return reward, terminated, truncated, info

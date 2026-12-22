@@ -181,3 +181,101 @@ def test_refinement_rewards_the_overlap_without_changing_either_gate(
     assert torch.isfinite(grad).all()
     assert grad[0, 2] < 0 < grad[2, 2]
     assert grad[3, 0] < 0 < grad[4, 0]
+
+
+def test_persistence_is_opt_in_for_refined_forge_only() -> None:
+    for task, refined in (("nut", True), ("forge_nut", False)):
+        with pytest.raises(ValueError, match="Persistence"):
+            P0Nut(task, 1, refinement=refined, persistence=True)
+
+
+def test_hold_clock_factory_snapshot_and_terminal_success_do_not_alias() -> None:
+    steps = torch.tensor([449, 450, 451, 599, 600, 600])
+    n = len(steps)
+    env = _nut(n)
+    env.sensed = env.refinement = env.persistence = True
+    env.max_episode_steps = 600
+    env.mj_model = SimpleNamespace(jnt_bodyid=[0] * 7 + [1, 0, 0, 2])
+    env._motion = torch.zeros(n, 7)
+    env.limit = torch.full((n,), 6.0)
+    env.loads = [torch.ones(n)]
+    env.pen = [torch.zeros(n)]
+    env.peak = env._drive_z = env._drive_angle = torch.zeros(n)
+    env.features = torch.zeros(n, 4)
+    env.held = torch.tensor([7, 7, 7, 7, 7, 6])
+    env.turn.fill_(2 * pi)
+    state = torch.zeros(n, 33)
+    state[:, 10:13] = env.goal
+    state[:, 12] -= 0.0003
+    state[:, 13] = 1
+    prev = state.clone()
+    prev[:, 12] += 0.000016
+    xpos = torch.zeros(n, 3, 3)
+    xpos[:, 2] = state[:, 10:13]
+    xpos[:, 1] = xpos[:, 2]
+    xpos[:, 1, 2] -= 0.1029
+    xmat = torch.eye(3).expand(n, 3, 3, 3).clone()
+    xmat[:, 1, :2, :2] = torch.tensor([[0.8660254, 0.5], [-0.5, 0.8660254]])
+    con = torch.zeros(n, 2, 17)
+    con[:, :, 1:4] = xpos[:, None, 2]
+    con[:, :, 2] += torch.tensor([0.008, -0.008])
+    con[:, :, 16] = 2.0
+    a = torch.zeros(n, 5)
+    score, terminated, truncated, info = env._compute_reward_and_done(
+        prev, state, xpos, xmat, a, a, con, steps
+    )
+    assert not terminated.any()
+    assert torch.equal(truncated, steps == 600)
+    assert info["isaac_valid"].all()
+    assert torch.equal(info["isaac_success"], steps == 450)
+    assert info["success"].tolist() == [False, False, False, False, True, False]
+    assert torch.equal(info["held"], env.held)
+    assert torch.equal(info["limit"], env.limit)
+    assert torch.equal(info["load"], env.load)
+    assert torch.equal(info["command"], env.command)
+    obs = info["terminal_observation"]
+    assert obs.shape == (n, 66)
+    torch.testing.assert_close(obs[:, 44], steps.clamp_max(450) / 450)
+    torch.testing.assert_close(obs[:, 57], ((steps - 450) / 150).clamp_min(0))
+    torch.testing.assert_close(obs[:, 60], info["grip_slip_m"] * 1000)
+    torch.testing.assert_close(obs[:, 64], torch.full((n,), -0.10), atol=3e-5, rtol=0)
+    assert (info["forecast_error_m"] < -0.0001).all()
+    torch.testing.assert_close(
+        score,
+        info["isaac_reward"]
+        + 0.03 * info["retention_reward"]
+        + info["refinement_reward"]
+        + info["persistence_reward"],
+    )
+
+
+def test_persistence_gradients_allow_correction_on_both_sides() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.p0_nut import _persistence_terms
+
+    # The two center rows are at the same depth and drifting in opposite directions.
+    e = torch.tensor([-0.00008, 0, 0, 0.00008], dtype=torch.float64, requires_grad=True)
+    v = torch.tensor([0, -0.0000004, 0.0000004, 0], dtype=e.dtype, requires_grad=True)
+    z = torch.zeros_like(e, requires_grad=True)
+    spin = torch.zeros_like(e, requires_grad=True)
+
+    def score(h, d, u, w):
+        return _persistence_terms(
+            torch.full_like(e, 450),
+            h,
+            d,
+            u,
+            w,
+            torch.full_like(e, 0.002),
+            torch.full_like(e, 2 * pi),
+            torch.zeros_like(e),
+            torch.ones_like(e),
+            torch.ones_like(e),
+        )[0]
+
+    gradients = torch.autograd.grad(score(e, v, z, spin).sum(), (e, v, z, spin))
+    for g, sign in zip(gradients, (1, 1, 1, -1)):
+        assert (sign * g[:2] > 0).all()
+        assert (sign * g[2:] < 0).all()
+    assert torch.autograd.gradcheck(
+        score, (e, v, z, spin), eps=1e-10, atol=0.0001, rtol=0.0001
+    )

@@ -325,6 +325,7 @@ class BenchConfig:
     ppo_minibatches: int = 4
     ppo_ent_coef: float = 0.005
     ppo_desired_kl: float = 0.015
+    ppo_max_lr: float = 3e-3
     shac_ent_coef: float = 0.0
     shac_critic_epochs: int = 8
     shac_critic_minibatches: int = 4
@@ -464,7 +465,7 @@ def run_benchmark(
             schedule="adaptive",
             desired_kl=cfg.ppo_desired_kl,
             minimum_learning_rate=1e-5,
-            maximum_learning_rate=3e-3,
+            maximum_learning_rate=cfg.ppo_max_lr,
             num_mini_batches=cfg.ppo_minibatches,
         )
         algo = PPO(ppo_cfg, policy)
@@ -513,7 +514,9 @@ def run_benchmark(
                     "env_steps": env_steps,
                     "wall_sec": round(wall, 3),
                     "update": upd,
-                    "train_loss": float(train_m.get("total_loss", 0.0)),
+                    # PPO reports individual losses, not a total_loss field.
+                    **{k: float(v) for k, v in train_m.items()},
+                    "action_std": policy.action_std.detach().cpu().tolist(),
                     **ev,
                 }
                 _log(rec)

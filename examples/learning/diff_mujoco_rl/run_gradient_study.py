@@ -60,10 +60,29 @@ def _threaded(args):
         "r14",
         "paired_assembly",
         "refined_assembly",
+        "guarded_assembly",
     ) and args.task in (
         "nut",
         "forge_nut",
     )
+
+
+def _study_horizon(args: argparse.Namespace) -> int:
+    if (
+        args.variant == "guarded_assembly"
+        and args.task == "pin"
+        and args.method == "ppo"
+    ):
+        return 64
+    return 64 if _threaded(args) else 16
+
+
+def _pin_exploration(std: torch.Tensor, fraction: float) -> torch.Tensor:
+    """Bound learned standard deviations early and release the floor gradually."""
+    remaining = max(0.0, min(1.0, 1.0 - fraction))
+    lateral = 0.07 + 0.11 * remaining
+    axial = 0.16 + 0.18 * remaining
+    return std.new_tensor((lateral, lateral, axial, lateral))
 
 
 def _fingerprint(module: torch.nn.Module) -> str:
@@ -78,12 +97,16 @@ def _run(args, train, ev, folder):
     holdout = (
         (1400120 if args.gear_brake else 1400119) if args.variant == "r14" else HELD_OUT
     )
-    if args.variant in ("paired_assembly", "refined_assembly"):
-        holdout = 2100122 if args.variant == "refined_assembly" else 2000122
+    if args.variant in ("paired_assembly", "refined_assembly", "guarded_assembly"):
+        holdout = {
+            "paired_assembly": 2000122,
+            "refined_assembly": 2100122,
+            "guarded_assembly": 2200122,
+        }[args.variant]
     if args.gear_impulse:
         holdout = 1400121
     revised = args.variant != "original"
-    horizon = 64 if _threaded(args) else 16
+    horizon = _study_horizon(args)
     if args.gear_credit:
         holdout = 1400123 if args.gear_release else 1400122
         if args.gear_transfer:
@@ -114,6 +137,7 @@ def _run(args, train, ev, folder):
             "r14",
             "paired_assembly",
             "refined_assembly",
+            "guarded_assembly",
         ),
         ppo_horizon=horizon,
         apg_beta1=0.50 if args.gear_credit else 0.90,
@@ -127,6 +151,14 @@ def _run(args, train, ev, folder):
         ppo_ent_coef=0.005 if args.task in (*INSERTIONS, *ASSEMBLY_TASKS) else 0.0,
         out_dir=str(folder),
     )
+    pin_ppo = (
+        args.variant == "guarded_assembly" and args.task == "pin" and method == "ppo"
+    )
+    if pin_ppo:
+        cfg.ppo_max_lr = 5e-4
+        cfg.ppo_desired_kl = 0.008
+        cfg.ppo_minibatches = 8
+        cfg.ppo_initial_std = 0.45
     if args.gear_feedback and cfg.algo == "apg":
         # Keep the per-row guard for runaway contact adjoints. Ordinary
         # contributions are summed before the actor-wide norm clip at 1.
@@ -179,12 +211,26 @@ def _run(args, train, ev, folder):
                 "r14",
                 "paired_assembly",
                 "refined_assembly",
+                "guarded_assembly",
             )
             and cfg.algo == "apg"
             else None
         ),
         bptt=cfg.segment_length if cfg.algo == "apg" else None,
         update_horizon=horizon,
+        ppo_parameters=(
+            dict(
+                initial_std=cfg.ppo_initial_std,
+                min_std_schedule=pin_ppo,
+                lr_cap=cfg.ppo_max_lr,
+                epochs=cfg.ppo_epochs,
+                minibatches=cfg.ppo_minibatches,
+                desired_kl=cfg.ppo_desired_kl,
+                entropy=cfg.ppo_ent_coef,
+            )
+            if method == "ppo"
+            else None
+        ),
         lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
         ordered_contacts=True,
         action_adjoint_max_norm=(
@@ -323,10 +369,12 @@ def _run(args, train, ev, folder):
         save(policy, obs_normalizer, f"val{i}", step)
         rows.append(r)
         _put(folder / f"val{i}.json", r)
-        if args.variant == "refined_assembly" and i > 0:
+        if args.variant in ("refined_assembly", "guarded_assembly") and i > 0:
             # No test or disturbance data enters selection. Pick the first
             # trained policy attaining the best nominal validation count.
             key = "safe_hits" if args.task == "forge_nut" else "hits"
+            if args.variant == "guarded_assembly":
+                key = "joint_hits"
             if i == 1 or r[key] > max(x[key] for x in rows[1:-1]):
                 save(policy, obs_normalizer, "best_validation", step)
                 meta["selected_validation"] = i
@@ -353,6 +401,12 @@ def _run(args, train, ev, folder):
                 save(policy, None, "equal_time", train.interactions)
                 last_under = (train.interactions, duration)
             resume()
+        if pin_ppo:
+            with torch.no_grad():
+                floor = _pin_exploration(
+                    policy.log_std, train.interactions / args.steps
+                )
+                policy.log_std.clamp_min_(floor.log())
         if helper:
             helper.update(policy, norm)
         if train.interactions % (8 * horizon * args.num_envs) == 0:
@@ -504,9 +558,17 @@ def _run(args, train, ev, folder):
 
 
 def _paired_assembly(
-    task: str, count: int, seed: int, steps: int, *, refinement: bool = False
+    task: str,
+    count: int,
+    seed: int,
+    steps: int,
+    *,
+    refinement: bool = False,
+    guarded: bool = False,
 ) -> CADAssembly | PandaPin:
     """Build the same physical model for all methods, with held-out nominal evaluation."""
+    if guarded and (task not in ("pin", "forge_nut") or not refinement):
+        raise ValueError("Guarded training requires the refined pin or FORGE nut task")
     if task == "pin":
         from .tasks.p0_pin import P0Pin
 
@@ -514,6 +576,8 @@ def _paired_assembly(
             count,
             seed=seed,
             refinement=refinement,
+            clearance=guarded,
+            curriculum_steps=steps // 2 if guarded else 0,
             friction_scales=(1.0, 0.8, 0.9, 1.1) if steps else (1.0,),
         )
     if task in ("nut", "forge_nut"):
@@ -524,6 +588,7 @@ def _paired_assembly(
             count,
             seed=seed,
             refinement=refinement,
+            persistence=guarded,
             condition="mixed" if steps else "plain",
             curriculum_steps=steps,
         )
@@ -564,6 +629,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "r14",
             "paired_assembly",
             "refined_assembly",
+            "guarded_assembly",
             "baseline",
             "control",
             "reward",
@@ -679,7 +745,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             parser.error(
                 "R11/R12 require threaded assembly with APG, PPO, or a supported ablation"
             )
-    horizon = 64 if _threaded(args) else 16
+    horizon = _study_horizon(args)
     if min(
         args.steps, args.num_envs, args.eval_envs, args.intervals
     ) <= 0 or args.steps % (horizon * args.num_envs * args.intervals):
@@ -716,11 +782,16 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "r14",
         "paired_assembly",
         "refined_assembly",
+        "guarded_assembly",
     ):
         parser.error("Gradient ablations require the complete revised task")
-    if args.variant in ("paired_assembly", "refined_assembly"):
+    if args.variant in ("paired_assembly", "refined_assembly", "guarded_assembly"):
         if (
             args.task not in (*CAD, "pin")
+            or (
+                args.variant == "guarded_assembly"
+                and args.task not in ("pin", "forge_nut")
+            )
             or args.method not in ("apg", "ppo")
             or args.match
         ):
@@ -735,6 +806,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "r14",
         "paired_assembly",
         "refined_assembly",
+        "guarded_assembly",
     ):
         if (
             args.task not in (*CAD, *RGB, "cable")
@@ -765,13 +837,24 @@ def main() -> None:
     np.random.seed(args.seed)
     folder = args.out / f"{args.task}_{args.method}_{args.seed}"
     folder.mkdir(exist_ok=False, parents=True)
-    if args.variant in ("paired_assembly", "refined_assembly"):
-        refinement = args.variant == "refined_assembly"
+    if args.variant in ("paired_assembly", "refined_assembly", "guarded_assembly"):
+        refinement = args.variant != "paired_assembly"
+        guarded = args.variant == "guarded_assembly"
         train = _paired_assembly(
-            args.task, args.num_envs, args.seed, args.steps, refinement=refinement
+            args.task,
+            args.num_envs,
+            args.seed,
+            args.steps,
+            refinement=refinement,
+            guarded=guarded,
         )
         ev = _paired_assembly(
-            args.task, args.eval_envs, args.seed, 0, refinement=refinement
+            args.task,
+            args.eval_envs,
+            args.seed,
+            0,
+            refinement=refinement,
+            guarded=guarded,
         )
     elif args.variant == "r14":
         from .tasks.precision_assembly import precision_pair

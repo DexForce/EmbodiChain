@@ -1530,3 +1530,64 @@ def test_rigid_assembly_training_methods(variant: str, tmp_path: Path) -> None:
         with pytest.raises(SystemExit) as error:
             _parse_args([*argv, "no_transfer"])
         assert error.value.code == 2
+
+
+@pytest.mark.no_sim
+def test_guarded_assembly_preserves_endpoint_and_excludes_late_failures() -> None:
+    from examples.learning.diff_mujoco_rl.run_manipulation import _guarded_metrics
+
+    trace = np.zeros((600, 5, 9))
+    reference = np.ones((600, 5), bool)
+    reference[449, 0] = False
+    reference[-1, 1] = False
+    valid = np.ones_like(reference)
+    valid[441, 1] = False
+    valid[442, 2] = False
+    valid[450, 3] = False
+    load = np.zeros((600, 5, 2))
+    load[..., 1] = 5.0
+    load[-1, 4, 0] = 5.01
+    result = _guarded_metrics(
+        trace, reference, dict(seat_valid=valid, load_limit_n=load)
+    )
+    assert result == dict(reference_450=4, safe_450=4, uninterrupted=2, joint_hits=1)
+    trace = trace[:150]
+    trace[-1, :, 3] = 1
+    reference = reference[:150]
+    reference[-1, 0] = False
+    wall = np.zeros_like(reference)
+    wall[0, 2] = True
+    grip = np.ones_like(reference)
+    grip[-8, 3] = False
+    grip[-9, 4] = False
+    result = _guarded_metrics(trace, reference, dict(pad_wall=wall, pad_grip=grip))
+    assert result == dict(
+        pad_wall_scenes=1, true_grip_hits=4, clear_hits=3, joint_hits=2
+    )
+
+
+@pytest.mark.no_sim
+def test_guarded_pin_exploration_and_batch_boundaries() -> None:
+    from examples.learning.diff_mujoco_rl.run_gradient_study import (
+        _parse_args,
+        _pin_exploration,
+        _study_horizon,
+    )
+
+    flags = [
+        "--task",
+        "pin",
+        "--variant",
+        "guarded_assembly",
+        "--out",
+        "out",
+        "--method",
+    ]
+    assert _study_horizon(_parse_args([*flags, "ppo"])) == 64
+    assert _study_horizon(_parse_args([*flags, "apg"])) == 16
+    with pytest.raises(SystemExit):
+        _parse_args([*flags, "ppo", "--steps", str(512 * 16 * 8)])
+    for fraction, expected in ((0.0, 0.34), (1.0, 0.16)):
+        floor = _pin_exploration(torch.zeros(4), fraction)
+        assert floor[2].item() == pytest.approx(expected)
+        assert 0 < floor[0] < floor[2]

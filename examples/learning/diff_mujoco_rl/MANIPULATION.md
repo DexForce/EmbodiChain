@@ -42,6 +42,26 @@ Keep the Factory reference criterion alongside the stricter local criterion.
 Comparing the two optimizers measures overall performance. Isolate individual
 gradient paths with frozen-state replay and matched finite differences.
 
+### Guarded pin and FORGE nut comparison
+
+For a second comparison, use the loop above with only `pin forge_nut`,
+`--variant guarded_assembly` and a new output root. Keep both optimizers on
+the same transition budget. The tasks retain the Factory geometry checks.
+They use the local contact models and controllers described in this example.
+
+- For the pin, both methods start inside the entrance chamfer by 40 µm and
+  return to the ordinary reset distribution halfway through training.
+  Evaluation always uses the ordinary reset. The controller allows 26.6 mm
+  travel. PPO uses 64-step rollouts with a decaying minimum exploration scale.
+  Report Factory at step 150, the local insertion test, finger contact with
+  the pin during the last eight steps and any pad-wall overlap separately.
+- For the nut, report Factory at step 450. The extra hold runs to step 600
+  with a live policy. Record continuous local seating over steps 443–600
+  and check the entire load history against the per-scene limit.
+- Save the final model and the earliest trained checkpoint maximizing
+  `joint_hits` on nominal validation. Never use disturbance or test results
+  for checkpoint selection.
+
 ## Prepare the models
 
 The builders read two robot descriptions. They keep the arm kinematics and
