@@ -76,5 +76,6 @@ number of arenas?
    .. literalinclude:: ../../../scripts/tutorials/gym/random_reach.py
       :language: python
 
-See :doc:`modular_env` to add reset and interval events. To save an
+See :doc:`/overview/gym/runtime` for episode boundaries and partial resets.
+Use :doc:`modular_env` to add reset and interval events. To save an
 episode continue with :doc:`data/record`.

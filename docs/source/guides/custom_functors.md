@@ -1,6 +1,6 @@
 # Writing Custom Functors
 
-Functors are the building blocks of EmbodiChain's manager system. They define how observations are computed, rewards are calculated, events are triggered, actions are preprocessed, and datasets are recorded.
+Functors are the building blocks of EmbodiChain's manager system. They define how observations are computed, rewards are calculated, events are triggered, actions are preprocessed, episodes end and datasets are recorded.
 
 This guide explains the two functor styles (function and class), how to register them in manager configs, and provides examples for each functor type.
 
@@ -50,14 +50,14 @@ The exact signature depends on the functor type (see below).
 
 ### Example: Observation Functor
 
-Observation functors receive `(env, obs)` plus any params. They must return a tensor.
+Observation functors receive `(env, obs)` plus configured parameters. For recording channels, see {doc}`/overview/gym/observation_functors`.
 
 ```python
 from __future__ import annotations
 import torch
 from embodichain.lab.gym.envs import EmbodiedEnv
 from embodichain.lab.gym.envs.managers.observations import EnvObs
-from embodichain.lab.sim.cfg import SceneEntityCfg
+from embodichain.lab.gym.envs.managers import SceneEntityCfg
 
 
 def get_object_height(
@@ -118,7 +118,7 @@ Reward functors receive `(env, obs, action, info)` plus any params. They return 
 ```python
 import torch
 from embodichain.lab.gym.envs import EmbodiedEnv
-from embodichain.lab.sim.cfg import SceneEntityCfg
+from embodichain.lab.gym.envs.managers import SceneEntityCfg
 
 
 def target_height_reward(
@@ -202,7 +202,7 @@ import torch
 from embodichain.lab.gym.envs import EmbodiedEnv
 from embodichain.lab.gym.envs.managers import Functor
 from embodichain.lab.gym.envs.managers.cfg import FunctorCfg, ObservationCfg
-from embodichain.lab.sim.cfg import SceneEntityCfg
+from embodichain.lab.gym.envs.managers import SceneEntityCfg
 
 
 class get_object_mass(Functor):
@@ -282,7 +282,7 @@ Each functor type has a specific call signature:
 ### Observation Functors
 
 ```python
-def my_obs_functor(env, obs, **params) -> torch.Tensor
+def my_obs_functor(env, obs, **params) -> torch.Tensor: ...
 ```
 
 - `env`: The environment instance.
@@ -295,7 +295,7 @@ Config class: `ObservationCfg` with `mode` (`"add"` or `"modify"`) and `name`.
 ### Reward Functors
 
 ```python
-def my_reward_functor(env, obs, action, info, **params) -> torch.Tensor
+def my_reward_functor(env, obs, action, info, **params) -> torch.Tensor: ...
 ```
 
 - `env`: The environment instance.
@@ -310,7 +310,7 @@ Config class: `RewardCfg` with `weight` and `mode` (`"add"` or `"replace"`).
 ### Event Functors
 
 ```python
-def my_event_functor(env, env_ids, **params) -> None
+def my_event_functor(env, env_ids, **params) -> None: ...
 ```
 
 - `env`: The environment instance.
@@ -324,8 +324,8 @@ Config class: `EventCfg` with `mode` (`"startup"`, `"reset"`, or `"interval"`) a
 
 ```python
 class MyActionTerm(ActionTerm):
-    def process_actions(self, actions: torch.Tensor) -> None
-    def apply_actions(self) -> None
+    def process_actions(self, actions: torch.Tensor) -> None: ...
+    def apply_actions(self) -> None: ...
 ```
 
 - `actions`: The term's flat policy slice, shape `(num_envs, action_dim)`.
@@ -335,11 +335,19 @@ class MyActionTerm(ActionTerm):
 Config class: `ActionTermCfg`; terms run in configuration order and do not have
 `pre`/`post` modes.
 
+### Termination conditions
+
+A condition receives `(env, **params)` and returns a `ConditionResult`.
+Use `ConditionCfg` in a named `RLTaskCfg` group. Each term reports
+`satisfied` and `valid` masks for the full batch. See
+{doc}`/overview/gym/termination_functors` for the aggregation rules.
+
 ### Dataset Functors
 
-Dataset functors handle recording and saving. In most cases you should use the built-in `LeRobotRecorder` rather than writing a custom one.
-
-Config class: `DatasetFunctorCfg` with `mode` (`"save"`).
+A `DatasetFunctorCfg` uses `mode="save"`. The manager calls the writer
+with `(env, env_ids, **params)` at the episode save boundary. See
+{doc}`/overview/gym/dataset_functors` for the built-in writers and
+{doc}`/overview/gym/recording` for submission and finalization.
 
 ---
 
@@ -348,7 +356,7 @@ Config class: `DatasetFunctorCfg` with `mode` (`"save"`).
 Many functors need to reference scene objects (robots, rigid objects, sensors). Instead of passing string UIDs directly, use `SceneEntityCfg`:
 
 ```python
-from embodichain.lab.sim.cfg import SceneEntityCfg
+from embodichain.lab.gym.envs.managers import SceneEntityCfg
 
 params = {
     "entity_cfg": SceneEntityCfg(uid="my_cube"),
@@ -381,5 +389,5 @@ Remember to:
 ## See Also
 
 - [Configuration Guide](configuration.md) — How to set up `@configclass` configs and JSON files
-- [Embodied Environments](../overview/gym/env.md) — Full environment architecture
+- {doc}`/overview/gym/managers` — Manager call boundaries and built-in terms
 - [Tutorial: Modular Environment](../tutorial/modular_env.rst) — Using functors in a complete environment

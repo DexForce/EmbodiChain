@@ -1,17 +1,30 @@
-# Dataset Functors
+(dataset-functors)=
+# Datasets
 
 ```{currentmodule} embodichain.lab.gym.envs.managers
 ```
 
-This page lists all available dataset functors that can be used with the Dataset Manager. Dataset functors are configured using {class}`~cfg.DatasetFunctorCfg` and are responsible for collecting and saving episode data during environment interaction.
+`DatasetManager` dispatches eligible, committed rows to dataset writers.
+The environment fills buffers during stepping. Writers consume the selected
+episode data at the reset boundary. See {doc}`recording` for the timing
+of submission, discard and finalization.
 
-```{note}
-This page covers structured dataset export. If you only need human-viewable debug or demo videos from a fixed camera, use {class}`~record.record_camera_data` on {doc}`event_functors`.
+## Configure a recorder
+
+This excerpt comes from the Default physical environment for the Franka
+pick-and-place deployment. The `dataset` block belongs under `env`.
+`lerobot` names the term and `func` selects its implementation.
+
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml
+:language: yaml
+:start-at: dataset:
+:dedent: 2
 ```
 
-````{tip}
-**Using an AI coding agent?** Use the **`/add-functor`** skill to scaffold a new dataset functor with the correct signature, `DatasetFunctorCfg` registration, and module placement in `datasets.py`.
-````
+Use {class}`~cfg.DatasetFunctorCfg` with `mode="save"`. The recorder needs
+a writable output path and its dataset dependencies. For camera-only
+video, use `record_camera_data` in {doc}`event_functors`. For a custom
+writer, see {doc}`/guides/custom_functors`.
 
 ## Recording Functors
 
@@ -38,7 +51,9 @@ segments. These recorder blocks configure persistence; see
                 "use_videos": true}}
     ```
 * - {class}`~async_datasets.AsyncLeRobotRecorder`
-  - Drop-in async variant of ``LeRobotRecorder`` for parallel data collection. Saves each completed episode on a background worker thread so ``env.reset()`` no longer blocks on disk writes. Same on-disk format and params; also honors ``image_writer_threads``.
+  - Enqueues committed episode data for a background worker. The output
+    format matches `LeRobotRecorder`. See [Saving Strategies](#saving-strategies)
+    for queue limits and backpressure.
 
     ```json
     {"func": "AsyncLeRobotRecorder", "mode": "save",
@@ -58,9 +73,9 @@ The ``LeRobotRecorder`` functor enables recording robot learning episodes in the
 
 ### Features
 
-- Records observation-action pairs during episodes
+- Reads observation-action pairs from the episode buffer
 - Converts data to LeRobot format automatically
-- Saves episodes when they complete
+- Saves episodes selected at the reset boundary
 - Supports RGB, depth, and segmentation-mask camera observations
 - Supports robot state (qpos, qvel, qf)
 - Supports custom observation features
@@ -111,7 +126,7 @@ their outputs stay aligned.
 * - ``async_queue_maxsize``
   - ``AsyncLeRobotRecorder`` only: maximum pending payload count. Default ``0`` is unbounded; positive values apply producer backpressure. This is a payload count, not a byte limit.
 * - ``depth_video``
-  - Optional :class:`~embodichain.data_pipeline.depth_video.DepthVideoCfg` (or dict) to store camera depth as compressed ``gray12le``/HEVC sidecar videos instead of dense numeric arrays. See {ref}`compressed-depth-sidecar`.
+  - Optional `DepthVideoCfg` (or dict) to store camera depth as compressed ``gray12le``/HEVC sidecar videos instead of dense numeric arrays. See {ref}`compressed-depth-sidecar`.
 ```
 
 ```{note}
@@ -278,8 +293,8 @@ uint16 depth input. Applications requiring exact source values must set
 numeric feature) or keep depth numeric.
 ```
 
-Read sidecar depth back with :func:`~embodichain.data_pipeline.depth_video.load_depth_dataset`,
-which composes the LeRobot dataset with a :class:`~embodichain.data_pipeline.depth_video.DepthVideoLibrary`:
+Read sidecar depth back with `load_depth_dataset()`,
+which composes the LeRobot dataset with a `DepthVideoLibrary`:
 
 ```python
 from embodichain.data_pipeline.depth_video import load_depth_dataset
@@ -313,50 +328,24 @@ depth_map = depth.get(
 
 ## Saving Strategies
 
-Saving is the part of data collection that most often bottlenecks the simulator. Each completed episode triggers a save on ``env.reset()``; with ``num_envs=N`` parallel envs truncating together, the recorder must persist N episodes worth of frames. Two independent levers control how expensive that is:
+When several rows finish together, serialization can delay the next
+reset. Choose the writer based on where the application can wait.
 
-1. **Per-frame image writing** — ``LeRobotRecorder`` writes each camera frame to PNG synchronously inside ``add_frame`` (``compress_level=6``). Set ``image_writer_threads`` (Opt A) to offload these writes to a thread pool.
-2. **Per-episode conversion + flush** — by default the whole convert + ``add_frame`` + ``save_episode`` loop runs inline on ``env.reset()``, blocking the sim. ``AsyncLeRobotRecorder`` (Opt B) clones the finished episode's buffer slice and runs that loop on a background worker, so ``env.reset()`` returns immediately.
+| Strategy | Work during reset | What to watch |
+| --- | --- | --- |
+| `LeRobotRecorder` | Converts and saves episodes inline. | Simple error handling for a first recording. |
+| `LeRobotRecorder` with `image_writer_threads` | Distributes per-frame PNG writes across threads. | Episode conversion still runs on the caller. |
+| `AsyncLeRobotRecorder` | Copies completed episode slices to CPU and queues them for a worker. | A bounded full queue can block submission. Finalization waits for outstanding writes. |
 
-```{list-table} Choosing a recorder
-:header-rows: 1
-:widths: 30 70
-
-* - Situation
-  - Use
-* - Single env, or debugging / minimal memory
-  - {class}`~datasets.LeRobotRecorder` (sync). Simplest, deterministic, lowest RAM. Errors surface at the call site.
-* - Many parallel envs, sim must keep stepping
-  - {class}`~async_datasets.AsyncLeRobotRecorder` with ``image_writer_threads=4``. Saving is pipelined off the sim thread; recommended for parallel collection.
-* - Want most of the speedup without a background thread
-  - {class}`~datasets.LeRobotRecorder` with ``image_writer_threads=4``. ~2.5x faster than sync, no episode cloning, bounded memory.
-```
-
-````{tip}
-**Benchmark** (`scripts/benchmark/data_pipeline/benchmark_lerobot_save.py`, 4 envs x 2 episodes x 100 steps, 480x640, 800 frames/variant):
-
-| Variant | t_total | speedup | sim blocked? |
-|---------|---------|---------|--------------|
-| ``LeRobotRecorder`` (sync) | 57.4 s | 1.0x | yes (~55 s) |
-| + ``image_writer_threads=4`` | 22.0 s | 2.6x | yes (but faster) |
-| ``AsyncLeRobotRecorder`` | 56.6 s | ~1.0x | **no** (drain-bound at finalize) |
-| ``AsyncLeRobotRecorder`` + threads | 20.8 s | **2.8x** | **no** |
-
-The sync stall grows **linearly** with ``num_envs`` (each reset saves N envs serially). The async recorder's sim stall stays near zero regardless of ``num_envs`` — that is the main reason to prefer it for parallel collection.
-````
+A positive `async_queue_maxsize` limits pending episodes. Its default of
+zero leaves the queue unbounded. Budget memory for the active rollout,
+queued frames and the image writer. Compare total collection time including
+finalization when profiling these options.
 
 ```{attention}
-- ``AsyncLeRobotRecorder`` clones each finished episode (including camera frames) to CPU before enqueuing. For very high resolutions or many envs, monitor RSS — the worker normally keeps up, but a slow disk can let the queue grow.
-- A single background worker touches the ``LeRobotDataset`` (which is not thread-safe), so episode order is preserved FIFO. Always let ``env.close()`` / ``dataset_manager.finalize()`` run so the worker drains before the dataset is finalized.
-- Finalization is a durability barrier for episodes already submitted through
-  ``mode="save"``. It does not turn a live rollout into an episode; pending
-  frames are discarded. Background and storage failures are raised to the
-  caller, and repeated finalization is safe.
-- Depth video and EmbodiChain metadata sidecars are part of the same durability
-  result: encoder-close or metadata-write failures are surfaced even when the
-  corresponding LeRobot episode has already committed, and its episode index
-  is never reused by a later queued write.
-- Use `with gym.make(...) as env:` or call `env.close()`. Gym discards pending data, finalizes committed writes, closes the simulation and returns to Python. Check any finalization error before using a dataset.
+One worker processes submissions in order. Check finalization errors
+before using a dataset. Depth encoding or metadata writes can still fail
+after a LeRobot episode is committed. Its index remains reserved.
 ```
 
 ## Usage Example
@@ -392,20 +381,12 @@ dataset = {
 
 ### Recording Workflow
 
-1. **Initialization**: The Dataset Manager initializes the functor with the configured parameters
-2. **Data Collection**: During episode rollout, the functor receives observations and actions
-3. **Save Trigger**: Reset selected rows to commit them. Successful rows always
-   save; failed rows save only when ``save_failed_episodes=True``
-4. **Finalization**: After all episodes, call `finalize()` to drain committed writes and finalize storage metadata
-
-```python
-# Inside environment loop
-if episode_done:
-    dataset_manager.apply(mode="save", env_ids=completed_env_ids)
-
-# After collection completes. This raises if a committed write failed.
-dataset_manager.finalize()
-```
+For application code, keep the Gym environment in a context and commit
+eligible episodes with `env.reset(options={"save_data": True})`. The host
+handles the manager call before clearing the old rows. Use
+`env.reset(options={"save_data": False})` to discard an attempt. Closing
+the environment drains committed writes and reports failures. See
+{doc}`recording` for row selection and automatic resets.
 
 ### Parallel Collection (async recorder)
 
@@ -424,7 +405,7 @@ dataset = {
             "instruction": {"lang": "pick the cube"},
             "extra": {"scene_type": "table", "task_description": "pick_and_place"},
             "use_videos": False,
-            "image_writer_threads": 4,   # Opt A: async per-frame PNG writes
+            "image_writer_threads": 4,   # Parallel per-frame PNG writes
         },
     ),
 }
@@ -470,9 +451,6 @@ dataset = {
 
 ## Dataset Manager Modes
 
-The Dataset Manager supports the following modes:
-
-- ``save``: Save completed episodes for specified environment IDs
-- ``finalize``: Drain explicitly committed writes and finalize dataset resources
-
-See {class}`~managers.dataset_manager.DatasetManager` for more details.
+`save` is the configured functor mode. `DatasetManager.finalize()` is a
+separate lifecycle method that drains committed writes and releases writer
+resources. The environment calls it during shutdown.

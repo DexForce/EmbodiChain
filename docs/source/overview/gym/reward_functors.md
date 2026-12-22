@@ -1,20 +1,38 @@
-# Reward Functors
+(reward-functors)=
+# Rewards
 
 ```{currentmodule} embodichain.lab.gym.envs.managers
 ```
 
-This page lists all available reward functors that can be used with the Reward Manager. Reward functors are configured using {class}`~cfg.RewardCfg` and return scalar reward tensors that are weighted and summed to form the total environment reward.
+`RewardManager` computes one value per arena from the observation,
+action and task information. A dense reward can improve as a cube approaches
+its goal. The {doc}`success condition <termination_functors>` independently
+determines whether the placement counts.
+
+## Score a PushCube transition
+
+The goal-distance term uses the same `cube` and `goal_pose` as the
+termination condition. The smoothness term penalizes changes in commands.
+The success bonus reads `info["success"]`.
+
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.configured_rl.yaml
+:language: yaml
+:start-at: goal_distance_reward:
+:end-before: actions:
+:dedent: 4
+```
 
 ## Quick Reference
 
-- Use this page when composing scalar reward terms for RL tasks.
-- Reward functors are configured with {class}`~cfg.RewardCfg`.
-- Each reward functor returns a tensor of shape ``(num_envs,)`` before weighting.
-- Final rewards are the weighted sum of all configured reward terms.
-
-````{tip}
-**Using an AI coding agent?** Use the **`/add-functor`** skill to scaffold a new reward functor with the correct signature (`env, obs, action, info, ...`), module placement in `rewards.py`, and `__all__` export. Use **`/add-test`** to generate mock-based tests.
-````
+- Each `RewardCfg` supplies a weight and a mode. A term returns a tensor of
+  shape `(num_envs,)`. `info["rewards"]` contains the unweighted term values.
+- `add` accumulates the weighted value. `replace` sets the manager's running
+  result to that weighted value. `EmbodiedEnv` adds the manager result to
+  the task's base reward.
+- `rl_task.reward_composition` can expand skill rewards from a configured
+  task. A composed transition uses the captured frame and cached outcome.
+  See {doc}`/guides/configured_manipulation_rl`.
+- For a new term, see {doc}`/guides/custom_functors`.
 
 ## Distance-Based Rewards
 
@@ -38,7 +56,7 @@ This page lists all available reward functors that can be used with the Reward M
 
     ```json
     {"func": "distance_to_target", "weight": 1.0,
-     "params": {"entity_cfg": {"uid": "bottle"},
+     "params": {"source_entity_cfg": {"uid": "bottle"},
                 "target_pose_key": "goal_pose",
                 "exponential": true, "sigma": 0.3}}
     ```
@@ -220,4 +238,4 @@ def reward_functor(
     """
 ```
 
-The reward manager automatically weights and sums all configured rewards to produce the total reward at each timestep.
+Compare each unweighted term in `info["rewards"]` with the configured weight and mode before interpreting the total reward.

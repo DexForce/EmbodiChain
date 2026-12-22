@@ -112,7 +112,14 @@ topics:
   watch_paths: [embodichain/lab/gym/utils/, embodichain/lab/gym/envs/task_program/, embodichain/cli/, extensions/src/embodichain/extensions/tasks/,
     tests/gym/envs/, embodichain/lab/evaluation/, tests/lab/evaluation/, tests/lab/scripts/test_evaluate_task_objective.py]
   user_docs:
+  - docs/source/overview/gym/index.rst
+  - docs/source/overview/gym/environments.md
+  - docs/source/overview/gym/base_env.md
   - docs/source/overview/gym/env.md
+  - docs/source/overview/gym/configuration.md
+  - docs/source/overview/gym/runtime.md
+  - docs/source/overview/gym/execution.md
+  - docs/source/overview/gym/recording.md
   - docs/source/guides/configuration.md
   - docs/source/guides/cli.md
   - docs/source/examples/
@@ -152,9 +159,11 @@ topics:
   - embodichain/lab/gym/envs/managers/dataset_manager.py
   watch_paths: [embodichain/lab/gym/envs/managers/, tests/gym/envs/managers/]
   user_docs:
+  - docs/source/overview/gym/managers.md
   - docs/source/overview/gym/action_functors.md
   - docs/source/overview/gym/observation_functors.md
   - docs/source/overview/gym/reward_functors.md
+  - docs/source/overview/gym/termination_functors.md
   - docs/source/overview/gym/event_functors.md
   - docs/source/overview/gym/dataset_functors.md
   - docs/source/guides/custom_functors.md
@@ -569,6 +578,7 @@ topics:
   watch_paths: [tests/gym/envs/test_differentiable_gym.py, tests/gym/envs/test_differentiable_embodied_env.py]
   user_docs:
   - docs/source/overview/rl/model_based.md
+  - docs/source/overview/gym/differentiable_env.md
   - docs/source/overview/sim/sim_manager/physics/newton/runtime_qualification.md
   related_topics: [env-framework, rl-learning]
   status: active
