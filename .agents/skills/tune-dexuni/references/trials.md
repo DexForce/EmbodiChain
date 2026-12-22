@@ -1,5 +1,30 @@
 # Running and reviewing trials
 
+## Locate the physics settings
+
+Before preflight, trace the supplied file to the scene it launches. Use the
+task's normal inputs unless the user specified others. For each setting,
+record its source file and key, effective value and intended write location.
+Check who else loads that file. Leave the baseline untouched during discovery.
+
+- **Python example.** Follow the entry point, argument defaults, config loaders
+  and final overrides into the physics and robot configs used at spawn.
+  For `revo1_qpos.py`, follow `_main` to `_configs`. Use `_DEFAULT` for the
+  recording. Without `--config`, the baseline uses no YAML overrides. The
+  bundled recordings already have a dedicated profile in
+  `assets/revo1_cylinder_134_155.yaml` beside the example. Compare it separately
+  and reuse its `overrides` mapping for those recordings. Keep it opt-in.
+- **Task Program.** Run `python .agents/skills/tune-dexuni/scripts/inspect_task.py FILE`
+  from the checkout. Open `components.environment` and compare its authored
+  `physics_config` with the resolved values. Trace drive settings through
+  `components.embodiment` and the deployment's overrides. For other Gym tasks,
+  follow the selected Newton component through the normal config loader.
+- If given a component or helper, follow its callers to the runnable task.
+  Ask which deployment to tune only if multiple targets remain ambiguous.
+  Confirm the resolved settings against the prepared scene before trials.
+
+## Run trials
+
 Run from the checkout. Choose a fresh output directory for each experiment.
 `scripts/run_trials.py` runs each case in a new Python process under the same
 interpreter. Omitting `--candidate` measures only the reference. The default
@@ -50,17 +75,25 @@ only the validated parameter differences to the configuration loaded by the
 requested task. Skip writeback for exploratory candidates, failed or
 incomplete validation, or a later failed replay. Leave holdout tasks unchanged.
 
-- For examples, scope changes to the selected example, fixture and DexUni
-  path. Keep shared tutorial helpers, robot presets and solver defaults intact.
-- For Task Programs, use supported deployment overrides such as
-  `embodiment.overrides.joint_drive_props` for eligible drives. The environment
-  owns `physics_config` when `environment.component` is selected. If that
-  component is shared, use a task-specific copy referenced only by the target
-  deployment. Never duplicate component-owned fields in the deployment.
+Update an existing task-specific setting in place. When the setting is
+inherited, create the smallest override the task can load. Preserve unrelated
+keys, shared defaults and other backends.
 
-If no supported task-local configuration can isolate the change, retain the
-validated diff and explain the limitation. Changing defaults requires an
-explicit user request.
+- **Python example.** Reuse its profile loader. If none exists, add a local
+  configuration block in the example's DexUni setup after shared settings
+  are constructed and before spawning. Scope it to the selected fixture.
+  Never leave a new YAML file that the entry point cannot load.
+- **Gym or Task Program.** Put physics settings in the inline environment or
+  the selected physical component. If shared, make a private copy, preserve
+  relative references and point only this deployment's Newton selector at it.
+  Create `physics_config` there if absent. Merge validated keys at their native
+  paths (e.g. `physics_config.num_substeps` or `physics_config.solver_cfg.vbd_options.iterations`).
+  Never duplicate component-owned fields in the deployment.
+  Use `embodiment.overrides.joint_drive_props` for supported drive changes.
+
+Reload through the normal entry point, including the profile flag for an
+opt-in profile. Verify the effective values and outcome without the trial
+adapter. Check that other consumers still resolve their original settings.
 
 ## Adapting a new scene
 

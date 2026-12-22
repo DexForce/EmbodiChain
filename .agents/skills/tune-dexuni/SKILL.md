@@ -9,9 +9,17 @@ description: >
 
 # Tune DexUni physics
 
-1. Locate the user's actual command, checkout, environment and success
-   criterion. Resolve the final scene and robot overrides. Use the requested
-   interpreter for every process. Record the engine version.
+Give the skill a task file to tune it with its normal inputs.
+
+```text
+$tune-dexuni examples/sim/atomic_skill/revo1_qpos.py
+```
+
+1. Start from the supplied file, task ID or command. [Locate the task's
+   physics settings](references/trials.md#locate-the-physics-settings) yourself.
+   Infer the entry point, inputs and success criterion from the task. A file
+   alone is sufficient when it identifies one runnable DexUni task. Use the
+   requested interpreter for every process. Record the engine version.
    - For the Atomic `pick_up` invocation, the example selector is `pickup`.
      Follow [PickUp and other examples](references/examples.md).
    - For recorded joint positions on UR10 + Revo1, follow
@@ -49,12 +57,14 @@ description: >
    spread, failures, runtime cost and evidence paths. Separate an exploratory
    candidate from a validated improvement. If nothing qualifies, keep the
    baseline and give a minimal reproduction and next diagnostic.
-7. **Write validated changes to the target task's DexUni configuration**
-   as part of tuning, unless the user requests analysis or trials only.
+7. **Write validated changes to the target task's DexUni configuration.**
+   If the task inherits its settings, create a task-specific override and
+   connect it to the task's entry point. Skip edits for analysis or trials only.
    Follow [task-specific writeback](references/trials.md#task-specific-writeback).
    Never edit defaults or shared presets unless the user explicitly requests
    that change. Preserve other tasks, solvers and the user's existing edits.
 8. After writeback, rerun the task through its normal entry point without
    trial overrides. Verify the effective values and physical result. If
-   verification fails, undo only your writeback. Report the file, old and
-   new values and outcome, or explain why no configuration was changed.
+   verification fails, undo only your writeback, including any new configuration
+   and its wiring. Report the file, parameter keys, old and new values,
+   replay command and outcome, or explain why no configuration was changed.
