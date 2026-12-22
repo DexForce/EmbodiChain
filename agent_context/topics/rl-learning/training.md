@@ -158,7 +158,8 @@ the fixed limit applies, and the core CUDA Graph runner rejects the option.
 `APGActorCritic` can bootstrap the actor and build critic targets from a slowly
 updated critic copy (`target_critic_alpha`, saved with the algorithm state) and
 tie the critic learning rate to the actor scheduler
-(`schedule_critic_learning_rate`). All three are off by default.
+(`schedule_critic_learning_rate`); a trainer with `use_cuda_graph` rejects
+these two as well. All three are off by default.
 PPO supports adaptive learning rates from Gaussian KL, clipped value loss,
 configurable minibatch counts, and optional action-mean bounds. Adaptive KL
 scheduling cannot be combined with `algorithm.cfg.lr_scheduler`. The actor and
