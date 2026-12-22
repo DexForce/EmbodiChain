@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TypeAlias
 
@@ -1350,7 +1350,10 @@ def _iter_segments(
         calls=tuple(calls),
         source_path=template.source_path,
         repeat_frames=repeat_frames,
-        wait_before=template.wait_before,
+        # The simulation port tracks results by policy identity per occurrence.
+        wait_before=(
+            replace(template.wait_before) if template.wait_before is not None else None
+        ),
         post_policies=post_policies,
         validators=tuple(validators),
         parallel_block=parallel_block,
