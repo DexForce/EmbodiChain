@@ -1,0 +1,527 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Unit tests for the differentiable-RL training-run records and summaries."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+import torch
+import yaml
+
+from scripts.benchmark.rl.training_runs import run_one, summarize_runs
+from scripts.benchmark.rl.training_runs.collect_run import build_record
+from scripts.benchmark.rl.training_runs.tb_summary import summarize_files
+
+_TRAIN_CONFIG = {
+    "trainer": {
+        "num_envs": 10,
+        "seed": 3,
+        "iterations": 100,
+        "update_horizon": 10,
+        "save_frequency_updates": 1,
+        "enable_eval": False,
+    },
+    "algorithm": {"name": "apg"},
+}
+_GYM_CONFIG = {
+    "id": "Stub-v1",
+    "max_episode_steps": 50,
+    "physics_config": {"physics_dt": 0.01},
+    "env": {"sim_steps_per_control": 2},
+}
+
+
+def _write_run(
+    run: Path,
+    *,
+    processes: list[tuple[float, str, dict[int, float]]],
+    evaluations: dict[int, tuple[str, int]],
+    exit_code: int,
+) -> None:
+    """Write the files one training run leaves behind, with controlled times.
+
+    Args:
+        run: Run directory.
+        processes: ``(start time, output directory, {step: save time})`` of
+            every training process.
+        evaluations: ``{step: (output directory of the checkpoint, successes)}``.
+        exit_code: Exit code of the last training process.
+    """
+    starts = []
+    for start, output, saved in processes:
+        starts.append({"epoch": start, "code": {"commit": "abc"}, "machine": {}})
+        configs = run / "outputs" / output / "configs"
+        configs.mkdir(parents=True)
+        (configs / "train.yaml").write_text(yaml.safe_dump(_TRAIN_CONFIG))
+        (configs / "gym.yaml").write_text(yaml.safe_dump(_GYM_CONFIG))
+        os.utime(configs / "train.yaml", (start + 1.0, start + 1.0))
+        checkpoints = run / "outputs" / output / "checkpoints"
+        checkpoints.mkdir()
+        for step, time in saved.items():
+            path = checkpoints / f"stub_step_{step}.pt"
+            torch.save({"metadata": {"action_space": {"shape": [1]}}}, path)
+            os.utime(path, (time, time))
+    (run / "start.json").write_text(json.dumps(starts))
+    (run / "train.rc").write_text(f"{exit_code}\n")
+    (run / "tests").mkdir()
+    for step, (output, success) in evaluations.items():
+        result = {
+            "checkpoint": f"outputs/{output}/checkpoints/stub_step_{step}.pt",
+            "worlds": 256,
+            "seed": 777,
+            "group": None,
+            "factor": 1.0,
+            "success": success,
+            "success_rate": success / 256,
+            "mean_return": 0.0,
+            "mean_length": 50.0,
+        }
+        (run / "tests" / f"stub_step_{step}.json").write_text(json.dumps(result))
+
+
+def test_record_of_resumed_run_continues_time_and_drops_replaced_checkpoint(
+    tmp_path: Path,
+) -> None:
+    # The second process resumed from step 200 and trained step 300 again. The
+    # evaluation of step 300 on file is still the one of the first process.
+    _write_run(
+        tmp_path,
+        processes=[
+            (1000.0, "stub_a", {100: 1010.0, 200: 1020.0, 300: 1030.0}),
+            (2000.0, "stub_b", {300: 2010.0, 400: 2020.0, 500: 2030.0, 600: 2040.0}),
+        ],
+        evaluations={
+            100: ("stub_a", 0),
+            200: ("stub_a", 100),
+            300: ("stub_a", 250),
+            400: ("stub_b", 210),
+            500: ("stub_b", 220),
+        },
+        exit_code=-15,
+    )
+    sweep = tmp_path / "sweep"
+    sweep.mkdir()
+    for factor, success in ((1.2, 180), (0.8, 215)):
+        result = {
+            "checkpoint": "outputs/stub_b/checkpoints/stub_step_500.pt",
+            "worlds": 256,
+            "seed": 777,
+            "group": "body_mass",
+            "factor": factor,
+            "success": success,
+        }
+        (sweep / f"stub_step_500__body_mass_x{factor}.json").write_text(
+            json.dumps(result)
+        )
+
+    record = build_record([tmp_path], pass_count=205, extra_checkpoints=1)
+
+    assert [t["step"] for t in record["tests"]] == [100, 200, 400, 500]
+    assert [t["train_seconds"] for t in record["tests"]] == [10.0, 20.0, 40.0, 50.0]
+    assert record["untested_checkpoint_steps"] == [300]
+    assert record["segments"][1]["resumed_from_step"] == 200
+    assert record["first_pass"] == {"step": 400, "train_seconds": 40.0}
+    assert record["held_after_pass"] is True
+    assert record["last"]["step"] == 500
+    assert record["checkpoints_after_last_test"] == 1
+    assert record["end"] == "stopped_after_pass"
+    assert record["budget_steps"] == 10_000
+    assert record["checkpoint_every_steps"] == 100
+    assert record["whole_run_steps_per_s"] == pytest.approx(10.0)
+    assert [(s["factor"], s["success"]) for s in record["sweeps"]["body_mass"]] == [
+        (0.8, 215),
+        (1.2, 180),
+    ]
+
+
+def test_record_of_run_that_never_passes_ends_with_its_budget(tmp_path: Path) -> None:
+    _write_run(
+        tmp_path,
+        processes=[(1000.0, "stub_a", {100: 1010.0, 200: 1020.0})],
+        evaluations={100: ("stub_a", 0), 200: ("stub_a", 204)},
+        exit_code=0,
+    )
+
+    record = build_record([tmp_path], pass_count=205, extra_checkpoints=2)
+
+    assert record["first_pass"] is None
+    assert record["held_after_pass"] is None
+    assert record["end"] == "budget"
+    assert record["last"]["success"] == 204
+
+
+@pytest.mark.parametrize(
+    ("successes", "expected"),
+    [
+        ([0, 100, 204], None),
+        ([0, 205], None),
+        ([0, 205, 256], None),
+        ([0, 205, 256, 256], 400),
+        # The run ends two checkpoints after the first pass, whatever they score
+        # and however many later checkpoints one evaluation batch covered.
+        ([0, 205, 0, 0, 256, 256], 400),
+    ],
+)
+def test_stop_step_is_two_checkpoints_after_first_pass(
+    successes: list[int], expected: int | None
+) -> None:
+    results = [(100 * (index + 1), value) for index, value in enumerate(successes)]
+
+    assert run_one.stop_step(results, pass_count=205, extra_checkpoints=2) == expected
+
+
+@pytest.mark.parametrize(
+    ("rollout", "updates"),
+    [
+        ({"buffer_size": 32}, 4),
+        ({"update_horizon": 64}, 2),
+        ({"update_horizon": 16}, 8),
+    ],
+)
+def test_prepare_agent_config_gives_methods_the_same_checkpoint_interval(
+    rollout: dict[str, int], updates: int, tmp_path: Path
+) -> None:
+    (tmp_path / "env.yaml").write_text("id: Stub-v1\n")
+    config = {
+        "trainer": {
+            "num_envs": 4096,
+            "seed": 0,
+            "enable_eval": True,
+            "save_frequency_updates": 10,
+            "gym_config": "env.yaml",
+            **rollout,
+        }
+    }
+
+    prepared = run_one.prepare_agent_config(
+        config, seed=3, checkpoint_steps=524_288, source_dir=tmp_path
+    )
+
+    assert prepared["trainer"]["save_frequency_updates"] == updates
+    assert prepared["trainer"]["seed"] == 3
+    assert prepared["trainer"]["enable_eval"] is False
+    assert Path(prepared["trainer"]["gym_config"]) == (tmp_path / "env.yaml").resolve()
+    assert config["trainer"]["enable_eval"] is True
+    with pytest.raises(ValueError, match="multiple"):
+        run_one.prepare_agent_config(config, checkpoint_steps=500_000)
+
+
+def _stub_run(
+    monkeypatch: pytest.MonkeyPatch,
+    run: Path,
+    successes: list[int],
+    arguments: list[str],
+    *,
+    training_finished: bool,
+    existing: int = 0,
+) -> dict[str, Any]:
+    """Run ``run_one.main`` with the child processes replaced.
+
+    The fake training saves one checkpoint per entry of ``successes`` (steps
+    100, 200, ...) the moment it starts; the first ``existing`` of them are
+    left by an earlier process. The fake evaluation writes that many successes
+    for the checkpoints it is given.
+    """
+    (run / "agent.yaml").write_text("trainer: {}\n")
+    checkpoints = run / "outputs" / "stub_a" / "checkpoints"
+    checkpoints.mkdir(parents=True)
+
+    def save(first: int, last: int) -> None:
+        for index in range(first, last):
+            (checkpoints / f"stub_step_{100 * (index + 1)}.pt").write_text("")
+
+    save(0, existing)
+    seen: dict[str, Any] = {"training": None, "evaluation_gpus": set()}
+
+    class FakeTraining:
+        def __init__(self, command: list[str], **options: Any) -> None:
+            seen["training"] = command
+            save(existing, len(successes))
+            self.returncode = 0 if training_finished else None
+
+        def poll(self) -> int | None:
+            return self.returncode
+
+        def terminate(self) -> None:
+            self.returncode = -15
+
+        def wait(self, timeout: float | None = None) -> int | None:
+            return self.returncode
+
+    def fake_tool(command: list[str], **options: Any) -> SimpleNamespace:
+        tool, arguments = command[2].rsplit(".", 1)[-1], command[3:]
+        if tool == "score_worlds":
+            seen["evaluation_gpus"].add(options["env"].get("CUDA_VISIBLE_DEVICES"))
+            out = Path(arguments[arguments.index("--out-dir") + 1])
+            out.mkdir(exist_ok=True)
+            sweeps = [
+                arguments[i + 1] for i, a in enumerate(arguments) if a == "--sweep"
+            ]
+            for checkpoint in arguments[1 : arguments.index("--out-dir")]:
+                stem = Path(checkpoint).stem
+                for sweep in sweeps:
+                    group, factors = sweep.split("=")
+                    for factor in factors.split(","):
+                        (out / f"{stem}__{group}_x{factor}.json").write_text("{}")
+                if not sweeps:
+                    success = successes[run_one.step_of(Path(checkpoint)) // 100 - 1]
+                    (out / f"{stem}.json").write_text(json.dumps({"success": success}))
+        stdout = ""
+        if tool == "collect_run" and arguments[0] == "last":
+            last = max((run / "tests").glob("*.json"), key=run_one.step_of)
+            stdout = f"{checkpoints / last.stem}.pt\n"
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(run_one.subprocess, "Popen", FakeTraining)
+    monkeypatch.setattr(run_one.subprocess, "run", fake_tool)
+    monkeypatch.setattr(run_one.time, "sleep", lambda seconds: None)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    assert run_one.main([str(run), *arguments]) == 0
+
+    def steps(directory: str) -> list[int]:
+        return sorted(run_one.step_of(p) for p in (run / directory).glob("*.json"))
+
+    seen.update(
+        tests=steps("tests"),
+        beyond=steps("tests_beyond"),
+        sweep=sorted(path.name for path in (run / "sweep").glob("*.json")),
+        exit_code=int((run / "train.rc").read_text()),
+    )
+    return seen
+
+
+def test_run_one_stops_training_after_pass_and_sweeps_its_last_checkpoint(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Passes at the third of ten checkpoints while the training is running.
+    result = _stub_run(
+        monkeypatch,
+        tmp_path,
+        [0, 100, 210, 190, 220, 230, 240, 250, 255, 256],
+        ["--friction", "--test-gpu", "2"],
+        training_finished=False,
+    )
+
+    assert result["tests"] == [100, 200, 300, 400, 500]
+    assert result["beyond"] == [600, 700, 800]
+    assert result["exit_code"] == -15
+    assert len(result["sweep"]) == 22
+    assert all(name.startswith("stub_step_500__") for name in result["sweep"])
+    assert {name.split("__")[1].split("_x")[0] for name in result["sweep"]} == {
+        "body_mass",
+        "geom_friction",
+    }
+    assert result["evaluation_gpus"] == {"2"}
+
+
+def test_run_one_resumes_from_the_checkpoint_with_the_most_steps(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # An earlier process left the checkpoints of steps 100 to 1000.
+    result = _stub_run(
+        monkeypatch,
+        tmp_path,
+        [0] * 12,
+        ["--resume", "--no-sweep"],
+        training_finished=True,
+        existing=10,
+    )
+
+    assert result["training"][-2] == "--resume"
+    assert Path(result["training"][-1]).name == "stub_step_1000.pt"
+    assert result["tests"] == [100 * (index + 1) for index in range(12)]
+    assert result["beyond"] == [] and result["sweep"] == []
+
+
+def test_run_one_does_not_train_from_scratch_over_existing_checkpoints(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit, match="--resume"):
+        _stub_run(
+            monkeypatch, tmp_path, [0] * 3, [], training_finished=True, existing=3
+        )
+
+
+def test_trainer_log_summary_leaves_out_updates_after_the_last_evaluation(
+    tmp_path: Path,
+) -> None:
+    from torch.utils.tensorboard import SummaryWriter
+
+    writer = SummaryWriter(str(tmp_path))
+    for index in range(5):
+        step, wall_time = 1000 * (index + 1), 100.0 + 10.0 * index
+        writer.add_scalar("charts/SPS", 0.0, step, walltime=wall_time)
+        writer.add_scalar("train/num_skipped_updates", index, step, walltime=wall_time)
+        writer.add_scalar(
+            "train/action_adjoint_preclip_max_norm",
+            10.0**index,
+            step,
+            walltime=wall_time,
+        )
+    writer.close()
+    events = list(tmp_path.glob("events.out.tfevents.*"))
+
+    summary = summarize_files(events, upto_step=3000)
+
+    assert summary["steps"] == 2000
+    assert summary["seconds"] == pytest.approx(20.0)
+    assert summary["sps"] == pytest.approx(100.0)
+    assert summary["skipped"] == 2
+    assert summary["grad_max"] == pytest.approx(100.0)
+    assert summarize_files(events)["steps"] == 4000
+
+
+def _record(
+    method: dict[str, Any],
+    seed: int,
+    tests: list[tuple[int, float, int]],
+    *,
+    budget: int,
+    sweep: dict[float, int] | None = None,
+) -> dict[str, Any]:
+    """Return the fields of a run record that the summary reads."""
+    passed = next((t for t in tests if t[2] >= 205), None)
+    return {
+        "task": "Stub-v1",
+        "seed": seed,
+        "train_config": method,
+        "budget_steps": budget,
+        "end": "budget",
+        "segments": [{}],
+        "test": {"worlds": [256], "pass_count": 205},
+        "tests": [
+            {"step": step, "train_seconds": seconds, "success": success}
+            for step, seconds, success in tests
+        ],
+        "first_pass": passed and {"step": passed[0], "train_seconds": passed[1]},
+        "held_after_pass": None,
+        "trainer_log": {"sps": 1000.0, "skipped": 0},
+        "whole_run_steps_per_s": 500.0,
+        "sweeps": {
+            "body_mass": [
+                {"factor": factor, "step": tests[-1][0], "success": success}
+                for factor, success in (sweep or {}).items()
+            ]
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("train_config", "expected"),
+    [
+        ({"algorithm": {"name": "ppo"}}, "PPO"),
+        ({"algorithm": {"name": "apg"}}, "APG"),
+        (
+            {"algorithm": {"name": "apg_actor_critic"}, "trainer": {}},
+            "SHAC (Eager)",
+        ),
+        (
+            {
+                "algorithm": {"name": "apg_actor_critic"},
+                "trainer": {"use_cuda_graph": True},
+            },
+            "SHAC (CG)",
+        ),
+        (
+            {
+                "algorithm": {"name": "apg_actor_critic"},
+                "trainer": {"rollout_mode": "adaptive_truncated_bptt"},
+            },
+            "AHAC",
+        ),
+        (
+            {
+                "algorithm": {"name": "apg_actor_critic"},
+                "trainer": {"adversarial_dr": {"enabled": True}},
+            },
+            "Grad-AdvDR",
+        ),
+    ],
+)
+def test_method_label_follows_the_training_config(
+    train_config: dict[str, Any], expected: str
+) -> None:
+    assert summarize_runs.method_label(train_config) == expected
+
+
+def test_summary_measures_methods_over_the_same_step_range(tmp_path: Path) -> None:
+    ppo, apg = {"algorithm": {"name": "ppo"}}, {"algorithm": {"name": "apg"}}
+    records = {
+        # Reaches 100% at 1 M steps and stays: area over 0-2 M is 0.75.
+        "ppo_s0": _record(
+            ppo,
+            0,
+            [(1_000_000, 60.0, 256), (2_000_000, 120.0, 256)],
+            budget=2_000_000,
+            sweep={0.8: 256, 1.0: 256, 1.2: 192, 1.5: 0},
+        ),
+        # A larger budget; only its first 2 M steps count for the area.
+        "apg_s0": _record(
+            apg,
+            0,
+            [(2_000_000, 30.0, 0), (4_000_000, 60.0, 256)],
+            budget=4_000_000,
+        ),
+        "apg_s1": _record(apg, 1, [(2_000_000, 30.0, 128)], budget=4_000_000),
+    }
+    paths = []
+    for name, record in records.items():
+        paths.append(tmp_path / f"{name}.json")
+        paths[-1].write_text(json.dumps(record))
+
+    rows = summarize_runs.table(summarize_runs.load(paths))
+    by_run = {(row["method"], row["seed"]): row for row in rows}
+
+    assert [(row["method"], row["seed"]) for row in rows] == [
+        ("PPO", 0),
+        ("APG", 0),
+        ("APG", 1),
+    ]
+    assert by_run["PPO", 0]["area_common_range"] == pytest.approx(0.75)
+    assert by_run["APG", 0]["area_common_range"] == pytest.approx(0.0)
+    assert by_run["APG", 1]["area_common_range"] == pytest.approx(0.25)
+    assert by_run["PPO", 0]["first_pass_step_M"] == 1.0
+    assert by_run["PPO", 0]["first_pass_wall_min"] == 1.0
+    assert by_run["APG", 1]["first_pass_step_M"] == ""
+    # 256 -> 192 of 256 within +-20% is a drop of 25 points; x1.5 is outside.
+    assert by_run["PPO", 0]["worst_drop_within_20pct_pts"] == pytest.approx(25.0)
+    apg_summary = summarize_runs.method_summary(rows)[1]
+    assert (apg_summary["seeds"], apg_summary["passed"]) == (2, 1)
+    assert apg_summary["last_rate_pct"] == pytest.approx((75.0, 50.0, 100.0))
+
+
+def test_band_keeps_the_last_value_of_a_seed_that_stopped_earlier() -> None:
+    early = {"steps": np.array([1.0, 2.0, 3.0]), "rate": np.array([0.0, 50.0, 100.0])}
+    late = {"steps": np.array([2.0, 4.0]), "rate": np.array([20.0, 40.0])}
+
+    grid, mean, lowest, highest = summarize_runs.band([early, late], "steps")
+
+    np.testing.assert_allclose(grid, [2.0, 3.0, 4.0])
+    np.testing.assert_allclose(mean, [35.0, 65.0, 70.0])
+    np.testing.assert_allclose(lowest, [20.0, 30.0, 40.0])
+    np.testing.assert_allclose(highest, [50.0, 100.0, 100.0])
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

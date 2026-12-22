@@ -556,6 +556,34 @@ Graph SHAC reaches `100.0%` success (`622.93` return) in `63.3 s`—both `2.37x`
 faster than eager SHAC and `1.57x` faster in wall clock than PPO (`348.57`
 return, `3.1%` success).
 
+(rl-diff-training-runs)=
+### Learning curves and run records
+
+`scripts/benchmark/rl/training_runs/` measures a run while it trains instead
+of at its end. `run_one` evaluates every checkpoint on 256 held-out start
+states with `evaluate_episodes`, stops the training two checkpoints after the
+first one that passes (at least 205 of 256 episodes succeed), repeats the last
+evaluation with every body mass scaled, and writes one `run_record.json` per
+`(task, method, seed)`:
+
+```bash
+python -m scripts.benchmark.rl.training_runs.run_one runs/cartpole/apg_s0 \
+  --agent embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole/agents/apg.yaml \
+  --seed 0 --checkpoint-steps 524288
+
+python -m scripts.benchmark.rl.training_runs.summarize_runs runs/*/*/run_record.json
+python -m scripts.benchmark.rl.training_runs.metric_figures \
+  --records runs/*/*/run_record.json --out figures
+```
+
+The records give the success rate against environment steps and against
+training time, the steps and time to the first pass, and the success rate under
+scaled physics parameters, each with a band over seeds. `measure_engine` adds
+the simulation throughput, the memory of a rollout and its backward pass, and a
+finite-difference check of the gradient. The rules of a run, the fields of the
+record and the source of every number are listed in
+`scripts/benchmark/rl/training_runs/README.md`.
+
 (rl-apg-pointmass)=
 ## Isaac Lab task ports
 
