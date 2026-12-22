@@ -157,6 +157,36 @@ the original deployment fails, inspect installation/assets and robot setup befor
 changing the program. See {doc}`robot_profiles` and
 {doc}`/overview/sim/atomic_skills/index` for integration-level planning diagnostics.
 
+### DexUni reports a constraint overflow while preparing grasp labels
+
+The label worker builds a separate gripper simulation. If its log reports
+`nefc overflow`, check the capacity of that simulation. Changing the task
+world's solver settings alone will not change the label worker.
+
+For example, the UR5 with the DH PGI-140-80 produced validated cube labels
+with the fragment below. Use a **Newton-only** copy of the embodiment and
+merge these settings into its existing
+`skill_profile.runtime_services.grasp_pose_generators.eef` mapping. Keep
+the original generator type and sampling fields.
+
+```yaml
+validation_physics_config:
+  num_substeps: 10
+  solver_cfg:
+    solver_type: dexuni
+    mujoco_options:
+      integrator: implicitfast
+      cone: elliptic
+      impratio: 1000.0
+      njmax: 256
+      nconmax: 96
+```
+
+Point your local Newton deployment at that copy and prepare its grasp cache
+again. Check for further capacity or convergence warnings before using the
+labels. A successful label run still needs a physical execution check.
+See {doc}`/overview/sim/sim_manager/physics/newton/dexuni` for solver options.
+
 ## Motion finishes but position or stability checks fail
 
 **First check:** the failed Place segment's `metadata.validation` and
