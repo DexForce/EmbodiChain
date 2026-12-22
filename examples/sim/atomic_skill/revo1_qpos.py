@@ -38,6 +38,7 @@ from embodichain.lab.sim.cfg import (
     RigidObjectCfg,
 )
 from embodichain.lab.sim.shapes import CubeCfg, MeshCfg
+from embodichain.lab.visualization import VisualizationCfg
 from examples.sim.atomic_skill.support import _tutorial_physics_cfg
 
 __all__ = []
@@ -168,6 +169,7 @@ def _scene(data, physics, cfg, *, headless=True):
             physics_cfg=physics,
             physics_dt=0.01,
             render_cfg=RenderCfg(renderer="no-render" if headless else "hybrid"),
+            visualization=VisualizationCfg(backend="none"),
         )
     ) as sim:
         if not headless:
