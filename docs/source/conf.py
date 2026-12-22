@@ -70,6 +70,7 @@ extensions = [
     "architecture_sphinx",
     "task_catalog_sphinx",
     "robot_catalog_sphinx",
+    "tutorial_sidebar",
     "autodocsumm",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",

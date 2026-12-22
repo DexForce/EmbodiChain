@@ -5,10 +5,20 @@ Choose by the signal available to you. PPO uses rewards from interacting
 with the environment. Behavior cloning uses expert actions. ACT adds
 images and predicts action sequences.
 
+Reinforcement learning
+----------------------
+
 .. toctree::
    :maxdepth: 1
 
-   Reinforcement learning with PPO <../rl>
+   Train a policy with PPO <../rl>
+
+Imitation learning
+------------------
+
+.. toctree::
+   :maxdepth: 1
+
    Behavior cloning on CPU <supervised>
    Visual imitation with ACT <act>
 

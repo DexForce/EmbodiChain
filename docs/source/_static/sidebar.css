@@ -59,3 +59,18 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* Separate lesson groups without adding a click or another level of indentation. */
+.bd-sidebar-primary .tutorial-group-title {
+  display: block;
+  margin: 0.7rem 0.75rem 0.2rem 1.625rem;
+  color: var(--pst-color-text-base);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.bd-sidebar-primary ul + .tutorial-group-title {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--pst-color-border);
+}

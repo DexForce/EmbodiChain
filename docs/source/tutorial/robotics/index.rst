@@ -1,11 +1,8 @@
 Robotics
 ========
 
-Use the table and cube from :doc:`../basics/scene` as a workspace.
-Start by reading seven joint angles. Finish by moving four arms to
-different targets in a single batched command. Each of the four scripts declares its
-own table, cube and robot. You can start with any lesson once the SDK
-and official extensions are installed.
+Follow the four numbered lessons in order, or choose an independent
+topic below. Each Panda lesson includes its own table, cube and robot.
 
 .. grid:: 1 1 2 2
    :gutter: 3
@@ -27,8 +24,13 @@ and official extensions are installed.
 
          python -m pip install -e . -e ./extensions
 
-Control a Panda
----------------
+.. _control-a-panda:
+
+Panda learning path
+-------------------
+
+Read the seven joint angles, command a joint and reach above a cube.
+Then run the same calculation for four arms at once.
 
 .. toctree::
    :maxdepth: 1
@@ -40,8 +42,14 @@ Control a Panda
 
 .. _choose-what-to-build-next:
 
+Independent topics
+------------------
+
+Choose a model or a control problem. These exercises use different
+robots and can be run in any order.
+
 Robot models and joints
------------------------
+^^^^^^^^^^^^^^^^^^^^^^^
 
 Load an arm and hand, inspect a passive drawer, then move the drawer
 through contact with a robot.
@@ -54,7 +62,7 @@ through contact with a robot.
    Open a drawer with contact <../robot_articulation>
 
 Motion and manipulation
------------------------
+^^^^^^^^^^^^^^^^^^^^^^^
 
 .. toctree::
    :maxdepth: 1
