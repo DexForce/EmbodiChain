@@ -519,6 +519,23 @@ def _check_isaaclab_reward_changes_the_reward_only(
         assert any(not torch.equal(a[3], b[3]) for a, b in zip(with_option, without))
 
 
+def _check_kuka_restore_rolls_back_the_outcome_record(
+    env: Any, device: torch.device
+) -> None:
+    """A rollout that is run again from a checkpoint counts its episodes once."""
+    env.reset(seed=11)
+    snap_t, snap_m = env.capture_checkpoint_state()
+    record = (env._outcomes, env._cursor, env._played)
+    before = [buffer.clone() for buffer in record]
+    done = torch.ones(env.num_envs, dtype=torch.bool, device=device)
+    env._record_outcomes(env._task_state["row"], done, done)
+    assert int(env._played.sum()) > int(before[2].sum())
+    with torch.no_grad():
+        env.restore_checkpoint_state(tuple(t.clone() for t in snap_t), snap_m)
+    for buffer, saved in zip(record, before, strict=True):
+        assert torch.equal(buffer, saved)
+
+
 def _check_franka_arm_target_moves_once_per_control_step(
     env: Any, device: torch.device
 ) -> None:
@@ -622,6 +639,8 @@ def _exercise_standard_diff_mujoco_task_gpu(
         if env_id not in _CONTACT_SWITCHING_TASKS:
             assert abs(ana - fd) / max(abs(fd), 1.0e-6) < 1.0e-2
         assert bool(torch.isfinite(grad_ana).all()) and float(grad_ana.norm()) > 0.0
+        if env_id.startswith("DiffKukaAllegro"):
+            _check_kuka_restore_rolls_back_the_outcome_record(env, device)
 
         # 2. Exact CG-SHAC vs eager SHAC parity from identical reset state.
         torch.manual_seed(123)

@@ -476,12 +476,22 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
             self._checkpointed = True
             self._update_weights()
         metadata["start_weights"] = self._weights.clone()
+        # The record is part of the state: a rollout that is run again from a
+        # checkpoint, as the warmup of a CUDA graph is, counts its episodes once.
+        metadata["start_record"] = (
+            self._outcomes.clone(),
+            self._cursor.clone(),
+            self._played.clone(),
+        )
         return tensors, metadata
 
     def restore_checkpoint_state(
         self, state_tensors: tuple[torch.Tensor, ...], metadata: dict[str, Any]
     ) -> torch.Tensor:
         self._weights.copy_(metadata["start_weights"])
+        record = (self._outcomes, self._cursor, self._played)
+        for buffer, saved in zip(record, metadata["start_record"], strict=True):
+            buffer.copy_(saved)
         return super().restore_checkpoint_state(state_tensors, metadata)
 
     def _command(
