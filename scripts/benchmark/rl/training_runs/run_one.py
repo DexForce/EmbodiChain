@@ -40,7 +40,9 @@ evaluated. ``--resume`` continues an interrupted run in the same directory
 from its last checkpoint: steps and training time carry on and evaluated
 checkpoints are not evaluated again. ``--test-gpu`` puts the evaluations on
 another card; without it they share the card with the training and slow it
-down. Stopping this command stops its training as well.
+down. Stopping this command stops its training and its evaluation as well.
+The exit code is non-zero when a step could not run or the training failed;
+a failed training still gets its record.
 
 Run: python -m scripts.benchmark.rl.training_runs.run_one <run dir> --agent <agent.yaml> --seed 0
 """
@@ -87,8 +89,10 @@ def prepare_agent_config(
         seed: Training seed of the run; ``None`` keeps the config's seed.
         checkpoint_steps: Environment steps between two checkpoints. It has to
             be a multiple of the steps one update collects, so that every
-            method of a task can save at the same steps. ``None`` keeps the
-            config's ``save_frequency_updates``.
+            method of a task can save at the same steps. A ``save_freq`` of
+            the config is set to 0, since the on-policy trainer would save on
+            that cadence as well. ``None`` keeps the config's checkpoint
+            settings.
         source_dir: Directory of the agent config. A ``gym_config`` that is a
             file relative to it is made absolute, since the run directory is
             somewhere else.
@@ -113,6 +117,9 @@ def prepare_agent_config(
                 f"of the {per_update} environment steps one update collects."
             )
         trainer["save_frequency_updates"] = checkpoint_steps // per_update
+        if trainer.get("save_freq"):
+            # The on-policy trainer would save on this step cadence as well.
+            trainer["save_freq"] = 0
     gym_config = trainer.get("gym_config")
     if source_dir is not None and gym_config and not Path(gym_config).is_absolute():
         beside = source_dir / gym_config
@@ -238,14 +245,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     def checkpoints() -> list[Path]:
-        return sorted(
+        # A resumed training that was already at its budget saves its last
+        # step once more under the same name. The file saved first is the one
+        # of the run, as in the record.
+        first: dict[str, Path] = {}
+        for checkpoint in sorted(
             (
                 checkpoint
                 for output in (run / "outputs").glob("*")
                 for checkpoint in checkpoint_files(output)
             ),
-            key=step_of,
-        )
+            key=lambda path: path.stat().st_mtime,
+        ):
+            first.setdefault(checkpoint.name, checkpoint)
+        return sorted(first.values(), key=step_of)
 
     def results() -> list[tuple[int, int, Path]]:
         return sorted(
@@ -294,101 +307,115 @@ def main(argv: Sequence[str] | None = None) -> int:
     def interrupted(*_: object) -> None:
         raise SystemExit(143)
 
-    # A terminated runner has to stop its training too.
+    # A terminated runner has to stop its training and its evaluations too.
     previous_handler = signal.signal(signal.SIGTERM, interrupted)
-    end: int | None = None
-    stopped = False
-    with open(run / "train.log", "a", encoding="utf-8") as train_log:
-        training = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "embodichain.learning.rl.train",
-                "--config",
-                "agent.yaml",
-                *train_arguments,
-            ],
-            cwd=run,
-            env=environment,
-            stdout=train_log,
-            stderr=subprocess.STDOUT,
-        )
-        try:
-            while True:
-                alive = training.poll() is None
-                seen = {
-                    path.stem
-                    for directory in (tests, beyond)
-                    if directory.is_dir()
-                    for path in directory.glob("*.json")
-                }
-                batch = [c for c in checkpoints() if c.stem not in seen][: args.batch]
-                if batch:
-                    score(batch, tests)
-                end = stop_step(
-                    [(step, success) for step, success, _ in results()],
-                    args.pass_count,
-                    args.extra_checkpoints,
-                )
-                if end is not None:
-                    if training.poll() is None:
-                        training.terminate()
-                        stopped = True
-                    break
-                if not alive and not batch:
-                    break
-                if not batch:
-                    time.sleep(args.poll)
-        finally:
-            signal.signal(signal.SIGTERM, previous_handler)
-            if training.poll() is None and not stopped:
-                # The runner itself was stopped or failed.
-                training.terminate()
+    try:
+        end: int | None = None
+        stopped = False
+        with open(run / "train.log", "a", encoding="utf-8") as train_log:
+            training = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "embodichain.learning.rl.train",
+                    "--config",
+                    "agent.yaml",
+                    *train_arguments,
+                ],
+                cwd=run,
+                env=environment,
+                stdout=train_log,
+                stderr=subprocess.STDOUT,
+            )
             try:
-                training.wait(timeout=120)
-            except subprocess.TimeoutExpired:
-                training.kill()
-                training.wait()
-            (run / "train.rc").write_text(f"{training.returncode}\n", encoding="utf-8")
+                while True:
+                    alive = training.poll() is None
+                    seen = {
+                        path.stem
+                        for directory in (tests, beyond)
+                        if directory.is_dir()
+                        for path in directory.glob("*.json")
+                    }
+                    batch = [c for c in checkpoints() if c.stem not in seen][
+                        : args.batch
+                    ]
+                    if batch:
+                        score(batch, tests)
+                    end = stop_step(
+                        [(step, success) for step, success, _ in results()],
+                        args.pass_count,
+                        args.extra_checkpoints,
+                    )
+                    if end is not None:
+                        if training.poll() is None:
+                            training.terminate()
+                            stopped = True
+                        break
+                    if not alive and not batch:
+                        break
+                    if not batch:
+                        time.sleep(args.poll)
+            finally:
+                if training.poll() is None and not stopped:
+                    # The runner itself was stopped or failed.
+                    training.terminate()
+                try:
+                    training.wait(timeout=120)
+                except subprocess.TimeoutExpired:
+                    training.kill()
+                    training.wait()
+                (run / "train.rc").write_text(
+                    f"{training.returncode}\n", encoding="utf-8"
+                )
 
-    if end is not None:
-        # Results of checkpoints past the end of the run do not belong to it.
-        beyond.mkdir(exist_ok=True)
-        for step, _, path in results():
-            if step > end:
-                path.rename(beyond / path.name)
-    evaluated = results()
-    if not evaluated:
-        raise SystemExit(f"The training saved no checkpoint, see {run / 'train.log'}.")
-    print(
-        f"training exit code {training.returncode}, stopped by run_one: {stopped}, "
-        f"evaluations: {len(evaluated)}, last step: {evaluated[-1][0]}",
-        flush=True,
-    )
-    if not args.no_sweep:
-        last = tool("collect_run", "last", ".", capture_output=True, text=True)
-        # The path is the last line; it may hold spaces.
-        lines = last.stdout.strip().splitlines()
-        if last.returncode or not lines:
-            raise SystemExit(f"collect_run last failed: {last.stderr.strip()}")
-        sweeps = args.sweep or [f"body_mass={SWEEP_FACTORS}"] + (
-            [f"geom_friction={SWEEP_FACTORS}"] if args.friction else []
+        if end is not None:
+            # Results of checkpoints past the end of the run do not belong to it.
+            beyond.mkdir(exist_ok=True)
+            for step, _, path in results():
+                if step > end:
+                    path.rename(beyond / path.name)
+        evaluated = results()
+        if not evaluated:
+            raise SystemExit(
+                f"The training saved no checkpoint, see {run / 'train.log'}."
+            )
+        print(
+            f"training exit code {training.returncode}, stopped by run_one: {stopped}, "
+            f"evaluations: {len(evaluated)}, last step: {evaluated[-1][0]}",
+            flush=True,
         )
-        score(
-            [Path(lines[-1].strip())],
-            run / "sweep",
-            *[item for sweep in sweeps for item in ("--sweep", sweep)],
-        )
-    return tool(
-        "collect_run",
-        "record",
-        ".",
-        "--pass-count",
-        str(args.pass_count),
-        "--extra-checkpoints",
-        str(args.extra_checkpoints),
-        *commit,
-    ).returncode
+        if not args.no_sweep:
+            last = tool("collect_run", "last", ".", capture_output=True, text=True)
+            # The path is the last line; it may hold spaces.
+            lines = last.stdout.strip().splitlines()
+            if last.returncode or not lines:
+                raise SystemExit(f"collect_run last failed: {last.stderr.strip()}")
+            sweeps = args.sweep or [f"body_mass={SWEEP_FACTORS}"] + (
+                [f"geom_friction={SWEEP_FACTORS}"] if args.friction else []
+            )
+            score(
+                [Path(lines[-1].strip())],
+                run / "sweep",
+                *[item for sweep in sweeps for item in ("--sweep", sweep)],
+            )
+        code = tool(
+            "collect_run",
+            "record",
+            ".",
+            "--pass-count",
+            str(args.pass_count),
+            "--extra-checkpoints",
+            str(args.extra_checkpoints),
+            *commit,
+        ).returncode
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
+    record = run / "run_record.json"
+    if code == 0 and record.is_file():
+        if json.loads(record.read_text(encoding="utf-8")).get("end") == "failed":
+            print(f"The training failed, see {run / 'train.log'}.", file=sys.stderr)
+            return 1
+    return code
 
 
 if __name__ == "__main__":

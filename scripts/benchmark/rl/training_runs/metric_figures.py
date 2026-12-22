@@ -48,7 +48,7 @@ from typing import Any
 
 import numpy as np
 
-from .summarize_runs import METHOD_ORDER, band, load
+from .summarize_runs import METHOD_ORDER, band, load, method_rank
 
 __all__ = ["METHOD_COLORS", "draw_engine_figures", "draw_run_figures", "main"]
 
@@ -58,6 +58,8 @@ METHOD_COLORS = dict(
     zip(METHOD_ORDER, ("#257de0", "#f47230", "#00b894", "#7a4fd0", "#b8860b"))
 )
 _OTHER_METHOD = "#5c6670"
+#: Line styles of the deployment variants of one method, in label order.
+_VARIANT_DASHES = ((0, (5, 2)), (0, (1.2, 1.6)), (0, (5, 1.6, 1.2, 1.6)))
 #: Axis label of the robustness figure per swept parameter group.
 _SWEEP_LABELS = {
     "body_mass": "body-mass scale factor",
@@ -174,23 +176,38 @@ def _by_task(
         grouped.setdefault(run["task"], {}).setdefault(run["method"], []).append(run)
     ordered: dict[str, dict[str, list[Mapping[str, Any]]]] = {}
     for task in sorted(grouped):
-        methods = sorted(
-            grouped[task],
-            key=lambda m: (
-                METHOD_ORDER.index(m) if m in METHOD_ORDER else len(METHOD_ORDER),
-                m,
-            ),
-        )
+        methods = sorted(grouped[task], key=method_rank)
         ordered[task] = {method: grouped[task][method] for method in methods}
     return ordered
 
 
-def _method_handles(tasks: Mapping[str, Mapping[str, Any]]) -> list[Any]:
-    methods = list(dict.fromkeys(m for per_task in tasks.values() for m in per_task))
-    methods.sort(
-        key=lambda m: METHOD_ORDER.index(m) if m in METHOD_ORDER else len(METHOD_ORDER)
+def _method_styles(
+    tasks: Mapping[str, Mapping[str, Any]],
+) -> dict[str, tuple[str, Any]]:
+    """Return colour and line style per method label, in legend order.
+
+    A deployment variant (``PPO [isaaclab_reward]``) keeps the colour of its
+    method and is dashed.
+    """
+    methods = sorted(
+        {m for per_task in tasks.values() for m in per_task}, key=method_rank
     )
-    return [_line(METHOD_COLORS.get(m, _OTHER_METHOD), m) for m in methods]
+    styles: dict[str, tuple[str, Any]] = {}
+    variants: dict[str, int] = {}
+    for method in methods:
+        base = method.split(" [")[0]
+        color = METHOD_COLORS.get(base, _OTHER_METHOD)
+        if method == base:
+            styles[method] = (color, "-")
+            continue
+        count = variants.get(base, 0)
+        variants[base] = count + 1
+        styles[method] = (color, _VARIANT_DASHES[count % len(_VARIANT_DASHES)])
+    return styles
+
+
+def _method_handles(styles: Mapping[str, tuple[str, Any]]) -> list[Any]:
+    return [_line(color, method, ls=dash) for method, (color, dash) in styles.items()]
 
 
 def draw_run_figures(runs: Mapping[str, Mapping[str, Any]], out: Path) -> list[Path]:
@@ -209,22 +226,23 @@ def draw_run_figures(runs: Mapping[str, Mapping[str, Any]], out: Path) -> list[P
         ("steps", 1e6, r"environment steps ($\times10^{6}$)", "sample_efficiency"),
         ("wall", 60.0, "training time (min)", "training_efficiency"),
     )
-    handles = _method_handles(tasks) + [_line(_MUTED, "pass line", lw=1.1, ls=_DASH)]
+    styles = _method_styles(tasks)
+    handles = _method_handles(styles) + [_line(_MUTED, "pass line", lw=1.1, ls=_DASH)]
     for key, scale, xlabel, name in axes_spec:
         fig, panels, layout = _grid(len(tasks), handles)
         for index, (ax, (task, methods)) in enumerate(zip(panels, tasks.items())):
             _panel(ax, _task_title(task))
             for method, seeds in methods.items():
-                color = METHOD_COLORS.get(method, _OTHER_METHOD)
+                color, dash = styles[method]
                 if len(seeds) == 1:
                     x, y = seeds[0][key] / scale, seeds[0]["rate"]
-                    ax.plot(x, y, color=color, lw=2.0, zorder=4)
+                    ax.plot(x, y, color=color, lw=2.0, ls=dash, zorder=4)
                     continue
                 grid, mean, low, high = band(seeds, key, None if key == "steps" else 80)
                 ax.fill_between(
                     grid / scale, low, high, color=color, alpha=0.2, lw=0, zorder=2
                 )
-                ax.plot(grid / scale, mean, color=color, lw=2.0, zorder=4)
+                ax.plot(grid / scale, mean, color=color, lw=2.0, ls=dash, zorder=4)
             pass_rates = {s["pass_rate"] for seeds in methods.values() for s in seeds}
             for rate in pass_rates:
                 ax.axhline(rate, color=_MUTED, lw=1.1, ls=_DASH, zorder=3)
@@ -253,19 +271,27 @@ def draw_run_figures(runs: Mapping[str, Mapping[str, Any]], out: Path) -> list[P
                 with_sweep = [seed for seed in seeds if group in seed["sweeps"]]
                 if with_sweep:
                     swept.setdefault(task, {})[method] = with_sweep
-        fig, panels, layout = _grid(len(swept), _method_handles(swept))
+        name = "robustness" if group == "body_mass" else f"robustness_{group}"
+        present = {method for methods in swept.values() for method in methods}
+        fig, panels, layout = _grid(
+            len(swept),
+            _method_handles({m: style for m, style in styles.items() if m in present}),
+        )
         for index, (ax, (task, methods)) in enumerate(zip(panels, swept.items())):
             _panel(ax, _task_title(task))
             for method, seeds in methods.items():
-                color = METHOD_COLORS.get(method, _OTHER_METHOD)
+                color, dash = styles[method]
                 factors = seeds[0]["sweeps"][group][0]
-                stack = np.stack(
-                    [
-                        seed["sweeps"][group][1]
-                        for seed in seeds
-                        if np.array_equal(seed["sweeps"][group][0], factors)
-                    ]
-                )
+                rates = []
+                for seed in seeds:
+                    if np.array_equal(seed["sweeps"][group][0], factors):
+                        rates.append(seed["sweeps"][group][1])
+                    else:
+                        print(
+                            f"Note: {task}/{method}/s{seed['seed']} was swept with "
+                            f"other {group} factors and is not in {name}.png."
+                        )
+                stack = np.stack(rates)
                 if len(stack) > 1:
                     ax.fill_between(
                         factors,
@@ -276,14 +302,13 @@ def draw_run_figures(runs: Mapping[str, Mapping[str, Any]], out: Path) -> list[P
                         lw=0,
                         zorder=2,
                     )
-                ax.plot(factors, stack.mean(0), color=color, lw=2.0, zorder=4)
+                ax.plot(factors, stack.mean(0), color=color, lw=2.0, ls=dash, zorder=4)
             ax.set_ylim(-4, 104)
             ax.set_yticks([0, 20, 40, 60, 80, 100])
             label = _SWEEP_LABELS.get(group, f"{group} scale factor")
             ax.set_xlabel(label, color=_INK, fontsize=13.5)
             if index % min(4, len(swept)) == 0:
                 ax.set_ylabel("Success rate (%)", color=_INK, fontsize=13.5)
-        name = "robustness" if group == "body_mass" else f"robustness_{group}"
         written.append(_finish(fig, layout, out / f"{name}.png"))
     return written
 

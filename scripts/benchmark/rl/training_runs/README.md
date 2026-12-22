@@ -4,7 +4,7 @@ One training run is one task, one method and one seed, in a directory of its own
 
 `scripts/benchmark/rl/differentiable_rl.py` trains every run to the end and evaluates one checkpoint. This package evaluates every checkpoint instead, which gives the success-rate curve against environment steps and against training time, the steps and time to the first pass, and a run that ends early once it has passed. Both evaluate with `embodichain.learning.rl.evaluation.evaluate_episodes`.
 
-All commands run from the repository root in the environment that trains (`import embodichain` works); `metric_figures` also needs Matplotlib. `summarize_runs` and `metric_figures` read only the records, so they can run on another machine than the one that trained.
+All commands run from the repository root in the environment that trains (`import embodichain` works); `metric_figures` also needs Matplotlib. `summarize_runs` and `metric_figures` read only the records and use no GPU, but they are imported through `scripts.benchmark.rl` and need that environment too.
 
 ## Rules of a benchmark run
 
@@ -27,7 +27,9 @@ python -m scripts.benchmark.rl.training_runs.run_one runs/cartpole/apg_s0 \
   --seed 0 --checkpoint-steps 524288
 ```
 
-`--agent` writes `runs/cartpole/apg_s0/agent.yaml`: the given agent config with the seed, `enable_eval: false` and the checkpoint interval. Without `--agent` the `agent.yaml` already in the directory is run as it is.
+`--agent` writes `runs/cartpole/apg_s0/agent.yaml`: the given agent config with the seed, `enable_eval: false` and the checkpoint interval (`save_frequency_updates`; a `save_freq` of the config is set to 0, so that there is one interval). Without `--agent` the `agent.yaml` already in the directory is run as it is.
+
+`run_one` exits with a non-zero code when one of its steps could not run and when the training failed; in the second case the record is still written, with `end: failed`.
 
 | Option | Effect |
 |---|---|
@@ -74,21 +76,24 @@ The training time of a checkpoint is the time of its file minus the start time o
 
 | Field | Source |
 |---|---|
+| `schema` | Version of the record layout, 1. |
 | `task`, `algorithm`, `seed` | `configs/gym.yaml` (`id`) and `configs/train.yaml` saved by the trainer. |
+| `run_dirs` | Names of the run directory and of the directories of its continuations, if they were trained elsewhere. |
+| `code_and_machine_captured_at` | `start`, or `record` when the run has no `start.json` entry with them and they were taken while the record was made. |
 | `code` | `start.json`: `commit`, `uncommitted_changes`, and the versions of `python`, `embodichain`, `dexsim`, `torch`, `warp-lang`, `newton`, `mujoco` and `mujoco-warp`. |
-| `machine` | `start.json`: the `nvidia-smi` row of the GPU in `CUDA_VISIBLE_DEVICES` before the training started: `gpu_index`, `gpu` (model), `gpu_memory_used_mib`, `gpu_utilization_pct`. |
+| `machine` | `start.json`: the `nvidia-smi` row of the GPU that `trainer.device` is on, before the training started: `gpu_index`, `gpu` (model), `gpu_memory_used_mib`, `gpu_utilization_pct`. |
 | `task_settings` | `num_envs`, `episode_steps`, `physics_dt`, `physics_steps_per_control`, `control_dt` from the two saved configs; `observation_shape`, `action_shape`, `environment`, `gym_config_sha256` from the `metadata` of the last checkpoint. |
-| `train_config` | The whole `configs/train.yaml`. |
-| `steps_per_update`, `budget_steps`, `checkpoint_every_steps`, `trainer_tests_enabled` | Derived from `train_config.trainer`. |
-| `segments` | One entry per training process: `start_epoch`, `exit_code` (`train.rc`, known for the last process), `resumed_from_step`, first and last checkpoint step (`null` for a process that ended before its first checkpoint). A run that was never interrupted has one. |
-| `tests` | One entry per evaluated checkpoint, by step: `step` (checkpoint file name), `train_seconds` (file time minus process start, plus the time of the checkpoint the process resumed from), `success`, `success_rate`, `mean_return`, `mean_length` (`tests/*.json`). |
+| `train_config` | The whole `configs/train.yaml` as the trainer saved it. A `gym_config` that was given relative to the agent file is an absolute path here. |
+| `steps_per_update`, `budget_steps`, `checkpoint_every_steps`, `trainer_tests_enabled` | Derived from `train_config.trainer`. The budget is what the trainer of the run trains: the differentiable trainer stops at `total_timesteps` if the config has it and after `iterations` updates otherwise; the on-policy trainer runs `iterations` rollouts and does not read `total_timesteps`. |
+| `segments` | One entry per training process: `run_dir`, `output_dir`, `start_epoch`, `exit_code` (`train.rc`, known for the last process), `resumed_from_step`, first and last checkpoint step (`null` for a process that ended before its first checkpoint). A run that was never interrupted has one. |
+| `tests` | One entry per evaluated checkpoint, by step: `step` (checkpoint file name), `train_seconds` (file time minus process start, plus the time of the checkpoint the process resumed from), `success`, `success_rate`, `mean_return`, `mean_length` (`tests/*.json`), the `checkpoint` file, the index `segment` of its process and the result `file`. |
 | `test` | `worlds` and `seed` (every value that occurs among the evaluations, so one each), `pass_count`, `extra_checkpoints_after_pass`. |
 | `first_pass` | `step` and `train_seconds` of the first entry of `tests` with `success >= pass_count`, or `null`. |
 | `held_after_pass` | Whether the `extra_checkpoints_after_pass` entries after it passed too; `null` when the run never passed or has fewer entries after it. |
 | `last` | The last entry of `tests`: the checkpoint the run ends with. |
 | `end` | `budget`: the last evaluated checkpoint is at the training budget. `stopped_after_pass`: the run passed and was stopped, by the rule or from outside. `stopped_before_pass`: it was stopped from outside without a pass. `failed`: the training process ended with an error before the budget and before the stop rule was met. |
 | `untested_checkpoint_steps`, `checkpoints_after_last_test` | Checkpoints before the last evaluated one without an evaluation (should be empty), and the number saved after it. |
-| `trainer_log` | `tb_summary` over the trainer's TensorBoard files up to the last evaluated step: `steps`, `seconds`, `sps` between the first and last log line, `skipped` updates, the largest `nonfinite` and `clipped` action-gradient fractions, `grad_p10`, `grad_p90`, `grad_max` of the action-gradient norm. |
+| `trainer_log` | `tb_summary` over the trainer's TensorBoard files up to the last evaluated step: `segments` (processes with a log), `steps`, `seconds`, `sps` between the first and last log line, `trainer_tests` (evaluations inside the trainer, 0 by the rules), `skipped` updates, the largest `nonfinite` and `clipped` action-gradient fractions, `grad_p10`, `grad_p90`, `grad_max` of the action-gradient norm. |
 | `whole_run_steps_per_s` | `last.step / last.train_seconds`; start-up and compilation are included. |
 | `sweeps` | Per parameter group: `factor`, `step`, `success` of every swept evaluation (`sweep/*.json`). |
 
@@ -117,7 +122,7 @@ python -m scripts.benchmark.rl.training_runs.summarize_runs runs/*/*/run_record.
 python -m scripts.benchmark.rl.training_runs.metric_figures --records runs/*/*/run_record.json --engine engine/cartpole/*.json --out figures
 ```
 
-`summary.csv` has one row per run; the columns are explained at the top of `summarize_runs.py`. `summary.md` has one row per task and method with the mean and range over seeds. The figures have one panel per task. The method name comes from the training config: `PPO`, `APG`, `SHAC (Eager)`, `SHAC (CG)`, `AHAC`, `Grad-AdvDR`.
+`summary.csv` has one row per run; the columns are explained at the top of `summarize_runs.py`. `summary.md` has one row per task and method with the mean and range over seeds. The figures have one panel per task. The method name comes from the training config: `PPO`, `APG`, `SHAC (Eager)`, `SHAC (CG)`, `AHAC`, `Grad-AdvDR`. A run on another deployment of the task than its `env.yaml` carries the variant of the gym config's file name, such as `PPO [isaaclab_reward]` for `env.isaaclab_reward.yaml`, and is drawn dashed in the colour of its method. Records with the same task and method name are taken as the seeds of one configuration, so two agent configs of one method on the same gym config have to be summarized in separate calls. A seed that was swept with other factors than the first seed of its method is left out of the robustness figure, with a note on the terminal.
 
 ## Engine measurements
 
@@ -135,5 +140,6 @@ Each process writes the JSON result and a Markdown report next to it. Wall time 
 - The parameter sweep scales every entry of one parameter group of the MuJoCo-Warp differentiable backend. Most tasks declare no physics parameters, so there is no public call for it; `score_worlds.ParameterGroupScale` replaces the parameter binding of the environment's step executor (`env.unwrapped._executor`) for the evaluation and restores it afterwards. Tasks that declare parameters under `env.differentiation.params` can also be evaluated at their bounds with `differentiable_rl.py --eval-ood-corners`.
 - Scaling `body_mass` scales the mass entries. Whether the backend rescales rotational inertia with them is not checked.
 - Peak memory of a training run is not recorded.
+- Tasks with camera observations are not covered: like the evaluation of `differentiable_rl.py`, `score_worlds` and `measure_engine` build the environment without a renderer.
 - A run is one training process on one GPU. With distributed training (several ranks) the steps per update and the budget derived from the config would be too small.
 - Up to `--batch` checkpoints are evaluated by one process, so a run can be told to stop a few checkpoints late; their evaluations go to `tests_beyond/` and the record ends at the right checkpoint.

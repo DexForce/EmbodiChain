@@ -72,6 +72,7 @@ __all__ = [
     "load",
     "main",
     "method_label",
+    "method_rank",
     "method_summary",
     "table",
 ]
@@ -85,24 +86,34 @@ def method_label(train_config: Mapping[str, Any]) -> str:
 
     The actor-critic differentiable trainer serves several methods that
     differ in their trainer settings; other algorithms keep their config name.
+
+    A task ships its standard environment as ``env.yaml`` and other
+    deployments as ``env.<variant>.yaml``. A run on such a deployment is not a
+    further seed of the standard one, so the variant is added to the label:
+    ``ppo`` on ``env.isaaclab_reward.yaml`` is ``PPO [isaaclab_reward]``.
     """
     name = str(train_config["algorithm"]["name"])
     trainer = train_config.get("trainer") or {}
     if name == "ppo":
-        return "PPO"
-    if name == "apg":
-        return "APG"
-    if name == "apg_actor_critic":
-        if (trainer.get("adversarial_dr") or {}).get("enabled"):
-            return "Grad-AdvDR"
-        if trainer.get("rollout_mode") == "adaptive_truncated_bptt":
-            return "AHAC"
-        return "SHAC (CG)" if trainer.get("use_cuda_graph") else "SHAC (Eager)"
-    return name
+        label = "PPO"
+    elif name == "apg":
+        label = "APG"
+    elif name != "apg_actor_critic":
+        label = name
+    elif (trainer.get("adversarial_dr") or {}).get("enabled"):
+        label = "Grad-AdvDR"
+    elif trainer.get("rollout_mode") == "adaptive_truncated_bptt":
+        label = "AHAC"
+    else:
+        label = "SHAC (CG)" if trainer.get("use_cuda_graph") else "SHAC (Eager)"
+    parts = Path(str(trainer.get("gym_config") or "")).name.split(".")
+    return f"{label} [{'.'.join(parts[1:-1])}]" if len(parts) > 2 else label
 
 
-def _method_rank(method: str) -> tuple[int, str]:
-    rank = METHOD_ORDER.index(method) if method in METHOD_ORDER else len(METHOD_ORDER)
+def method_rank(method: str) -> tuple[int, str]:
+    """Return the sort key of a method label: a variant follows its method."""
+    base = method.split(" [")[0]
+    rank = METHOD_ORDER.index(base) if base in METHOD_ORDER else len(METHOD_ORDER)
     return rank, method
 
 
@@ -279,7 +290,7 @@ def table(
         runs,
         key=lambda n: (
             runs[n]["task"],
-            _method_rank(runs[n]["method"]),
+            method_rank(runs[n]["method"]),
             runs[n]["seed"],
         ),
     )
@@ -355,7 +366,7 @@ def _leaderboard(summaries: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
                 "rate": rate,
             }
         )
-    rows.sort(key=lambda row: (-row["rate"], _method_rank(row["method"])))
+    rows.sort(key=lambda row: (-row["rate"], method_rank(row["method"])))
     return rows
 
 

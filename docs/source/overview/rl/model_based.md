@@ -576,12 +576,12 @@ python -m scripts.benchmark.rl.training_runs.metric_figures \
   --records runs/*/*/run_record.json --out figures
 ```
 
-The records give the success rate against environment steps and against
-training time, the steps and time to the first pass, and the success rate under
-scaled physics parameters, each with a band over seeds. `measure_engine` adds
-the simulation throughput, the memory of a rollout and its backward pass, and a
-finite-difference check of the gradient. The rules of a run, the fields of the
-record and the source of every number are listed in
+The records give the success rate against environment steps, against training
+time and under scaled physics parameters as curves with a band over seeds, and
+the steps and time to the first pass as a table with the range over seeds.
+`measure_engine` adds the simulation throughput, the memory of a rollout and
+its backward pass, and a finite-difference check of the gradient. The rules of
+a run, the fields of the record and the source of every number are listed in
 `scripts/benchmark/rl/training_runs/README.md`.
 
 (rl-apg-pointmass)=

@@ -332,7 +332,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "seconds": round(time.perf_counter() - started, 1),
             }
             out = args.out_dir / f"{result_name(checkpoint, group, factor)}.json"
-            # In one step: run_one reads the directory while this process runs.
+            # In one step: a process stopped half-way leaves no cut-off file
+            # behind for run_one, which reads every result of the directory.
             partial = out.with_name(out.name + ".partial")
             partial.write_text(json.dumps(result), encoding="utf-8")
             os.replace(partial, out)

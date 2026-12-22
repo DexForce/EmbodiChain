@@ -243,15 +243,17 @@ def format_markdown_report(result: Mapping[str, Any]) -> str:
     """Format one measurement as the benchmark report."""
     envs = result["envs"]
     forward = statistics.median(row["steps_per_s"] for row in result["forward"])
+    forward_ms = statistics.median(row["seconds"] for row in result["forward"]) * 1e3
     perf_rows: list[dict[str, Any]] = [
         {
             "num_envs": envs,
             "rollout_steps": result["forward_steps"],
             "mode": "forward only",
+            "cost_time_ms": f"{forward_ms:.2f}",
             "steps_per_s": f"{forward:,.0f}",
-            "rollout_ms": "-",
+            "rollout_ms": f"{forward_ms:.2f}",
             "backward_ms": "-",
-            "peak_torch_allocated_mib": "-",
+            "peak_gpu_mb": "-",
         }
     ]
     metric_rows: list[dict[str, Any]] = []
@@ -263,10 +265,11 @@ def format_markdown_report(result: Mapping[str, Any]) -> str:
                 "num_envs": envs,
                 "rollout_steps": horizon,
                 "mode": "forward + backward",
+                "cost_time_ms": f"{statistics.median(r['rollout_s'] + r['backward_s'] for r in rows) * 1e3:.2f}",
                 "steps_per_s": f"{statistics.median(r['steps_per_s'] for r in rows):,.0f}",
                 "rollout_ms": f"{statistics.median(r['rollout_s'] for r in rows) * 1e3:.2f}",
                 "backward_ms": f"{statistics.median(r['backward_s'] for r in rows) * 1e3:.2f}",
-                "peak_torch_allocated_mib": f"{max(r['peak_bytes'] for r in rows) / 2**20:.1f}",
+                "peak_gpu_mb": f"{max(r['peak_bytes'] for r in rows) / 2**20:.1f}",
             }
         )
         check = result["gradient"].get(horizon)
@@ -302,9 +305,11 @@ def format_markdown_report(result: Mapping[str, Any]) -> str:
         + ".",
         f"Wall time from `time.perf_counter()` with PyTorch and Warp synchronized "
         f"around every pass; one warm-up pass, then the median of {result['repeats']} "
-        "passes.",
-        "Memory is the peak of PyTorch's CUDA allocator over a rollout and its "
-        "backward pass; allocations outside PyTorch are not included.",
+        f"passes. `cost_time_ms` is one pass: the rollout, and the backward pass "
+        f"where it is taken. {result.get('cpu_threads', '?')} PyTorch CPU threads.",
+        "`peak_gpu_mb` is the peak of PyTorch's CUDA allocator over a rollout and "
+        "its backward pass, read outside the timed window of the same pass; "
+        "allocations outside PyTorch and CPU memory are not measured.",
         "No algorithms are compared, so there is no leaderboard.",
     ]
     if skipped:
@@ -371,6 +376,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     discover_task_packages()
     execute_init_hooks()
     device = torch.device(args.device)
+    if device.type == "cuda":
+        # Synchronization and the memory counters act on the current device.
+        torch.cuda.set_device(device)
     agent = resolve_config_path(args.agent).resolve()
     runtime = build_gym_policy_runtime(
         load_config(str(agent)),
@@ -405,8 +413,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "repeats": args.repeats,
             "forward_steps": args.forward_steps,
             "action_scale": args.action_scale,
+            "cpu_threads": torch.get_num_threads(),
             "code": code_state(),
-            "machine": gpu_state(),
+            "machine": gpu_state(str(device)),
             "forward": measure_forward(env, draw(args.forward_steps), args.repeats),
             "both": {},
             "gradient": {},

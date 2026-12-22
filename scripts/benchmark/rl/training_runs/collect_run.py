@@ -18,8 +18,9 @@
 
 ``start <run dir> [--resumed-from <checkpoint>]``
     Call it right before the training command. Appends the start time, the
-    code version and the state of the GPU to ``<run dir>/start.json``, and the
-    step of the checkpoint the training resumes from.
+    code version and the state of the GPU that ``trainer.device`` of
+    ``<run dir>/agent.yaml`` is on to ``<run dir>/start.json``, and the step
+    of the checkpoint the training resumes from.
 
 ``last <run dir> [<run dir of a continuation> ...]``
     Prints the last evaluated checkpoint, the one the parameter sweep runs on.
@@ -67,6 +68,7 @@ from .tb_summary import summarize_files
 
 __all__ = [
     "RECORD_SCHEMA",
+    "budget_steps",
     "build_record",
     "checkpoint_files",
     "code_state",
@@ -132,6 +134,24 @@ def steps_per_update(trainer: Mapping[str, Any]) -> int:
     return int(trainer["num_envs"]) * int(length)
 
 
+def budget_steps(trainer: Mapping[str, Any], on_policy: bool = False) -> int:
+    """Return the environment steps the training of a Gym task runs for.
+
+    As ``embodichain.learning.rl.train`` computes them: the differentiable
+    trainer stops at ``total_timesteps`` if the config has it and after
+    ``iterations`` updates otherwise. The on-policy trainer runs
+    ``iterations`` rollouts and does not read ``total_timesteps``.
+
+    Args:
+        trainer: The ``trainer`` block of a training config.
+        on_policy: Whether the on-policy trainer runs the config.
+    """
+    total = trainer.get("total_timesteps")
+    if total is not None and not on_policy:
+        return int(total)
+    return int(trainer.get("iterations", 250)) * steps_per_update(trainer)
+
+
 def code_state(commit: str | None = None) -> dict[str, Any]:
     """Return the commit of the imported EmbodiChain checkout and package versions.
 
@@ -183,18 +203,46 @@ def code_state(commit: str | None = None) -> dict[str, Any]:
     return state
 
 
-def gpu_state() -> dict[str, Any]:
-    """Return the name and load of the GPU the process will use.
+def _device_uuid(ordinal: int) -> str | None:
+    """Return the UUID of a PyTorch CUDA device, ``None`` if it is not known.
+
+    The UUID names the card whatever ``CUDA_VISIBLE_DEVICES`` and the device
+    order are. Asking for it starts no computation on the card.
+    """
+    try:
+        import torch
+
+        return str(torch.cuda.get_device_properties(ordinal).uuid)
+    except Exception:
+        return None
+
+
+def gpu_state(device: str | None = None) -> dict[str, Any]:
+    """Return the name and load of the GPU a process uses.
 
     The load before the training starts tells whether the card is shared; the
     timings of a run on a shared card only compare within that run.
+
+    Args:
+        device: PyTorch device of the process, such as ``trainer.device`` of a
+            training config; ``None`` stands for ``"cuda"``, the first visible
+            card. A device that is no CUDA device has no card.
     """
     visible = os.environ.get("CUDA_VISIBLE_DEVICES", "")
+    unknown = {
+        "gpu_index": None,
+        "gpu": None,
+        "gpu_memory_used_mib": None,
+        "gpu_utilization_pct": None,
+    }
+    match = re.fullmatch(r"cuda(?::(\d+))?", device or "cuda")
+    if match is None:
+        return unknown
     try:
         text = subprocess.run(
             [
                 "nvidia-smi",
-                "--query-gpu=index,name,memory.used,utilization.gpu",
+                "--query-gpu=index,uuid,name,memory.used,utilization.gpu",
                 "--format=csv,noheader,nounits",
             ],
             capture_output=True,
@@ -206,24 +254,38 @@ def gpu_state() -> dict[str, Any]:
             for line in text.splitlines()
             if line.strip()
         ]
-        row = next(
-            (r for r in rows if r[0] == visible), rows[0] if len(rows) == 1 else None
-        )
+        uuid = _device_uuid(int(match.group(1) or 0))
+        row = None
+        if uuid is not None:
+            row = next((r for r in rows if r[1].lower().endswith(uuid.lower())), None)
+        if row is None:
+            # Without the UUID only an unambiguous setting names the card.
+            row = next(
+                (r for r in rows if r[0] == visible),
+                rows[0] if len(rows) == 1 else None,
+            )
         if row is not None:
             return {
                 "gpu_index": row[0],
-                "gpu": row[1],
-                "gpu_memory_used_mib": int(row[2]),
-                "gpu_utilization_pct": int(row[3]),
+                "gpu": row[2],
+                "gpu_memory_used_mib": int(row[3]),
+                "gpu_utilization_pct": int(row[4]),
             }
     except Exception:
         pass
-    return {
-        "gpu_index": visible or None,
-        "gpu": None,
-        "gpu_memory_used_mib": None,
-        "gpu_utilization_pct": None,
-    }
+    return {**unknown, "gpu_index": visible or None}
+
+
+def _training_device(run: Path) -> str | None:
+    """Return the device ``<run>/agent.yaml`` trains on, if the file is there."""
+    agent = run / "agent.yaml"
+    if not agent.is_file():
+        return None
+    import yaml
+
+    config = yaml.safe_load(agent.read_text(encoding="utf-8")) or {}
+    # The trainer's own default.
+    return str((config.get("trainer") or {}).get("device", "cpu"))
 
 
 def _write_json(path: Path, content: Any) -> None:
@@ -253,6 +315,9 @@ def record_start(
     """
     path = run / "start.json"
     entries = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    # Asked first, so that the time these queries take is not training time.
+    code = code_state(commit)
+    machine = gpu_state(_training_device(run))
     stamp = path.with_name("start.stamp")
     stamp.write_text("", encoding="utf-8")
     entries.append(
@@ -260,8 +325,8 @@ def record_start(
             "epoch": stamp.stat().st_mtime,
             "host_epoch": time.time(),
             "resumed_from_step": resumed_from_step,
-            "code": code_state(commit),
-            "machine": gpu_state(),
+            "code": code,
+            "machine": machine,
         }
     )
     stamp.unlink()
@@ -538,7 +603,9 @@ def build_record(
         commit: Commit to record when ``start`` could not determine one.
 
     Returns:
-        The record; paths in it are relative to their run directory.
+        The record. The paths of the run's own files are relative to their
+        run directory; ``train_config`` is the trainer's copy of the config
+        as it ran, including a ``gym_config`` path that was absolute.
     """
     import torch
     import yaml
@@ -562,8 +629,12 @@ def build_record(
 
     num_envs = int(trainer["num_envs"])
     per_update = steps_per_update(trainer)
-    budget = int(
-        trainer.get("total_timesteps") or int(trainer.get("iterations", 0)) * per_update
+    # The checkpoint names the trainer that wrote it.
+    trainer_type = str(metadata.get("trainer") or "")
+    budget = budget_steps(
+        trainer,
+        on_policy=bool(trainer_type)
+        and not trainer_type.endswith("DifferentiableTrainer"),
     )
     physics = gym_cfg.get("physics_config") or {}
     physics_dt = physics.get("physics_dt")
@@ -591,7 +662,8 @@ def build_record(
         "seed": int(trainer["seed"]),
         "run_dirs": [run.name for run in gathered["runs"]],
         "code": first_start.get("code") or code_state(commit),
-        "machine": first_start.get("machine") or gpu_state(),
+        "machine": first_start.get("machine")
+        or gpu_state(str(trainer.get("device", "cpu"))),
         "code_and_machine_captured_at": "start" if "code" in first_start else "record",
         "task_settings": {
             "num_envs": num_envs,
