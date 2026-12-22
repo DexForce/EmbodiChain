@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -234,21 +236,29 @@ def test_record_end_tells_a_stopped_run_from_a_failed_one(
     assert record["end"] == expected
 
 
+_ON_POLICY = "embodichain.learning.rl.utils.trainer.Trainer"
+
+
 @pytest.mark.parametrize(
-    ("trainer_type", "budget", "end"),
+    ("trainer_type", "rollout", "budget", "end"),
     [
         # Stops at total_timesteps: 200 of 5,000 steps were trained.
         (
             "embodichain.learning.rl.differentiable_trainer.DifferentiableTrainer",
+            {"update_horizon": 10},
             5_000,
             "stopped_before_pass",
         ),
-        # Runs its 2 iterations of 100 steps and does not read total_timesteps.
-        ("embodichain.learning.rl.utils.trainer.Trainer", 200, "budget"),
+        # Runs its 2 iterations of 10 envs x 10 steps and does not read
+        # total_timesteps. The rollout length is buffer_size, else
+        # rollout_steps, else the trainer's default of 2048 steps.
+        (_ON_POLICY, {"buffer_size": 10}, 200, "budget"),
+        (_ON_POLICY, {"rollout_steps": 10}, 200, "budget"),
+        (_ON_POLICY, {}, 2 * 10 * 2048, "stopped_before_pass"),
     ],
 )
 def test_record_budget_is_what_the_trainer_of_the_run_trains(
-    tmp_path: Path, trainer_type: str, budget: int, end: str
+    tmp_path: Path, trainer_type: str, rollout: dict[str, int], budget: int, end: str
 ) -> None:
     _write_run(
         tmp_path,
@@ -256,7 +266,7 @@ def test_record_budget_is_what_the_trainer_of_the_run_trains(
         evaluations={100: ("stub_a", 0), 200: ("stub_a", 0)},
         exit_code=0,
         budget=200,
-        trainer_settings={"total_timesteps": 5_000},
+        trainer_settings={"total_timesteps": 5_000, "update_horizon": None, **rollout},
         trainer_type=trainer_type,
     )
 
@@ -290,7 +300,7 @@ def test_summary_reads_the_record_of_a_run(tmp_path: Path) -> None:
 
 
 def test_start_names_the_card_of_the_training_device(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     listing = (
         "0, GPU-aaaaaaaa-0000, Card A, 10, 5\n1, GPU-bbbbbbbb-1111, Card B, 2000, 99\n"
@@ -314,6 +324,23 @@ def test_start_names_the_card_of_the_training_device(
     assert (first["gpu_memory_used_mib"], first["gpu_utilization_pct"]) == (2000, 99)
     assert collect_run.gpu_state("cuda:1")["gpu"] == "Card A"
     assert collect_run.gpu_state("cpu")["gpu"] is None
+
+    # A start takes the device from the run's training config, and its time
+    # after the queries, which would otherwise count as training time.
+    asked: list[float] = []
+
+    def slow_code_state(commit: str | None = None) -> dict[str, Any]:
+        time.sleep(0.05)
+        asked.append(time.time())
+        return {"commit": commit}
+
+    monkeypatch.setattr(collect_run, "code_state", slow_code_state)
+    (tmp_path / "agent.yaml").write_text("trainer:\n  device: cuda:1\n")
+    assert collect_run.record_start(tmp_path, commit="abc") == 1
+    start = json.loads((tmp_path / "start.json").read_text())[0]
+    assert start["machine"]["gpu"] == "Card A"
+    # File times may lag the clock by a few milliseconds.
+    assert start["epoch"] > asked[0] - 0.02
 
     # A PyTorch that tells no UUID: only an unambiguous setting names the card.
     monkeypatch.setattr(
@@ -378,6 +405,28 @@ def test_record_counts_processes_that_ended_before_their_first_checkpoint(
     assert record["end"] == "failed"
 
 
+def test_record_keeps_the_exit_code_of_a_process_without_output_to_itself(
+    tmp_path: Path,
+) -> None:
+    _write_run(
+        tmp_path,
+        processes=[(1000.0, "stub_a", {100: 1010.0, 200: 1020.0})],
+        evaluations={100: ("stub_a", 0), 200: ("stub_a", 10)},
+        exit_code=1,
+    )
+    # A second process was started and failed before it created its output
+    # directory; train.rc holds its exit code.
+    starts = json.loads((tmp_path / "start.json").read_text())
+    starts.append({**starts[0], "epoch": 2000.0, "resumed_from_step": 200})
+    (tmp_path / "start.json").write_text(json.dumps(starts))
+
+    record = build_record([tmp_path], pass_count=205, extra_checkpoints=2)
+
+    assert [s["output_dir"] for s in record["segments"]] == ["outputs/stub_a"]
+    assert record["segments"][0]["exit_code"] is None
+    assert record["end"] == "failed"
+
+
 @pytest.mark.parametrize(
     ("successes", "expected"),
     [
@@ -402,6 +451,7 @@ def test_stop_step_is_two_checkpoints_after_first_pass(
     ("rollout", "updates"),
     [
         ({"buffer_size": 32}, 4),
+        ({"rollout_steps": 32}, 4),
         ({"update_horizon": 64}, 2),
         ({"update_horizon": 16}, 8),
     ],
@@ -435,6 +485,10 @@ def test_prepare_agent_config_gives_methods_the_same_checkpoint_interval(
     assert config["trainer"]["enable_eval"] is True
     with pytest.raises(ValueError, match="multiple"):
         run_one.prepare_agent_config(config, checkpoint_steps=500_000)
+    for name in rollout:
+        del config["trainer"][name]
+    with pytest.raises(ValueError, match="rollout length"):
+        run_one.prepare_agent_config(config, checkpoint_steps=524_288)
 
 
 def _stub_run(
@@ -448,6 +502,7 @@ def _stub_run(
     saves_last_again: bool = False,
     record_end: str | None = None,
     exit_code: int = 0,
+    signal_while: str | None = None,
 ) -> dict[str, Any]:
     """Run ``run_one.main`` with the child processes replaced.
 
@@ -459,6 +514,9 @@ def _stub_run(
     many successes for the checkpoints it is given, and the fake record says
     the run ended with ``record_end``. The fakes read the command lines
     ``run_one`` builds: the tool is the module name and its options follow.
+    With ``signal_while`` the runner receives SIGTERM while its training is
+    being started (``"start"``) or waited for at the end (``"stop"``), and is
+    expected to leave with exit code 143.
     """
     (run / "agent.yaml").write_text("trainer: {}\n")
     checkpoints = run / "outputs" / "stub_a" / "checkpoints"
@@ -474,9 +532,16 @@ def _stub_run(
     save(0, existing)
     seen: dict[str, Any] = {"training": None, "evaluation_gpus": set(), "scored": []}
 
+    def deliver(moment: str) -> None:
+        if signal_while == moment and not seen.get("signalled"):
+            seen["signalled"] = True
+            # What the interpreter does when the signal arrives right here.
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
     class FakeTraining:
         def __init__(self, command: list[str], **options: Any) -> None:
             seen["training"] = command
+            deliver("start")
             save(existing, len(successes))
             if saves_last_again:
                 again = run / "outputs" / "stub_b" / "checkpoints"
@@ -491,6 +556,7 @@ def _stub_run(
             self.returncode = -15
 
         def wait(self, timeout: float | None = None) -> int | None:
+            deliver("stop")
             return self.returncode
 
     def fake_tool(command: list[str], **options: Any) -> SimpleNamespace:
@@ -528,7 +594,14 @@ def _stub_run(
     monkeypatch.setattr(run_one.subprocess, "run", fake_tool)
     monkeypatch.setattr(run_one.time, "sleep", lambda seconds: None)
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
-    assert run_one.main([str(run), *arguments]) == exit_code
+    handler = signal.getsignal(signal.SIGTERM)
+    if signal_while is None:
+        assert run_one.main([str(run), *arguments]) == exit_code
+    else:
+        with pytest.raises(SystemExit) as left:
+            run_one.main([str(run), *arguments])
+        assert left.value.code == 143
+    assert signal.getsignal(signal.SIGTERM) is handler
 
     def steps(directory: str) -> list[int]:
         return sorted(run_one.step_of(p) for p in (run / directory).glob("*.json"))
@@ -631,6 +704,26 @@ def test_run_one_reports_a_training_that_failed(
 
     # Everything it saved is still evaluated and recorded.
     assert result["tests"] == [100, 200]
+
+
+@pytest.mark.parametrize("moment", ["start", "stop"])
+def test_run_one_stopped_by_a_signal_leaves_no_training_and_writes_its_exit_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, moment: str
+) -> None:
+    # The signal arrives inside the call that starts the training, or while
+    # the runner waits for the training it has just told to stop.
+    seen = _stub_run(
+        monkeypatch,
+        tmp_path,
+        [0, 250, 250, 250],
+        [],
+        training_finished=False,
+        signal_while=moment,
+    )
+
+    assert seen["signalled"]
+    # The fake training was terminated, and its exit code is on file.
+    assert seen["exit_code"] == -15
 
 
 def test_run_one_does_not_train_from_scratch_over_existing_checkpoints(

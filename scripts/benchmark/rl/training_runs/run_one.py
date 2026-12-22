@@ -42,7 +42,7 @@ checkpoints are not evaluated again. ``--test-gpu`` puts the evaluations on
 another card; without it they share the card with the training and slow it
 down. Stopping this command stops its training and its evaluation as well.
 The exit code is non-zero when a step could not run or the training failed;
-a failed training still gets its record.
+a training that failed after its first checkpoint still gets its record.
 
 Run: python -m scripts.benchmark.rl.training_runs.run_one <run dir> --agent <agent.yaml> --seed 0
 """
@@ -107,11 +107,13 @@ def prepare_agent_config(
         trainer["seed"] = int(seed)
     if checkpoint_steps is not None:
         per_update = steps_per_update(trainer)
-        if (
-            per_update <= 0
-            or checkpoint_steps <= 0
-            or checkpoint_steps % per_update != 0
-        ):
+        if per_update <= 0:
+            raise ValueError(
+                "The trainer config names no rollout length (update_horizon, "
+                "segment_length, buffer_size or rollout_steps), so "
+                "--checkpoint-steps cannot be turned into updates."
+            )
+        if checkpoint_steps <= 0 or checkpoint_steps % per_update != 0:
             raise ValueError(
                 f"--checkpoint-steps {checkpoint_steps} is not a positive multiple "
                 f"of the {per_update} environment steps one update collects."
@@ -280,6 +282,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{run} already holds checkpoints; pass --resume to continue the run "
             "or start in a new directory."
         )
+    # The exit code of an earlier process is not the one of this training.
+    (run / "train.rc").unlink(missing_ok=True)
     if tool("collect_run", "start", ".", *commit, *resumed).returncode:
         raise SystemExit("collect_run start failed.")
 
@@ -304,30 +308,43 @@ def main(argv: Sequence[str] | None = None) -> int:
         if code:
             raise SystemExit(f"score_worlds failed, see {run / 'tests.log'}.")
 
+    late: list[int] = []
+
     def interrupted(*_: object) -> None:
         raise SystemExit(143)
 
+    def noted(*_: object) -> None:
+        late.append(143)
+
     # A terminated runner has to stop its training and its evaluations too.
-    previous_handler = signal.signal(signal.SIGTERM, interrupted)
+    # While the training is being started or stopped the signal is only noted:
+    # the child has to be known, and its exit code written, before the runner
+    # leaves.
+    previous_handler = signal.signal(signal.SIGTERM, noted)
     try:
         end: int | None = None
         stopped = False
+        training: subprocess.Popen | None = None
+        trainer_code: int | None = None
         with open(run / "train.log", "a", encoding="utf-8") as train_log:
-            training = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-m",
-                    "embodichain.learning.rl.train",
-                    "--config",
-                    "agent.yaml",
-                    *train_arguments,
-                ],
-                cwd=run,
-                env=environment,
-                stdout=train_log,
-                stderr=subprocess.STDOUT,
-            )
             try:
+                training = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-m",
+                        "embodichain.learning.rl.train",
+                        "--config",
+                        "agent.yaml",
+                        *train_arguments,
+                    ],
+                    cwd=run,
+                    env=environment,
+                    stdout=train_log,
+                    stderr=subprocess.STDOUT,
+                )
+                signal.signal(signal.SIGTERM, interrupted)
+                if late:
+                    raise SystemExit(late[0])
                 while True:
                     alive = training.poll() is None
                     seen = {
@@ -356,17 +373,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                     if not batch:
                         time.sleep(args.poll)
             finally:
-                if training.poll() is None and not stopped:
-                    # The runner itself was stopped or failed.
-                    training.terminate()
-                try:
-                    training.wait(timeout=120)
-                except subprocess.TimeoutExpired:
-                    training.kill()
-                    training.wait()
-                (run / "train.rc").write_text(
-                    f"{training.returncode}\n", encoding="utf-8"
-                )
+                signal.signal(signal.SIGTERM, noted)
+                if training is not None:
+                    if training.poll() is None and not stopped:
+                        # The runner itself was stopped or failed.
+                        training.terminate()
+                    try:
+                        training.wait(timeout=120)
+                    except subprocess.TimeoutExpired:
+                        training.kill()
+                        training.wait()
+                    trainer_code = training.returncode
+                    (run / "train.rc").write_text(f"{trainer_code}\n", encoding="utf-8")
+                signal.signal(signal.SIGTERM, interrupted)
+                if late:
+                    raise SystemExit(late[0])
 
         if end is not None:
             # Results of checkpoints past the end of the run do not belong to it.
@@ -380,7 +401,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"The training saved no checkpoint, see {run / 'train.log'}."
             )
         print(
-            f"training exit code {training.returncode}, stopped by run_one: {stopped}, "
+            f"training exit code {trainer_code}, stopped by run_one: {stopped}, "
             f"evaluations: {len(evaluated)}, last step: {evaluated[-1][0]}",
             flush=True,
         )

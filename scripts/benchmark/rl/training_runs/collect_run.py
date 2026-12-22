@@ -119,22 +119,32 @@ def checkpoint_files(output: Path) -> list[Path]:
     )
 
 
-def steps_per_update(trainer: Mapping[str, Any]) -> int:
+def steps_per_update(trainer: Mapping[str, Any], on_policy: bool | None = None) -> int:
     """Return the environment steps one update of a trainer config collects.
 
-    ``num_envs`` times the rollout length: ``update_horizon`` of the
-    differentiable trainers, ``buffer_size`` of the on-policy trainer.
+    ``num_envs`` times the rollout length, as ``embodichain.learning.rl.train``
+    reads it for a Gym task: ``update_horizon``, else ``segment_length``, else
+    16 for the differentiable trainer; ``buffer_size``, else ``rollout_steps``,
+    else 2048 for the on-policy trainer.
+
+    Args:
+        trainer: The ``trainer`` block of a training config.
+        on_policy: Whether the on-policy trainer runs the config. ``None``
+            when that is not known: the length the config names is taken, and
+            the result is 0 when it names none.
     """
-    length = (
-        trainer.get("update_horizon")
-        or trainer.get("buffer_size")
-        or trainer.get("segment_length")
-        or 0
-    )
+    horizon = trainer.get("update_horizon") or trainer.get("segment_length")
+    buffer = trainer.get("buffer_size") or trainer.get("rollout_steps")
+    if on_policy is None:
+        length = horizon or buffer or 0
+    elif on_policy:
+        length = buffer or 2048
+    else:
+        length = horizon or 16
     return int(trainer["num_envs"]) * int(length)
 
 
-def budget_steps(trainer: Mapping[str, Any], on_policy: bool = False) -> int:
+def budget_steps(trainer: Mapping[str, Any], on_policy: bool | None = False) -> int:
     """Return the environment steps the training of a Gym task runs for.
 
     As ``embodichain.learning.rl.train`` computes them: the differentiable
@@ -144,12 +154,14 @@ def budget_steps(trainer: Mapping[str, Any], on_policy: bool = False) -> int:
 
     Args:
         trainer: The ``trainer`` block of a training config.
-        on_policy: Whether the on-policy trainer runs the config.
+        on_policy: Whether the on-policy trainer runs the config. ``None``
+            when that is not known: ``total_timesteps`` counts if the config
+            has it, and the rollout length is the one the config names.
     """
     total = trainer.get("total_timesteps")
     if total is not None and not on_policy:
         return int(total)
-    return int(trainer.get("iterations", 250)) * steps_per_update(trainer)
+    return int(trainer.get("iterations", 250)) * steps_per_update(trainer, on_policy)
 
 
 def code_state(commit: str | None = None) -> dict[str, Any]:
@@ -334,12 +346,27 @@ def record_start(
     return len(entries)
 
 
+def _last_exit_code(run: Path) -> int | None:
+    """Return the exit code of the last training process of a run directory.
+
+    ``run_one`` writes it to ``train.rc``. The process may have ended before
+    it created its output directory, in which case no segment carries it.
+    """
+    code_file = run / "train.rc"
+    if not code_file.exists():
+        return None
+    words = code_file.read_text(encoding="utf-8").split()
+    return int(words[0]) if words else None
+
+
 def _segments(run_dirs: Sequence[Path]) -> list[dict[str, Any]]:
     """Return one entry per training process that created its output, in order.
 
     A start belongs to the output directory the trainer created after it; a
     start that never got as far as creating one is left out. A process that
-    ended before its first checkpoint has an entry without checkpoints.
+    ended before its first checkpoint has an entry without checkpoints. The
+    exit code in ``train.rc`` is the one of the last start, so only the entry
+    of that start carries it.
     """
     segments: list[dict[str, Any]] = []
     for run in run_dirs:
@@ -355,10 +382,9 @@ def _segments(run_dirs: Sequence[Path]) -> list[dict[str, Any]]:
             (p for p in (run / "outputs").iterdir() if (p / "checkpoints").is_dir()),
             key=born,
         )
-        code_file = run / "train.rc"
-        code = code_file.read_text().split()[0] if code_file.exists() else None
+        code = _last_exit_code(run)
         used: set[int] = set()
-        for index, output in enumerate(outputs):
+        for output in outputs:
             earlier = [
                 k for k, s in enumerate(starts) if float(s["epoch"]) <= born(output)
             ]
@@ -378,11 +404,7 @@ def _segments(run_dirs: Sequence[Path]) -> list[dict[str, Any]]:
                     "run": run,
                     "output": output,
                     "start": starts[k],
-                    "exit_code": (
-                        int(code)
-                        if code is not None and index == len(outputs) - 1
-                        else None
-                    ),
+                    "exit_code": code if k == len(starts) - 1 else None,
                     "checkpoints": checkpoints,
                 }
             )
@@ -628,14 +650,13 @@ def build_record(
     metadata = payload.get("metadata") or {}
 
     num_envs = int(trainer["num_envs"])
-    per_update = steps_per_update(trainer)
     # The checkpoint names the trainer that wrote it.
     trainer_type = str(metadata.get("trainer") or "")
-    budget = budget_steps(
-        trainer,
-        on_policy=bool(trainer_type)
-        and not trainer_type.endswith("DifferentiableTrainer"),
+    on_policy = (
+        not trainer_type.endswith("DifferentiableTrainer") if trainer_type else None
     )
+    per_update = steps_per_update(trainer, on_policy)
+    budget = budget_steps(trainer, on_policy)
     physics = gym_cfg.get("physics_config") or {}
     physics_dt = physics.get("physics_dt")
     substeps = (gym_cfg.get("env") or {}).get("sim_steps_per_control")
@@ -705,7 +726,7 @@ def build_record(
         "end": _run_end(
             budget=budget,
             last_step=final["step"],
-            exit_code=segments[-1]["exit_code"],
+            exit_code=_last_exit_code(gathered["runs"][-1]),
             passed=passed is not None,
             rule_met=passed is not None
             and len(tests) - 1 - gathered["first"] >= extra_checkpoints,

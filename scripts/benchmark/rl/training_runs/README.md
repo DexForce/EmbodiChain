@@ -29,7 +29,7 @@ python -m scripts.benchmark.rl.training_runs.run_one runs/cartpole/apg_s0 \
 
 `--agent` writes `runs/cartpole/apg_s0/agent.yaml`: the given agent config with the seed, `enable_eval: false` and the checkpoint interval (`save_frequency_updates`; a `save_freq` of the config is set to 0, so that there is one interval). Without `--agent` the `agent.yaml` already in the directory is run as it is.
 
-`run_one` exits with a non-zero code when one of its steps could not run and when the training failed; in the second case the record is still written, with `end: failed`.
+`run_one` exits with a non-zero code when one of its steps could not run and when the training failed. A training that failed after it had saved a checkpoint still gets its record, with `end: failed`; one that saved none leaves no record.
 
 | Option | Effect |
 |---|---|
@@ -84,8 +84,8 @@ The training time of a checkpoint is the time of its file minus the start time o
 | `machine` | `start.json`: the `nvidia-smi` row of the GPU that `trainer.device` is on, before the training started: `gpu_index`, `gpu` (model), `gpu_memory_used_mib`, `gpu_utilization_pct`. |
 | `task_settings` | `num_envs`, `episode_steps`, `physics_dt`, `physics_steps_per_control`, `control_dt` from the two saved configs; `observation_shape`, `action_shape`, `environment`, `gym_config_sha256` from the `metadata` of the last checkpoint. |
 | `train_config` | The whole `configs/train.yaml` as the trainer saved it. A `gym_config` that was given relative to the agent file is an absolute path here. |
-| `steps_per_update`, `budget_steps`, `checkpoint_every_steps`, `trainer_tests_enabled` | Derived from `train_config.trainer`. The budget is what the trainer of the run trains: the differentiable trainer stops at `total_timesteps` if the config has it and after `iterations` updates otherwise; the on-policy trainer runs `iterations` rollouts and does not read `total_timesteps`. |
-| `segments` | One entry per training process: `run_dir`, `output_dir`, `start_epoch`, `exit_code` (`train.rc`, known for the last process), `resumed_from_step`, first and last checkpoint step (`null` for a process that ended before its first checkpoint). A run that was never interrupted has one. |
+| `steps_per_update`, `budget_steps`, `checkpoint_every_steps`, `trainer_tests_enabled` | Derived from `train_config.trainer`. The budget is what the trainer of the run trains: the differentiable trainer stops at `total_timesteps` if the config has it and after `iterations` updates otherwise; the on-policy trainer runs `iterations` rollouts and does not read `total_timesteps`. One update collects `num_envs` times the rollout length: `update_horizon`, else `segment_length`, else 16 steps for the differentiable trainer; `buffer_size`, else `rollout_steps`, else 2048 steps for the on-policy trainer. |
+| `segments` | One entry per training process: `run_dir`, `output_dir`, `start_epoch`, `exit_code` (`train.rc`, known for the last process; one that ended before it created its output directory has no entry, and its exit code shows in `end` only), `resumed_from_step`, first and last checkpoint step (`null` for a process that ended before its first checkpoint). A run that was never interrupted has one. |
 | `tests` | One entry per evaluated checkpoint, by step: `step` (checkpoint file name), `train_seconds` (file time minus process start, plus the time of the checkpoint the process resumed from), `success`, `success_rate`, `mean_return`, `mean_length` (`tests/*.json`), the `checkpoint` file, the index `segment` of its process and the result `file`. |
 | `test` | `worlds` and `seed` (every value that occurs among the evaluations, so one each), `pass_count`, `extra_checkpoints_after_pass`. |
 | `first_pass` | `step` and `train_seconds` of the first entry of `tests` with `success >= pass_count`, or `null`. |

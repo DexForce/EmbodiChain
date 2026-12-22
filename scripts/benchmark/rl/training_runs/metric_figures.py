@@ -59,7 +59,14 @@ METHOD_COLORS = dict(
 )
 _OTHER_METHOD = "#5c6670"
 #: Line styles of the deployment variants of one method, in label order.
-_VARIANT_DASHES = ((0, (5, 2)), (0, (1.2, 1.6)), (0, (5, 1.6, 1.2, 1.6)))
+_VARIANT_DASHES = (
+    (0, (5, 2)),
+    (0, (1.2, 1.6)),
+    (0, (5, 1.6, 1.2, 1.6)),
+    (0, (9, 2.5)),
+    (0, (3, 1.2)),
+    (0, (9, 1.6, 1.2, 1.6, 1.2, 1.6)),
+)
 #: Axis label of the robustness figure per swept parameter group.
 _SWEEP_LABELS = {
     "body_mass": "body-mass scale factor",

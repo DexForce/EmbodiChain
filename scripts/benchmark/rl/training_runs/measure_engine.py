@@ -376,8 +376,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     discover_task_packages()
     execute_init_hooks()
     device = torch.device(args.device)
-    if device.type == "cuda":
+    if device.type == "cuda" and device.index is not None:
         # Synchronization and the memory counters act on the current device.
+        # A device without an index is the current one already.
         torch.cuda.set_device(device)
     agent = resolve_config_path(args.agent).resolve()
     runtime = build_gym_policy_runtime(
