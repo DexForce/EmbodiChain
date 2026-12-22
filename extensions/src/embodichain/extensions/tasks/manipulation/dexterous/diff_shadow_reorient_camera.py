@@ -18,7 +18,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -75,7 +76,9 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
     every control step fits it to the true cube centre and corners of the
     state it reached; the observation carries the features from before that
     update. An environment that fits its encoder does not repeat a rollout
-    exactly, because the encoder has moved on by the second time.
+    exactly, because the encoder has moved on by the second time, so it refuses
+    the backward replay of ``checkpointed_bptt``; a truncated rollout, eager or
+    captured, does not replay.
 
     The encoder is not part of a policy checkpoint. Under
     ``env.extensions.encoder``, ``train`` turns the fitting on, ``save`` names
@@ -180,6 +183,27 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
         self.train_encoder = False
         # Features of the previous encoder are no longer valid.
         self._seen_pose.fill_(torch.nan)
+
+    @contextmanager
+    def checkpoint_replay(self) -> Iterator[None]:
+        """Refuse a backward replay while the encoder is being fitted.
+
+        A replay would encode its images with the encoder the forward pass left
+        behind, so its observations and actions would not be those of the
+        rollout it differentiates.
+
+        Raises:
+            RuntimeError: If ``train_encoder`` is set.
+        """
+        if self.train_encoder:
+            raise RuntimeError(
+                "DiffShadowReorientCamera-v1 cannot replay a checkpoint while it "
+                "fits its encoder: the replayed observations would come from a "
+                "later encoder. Use a truncated rollout, or hold the encoder fixed "
+                "(env.play.yaml, or env.extensions.encoder.train: false)."
+            )
+        with super().checkpoint_replay():
+            yield
 
     def close(self, *, exit_process: bool | None = None) -> None:
         path = getattr(self, "_encoder_file", None)
@@ -317,8 +341,7 @@ class DiffShadowReorientCameraEnv(DiffShadowReorientEnv):
     ) -> torch.Tensor:
         hand, cube, tips, action = self._features(state, task)
         position, quat, x = self._object(state)
-        # A replayed step repeats a step that has already been learned from.
-        fit = self.train_encoder and self._fit_next and not self._replaying
+        fit = self.train_encoder and self._fit_next
         self._fit_next = False
         features = self._image_features(
             torch.cat((x[:, self._hand_q], position, quat), dim=1), fit, state

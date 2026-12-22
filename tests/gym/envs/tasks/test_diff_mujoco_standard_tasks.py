@@ -23,6 +23,7 @@ import math
 import inspect
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 import subprocess
 import sys
@@ -376,6 +377,27 @@ def test_bound_charge_adds_up_over_a_path_and_keeps_its_gradient() -> None:
         clamped = torch.tensor(float(beyond), requires_grad=True)
         soft_bound(clamped, nominal, limit).backward()
         assert float(clamped.grad) == 0.0
+
+
+def test_shadow_camera_replays_a_checkpoint_only_with_a_fixed_encoder() -> None:
+    """Verify a replay through an encoder that is still being fitted is refused."""
+    from embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_reorient_camera import (
+        DiffShadowReorientCameraEnv,
+    )
+
+    # The replay scope reads two attributes, so the check needs no simulator.
+    env = object.__new__(DiffShadowReorientCameraEnv)
+    env.differentiation_spec = SimpleNamespace(checkpoint_replay=True)
+    env.train_encoder = True
+    with pytest.raises(RuntimeError, match="fits its encoder"):
+        with env.checkpoint_replay():
+            pass
+    assert not env._replaying
+
+    env.train_encoder = False
+    with env.checkpoint_replay():
+        assert env._replaying
+    assert not env._replaying
 
 
 @pytest.mark.parametrize(
