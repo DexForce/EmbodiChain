@@ -758,6 +758,15 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   only: observation, action, reset, termination and success stay those of the
   default deployment. `DiffArlHover-v1` and `DiffShadowHandover-v1` have no
   such deployment because their default reward is the Isaac Lab reward.
+- The PPO agents of `DiffShadowReorient-v1` (`agents/ppo.yaml` and
+  `agents/ppo.isaaclab_reward.yaml`) take the PPO settings of the Isaac Lab
+  recipe of that task: a 512-512-256-128 network, an initial action std of
+  1.0, a value coefficient of 1.0 and a target KL of 0.016. They also set
+  `trainer.random_initial_episode_progress`, which starts the training
+  environments at random points of their time limit as the training library
+  of that recipe does. An update takes 32 steps of 4096 environments where the
+  recipe takes 16 steps of 8192, the same number of samples per update and in
+  total.
 - The Isaac Lab v3.0.0 reward of the Franka drawer charges arm joint speeds
   above 0.3 rad/s and belongs with the action of that task. The
   `isaaclab_reward` deployment of `DiffFrankaDrawer-v1` therefore also sets

@@ -83,7 +83,9 @@ Isaac Lab rewards; `env.extensions.isaaclab_reward` switches a task to the
 Isaac Lab reward itself and changes nothing else (PPO reference,
 `agents/ppo.isaaclab_reward.yaml`). The Franka drawer deployment also sets
 `env.extensions.isaaclab_action`, because that reward is written for the
-slowly moving arm target of the Isaac Lab task.
+slowly moving arm target of the Isaac Lab task. The Shadow reorientation PPO
+agents carry the Isaac Lab PPO settings of that task and
+`trainer.random_initial_episode_progress`.
 A termination has no reward gradient, so pure APG does not see what a
 terminated episode loses; a `bound_charge` deployment prices the bound with
 `bound_charge` from `tasks/utils/smooth_reward.py`
