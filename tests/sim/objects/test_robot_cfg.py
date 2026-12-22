@@ -1149,6 +1149,35 @@ def test_tianji_marvin_overrides_and_roundtrip(with_gripper):
 
 
 @pytest.mark.parametrize("with_gripper", [True, False])
+def test_tianji_left_arm_policy_bindings_align_native_fk(with_gripper):
+    from embodichain.lab.sim.utility.solver_utils import create_pk_serial_chain
+    from embodichain.utils.math import matrix_from_quat
+
+    cfg = TianjiMarvinCfg.from_dict({"with_gripper": with_gripper})
+    bindings = cfg.left_arm_policy_bindings()
+    q = torch.tensor([[0.1, -0.2, 0.3, -0.5, 0.6, 0.4, -0.7]])
+    poses = {}
+    for part, binding in bindings.items():
+        chain = create_pk_serial_chain(
+            urdf_path=cfg.fpath,
+            root_link_name=binding["reference_link"],
+            end_link_name=binding["tcp_link"],
+            device=torch.device("cpu"),
+        )
+        assert (
+            chain.get_joint_parameter_names()
+            == binding["joint_names"]
+            == cfg.control_parts[part]
+        )
+        poses[part] = chain.forward_kinematics(q).get_matrix()
+    offset = torch.tensor(bindings["right_arm"]["reference_offset"])
+    mount = torch.eye(4)
+    mount[:3, :3] = matrix_from_quat(offset[3:])
+    mount[:3, 3] = offset[:3]
+    torch.testing.assert_close(poses["right_arm"], mount @ poses["left_arm"])
+
+
+@pytest.mark.parametrize("with_gripper", [True, False])
 def test_tianji_marvin_ready_pose_has_lowered_elbows_and_joint_margin(with_gripper):
     cfg = TianjiMarvinCfg.from_dict({"with_gripper": with_gripper})
     assert len(cfg.init_qpos) == (18 if with_gripper else 14)

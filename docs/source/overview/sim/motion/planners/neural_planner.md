@@ -77,6 +77,14 @@ The live scene supplies world-frame transforms. A position-only target cannot
 specify a translated model TCP without the missing orientation; ambiguous
 mappings reject at the request boundary.
 
+When a part has a different physical mount, set its binding's
+`reference_offset` to a local pose `(x, y, z, qx, qy, qz, qw)` in metres
+with a unit quaternion. The planner composes
+`world_T_link @ binding_offset @ model_reference_offset` and uses the
+inverse for both world targets and FK feedback. Omitting the binding
+offset preserves the model offset. This adjustment leaves the robot's
+physical frames, joint coordinates and TCP calibration unchanged.
+
 `planner.scene_transforms("arm")` returns owned policy-from-world transforms
 for the selected scene rows and a runtime-TCP-from-policy-TCP transform. This
 uses the same name, limit and frame validation as planning. A solver TCP and
