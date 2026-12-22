@@ -43,7 +43,6 @@ INSERTIONS = {"pin": StudyPin, "forge_pin": ForcePin}
 ABLATIONS = (
     "no_load",
     "direct",
-    "no_transfer",
     "no_wrench",
     "no_force",
     "short",
@@ -54,7 +53,14 @@ RGB = ("soft_camera", "cloth_camera", "cable_camera")
 
 
 def _threaded(args):
-    return args.variant in ("r11", "r12", "r13", "r14") and args.task in (
+    return args.variant in (
+        "r11",
+        "r12",
+        "r13",
+        "r14",
+        "paired_assembly",
+        "refined_assembly",
+    ) and args.task in (
         "nut",
         "forge_nut",
     )
@@ -72,6 +78,8 @@ def _run(args, train, ev, folder):
     holdout = (
         (1400120 if args.gear_brake else 1400119) if args.variant == "r14" else HELD_OUT
     )
+    if args.variant in ("paired_assembly", "refined_assembly"):
+        holdout = 2100122 if args.variant == "refined_assembly" else 2000122
     if args.gear_impulse:
         holdout = 1400121
     revised = args.variant != "original"
@@ -96,7 +104,17 @@ def _run(args, train, ev, folder):
         horizon=horizon,
         segment_length=segment,
         freeze_update_norm=args.variant
-        in ("r9", "r10", "r10_control", "r11", "r12", "r13", "r14"),
+        in (
+            "r9",
+            "r10",
+            "r10_control",
+            "r11",
+            "r12",
+            "r13",
+            "r14",
+            "paired_assembly",
+            "refined_assembly",
+        ),
         ppo_horizon=horizon,
         apg_beta1=0.50 if args.gear_credit else 0.90,
         seed=args.seed,
@@ -142,17 +160,26 @@ def _run(args, train, ev, folder):
             else None
         ),
         variant=args.variant,
-        force_grad=method
-        in ("apg", "no_load", "force", "short", "no_wrench", "no_transfer"),
-        wrench_grad=method
-        in ("apg", "no_load", "short", "no_force", "state_short", "no_transfer"),
-        object_transfer=method not in ("ppo", "no_transfer", "direct"),
+        force_grad=method in ("apg", "no_load", "force", "short", "no_wrench"),
+        wrench_grad=method in ("apg", "no_load", "short", "no_force", "state_short"),
+        object_transfer=method not in ("ppo", "direct"),
         direct_only=method == "direct",
         friction_scales=getattr(train, "friction_scales", None),
         perturbations=isinstance(train, PerturbedAssembly),
         normalization_window=(
             horizon
-            if args.variant in ("r9", "r10", "r10_control", "r11", "r12", "r13", "r14")
+            if args.variant
+            in (
+                "r9",
+                "r10",
+                "r10_control",
+                "r11",
+                "r12",
+                "r13",
+                "r14",
+                "paired_assembly",
+                "refined_assembly",
+            )
             and cfg.algo == "apg"
             else None
         ),
@@ -296,6 +323,13 @@ def _run(args, train, ev, folder):
         save(policy, obs_normalizer, f"val{i}", step)
         rows.append(r)
         _put(folder / f"val{i}.json", r)
+        if args.variant == "refined_assembly" and i > 0:
+            # No test or disturbance data enters selection. Pick the first
+            # trained policy attaining the best nominal validation count.
+            key = "safe_hits" if args.task == "forge_nut" else "hits"
+            if i == 1 or r[key] > max(x[key] for x in rows[1:-1]):
+                save(policy, obs_normalizer, "best_validation", step)
+                meta["selected_validation"] = i
         if step == args.steps:
             save(policy, obs_normalizer, "final", step)
             meta["test"] = assess(policy, obs_normalizer, "test", holdout)
@@ -469,8 +503,43 @@ def _run(args, train, ev, folder):
     print("DONE", method, meta["test"]["strict"], flush=True)
 
 
-def main() -> None:
-    """Run a paired manipulation trial with optional gradient or task ablations."""
+def _paired_assembly(
+    task: str, count: int, seed: int, steps: int, *, refinement: bool = False
+) -> CADAssembly | PandaPin:
+    """Build the same physical model for all methods, with held-out nominal evaluation."""
+    if task == "pin":
+        from .tasks.p0_pin import P0Pin
+
+        return P0Pin(
+            count,
+            seed=seed,
+            refinement=refinement,
+            friction_scales=(1.0, 0.8, 0.9, 1.1) if steps else (1.0,),
+        )
+    if task in ("nut", "forge_nut"):
+        from .tasks.p0_nut import P0Nut
+
+        return P0Nut(
+            task,
+            count,
+            seed=seed,
+            refinement=refinement,
+            condition="mixed" if steps else "plain",
+            curriculum_steps=steps,
+        )
+    if task in ("automate", "disassemble"):
+        if refinement:
+            from .tasks.refined_automate import RefinedAutoMate
+
+            return RefinedAutoMate(task, count, seed=seed, curriculum_steps=steps)
+        from .tasks.p0_automate import P0AutoMate
+
+        return P0AutoMate(task, count, seed=seed, curriculum_steps=steps)
+    raise ValueError(f"Unsupported assembly task {task}")
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Validate the experiment before allocating a simulator or output directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--task",
@@ -493,6 +562,8 @@ def main() -> None:
             "r12",
             "r13",
             "r14",
+            "paired_assembly",
+            "refined_assembly",
             "baseline",
             "control",
             "reward",
@@ -553,7 +624,7 @@ def main() -> None:
         action="store_true",
         help="Use low-gain seating feedback and guard only unusually large APG adjoints",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.gear_feedback and not args.gear_seat:
         parser.error("--gear-feedback requires --gear-seat")
     if args.gear_seat and not args.gear_stable:
@@ -571,15 +642,13 @@ def main() -> None:
     if args.gear_brake and (args.variant != "r14" or args.task != "forge_gear"):
         parser.error("--gear-brake requires R14 forge_gear")
     if args.variant == "r14":
-        cut = {
-            "forge_gear": "no_load",
-            "forge_nut": "no_transfer",
-            "pin": "no_transfer",
-        }
         if (
             args.controller is None
-            or args.task not in cut
-            or args.method not in ("apg", "ppo", cut[args.task])
+            or args.task not in ("forge_gear", "forge_nut", "pin")
+            or not (
+                args.method in ("apg", "ppo")
+                or (args.task == "forge_gear" and args.method == "no_load")
+            )
         ):
             parser.error(
                 "R14 needs a controller, a supported task and its matching method"
@@ -591,7 +660,7 @@ def main() -> None:
     if args.variant == "r13":
         if args.task not in ("nut", "forge_nut", "cable", "forge_gear", "nist", "pin"):
             parser.error("No R13 setup for this task")
-        if args.method not in ("apg", "ppo", "direct", "no_transfer") or (
+        if args.method not in ("apg", "ppo", "direct") or (
             not _threaded(args) and (args.method not in ("apg", "ppo") or args.match)
         ):
             parser.error(
@@ -604,7 +673,6 @@ def main() -> None:
             "apg",
             "ppo",
             "no_force",
-            "no_transfer",
             "no_wrench",
             "short",
         ):
@@ -635,14 +703,6 @@ def main() -> None:
             allowed += ("nut", "forge_nut")
         if args.task not in allowed:
             parser.error("R10 covers cable control and threaded assembly only")
-    if args.method == "no_transfer" and args.variant not in (
-        "r10",
-        "r11",
-        "r12",
-        "r13",
-        "r14",
-    ):
-        parser.error("The object-transfer ablation requires the R10 engine")
     if args.method == "state_short" and args.variant != "r9":
         parser.error("state_short requires r9")
     if args.method in ABLATIONS and args.variant not in (
@@ -654,9 +714,28 @@ def main() -> None:
         "r12",
         "r13",
         "r14",
+        "paired_assembly",
+        "refined_assembly",
     ):
         parser.error("Gradient ablations require the complete revised task")
-    if args.variant not in ("original", "r13", "r14"):
+    if args.variant in ("paired_assembly", "refined_assembly"):
+        if (
+            args.task not in (*CAD, "pin")
+            or args.method not in ("apg", "ppo")
+            or args.match
+        ):
+            parser.error(
+                "Paired assembly needs an assembly or pin task, APG or PPO, and equal samples."
+            )
+        if _threaded(args) and args.num_envs % 2:
+            parser.error("Perturbation training uses an even batch size.")
+    if args.variant not in (
+        "original",
+        "r13",
+        "r14",
+        "paired_assembly",
+        "refined_assembly",
+    ):
         if (
             args.task not in (*CAD, *RGB, "cable")
             or args.method in ("state", "force")
@@ -673,6 +752,12 @@ def main() -> None:
         and (args.match or args.method not in {"apg", "ppo"})
     ):
         parser.error("Extended tasks support paired APG and PPO only")
+    return args
+
+
+def main() -> None:
+    """Run a paired manipulation trial with optional gradient or task ablations."""
+    args = _parse_args()
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     torch.use_deterministic_algorithms(True)
     torch.set_float32_matmul_precision("highest")
@@ -680,7 +765,15 @@ def main() -> None:
     np.random.seed(args.seed)
     folder = args.out / f"{args.task}_{args.method}_{args.seed}"
     folder.mkdir(exist_ok=False, parents=True)
-    if args.variant == "r14":
+    if args.variant in ("paired_assembly", "refined_assembly"):
+        refinement = args.variant == "refined_assembly"
+        train = _paired_assembly(
+            args.task, args.num_envs, args.seed, args.steps, refinement=refinement
+        )
+        ev = _paired_assembly(
+            args.task, args.eval_envs, args.seed, 0, refinement=refinement
+        )
+    elif args.variant == "r14":
         from .tasks.precision_assembly import precision_pair
 
         train, ev = precision_pair(
@@ -739,21 +832,6 @@ def main() -> None:
         )
         ev = StudyLift(args.task, args.eval_envs)
     try:
-        if args.method == "no_transfer":
-            if not hasattr(train.adjoint, "robot_state_mask"):
-                raise RuntimeError("Missing block-selective state VJP")
-            # The actuated coordinates are a prefix, followed by free objects.
-            if (
-                train.nq - train.nu != 7 * (train.nv - train.nu) // 6
-                or (train.nv - train.nu) % 6
-            ):
-                raise ValueError("Expected one or more unactuated free bodies")
-            train.adjoint.robot_state_mask = torch.cat(
-                (
-                    torch.arange(train.nq, device=train.device) < train.nu,
-                    torch.arange(train.nv, device=train.device) < train.nu,
-                )
-            )
         for env in (train, ev):
             _order_contacts(env)
         if args.variant in (

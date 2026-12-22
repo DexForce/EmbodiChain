@@ -6,6 +6,42 @@ build that includes `_pure_mujoco_forest_gpu`. Model preparation uses MuJoCo,
 NumPy and SciPy. Training uses the same Torch, TensorDict, Newton and Warp
 stack as the other differentiable tasks.
 
+## Paired rigid assembly training
+
+Use the model preparation and ordered contact setup below. Set `LIFT_ASSETS`
+to the prepared asset tree. The two AutoMate builders require the 100 numbered
+contact packs and their source meshes. Generate the supplements once.
+
+```bash
+python -m examples.learning.diff_mujoco_rl.prepare_p0_automate "$LIFT_ASSETS"
+python -m examples.learning.diff_mujoco_rl.prepare_p1_surface "$LIFT_ASSETS"
+```
+
+The formal comparison trains full APG and PPO on the same budget. Each of
+the five tasks has two runs. Pick a fresh output root for each experiment.
+
+```bash
+set -e
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+for task in nut forge_nut pin automate disassemble; do
+    envs=512
+    if [[ "$task" == nut || "$task" == forge_nut ]]; then envs=256; fi
+    for method in apg ppo; do
+        python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+            --variant refined_assembly --task "$task" --method "$method" \
+            --seed 11 --num-envs "$envs" --eval-envs 256 --intervals 8 \
+            --steps 4194304 --out results/rigid
+    done
+done
+```
+
+Keep the final policy and the nominal validation selection separate. For
+threaded assembly, report the 450-step result and the extra 150-step hold
+separately. For insertion, evaluate nominal and changed friction separately.
+Keep the Factory reference criterion alongside the stricter local criterion.
+Comparing the two optimizers measures overall performance. Isolate individual
+gradient paths with frozen-state replay and matched finite differences.
+
 ## Prepare the models
 
 The builders read two robot descriptions. They keep the arm kinematics and
@@ -556,7 +592,7 @@ collisions.
 ```bash
 export STUDY_BANKS="$PWD/runs/banks"
 for task in cable cable_camera nut forge_nut; do
-    for method in apg ppo no_transfer no_force; do
+    for method in apg ppo no_force; do
         python -m examples.learning.diff_mujoco_rl.run_gradient_study \
             --variant r10 --task "$task" --method "$method" --seed 11 \
             --steps 4194304 --num-envs 512 --intervals 8 --eval-envs 256 \
@@ -577,13 +613,11 @@ for method in apg ppo; do
 done
 ```
 
-Compare APG with PPO on the same final test scenes. Use `no_transfer` to
-estimate the contribution of the object-state derivative with respect to
-the robot state and actuator targets. A second VJP masks object-state
-output seeds for these inputs, preserving the object self-dynamics, external
-wrench path and contact-output seeds. The `no_force` comparison detaches
-explicit load signals and keeps the state transition derivative. Both
-ablations use the same forward step as APG. The control-only variant retains
+Compare APG with PPO on the same final test scenes. The historical
+`no_transfer` runs masked the object-state derivative with respect to
+robot state and actuator targets. Their logs remain useful for diagnosis.
+The `no_force` comparison detaches explicit load signals and keeps the
+state transition derivative. The control-only variant retains
 the preceding cable reward. A single training seed measures paired outcomes
 on these scenes without estimating variance across training seeds.
 
@@ -609,7 +643,7 @@ Attribute path effects only within the matched study.
 
 ```bash
 for task in nut forge_nut; do
-    for method in apg ppo no_force no_transfer short; do
+    for method in apg ppo no_force short; do
         if [ "$task" = forge_nut ] && [ "$method" = short ]; then continue; fi
         python -m examples.learning.diff_mujoco_rl.run_gradient_study \
             --variant r11 --task "$task" --method "$method" --seed 11 \
@@ -679,12 +713,12 @@ The threaded experiment keeps the R12 simulator settings and scoring. Use the
 paired DexSim box-feature overlay and the rebuilt native module on every lane.
 The runtime must expose packed SAT features, contact geometry diagnostics,
 the state mask and per-body quaternion normalization. Use an ordered private
-MuJoCo Warp copy as in R12. All four policies train from seed 11. Use one
+MuJoCo Warp copy as in R12. Use seed 11 for every policy. Use one
 directory per trial. For each of nut and forge_nut, run apg first.
 
 ```bash
 for task in nut forge_nut; do
-    for method in apg no_transfer direct ppo; do
+    for method in apg direct ppo; do
         extra=()
         if [ "$method" = ppo ]; then extra+=(--match); fi
         python -m examples.learning.diff_mujoco_rl.run_gradient_study \
@@ -706,8 +740,7 @@ The schedule depends only on split and episode, with synchronous timeouts.
 
 The direct arm detaches every physical state and contact output. CAD loads,
 penetration and measured controller feedback then depend only on detached
-states. Action costs and command integration still carry gradients. The
-no_transfer arm retains external force, contact and object self paths. Record
+states. Action costs and command integration still carry gradients. Record
 the APG optimizer, normalizer, reset generator, physics and controller state
 before updates 1, 32, 64, 96, 128, 192 and 240 for separate replay.
 The PPO extension keeps its optimizer and adaptive schedule, retaining the
@@ -760,8 +793,7 @@ scene stream is 1400119. Keep individual validation and training times
 alongside the outcome since other GPU jobs can affect wall-clock matching.
 
 The other configurations are gated on pilot review. Use separate C0 and C1
-output directories. For `pin` and `forge_nut` use `no_transfer` in place
-of `no_load`. Pin uses 512 worlds and 16-step updates. Evaluate each of
+output directories. Use APG and PPO for `pin` and `forge_nut`. Pin uses 512 worlds and 16-step updates. Evaluate each of
 `nominal`, `pads`, `fixture`, `all08` and `all12` in a freshly constructed
 `PrecisionPin`. The nut uses 256 worlds and 64-step updates. Prepare its
 initialization with a development-only, time-averaged control tape.

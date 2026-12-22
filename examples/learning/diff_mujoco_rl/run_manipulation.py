@@ -129,6 +129,8 @@ def _evaluate(
         diagnostics = []
         load_samples = []
         assembly_samples = []
+        reference_samples = []
+        paired_qpos, paired_actions = [], []
         rotation_deltas = []
         opposed_terminal = None
         states, commands = [], []
@@ -143,6 +145,15 @@ def _evaluate(
                 states.append(ev.extract_wm_state(ev._phys_state))
                 commands.append(a.clamp(-1, 1))
             obs, r, term, tr, i = ev.step(a.clamp(-1, 1))
+            if "isaac_valid" in i:
+                if path.stem == "test":
+                    # Before automatic reset, both assembly and peg observations
+                    # start with the generalized coordinates from this transition.
+                    paired_qpos.append(i["terminal_observation"][:, : ev.nq].clone())
+                    paired_actions.append(a.clamp(-1, 1))
+                reference_samples.append(
+                    i["isaac_valid"].detach().reshape(ev.num_envs).bool()
+                )
             if "load_n" in i:
                 load_samples.append(torch.stack((i["load_n"], i["limit_n"]), 1))
             if "raw_turn_delta" in i:
@@ -268,6 +279,28 @@ def _evaluate(
     if rotation_deltas:
         extra["raw_turn"] = torch.stack(rotation_deltas).cumsum(0).cpu().numpy()
         res["raw_turn_deg"] = float(np.rad2deg(extra["raw_turn"][-1]).mean())
+    if reference_samples:
+        if len(reference_samples) != len(traj):
+            raise RuntimeError("Incomplete reference success trace")
+        valid = torch.stack(reference_samples).cpu().numpy()
+        extra["isaac_valid"] = valid
+        if paired_qpos:
+            extra["qpos"] = torch.stack(paired_qpos).cpu().numpy()
+            extra["actions"] = torch.stack(paired_actions).cpu().numpy()
+        res.update(
+            reference_final=int(valid[-1].sum()), reference_ever=int(valid.any(0).sum())
+        )
+    if "carry_target" in i:
+        # Read the terminal transition, never the automatic reset.
+        target = i["carry_target"].cpu().numpy()
+        passed = i["carry_success"].cpu().numpy()
+        if not np.isfinite(target).all() or (passed & (a[-1, :, 3] == 0)).any():
+            raise RuntimeError("Invalid carry verdict")
+        extra.update(carry_target=target, carry_success=passed)
+        res.update(
+            carry_hits=int(passed.sum()),
+            carry_sha=hashlib.sha256(target.tobytes()).hexdigest(),
+        )
     if assembly_samples:
         metrics = torch.stack(assembly_samples).cpu().numpy()
         if not np.isfinite(metrics).all():

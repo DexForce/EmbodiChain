@@ -1507,3 +1507,26 @@ def test_gear_feedback_preserves_raw_load_and_local_derivatives() -> None:
     torch.testing.assert_close(env.load * 0.1, baseline[:, -2])
     (g,) = torch.autograd.grad(obs[:, -2].sum(), env.load)
     torch.testing.assert_close(g, torch.tensor([0.1, 0.0625, 0.025, 0.025, 0.1, 0.1]))
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("variant", ["paired_assembly", "refined_assembly"])
+def test_rigid_assembly_training_methods(variant: str, tmp_path: Path) -> None:
+    """Reject obsolete training jobs during parsing, before creating CUDA environments."""
+    from examples.learning.diff_mujoco_rl.run_gradient_study import _parse_args
+
+    for task in ("nut", "forge_nut", "pin", "automate", "disassemble"):
+        argv = [
+            "--variant",
+            variant,
+            "--task",
+            task,
+            "--out",
+            str(tmp_path),
+            "--method",
+        ]
+        for method in ("apg", "ppo"):
+            assert _parse_args([*argv, method]).method == method
+        with pytest.raises(SystemExit) as error:
+            _parse_args([*argv, "no_transfer"])
+        assert error.value.code == 2
