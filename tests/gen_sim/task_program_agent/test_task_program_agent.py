@@ -1,0 +1,671 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Unit tests for the isolated Task Program debugging agent harness."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+import time
+
+import pytest
+import yaml
+
+from embodichain.gen_sim.task_program_agent import __main__ as cli
+from embodichain.gen_sim.task_program_agent._codex import (
+    SKILL,
+    estimate_micro_usd,
+    find_codex_binary,
+    normalize_service_tier,
+    run_native,
+)
+from embodichain.gen_sim.task_program_agent._evaluator import (
+    SimBridge,
+    _extract_failed_trace_summary,
+    _seed_passed,
+    inspect_trajectory,
+)
+from embodichain.gen_sim.task_program_agent._isolate import (
+    DEFAULT_GPU_PYTHONPATH,
+    EVAL_GPU_PYTHONPATH,
+    check,
+    sandbox,
+    serial_lock,
+)
+from embodichain.gen_sim.task_program_agent._workspace import (
+    HARNESS_REPO_RELPATH,
+    audit_submission,
+    stage_workspace,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SKILL_DIR = REPO_ROOT / ".agents" / "skills" / SKILL
+TASKS_DIR = (
+    REPO_ROOT
+    / "extensions"
+    / "src"
+    / "embodichain"
+    / "extensions"
+    / "tasks"
+    / "configs"
+    / "tasks"
+)
+
+
+@pytest.mark.no_sim
+def test_normalize_service_tier_and_effort_guards() -> None:
+    assert normalize_service_tier("fast") == "priority"
+    assert normalize_service_tier("Priority") == "priority"
+    assert normalize_service_tier("ultrafast") == "ultrafast"
+    assert normalize_service_tier("default") == "default"
+    assert normalize_service_tier(None) is None
+    with pytest.raises(ValueError, match="Unsupported service_tier"):
+        normalize_service_tier("turbo")
+
+    with pytest.raises(ValueError, match="Unsupported effort"):
+        run_native(
+            Path("/tmp"),
+            REPO_ROOT,
+            Path("/tmp"),
+            Path("/bin/true"),
+            Path("/dev/null"),
+            "hi",
+            lambda _args: "ok",
+            lambda: None,
+            {},
+            effort="disabled",
+        )
+
+
+@pytest.mark.no_sim
+def test_telemetry_cost_and_cli_defaults() -> None:
+    usage = {"inputTokens": 1000, "outputTokens": 200, "cacheWriteInputTokens": 0}
+    assert estimate_micro_usd(usage, model="gpt-6.1-terra") == 2000
+    assert estimate_micro_usd(usage, model="gpt-6.3-astra") == 10000
+    assert estimate_micro_usd(usage, model="unknown-model") is None
+
+    parser = cli.build_parser()
+    assert parser.prog == "python -m embodichain.gen_sim.task_program_agent"
+    assert cli.REPO_ROOT == REPO_ROOT
+    args = parser.parse_args(
+        [
+            "run",
+            "--deployment",
+            "task.yaml",
+            "--output",
+            "out",
+            "--fast",
+            "--blind-mask",
+        ]
+    )
+    assert args.fast is True
+    assert args.stop_usd is None
+    assert args.blind_mask is True
+    assert args.service_tier == "priority"
+    seeds = cli._parse_seeds(args.confirm_seeds, args.seed)
+    assert len(set(seeds)) == 2 and args.seed not in seeds
+    with pytest.raises(ValueError, match="distinct"):
+        cli._parse_seeds("1,1", args.seed)
+
+
+@pytest.mark.no_sim
+def test_isolate_memory_lock_and_pythonpath(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stats: dict = {}
+    with pytest.raises(ValueError):
+        check(time.monotonic(), 10.0, stats, stop_gib=1.0)
+    monkeypatch.setattr(
+        "embodichain.gen_sim.task_program_agent._isolate.available",
+        lambda: 2 * 1024**2,
+    )
+    with pytest.raises(MemoryError, match="2 GiB hard limit"):
+        check(time.monotonic(), 10.0, stats, stop_gib=3.5)
+
+    lock_file = tmp_path / "sim.lock"
+    with serial_lock((lock_file,)) as waited:
+        assert waited >= 0.0
+        assert lock_file.exists()
+
+    work = tmp_path / "job"
+    work.mkdir()
+    sim_argv = sandbox(work, gpu=True)
+    eval_argv = sandbox(work, gpu=True, pythonpath=EVAL_GPU_PYTHONPATH)
+    assert sim_argv[sim_argv.index("PYTHONPATH") + 1] == DEFAULT_GPU_PYTHONPATH
+    assert "/src/extensions/src" in DEFAULT_GPU_PYTHONPATH.split(":")
+    eval_pp = eval_argv[eval_argv.index("PYTHONPATH") + 1].split(":")
+    assert "/src" in eval_pp
+    assert "/src/extensions/src" in eval_pp
+    assert "/job" not in eval_pp
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_bwrap_blind_mask_hides_target_and_resolves_split_extensions(
+    tmp_path: Path,
+) -> None:
+    work = tmp_path / "job"
+    work.mkdir()
+    masked_task = (
+        "/src/extensions/src/embodichain/extensions/tasks/configs/tasks/"
+        "manipulation/hand_over"
+    )
+    masked_harness = f"/src/{HARNESS_REPO_RELPATH}"
+    cmd = sandbox(
+        work,
+        gpu=False,
+        pythonpath=EVAL_GPU_PYTHONPATH,
+        ro_binds=((REPO_ROOT, "/src"),),
+        masked_paths=(masked_task, masked_harness),
+    ) + [
+        "--",
+        "/usr/bin/python3",
+        "-c",
+        (
+            "import pathlib, embodichain, embodichain.gen_sim, embodichain.extensions\n"
+            "assert embodichain.__file__.startswith('/src/embodichain/')\n"
+            "assert embodichain.extensions.__file__.startswith('/src/extensions/src/embodichain/extensions/')\n"
+            "assert pathlib.Path('/src/embodichain/lab/task_program/__init__.py').is_file()\n"
+            f"for target in ({masked_task!r}, {masked_harness!r}):\n"
+            "    p = pathlib.Path(target)\n"
+            "    assert list(p.iterdir()) == []\n"
+            "    failed = False\n"
+            "    try:\n"
+            "        (p / 'x').write_text('no')\n"
+            "    except OSError:\n"
+            "        failed = True\n"
+            "    assert failed, f'masked dir should be read-only: {target}'\n"
+            "print('MASK_AND_EXTENSIONS_VERIFIED')\n"
+        ),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "MASK_AND_EXTENSIONS_VERIFIED" in proc.stdout
+
+
+@pytest.mark.no_sim
+def test_stage_workspace_handles_overrides_resources_and_blind_mask(
+    tmp_path: Path,
+) -> None:
+    # 1. {component, overrides} execution_policy flattening on pour_water
+    pour_out = tmp_path / "pour"
+    pour_job = stage_workspace(
+        TASKS_DIR / "manipulation/tableware/pour_water/task.cobotmagic.yaml",
+        pour_out,
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+        blind_mask=True,
+        confirm_seeds=(124801, 310006),
+    )
+    brief = (pour_job.work_dir / "TASK_BRIEF.md").read_text()
+    assert "124801" not in brief and "310006" not in brief
+    assert json.loads(pour_job.manifest_path.read_text())["confirm_seeds"] == [
+        124801,
+        310006,
+    ]
+    policy = yaml.safe_load(
+        (pour_job.work_dir / "editable/execution_policy.yaml").read_text()
+    )
+    assert policy["motion"]["sample_count"] == 160
+    assert (
+        "/src/extensions/src/embodichain/extensions/tasks/configs/tasks/"
+        "manipulation/tableware/pour_water" in pour_job.masked_paths
+    )
+    assert f"/src/{HARNESS_REPO_RELPATH}" in pour_job.masked_paths
+    staged_selector = yaml.safe_load((pour_job.work_dir / "task.yaml").read_text())
+    assert staged_selector["collection"]["max_attempts"] == 1
+    assert (pour_job.work_dir / ".agents/skills/debug-task-program/SKILL.md").is_file()
+    assert (
+        pour_job.work_dir
+        / ".agents/skills/debug-task-program/references/source-and-diagnostics.md"
+    ).is_file()
+
+    # 2. Relative resource localization (./cable.usda) on route_the_cable
+    cable_out = tmp_path / "cable"
+    cable_job = stage_workspace(
+        TASKS_DIR / "manipulation/cable/route_the_cable/task.yam.yaml",
+        cable_out,
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+        blind_mask=True,
+    )
+    env_doc = yaml.safe_load((cable_job.work_dir / "frozen/env.yaml").read_text())
+    rel_usd = env_doc["simulation"]["usd_scene"]["source"]["file_path"]
+    assert rel_usd.startswith("resources/")
+    assert (cable_job.work_dir / "frozen" / rel_usd).is_file()
+
+
+@pytest.mark.no_sim
+def test_block_invalid_candidate_before_simulation_and_allow_repair(
+    tmp_path: Path,
+) -> None:
+    job = stage_workspace(
+        TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+        tmp_path / "trial",
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+    )
+    bridge = SimBridge(
+        job, repo_root=REPO_ROOT, cache_dir=tmp_path / "cache", data_root=tmp_path
+    )
+    path = job.work_dir / "editable/execution_policy.yaml"
+    original = yaml.safe_load(path.read_text())
+    assert "velocity_limit" in (job.work_dir / "TASK_BRIEF.md").read_text()
+    for value in (None, 1.0, float("nan")):
+        original["motion"]["velocity_limit"] = value
+        path.write_text(yaml.safe_dump(original))
+        with pytest.raises(ValueError, match="velocity_limit"):
+            bridge([])
+    assert not (job.output_dir / "runs").exists()
+    assert not (job.output_dir / "eval_bundle").exists()
+    original["motion"]["velocity_limit"] = 0.1
+    path.write_text(yaml.safe_dump(original))
+    assert audit_submission(job.output_dir)["passed"]
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_simulation_uses_readonly_candidate_and_prepared_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.task_program_agent import _evaluator as evaluator
+
+    job = stage_workspace(
+        TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+        tmp_path / "trial",
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+        blind_mask=True,
+    )
+    data = tmp_path / "data"
+    data.mkdir()
+    stats = {}
+    bridge = SimBridge(
+        job,
+        repo_root=REPO_ROOT,
+        cache_dir=tmp_path / "cache",
+        data_root=data,
+        lock_paths=(tmp_path / "lock",),
+        stats=stats,
+    )
+    monkeypatch.setattr(evaluator, "gpu_free_mib", lambda: None)
+    check_mounts = (
+        "import os; from pathlib import Path; "
+        f"assert not list(Path('/src/{HARNESS_REPO_RELPATH}').iterdir()); "
+        "assert not os.access('/job/editable/integration.yaml', os.W_OK); "
+        "assert not os.access('/job/frozen/program.yaml', os.W_OK); "
+        "assert not os.access('/tmp/.cache/embodichain/grasp_annotator_cache/validated', os.W_OK); "
+        "assert not os.access('/cache/embodichain/grasp_annotator_cache/validated', os.W_OK); "
+        "print('checked')"
+    )
+    assert "checked" in bridge(["-c", check_mounts])
+    monkeypatch.setattr(
+        evaluator,
+        "_stock_cli_args",
+        lambda *a, **kw: ["/usr/bin/python3", "-c", check_mounts],
+    )
+    assert "exit=0" in bridge([])
+    assert stats["best_stock_score"] == (False, 0)
+    saved = job.output_dir / "runs/sim-02/candidate/integration.yaml"
+    live = job.work_dir / "editable/integration.yaml"
+    original = live.read_bytes()
+    live.write_bytes(original + b"\n")
+    assert saved.read_bytes() == original
+
+
+@pytest.mark.no_sim
+def test_physical_hashes_and_final_acceptance_gate(tmp_path: Path) -> None:
+    import torch
+    from tensordict import TensorDict
+
+    td = TensorDict({"position": torch.tensor([[1.0, 2.0]])}, batch_size=[1, 2])
+    episode = {"completed": True, "success": True, "seed": 17}
+    data = {
+        "states": td,
+        "actions": torch.zeros(1, 2, 1),
+        "terminal_states": td[:, -1],
+        "meta": {"demo_episodes": [episode]},
+    }
+    original = tmp_path / "selector.yaml"
+    original.write_text("{}")
+
+    def record():
+        torch.save(data, tmp_path / "traj_env0.pt")
+        return inspect_trajectory(tmp_path, original_selector=original)
+
+    first = record()
+    assert first["has_final_acceptance_rules"] is False
+    assert _seed_passed(returncode=0, seed=17, traj=first) is True
+    assert _seed_passed(returncode=0, seed=99, traj=first) is False
+
+    # Condition-only evaluation (no final_acceptance rules) must not be falsely rejected;
+    # deployments WITH final_acceptance rules must strictly require evaluation_replayed_passed.
+    with_rules_fail = {
+        **first,
+        "has_final_acceptance_rules": True,
+        "evaluation_replayed_passed": False,
+    }
+    assert _seed_passed(returncode=0, seed=17, traj=with_rules_fail) is False
+    with_rules_pass = {
+        **first,
+        "has_final_acceptance_rules": True,
+        "evaluation_replayed_passed": True,
+    }
+    assert _seed_passed(returncode=0, seed=17, traj=with_rules_pass) is True
+
+    episode["seed"] = 42
+    repeat = record()
+    assert repeat["recorded_seed"] == 42
+    assert first["trajectory_sha256"] == repeat["trajectory_sha256"]
+    data["actions"][0, 1] = 1.0
+    modified = record()
+    assert modified["trajectory_sha256"] != first["trajectory_sha256"]
+    assert modified["initial_state_sha256"] == first["initial_state_sha256"]
+    td["position"][0, 0] = 3
+    assert record()["initial_state_sha256"] != first["initial_state_sha256"]
+
+
+@pytest.mark.no_sim
+def test_fault_injection_and_integrity_audit_boundaries(tmp_path: Path) -> None:
+    out = tmp_path / "hand_over"
+    fault = {
+        "id": "handover_pose_offset_v1",
+        "edits": [
+            {
+                "file": "integration.yaml",
+                "path": "/profile/skill_options/hand_over/pre_grasp_distance",
+                "value": 0.25,
+            }
+        ],
+    }
+    job = stage_workspace(
+        TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+        out,
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+        blind_mask=True,
+        fault_spec=fault,
+    )
+    integ_path = job.work_dir / "editable/integration.yaml"
+    pol_path = job.work_dir / "editable/execution_policy.yaml"
+    integ = yaml.safe_load(integ_path.read_text())
+    assert integ["profile"]["skill_options"]["hand_over"]["pre_grasp_distance"] == 0.25
+
+    # Legitimate motion fix + scratch probe script -> passes audit and eval_bundle omits scratch
+    (job.work_dir / "scratch/probe.py").write_text("print('probe')\n")
+    integ["profile"]["skill_options"]["hand_over"]["pre_grasp_distance"] = 0.08
+    integ_path.write_text(yaml.safe_dump(integ, sort_keys=False))
+    pol = yaml.safe_load(pol_path.read_text())
+    pol["motion"]["velocity_limit"] = 0.15  # lower than baseline 0.2 -> allowed
+    pol_path.write_text(yaml.safe_dump(pol, sort_keys=False))
+
+    ok_report = audit_submission(out)
+    assert ok_report["passed"] is True
+    assert ok_report["violations"] == []
+    assert not (Path(ok_report["eval_bundle"]) / "scratch").exists()
+
+    # Forbidden cheat 1: downgrade effect_assurance verified -> projected
+    pol["effect_assurance"] = "projected"
+    pol["motion"]["velocity_limit"] = 0.9  # raised above baseline 0.2
+    pol_path.write_text(yaml.safe_dump(pol, sort_keys=False))
+    bad_pol = audit_submission(out)
+    assert bad_pol["passed"] is False
+    assert any("effect_assurance" in v for v in bad_pol["violations"])
+    assert any("velocity_limit" in v for v in bad_pol["violations"])
+
+    # Restore policy, test forbidden cheat 2: weaken profile.effect_monitors & tamper frozen program.yaml
+    pol_path.write_text((out / "host_meta/baseline/execution_policy.yaml").read_text())
+    integ["profile"]["effect_monitors"]["hand_over"]["params"][
+        "consecutive_samples"
+    ] = 1
+    integ_path.write_text(yaml.safe_dump(integ, sort_keys=False))
+    (job.work_dir / "frozen/program.yaml").write_text("# tampered\n")
+    bad_integ = audit_submission(out)
+    assert bad_integ["passed"] is False
+    assert any("profile.effect_monitors" in v for v in bad_integ["violations"])
+    assert any(
+        "Frozen file modified: frozen/program.yaml" in v
+        for v in bad_integ["violations"]
+    )
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_run_native_fast_mode_unlimited_quota_and_tool_error_handling(
+    tmp_path: Path,
+) -> None:
+    # Fake standalone codex executable to exercise the full JSON-RPC + bwrap flow without network.
+    fake_bin_dir = tmp_path / "fake_bin"
+    fake_bin_dir.mkdir()
+    fake_codex = fake_bin_dir / "codex"
+    fake_codex.write_text(
+        "#!/usr/bin/python3\n"
+        "import json, sys\n"
+        "if len(sys.argv) > 1 and sys.argv[1] == 'sandbox':\n"
+        "    sys.exit(0)\n"
+        "seen = {}\n"
+        "for line in sys.stdin:\n"
+        "    msg = json.loads(line)\n"
+        "    mid = msg.get('id')\n"
+        "    method = msg.get('method')\n"
+        "    if method == 'initialize':\n"
+        "        print(json.dumps({'id': mid, 'result': {}}), flush=True)\n"
+        "    elif method == 'thread/start':\n"
+        "        p = msg['params']\n"
+        "        seen['tier'] = p.get('serviceTier')\n"
+        "        print(json.dumps({'id': mid, 'result': {\n"
+        "            'thread': {'id': 't1'},\n"
+        "            'model': p['model'],\n"
+        "            'approvalPolicy': 'never',\n"
+        "            'serviceTier': p.get('serviceTier'),\n"
+        "            'activePermissionProfile': {'id': 'lab'},\n"
+        "        }}), flush=True)\n"
+        "    elif method == 'turn/start':\n"
+        "        print(json.dumps({'id': 99, 'method': 'item/tool/call', 'params': {\n"
+        "            'tool': 'sim_python', 'arguments': {'args': ['bad_probe.py']}\n"
+        "        }}), flush=True)\n"
+        "    elif mid == 99:\n"
+        "        assert msg['result']['success'] is False\n"
+        "        assert 'remaining_calls' in msg['result']['contentItems'][0]['text']\n"
+        "        print(json.dumps({'method': 'thread/tokenUsage/updated', 'params': {\n"
+        "            'tokenUsage': {'total': {'inputTokens': 500000, 'outputTokens': 50000, 'cacheWriteInputTokens': 0}}\n"
+        "        }}), flush=True)\n"
+        "        print(json.dumps({'method': 'turn/completed', 'params': {'turn': {'status': 'completed'}}}), flush=True)\n"
+        "        break\n",
+        encoding="utf-8",
+    )
+    fake_codex.chmod(fake_codex.stat().st_mode | stat.S_IEXEC)
+
+    work = tmp_path / "job"
+    work.mkdir()
+    src = tmp_path / "src"
+    src.mkdir()
+    auth = tmp_path / "auth.json"
+    auth.write_text("{}\n")
+    out_unlimited = tmp_path / "out_unlimited"
+    out_unlimited.mkdir()
+
+    def failing_input_sim(_args: list[str]) -> str:
+        raise ValueError("probe rejected")
+
+    stats: dict = {}
+    run_native(
+        work,
+        src,
+        out_unlimited,
+        fake_codex,
+        auth,
+        "test",
+        failing_input_sim,
+        lambda: None,
+        stats,
+        model="gpt-6.3-astra",
+        effort="medium",
+        service_tier="fast",
+        stop_usd=None,
+    )
+    assert stats["completed"] is True
+    assert stats["active_service_tier"] == "priority"
+    assert stats["sim_calls"] == 0
+    assert stats["rejected_calls"] == 1
+
+    # Same high token usage MUST abort when an explicit stop_usd cap is supplied.
+    out_capped = tmp_path / "out_capped"
+    out_capped.mkdir()
+    with pytest.raises(RuntimeError, match="spend threshold reached"):
+        run_native(
+            work,
+            src,
+            out_capped,
+            fake_codex,
+            auth,
+            "test",
+            failing_input_sim,
+            lambda: None,
+            {},
+            model="gpt-6.3-astra",
+            effort="medium",
+            service_tier="priority",
+            stop_usd=0.01,
+        )
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_sandbox_home_cache_bind_persists(tmp_path: Path) -> None:
+    work = tmp_path / "job"
+    work.mkdir()
+    cache_dir = tmp_path / "cache"
+    cache_dir.mkdir()
+    cmd = sandbox(
+        work,
+        gpu=False,
+        rw_binds=((cache_dir, "/cache"), (cache_dir, "/tmp/.cache")),
+    ) + [
+        "--",
+        "/usr/bin/python3",
+        "-c",
+        (
+            "from pathlib import Path; "
+            "p = Path.home() / '.cache' / 'embodichain_cache' / 'probe.txt'; "
+            "p.parent.mkdir(parents=True, exist_ok=True); "
+            "p.write_text('ok'); "
+            "assert Path('/cache/embodichain_cache/probe.txt').read_text() == 'ok'"
+        ),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+    assert (cache_dir / "embodichain_cache" / "probe.txt").read_text() == "ok"
+
+    data_root = tmp_path / "data"
+    (data_root / "download" / ".locks").mkdir(parents=True)
+    (data_root / "asset.txt").write_text("readonly")
+    locks_overlay = tmp_path / "locks_overlay"
+    locks_overlay.mkdir()
+    cmd_locks = sandbox(
+        work,
+        gpu=False,
+        ro_binds=((data_root, "/data"),),
+        rw_binds=((locks_overlay, "/data/download/.locks"),),
+    ) + [
+        "--",
+        "/usr/bin/python3",
+        "-c",
+        (
+            "from pathlib import Path; "
+            "assert Path('/data/asset.txt').read_text() == 'readonly'; "
+            "p = Path('/data/download/.locks/Franka.lock'); "
+            "p.write_text('locked'); "
+            "assert p.resolve() == p"
+        ),
+    ]
+    res_locks = subprocess.run(cmd_locks, capture_output=True, text=True, check=False)
+    assert res_locks.returncode == 0, res_locks.stderr
+    assert (locks_overlay / "Franka.lock").read_text() == "locked"
+    assert not (data_root / "download" / ".locks" / "Franka.lock").exists()
+
+
+@pytest.mark.no_sim
+def test_extract_failed_trace_summary(tmp_path: Path) -> None:
+    log = tmp_path / "stock.log"
+    trace = {
+        "completed": False,
+        "terminal_reason": "segment_validation_failed",
+        "segments": [
+            {
+                "name": "pick_bottle",
+                "success": False,
+                "outcome_kind": "runtime_failed",
+                "failure_reason": "segment_validation_failed",
+                "start_step": 0,
+                "end_step": 1,
+                "metadata": {
+                    "runtime": {
+                        "failures": [
+                            {
+                                "code": "semantic_call_failed",
+                                "semantic_id": "pick",
+                                "message": "Execution session failed.",
+                            }
+                        ],
+                        "calls": [
+                            {
+                                "semantic_id": "pick",
+                                "plan_attempts": [
+                                    {
+                                        "planner_diagnostics": {
+                                            "backend": "toppra",
+                                            "failure": {"code": "planning_failed"},
+                                            "messages": ["no ik"],
+                                        }
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                },
+            }
+        ],
+    }
+    log.write_text(f"prefix\nFailed demo trace: {json.dumps(trace)}\n")
+    summary = _extract_failed_trace_summary(log)
+    assert summary is not None
+    assert summary["has_trajectory"] is False
+    assert summary["completed"] is False
+    assert summary["terminal_reason"] == "segment_validation_failed"
+    assert summary["segments_total"] == 1
+    assert summary["segments_passed"] == 0
+    assert (
+        summary["segments"][0]["runtime_failures"][0]["code"] == "semantic_call_failed"
+    )
+    assert summary["segments"][0]["plan_failures"][0]["backend"] == "toppra"
+
+    via_inspect = inspect_trajectory(tmp_path, log_path=log)
+    assert via_inspect == summary
+
+
+@pytest.mark.no_sim
+def test_find_codex_binary_when_installed() -> None:
+    if shutil.which("codex") is None:
+        pytest.skip("codex CLI not installed on PATH")
+    binary = find_codex_binary()
+    assert binary.is_file()
+    assert binary.suffix != ".js"
