@@ -27,13 +27,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 __all__ = ["encode"]
 
-_NAMES = ("scene", "objects", "states", "parallel", "multiphysics")
+_NAMES = ("scene", "objects", "states", "parallel", "joints", "multiphysics")
 _TITLES = (
     "Free fall",
     "Sliding and rolling",
     "Launch and reset",
     "Four independent arenas",
-    "Cloth and gel",
+    "Passive hinge and driven robot",
+    "DexUniCHA cloth and gel",
 )
 _INK = "#0d2034"
 _PAPER = "#f6f9fc"
@@ -66,11 +67,14 @@ def _annotate(lesson: int, rgb: np.ndarray, rows: np.ndarray, i: int) -> np.ndar
     ) -> None:
         draw.text((x, y), txt, font=_font(size, bold), fill=color, anchor=anchor)
 
-    label(32, 39, f"0{lesson}", 31, _TEAL, bold=True)
+    if lesson == 6:
+        label(20, 39, "ADV", 26, _TEAL, bold=True)
+    else:
+        label(32, 39, f"0{lesson}", 31, _TEAL, bold=True)
     draw.line((95, 22, 95, 58), fill="#526679", width=2)
     label(122, 39, _TITLES[lesson - 1], 32, bold=True)
     label(953, 40, f"STEP  {step:03d}", 23, _MUTED, bold=True, anchor="rm")
-    label(1246, 40, f"{step / (60 if lesson == 5 else 100):.3f} s", 30, anchor="rm")
+    label(1246, 40, f"{step / (60 if lesson == 6 else 100):.3f} s", 30, anchor="rm")
     if lesson == 1:
         z = rows[i, 1]
         draw.rounded_rectangle((922, 143, 1226, 365), radius=14, fill=_INK)
@@ -159,6 +163,17 @@ def _annotate(lesson: int, rgb: np.ndarray, rows: np.ndarray, i: int) -> np.ndar
                 )
                 label(x + 160, 197, "RESET", 24, c, bold=True, anchor="mm")
             label(x + 160, 679, f"{rows[i,j+1]:.3f} m", 29, c, bold=True, anchor="mm")
+    elif lesson == 5:
+        draw.line((640, 80, 640, 640), fill=_INK, width=3)
+        for x, title, reading, color in [
+            (320, "PASSIVE HINGE", rows[i, 1], _TEAL),
+            (960, "DRIVEN ROBOT", rows[i, 2], "#ff9973"),
+        ]:
+            draw.rounded_rectangle((x - 146, 102, x + 146, 150), radius=12, fill=_INK)
+            label(x, 126, title, 22, color, bold=True, anchor="mm")
+            label(x - 280, 679, f"{reading:+.3f} rad", 27, color, bold=True)
+        label(598, 679, "Drive off", 24, _MUTED, anchor="rm")
+        label(1238, 679, f"Target {rows[i, 3]:+.2f} rad", 24, _MUTED, anchor="rm")
     else:
         label(32, 679, f"Cloth span   {1000*rows[i,1]:.1f} mm", 25, _TEAL, bold=True)
         label(
@@ -182,7 +197,7 @@ def _duration(lesson: int, i: int, last: int) -> int:
         return 24
     if i == last:
         return 42
-    if lesson in (3, 4, 5) and i == last - 1:
+    if lesson in (3, 4, 6) and i == last - 1:
         return 31
     if lesson == 1:
         return 4 if i < 22 else 1
@@ -192,6 +207,8 @@ def _duration(lesson: int, i: int, last: int) -> int:
         return 10
     if lesson == 4:
         return 3 if i < 30 else 1
+    if lesson == 5:
+        return 2 if i < 36 else 1
     return 2 if i < 24 else 1
 
 
@@ -212,7 +229,7 @@ def encode(folder: Path, lesson: int, source: Path, rows: np.ndarray) -> None:
         for i in range(len(rows)):
             with Image.open(source / f"{i:03}.png") as exposure:
                 frame = _annotate(lesson, np.asarray(exposure), rows, i)
-            if i == (14, 38, 7, 10, 74)[lesson - 1]:
+            if i == (14, 38, 7, 10, 17, 74)[lesson - 1]:
                 Image.fromarray(frame).save(target.with_suffix(".jpg"), quality=91)
             for _ in range(_duration(lesson, i, len(rows) - 1)):
                 writer.append_data(frame)

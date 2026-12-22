@@ -80,7 +80,7 @@ examples:
     preview: docs/source/_static/examples/featured/cloth.jpg
     video: true
     readme: sim/dexunicha/README.md
-    tutorial: tutorial/basics/multiphysics
+    tutorial: tutorial/advanced/multiphysics
     result: Compare the seam gap and minimum gel height with the rest geometry. The default 180 steps also exercise reset. Use --headless instead of --video and its path to skip capture.
     explore: Reduce the step budget to 100 and compare the seam and compression checks with the default run.
   - id: gaussian

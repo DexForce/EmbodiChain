@@ -35,4 +35,4 @@ Try a variation
 Reduce the step budget to 100 and compare the seam and compression checks with the default run.
 
 
-`Example guide <https://github.com/DexForce/EmbodiChain/blob/main/examples/sim/dexunicha/README.md>`__ · :doc:`Related lesson </tutorial/basics/multiphysics>` · :doc:`Gallery <index>`
+`Example guide <https://github.com/DexForce/EmbodiChain/blob/main/examples/sim/dexunicha/README.md>`__ · :doc:`Related lesson </tutorial/advanced/multiphysics>` · :doc:`Gallery <index>`

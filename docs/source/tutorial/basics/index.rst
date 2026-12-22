@@ -1,9 +1,8 @@
 Fundamentals
 ============
 
-**Which cube lands first?** Start with one object, change how it moves,
-then run four drops in parallel. In the last experiment, watch cloth and gel
-deform against rigid surfaces.
+Start with a falling cube. Change its motion, run four drops in parallel,
+then compare a swinging hinge with a robot holding an angle.
 
 .. list-table::
    :header-rows: 1
@@ -19,8 +18,8 @@ deform against rigid surfaces.
      - Set a velocity, read the motion and reset the scene.
    * - :doc:`04 · Simulate in parallel <parallel>`
      - Track four heights and reset only two arenas.
-   * - :doc:`05 · Explore multiphysics <multiphysics>`
-     - Measure cloth drape and gel compression on CUDA or follow the recording.
+   * - :doc:`05 · Compare a hinge and a robot <joints>`
+     - Compare a passive joint with a position drive.
 
 Choose a recording to compare the motion with the measured values. The
 clock shows simulated time. Playback slows down brief events and holds the
@@ -52,19 +51,19 @@ reset frame so you can inspect what changed.
          :start-after: .. begin-preview
          :end-before: .. end-preview
 
-   .. tab-item:: 05 · Deform
+   .. tab-item:: 05 · Joints
 
-      .. include:: multiphysics.rst
+      .. include:: joints.rst
          :start-after: .. begin-preview
          :end-before: .. end-preview
 
 Getting started
 ---------------
 
-Install the :doc:`core SDK from source </quick_start/install>` and run the
-lessons from the repository root. Each file includes its own scene and
-configuration. The first four run headlessly on CPU with Newton and DexUni.
-They use simple shapes and require no asset downloads or official extensions.
+All five scripts run headlessly on a CUDA GPU using the
+:doc:`core SDK </quick_start/install>`. Each includes its own scene, so
+you can download any one file or run it from a checkout. Newton uses
+DexUni's default ``composed`` kernel throughout this sequence.
 
 .. code-block:: bash
 
@@ -96,4 +95,4 @@ Predict a result, run the script, then change one input to test your prediction.
    02 · Work with objects <objects>
    03 · Control simulation states <states>
    04 · Simulate in parallel <parallel>
-   05 · Explore multiphysics <multiphysics>
+   05 · Compare a hinge and a robot <joints>

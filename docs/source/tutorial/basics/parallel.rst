@@ -69,7 +69,7 @@ Read the trajectories
 The script records the first step when the centre is within 1 mm of the
 resting height or lower. This height threshold approximates touchdown.
 The ``arrival == -1`` mask prevents later steps from overwriting that first
-reading. A CPU run gave **[13, 19, 24, 28]**.
+reading. A GPU run gave **[13, 19, 24, 28]**.
 
 Try it yourself
 ---------------
@@ -95,5 +95,5 @@ All four cubes settle near 0.425 m. Predict the result of resetting rows
    .. literalinclude:: ../../../../scripts/tutorials/basics/parallel.py
       :language: python
 
-Continue to :doc:`multiphysics` or use the same row layout to
+Continue to :doc:`joints` or use the same row layout to
 :doc:`control four robot arms <../robotics/parallel>`.

@@ -143,6 +143,7 @@ doc_redirects = {
     "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics.warp_trajectory": "api_reference/embodichain/embodichain.utils.warp.kinematics#trajectory-warping-utilities",
     "introduction": "index",
     "tutorial/simulation/panda_arm": "tutorial/robotics/robot",
+    "tutorial/basics/multiphysics": "tutorial/advanced/multiphysics",
     "tutorial/basics/control": "tutorial/robotics/control",
     "tutorial/basics/reach": "tutorial/robotics/reach",
     "features/neural_dynamics": "resources/models/neural_dynamics/index",

@@ -61,9 +61,7 @@ def main() -> None:
         headless=True,
         startup_summary="off",
         enable_ground_plane=False,
-        physics_cfg=NewtonPhysicsCfg(
-            device="cpu", physics_dt=0.01, use_cuda_graph=False
-        ),
+        physics_cfg=NewtonPhysicsCfg(device="cuda:0", physics_dt=0.01),
         render_cfg=RenderCfg(renderer="no-render"),
     )
     with SimulationManager(sim_cfg) as sim:

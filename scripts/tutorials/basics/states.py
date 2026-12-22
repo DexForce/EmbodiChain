@@ -57,9 +57,7 @@ def main() -> None:
         headless=True,
         startup_summary="off",
         enable_ground_plane=False,
-        physics_cfg=NewtonPhysicsCfg(
-            device="cpu", physics_dt=0.01, use_cuda_graph=False
-        ),
+        physics_cfg=NewtonPhysicsCfg(device="cuda:0", physics_dt=0.01),
         render_cfg=RenderCfg(renderer="no-render"),
     )
     with SimulationManager(sim_cfg) as sim:
@@ -68,7 +66,9 @@ def main() -> None:
         sim.prepare()
 
         start = cube.get_local_pose().clone()
-        cube.set_velocity(lin_vel=torch.tensor([[LAUNCH_SPEED, 0.0, 0.0]]))
+        cube.set_velocity(
+            lin_vel=torch.tensor([[LAUNCH_SPEED, 0.0, 0.0]], device=sim.device)
+        )
         sim.update(step=10)
         dx = cube.get_local_pose()[0, 0] - start[0, 0]
         print(f"After {sim.simulation_time:.2f} s: dx = {dx.item():.3f} m")

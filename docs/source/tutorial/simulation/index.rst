@@ -26,7 +26,7 @@ preserve four closed gripper joints.
 Multiphysics
 ------------
 
-After :doc:`comparing cloth and gel <../basics/multiphysics>`, build the
+After :doc:`comparing cloth and gel <../advanced/multiphysics>`, build the
 surface and volume meshes separately. The two exercises below use VBD
 particle options in DexUni. The custom solver lesson supplies its own
 Newton solver.

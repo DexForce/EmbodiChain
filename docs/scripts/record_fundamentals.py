@@ -17,6 +17,7 @@
 """Record a Fundamentals experiment with the SDK's headless OfflineRT renderer.
 
 From the checkout root, run python -m docs.scripts.record_fundamentals 1.
+Use 1–5 for Fundamentals or cha for the advanced cloth and gel scene.
 Use the matching simulation dependencies, a rendering GPU, ImageIO with
 FFmpeg, Pillow and DejaVu Sans. The lessons themselves need no video tools.
 """
@@ -41,13 +42,8 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.sensors import CameraCfg
-from scripts.tutorials.basics import (
-    scene,
-    objects,
-    parallel,
-    states,
-    multiphysics as multi,
-)
+from scripts.tutorials.advanced import multiphysics as multi
+from scripts.tutorials.basics import joints, objects, parallel, scene, states
 from docs.scripts._lesson_video import encode
 
 
@@ -72,7 +68,8 @@ def record(idx: int, folder: Path, output: Path) -> None:
         2: ((0.15, -0.45, 1.44), (0.15, 0.00, 0.425), 1360, 50),
         3: ((0.62, -0.28, 0.68), (0.52, 0.10, 0.574), 1640, 10),
         4: ((0.85, -0.69, 0.84), (0.50, 0.10, 0.61), 1000, 60),
-        5: ((0.55, -1.14, 0.65), (0.0, 0.0, 0.155), 1470, 180),
+        5: ((0.0, -1.4, 0.28), (0.0, 0.0, 0.28), 1480, 200),
+        6: ((0.55, -1.14, 0.65), (0.0, 0.0, 0.155), 1470, 180),
     }
     eye, focus, f, steps = cfgs[idx]
     count = 4 if idx == 4 else 1
@@ -88,14 +85,19 @@ def record(idx: int, folder: Path, output: Path) -> None:
         arena_space=2.0,
         physics_cfg=(
             multi.physics_config()
-            if idx == 5
-            else NewtonPhysicsCfg(device="cpu", physics_dt=0.01, use_cuda_graph=False)
+            if idx == 6
+            else NewtonPhysicsCfg(device="cuda:0", physics_dt=0.01)
         ),
         render_cfg=RenderCfg(renderer="rt"),
     )
     with SimulationManager(sim_cfg) as sim:
-        if idx == 5:
+        if idx == 6:
             cloth, gel = multi.build_scene(sim, 12000.0)
+        elif idx == 5:
+            model = root / "lever.urdf"
+            model.write_text(joints.URDF, encoding="utf-8")
+            hinge = sim.add_articulation(cfg=joints.HINGE_CFG.replace(fpath=str(model)))
+            robot = sim.add_robot(cfg=joints.ROBOT_CFG.replace(fpath=str(model)))
         elif idx == 2:
             sim.add_rigid_object(_colored(objects.TABLE_CFG))
             bodies = [sim.add_rigid_object(_colored(cfg)) for cfg in objects.BODY_CFGS]
@@ -131,25 +133,41 @@ def record(idx: int, folder: Path, output: Path) -> None:
             )
         )
         sim.prepare()
+        if idx == 5:
+            robot.set_qpos(
+                qpos=torch.tensor([[joints.TARGET]], device=sim.device), target=True
+            )
         if idx == 4:
             poses = cube.get_local_pose().clone()
-            poses[:, 2] = torch.tensor(parallel.START_HEIGHTS)
+            poses[:, 2] = torch.tensor(parallel.START_HEIGHTS, device=sim.device)
             cube.set_local_pose(poses)
         if idx == 3:
-            cube.set_velocity(lin_vel=torch.tensor([[states.LAUNCH_SPEED, 0.0, 0.0]]))
+            cube.set_velocity(
+                lin_vel=torch.tensor(
+                    [[states.LAUNCH_SPEED, 0.0, 0.0]], device=sim.device
+                )
+            )
         if idx == 2:
             for body in bodies:
                 body.set_velocity(
-                    lin_vel=torch.tensor([[objects.LAUNCH_SPEED, 0.0, 0.0]])
+                    lin_vel=torch.tensor(
+                        [[objects.LAUNCH_SPEED, 0.0, 0.0]], device=sim.device
+                    )
                 )
 
         def sample(i: int) -> None:
             sim.render_camera_group([cam.group_id])
             cam.update(fetch_only=True)
             frame = cam.get_data()["color"][..., :3].cpu().numpy()
-            if idx == 5:
+            if idx == 6:
                 state = [
                     multi.vertical_span(m.data.nodal_pos_w).item() for m in (cloth, gel)
+                ]
+            elif idx == 5:
+                state = [
+                    hinge.get_qpos().item(),
+                    robot.get_qpos().item(),
+                    joints.TARGET,
                 ]
             elif idx == 2:
                 state = [b.get_local_pose()[0, 0].item() for b in bodies]
@@ -171,7 +189,7 @@ def record(idx: int, folder: Path, output: Path) -> None:
         for i in range(1, steps + 1):
             sim.update(step=1, render_final_step=False)
             sample(i)
-        if idx in (3, 4, 5):
+        if idx in (3, 4, 6):
             sim.reset_objects_state(env_ids=[1, 3] if idx == 4 else [0])
             for _ in range(4):
                 sim.render_camera_group([cam.group_id])
@@ -182,15 +200,19 @@ def record(idx: int, folder: Path, output: Path) -> None:
 def main() -> None:
     """Record one lesson per process to keep renderer ownership explicit."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("lesson", type=int, choices=range(1, 6))
+    parser.add_argument("lesson", choices=["1", "2", "3", "4", "5", "cha"])
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("docs/source/_static/tutorials/fundamentals"),
+        help="Output directory for the MP4 recording and its poster.",
     )
     args = parser.parse_args()
+    advanced = args.lesson == "cha"
+    output = args.output or Path("docs/source/_static/tutorials") / (
+        "advanced" if advanced else "fundamentals"
+    )
     with TemporaryDirectory() as folder:
-        record(args.lesson, Path(folder), args.output)
+        record(6 if advanced else int(args.lesson), Path(folder), output)
 
 
 if __name__ == "__main__":

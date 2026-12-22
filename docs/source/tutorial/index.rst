@@ -19,23 +19,20 @@ run it directly. You can also follow the module commands from a checkout.
       #. :doc:`Work with objects <basics/objects>`
       #. :doc:`Control simulation states <basics/states>`
       #. :doc:`Simulate in parallel <basics/parallel>`
-      #. :doc:`Explore multiphysics <basics/multiphysics>`
-
-      Run the first four lessons on CPU with the core SDK.
-      For the fifth, use CUDA or watch the recording.
+      #. :doc:`Compare a hinge and a robot <basics/joints>`
 
    .. grid-item::
 
       .. raw:: html
 
          <div class="tutorial-recording">
-           <video controls muted playsinline preload="none" poster="../_static/tutorials/fundamentals/multiphysics.jpg" aria-label="A sheet drapes over a beam while a gel cube lands on a platform">
-             <source src="../_static/tutorials/fundamentals/multiphysics.mp4" type="video/mp4">
-             <a href="../_static/tutorials/fundamentals/multiphysics.mp4">Watch the cloth and gel experiment</a>
+           <video controls muted playsinline preload="none" poster="../_static/tutorials/fundamentals/joints.jpg" aria-label="A free hinge swings while a one-joint robot tracks a target">
+             <source src="../_static/tutorials/fundamentals/joints.mp4" type="video/mp4">
+             <a href="../_static/tutorials/fundamentals/joints.mp4">Watch the two joints move</a>
            </video>
          </div>
 
-      :doc:`Lesson 05 <basics/multiphysics>` · Measure how cloth and gel change shape on contact.
+      :doc:`Lesson 05 <basics/joints>` · What changes when you drive the same joint?
 
 Choose a project
 ----------------
@@ -77,7 +74,7 @@ Choose a project
       :link: advanced/index
       :link-type: doc
 
-      Stream data with ODS, learn with DAgger or differentiate through physics.
+      Explore cloth and gel with DexUniCHA, stream data with ODS or learn with DAgger.
 
 Use a :doc:`source checkout </quick_start/install>` for the lessons.
 For demos packaged with the SDK, visit the :doc:`examples gallery </examples/index>`.

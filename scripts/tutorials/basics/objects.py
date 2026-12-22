@@ -72,9 +72,7 @@ def main() -> None:
         headless=True,
         startup_summary="off",
         enable_ground_plane=False,
-        physics_cfg=NewtonPhysicsCfg(
-            device="cpu", physics_dt=0.01, use_cuda_graph=False
-        ),
+        physics_cfg=NewtonPhysicsCfg(device="cuda:0", physics_dt=0.01),
         render_cfg=RenderCfg(renderer="no-render"),
     )
     with SimulationManager(sim_cfg) as sim:
@@ -83,7 +81,9 @@ def main() -> None:
         sim.prepare()
 
         for body in bodies:
-            body.set_velocity(lin_vel=torch.tensor([[LAUNCH_SPEED, 0.0, 0.0]]))
+            body.set_velocity(
+                lin_vel=torch.tensor([[LAUNCH_SPEED, 0.0, 0.0]], device=sim.device)
+            )
         sim.update(step=50)
         for body in bodies:
             x = body.get_local_pose()[0, 0].item()

@@ -55,8 +55,9 @@ Create the simulation and measure the fall
 ------------------------------------------
 
 ``SimulationManagerCfg`` selects the physics backend, device and time step.
-Newton uses DexUni by default. The CPU can advance this scene without
-a camera or window. Each 10 ms step contains ten 1 ms solver substeps.
+Set ``device="cuda:0"`` to run physics on the first visible GPU. Leaving
+``solver_cfg`` unset selects DexUni's ``composed`` kernel. The experiment
+uses no renderer. Each 10 ms step contains ten 1 ms solver substeps.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
    :language: python

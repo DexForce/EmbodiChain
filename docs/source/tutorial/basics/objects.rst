@@ -54,7 +54,7 @@ final X coordinate equals the distance travelled along the table.
    :end-before: if __name__
    :dedent: 8
 
-.. list-table:: One CPU run after 50 steps
+.. list-table:: One GPU run after 50 steps
    :header-rows: 1
 
    * - Object

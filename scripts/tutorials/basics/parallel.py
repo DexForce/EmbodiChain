@@ -66,9 +66,7 @@ def main() -> None:
         enable_ground_plane=False,
         num_envs=4,
         arena_space=2.0,
-        physics_cfg=NewtonPhysicsCfg(
-            device="cpu", physics_dt=0.01, use_cuda_graph=False
-        ),
+        physics_cfg=NewtonPhysicsCfg(device="cuda:0", physics_dt=0.01),
         render_cfg=RenderCfg(renderer="no-render"),
     )
     with SimulationManager(sim_cfg) as sim:
@@ -78,12 +76,12 @@ def main() -> None:
 
         # Each row holds the pose in one arena, with Z in column 2.
         poses = cube.get_local_pose().clone()
-        poses[:, 2] = torch.tensor(START_HEIGHTS)
+        poses[:, 2] = torch.tensor(START_HEIGHTS, device=sim.device)
         cube.set_local_pose(poses)
         print("Starting heights (m)", cube.get_local_pose()[:, 2])
 
         threshold = TABLE_Z + SIDE / 2 + 0.001
-        arrival = torch.full((sim.num_envs,), -1)
+        arrival = torch.full((sim.num_envs,), -1, device=sim.device)
         for step in range(1, 61):
             sim.update(step=1)
             near_table = cube.get_local_pose()[:, 2] <= threshold
