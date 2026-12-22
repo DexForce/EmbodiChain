@@ -1,0 +1,491 @@
+{
+ "schema": 1,
+ "task": "DiffCartPole-v1",
+ "algorithm": "ppo",
+ "seed": 1,
+ "run_dirs": [
+  "ppo_s1"
+ ],
+ "code": {
+  "commit": "7df22a63eaa442f09a650bb455c18afbf56f27ff",
+  "uncommitted_changes": null,
+  "python": "3.11.16",
+  "embodichain": "0.3.3",
+  "dexsim": "0.7.0.dev16973",
+  "torch": "2.7.0+cu128",
+  "warp-lang": "1.17.0",
+  "newton": "1.8.0",
+  "mujoco": "3.17.0",
+  "mujoco-warp": "3.17.0"
+ },
+ "machine": {
+  "gpu_index": "1",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "gpu_memory_used_mib": 17186,
+  "gpu_utilization_pct": 99
+ },
+ "code_and_machine_captured_at": "start",
+ "task_settings": {
+  "num_envs": 4096,
+  "episode_steps": 300,
+  "physics_dt": 0.008333333333333333,
+  "physics_steps_per_control": 2,
+  "control_dt": 0.016666666666666666,
+  "observation_shape": [
+   4
+  ],
+  "action_shape": [
+   1
+  ],
+  "environment": "embodichain.extensions.tasks.classic_control.diff_cartpole.DiffCartPoleEnv",
+  "gym_config_sha256": "0dc1048495a5c2c633a75a12b179e82f26e6944dc01ebbcac1fc89c5031e49be"
+ },
+ "train_config": {
+  "trainer": {
+   "renderer": "no-render",
+   "gym_config": "embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole/env.yaml",
+   "exp_name": "diff_cartpole_ppo",
+   "num_envs": 4096,
+   "device": "cuda:0",
+   "seed": 1,
+   "iterations": 100,
+   "buffer_size": 32,
+   "headless": true,
+   "enable_eval": false,
+   "eval_freq": 3276800,
+   "num_eval_envs": 64,
+   "num_eval_episodes": 64,
+   "eval_seed": 777,
+   "save_frequency_updates": 4
+  },
+  "policy": {
+   "name": "actor_critic",
+   "actor_obs_normalization": true,
+   "critic_obs_normalization": true,
+   "initial_action_std": 0.6,
+   "actor": {
+    "type": "mlp",
+    "network_cfg": {
+     "hidden_sizes": [
+      256,
+      128
+     ],
+     "activation": "elu",
+     "last_activation": "tanh"
+    }
+   },
+   "critic": {
+    "type": "mlp",
+    "network_cfg": {
+     "hidden_sizes": [
+      256,
+      128
+     ],
+     "activation": "elu"
+    }
+   }
+  },
+  "algorithm": {
+   "name": "ppo",
+   "cfg": {
+    "optimizer": {
+     "name": "adam",
+     "learning_rate": 0.0005
+    },
+    "schedule": "adaptive",
+    "desired_kl": 0.015,
+    "minimum_learning_rate": 1e-05,
+    "maximum_learning_rate": 0.003,
+    "n_epochs": 5,
+    "num_mini_batches": 4,
+    "batch_size": 8192,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_coef": 0.2,
+    "ent_coef": 0.005,
+    "vf_coef": 0.5,
+    "use_clipped_value_loss": true,
+    "max_grad_norm": 1.0
+   }
+  }
+ },
+ "steps_per_update": 131072,
+ "budget_steps": 13107200,
+ "checkpoint_every_steps": 524288,
+ "trainer_tests_enabled": false,
+ "segments": [
+  {
+   "run_dir": "ppo_s1",
+   "output_dir": "outputs/diff_cartpole_ppo_20261222_104714_193218401",
+   "start_epoch": 1797936406.9024093,
+   "exit_code": 0,
+   "resumed_from_step": null,
+   "first_checkpoint_step": 524288,
+   "last_checkpoint_step": 13107200
+  }
+ ],
+ "end": "stopped_after_pass",
+ "trainer_log": {
+  "segments": 1,
+  "steps": 11927552,
+  "seconds": 284.94705033302307,
+  "sps": 41858.83653141888,
+  "trainer_tests": 0,
+  "skipped": null,
+  "nonfinite": null,
+  "clipped": null,
+  "grad_p10": null,
+  "grad_p90": null,
+  "grad_max": null
+ },
+ "test": {
+  "worlds": [
+   256
+  ],
+  "seed": [
+   777
+  ],
+  "pass_count": 205,
+  "extra_checkpoints_after_pass": 2
+ },
+ "tests": [
+  {
+   "step": 524288,
+   "train_seconds": 57.9,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": -19.4063090197742,
+   "mean_length": 300.0,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_524288.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_524288.json"
+  },
+  {
+   "step": 1048576,
+   "train_seconds": 69.6,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": -24.256237883120775,
+   "mean_length": 300.0,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_1048576.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_1048576.json"
+  },
+  {
+   "step": 1572864,
+   "train_seconds": 78.9,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": -22.870558008551598,
+   "mean_length": 300.0,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_1572864.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_1572864.json"
+  },
+  {
+   "step": 2097152,
+   "train_seconds": 89.7,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": -18.109769947826862,
+   "mean_length": 300.0,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_2097152.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_2097152.json"
+  },
+  {
+   "step": 2621440,
+   "train_seconds": 102.1,
+   "success": 2,
+   "success_rate": 0.0078125,
+   "mean_return": -6.01533353398554,
+   "mean_length": 158.03515625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_2621440.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_2621440.json"
+  },
+  {
+   "step": 3145728,
+   "train_seconds": 116.0,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": -2.415606028633192,
+   "mean_length": 66.15234375,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_3145728.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_3145728.json"
+  },
+  {
+   "step": 3670016,
+   "train_seconds": 129.8,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": -2.220860009576427,
+   "mean_length": 57.02734375,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_3670016.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_3670016.json"
+  },
+  {
+   "step": 4194304,
+   "train_seconds": 143.5,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": -1.1045277822122443,
+   "mean_length": 70.34765625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_4194304.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_4194304.json"
+  },
+  {
+   "step": 4718592,
+   "train_seconds": 156.6,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": 0.1943506586685544,
+   "mean_length": 79.5859375,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_4718592.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_4718592.json"
+  },
+  {
+   "step": 5242880,
+   "train_seconds": 169.3,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": 0.6346107940917136,
+   "mean_length": 82.22265625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_5242880.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_5242880.json"
+  },
+  {
+   "step": 5767168,
+   "train_seconds": 182.1,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": 0.6707447356311604,
+   "mean_length": 82.1171875,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_5767168.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_5767168.json"
+  },
+  {
+   "step": 6291456,
+   "train_seconds": 191.0,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": 0.8908637587737758,
+   "mean_length": 92.96875,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_6291456.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_6291456.json"
+  },
+  {
+   "step": 6815744,
+   "train_seconds": 203.4,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": 1.0246653841313673,
+   "mean_length": 100.4140625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_6815744.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_6815744.json"
+  },
+  {
+   "step": 7340032,
+   "train_seconds": 212.6,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": 1.0401440204441315,
+   "mean_length": 102.125,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_7340032.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_7340032.json"
+  },
+  {
+   "step": 7864320,
+   "train_seconds": 224.1,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": 1.1976634918682976,
+   "mean_length": 112.1171875,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_7864320.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_7864320.json"
+  },
+  {
+   "step": 8388608,
+   "train_seconds": 238.5,
+   "success": 0,
+   "success_rate": 0.0,
+   "mean_return": 1.5349667897971813,
+   "mean_length": 134.28515625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_8388608.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_8388608.json"
+  },
+  {
+   "step": 8912896,
+   "train_seconds": 252.7,
+   "success": 17,
+   "success_rate": 0.06640625,
+   "mean_return": 2.0747164252679795,
+   "mean_length": 167.921875,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_8912896.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_8912896.json"
+  },
+  {
+   "step": 9437184,
+   "train_seconds": 266.5,
+   "success": 74,
+   "success_rate": 0.2890625,
+   "mean_return": 2.701082370884251,
+   "mean_length": 201.72265625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_9437184.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_9437184.json"
+  },
+  {
+   "step": 9961472,
+   "train_seconds": 278.9,
+   "success": 169,
+   "success_rate": 0.66015625,
+   "mean_return": 3.5346918691066094,
+   "mean_length": 242.15625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_9961472.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_9961472.json"
+  },
+  {
+   "step": 10485760,
+   "train_seconds": 291.6,
+   "success": 193,
+   "success_rate": 0.75390625,
+   "mean_return": 3.81134550482966,
+   "mean_length": 253.0625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_10485760.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_10485760.json"
+  },
+  {
+   "step": 11010048,
+   "train_seconds": 306.6,
+   "success": 207,
+   "success_rate": 0.80859375,
+   "mean_return": 3.8625905954977497,
+   "mean_length": 260.8046875,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_11010048.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_11010048.json"
+  },
+  {
+   "step": 11534336,
+   "train_seconds": 322.2,
+   "success": 209,
+   "success_rate": 0.81640625,
+   "mean_return": 3.9848376169102266,
+   "mean_length": 262.62890625,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_11534336.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_11534336.json"
+  },
+  {
+   "step": 12058624,
+   "train_seconds": 336.5,
+   "success": 219,
+   "success_rate": 0.85546875,
+   "mean_return": 3.9515388992149383,
+   "mean_length": 268.49609375,
+   "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_12058624.pt",
+   "segment": 0,
+   "file": "diff_cartpole_ppo_step_12058624.json"
+  }
+ ],
+ "untested_checkpoint_steps": [],
+ "checkpoints_after_last_test": 2,
+ "first_pass": {
+  "step": 11010048,
+  "train_seconds": 306.6
+ },
+ "held_after_pass": true,
+ "last": {
+  "step": 12058624,
+  "train_seconds": 336.5,
+  "success": 219,
+  "success_rate": 0.85546875,
+  "checkpoint": "outputs/diff_cartpole_ppo_20261222_104714_193218401/checkpoints/diff_cartpole_ppo_step_12058624.pt"
+ },
+ "whole_run_steps_per_s": 35835.4353640416,
+ "sweeps": {
+  "body_mass": [
+   {
+    "factor": 0.5,
+    "step": 12058624,
+    "success": 214,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x0.5.json"
+   },
+   {
+    "factor": 0.6,
+    "step": 12058624,
+    "success": 216,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x0.6.json"
+   },
+   {
+    "factor": 0.7,
+    "step": 12058624,
+    "success": 218,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x0.7.json"
+   },
+   {
+    "factor": 0.8,
+    "step": 12058624,
+    "success": 218,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x0.8.json"
+   },
+   {
+    "factor": 0.9,
+    "step": 12058624,
+    "success": 218,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x0.9.json"
+   },
+   {
+    "factor": 1.0,
+    "step": 12058624,
+    "success": 219,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x1.json"
+   },
+   {
+    "factor": 1.1,
+    "step": 12058624,
+    "success": 219,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x1.1.json"
+   },
+   {
+    "factor": 1.2,
+    "step": 12058624,
+    "success": 219,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x1.2.json"
+   },
+   {
+    "factor": 1.3,
+    "step": 12058624,
+    "success": 219,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x1.3.json"
+   },
+   {
+    "factor": 1.4,
+    "step": 12058624,
+    "success": 219,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x1.4.json"
+   },
+   {
+    "factor": 1.5,
+    "step": 12058624,
+    "success": 219,
+    "file": "diff_cartpole_ppo_step_12058624__body_mass_x1.5.json"
+   }
+  ]
+ }
+}
