@@ -36,7 +36,9 @@
     #rlinf,
     #dexsim-runtime,
     #robotpolicy-composition-playground,
-    #simulation-framework
+    #simulation-framework,
+    #asset-engine,
+    #configure-gensim-model-services
   ) p code.literal .pre {
     white-space: normal;
     overflow-wrap: anywhere;
