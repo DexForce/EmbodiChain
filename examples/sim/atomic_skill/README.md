@@ -44,18 +44,21 @@ python -m examples.sim.atomic_skill.revo1_qpos --headless
 python -m examples.sim.atomic_skill.revo1_qpos --trajectory examples/sim/atomic_skill/assets/grasp134.npz --headless
 ```
 
-To replay the two bundled grasps with the same task-specific settings, use
-the opt-in profile below. Omitting `--config` preserves the original settings.
+These commands replay #155 and #134 with the [tuned profile](assets/revo1_cylinder_134_155.yaml)
+loaded automatically. Only the two bundled paths select this profile. Other
+recordings keep the original settings, even if they have the same filename.
+An explicit `--config` replaces the automatic profile. To compare with the
+[original settings](assets/revo1_cylinder_original.yaml), run both grasps again.
 
 ```bash
 A=examples/sim/atomic_skill/assets
 for grasp in 134 155; do
     python -m examples.sim.atomic_skill.revo1_qpos --headless \
-        --trajectory "$A/grasp$grasp.npz" --config "$A/revo1_cylinder_134_155.yaml"
+        --trajectory "$A/grasp$grasp.npz" --config "$A/revo1_cylinder_original.yaml"
 done
 ```
 
-This profile adjusts active finger damping and joint inertia, adds inertia
+The tuned profile adjusts active finger damping and joint inertia, adds inertia
 to the four passive PIP joints and disables VBD's small-motion snap for
 sticking dynamic pairs. It leaves the installed model's link masses, centers
 of mass, collision geometry and drive effort limits unchanged. The values are

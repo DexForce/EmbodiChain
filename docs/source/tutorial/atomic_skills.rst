@@ -423,11 +423,15 @@ Omit ``--headless`` to watch the cylinder transfer. The example stops before
 release and reports lift, contact frames and peak drift relative to the palm.
 Use ``--trajectory`` with another recorded NPZ as described in the example
 README. The recording supplies the commands, so no grasp sampling or motion
-planning is needed. To try the tuned settings for these two recordings,
-add ``--config examples/sim/atomic_skill/assets/revo1_cylinder_134_155.yaml``.
-Omit this option to retain the original settings. Both grasps use
-the same example-local profile. The passive joints can have added joint
-inertia (``pip.armature``) while their position and velocity drives stay off.
+planning is needed.
+
+The two bundled recordings (#155 and #134) automatically load
+``assets/revo1_cylinder_134_155.yaml`` from the example directory. Other
+recordings keep the original settings. An explicit ``--config`` replaces the
+automatic profile. To replay either grasp with its original settings, add
+``--config examples/sim/atomic_skill/assets/revo1_cylinder_original.yaml``.
+The tuned profile adds joint inertia (``pip.armature``) to the four passive
+finger joints while keeping their position and velocity drives off.
 This changes their response to contact without changing the link masses
 or centers of mass.
 

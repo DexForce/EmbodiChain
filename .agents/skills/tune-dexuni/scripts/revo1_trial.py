@@ -29,6 +29,7 @@ from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
 from examples.sim.atomic_skill.revo1_qpos import (
     _configs,
+    _load_overrides,
     _play,
     _scene,
     _SOLVER,
@@ -42,7 +43,7 @@ def _trial(directory: Path) -> None:
     path = Path(request["case"])
     with np.load(path) as archive:
         data = dict(archive)
-    physics, cfg = _configs(data, request["overrides"])
+    physics, cfg = _configs(data, _load_overrides(path) | request["overrides"])
     with _scene(data, physics, cfg) as (sim, robot, obj):
         if request.get("preflight"):
             from collision_check import _inspect_scene

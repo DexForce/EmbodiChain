@@ -42,7 +42,8 @@ from examples.sim.atomic_skill.support import _tutorial_physics_cfg
 
 __all__ = []
 
-_DEFAULT = Path(__file__).with_name("assets") / "grasp155.npz"
+_ASSETS = Path(__file__).resolve().with_name("assets")
+_DEFAULT = _ASSETS / "grasp155.npz"
 
 
 _SOLVER = {
@@ -55,6 +56,22 @@ _SOLVER = {
     ),
 }
 _DRIVES = ("stiffness", "damping", "armature")
+
+
+def _load_overrides(
+    trajectory: Path, config: Path | None = None
+) -> dict[str, float | int]:
+    """Apply the tuned profile only to the two bundled cylinder recordings."""
+    if config is None:
+        if trajectory.resolve() not in (_DEFAULT, _ASSETS / "grasp134.npz"):
+            return {}
+        config = _ASSETS / "revo1_cylinder_134_155.yaml"
+
+    import yaml
+
+    overrides = yaml.safe_load(config.read_text(encoding="utf-8"))["overrides"]
+    print(f"Loaded physics profile {config}", flush=True)
+    return overrides
 
 
 def _configs(data, overrides=None):
@@ -295,14 +312,12 @@ def _main() -> None:
     parser.add_argument("--trajectory", type=Path, default=_DEFAULT)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument(
-        "--config", type=Path, help="YAML file with physics overrides for this replay"
+        "--config",
+        type=Path,
+        help="Use this physics YAML for any trajectory, replacing the automatic profile",
     )
     args = parser.parse_args()
-    overrides = {}
-    if args.config:
-        import yaml
-
-        overrides = yaml.safe_load(args.config.read_text())["overrides"]
+    overrides = _load_overrides(args.trajectory, args.config)
     with np.load(args.trajectory) as data:
         physics, cfg = _configs(data, overrides)
         with _scene(data, physics, cfg, headless=args.headless) as (sim, robot, obj):
