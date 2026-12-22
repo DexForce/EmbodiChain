@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "0d3c9f16477de07fb3a398e3ac66c575fd196c41",
+  "revision": "7a810a09a2a9440add1e78dc2bf7f5f00fb55b99",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -273,6 +273,11 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/generative_sim/expansion_engine",
+          "label": "Expansion Engine",
+          "source_extension": ".rst"
+        },
         {
           "docname": "api_reference/embodichain/embodichain.lab.sim.motion.expansion",
           "label": "Trajectory augmentation documentation",
