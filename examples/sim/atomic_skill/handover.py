@@ -131,8 +131,15 @@ def parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="Hand over a horizontal stick with PGC-140-50 grippers.",
     )
-    parser.set_defaults(n_sample=256)
-    return parse_affordance_sampling_arguments(parser)
+    full_budget = parser.get_default("n_sample")
+    parser.set_defaults(n_sample=None)
+    args = parse_affordance_sampling_arguments(parser)
+    if args.n_sample is None:
+        # Default needs the full search to cover both ends of the resting stick.
+        args.n_sample = (
+            full_budget if args.is_horizontal and args.physics == "default" else 256
+        )
+    return args
 
 
 def create_dual_robot(

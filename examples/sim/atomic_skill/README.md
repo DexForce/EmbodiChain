@@ -23,8 +23,9 @@ DexUni. Use `--physics default` to select the Default backend explicitly.
 
 For the standalone UR5 scenes, start with the built-in sampling budgets.
 PickUp, Place and Rubik's cube use 64 samples, the cup and Pour use 128,
-assembly uses 160, HandOver uses 256, and OpenDoor uses 1600. You can
-override these counts with `--n_sample`. A small candidate set can miss the
+assembly uses 160, HandOver uses 256, and OpenDoor uses 1600. The horizontal
+HandOver on `--physics default` uses 10,000 to cover both ends of the stick.
+Override these counts with `--n_sample`. A small candidate set can miss the
 approach direction required by a handle or the receiving hand. Changing the
 hand, its drives or the validation physics can trigger first-run grasp
 labeling. Planning failures return a nonzero exit status.
