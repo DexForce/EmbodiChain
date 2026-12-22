@@ -24,6 +24,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import tarfile
 from zipfile import ZipFile
 
 import pytest
@@ -594,6 +595,9 @@ def test_metrics_upload_is_optional_but_required_checks_block(
         "bytecode",
         "extensions_in_core",
         "required_extensions",
+        "wrong_sdk_license",
+        "missing_extension_notice",
+        "stale_source_notice",
     ],
 )
 def test_release_guard_validates_core_and_extension_wheels(
@@ -700,13 +704,37 @@ def test_release_guard_validates_core_and_extension_wheels(
         core_members["embodichain/extensions/__init__.py"] = ""
     elif invalid_contents == "missing_task_mesh":
         del members[task_mesh]
+    notices = {
+        "LICENSE": "Apache text",
+        "NOTICE": "Attribution",
+        "licenses/model.txt": "Model terms",
+    }
+    for path, text in notices.items():
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text(text)
     dist = tmp_path / "dist"
     dist.mkdir()
     for name, files in (
         ("embodichain", core_members),
         ("embodichain_extensions", members),
     ):
-        (dist / f"{name}-{version}.tar.gz").write_bytes(b"source")
+        info = f"{name}-{version}.dist-info"
+        expression = (
+            "MIT"
+            if invalid_contents == "wrong_sdk_license" and info == core_info
+            else "Apache-2.0"
+        )
+        files[f"{info}/METADATA"] += f"License-Expression: {expression}\n"
+        with tarfile.open(dist / f"{name}-{version}.tar.gz", "w:gz") as archive:
+            for path, text in notices.items():
+                source_file = tmp_path / path
+                if invalid_contents == "stale_source_notice" and path == "NOTICE":
+                    source_file = tmp_path / "LICENSE"
+                archive.add(source_file, arcname=f"{name}-{version}/{path}")
+                files[f"{info}/METADATA"] += f"License-File: {path}\n"
+                files[f"{info}/licenses/{path}"] = text
+        if invalid_contents == "missing_extension_notice" and info == extension_info:
+            del files[f"{info}/licenses/NOTICE"]
         with ZipFile(dist / f"{name}-{version}-py3-none-any.whl", "w") as wheel:
             for path, data in files.items():
                 wheel.writestr(path, data)
@@ -723,4 +751,7 @@ def test_release_guard_validates_core_and_extension_wheels(
         assert result.returncode == 0, result.stdout + result.stderr
     else:
         assert result.returncode != 0
-        assert "Invalid wheel contents" in result.stderr
+        if invalid_contents == "stale_source_notice":
+            assert "Invalid source distribution contents" in result.stderr
+        else:
+            assert "Invalid wheel contents" in result.stderr

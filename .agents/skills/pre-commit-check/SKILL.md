@@ -77,7 +77,9 @@ LC_ALL=C.UTF-8 LANG=C.UTF-8 python -m sphinx -b dummy docs/source docs/build/doc
 
 ### 4. Check Apache 2.0 Copyright Header
 
-Every `.py` file must begin with the 15-line copyright block. For each changed/new `.py` file, verify the first line is:
+For new Apache-licensed Python files, use the applicable holder and years.
+The example below is for DexForce-owned files. Preserve existing copyrights
+and third-party license notices. Check that the Apache header starts with
 
 ```
 # ----------------------------------------------------------------------------

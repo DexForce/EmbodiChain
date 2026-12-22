@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import argparse
-from importlib.metadata import version
+from importlib.metadata import distribution, version
 import json
 import os
 from pathlib import Path
@@ -80,6 +80,41 @@ def _versions() -> dict[str, str]:
         "embodichain_file": embodichain.__file__,
         **actual,
     }
+
+
+def _licenses() -> dict[str, object]:
+    """Check installed notices without importing the simulator."""
+    if not Path(__file__).with_name("LICENSING.md").read_text(encoding="utf-8").strip():
+        raise ValueError("Empty container licensing guide")
+
+    result = {}
+    for name in ("embodichain", "embodichain-extensions", "dexsim-engine"):
+        dist = distribution(name)
+        metadata = dist.metadata
+        expression = metadata.get("License-Expression")
+        files = metadata.get_all("License-File", [])
+        if name == "dexsim-engine":
+            # The pinned 0.7.0 wheels carry only the legacy license label.
+            if (
+                dist.version == "0.7.0"
+                and metadata.get("License") == "Proprietary"
+                and not expression
+                and not files
+            ):
+                expression = "Proprietary"
+            elif expression != "LicenseRef-Proprietary" or not {
+                "LICENSE.txt",
+                "THIRD_PARTY_NOTICES.txt",
+            } <= set(files):
+                raise ValueError(f"Missing DexSim runtime notices for {dist.version}")
+        elif expression != "Apache-2.0" or not {"LICENSE", "NOTICE"} <= set(files):
+            raise ValueError(f"Invalid license metadata for {name}")
+
+        for filename in files:
+            if not (dist.read_text(f"licenses/{filename}") or "").strip():
+                raise ValueError(f"Missing or empty {name} notice: {filename}")
+        result[name] = {"version": dist.version, "license": expression, "files": files}
+    return result
 
 
 def _media() -> dict[str, object]:
@@ -405,7 +440,7 @@ def _main() -> None:
     )
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
-    checks = {"versions": _versions}
+    checks = {"versions": _versions, "licenses": _licenses}
     if args.suite in {"cpu", "all"}:
         checks["media"] = _media
         if args.repo is not None:

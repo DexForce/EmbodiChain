@@ -2,6 +2,18 @@
 
 Thank you for your interest in contributing to EmbodiChain! We welcome contributions from the community to help make this project better.
 
+## Licensing contributions
+
+Submit code you are authorized to contribute under the [Apache License 2.0](LICENSE).
+Keep applicable copyright and attribution notices on existing code. For new
+files, use the Apache header with the actual copyright holder and year.
+Contributing a change does not by itself transfer copyright to DexForce.
+
+When including third-party code, models, or assets, identify the source,
+license and required notices in your pull request. For integrations with the
+separately licensed DexSim runtime, reference the dependency and keep runtime
+binaries out of the source submission.
+
 ## Bug report and feature requests
 
 ### Bug Report

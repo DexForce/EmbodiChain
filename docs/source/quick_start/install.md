@@ -11,6 +11,21 @@ presets, and benchmarks. Both packages use the same release version.
 > release, use the [source instructions](#install-from-source) for the new CLI
 > and package layout.
 
+## Licensing before installation
+
+The framework and official extensions use Apache-2.0, subject to any
+component-specific terms. The required `dexsim-engine` package is proprietary.
+Both physics backends use this runtime, including Newton.
+
+Obtain the terms for your version from DexForce or your distributor before
+installing. The Docker image includes the runtime. Check the applicable terms
+before transferring an image to a customer or offering hosted simulation.
+For deployments that only ship a trained policy, check which libraries, models
+and assets the deployment actually contains.
+
+To identify the installed runtime without starting a simulation, run
+`python -c "from importlib.metadata import version; print(version('dexsim-engine'))"`.
+
 ## Choose your setup
 
 | Path | Best for | Notes |

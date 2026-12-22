@@ -124,7 +124,8 @@ not switch it. Use a separate environment config for each backend.
   syntax/import/static checks and do not add a new test file unless requested.
 - New source files use the Apache 2.0 copyright header from
   [.agents/skills/pre-commit-check/SKILL.md](.agents/skills/pre-commit-check/SKILL.md),
-  with DexForce's 2021–2026 copyright. Preserve existing third-party licenses.
+  with the applicable copyright holder and years. Preserve existing copyright,
+  license and attribution notices. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - Add `from __future__ import annotations`; fully annotate public APIs, prefer
   `A | B`, and guard circular imports with `TYPE_CHECKING`.
 - Use `@configclass` for configuration objects. Annotated `MISSING` defaults
