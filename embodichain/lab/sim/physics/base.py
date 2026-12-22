@@ -150,7 +150,7 @@ class PhysicsBackend(ABC):
     def prepare_for_teardown(self) -> None:
         """Release backend-owned views before Spawn releases their parents.
 
-        :class:`SimulationManager` calls this during deferred destruction,
+        :class:`SimulationManager` calls this during synchronous shutdown,
         after render workers stop and before it closes the Spawn result. A
         backend can use this boundary to synchronize device work and release
         borrowed render or physics views while their World-owned native

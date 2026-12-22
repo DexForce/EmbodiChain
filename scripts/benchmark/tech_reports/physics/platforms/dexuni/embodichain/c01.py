@@ -731,7 +731,7 @@ def main() -> None:
     finally:
         robot = bag = bread = pouch = camera = backend = pipeline = model = gas = None
         if sim is not None:
-            sim.destroy(exit_process=False)
+            sim.close()
 
 
 if __name__ == "__main__":

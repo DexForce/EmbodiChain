@@ -308,7 +308,7 @@ def test_gaussian_source_package_and_preset_resolve_without_world(
 def test_gaussian_zip_no_render_retains_replicated_physics_and_source(
     gaussian_scene_files,
 ):
-    env = dict(os.environ, EMBODICHAIN_SIM_EXIT_PROCESS="0")
+    env = os.environ.copy()
     subprocess.run(
         [
             sys.executable,
@@ -359,9 +359,8 @@ def _exercise_gaussian_zip_no_render(package):
         assert asset.get_local_pose()[1, 2] < initial[1, 2]
     finally:
         asset = visual = imported = None
-        sim.destroy(exit_process=False)
+        sim.close()
         sim = None
-        SimulationManager.flush_cleanup_queue()
     assert not resolved.exists()
 
 
@@ -653,7 +652,7 @@ def test_changed_source_rejects_environment_before_world(scene_files, monkeypatc
 @pytest.mark.parametrize("kind", ["usd", "usdz", "zip"])
 def test_native_import_reset_and_package_lifetime(scene_files, kind):
     """NoRender owns a fresh engine independently of CI's Hybrid test engine."""
-    env = dict(os.environ, EMBODICHAIN_SIM_EXIT_PROCESS="0")
+    env = os.environ.copy()
     subprocess.run(
         [
             sys.executable,
@@ -730,8 +729,7 @@ def _exercise_native_import_reset_and_package_lifetime(scene_files, kind):
             assert target_uid not in sim.asset_uids
     finally:
         imported = target = drawer = None
-        sim.destroy(exit_process=False)
+        sim.close()
         sim = None
-        SimulationManager.flush_cleanup_queue()
     if kind == "zip":
         assert not resolved_path.exists()

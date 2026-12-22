@@ -101,18 +101,11 @@ class BaseRigidConstraintTest:
         self.sim.enable_physics(True)
 
     def teardown_method(self):
-        """Destroy the simulation and flush the deferred-cleanup queue.
-
-        Mirrors the teardown pattern in ``tests/sim/objects/test_rigid_object.py``.
-        ``conftest.py`` sets ``EMBODICHAIN_SIM_EXIT_PROCESS=0`` so ``destroy()``
-        does not call ``os._exit`` during tests. Guarded for the skip case where
-        ``setup_simulation`` never created a ``sim``.
-        """
+        """Close the simulation when setup completed before a possible skip."""
         import gc
 
         if getattr(self, "sim", None) is not None:
-            self.sim.destroy()
-            SimulationManager.flush_cleanup_queue()
+            self.sim.close()
             self.__dict__.clear()
         gc.collect()
 

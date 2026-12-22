@@ -151,15 +151,6 @@ def _write_playground_report(
     return written
 
 
-def _flush_simulator_cleanup() -> None:
-    try:
-        from embodichain.lab.sim.sim_manager import SimulationManager
-
-        SimulationManager.flush_cleanup_queue()
-    except Exception:
-        pass
-
-
 def _reject_unsupported_video_recording(
     options: PlaygroundRunOptions, *, backend_name: str
 ) -> None:
@@ -865,11 +856,8 @@ class SimulationPlaygroundSession:
                 sim.open_viewer()
             self._controller.bind(robot, sim=sim)
             self._controller.reset(command=self._command)
-        except Exception:
-            try:
-                sim.destroy(exit_process=False)
-            finally:
-                _flush_simulator_cleanup()
+        except BaseException as error:
+            sim._close_after_failure(error)
             raise
         self._sim = sim
         self._robot = robot
@@ -979,12 +967,9 @@ class SimulationPlaygroundSession:
             self._controller.close()
         finally:
             if self._sim is not None:
-                try:
-                    self._sim.destroy(exit_process=False)
-                finally:
-                    self._sim = None
-                    self._robot = None
-                    _flush_simulator_cleanup()
+                sim, self._sim = self._sim, None
+                self._robot = None
+                sim.close()
 
 
 def _infer_local_run_metadata(run_dir: Path) -> tuple[str, str, str]:

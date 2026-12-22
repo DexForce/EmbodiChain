@@ -111,8 +111,7 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
         ),
     )
     robot = sim.add_robot(cfg=robot_cfg)
-    if sim.is_use_gpu_physics:
-        sim.init_gpu_physics()
+    sim.prepare()
 
     # Set initial joint positions
     initial_qpos = torch.tensor(

@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -136,9 +135,8 @@ def _probe(backend: str) -> None:
         restore_rigid_physics(view, baseline)
 
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
         sim = None
-        SimulationManager.flush_cleanup_queue()
 
 
 @pytest.mark.requires_sim
@@ -150,6 +148,5 @@ def test_native_eight_arena_selective_state_restore(backend: str) -> None:
         capture_output=True,
         text=True,
         timeout=120,
-        env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
     )
     assert result.returncode == 0, result.stdout + result.stderr

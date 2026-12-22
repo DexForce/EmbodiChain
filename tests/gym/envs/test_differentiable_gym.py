@@ -56,7 +56,6 @@ def _exercise(mode: str) -> None:
     import yaml
     from embodichain.lab.gym.utils.registration import discover_task_packages, build_env
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.lab.sim import SimulationManager
     from embodichain.learning.rl.train import train_from_config
 
     discover_task_packages()
@@ -103,9 +102,8 @@ def _exercise(mode: str) -> None:
             )
         assert env.sim.spawn_result.get_simulation_step() == clock
     finally:
-        env.close(exit_process=False)
+        env.close()
     del env
-    SimulationManager.flush_cleanup_queue()
 
     # The last block is shorter. Both a checkpoint boundary and a block
     # interior encounter a time limit during the rollout.
@@ -143,7 +141,6 @@ def _exercise(mode: str) -> None:
         if mode == "dynamics":
             assert metrics["train/adv_dr/steps_taken"] == 1
         results.append(metrics)
-        SimulationManager.flush_cleanup_queue()
     for field in ("train/loss", "train/grad_norm", "train/critic_loss"):
         assert results[0][field] == pytest.approx(results[1][field], rel=1e-4, abs=1e-6)
     if mode == "dynamics":
@@ -234,8 +231,7 @@ def _exercise_nerd(work: Path) -> None:
             dict(sim.spawn_result.dynamics_metadata()), "cartpole"
         ).metadata(dt)
     finally:
-        sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
+        sim.close()
     torch.manual_seed(7)
     net = NeRDModel(
         NeRDModelCfg(
@@ -274,7 +270,7 @@ def _exercise_nerd(work: Path) -> None:
         assert action.grad[0].abs().sum() == 0 and action.grad[1].abs().sum() > 0
 
     finally:
-        env.close(exit_process=False)
+        env.close()
 
 
 def test_differentiation_cfg_spec_and_scene_transition_contracts(

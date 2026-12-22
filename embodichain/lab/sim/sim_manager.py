@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from embodichain.lab.sim._lifecycle import _CleanupQueue, _clear_failure_frames
+from embodichain.lab.sim._lifecycle import _clear_failure_frames
 from embodichain.lab.sim.cfg.fluid import FluidObjectCfg
 from embodichain.lab.sim.objects.fluid import FluidObject
 
@@ -780,9 +780,8 @@ class SimulationManager:
     # DexSim NoRender uses the 17-bit EntityManager node allocator.
     _NO_RENDER_SCENE_NODE_CAPACITY = 131071
 
-    _cleanup_queue = _CleanupQueue()
     _registry_lock = threading.RLock()
-    _is_pending_kill = False
+    _closed = False
     _DEFAULT_PLANE_GIZMO_TARGET_ID = (1 << 64) - 1
 
     # Compatibility overrides for pre-registry factories. New extensions use
@@ -822,7 +821,7 @@ class SimulationManager:
         """Construct the simulation World with a fixed renderer selection.
 
         Construction rolls back its own resources on failure, including when
-        used as a context manager. Other managers and deferred tasks survive.
+        used as a context manager. Other managers remain live.
 
         Args:
             sim_config: Simulation, physics and rendering configuration.
@@ -852,7 +851,7 @@ class SimulationManager:
                 SimulationManager.reset(self.instance_id)
 
     def _require_open(self) -> None:
-        if self._is_pending_kill:
+        if self._closed:
             raise RuntimeError("SimulationManager is closing or already closed.")
 
     def __enter__(self) -> SimulationManager:
@@ -2577,22 +2576,6 @@ class SimulationManager:
     def physics_enabled(self) -> bool:
         """Whether physics is enabled through this manager's owned runtime API."""
         return getattr(self, "_physics_enabled", True)
-
-    def init_gpu_physics(self) -> None:
-        """Prepare the Spawn-owned physics runtime.
-
-        This backwards-compatible alias now has the same backend-neutral
-        behavior as :meth:`prepare`.
-        """
-        self.prepare()
-
-    def finalize_newton_physics(self) -> None:
-        """Prepare the Spawn-owned physics runtime.
-
-        This backwards-compatible alias now has the same backend-neutral
-        behavior as :meth:`prepare`.
-        """
-        self.prepare()
 
     def render_camera_group(self, group_ids: list[int]) -> None:
         """Synchronize physics state and render camera groups.
@@ -7870,26 +7853,13 @@ class SimulationManager:
                 raise TimeoutError(message)
             logger.log_warning(message)
 
-    def _request_close(self) -> None:
-        self._is_pending_kill = True
-        try:
-            self.stop_visualization()
-        except Exception as error:
-            # Continue teardown even if an optional viewer failed to stop.
-            _clear_failure_frames(error)
-            self._close_error = error
-        finally:
-            self._web_camera_group = None
-
     def close(self) -> None:
-        """Release this manager synchronously without exiting Python.
+        """Release this manager synchronously and return to the caller.
 
-        A successful close is idempotent. A failure is reported on subsequent
-        calls without retrying a partially completed native teardown. This also
-        completes a previously deferred :meth:`destroy` for this manager alone.
-
-        Release borrowed Scene views and stop consumers before closing. Prefer
-        a context manager around a function that owns those views.
+        A successful close is idempotent. A failed close reports its error
+        again without repeating a partially completed native teardown.
+        Release borrowed Scene views and stop consumers before closing.
+        Prefer a context manager around a function that owns those views.
 
         Raises:
             TimeoutError: If native Worlds remain after closing the last manager.
@@ -7899,13 +7869,13 @@ class SimulationManager:
                 if self._close_error is not None:
                     raise self._close_error
                 return
-            if not self._is_pending_kill:
-                self._request_close()
-            elif not self._entered:
-                self._cleanup_queue.discard(self._finish_close)
-            self._finish_close()
-            # The destruction frame must unwind before post-World collection.
+
+            # Claim ownership before callbacks can re-enter close().
+            self._closed = True
+            self._is_constructed = False
             try:
+                self._release_resources()
+                # Let the teardown frame release its native references first.
                 gc.collect()
                 if not SimulationManager._instances:
                     self.wait_scene_destruction(raise_on_timeout=True)
@@ -7913,53 +7883,28 @@ class SimulationManager:
                 self._close_error = error
                 raise
 
-    def destroy(self, exit_process: bool | None = None) -> None:
-        """Queue legacy process-level teardown. Prefer :meth:`close` in new code.
-
-        Args:
-            exit_process: If true, immediately exit the process with status zero.
-                Outside a context, the default reads EMBODICHAIN_SIM_EXIT_PROCESS
-                (enabled by default). Inside a context, the owner closes on exit.
-                If false, the host must call :meth:`flush_cleanup_queue` once all
-                borrowed views have gone out of scope, or call :meth:`close`.
-        """
-        with self._close_lock:
-            if self._is_pending_kill:
-                return
-            self._request_close()
-            # A nested owner (e.g. Gym) can still use the legacy API. The
-            # surrounding context owns teardown and must return to Python.
-            if self._entered and exit_process is not True:
-                return
-            self._cleanup_queue.put(self._finish_close)
-        if exit_process is None:
-            value = os.getenv("EMBODICHAIN_SIM_EXIT_PROCESS", "1").strip().lower()
-            exit_process = value not in ("0", "false", "no", "off")
-        if exit_process:
-            os._exit(0)
-
-    def _finish_close(self) -> None:
-        """Consume a direct or deferred request exactly once."""
-        with self._close_lock:
-            if self._closed:
-                return
-            self._closed = True
-            self._is_constructed = False
+    def _release_resources(self) -> None:
+        """Stop consumers before releasing their backing Scene and World."""
+        viewer_error = None
+        try:
             try:
-                self._deferred_destroy()
+                self.stop_visualization()
             except BaseException as error:
-                if self._close_error is not None:
-                    error.add_note(
-                        f"Viewer shutdown also failed: {self._close_error!r}"
-                    )
-                self._close_error = error
-                self._unregister()
-                raise
-            if self._close_error is not None:
-                raise self._close_error
+                _clear_failure_frames(error)
+                viewer_error = error
+            self._web_camera_group = None
+            self._release_world()
+        except BaseException as error:
+            if viewer_error is not None:
+                error.add_note(f"Viewer shutdown also failed: {viewer_error!r}")
+            raise
+        finally:
+            self._unregister()
+        if viewer_error is not None:
+            raise viewer_error
 
-    def _deferred_destroy(self) -> None:
-        """Destroy all simulated assets and release resources."""
+    def _release_world(self) -> None:
+        """Release child references before their owning native resources."""
         # Release caller-retained group callbacks and native meshes before arenas.
         for group in tuple(getattr(self, "_marker_groups", {}).values()):
             group.remove()
@@ -8099,47 +8044,6 @@ class SimulationManager:
         self._markers.clear()
         self._gizmos.clear()
         self._constraints.clear()
-
-        self._unregister()
-
-    @staticmethod
-    def flush_cleanup_queue() -> None:
-        """Run pending destruction tasks and wait for their scenes to disappear.
-
-        An empty queue means that no manager requested destruction.  In that
-        case, returning immediately is important: other managers may still own
-        live worlds, and waiting for the global world count to reach zero would
-        block until the timeout even though there is nothing to clean up.
-        """
-        drained_task = False
-        failures: list[Exception] = []
-        while True:
-            try:
-                task = SimulationManager._cleanup_queue.get_nowait()
-            except queue.Empty:
-                break
-
-            drained_task = True
-            try:
-                task()
-            except Exception as error:
-                failures.append(error)
-
-        if not drained_task:
-            return
-
-        # All destruction frames have unwound. Collect once for the batch.
-        gc.collect()
-
-        # Other live managers still own native worlds; their world count must
-        # not be mistaken for an incomplete teardown of the drained tasks.
-        if not SimulationManager._instances:
-            SimulationManager.wait_scene_destruction()
-        if failures:
-            failure = RuntimeError(f"Error during delayed destruction: {failures[0]}")
-            for error in failures[1:]:
-                failure.add_note(f"Additional cleanup failure: {error!r}")
-            raise failure from failures[0]
 
 
 def get_physics_scene(instance_id: int = 0):

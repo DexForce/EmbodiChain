@@ -257,8 +257,7 @@ def _check_geometry(foot_collision: Literal["box", "spheres"]) -> None:
             with pytest.raises(ValueError, match="matching H1 foot pad layouts"):
                 Projector(model)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.no_sim

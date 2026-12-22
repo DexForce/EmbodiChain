@@ -403,13 +403,8 @@ def _main() -> None:
 
             embed()
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 if __name__ == "__main__":
-    from embodichain.lab.sim import SimulationManager
-
-    try:
-        _main()
-    finally:
-        SimulationManager.flush_cleanup_queue()
+    _main()

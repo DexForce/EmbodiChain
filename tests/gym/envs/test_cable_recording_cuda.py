@@ -84,7 +84,7 @@ def _run_recording(urdf: str, usd: str) -> None:
     from embodichain.lab.gym.envs import EmbodiedEnv, EmbodiedEnvCfg
     from embodichain.lab.gym.envs.managers import ObservationCfg, SceneEntityCfg
     from embodichain.lab.gym.envs.managers.observations import get_entity_state
-    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+    from embodichain.lab.sim import SimulationManagerCfg
     from embodichain.lab.sim.cfg import (
         CableObjectCfg,
         NewtonPhysicsCfg,
@@ -268,12 +268,10 @@ def _run_recording(urdf: str, usd: str) -> None:
                 atol=0,
             )
 
-        env.close(exit_process=False)
-        env = None
         manager = None
         cables.clear()
-        gc.collect()
-        SimulationManager.flush_cleanup_queue()
+        env.close()
+        env = None
 
         cfg.num_envs = 1
         cfg.sim_cfg.num_envs = 1
@@ -301,10 +299,9 @@ def _run_recording(urdf: str, usd: str) -> None:
             )
     finally:
         if env is not None:
-            env.close(exit_process=False)
+            env.close()
         env = None
         gc.collect()
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

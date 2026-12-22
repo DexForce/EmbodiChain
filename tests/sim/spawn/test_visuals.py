@@ -1829,5 +1829,4 @@ def test_file_appearance_camera_mask_matches_logical_foreground(tmp_path):
         assert not bool(labels[0, 16, 16, 0])
         torch.testing.assert_close(owner.get_user_ids(), physical_ids)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

@@ -1597,29 +1597,30 @@ def test_import_freezing_refuses_an_existing_domain(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("remaining_worlds", [0, 1])
-@pytest.mark.parametrize("manager_present", [False, True])
+@pytest.mark.parametrize("manager_count", [None, 0, 1])
 def test_owned_import_gc_requires_native_release(
-    tmp_path: Path, remaining_worlds: int, manager_present: bool
+    tmp_path: Path, remaining_worlds: int, manager_count: int | None
 ) -> None:
     result = _owned_import_gc_run(
         tmp_path,
         f"""
-import queue, sys, types
+import sys, types
 native = types.ModuleType('dexsim')
 native.get_world_num = lambda: {remaining_worlds}
 sys.modules['dexsim'] = native
 manager = types.ModuleType('embodichain.lab.sim.sim_manager')
-manager.SimulationManager = types.SimpleNamespace(_instances={{}}, _cleanup_queue=queue.Queue())
-if {manager_present!r}:
+manager.SimulationManager = types.SimpleNamespace(_instances={{i: object() for i in range({manager_count or 0})}})
+if {manager_count is not None!r}:
     sys.modules[manager.__name__] = manager
 def test_ordinary_contract(): assert True
 """,
     )
     assert "1 passed" in result.stdout
     assert "static import objects" in result.stdout
-    assert result.returncode == remaining_worlds, result.stdout + result.stderr
-    if remaining_worlds:
-        assert "native World/manager/cleanup queue remain" in result.stderr
+    leaked = bool(remaining_worlds or manager_count)
+    assert result.returncode == int(leaked), result.stdout + result.stderr
+    if leaked:
+        assert "native World/manager remain" in result.stderr
 
 
 def test_every_map_topic_has_a_runnable_manifest_mapping() -> None:

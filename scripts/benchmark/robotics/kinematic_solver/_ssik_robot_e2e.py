@@ -227,7 +227,7 @@ def _run(spec_path: Path, output: Path) -> None:
         np.savez_compressed(output.with_suffix(".npz"), **arrays)
         output.write_text(json.dumps(record, indent=2) + "\n")
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 def _main() -> None:

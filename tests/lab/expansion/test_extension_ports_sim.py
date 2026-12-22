@@ -178,7 +178,6 @@ def _probe(output):
         discover_task_packages,
         execute_init_hooks,
     )
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.motion.motion_generator import (
         MotionGenerator,
         MotionGenCfg,
@@ -381,8 +380,7 @@ def _probe(output):
             finally:
                 check.close()
     finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        env.close()
 
 
 def _run_probe(*args: str | Path, timeout: int = 300) -> None:
@@ -573,7 +571,6 @@ def _probe_handover_rows(*, check_coordinated_grasp_targets: bool) -> None:
         discover_task_packages,
         execute_init_hooks,
     )
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
 
     torch.set_num_threads(1)
@@ -618,8 +615,7 @@ def _probe_handover_rows(*, check_coordinated_grasp_targets: bool) -> None:
     finally:
         for adapter in adapters:
             adapter.close()
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        env.close()
 
 
 @pytest.mark.subprocess_sim

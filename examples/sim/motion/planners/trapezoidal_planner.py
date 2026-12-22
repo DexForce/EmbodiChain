@@ -76,8 +76,7 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     figures: list[Figure] = []
     try:
         robot = sim.add_robot(CobotMagicCfg.from_dict({"uid": "CobotMagic"}))
-        if sim.is_use_gpu_physics:
-            sim.init_gpu_physics()
+        sim.prepare()
         if not args.headless or getattr(args, "web", False):
             sim.open_viewer()
 

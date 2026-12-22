@@ -496,7 +496,7 @@ def main() -> None:
     finally:
         controller.close()
         if sim is not None:
-            sim.destroy(exit_process=False)
+            sim.close()
 
 
 if __name__ == "__main__":

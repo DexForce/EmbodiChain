@@ -617,12 +617,12 @@ class DifferentiableEnv(EmbodiedEnv):
         self._obs = self._observe(state, task)
         return self._obs
 
-    def close(self, *, exit_process: bool | None = None) -> None:
+    def close(self) -> None:
         """Release functional tensors and Scene references before native teardown."""
         if self._managed:
             self._started = False
             self._executor = self._state = self._task_state = self._obs = None
-        super().close(exit_process=exit_process)
+        super().close()
 
     # -- subclass contract ------------------------------------------------ #
 

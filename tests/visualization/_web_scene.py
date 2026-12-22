@@ -188,9 +188,8 @@ def main() -> None:
             )
         )
     finally:
-        sim.destroy(exit_process=False)
         sensor = cube = None
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
         # Prove World teardown released the listener while this host is alive;
         # process exit would release its sockets even if native cleanup leaked.
         with socket.socket() as released:

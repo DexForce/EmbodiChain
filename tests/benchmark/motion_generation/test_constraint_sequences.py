@@ -336,8 +336,7 @@ def test_franka_masked_baseline_runtime(backend):
     finally:
         if adapter is not None:
             adapter.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _pose(x=0.0, angle=0.0):

@@ -168,7 +168,6 @@ def _exercise_standard_diff_mujoco_task_gpu(
     tmp_path: Path,
 ) -> None:
     """Verify multi-step FD gradients, CG-SHAC vs eager SHAC parity, and PPO rollout on GPU."""
-    from embodichain.lab.sim import SimulationManager
 
     discover_task_packages()
     execute_init_hooks()
@@ -311,8 +310,7 @@ def _exercise_standard_diff_mujoco_task_gpu(
         ppo_trainer.train(total_timesteps=64)
         assert ppo_trainer.num_updates >= 1
     finally:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        env.close()
 
 
 if __name__ == "__main__":

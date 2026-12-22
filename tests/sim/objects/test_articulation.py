@@ -120,8 +120,7 @@ def test_native_continuous_urdf_joint_preserves_unlimited_rotation(
             art.get_qpos(), torch.tensor([[angle]], device=sim.device)
         )
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _inertia_tensor(inertia: torch.Tensor, com_pose: torch.Tensor) -> torch.Tensor:
@@ -212,8 +211,7 @@ def test_default_sparse_drive_config_preserves_loaded_properties(
     finally:
         art = source = None
         articulations.clear()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.requires_sim
@@ -259,8 +257,7 @@ def test_newton_initial_hold_targets_for_multiple_articulations(tmp_path: Path) 
     finally:
         art = None
         articulations.clear()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _write_root_pose_with_pending_gpu_selection(
@@ -444,8 +441,7 @@ def test_reset_root_and_joint_pose_writes_preserve_physics_state(
             torch.testing.assert_close(art.get_qf(), expected_qf, rtol=0, atol=1e-7)
             assert_state()
     finally:
-        # Let conftest drain cleanup after this frame releases native facades.
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 @pytest.mark.parametrize("physics", ["default", "newton"])
@@ -549,9 +545,8 @@ def test_usdc_drawer_supports_named_kinematics_and_affordance_geometry(
         )
         torch.testing.assert_close(drawer.get_qpos(), measured_qpos)
     finally:
-        sim.destroy(exit_process=False)
         del drawer
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _assert_newton_collision_groups(entity: Any, env_index: int) -> None:
@@ -980,8 +975,7 @@ class BaseArticulationTest:
 
     @staticmethod
     def _destroy_sim(sim: SimulationManager, physics: str) -> None:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
         if physics == "newton":
             _teardown_newton_physics()
             import gc
@@ -2080,9 +2074,8 @@ class BaseArticulationLinkPhysicsTest:
         try:
             yield sim, art_path
         finally:
-            sim.destroy()
+            sim.close()
             sim = None
-            SimulationManager.flush_cleanup_queue()
 
     @pytest.fixture(autouse=True)
     def _bind(self, _class_sim):

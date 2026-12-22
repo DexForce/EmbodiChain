@@ -595,8 +595,7 @@ class BaseSolverTest:
 
     def teardown_method(self):
         """Clean up resources after each test method."""
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
 
 
 class TestPytorchSolver(BaseSolverTest):

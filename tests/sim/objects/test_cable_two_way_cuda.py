@@ -193,8 +193,7 @@ def _run_contact_case(path: Path, coupling: str) -> dict[str, float | int]:
         }
     finally:
         articulation = cable = sensor = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _assert_cable_feedback(path: Path) -> None:

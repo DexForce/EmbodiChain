@@ -43,7 +43,6 @@ def _run_episode(variant: str, seed: int, renderer: str) -> dict[str, Any]:
     from embodichain.lab.gym.envs.demo import execute_demo_episode
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import discover_task_packages, make
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.task_program.language.decoder import _decode_target
     from embodichain.lab.task_program.integrations.configured import _pose_matrix
     from embodichain.utils.utility import load_config
@@ -190,12 +189,10 @@ def _run_episode(variant: str, seed: int, renderer: str) -> dict[str, Any]:
         }
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 def _run_child(variant: str, seed: int, renderer: str, destination: str) -> None:
-    os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     code = 1
     try:
         report = _run_episode(variant, seed, renderer)

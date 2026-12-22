@@ -170,7 +170,7 @@ def test_newton_contact_sensor_reports_each_arena(
             )
             assert history.found.all()
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 @pytest.fixture(scope="module")
@@ -236,7 +236,7 @@ def _dexuni_contact_module_scene(tmp_path_factory):
         yield sim, sensor
     finally:
         sensor = None
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 @pytest.fixture
@@ -466,7 +466,7 @@ def test_dexuni_pure_mujoco_contact_sensor_reports_impulse(solver_path: str) -> 
     finally:
         # Release borrowed solver/query views while their Scene is still alive.
         sensor = backend = report = raw = None
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 @pytest.mark.usefixtures("requires_dexuni_contact_query")
@@ -534,4 +534,4 @@ def test_dexuni_vbd_contact_sensor_exposes_geometry_only() -> None:
         assert torch.count_nonzero(data["impulse"][valid]) == 0
         assert torch.count_nonzero(data["friction"][valid]) == 0
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()

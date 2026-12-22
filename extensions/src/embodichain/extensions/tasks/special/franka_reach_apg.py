@@ -158,11 +158,7 @@ class FrankaReachApgEnv(DifferentiableEnv):
                 num_envs=num_envs,
                 max_episode_steps=max_episode_steps,
             )
-        # Bug 1 fix: cfg.robot is set BEFORE super().__init__() so that
-        # EmbodiedEnv._init_sim_state -> BaseEnv._setup_scene ->
-        # _setup_robot -> sim.add_robot(cfg.robot) has a valid robot to
-        # add. BaseEnv.__init__ also calls finalize_newton_physics() once
-        # the scene is built, so we do NOT re-finalize here.
+        # BaseEnv declares the configured robot and prepares the scene.
         super().__init__(cfg)
         # EmbodiedEnv has added the robot and BaseEnv has finalized the
         # Newton model. Cache joint-limit Warp arrays and EE body indices.

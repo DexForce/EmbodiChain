@@ -301,7 +301,6 @@ for task in tasks:
         results[task["key"]] = {"status": "failed", "error": traceback.format_exc()}
     finally:
         gc.collect()
-        SimulationManager.flush_cleanup_queue()
         teardown_newton_physics()
 Path(sys.argv[2]).write_text(json.dumps(results, allow_nan=False))
 """

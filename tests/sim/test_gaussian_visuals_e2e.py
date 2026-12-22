@@ -249,8 +249,7 @@ def test_gaussian_four_environment_rigid_link_capture_reset_and_removal(
         assert camera.capture_metadata == {}
     finally:
         visual = rigid = arm = camera = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_gaussian_workspace_failure_cannot_publish_a_valid_capture(tmp_path):
@@ -298,8 +297,7 @@ def test_gaussian_workspace_failure_cannot_publish_a_valid_capture(tmp_path):
         assert camera.capture_metadata["valid"] is False
     finally:
         camera = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize(
@@ -455,8 +453,7 @@ def test_gaussian_randomization_parallel_cameras_isolation_and_reset(
     finally:
         cameras.clear()
         visual = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_native_usd_static_visual_collision_group_moves_together(tmp_path):
@@ -537,8 +534,7 @@ def test_native_usd_static_visual_collision_group_moves_together(tmp_path):
             relative, torch.linalg.inv(before[collider.uid]) @ before[visual.uid]
         )
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("entry", ["scene", "recipe", "rigid", "visual"])
@@ -651,8 +647,7 @@ def test_native_usd_gaussian_import_keeps_physics_and_capture(tmp_path, entry):
             camera.update(fetch_only=True)
             assert camera.capture_metadata == {}
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_native_usd_gaussian_requires_replication_capability_before_declaration(
@@ -693,8 +688,7 @@ def test_native_usd_gaussian_requires_replication_capability_before_declaration(
             for desc in sim._spawn_scene.builder.mesh_objects
         )
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("entry", ["scene", "rigid", "visual"])
@@ -776,8 +770,7 @@ def test_native_usd_gaussian_four_arena_capture_visibility_reset_and_removal(
         )
     finally:
         asset = camera = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_native_usd_gaussian_rejects_unapplied_visual_replacement(tmp_path):
@@ -809,8 +802,7 @@ def test_native_usd_gaussian_rejects_unapplied_visual_replacement(tmp_path):
             for desc in sim._spawn_scene.builder.mesh_objects
         )
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_native_usd_gaussian_with_mesh_keeps_semantic_surface(tmp_path):
@@ -841,8 +833,7 @@ def test_native_usd_gaussian_with_mesh_keeps_semantic_surface(tmp_path):
         assert faces.shape[1] > 0
         assert len(body.get_collision_shapes()) == 1
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.subprocess_sim
@@ -875,8 +866,7 @@ try:
     else:
         raise AssertionError("Gaussian-only USD needs a semantic proxy")
 finally:
-    sim.destroy(exit_process=False)
-    sim.flush_cleanup_queue()
+    sim.close()
 """
     completed = subprocess.run(
         [sys.executable, "-c", code, str(usd)],
@@ -1060,8 +1050,7 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
             )
     finally:
         visual = camera = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.subprocess_sim
@@ -1145,8 +1134,7 @@ try:
     center_mask = int(data["mask"][0, 32, 32].item()) & 0xFFFFFFFF
     assert center_mask in asset.get_render_ids()[0].tolist()
 finally:
-    sim.destroy(exit_process=False)
-    sim.flush_cleanup_queue()
+    sim.close()
 """
     completed = subprocess.run(
         [sys.executable, "-c", code, str(usd)],

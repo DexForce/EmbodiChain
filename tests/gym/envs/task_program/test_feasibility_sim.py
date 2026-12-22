@@ -36,7 +36,6 @@ def _source_environment(root: Path) -> dict[str, str]:
     env["PYTHONPATH"] = os.pathsep.join(
         (str(root), str(root / "extensions/src"), env.get("PYTHONPATH", ""))
     )
-    env["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     return env
 
 

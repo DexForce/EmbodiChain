@@ -148,7 +148,6 @@ def runner_case(monkeypatch, tmp_path):
     import gymnasium as gym
     from types import SimpleNamespace
     from embodichain.lab.gym.utils import gym_utils, registration
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.scripts import evaluate_task_objective as runner
     from embodichain.utils import configclass
 
@@ -168,9 +167,6 @@ def runner_case(monkeypatch, tmp_path):
         gym_utils,
         "build_env_cfg_from_args",
         lambda *a, **k: (cfg, {"id": "Fixture-v0"}, {"max_episode_steps": 8}),
-    )
-    monkeypatch.setattr(
-        SimulationManager, "flush_cleanup_queue", lambda: events.append("drain")
     )
     args = argparse.Namespace(
         num_envs=1,

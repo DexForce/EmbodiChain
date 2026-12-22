@@ -205,8 +205,7 @@ def _run_world(backend: str, urdf_path: str) -> None:
         print(f"{backend}: articulation state checks passed", flush=True)
     finally:
         body = articulation = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
         print(f"{backend}: cleanup complete", flush=True)
 
 
@@ -378,8 +377,7 @@ def _run_sparse_reset(solver: str, directory: Path, setup: str) -> None:
     finally:
         robot = None
         robots.clear()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

@@ -65,7 +65,6 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     import yaml
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.lab.sim import SimulationManager
     from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
         UnitreeG1MotionEnv,
     )
@@ -164,9 +163,8 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
         )
     finally:
         floor = None
-        env.close(exit_process=False)
+        env.close()
         del env
-        SimulationManager.flush_cleanup_queue()
 
 
 def task_and_state():

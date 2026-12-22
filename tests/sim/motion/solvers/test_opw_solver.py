@@ -97,13 +97,11 @@ def _opw_scene(request: pytest.FixtureRequest) -> Iterator[None]:
         owner.robot = robot
         yield
     finally:
-        if sim is not None:
-            sim.destroy(exit_process=False)
         owner.robot = None
         owner.sim = None
         robot = None
-        sim = None
-        SimulationManager.flush_cleanup_queue()
+        if sim is not None:
+            sim.close()
 
 
 @pytest.mark.usefixtures("_opw_scene")
