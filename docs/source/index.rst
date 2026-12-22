@@ -22,6 +22,7 @@
    guides/robots_and_assets
    guides/data_and_training
    guides/integrations
+   guides/migration_0_4_0
 
 .. toctree::
    :hidden:

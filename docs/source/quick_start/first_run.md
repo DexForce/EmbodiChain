@@ -9,8 +9,10 @@ With the official extensions installed, you can also
 ## Create your first scene
 
 From the repository root, drop a cube onto a table. This first lesson runs
-100 physics steps on CPU without opening a window, recording or downloading
-assets.
+100 physics steps on CPU with the **Newton** backend and **DexUni** solver.
+It needs no window, recording or asset downloads. See the
+{doc}`simulation manager </overview/sim/sim_manager>` for the equivalent
+Python configuration.
 
 ```bash
 python -m scripts.tutorials.basics.scene
@@ -70,11 +72,11 @@ deployment, then preview it on a machine with a display.
 ```bash
 embodichain run-task \
   --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --preview
+  --physics newton --preview
 ```
 
-The preview opens the initialized scene so you can inspect the Franka robot
-and cube. Add `--web` to the command to watch the task in the WebRTC viewer.
+The deployment provides two environment variants. `--physics newton` selects
+the DexUni variant so you can inspect the Franka robot and cube. Add `--web` to the command to watch the task in the WebRTC viewer.
 See {doc}`/guides/run_task` for display and preview controls, or
 {doc}`/resources/assets` for asset setup. To run and edit the program, follow
 {doc}`/overview/task_program/quickstart`.

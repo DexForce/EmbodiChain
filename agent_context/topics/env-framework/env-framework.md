@@ -159,8 +159,8 @@ shutdown, including constructor rollback after World creation. Its
 EmbodiedEnv discards uncommitted recordings, finalizes writers, and releases
 measurement and Task Program resources. The profiler reports before
 [simulator close](../simulation-system/lifecycle.md). Keep cleanup failures
-observable and preserve a primary body or constructor error. Only an explicit
-`exit_process=True` on successful shutdown requests legacy process exit.
+observable and preserve a primary body or constructor error. The caller owns
+process termination.
 
 ## Change sites and focused validation
 

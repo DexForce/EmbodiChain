@@ -6,11 +6,10 @@ Run an existing Franka task, edit one YAML file, measure the result, and save
 one episode. This tutorial assumes you have completed {doc}`/quick_start/install`
 and have access to the robot assets described in {doc}`/resources/assets`.
 
-The walkthrough used the wheel built from `a8226e14` and its DexSim
-dependency on Linux with Python 3.11, Warp `1.17.0` and an NVIDIA RTX PRO 5000.
-All runs use Default physics, seed **7**, one environment and one episode.
-Commands below use the current `run-task` entry point. See {doc}`validation`
-for the physical-run baseline, command migration and validation limits.
+The commands use Newton with DexUni, seed **7**, one environment and one
+episode. The screenshots, frame counts and measured positions below come from
+the {doc}`earlier Default run <validation>`. Use them to locate the relevant
+outputs. Compare your own results with the task's acceptance criteria.
 
 ## 1. Find the task and inspect its deployment
 
@@ -24,11 +23,11 @@ embodichain show-task embodichain.extensions.tasks:repeated_pick_place
 ```
 
 Find `franka: TaskProgramRepeatedPickPlace-Franka-v1` in the detailed output.
-It selects a Franka Panda, `envs/default.yaml` for Default physics, and
-`task_program/program.yaml`. The same deployment can select `envs/newton.yaml`
-with `--physics newton`. This walkthrough sets `--physics default` to match
-the run in {doc}`validation`. See {doc}`deployment` for the component selection
-and backend rules.
+The deployment pairs an FR3 arm and Panda hand with
+`task_program/program.yaml`. Pass `--physics newton` to select
+`envs/newton.yaml`, which explicitly configures DexUni. To reproduce the
+older backend selection, use `--physics default` consistently for label
+preparation, execution and recording. See {doc}`deployment` for other tasks.
 
 The following commands use the **installed package reference**, so you do not
 need the source checkout or the absolute install path printed by `show-task`.
@@ -53,13 +52,13 @@ depends on the mounted hand and simulated object geometry. Use the same
 environment and asset cache for execution.
 
 ```bash
-embodichain affordance precompute-grasp-cache --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+embodichain affordance precompute-grasp-cache --gym-config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml --physics newton
 ```
 
 ```bash
 embodichain run-task \
   --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --physics default --num_envs 1 --max_episodes 1 --seed 7 \
+  --physics newton --num_envs 1 --max_episodes 1 --seed 7 \
   --headless --filter_dataset_saving
 ```
 
@@ -132,7 +131,7 @@ Run your local file with the same deployment:
 ```bash
 embodichain run-task \
   --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --physics default --num_envs 1 --max_episodes 1 --seed 7 \
+  --physics newton --num_envs 1 --max_episodes 1 --seed 7 \
   --headless --filter_dataset_saving --task-program program.yaml
 ```
 
@@ -173,7 +172,7 @@ repeat iteration selects the same index in each list. `wait_stable` runs after
 the motion, then `object_near_target` checks the cube's **3D Euclidean position
 error** against `0.03 m`. It does not check orientation.
 
-The recorded checked run passed both stability and position checks:
+In the recorded Default run, both placements passed the stability and position checks.
 
 | Place | Target center (m) | Measured center (m), rounded | Position error |
 |---|---|---|---|
@@ -194,12 +193,12 @@ choose an explicit output directory:
 ```bash
 embodichain run-task \
   --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --physics default --num_envs 1 --max_episodes 1 --seed 7 \
+  --physics newton --num_envs 1 --max_episodes 1 --seed 7 \
   --headless --task-program program.yaml --dataset-dir "$PWD/datasets"
 ```
 
-The recorder creates a numbered dataset subdirectory. In the recorded run it
-reported:
+The recorder creates a numbered dataset subdirectory. The earlier Default
+run produced the following frame count. Your timing can differ.
 
 ```text
 Episode 0 (env 0): 188 frames
@@ -234,7 +233,7 @@ embodichain preview_lerobot_data "$PWD/datasets" \
   --latest --episode 0 --expect-segments 4
 ```
 
-Actual output excerpts:
+The corresponding reader output for that Default run is shown below.
 
 ```text
   Dataset : 1 episode(s), 188 total frame(s)

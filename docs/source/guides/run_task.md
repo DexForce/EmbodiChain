@@ -139,7 +139,7 @@ batch, a commit reset finalizes selected rows, and a discard reset clears a
 failed attempt. None of these reset boundaries adds an episode.
 
 The runnable config, or its selected environment component, must declare
-`physics: default` or `physics: newton`. With an `environment.default/newton`
+`physics: newton` or `physics: default`. With an `environment.default/newton`
 mapping, the requested variant is expanded before this check. See
 {doc}`configuration` for paired backend configuration fragments. That backend is
 file-owned: `--physics` selects a named variant when the task declares an

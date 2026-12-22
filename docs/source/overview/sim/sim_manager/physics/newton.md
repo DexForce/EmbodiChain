@@ -3,16 +3,11 @@
 ```{currentmodule} embodichain.lab.sim
 ```
 
-The Newton backend integrates Newton through DexSim while preserving
-EmbodiChain's shared scene, object, sensor, and stepping APIs. Select it with
-{class}`~cfg.NewtonPhysicsCfg`, or with `physics: newton` in a Gym environment
-configuration.
-
-```{important}
-For scenes that combine an articulated robot with cloth or a volume deformable,
-start with **DexUni**. It is the DexSim coupled solver configuration for this
-mixed scene class and is the main Newton path documented by EmbodiChain.
-```
+Start with **DexUni** for new robot simulations. Use `NewtonPhysicsCfg`
+in Python or `physics: newton` in a Gym environment file. The configuration
+selects the Newton backend with DexUni as its default solver. Choose
+`device="cpu"` for a simple rigid scene or `device="cuda:0"` for GPU batches
+and supported deformables.
 
 ## DexUni kernels
 

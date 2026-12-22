@@ -3,9 +3,10 @@
 ```{currentmodule} embodichain.lab.sim
 ```
 
-A {class}`SimulationManager` owns one simulation world. It builds the scene,
-advances physics and publishes state to sensors and viewers. Use it directly
-for a standalone simulation. In a Gym task, the environment owns the manager.
+A {class}`SimulationManager` owns one world. It builds the scene, advances
+physics and publishes state to sensors and viewers. Start with **Newton**
+as the physics backend and **DexUni** as its solver. In a Gym task, the
+environment owns the manager.
 
 (initialization)=
 ## Simulation Lifecycle
@@ -41,20 +42,24 @@ topology change, prepare again and reacquire native views.
 
 Start with **Standalone Script** for a single simulation. Choose another tab
 if your application manages the lifetime, needs independent worlds or uses Gym.
+These examples run Newton on CPU. `NewtonPhysicsCfg` selects DexUni when
+you omit `solver_cfg`.
 
 ::::{tab-set}
 :::{tab-item} Standalone Script
 
-Drop a cube from 0.5 m, then reset it. The height changes from about
-0.448 m back to 0.5 m. Both readings show step 10.
+Drop a cube from 0.5 m, then reset it. The first height is below 0.5 m.
+The reset restores the starting height. Both readings show step 10.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import RenderCfg, RigidObjectCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, RigidObjectCfg
 from embodichain.lab.sim.shapes import CubeCfg
 
 cfg = SimulationManagerCfg(
-    headless=True, device="cpu", render_cfg=RenderCfg(renderer="no-render")
+    headless=True,
+    physics_cfg=NewtonPhysicsCfg(device="cpu"),
+    render_cfg=RenderCfg(renderer="no-render"),
 )
 
 with SimulationManager(cfg) as sim:
@@ -74,7 +79,7 @@ with SimulationManager(cfg) as sim:
 ```
 
 Leaving the block closes the manager on normal return, an exception or Ctrl+C.
-See the {doc}`falling cube walkthrough <sim_manager/physics/default>` for a longer run.
+See {doc}`/tutorial/basics/scene` for a drop that settles on a table.
 :::
 
 :::{tab-item} Explicit Lifecycle
@@ -84,10 +89,12 @@ shutdown path. Use `finally` to cover early returns and exceptions.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
 
 cfg = SimulationManagerCfg(
-    headless=True, device="cpu", render_cfg=RenderCfg(renderer="no-render")
+    headless=True,
+    physics_cfg=NewtonPhysicsCfg(device="cpu"),
+    render_cfg=RenderCfg(renderer="no-render"),
 )
 sim = SimulationManager(cfg)
 try:
@@ -111,13 +118,15 @@ running after the second closes.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
 
 
 def make_world() -> SimulationManager:
     return SimulationManager(
         SimulationManagerCfg(
-            headless=True, device="cpu", render_cfg=RenderCfg(renderer="no-render")
+            headless=True,
+            physics_cfg=NewtonPhysicsCfg(device="cpu"),
+            render_cfg=RenderCfg(renderer="no-render"),
         )
     )
 
@@ -166,8 +175,7 @@ See {doc}`/overview/gym/env` for the full environment lifecycle.
 (closing-a-simulation)=
 ```{dropdown} Cleanup and error handling
 A failed constructor releases its own resources and propagates the original
-error. Closing one manager leaves other managers and their pending cleanup
-requests alone. A closed manager cannot be prepared, stepped or re-entered.
+error. Closing one manager leaves other worlds running. A closed manager cannot be prepared, stepped or re-entered.
 
 On normal context exit, a cleanup error propagates. If the body already
 raised an exception, that exception remains primary and carries a note about
@@ -179,37 +187,37 @@ manager closes. To keep a result, return a scalar with `.item()` or copy a
 tensor with `.detach().cpu().clone()`.
 ```
 
-```{dropdown} Legacy API
-Use `prepare()` in place of `init_gpu_physics()` and `finalize_newton_physics()`.
-
-Outside a context, {meth}`SimulationManager.destroy` honors
-`EMBODICHAIN_SIM_EXIT_PROCESS` and exits the process immediately by default.
-If a legacy host calls `destroy(exit_process=False)`, it can finish that
-instance with `sim.close()`. Reserve {meth}`~SimulationManager.flush_cleanup_queue`
-for hosts that own **all** deferred requests. Scripts using `with` or
-`close()` need no environment override or queue flush.
-```
+For changes to older scripts, see the
+{doc}`0.4.0 migration guide </guides/migration_0_4_0>`.
 
 ## Configuration
 
-Use {class}`SimulationManagerCfg` to configure the world before constructing
-the manager. This configuration runs ten arenas with a 10 ms physics step.
+Use {class}`SimulationManagerCfg` to select the backend before constructing
+the manager. This example makes DexUni explicit. It advances ten arenas
+together, using ten solver substeps per 10 ms physics step.
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import DefaultPhysicsCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
 cfg = SimulationManagerCfg(
-    width=1920,               # Window width
-    height=1080,              # Window height
-    num_envs=10,              # Number of parallel environments
-    device="cpu",             # Simulation device ("cpu" or "cuda:0", etc.)
-    physics_cfg=DefaultPhysicsCfg(
-        physics_dt=0.01,      # Physics time step
+    width=1920,
+    height=1080,
+    num_envs=10,
+    arena_space=5.0,
+    physics_cfg=NewtonPhysicsCfg(
+        device="cuda:0",
+        physics_dt=0.01,
+        num_substeps=10,
+        solver_cfg={"solver_type": "dexuni"},
     ),
-    arena_space=5.0           # Spacing between environments
 )
 ```
+
+For rigid scenes on CPU, change `device` to `"cpu"`. After `sim.prepare()`,
+inspect `sim.physics.solver_type` to confirm the active solver. The table
+below lists SDK defaults. Omitting `physics_cfg` entirely still selects
+`DefaultPhysicsCfg()`.
 
 ### Configuration Parameters
 
@@ -226,7 +234,7 @@ cfg = SimulationManagerCfg(
 | `num_envs` | `int` | `1` | The number of parallel environments (arenas) to simulate. |
 | `arena_space` | `float` | `5.0` | The distance between each arena when building multiple arenas. |
 | `device` | `str` \| `torch.device` \| `None` | `None` | Optional explicit compute-device override. When omitted, the selected physics config keeps its backend default. |
-| `physics_cfg` | `DefaultPhysicsCfg` \| `NewtonPhysicsCfg` | `DefaultPhysicsCfg()` | Physics backend configuration (class selects default vs Newton). |
+| `physics_cfg` | `NewtonPhysicsCfg` \| `DefaultPhysicsCfg` | `DefaultPhysicsCfg()` | Use `NewtonPhysicsCfg()` for DexUni. The configuration class selects the backend. |
 | `profiler` | `ProfilerCfg` \| `None` | `None` | Optional hierarchical wall-time profiler for simulation updates. |
 | `visualization` | `VisualizationCfg` | `VisualizationCfg()` | Browser visualization, opt-in Gizmo commands, and Viser server settings. |
 
@@ -235,19 +243,20 @@ configuration, or pass `scene_node_capacity=262144` to `SimulationManagerCfg`.
 The value reaches `WorldConfig.scene_node_capacity` and leaves physics parameters
 unchanged.
 
-### Material reuse
-
-Set `DefaultPhysicsCfg(cache_material=True)` to reuse identical physics materials
-across objects and environment clones. Training configuration uses
-`physics: default` and `physics_config: {cache_material: true}`. The default is
-`False`, preserving the existing allocation behavior.
-
 ### Physics
 
-Physics backend selection, capability comparisons, shared device settings, and
-time stepping are covered in {doc}`sim_manager/physics/index`. See
-{doc}`sim_manager/physics/default` and {doc}`sim_manager/physics/newton` for
-backend-specific settings.
+Start with {doc}`Newton and DexUni <sim_manager/physics/newton>` for rigid
+robots, contact and deformable coupling. See the
+{doc}`capability matrix <sim_manager/physics/index>` for solver and device
+requirements. For manager-owned rigid constraints, use the
+{doc}`Default backend <sim_manager/physics/default>`.
+
+### Material reuse
+
+The Default backend supports `DefaultPhysicsCfg(cache_material=True)` to
+reuse identical physics materials across objects and arena clones. The
+corresponding Gym field is `physics_config.cache_material`. It defaults to
+`False` and applies only to `physics: default`.
 
 ### Rendering
 
@@ -353,11 +362,13 @@ Pure IK/FK queries do not require a physics loop.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.lab.visualization import VisualizationCfg
 
 with SimulationManager(
     SimulationManagerCfg(
         headless=True,
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         visualization=VisualizationCfg(
             backend="viser",
             env_ids=[0],
@@ -415,9 +426,13 @@ Configure {class}`ProfilerCfg` on the manager to measure a standalone simulation
 
 ```python
 from embodichain.lab.sim import ProfilerCfg, SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
 
 with SimulationManager(
     SimulationManagerCfg(
+        headless=True,
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
+        render_cfg=RenderCfg(renderer="no-render"),
         profiler=ProfilerCfg(enable_time=True, warmup_steps=0),
     )
 ) as sim:

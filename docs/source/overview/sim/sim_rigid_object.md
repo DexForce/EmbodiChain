@@ -50,6 +50,7 @@ the initial scene, then call `prepare()` before reading or writing state.
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
+    NewtonPhysicsCfg,
     MassPropertiesCfg,
     RenderCfg,
     RigidBodyPhysicsCfg,
@@ -60,7 +61,7 @@ from embodichain.lab.sim.shapes import CubeCfg
 with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         num_envs=2,
         render_cfg=RenderCfg(renderer="no-render"),
     )

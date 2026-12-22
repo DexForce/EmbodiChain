@@ -41,12 +41,12 @@ two environments. It changes only the second fill instance's intensity.
 import torch
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import LightCfg, RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, LightCfg, RenderCfg
 
 with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         num_envs=2,
         render_cfg=RenderCfg(renderer="hybrid"),
         startup_summary="full",

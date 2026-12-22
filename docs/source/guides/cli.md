@@ -511,15 +511,18 @@ Gym environment:
 
 ```python
 from embodichain.lab.sim import ProfilerCfg, SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         profiler=ProfilerCfg(enable_time=True, warmup_steps=0),
     )
-)
-sim.update(step=10)
-sim.profiler.report()
+) as sim:
+    sim.prepare()
+    sim.update(step=10)
+    sim.profiler.report()
 ```
 
 Standalone updates are reported below ``sim_update``. When an environment owns

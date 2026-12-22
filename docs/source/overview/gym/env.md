@@ -36,9 +36,7 @@ with gym.make(task_id, cfg=cfg) as env:
 Leaving the block closes the environment even on a failed step or Ctrl+C.
 Applications that retain the environment across calls can use `env.close()`.
 A successful close is idempotent. It releases only the owned simulation and
-returns control to Python, independent of `EMBODICHAIN_SIM_EXIT_PROCESS`.
-Only the explicit compatibility option `exit_process=True` requests process
-exit on a successful close of the underlying environment.
+returns control to Python. The application chooses its own exit status.
 
 For demonstrations, commit each complete episode with
 `env.reset(options={"save_data": True})` before leaving the block. Closing
@@ -56,14 +54,17 @@ The environment is defined by inheriting from {class}`~envs.EmbodiedEnvCfg`. Thi
 ### File-Based Component Ownership
 
 File-based deployments may build the same in-memory configuration from
-reusable physical owners. A task-local `env.yaml` component combines simulation
+reusable components. Start with Newton and DexUni for a new task. A task-local `env.yaml` component combines simulation
 scene entities with ordinary environment and manager values, while an
 embodiment component combines one robot with its sensors:
 
 ```yaml
 # env.yaml: reusable and not directly runnable
 environment_id: repeated_pick_place
-physics: default
+physics: newton
+physics_config:
+  solver_cfg:
+    solver_type: dexuni
 simulation:
   rigid_object:
     - uid: cube

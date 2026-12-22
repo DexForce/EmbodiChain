@@ -31,12 +31,12 @@ commands the hinge from its measured state.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import ArticulationCfg, JointDrivePropertiesCfg, RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, ArticulationCfg, JointDrivePropertiesCfg, RenderCfg
 
 with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         render_cfg=RenderCfg(renderer="no-render"),
     )
 ) as sim:

@@ -79,9 +79,10 @@ SimulationManager.set_default_renderer("fast-rt")
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import DenoisingCfg, RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, DenoisingCfg, RenderCfg
 
 sim_config = SimulationManagerCfg(
+    physics_cfg=NewtonPhysicsCfg(),
     render_cfg=RenderCfg(
         renderer="fast-rt",
         spp=4,
@@ -119,10 +120,11 @@ Gym YAML to enable native Gaussian rendering before loading assets.
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import GaussianRenderCfg, RenderCfg
+from embodichain.lab.sim.cfg import DefaultPhysicsCfg, GaussianRenderCfg, RenderCfg
 
 # Hybrid RTX relighting with indirect lighting and FastRT + DLSS RR defaults
 sim_config = SimulationManagerCfg(
+    physics_cfg=DefaultPhysicsCfg(),  # USD Gaussian references require Default.
     render_cfg=RenderCfg.for_gaussian(
         spp=16,
         gaussian=GaussianRenderCfg(
@@ -160,9 +162,10 @@ pose. Configure the control next to the recording and camera-pose settings:
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import WindowCaptureCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, WindowCaptureCfg
 
 sim_config = SimulationManagerCfg(
+    physics_cfg=NewtonPhysicsCfg(),
     window_capture=WindowCaptureCfg(
         enable_hotkey=True,
         hotkey="c",

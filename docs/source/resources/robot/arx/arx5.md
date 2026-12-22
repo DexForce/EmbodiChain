@@ -117,8 +117,8 @@ not a replacement model for another ARX hardware revision.
 Select the exact catalog ID with `--robot ARX5`:
 
 ```bash
-embodichain preview-robot --robot ARX5
-embodichain preview-robot --robot ARX5 --headless --renderer no-render --device cpu --physics default --max-steps 100
+embodichain preview-robot --robot ARX5 --physics newton
+embodichain preview-robot --robot ARX5 --headless --renderer no-render --device cpu --physics newton --max-steps 100
 ```
 
 The {ref}`Atomic Skills embodiment recipes <skill-recipe-switching>`
