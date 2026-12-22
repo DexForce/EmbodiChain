@@ -75,10 +75,23 @@ __all__ = [
     "method_rank",
     "method_summary",
     "table",
+    "training_variant",
 ]
 
 #: Order of the methods in tables and figures.
 METHOD_ORDER = ("PPO", "APG", "SHAC (Eager)", "SHAC (CG)", "AHAC")
+
+
+def training_variant(train_config: Mapping[str, Any]) -> str:
+    """Name the deployment of the task a training config trains on.
+
+    A task ships its standard environment as ``env.yaml`` and other
+    deployments as ``env.<variant>.yaml``: ``""`` for the standard one,
+    ``isaaclab_reward`` for ``env.isaaclab_reward.yaml``.
+    """
+    trainer = train_config.get("trainer") or {}
+    parts = Path(str(trainer.get("gym_config") or "")).name.split(".")
+    return ".".join(parts[1:-1]) if len(parts) > 2 else ""
 
 
 def method_label(train_config: Mapping[str, Any]) -> str:
@@ -87,10 +100,10 @@ def method_label(train_config: Mapping[str, Any]) -> str:
     The actor-critic differentiable trainer serves several methods that
     differ in their trainer settings; other algorithms keep their config name.
 
-    A task ships its standard environment as ``env.yaml`` and other
-    deployments as ``env.<variant>.yaml``. A run on such a deployment is not a
-    further seed of the standard one, so the variant is added to the label:
-    ``ppo`` on ``env.isaaclab_reward.yaml`` is ``PPO [isaaclab_reward]``.
+    A run on another deployment of the task than the standard one is not a
+    further seed of the standard one, so its :func:`training_variant` is added
+    to the label: ``ppo`` on ``env.isaaclab_reward.yaml`` is
+    ``PPO [isaaclab_reward]``.
     """
     name = str(train_config["algorithm"]["name"])
     trainer = train_config.get("trainer") or {}
@@ -106,8 +119,8 @@ def method_label(train_config: Mapping[str, Any]) -> str:
         label = "AHAC"
     else:
         label = "SHAC (CG)" if trainer.get("use_cuda_graph") else "SHAC (Eager)"
-    parts = Path(str(trainer.get("gym_config") or "")).name.split(".")
-    return f"{label} [{'.'.join(parts[1:-1])}]" if len(parts) > 2 else label
+    variant = training_variant(train_config)
+    return f"{label} [{variant}]" if variant else label
 
 
 def method_rank(method: str) -> tuple[int, str]:
@@ -131,8 +144,9 @@ def load(paths: Iterable[str | Path]) -> dict[str, dict[str, Any]]:
     Raises:
         ValueError: A record holds more than one number of evaluation
             environments, two records are of the same task, method and seed,
-            or the runs of a task were evaluated on different gym configs:
-            their success rates then do not measure the same thing.
+            or runs of a task that trained on the same deployment were
+            evaluated on different gym configs: their success rates then do
+            not measure the same thing.
     """
     runs: dict[str, dict[str, Any]] = {}
     for path in sorted(str(item) for item in paths):
@@ -153,6 +167,7 @@ def load(paths: Iterable[str | Path]) -> dict[str, dict[str, Any]]:
             "task": str(record["task"]),
             "method": method_label(record["train_config"]),
             "seed": int(record["seed"]),
+            "train_variant": training_variant(record["train_config"]),
             "test_gym_config": record["test"].get("gym_config"),
             "steps": np.array([t["step"] for t in tests], dtype=float),
             "wall": np.array([t["train_seconds"] for t in tests], dtype=float),
@@ -171,13 +186,18 @@ def load(paths: Iterable[str | Path]) -> dict[str, dict[str, Any]]:
         if name in runs:
             raise ValueError(f"Two records of {name}: {path}.")
         runs[name] = run
-    # The methods and seeds of a task share curves and table rows, so all of
-    # its runs have to be evaluated on the same deployment.
-    evaluated: dict[str, dict[str | None, list[str]]] = {}
+    # Runs of a task that trained on the same deployment are the seeds and
+    # methods of one comparison, so they have to be evaluated on the same gym
+    # config. A record names that gym config only if it is not the one of the
+    # training, which is the same file for all runs of such a group. Runs that
+    # trained on different deployments are told apart by their labels and are
+    # not compared here: one may be evaluated on its own gym config and the
+    # other on that same file by name.
+    evaluated: dict[tuple[str, str], dict[str | None, list[str]]] = {}
     for name, run in runs.items():
-        on = evaluated.setdefault(run["task"], {})
+        on = evaluated.setdefault((run["task"], run["train_variant"]), {})
         on.setdefault(run["test_gym_config"], []).append(name)
-    for task, on in evaluated.items():
+    for (task, variant), on in evaluated.items():
         if len(on) > 1:
             found = "; ".join(
                 f"{gym_config or 'the gym config of the training'}: "
@@ -186,10 +206,11 @@ def load(paths: Iterable[str | Path]) -> dict[str, dict[str, Any]]:
                     on.items(), key=lambda item: str(item[0])
                 )
             )
+            trained = f" trained on its deployment {variant}" if variant else ""
             raise ValueError(
-                f"The runs of {task} were evaluated on different gym configs, so "
-                f"their success rates cannot be compared ({found}). Summarize "
-                "them in separate calls."
+                f"The runs of {task}{trained} were evaluated on different gym "
+                f"configs, so their success rates cannot be compared ({found}). "
+                "Summarize them in separate calls."
             )
     return runs
 

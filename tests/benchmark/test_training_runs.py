@@ -1058,10 +1058,15 @@ def test_summary_refuses_a_record_with_two_numbers_of_environments(
 def test_summary_refuses_runs_of_a_task_evaluated_on_different_gym_configs(
     tmp_path: Path,
 ) -> None:
-    def write(name: str, task: str, seed: int, gym_config: str | None) -> Path:
-        record = _record(
-            {"algorithm": {"name": "apg"}}, seed, [(1, 1.0, 256)], budget=1
-        )
+    def write(
+        name: str,
+        task: str,
+        seed: int,
+        gym_config: str | None,
+        trained_on: str = "stub/env.yaml",
+    ) -> Path:
+        method = {"algorithm": {"name": "apg"}, "trainer": {"gym_config": trained_on}}
+        record = _record(method, seed, [(1, 1.0, 256)], budget=1)
         record["task"] = task
         if gym_config:
             record["test"]["gym_config"] = gym_config
@@ -1075,6 +1080,18 @@ def test_summary_refuses_runs_of_a_task_evaluated_on_different_gym_configs(
     ]
     # Each task on one deployment of its own.
     assert len(summarize_runs.load(paths)) == 3
+
+    # A reward variant evaluated on the gym config the standard runs trained
+    # and were evaluated on: the same evaluation, named by one and not by the
+    # others.
+    variant = "stub/env.isaaclab_reward.yaml"
+    paths.append(write("reward_s0.json", "Stub-v1", 0, "stub/env.yaml", variant))
+    assert len(summarize_runs.load(paths)) == 4
+
+    # A second seed of the variant, evaluated on its own gym config instead.
+    more = write("reward_s1.json", "Stub-v1", 1, None, variant)
+    with pytest.raises(ValueError, match="Stub-v1 trained on its deployment"):
+        summarize_runs.load([*paths, more])
 
     # Seed 1 evaluated on full gravity is not a second seed of seed 0.
     write("stub_s1.json", "Stub-v1", 1, "stub/env.eval.yaml")

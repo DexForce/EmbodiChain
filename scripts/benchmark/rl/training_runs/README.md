@@ -15,7 +15,7 @@ All commands run from the repository root in the environment that trains (`impor
 | Evaluation | Outside the training process; `trainer.enable_eval` is `false`, so the training time holds no evaluation. |
 | Checkpoints | The same interval in environment steps for every method of a task (`--checkpoint-steps`). |
 | Evaluation starts | 256 parallel environments reset with seed 777. The first episode of every environment counts and the policy acts deterministically. Every evaluation builds its own environment, so state a task keeps across resets (a curriculum level, start-state weights) does not pass from one checkpoint to the next. |
-| Evaluation deployment | The gym config of the training, or the task's deployment for evaluation if it has one (`--test-gym-config`; `env.eval.yaml` of the Kuka-Allegro tasks). The same for every run of a task: `summarize_runs` and `metric_figures` refuse a task whose runs were evaluated on different gym configs. |
+| Evaluation deployment | The gym config of the training, or the task's deployment for evaluation if it has one (`--test-gym-config`; `env.eval.yaml` of the Kuka-Allegro tasks). The same for all runs of a task that trained on the same gym config: `summarize_runs` and `metric_figures` refuse them otherwise. |
 | Pass | At least 205 of the 256 episodes succeed (80%). Any checkpoint counts. |
 | End of a run | After the first passing checkpoint two more checkpoints are evaluated, then the training is stopped. A run that never passes trains its whole budget. |
 | Timings | Comparable only between runs on an exclusive GPU of the same model. The record keeps the GPU's load at the start of the run. |
