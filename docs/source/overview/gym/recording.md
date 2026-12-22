@@ -10,6 +10,7 @@ several outputs for the same episode.
 | Reproduce or inspect a trajectory | `record_trajectory` or `run-task --record_trajectory` | Replay state, actions and episode metadata. |
 | Review the motion visually | `record_camera_data` in {doc}`event_functors` | Camera frames and a video. |
 | Feed an RL update | A trainer-supplied rollout buffer | Synchronized batched transitions, rewards and masks. |
+| Collect variations of an expert task | {doc}`/overview/generative_sim/expansion_engine` | Validated episodes with commit receipts and optional media. |
 | Feed an online learner | {doc}`/features/online_data` | Samples from a producer's shared buffer. |
 
 ## Follow a completed episode

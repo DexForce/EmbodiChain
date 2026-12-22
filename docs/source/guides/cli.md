@@ -153,6 +153,33 @@ for configuration, artifact meanings, Python use, and the execution handoff.
 ---
 
 (cli-preview-asset)=
+## Expansion Engine
+
+Use `embodichain expansion` to [collect and verify offline demonstrations](../overview/generative_sim/expansion_engine.rst).
+The job specifies a deployment, a sampling strategy and a collection budget.
+Run these commands from a checkout. Use an unused output directory for a new run.
+
+```bash
+JOB=examples/expansion/engine/job.default.yaml
+embodichain expansion preflight --job "$JOB"
+embodichain expansion run --job "$JOB"
+embodichain expansion inspect --output /tmp/embodichain-expansion/default
+```
+
+| Command | Purpose |
+| --- | --- |
+| `preflight --job FILE` | Resolve capacity, backend, quota and resume support before opening a World. |
+| `run --job FILE` | Start a new cohort or rolling collection. |
+| `inspect --output DIR` | Verify a cohort output directory or a rolling operator's `dataset/<operator>` directory. |
+| `preview --input DIR --open` | Replay existing results. Use `--job FILE --plan-only` to prepare a preview plan instead. |
+| `resume --job FILE` | Reconcile a cohort job and continue collection. |
+| `resume --output DIR --stage export` | Retry export from confirmed cohort artifacts without running physics again. |
+
+A bounded collection that misses its target exits with status 2. Check
+[execution and validation](../overview/generative_sim/expansion/execution.md)
+for the difference between collection and export status. For a deployment
+with its own `expansion` block, use `embodichain run-task --gym-config TASK`.
+
 ## Preview Asset
 
 Load one or more USD, mesh, or URDF assets without writing a simulation script:

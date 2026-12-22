@@ -8,6 +8,9 @@ Data & Training
 3. :doc:`Choose a training framework <training_frameworks>` and
    :doc:`evaluate the resulting policy <policy_evaluation>`.
 
+For offline variations, use the :doc:`/overview/generative_sim/expansion_engine`
+to collect scenes, motions and observations under the same task criteria.
+
 For live training batches during collection, see :doc:`/tutorial/advanced/ods` and :doc:`/features/online_data`.
 
 .. toctree::

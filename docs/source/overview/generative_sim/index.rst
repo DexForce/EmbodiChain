@@ -1,9 +1,9 @@
 Generative Simulation
 =====================
 
-GenSim turns meshes, photographs and instructions into inputs for robot
-simulation. You can prepare a single object, construct a scene or describe
-a task independently. Start with the part your application needs.
+Prepare an object, construct a scene, describe a task or collect many
+demonstrations of it. Choose an engine based on the input you already
+have. An existing deployment can go straight to expansion.
 
 .. toctree::
    :hidden:
@@ -12,13 +12,14 @@ a task independently. Start with the part your application needs.
    asset_engine
    scene_engine
    task_engine
+   expansion_engine
    task_spec
    model_services
 
 Choose a workflow
 -----------------
 
-.. grid:: 1 1 3 3
+.. grid:: 1 1 2 2
    :gutter: 2
 
    .. grid-item-card:: Asset Engine
@@ -39,9 +40,17 @@ Choose a workflow
 
       Turn an instruction into requirements and a graph of Semantic Calls.
 
+   .. grid-item-card:: Expansion Engine
+      :link: expansion_engine
+      :link-type: doc
+
+      Vary a scene, motion or appearance and collect validated episodes.
+
 **Try it.** :doc:`Generate a scene and plan from one photograph </tutorial/generative_sim>`.
 To inspect a complete run without live model calls, follow the
 :doc:`scripted deployment </guides/gensim_scripted_deployment>`.
+To compare variations of one demonstration, open the
+:doc:`expansion showcase </examples/expansion>`.
 
 Architecture
 ------------
@@ -49,7 +58,9 @@ Architecture
 Consider the instruction “Pick up the red cup and place it on the tray.”
 The scene must provide an accessible cup and tray. The task describes where
 the cup should end up. A robot deployment connects those roles to physical
-objects and supplies a policy for executing the calls.
+objects and supplies a policy for executing the calls. Expansion can
+then vary the starting poses, grasp or camera while keeping the placement
+goal fixed.
 
 .. figure:: /_static/report_figures/generative-simulation.svg
    :alt: Real2Sim and Gen2Sim feed GenSim workflows, task execution, and validation. A second panel shows how engines use model providers.
@@ -61,9 +72,13 @@ objects and supplies a policy for executing the calls.
    TaskSpec to the Expansion Engine marks planned constraint propagation
    (technical report, Figure 12).
 
+The Asset, Scene and Task engines live in ``embodichain.gen_sim``.
 Scene Engine can prepare geometry itself or reuse Asset Engine's
-articulated-generation service.
-Task Engine can plan before any scene has been generated.
+articulated-generation service. Task Engine can plan before a scene exists.
+
+The :doc:`expansion_engine` lives in ``embodichain.lab.expansion``.
+It works with a configured task and can use motion from a prepared real
+demonstration. The job explicitly selects variations and validation rules.
 
 Engine modules
 --------------
@@ -85,6 +100,9 @@ Engine modules
    * - :doc:`task_engine`
      - A task plan with a specification, graph and binding requirements
      - Review the intended outcome and proposed calls before selecting a robot.
+   * - :doc:`expansion_engine`
+     - Confirmed episodes, measured trajectories and optional RGB-D recordings
+     - Compare physical outcomes, check coverage and export a training dataset.
 
 From a plan to a measured result
 --------------------------------
@@ -100,6 +118,9 @@ From a plan to a measured result
 #. **Measure the outcome.** The :doc:`Environment Framework </overview/gym/index>`
    steps the simulation. Inspect ``execution_report.json`` to see whether
    the cup was acquired, released and placed on the tray.
+#. **Collect variations.** For a compatible deployment, configure an
+   :doc:`expansion job <expansion/concepts>`. Inspect the number of
+   committed episodes and the reasons other attempts failed.
 
 To connect a service, choose the output it supplies. A segmentation
 model handles one :doc:`model role <model_services>`. A generator that

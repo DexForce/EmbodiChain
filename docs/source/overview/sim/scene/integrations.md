@@ -96,7 +96,8 @@ for the callback and restoration contracts.
 
 ## Expansion Engine and scene/robot feasibility
 
-`embodichain/lab/expansion/` adapts these services to augmentation and offline
+The [Expansion Engine](../../generative_sim/expansion_engine.rst) uses these
+services for [layout sampling](../../generative_sim/expansion/scene.md) and offline
 collection. In particular, `scene.py` applies joint scene/robot candidates;
 `_gym_prepare.py` captures physical and parameter baselines; `visual.py` publishes
 saved measured states through `restore_render_state` with physics disabled.

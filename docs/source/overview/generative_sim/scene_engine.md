@@ -87,6 +87,10 @@ and text editing. Basic physical state services support explicit environment
 selections; settling requires a full-world selection because its step callback
 advances all rows. The separate Task Program scene expansion host remains B=1.
 
+For an offline dataset, use [Scene Expansion](expansion/scene.md) to
+vary a configured task and check the robot's performance at each placement.
+An exported layout alone contains no executed demonstration.
+
 ## Configuration
 
 The following describes the legacy configuration path. For independent model

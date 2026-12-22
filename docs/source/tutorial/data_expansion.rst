@@ -5,6 +5,10 @@ Expert Data Expansion
 
 .. currentmodule:: embodichain.lab.gym
 
+To vary a configured deployment across a collection job, start with the
+:doc:`/overview/generative_sim/expansion_engine`. This page explains how
+to supply and record the expert behavior used in each episode.
+
 EmbodiChain supports two expert-authoring paradigms for synthetic demonstration
 data:
 

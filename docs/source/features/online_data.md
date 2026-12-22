@@ -6,6 +6,9 @@ learner can run independently; explicit provenance and optional per-trajectory
 delivery budgets make data use auditable. Shared APIs live in
 `embodichain.data_pipeline` and do not depend on a particular learner or task.
 
+For a fixed collection target, measured episode checks and a dataset you
+can inspect later, use the {doc}`/overview/generative_sim/expansion_engine`.
+
 Start with the {doc}`online BC lab </tutorial/advanced/ods>` to watch a simulator feed a learner, or try the [raw sampling example](#runnable-examples).
 
 | Component | Responsibility |

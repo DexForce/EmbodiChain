@@ -1304,6 +1304,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/generative_sim/expansion_engine",
+          "label": "Expansion Engine"
+        },
+        {
           "docname": "api_reference/embodichain/embodichain.lab.sim.motion.expansion",
           "label": "Trajectory augmentation documentation"
         }

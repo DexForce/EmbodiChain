@@ -324,6 +324,10 @@ topics:
   - embodichain/data_pipeline/recording/media.py
   watch_paths: [tests/lab/expansion/, tests/data_pipeline/test_media_spool.py, examples/expansion/engine/,
     scripts/benchmark/expansion/]
+  user_docs:
+  - docs/source/overview/generative_sim/expansion_engine.rst
+  - docs/source/overview/generative_sim/expansion/
+  - docs/source/tutorial/data/expansion.rst
   related_topics: [motion-planning, scene-expansion, scene-services, task-programs, data-pipeline]
   status: active
 - id: motion-planning

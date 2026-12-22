@@ -31,5 +31,8 @@ Recording and augmentation
 A video stores images. An episode can also preserve states, actions and
 task segments. The last two lessons use their own calibrated deployments.
 
+Use the :doc:`/overview/generative_sim/expansion_engine` to decide what
+can change across episodes and how each result earns credit.
+
 See :doc:`../data_expansion` for the expert recording contract or
 :doc:`supply online batches <../advanced/ods>` to train during collection.

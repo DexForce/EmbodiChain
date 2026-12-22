@@ -52,6 +52,14 @@ measurements from the relevant steps. Only a fully satisfied evaluation
 can set `certificate_ready`. A Gym run can report task success using its
 own checks even when a separate TaskSpec evaluation lacks evidence.
 
+## Expansion jobs
+
+Automatic propagation of TaskSpec constraints into the
+[Expansion Engine](expansion_engine.rst) is planned. Today, declare the
+allowed variations and the acceptance checks in the deployment and job.
+For the cup example, you might vary the starting pose while requiring a
+measured pickup and release on the tray in every accepted episode.
+
 ## Reuse a specification
 
 The semantic hash identifies the normative conditions. The instruction,

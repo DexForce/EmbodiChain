@@ -13,6 +13,10 @@ Use a fresh output directory for each run.
    python scripts/tutorials/expansion/ur5_pick_place/collect.py reference --output variants
    python scripts/tutorials/expansion/ur5_pick_place/collect.py scene_first --output variants
 
+The :doc:`/overview/generative_sim/expansion_engine` treats each layout
+as a candidate. In this exercise the two operators each request four
+episodes. The reference run uses one fixed layout and one grasp.
+
 Read the result
 ---------------
 
@@ -24,7 +28,9 @@ Try it yourself
 ---------------
 
 Run the second command with ``robot_first``. Compare the number of attempts
-needed to fill the same quota. Check the saved expansion YAML before attributing
+needed to fill the same quota. See
+:doc:`both sampling strategies </overview/generative_sim/expansion/scene>`
+for the difference in proposal order. Check the saved expansion YAML before attributing
 the difference to a changed workspace.
 
 .. dropdown:: Complete source

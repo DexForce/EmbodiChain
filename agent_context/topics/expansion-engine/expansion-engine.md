@@ -1,5 +1,7 @@
 # Expansion Engine
 
+The [Expansion Engine overview](../../../docs/source/overview/generative_sim/expansion_engine.rst)
+covers scene, trajectory and appearance variation, execution and recovery.
 `embodichain.lab.expansion` owns offline cross-domain data production. Trajectory
 algorithms stay in `sim.motion.expansion`; scene and workspace algorithms stay in
 `sim.scene`. The old motion contract and session imports re-export the exact canonical types.
