@@ -187,9 +187,6 @@ manager closes. To keep a result, return a scalar with `.item()` or copy a
 tensor with `.detach().cpu().clone()`.
 ```
 
-For changes to older scripts, see the
-{doc}`0.4.0 migration guide </guides/migration_0_4_0>`.
-
 ## Configuration
 
 Use {class}`SimulationManagerCfg` to select the backend before constructing
