@@ -4,7 +4,8 @@
 
 Start with the first failure in the output. Keep the deployment, seed, local
 program and full log together. For the Quickstart, reproduce with seed 7,
-`--num_envs 1 --max_episodes 1`, Default physics, and data saving disabled.
+`--num_envs 1 --max_episodes 1 --physics newton`, the downloaded short
+program and data saving disabled.
 If the failure occurs during execution, add `--debug-mode` to the complete
 Quickstart command to print the failed demo result and per-segment diagnostics.
 For configuration failures, begin with the

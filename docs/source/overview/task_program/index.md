@@ -32,8 +32,9 @@ and a Place segment. You can change the repetition count, targets, step order,
 and language descriptions in **one local `program.yaml`**. An existing deployment
 supplies the scene, robot, available calls and execution settings.
 
-The {doc}`quickstart` uses `repeated_pick_place/task.franka.yaml`, a single
-Franka Panda in the Default physics environment, without trajectory expansion.
+The {doc}`quickstart` uses `repeated_pick_place/task.franka.yaml`, an FR3 arm
+and Panda hand in the Newton environment with DexUni. A short program
+override uses two checked placements without trajectory expansion.
 The complete original file is available as a
 {download}`download <../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml>`.
 

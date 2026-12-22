@@ -243,11 +243,11 @@ and returns a nonzero exit status if the final `completion_mask` rejects the run
 
 The packaged program uses projected effects. To also measure the cube's
 resting position after each Place, download the existing
-{download}`two_moves_checked.yaml <examples/two_moves_checked.yaml>` and select
+{download}`short_transfer.yaml <examples/short_transfer.yaml>` and select
 it from the working directory.
 
 ```bash
-embodichain run-example sim/task_program/franka_pick_place --program two_moves_checked.yaml
+embodichain run-example sim/task_program/franka_pick_place --program short_transfer.yaml
 ```
 
 This variant waits for settling and checks the measured cube position against

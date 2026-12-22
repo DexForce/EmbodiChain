@@ -201,23 +201,20 @@ actions.
 Run through the environment entry point
 ---------------------------------------
 
-Select the Newton variant for this deployment and run the expert.
+Download :download:`the checked short transfer <../overview/task_program/examples/short_transfer.yaml>`
+as ``program.yaml``. Use the Franka deployment and select its Newton variant
+for both physical grasp preparation and execution.
 
 .. code-block:: bash
 
-   embodichain run-task \
-     --gym_config \
-     embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
-     --physics newton --headless
+   TASK=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+   embodichain affordance precompute-grasp-cache --gym-config "$TASK" --physics newton
+   embodichain run-task --gym_config "$TASK" --physics newton \
+     --task-program program.yaml --num_envs 1 --max_episodes 1 \
+     --seed 7 --headless --filter_dataset_saving
 
-To select another compatible program while keeping the trusted integration:
-
-.. code-block:: bash
-
-   embodichain run-task \
-     --gym_config path/to/task.ur5.yaml \
-     --task-program path/to/program.yaml \
-     --physics newton --headless
+To try another compatible program, change ``--task-program`` while keeping
+the deployment and backend fixed.
 
 The adapter produces lazy ``DemoSegment`` actions. The normal demo executor,
 not the semantic package, calls ``env.step()`` and owns recording and reset.
