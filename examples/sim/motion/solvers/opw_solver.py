@@ -46,7 +46,11 @@ def main(visualization: VisualizationCfg | None = None) -> None:
         device=device,
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     # Robot configuration dictionary
     cfg_dict = {

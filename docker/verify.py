@@ -385,15 +385,26 @@ def _dataset_tests(repo: Path) -> dict[str, object]:
 def _native_tests(repo: Path) -> dict[str, object]:
     # Existing tests cover the production native boundary, not a second copy
     # of simulation/planner setup logic in this verifier.
+    # The planner looks up the robot on simulation instance zero. Start it
+    # in a fresh process, independently of the sensor and video lifecycle.
     selections = [
         "tests/sim/sensors/test_camera.py::test_camera_backend_smoke",
         "tests/sim/sensors/test_contact_default_e2e.py",
         "tests/sim/sensors/test_contact_newton_e2e.py",
-        "tests/sim/motion/planners/test_curobo_integration.py::TestCuroboStaticObstacleWorld::test_curobo_v2_plans_a_joint_space_move_earth_gravity",
-        "tests/sim/motion/planners/test_curobo_integration.py::test_curobo_v2_plans_a_joint_space_move_zero_gravity",
         "tests/data_pipeline/depth_video/test_writer.py",
     ]
-    return _pytest_checks(repo, selections, gpu=True)
+    planners = [
+        "tests/sim/motion/planners/test_curobo_integration.py::TestCuroboStaticObstacleWorld::test_curobo_v2_plans_a_joint_space_move_earth_gravity",
+        "tests/sim/motion/planners/test_curobo_integration.py::test_curobo_v2_plans_a_joint_space_move_zero_gravity",
+    ]
+    sensors = _pytest_checks(repo, selections, gpu=True)
+    planning = _pytest_checks(repo, planners, gpu=True)
+    assert sensors["imports"] == planning["imports"]
+    return {
+        "cases": sensors["cases"] + planning["cases"],
+        "imports": sensors["imports"],
+        "planning_cases": planning["cases"],
+    }
 
 
 def _main() -> None:

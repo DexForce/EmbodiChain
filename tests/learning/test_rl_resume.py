@@ -1006,7 +1006,7 @@ def test_gym_setup_or_resume_error_closes_runtime_without_process_exit(
     runtime.close.assert_called_once_with()
 
 
-def test_cli_flushes_cleanup_and_propagates_resume_error(monkeypatch):
+def test_cli_propagates_resume_error_without_draining_other_owners(monkeypatch):
     import embodichain.learning.rl.train as training
     from embodichain.lab.gym.utils import registration
     from embodichain.lab.sim.sim_manager import SimulationManager
@@ -1024,7 +1024,7 @@ def test_cli_flushes_cleanup_and_propagates_resume_error(monkeypatch):
     )
     with pytest.raises(ValueError, match="incompatible resume"):
         training.cli(["--config", "train.json", "--resume", "source.pt"])
-    assert calls == ["cleanup"]
+    assert calls == []
 
 
 @pytest.mark.parametrize("legacy", [False, True])

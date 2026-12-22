@@ -448,15 +448,16 @@ def main() -> None:
             )
         )
     finally:
-        if args.live and sim.is_window_opened:
-            sim.close_window()
-        if encoder is not None and encoder.poll() is None:
-            encoder.kill()
-            encoder.wait()
-        for item, _ in items:
-            item.remove()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if args.live and sim.is_window_opened:
+                sim.close_window()
+            if encoder is not None and encoder.poll() is None:
+                encoder.kill()
+                encoder.wait()
+            for item, _ in items:
+                item.remove()
+        finally:
+            sim.close()
 
 
 if __name__ == "__main__":

@@ -148,31 +148,10 @@ def _run(
             **mujoco_options,
         }
     resolution = _VIDEO_RESOLUTION
-    sim = SimulationManager(
-        SimulationManagerCfg(
-            num_envs=1,
-            headless=True,
-            device=args.device,
-            gpu_id=torch.device(args.device).index or 0,
-            width=resolution[0],
-            height=resolution[1],
-            enable_ground_plane=False,
-            enable_entity_gizmo=False,
-            visualization=VisualizationCfg(backend="none"),
-            render_cfg=RenderCfg(
-                renderer="fast-rt" if want_video else "no-render", spp=8
-            ),
-            physics_cfg=NewtonPhysicsCfg(
-                device=args.device,
-                num_substeps=1,
-                physics_dt=PHYSICS_DT,
-                sync_to_renderer=False,
-                solver_cfg=solver_cfg,
-            ),
-        )
-    )
-    camera = None
-    try:
+
+    def simulate(sim: SimulationManager) -> dict[str, Any]:
+        # Keep camera and contact views in this frame until the final sample.
+        camera = None
         assets = sim.add_usd(
             UsdImportCfg(name="rp1_carry", source=UsdSourceCfg(file_path=str(usd)))
         )
@@ -519,9 +498,31 @@ def _run(
                 and (swing_contacts is None or swing_contacts.passed)
             ),
         }
-    finally:
-        camera = None
-        sim.destroy(exit_process=False)
+
+    with SimulationManager(
+        SimulationManagerCfg(
+            num_envs=1,
+            headless=True,
+            device=args.device,
+            gpu_id=torch.device(args.device).index or 0,
+            width=resolution[0],
+            height=resolution[1],
+            enable_ground_plane=False,
+            enable_entity_gizmo=False,
+            visualization=VisualizationCfg(backend="none"),
+            render_cfg=RenderCfg(
+                renderer="fast-rt" if want_video else "no-render", spp=8
+            ),
+            physics_cfg=NewtonPhysicsCfg(
+                device=args.device,
+                num_substeps=1,
+                physics_dt=PHYSICS_DT,
+                sync_to_renderer=False,
+                solver_cfg=solver_cfg,
+            ),
+        )
+    ) as sim:
+        return simulate(sim)
 
 
 def _verify_payload_welds(
@@ -708,7 +709,6 @@ def main(argv: list[str] | None = None) -> None:
     import onnxruntime as ort
 
     from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
-    from embodichain.lab.sim import SimulationManager
 
     provenance_path = args.policy.with_suffix(".provenance.json")
     provenance = (
@@ -731,10 +731,7 @@ def main(argv: list[str] | None = None) -> None:
     policy = PartyMimicPolicy.from_onnx(args.policy)
     try:
         for scenario in scenarios:
-            try:
-                result = _run(args, scenario, policy)
-            finally:
-                SimulationManager.flush_cleanup_queue()
+            result = _run(args, scenario, policy)
             results.append(result)
             print(json.dumps(result), flush=True)
     finally:

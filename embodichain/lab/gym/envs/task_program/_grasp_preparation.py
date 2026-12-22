@@ -93,7 +93,6 @@ def _deployment_program(
         discover_task_packages,
         execute_init_hooks,
     )
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.config_paths import resolve_config_path
 
     launcher = argparse.ArgumentParser(add_help=False)
@@ -121,8 +120,7 @@ def _deployment_program(
             func, (record_camera_data, validation_cameras)
         ):
             setattr(cfg.events, name, None)
-    env = gymnasium.make(gym_config["id"], cfg=cfg, **action_config)
-    try:
+    with gymnasium.make(gym_config["id"], cfg=cfg, **action_config) as env:
         adapter = env.unwrapped.task_program_adapter
         program = adapter.compile(cfg.task_program)
         assembly = adapter.assemble_runtime(program.integration)
@@ -136,9 +134,6 @@ def _deployment_program(
             and getattr(source, "gripper_mode", None) == "recorded"
         )
         yield assembly, program, recorded
-    finally:
-        env.unwrapped.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def _prepare_program_grasps(

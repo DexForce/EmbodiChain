@@ -158,16 +158,13 @@ def run(args: argparse.Namespace) -> Path:
         recipe = load_config(resolved.configs["train"])
         workflow = resolve_workflow(recipe)
         if workflow is not None:
-            try:
-                return workflow.evaluate_checkpoint(
-                    recipe,
-                    resolved.checkpoint,
-                    _output_parent(args.output, resolved),
-                    args,
-                    pretrained=resolved.pretrained,
-                )
-            finally:
-                _flush_simulator(True)
+            return workflow.evaluate_checkpoint(
+                recipe,
+                resolved.checkpoint,
+                _output_parent(args.output, resolved),
+                args,
+                pretrained=resolved.pretrained,
+            )
     _validate_native_options(args)
     if args.viewer:
         return _run_native_viewer(args, resolved)
@@ -300,7 +297,6 @@ def _run_native_headless(
         )
     finally:
         native.runtime.close()
-        _flush_simulator(native.uses_simulator)
     report = _headless_report(native, resolved, episodes, metrics, episode_outcomes)
     report["inputs"]["episode_allocation"] = getattr(
         args, "episode_allocation", "first_completed"
@@ -315,19 +311,16 @@ def _run_native_viewer(
     from .viewer import evaluate_native_viewer
 
     native = _build_native_runtime(args, resolved, viewer=True)
-    try:
-        result = evaluate_native_viewer(
-            native.runtime,
-            seed=native.seed,
-            episodes=args.episodes,
-            control_steps=args.control_steps,
-            duration=args.duration,
-            command=args.command,
-            keymap=args.keymap or "wasd",
-            termination_behavior=args.termination_behavior or "auto_reset",
-        )
-    finally:
-        _flush_simulator(True)
+    result = evaluate_native_viewer(
+        native.runtime,
+        seed=native.seed,
+        episodes=args.episodes,
+        control_steps=args.control_steps,
+        duration=args.duration,
+        command=args.command,
+        keymap=args.keymap or "wasd",
+        termination_behavior=args.termination_behavior or "auto_reset",
+    )
     return write_evaluation_report(
         _output_parent(args.output, resolved),
         _viewer_report(result, native, resolved),
@@ -455,7 +448,6 @@ def _build_native_runtime(
         runtime.policy.load_state_dict(_load_policy_state_dict(resolved.checkpoint))
     except Exception:
         runtime.close()
-        _flush_simulator(uses_simulator)
         raise
     return NativeRuntime(
         runtime=runtime,
@@ -547,13 +539,6 @@ def _simulation_device(
     if args.sim_device == "cpu":
         return torch.device("cpu")
     return inference_device
-
-
-def _flush_simulator(enabled: bool) -> None:
-    if enabled:
-        from embodichain.lab.sim.sim_manager import SimulationManager
-
-        SimulationManager.flush_cleanup_queue()
 
 
 def _output_parent(configured: str | None, resolved: EvaluationInput) -> Path:

@@ -19,9 +19,7 @@
 from __future__ import annotations
 
 import argparse
-import sys
 import time
-import traceback
 
 import numpy as np
 import torch
@@ -68,7 +66,7 @@ def main(
 
     np.set_printoptions(precision=5, suppress=True)
     torch.set_printoptions(precision=5, sci_mode=False)
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             # Keep the native window closed while planning so renderer/window
             # lifecycle events cannot terminate or perturb timed CUDA IK calls.
@@ -78,10 +76,8 @@ def main(
             height=1200,
             visualization=visualization or VisualizationCfg(),
         )
-    )
-    # Keep physics paused during pose conversion, IK, and FK error measurement.
-
-    try:
+    ) as sim:
+        # Keep physics paused during pose conversion, IK, and FK error measurement.
         arm_name = "left_arm"
         robot_cfg = DexforceW1Cfg.from_dict({"uid": "dexforce_w1"})
         # The robot default intentionally ignores the elbow joint when ranking IK
@@ -344,10 +340,6 @@ def main(
             "Long axes show targets; short thick axes show executed samples."
         )
         sim.capture_visualization(force=True)
-    finally:
-        # Do not use the default os._exit(0) cleanup path: it suppresses Python
-        # tracebacks raised during planning and makes failures look like clean exits.
-        sim.destroy(exit_process=False)
 
 
 if __name__ == "__main__":
@@ -380,21 +372,11 @@ if __name__ == "__main__":
     )
     add_viser_args_to_parser(parser)
     args = parser.parse_args()
-    exit_code = 0
-    try:
-        main(
-            device=args.device,
-            num_steps=args.num_steps,
-            line_offset=tuple(args.line_offset),
-            physics_steps=args.physics_steps,
-            max_joint_step_deg=args.max_joint_step_deg,
-            visualization=visualization_cfg_from_args(args),
-        )
-    except BaseException:
-        traceback.print_exc()
-        exit_code = 1
-    finally:
-        # Deferred destruction is only safe after main() has unwound and no local
-        # Robot/solver wrappers remain live on its Python frame.
-        SimulationManager.flush_cleanup_queue()
-    sys.exit(exit_code)
+    main(
+        device=args.device,
+        num_steps=args.num_steps,
+        line_offset=tuple(args.line_offset),
+        physics_steps=args.physics_steps,
+        max_joint_step_deg=args.max_joint_step_deg,
+        visualization=visualization_cfg_from_args(args),
+    )

@@ -137,7 +137,7 @@ def main() -> None:
     if args.num_envs <= 0:
         raise ValueError("--num-envs must be greater than zero.")
     physics_dt = 1.0 / 100.0
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             sim_device=args.device,
@@ -147,7 +147,13 @@ def main() -> None:
             num_envs=args.num_envs,
             arena_space=2.0,
         )
-    )
+    ) as sim:
+        _simulate(sim, args, physics_dt)
+
+
+def _simulate(
+    sim: SimulationManager, args: argparse.Namespace, physics_dt: float
+) -> None:
     sim.add_rigid_object(
         RigidObjectCfg(
             uid="viser_cube",
@@ -215,8 +221,6 @@ def main() -> None:
             f"captured={stats.captured_frames}, published={stats.published_frames}, "
             f"dropped={stats.dropped_frames}, bytes={stats.frame_bytes}"
         )
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

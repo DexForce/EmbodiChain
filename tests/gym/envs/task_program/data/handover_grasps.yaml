@@ -2,38 +2,35 @@
 # on Default physics. Each retained orientation passed lift, hold and disturbance.
 # Marvin's can stood on its base for pickup and its rim for receipt. Robotiq
 # used the upright can for both hands. The closing axis spans the can's X diameter.
+# Rechecked with GraspValidator revision 12. A missing half-turn is marked -1.
 engine: 0.7.0
 labels:
   # Tianji Marvin, left
-  86c55e364a62503bb596091649a96627-a22c2066a22cf060d4716b946cfaa5e0:
+  86c55e364a62503bb596091649a96627-cd05a439475a392c6f37b12052a79b38:
     closing_mode: open_length
     preload_ratio: 0.6
     joint_names: ["LEFT_HAND_FINGER_1", "LEFT_HAND_FINGER_2"]
     calibration_fingerprint: dce388aef871ab67923751de915c56e087a9dcbe4e46598497e1acd98dcf9f12
     gap_range: [0.001129099982790649, 0.10111620277166367]
-    target_digest: ee1eb872db2e2e166ebcdaa5d2bb149855f30795513f8be2c4114e903384042e
-    variant_pairs: [[0, 1]]
-    open_length: [0.06301254779100418, 0.06301254779100418]
-    target_gap: [0.0023428238928318024, 0.0023428238928318024]
-    saturated: [false, false]
-    close_qpos: [[-0.049393072724342346, -0.049393072724342346], [-0.049393072724342346, -0.049393072724342346]]
+    target_digest: 9634e55b0087b2c3264784d0d21f06b2f893910c9b67793df879f9e3dfb58b84
+    variant_pairs: [[0, -1]]
+    open_length: [0.06301254779100418]
+    target_gap: [0.0023428238928318024]
+    saturated: [false]
+    close_qpos: [[-0.049393072724342346, -0.049393072724342346]]
     grasp_pose:
       - - [-1, 0, 0, 0]
         - [0, 0.9659258127, -0.2588190436, 0.03999999911]
         - [0, -0.2588190436, -0.9659258127, 0.02897777408]
         - [0, 0, 0, 1]
-      - - [1, 0, 0, 0]
-        - [0, -0.9659258127, -0.2588190436, 0.03999999911]
-        - [0, 0.2588190436, -0.9659258127, 0.02897777408]
-        - [0, 0, 0, 1]
   # Tianji Marvin, right
-  86c55e364a62503bb596091649a96627-341b4399aeece9265cf71b77b8e27b48:
+  86c55e364a62503bb596091649a96627-e173e00f1daa22834135ec47d92df5be:
     closing_mode: open_length
     preload_ratio: 0.6
     joint_names: ["RIGHT_HAND_FINGER_1", "RIGHT_HAND_FINGER_2"]
     calibration_fingerprint: 39d6f88790c93fb30cff0464ac37631538534f72197c4db89fcd6bfee58656be
     gap_range: [0.0011328000109642744, 0.10110999643802643]
-    target_digest: 03fcf5e44203487f01c312be5b7062b114022508df433a8a6268467d42391fdd
+    target_digest: df24e1a0114b8ad5c6c7828dacdce9d658f42d4492ad8c534fca61f066af63e4
     variant_pairs: [[0, 1]]
     open_length: [0.06301254779100418, 0.06301254779100418]
     target_gap: [0.0023465491831302643, 0.0023465491831302643]
@@ -49,13 +46,13 @@ labels:
         - [-0.0, -0.7660444379, -0.6427876353, 0.01157017704]
         - [0, 0, 0, 1]
   # Dual Franka, Robotiq ARG2F-140
-  d60f5ca05d82ea02208b339b2c6461c7-d344fa30ed6075b2ff8def6a3e4dcc8a:
+  d60f5ca05d82ea02208b339b2c6461c7-c2fe1b3e857d510baf562c10454cd771:
     closing_mode: open_length
     preload_ratio: 0.1
     joint_names: ["finger_joint", "left_inner_finger_joint", "left_inner_knuckle_joint", "right_inner_finger_joint", "right_inner_knuckle_joint", "right_outer_knuckle_joint"]
     calibration_fingerprint: 88f071077b88ab2afb8cb42ee45ef1b37c5b0401275891596123ce9852ec9b6b
     gap_range: [0.0, 0.12853460013866425]
-    target_digest: 3269fd5b4a93973428053733354256da2eca2b1f8425b9d3dd3d75b0f0e8030a
+    target_digest: 7ca599271f1b95cf2634bedc3c4a2698d7ab948f80259fd33567dab56aa2c1ec
     variant_pairs: [[0, 1], [2, 3]]
     open_length: [0.06301254779100418, 0.06301254779100418, 0.06301254779100418, 0.06301254779100418]
     target_gap: [0.050159089267253876, 0.050159089267253876, 0.050159089267253876, 0.050159089267253876]

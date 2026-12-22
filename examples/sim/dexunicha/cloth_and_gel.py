@@ -202,17 +202,13 @@ def main() -> None:
     args = parser.parse_args()
     if args.steps < 1:
         parser.error("--steps must be positive")
-    sim = simulation(
+    with simulation(
         headless=args.headless,
         visualization=visualization_cfg_from_args(args),
         video=args.video,
         graph=not args.no_cuda_graph,
-    )
-    try:
+    ) as sim:
         _run(sim, args.steps, args.video)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

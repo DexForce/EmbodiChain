@@ -207,11 +207,10 @@ def run(
             ),
         ),
     )
-    sim = SimulationManager(
+    with SimulationManager(
         config,
         requires_native_renderer=render_path is not None or video_path is not None,
-    )
-    try:
+    ) as sim:
         slider = sim.add_articulation(
             ArticulationCfg(
                 uid="slider",
@@ -351,8 +350,6 @@ def run(
             print(f"Viser preview: {result['viser_url']}", flush=True)
             time.sleep(viser_seconds)
         return result
-    finally:
-        sim.destroy(exit_process=False)
 
 
 if __name__ == "__main__":
@@ -380,20 +377,17 @@ if __name__ == "__main__":
         help="seconds to keep the browser scene open after replay",
     )
     args = parser.parse_args()
-    try:
-        print(
-            json.dumps(
-                run(
-                    args.device,
-                    args.preview_path,
-                    render_path=args.render_path,
-                    video_path=args.video_path,
-                    viser=args.viser,
-                    viser_port=args.viser_port,
-                    viser_seconds=args.viser_seconds,
-                ),
-                indent=2,
-            )
+    print(
+        json.dumps(
+            run(
+                args.device,
+                args.preview_path,
+                render_path=args.render_path,
+                video_path=args.video_path,
+                viser=args.viser,
+                viser_port=args.viser_port,
+                viser_seconds=args.viser_seconds,
+            ),
+            indent=2,
         )
-    finally:
-        SimulationManager.flush_cleanup_queue()
+    )

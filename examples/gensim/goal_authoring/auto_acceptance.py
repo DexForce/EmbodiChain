@@ -117,8 +117,7 @@ def run(root, installation):
                 raise ValueError("Unsafe witness accepted")
     cfg = config_to_cfg(load_config(path), source_path=path)
     cfg.sim_cfg.headless = True
-    env = build_env(load_config(path)["id"], cfg)
-    try:
+    with build_env(load_config(path)["id"], cfg) as env:
         env.reset(seed=7, options={"save_data": False})
         episode = execute_demo_episode(env)
         write(root / "execution.json", episode.to_metadata())
@@ -196,8 +195,6 @@ def run(root, installation):
         )
         if not ok:
             raise ValueError("Physical acceptance failed")
-    finally:
-        env.close(exit_process=False)
 
 
 if __name__ == "__main__":

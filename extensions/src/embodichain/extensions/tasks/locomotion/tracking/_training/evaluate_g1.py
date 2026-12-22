@@ -339,7 +339,7 @@ def evaluate(
         print(json.dumps(result, indent=2), flush=True)
         return result
     finally:
-        env.close(exit_process=False)
+        env.close()
 
 
 if __name__ == "__main__":

@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import sys
+import threading
 import zlib
 
 import inspect
@@ -23,7 +25,7 @@ from contextlib import nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from numbers import Real
 
 import torch
@@ -36,6 +38,7 @@ from tensordict import TensorDict
 
 from embodichain.lab.sim.types import EnvObs, EnvAction
 from embodichain.lab.sim import SimulationManagerCfg, SimulationManager
+from embodichain.lab.sim._lifecycle import _clear_failure_frames
 from embodichain.lab.sim._startup_summary import (
     format_summary,
     scene_rows,
@@ -220,6 +223,9 @@ class BaseEnv(gym.Env):
         _initialization_seed: int | None = None,
         **kwargs,
     ):
+        self._close_lock = threading.RLock()
+        self._closed = False
+        self._close_error: BaseException | None = None
         # Renderer resolution and manager filtering belong to this instance.
         # Reusing the authored configuration must still start from auto.
         self.cfg = deepcopy(cfg)
@@ -327,23 +333,14 @@ class BaseEnv(gym.Env):
 
             if not self._defer_initialization_summary:
                 self._log_initialization_summary()
-        except Exception:
-            self._cleanup_failed_initialization()
+        except BaseException as error:
+            self._cleanup_failed_initialization(error)
             raise
 
-    def _cleanup_failed_initialization(self) -> None:
-        """Queue owned simulator teardown without masking the constructor error."""
-        # A constructor failure gives the caller no environment to close.
-        if self.sim is None:
-            return
-        try:
-            # The traceback can retain unregistered native resources. Let the
-            # caller drain the queue after unwinding, as with ordinary destroy.
-            self.sim.destroy(exit_process=False)
-        except Exception as cleanup_error:
-            logger.log_warning(
-                f"Failed to clean up after environment initialization: {cleanup_error!r}"
-            )
+    def _cleanup_failed_initialization(self, error: BaseException) -> None:
+        """Roll back resources acquired before the environment could be returned."""
+        if self.sim is not None:
+            self._close_owned_resources(error, initializing=True)
 
     def _log_initialization_summary(self) -> None:
         """Log the complete startup table once after the environment is ready."""
@@ -1450,12 +1447,84 @@ class BaseEnv(gym.Env):
         """
         self._detached_uids_for_reset.extend(uids)
 
-    def close(self) -> None:
-        """Close the environment and release resources."""
-        # Report before sim.destroy(): destroy() exits the process without
-        # returning to Python, so the report must be flushed first.
-        self._profiler.report()
-        self.sim.destroy()
+    def _shutdown_steps(self, *, initializing: bool) -> Iterator[Callable[[], None]]:
+        """Yield environment cleanup operations while the World is still alive."""
+        if not initializing:
+            yield self._profiler.report
+
+    def close(self, *, exit_process: bool | None = None) -> None:
+        """Finalize the environment and synchronously close its simulation.
+
+        Gymnasium also calls this on context exit. Repeated calls do not write
+        data or tear down native resources twice. A previous failure is reported
+        again. Normal closure returns to the caller regardless of the legacy
+        simulator exit setting.
+
+        Args:
+            exit_process: Only an explicit True requests legacy process exit
+                after successful environment cleanup. Omit for normal use.
+        """
+        # Gymnasium wrappers call close() from their own __exit__. Preserve the
+        # active exception there as well as when closing an unwrapped environment.
+        self._close_owned_resources(sys.exception(), exit_process=exit_process)
+
+    def _close_owned_resources(
+        self,
+        failure: BaseException | None,
+        *,
+        exit_process: bool | None = None,
+        initializing: bool = False,
+    ) -> None:
+        with self._close_lock:
+            if self._closed:
+                if self._close_error is not None and self._close_error is not failure:
+                    raise self._close_error
+                return
+            self._closed = True
+            if failure is not None:
+                _clear_failure_frames(failure)
+
+            errors: list[BaseException] = []
+            try:
+                for release in self._shutdown_steps(initializing=initializing):
+                    try:
+                        release()
+                    except BaseException as error:
+                        _clear_failure_frames(error)
+                        errors.append(error)
+            except BaseException as error:
+                # Even incomplete initialization must reach the simulator.
+                _clear_failure_frames(error)
+                errors.append(error)
+
+            if errors and isinstance(errors[0], Exception):
+                cause = errors[0]
+                errors[0] = RuntimeError(
+                    f"Failed to close {type(self).__name__} cleanly: {cause}"
+                )
+                errors[0].__cause__ = cause
+
+            try:
+                if exit_process is True and not errors and failure is None:
+                    self.sim.destroy(exit_process=True)
+                else:
+                    self.sim.close()
+            except BaseException as error:
+                errors.append(error)
+
+            if not errors:
+                return
+            first = errors[0]
+            for extra in errors[1:]:
+                first.add_note(f"Additional cleanup failure: {extra!r}")
+            self._close_error = first
+            if failure is not None and not (
+                isinstance(failure, SystemExit) and failure.code in (None, 0)
+            ):
+                for error in errors:
+                    failure.add_note(f"Environment cleanup also failed: {error!r}")
+                return
+            raise first
 
 
 def _get_proprio_obs(env: BaseEnv) -> TensorDict:
