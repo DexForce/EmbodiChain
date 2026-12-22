@@ -67,9 +67,10 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
     With the option, each step is charged for moving the cart towards the end
     of the rail or the first link towards horizontal and refunded for moving
     back (see :func:`~embodichain.extensions.tasks.utils.smooth_reward.bound_charge`),
-    so an episode that ends on a bound is charged the reward of one balanced
-    episode in total. ``discount`` is the discount of the learner, which makes
-    the charges of a discounted return add up exactly.
+    so in the discounted return of the learner an episode that ends on a bound
+    pays what the reward of one balanced episode, charged on its last step,
+    would cost, whatever path it took. ``discount`` has to be the discount of
+    that learner: the plain sum of the charges is not that amount.
     """
 
     _supports_replay = True

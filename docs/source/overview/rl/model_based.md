@@ -262,7 +262,8 @@ trainer:
   Setting `target_critic_alpha` makes a slowly updated copy of the critic supply
   the actor bootstrap and the regression targets (`alpha * target + (1 - alpha) *
   critic` after each critic fit); `schedule_critic_learning_rate` scales the
-  critic learning rate by the actor scheduler's decay. Both are off by default.
+  critic learning rate by the actor scheduler's decay. Both are off by default
+  and need an eager rollout: a trainer with `use_cuda_graph` rejects them.
 - **AHAC chunk scaling**: When `ahac` cuts a rollout of length `H = update_horizon`
   into variable chunks for `apg_actor_critic`, all chunks share
   `return_horizon=H` (with `accumulation_scale=1.0`) so shrinking the cap or
@@ -728,9 +729,12 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   the links up but runs the cart off the rail from the hard starts. The
   deployment charges each step for moving the cart towards the end of the rail
   or the first link towards horizontal and refunds a step back (`bound_charge`
-  in `tasks/utils/smooth_reward.py`), so an episode that ends on a bound pays
-  the reward of one balanced episode in total and a detour that returns pays
-  nothing. Observation, action, reset, termination and success are unchanged.
+  in `tasks/utils/smooth_reward.py`). In the discounted return of the learner
+  an episode that ends on a bound then pays the reward of one balanced episode,
+  discounted from its last step, and a detour that returns pays nothing. The
+  plain sum of the charges is not that amount, so `discount` has to be the
+  discount of the learner. Observation, action, reset, termination and success
+  are unchanged.
 - Each task reports the per-episode success that the standard score counts
   (`info["success"]` at the end of the episode); the task docstring states the
   criterion, since Isaac Lab defines none for most of these tasks. The walkers
