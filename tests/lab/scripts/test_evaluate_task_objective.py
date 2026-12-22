@@ -135,10 +135,10 @@ def test_snapshot_serializes_native_simulation_enums() -> None:
     from embodichain.lab.scripts.evaluate_task_objective import _json_value
 
     cfg = SimulationManagerCfg()
-    assert _json_value(cfg.thread_mode) == {
-        "enum": "dexsim.cuda.pybind.types:ThreadMode",
-        "name": "RENDER_SHARE_ENGINE",
-        "value": 0,
+    assert _json_value(cfg.window_capture.hotkey) == {
+        "enum": "dexsim.cuda.pybind.types:InputKey",
+        "name": "SCANCODE_C",
+        "value": 6,
     }
 
 

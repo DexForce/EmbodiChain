@@ -75,7 +75,6 @@ from dexsim.types import (
     ActorType,
     Backend,
     Renderer,
-    ThreadMode,
 )
 from dexsim.core import TASK_RETURN
 from dexsim.engine import Material, ObjectManipulator
@@ -420,7 +419,11 @@ _DEFORMABLE_BACKEND_IMPLEMENTATIONS = {
 
 @configclass
 class SimulationManagerCfg:
-    """Global robot simulation configuration."""
+    """Configure the simulation world, physics, rendering and visualization.
+
+    Pass ``num_envs`` and all subsequent parameters by keyword. Native engine
+    thread settings are managed internally.
+    """
 
     def __init__(
         self,
@@ -429,8 +432,7 @@ class SimulationManagerCfg:
         headless: bool = False,
         render_cfg: RenderCfg | None = None,
         gpu_id: int = 0,
-        thread_mode: ThreadMode = ThreadMode.RENDER_SHARE_ENGINE,
-        cpu_num: int = 1,
+        *,
         num_envs: int = 1,
         arena_space: float = 5.0,
         enable_entity_gizmo: bool = True,
@@ -467,8 +469,6 @@ class SimulationManagerCfg:
         self.web = web
         self.render_cfg = RenderCfg() if render_cfg is None else render_cfg
         self.gpu_id = gpu_id
-        self.thread_mode = thread_mode
-        self.cpu_num = cpu_num
         self.num_envs = num_envs
         self.arena_space = arena_space
         self.arena_collision_policy = arena_collision_policy
@@ -583,16 +583,6 @@ class SimulationManagerCfg:
     
     Note: it will affect the gpu physics device if using gpu physics.
     """
-
-    thread_mode: ThreadMode = ThreadMode.RENDER_SHARE_ENGINE
-    """The threading mode for the simulation engine.
-    
-    - RENDER_SHARE_ENGINE: The rendering thread shares the same thread with the simulation engine.
-    - RENDER_SCENE_SHARE_ENGINE: The rendering thread and scene update thread share the same thread with the simulation engine.
-    """
-
-    cpu_num: int = 1
-    """The number of CPU threads to use for the simulation engine."""
 
     num_envs: int = 1
     """The number of parallel environments (arenas) to simulate."""
@@ -1643,12 +1633,13 @@ class SimulationManager:
         win_config = dexsim.WindowsConfig()
         win_config.width = sim_config.width
         win_config.height = sim_config.height
-        world_config.cpu_num = sim_config.cpu_num
+        # Keep DexSim's native thread mode and pin the CPU budget to one.
+        # Leaving cpu_num at zero would auto-size it from the host.
+        world_config.cpu_num = 1
         world_config.win_config = win_config
         world_config.open_windows = not sim_config.headless
         self.is_window_opened = not sim_config.headless
         world_config.backend = Backend.VULKAN
-        world_config.thread_mode = sim_config.thread_mode
         world_config.cache_path = str(self._material_cache_dir)
 
         if sim_config.visualization.backend == "dexsim-web":
