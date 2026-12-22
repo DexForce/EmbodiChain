@@ -1,0 +1,373 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""CLI for isolated Task Program debugging and independent evaluation."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from random import SystemRandom
+import shutil
+import sys
+import tempfile
+import time
+
+from ._codex import (
+    DEFAULT_EFFORT,
+    DEFAULT_MODEL,
+    DEFAULT_SERVICE_TIER,
+    SKILL,
+    find_codex_binary,
+    run_native,
+)
+from ._evaluator import (
+    DEFAULT_LOCK_PATH,
+    SimBridge,
+    evaluate_independent,
+    seed_validated_grasp_cache,
+)
+from ._isolate import DEFAULT_ADMIT_GIB, DEFAULT_STOP_GIB, check, child, sandbox
+from ._workspace import audit_submission, review_candidate, stage_workspace
+
+__all__: list[str] = []
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_SKILL_DIR = REPO_ROOT / ".agents" / "skills" / SKILL
+DEFAULT_DATA_ROOT = Path.home() / ".cache" / "embodichain_data"
+DEFAULT_AUTH_PATH = Path.home() / ".codex" / "auth.json"
+
+
+def _parse_seeds(raw: str | None, dev_seed: int) -> tuple[int, ...]:
+    if raw is None:
+        sampled = SystemRandom().sample(range(2**31), 3)
+        return tuple(seed for seed in sampled if seed != dev_seed)[:2]
+    seeds = tuple(int(item) for item in raw.split(",") if item.strip())
+    if dev_seed in seeds or len(set(seeds)) != len(seeds):
+        raise ValueError(
+            "Confirmation seeds must be distinct and exclude the development seed"
+        )
+    return seeds
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    fault_spec = (
+        json.loads(Path(args.fault_file).read_text(encoding="utf-8"))
+        if args.fault_file
+        else None
+    )
+    confirm_seeds = _parse_seeds(args.confirm_seeds, args.seed)
+    output_dir = Path(args.output).resolve()
+    job = stage_workspace(
+        Path(args.deployment),
+        output_dir,
+        repo_root=REPO_ROOT,
+        skill_dir=Path(args.skill_dir).resolve(),
+        dev_seed=args.seed,
+        confirm_seeds=confirm_seeds,
+        blind_mask=args.blind_mask,
+        fault_spec=fault_spec,
+    )
+
+    binary = find_codex_binary(Path(args.codex_bin) if args.codex_bin else None)
+    auth = Path(args.auth_json).expanduser().resolve(strict=True)
+    service_tier = "priority" if args.fast else args.service_tier
+    cache_root = output_dir
+    if args.cache_dir:
+        parent = Path(args.cache_dir).resolve()
+        parent.mkdir(parents=True, exist_ok=True)
+        cache_root = Path(tempfile.mkdtemp(prefix="tp-", dir=parent))
+    sim_cache_dir = cache_root / "sim_cache"
+    eval_cache_dir = cache_root / "eval_cache"
+    grasp_seed = (
+        Path(args.grasp_cache_seed).expanduser().resolve()
+        if args.grasp_cache_seed
+        else None
+    )
+    seed_validated_grasp_cache(grasp_seed, sim_cache_dir)
+    seed_validated_grasp_cache(grasp_seed, eval_cache_dir)
+    stats: dict = {}
+    started = time.monotonic()
+    deadline = started + args.wall_seconds
+
+    bridge = SimBridge(
+        job,
+        repo_root=REPO_ROOT,
+        data_root=Path(args.data_root).expanduser().resolve(),
+        cache_dir=sim_cache_dir,
+        dev_seed=args.seed,
+        device=args.device,
+        disable_sensor=not args.enable_sensor,
+        per_call_timeout_s=args.sim_timeout,
+        lock_paths=(Path(args.lock_path),),
+        admit_gib=args.admit_gib,
+        stop_gib=args.stop_gib,
+        min_gpu_free_mib=args.min_gpu_mib,
+        stats=stats,
+        deadline=deadline,
+    )
+
+    prompt = (
+        f"Use ${SKILL}. Read /job/TASK_BRIEF.md and debug /job/task.yaml so it passes "
+        f"the full unmodified Task Program run via sim_python(args=[]), with clean margin "
+        f"for unseen seeds. Edit only /job/editable/integration.yaml and/or "
+        f"/job/editable/execution_policy.yaml. Keep all frozen contracts, validators, and "
+        f"acceptance rules intact. Budget: {args.max_sim_calls} sim_python calls, "
+        f"{args.wall_seconds:g} seconds total. Reserve time for a final stock run."
+    )
+
+    agent_error: str | None = None
+    try:
+        run_native(
+            job.work_dir,
+            REPO_ROOT,
+            output_dir,
+            binary,
+            auth,
+            prompt,
+            bridge,
+            lambda: check(started, args.wall_seconds, stats, stop_gib=args.stop_gib),
+            stats,
+            model=args.model,
+            effort=args.effort,
+            service_tier=service_tier,
+            stop_usd=args.stop_usd,
+            max_sim_calls=args.max_sim_calls,
+            deadline=deadline,
+            masked_paths=job.masked_paths,
+        )
+    except Exception as err:
+        agent_error = f"{type(err).__name__}: {err}"
+
+    agent_wall_s = round(time.monotonic() - started, 3)
+    integrity = audit_submission(output_dir)
+
+    independent = None
+    status = "failed"
+    dev_pass = bool(
+        agent_error is None
+        and stats.get("best_stock_score", (False,))[0]
+        and stats.get("best_stock_hashes") == integrity["submitted_hashes"]
+    )
+    if not integrity["passed"]:
+        status = "rejected_integrity"
+    elif agent_error is None and not args.skip_eval:
+        eval_seeds = (args.seed, *confirm_seeds)
+        independent = evaluate_independent(
+            output_dir,
+            repo_root=REPO_ROOT,
+            data_root=Path(args.data_root).expanduser().resolve(),
+            cache_dir=eval_cache_dir,
+            seeds=eval_seeds,
+            device=args.device,
+            disable_sensor=not args.enable_sensor,
+            per_seed_timeout_s=args.sim_timeout,
+            lock_paths=(Path(args.lock_path),),
+            admit_gib=args.admit_gib,
+            stop_gib=args.stop_gib,
+            min_gpu_free_mib=args.min_gpu_mib,
+        )
+        status = "verified" if dev_pass and independent["all_passed"] else "failed"
+    elif agent_error is None:
+        status = "completed_unverified"
+
+    report = {
+        "schema": "task-program-agent-report/v2",
+        "status": status,
+        "deployment": str(job.selector_source),
+        "blind_mask": args.blind_mask,
+        "fault_id": fault_spec.get("id") if fault_spec else None,
+        "model": args.model,
+        "effort": args.effort,
+        "service_tier": stats.get("active_service_tier") or service_tier,
+        "agent_wall_s": agent_wall_s,
+        "agent_error": agent_error,
+        "agent_stats": stats,
+        "submitted_stock_passed": dev_pass,
+        "integrity": {k: v for k, v in integrity.items() if k != "diffs"},
+        "independent_eval": independent,
+    }
+    report_path = output_dir / "report.json"
+    report_path.write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    print(
+        json.dumps({"status": status, "report": str(report_path)}, ensure_ascii=False)
+    )
+    return 0 if status in {"verified", "completed_unverified"} else 1
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    report, _ = review_candidate(Path(args.job_dir))
+    print(
+        json.dumps(
+            {k: v for k, v in report.items() if k != "diffs"},
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+    return 0 if report["passed"] else 1
+
+
+def _cmd_smoke(args: argparse.Namespace) -> int:
+    output_dir = Path(args.output).resolve()
+    work_dir = output_dir / "job"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "frozen").mkdir(exist_ok=True)
+    (work_dir / "editable").mkdir(exist_ok=True)
+    (work_dir / "scratch").mkdir(exist_ok=True)
+    (work_dir / "task.yaml").write_text("# smoke\n", encoding="utf-8")
+    shutil.copytree(
+        Path(args.skill_dir).resolve(), work_dir / ".agents" / "skills" / SKILL
+    )
+    src = output_dir / "empty_src"
+    src.mkdir(exist_ok=True)
+
+    binary = find_codex_binary(Path(args.codex_bin) if args.codex_bin else None)
+    auth = Path(args.auth_json).expanduser().resolve(strict=True)
+    service_tier = "priority" if args.fast else args.service_tier
+    stats: dict = {}
+    started = time.monotonic()
+
+    def simulate(sim_args: list[str]) -> str:
+        if sim_args != ["scratch/probe.py"]:
+            raise ValueError(f"Expected ['scratch/probe.py'], got {sim_args!r}")
+        log = output_dir / "runs" / "smoke_probe.log"
+        with child(
+            sandbox(work_dir, gpu=False)
+            + ["--unshare-net", "--", "/usr/bin/python3", "scratch/probe.py"],
+            log,
+        ) as proc:
+            code = proc.wait(10)
+        return f"Probe exit {code}\n" + log.read_text(encoding="utf-8")[-200:]
+
+    run_native(
+        work_dir,
+        src,
+        output_dir,
+        binary,
+        auth,
+        (
+            f"Use ${SKILL}. This is an infrastructure smoke test with no robot task. "
+            "Write scratch/probe.py printing 17*13, run it using sim_python with "
+            "args ['scratch/probe.py'], and conclude with the number only."
+        ),
+        simulate,
+        lambda: check(started, 120, stats, stop_gib=args.stop_gib),
+        stats,
+        model=args.model,
+        effort=args.effort,
+        service_tier=service_tier,
+        stop_usd=args.stop_usd,
+    )
+    (output_dir / "stats.json").write_text(
+        json.dumps(stats, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    print(json.dumps(stats, ensure_ascii=False))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m embodichain.gen_sim.task_program_agent",
+        description="Native Codex harness for isolated Task Program debugging and verification.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def add_common_codex(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--model", default=DEFAULT_MODEL)
+        p.add_argument("--effort", default=DEFAULT_EFFORT)
+        p.add_argument(
+            "--service-tier",
+            default=DEFAULT_SERVICE_TIER,
+            help="Codex speed tier: priority (Fast), ultrafast, or default.",
+        )
+        p.add_argument(
+            "--fast",
+            action="store_true",
+            help="Shorthand for --service-tier priority (Codex Fast mode).",
+        )
+        p.add_argument(
+            "--stop-usd",
+            type=float,
+            default=None,
+            help="Optional advisory spend cutoff in USD (default: unlimited for local Codex).",
+        )
+        p.add_argument("--codex-bin", default=None)
+        p.add_argument("--auth-json", default=str(DEFAULT_AUTH_PATH))
+        p.add_argument("--skill-dir", default=str(DEFAULT_SKILL_DIR))
+        p.add_argument("--stop-gib", type=float, default=DEFAULT_STOP_GIB)
+
+    run_p = sub.add_parser(
+        "run", help="Stage one Task Program job, run native Codex, and verify."
+    )
+    add_common_codex(run_p)
+    run_p.add_argument(
+        "--deployment", required=True, help="Path to task.<embodiment>.yaml"
+    )
+    run_p.add_argument("--output", required=True, help="Fresh output directory")
+    run_p.add_argument("--seed", type=int, default=0)
+    run_p.add_argument(
+        "--confirm-seeds",
+        help="Comma-separated confirmation seeds (default: two private random seeds)",
+    )
+    run_p.add_argument(
+        "--blind-mask", action="store_true", help="Mask target task dir under /src"
+    )
+    run_p.add_argument("--fault-file", default=None, help="JSON fault-injection spec")
+    run_p.add_argument("--data-root", default=str(DEFAULT_DATA_ROOT))
+    run_p.add_argument("--cache-dir", default=None)
+    run_p.add_argument(
+        "--grasp-cache-seed",
+        default=None,
+        help="Optional directory of precomputed validated grasp *.pt files to seed into sim/eval caches.",
+    )
+    run_p.add_argument(
+        "--device", default=None, help="Override simulator device (default: cpu/cuda:0)"
+    )
+    run_p.add_argument("--enable-sensor", action="store_true")
+    run_p.add_argument("--wall-seconds", type=float, default=1200.0)
+    run_p.add_argument("--sim-timeout", type=float, default=360.0)
+    run_p.add_argument("--max-sim-calls", type=int, default=25)
+    run_p.add_argument("--lock-path", default=str(DEFAULT_LOCK_PATH))
+    run_p.add_argument("--admit-gib", type=float, default=DEFAULT_ADMIT_GIB)
+    run_p.add_argument("--min-gpu-mib", type=int, default=2048)
+    run_p.add_argument("--skip-eval", action="store_true")
+    run_p.set_defaults(handler=_cmd_run)
+
+    audit_p = sub.add_parser("audit", help="Re-run offline submission integrity audit.")
+    audit_p.add_argument("--job-dir", required=True)
+    audit_p.set_defaults(handler=_cmd_audit)
+
+    smoke_p = sub.add_parser(
+        "smoke", help="Run a lightweight native Codex + bwrap smoke test."
+    )
+    add_common_codex(smoke_p)
+    smoke_p.add_argument("--output", required=True)
+    smoke_p.set_defaults(handler=_cmd_smoke)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.handler(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
