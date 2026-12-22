@@ -13,6 +13,12 @@ Compare two collection rules
    python -m scripts.tutorials.advanced.imitation bc --output offline
    python -m scripts.tutorials.advanced.imitation standard --output rounds
 
+To work outside the checkout, save
+:download:`imitation.py <../../../../scripts/tutorials/advanced/imitation.py>`
+and :download:`panda.py <../../../../scripts/tutorials/advanced/panda.py>`
+in one directory. Run the same commands with ``python imitation.py`` in place of
+``python -m scripts.tutorials.advanced.imitation``.
+
 Behavior cloning (BC) gathers all expert trajectories before fitting.
 DAgger alternates between collection and training. The probability that
 the teacher drives falls from 1 to 0.5 to 0 over three rounds.
@@ -29,6 +35,18 @@ Column zero holds the measured joint error. The other seven columns
 provide reference angles. Compare the bounded correction with
 :doc:`../learning/supervised`. The robot expects absolute drive targets,
 so the teacher adds the correction to the measured angle.
+
+Train in rounds
+---------------
+
+``DaggerTrainer`` collects a group of episodes, adds the expert labels to
+the dataset, then updates the student. The next round runs the new policy.
+
+.. literalinclude:: ../../../../scripts/tutorials/advanced/imitation.py
+   :language: python
+   :start-at: cfg = DaggerCfg(
+   :end-at: DaggerTrainer(cfg,
+   :dedent: 8
 
 Try it yourself
 ---------------

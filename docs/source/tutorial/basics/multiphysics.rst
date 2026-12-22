@@ -29,12 +29,17 @@ The script needs no renderer or video encoder.
 
    python -m scripts.tutorials.basics.multiphysics
 
+:download:`Download multiphysics.py <../../../../scripts/tutorials/basics/multiphysics.py>`
+and run ``python multiphysics.py`` in the download directory.
+
 Build the scene
 ---------------
 
 The script builds a single sheet from triangles and a solid cube from
 tetrahedra. The beam and platform are ordinary static rigid bodies.
-Declare the two deformable objects before calling ``prepare()``.
+The local ``cloth_model()`` and ``gel_model()`` functions generate mesh
+geometry. In ``build_scene()``, pass each model to
+``sim.add_deformable_object()`` before calling ``sim.prepare()``.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/multiphysics.py
    :language: python
@@ -61,7 +66,9 @@ extent, which also depends on orientation.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/multiphysics.py
    :language: python
-   :pyobject: measure
+   :start-at: sim_cfg = SimulationManagerCfg(
+   :end-before: if __name__
+   :dedent: 4
 
 This scene uses a 60 Hz physics clock. After 180 steps the reset restores
 the gel's node positions while the counter stays at 180.
@@ -87,6 +94,12 @@ The gel has a side length of 110 mm. Double Young's modulus from 12,000 to
 
    .. literalinclude:: ../../../../scripts/tutorials/basics/multiphysics.py
       :language: python
+
+.. dropdown:: Newton solver and contact settings
+
+   .. literalinclude:: ../../../../scripts/tutorials/basics/multiphysics.py
+      :language: python
+      :pyobject: physics_config
 
 .. dropdown:: How to build the rigid supports, cloth and gel
 

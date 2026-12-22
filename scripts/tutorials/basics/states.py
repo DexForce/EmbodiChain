@@ -20,22 +20,55 @@ from __future__ import annotations
 
 import torch
 
-from embodichain.lab.sim.objects import RigidObject
-from scripts.tutorials.basics.scene import add_tabletop, make_sim
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import (
+    NewtonPhysicsCfg,
+    NewtonRigidBodyMaterialCfg,
+    RenderCfg,
+    RigidBodyPhysicsCfg,
+    RigidObjectCfg,
+)
+from embodichain.lab.sim.shapes import CubeCfg
 
+TABLE_Z = 0.40
+SIDE = 0.05
 
-def launch(cube: RigidObject) -> None:
-    """Change horizontal speed without changing the starting pose."""
-    cube.set_velocity(lin_vel=torch.tensor([[0.4, 0.0, 0.0]]))
+TABLE_CFG = RigidObjectCfg(
+    uid="table",
+    body_type="static",
+    shape=CubeCfg(size=[1.2, 1.0, 0.04]),
+    init_pos=[0.3, 0.0, TABLE_Z - 0.02],
+    attrs=RigidBodyPhysicsCfg(
+        material_props=NewtonRigidBodyMaterialCfg(dynamic_friction=0.1)
+    ),
+)
+CUBE_CFG = RigidObjectCfg(
+    uid="cube",
+    body_type="dynamic",
+    shape=CubeCfg(size=[SIDE] * 3),
+    init_pos=[0.5, 0.1, TABLE_Z + 0.20],
+)
+LAUNCH_SPEED = 0.4
 
 
 def main() -> None:
     """Compare horizontal travel before contact with speed times duration."""
-    with make_sim() as sim:
-        cube = add_tabletop(sim)
+    sim_cfg = SimulationManagerCfg(
+        headless=True,
+        startup_summary="off",
+        enable_ground_plane=False,
+        physics_cfg=NewtonPhysicsCfg(
+            device="cpu", physics_dt=0.01, use_cuda_graph=False
+        ),
+        render_cfg=RenderCfg(renderer="no-render"),
+    )
+    with SimulationManager(sim_cfg) as sim:
+        sim.add_rigid_object(cfg=TABLE_CFG)
+        cube = sim.add_rigid_object(cfg=CUBE_CFG)
         sim.prepare()
+
         start = cube.get_local_pose().clone()
-        launch(cube)
+        cube.set_velocity(lin_vel=torch.tensor([[LAUNCH_SPEED, 0.0, 0.0]]))
         sim.update(step=10)
         dx = cube.get_local_pose()[0, 0] - start[0, 0]
         print(f"After {sim.simulation_time:.2f} s: dx = {dx.item():.3f} m")

@@ -20,52 +20,63 @@ the cube is 0.05 m tall. What should the **centre** height be at rest?
 Run the experiment
 ------------------
 
-Run the script from the root of your :doc:`source checkout </quick_start/install>`.
+Run from the root of your :doc:`source checkout </quick_start/install>`.
 
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.scene
 
+:download:`Download scene.py <../../../../scripts/tutorials/basics/scene.py>`
+and run ``python scene.py`` in the download directory.
+
 Expect the centre to move from 0.60 m to about **0.425 m**. The cube's
 bottom face meets the table, leaving the centre half a side above it.
 
-Build the scene
----------------
+Describe the two bodies
+-----------------------
 
-The table is static. Its centre sits half a slab thickness below the surface.
-The cube is dynamic, so gravity moves it when the simulation advances.
+A ``RigidObjectCfg`` describes one body. The tabletop is 4 cm thick, so its
+centre sits 2 cm below the surface. The static table stays fixed. Gravity
+moves the dynamic cube, which starts 20 cm above the surface.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
    :language: python
-   :start-at: def add_table(
+   :start-at: TABLE_Z =
    :end-before: def main(
+   :dedent: 0
 
-Prepare, step and measure
--------------------------
+.. dropdown:: Why do both bodies use DROP_SOLREF?
 
-Call ``prepare()`` once all objects have been declared. Read the local pose
-at row zero, the first arena. The third column is the height in metres.
-One hundred 10 ms steps advance the simulation by one second.
+   The two contact surfaces share a response time of 0.0021 seconds and
+   a damping ratio of 2.0. These settings limit penetration and rebound.
+   A small overlap can still occur during impact.
+
+Create the simulation and measure the fall
+------------------------------------------
+
+``SimulationManagerCfg`` selects the physics backend, device and time step.
+Newton uses DexUni by default. The CPU can advance this scene without
+a camera or window. Each 10 ms step contains ten 1 ms solver substeps.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
    :language: python
-   :pyobject: main
+   :start-at: sim_cfg = SimulationManagerCfg(
+   :end-at: sim.prepare()
+   :dedent: 4
 
-.. dropdown:: How the CPU simulation is configured
+Call ``sim.add_rigid_object()`` for each configuration. Keep the returned
+cube handle so you can read its position after ``sim.prepare()``.
+In ``get_local_pose()[0, 2]``, row zero selects the first arena and column
+two selects Z. One hundred steps advance the simulation by one second.
 
-   The shared ``make_sim()`` helper returns a ``SimulationManager`` with a fixed
-   time step. Read the cube pose inside ``with make_sim() as sim:``. Leaving
-   the block closes this simulation, even if a step raises an exception.
+.. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
+   :language: python
+   :start-at: print(f"Initial height
+   :end-before: if __name__
+   :dedent: 8
 
-   Each 10 ms step contains ten 1 ms solver substeps. For the drop, the
-   cube and tabletop share ``DROP_SOLREF = (0.0021, 2.0)``. The first value
-   is the contact response time in seconds. The second is the damping
-   ratio. Together they limit how far the cube sinks on impact and how
-   much it rebounds. A small overlap can still occur before it settles.
-
-   .. literalinclude:: ../../../../scripts/tutorials/basics/scene.py
-      :language: python
-      :pyobject: make_sim
+Leaving the ``with`` block closes this simulation, including when a step
+raises an exception. Read the final height before leaving the block.
 
 Try it yourself
 ---------------

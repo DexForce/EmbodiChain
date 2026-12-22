@@ -12,6 +12,12 @@ Run the experiment
 
    python -m scripts.tutorials.advanced.imitation streaming --output stream-run
 
+To work outside the checkout, save
+:download:`imitation.py <../../../../scripts/tutorials/advanced/imitation.py>`
+and :download:`panda.py <../../../../scripts/tutorials/advanced/panda.py>`
+in one directory. Run
+``python imitation.py streaming --output stream-run`` in that directory.
+
 The trainer owns the collector and stops the ODS worker when ``run()``
 returns or raises. The lesson creates a separate Gym environment for
 evaluation. Its ``with gym.make(...)`` block keeps it alive for the final

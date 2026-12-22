@@ -13,6 +13,12 @@ Run the experiment
 
    python -m scripts.tutorials.advanced.imitation ods --output online-bc
 
+To work outside the checkout, save
+:download:`imitation.py <../../../../scripts/tutorials/advanced/imitation.py>`
+and :download:`panda.py <../../../../scripts/tutorials/advanced/panda.py>`
+in one directory. Run
+``python imitation.py ods --output online-bc`` in that directory.
+
 Follow one batch
 ----------------
 
@@ -23,6 +29,16 @@ The consumer archives the records and frees the ring slots for reuse.
 .. literalinclude:: ../../../../scripts/tutorials/advanced/imitation.py
    :language: python
    :pyobject: online
+
+Look for ``buffer_size=2 * panda.ARENAS``. Four arenas write one episode
+each, so the ring has space for two groups. The importable ``build_worker``
+function restores the student snapshot in the producer process.
+
+.. dropdown:: How the worker loads the student
+
+   .. literalinclude:: ../../../../scripts/tutorials/advanced/panda.py
+      :language: python
+      :pyobject: build_worker
 
 Read the result
 ---------------

@@ -10,20 +10,50 @@ Use the :ref:`official extensions <official-task-environments>`. The first run m
 Run the lesson
 --------------
 
-Use the same Panda configuration as in :doc:`control`.
+This file includes the Panda setup from :doc:`control`.
 
 .. code-block:: bash
 
    python -m scripts.tutorials.robotics.reach
 
-How it works
-------------
+:download:`Download reach.py <../../../../scripts/tutorials/robotics/reach.py>`
+and run ``python reach.py`` in the download directory.
 
-Forward kinematics (FK) gives the current flange transform. Replace its translation with the cube centre plus 25 cm, keeping its orientation. Inverse kinematics (IK) starts from the current joint angles. Check the success flag before sending commands, then recompute FK from measured joints.
+Build a flange target
+---------------------
+
+Let the cube settle. Add 0.25 m to the measured **centre** height to
+get the desired flange position. Forward kinematics (FK) converts the
+current arm angles into a 4 × 4 transform for each arena. Replacing
+``target[:, :3, 3]`` preserves the current orientation.
 
 .. literalinclude:: ../../../../scripts/tutorials/robotics/reach.py
    :language: python
-   :pyobject: reach
+   :start-at: sim.update(step=100)
+   :end-at: target[:, :3, 3] = goals
+   :dedent: 8
+
+Solve and check the motion
+---------------------------
+
+Inverse kinematics (IK) starts from the current joint angles. Check
+the success mask before sending the solution to the drives.
+
+.. literalinclude:: ../../../../scripts/tutorials/robotics/reach.py
+   :language: python
+   :start-at: success, angles = robot.compute_ik
+   :end-at: sim.update(step=150)
+   :dedent: 8
+
+Use FK again with the **measured** angles after stepping. This checks
+where the flange actually moved. The CPU run ended about 2.1 mm from
+the goal.
+
+.. literalinclude:: ../../../../scripts/tutorials/robotics/reach.py
+   :language: python
+   :start-at: measured = robot.compute_fk
+   :end-before: if __name__
+   :dedent: 8
 
 Try it yourself
 ---------------

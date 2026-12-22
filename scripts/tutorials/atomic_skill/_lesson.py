@@ -28,7 +28,7 @@ from embodichain.cli.sim import add_sim_args_to_parser, _demo_device_kwargs
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.atomic_skills import (
     AtomicSkillEngine,
-    CompiledTrajectory,
+    ResolvedSkillRequest,
     PlanningContext,
     SkillInvocation,
     TimedTrajectory,
@@ -139,20 +139,16 @@ def prepare_viewer(sim: SimulationManager, args: argparse.Namespace) -> bool:
     return wait
 
 
-def compile_skills(
+def prepared_requests(
     engine: AtomicSkillEngine,
     invocations: tuple[SkillInvocation, ...],
     context: PlanningContext,
-) -> CompiledTrajectory:
-    """Prepare grasp labels before each skill uses its projected scene state."""
-
-    def requests():
-        for invocation in invocations:
-            request = engine.resolve(invocation)
-            prepare_grasp_request(request, engine.grasp_pose_generators, context)
-            yield request
-
-    return engine.compile(requests(), context)
+) -> Iterator[ResolvedSkillRequest]:
+    """Prepare grasp labels lazily as the compiler requests each skill."""
+    for invocation in invocations:
+        request = engine.resolve(invocation)
+        prepare_grasp_request(request, engine.grasp_pose_generators, context)
+        yield request
 
 
 def replay(

@@ -3,7 +3,9 @@ Robotics
 
 Use the table and cube from :doc:`../basics/scene` as a workspace.
 Start by reading seven joint angles. Finish by moving four arms to
-different targets in a single batched command.
+different targets in a single batched command. Each script declares its
+own table, cube and robot. You can start with any lesson once the SDK
+and official extensions are installed.
 
 .. grid:: 1 1 2 2
    :gutter: 3

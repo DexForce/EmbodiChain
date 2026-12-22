@@ -4,6 +4,10 @@ Tutorials
 Start with a falling cube. Learn to build a scene, change its state and run
 several experiments at once. Then choose a project that fits your work.
 
+Each Fundamentals and Robotics page includes a **standalone Python file**.
+Install the :doc:`SDK </quick_start/install>` once, download a lesson and
+run it directly. You can also follow the module commands from a checkout.
+
 .. grid:: 1 1 2 2
    :gutter: 3
 

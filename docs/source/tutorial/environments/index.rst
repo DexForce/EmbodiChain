@@ -23,6 +23,19 @@ Define a task
    Edit an existing program </overview/task_program/quickstart>
    Bind a program to a robot <../task_program>
 
+For a runnable bridge from a program to a Gym episode, install the
+official extensions and run the following from a checkout.
+
+.. code-block:: bash
+
+   python scripts/tutorials/gym/simple_task_program.py --headless --seed 7
+
+The UR10 should return within 20 mm of its starting position. Compare
+``completed`` with ``accepted``. The first reports execution and the second
+checks the measured result.
+
+:download:`Download simple_task_program.py <../../../../scripts/tutorials/gym/simple_task_program.py>`
+
 For direct control of a grasp or handover, see
 :doc:`../manipulation/index`. Once you have a working episode,
 :doc:`record and replay it <../data/record>`.

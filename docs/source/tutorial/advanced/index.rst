@@ -14,8 +14,12 @@ model is part of a learning system.
    fk
    dynamics
 
-**Before the first three labs** — Review :doc:`../learning/supervised`
-and :doc:`../robotics/parallel`. Use a Linux environment with the SDK,
+Run any of the first three labs independently. They use two files.
+``imitation.py`` selects the collection rule and trains the policy.
+``panda.py`` defines the task, expert and student. The ODS worker imports
+its factory from this module in a separate process.
+
+Use a Linux environment with the SDK,
 DexSim and matching :ref:`extensions <official-task-environments>`.
 The Panda exercises use Newton with DexUni on CPU for both collection
 and evaluation. They need no camera or training dataset.

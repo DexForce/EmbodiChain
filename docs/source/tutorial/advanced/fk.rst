@@ -11,6 +11,9 @@ Run the experiment
 
    python -m scripts.tutorials.advanced.fk
 
+:download:`Download fk.py <../../../../scripts/tutorials/advanced/fk.py>`
+and run ``python fk.py`` in the download directory.
+
 Trace the gradient
 ------------------
 

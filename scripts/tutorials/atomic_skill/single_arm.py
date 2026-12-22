@@ -21,12 +21,7 @@ This walkthrough exposes the typed application code that composes those skills.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+import argparse
 
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
@@ -38,7 +33,6 @@ from embodichain.lab.sim.atomic_skills import (
     create_simulation_atomic_skill_engine,
 )
 from embodichain.lab.sim import SimulationManager
-import argparse
 from embodichain.extensions.robots._manipulation.contacts import (
     broadcast_waypoint_pose_batch,
     create_antipodal_semantics,
@@ -47,21 +41,19 @@ from embodichain.extensions.robots._manipulation.contacts import (
 from embodichain.extensions.robots._manipulation.gripper_geometry import (
     get_hand_open_close_qpos,
 )
-from scripts.tutorials.atomic_skill._lesson import (
-    compile_skills,
-    lesson_parser,
-    make_motion,
-    prepare_viewer,
-    replay,
-    skill_scene,
-)
-from scripts.tutorials.atomic_skill import _pick as scene
+
+if __package__:
+    from . import _lesson as lesson
+    from . import _pick as scene
+else:
+    import _lesson as lesson
+    import _pick as scene
 
 
 def main() -> None:
     """Build the scene, bind one arm/hand, compile two goals, and play the result."""
-    args = lesson_parser("Pick up and place a cube.").parse_args()
-    with skill_scene(args) as sim:
+    args = lesson.lesson_parser("Pick up and place a cube.").parse_args()
+    with lesson.skill_scene(args) as sim:
         exercise(sim, args)
 
 
@@ -77,7 +69,7 @@ def exercise(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # -- Resources --
     engine = create_simulation_atomic_skill_engine(
-        motion_generator=make_motion(robot, args.planner),
+        motion_generator=lesson.make_motion(robot, args.planner),
         scene_entities=(obj,),
         control_profiles={
             "eef": ControlPartCommandProfile.joint_positions(
@@ -116,16 +108,17 @@ def exercise(sim: SimulationManager, args: argparse.Namespace) -> None:
     )
 
     # -- Planning --
-    wait = prepare_viewer(sim, args)
+    wait = lesson.prepare_viewer(sim, args)
     context = engine.initial_context(control_dt=sim.sim_config.physics_dt)
-    compiled = compile_skills(engine, (pick, place), context)
+    requests = lesson.prepared_requests(engine, (pick, place), context)
+    compiled = engine.compile(requests, context)
     if not bool(compiled.plan_success.all()):
         raise RuntimeError("The single-arm walkthrough could not plan both skills.")
 
     # -- Playback --
     # compile() projects the PickUp attachment for planning Place. Actual
     # physical grasp/release happens only when the host plays these commands.
-    replay(
+    lesson.replay(
         sim,
         robot,
         compiled.trajectory,

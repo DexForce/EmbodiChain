@@ -10,12 +10,15 @@ Build a Gymnasium loop around a UR10. The script samples commands near
 a starting pose and moves a visual target. You will inspect the observation
 returned by ``step()`` before introducing a policy.
 
-**Expected result** — Ten episodes of 100 control steps, with step counts
-and throughput printed after each episode.
+Expect ten episodes of 100 control steps. Each prints the first measured
+cube position in metres and the number of steps per second.
 
 .. code-block:: bash
 
    python scripts/tutorials/gym/random_reach.py --headless
+
+:download:`Download random_reach.py <../../../scripts/tutorials/gym/random_reach.py>`
+and run ``python random_reach.py --headless`` in the download directory.
 
 Declare the robot
 -----------------
@@ -42,28 +45,31 @@ random joint commands near the initial pose. It does not train a policy.
    :end-at: return obs
    :dedent: 4
 
+Run the Gym loop
+----------------
+
+The environment owns the simulation. ``gym.make()`` opens it, ``reset()``
+starts an episode, and ``step()`` advances it by one control interval.
+Leaving the block releases the environment and simulation together.
+
+.. literalinclude:: ../../../scripts/tutorials/gym/random_reach.py
+   :language: python
+   :start-at: with gym.make(
+   :end-at: print("Cube positions
+   :dedent: 4
+
 Try it yourself
 ---------------
 
-Uncomment the assignment in ``_extend_obs`` and print
-``obs["cube_position"].shape`` after the first step. Compare one arena with
-``--num-envs 4``. You should see one XYZ row per arena. Move the readout
-before the next call to ``step()`` and check that it still describes the same
-observation.
+Run with ``--num-envs 4``. How many XYZ rows do you expect in
+``obs["cube_position"]``? Which axis changes when you double the
+number of arenas?
 
-Move the observation into configuration
----------------------------------------
+.. dropdown:: Check your prediction
 
-When several tasks need the same observation, declare a manager term.
-This W1 example adds a fork pose under a user-selected key.
-
-.. literalinclude:: ../../../scripts/tutorials/gym/modular_env.py
-   :language: python
-   :pyobject: ObsCfg
-
-Use ``with gym.make(...) as env:`` around the episode loop. The environment
-owns its simulation. When the block ends, Gym finishes pending writes and
-releases the simulation.
+   One row represents one arena. The tensor grows from ``(4, 3)`` to
+   ``(8, 3)``. The six UR10 joint commands belong to the action tensor.
+   Print ``action.shape`` to see the difference.
 
 .. dropdown:: Complete Gym loop
 

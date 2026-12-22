@@ -14,6 +14,9 @@ From the repository root, choose a fresh directory for the checkpoint.
 
    python -m scripts.tutorials.learning.behavior_cloning --output bc-run
 
+:download:`Download behavior_cloning.py <../../../../scripts/tutorials/learning/behavior_cloning.py>`
+and run ``python behavior_cloning.py --output bc-run`` in the download directory.
+
 Read the result
 ---------------
 
@@ -26,6 +29,19 @@ the saved learner. The simulator is never stepped in this experiment.
    :language: python
    :start-at: error = torch.linspace
    :end-before: policy = nn.Sequential
+   :dedent: 4
+
+Fit the policy
+--------------
+
+``SupervisedLearner`` connects the network, loss and optimizer.
+``SupervisedTrainer`` draws minibatches from the fixed source and runs
+the requested updates. Use the same probe before and after ``fit()``.
+
+.. literalinclude:: ../../../../scripts/tutorials/learning/behavior_cloning.py
+   :language: python
+   :start-at: policy = nn.Sequential
+   :end-before: if __name__
    :dedent: 4
 
 Try it yourself

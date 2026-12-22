@@ -129,7 +129,6 @@ class RandomReachEnv(BaseEnv):
     def _prepare_scene(self, **kwargs) -> None:
         size = 0.03
         # Create a kinematic cube object without collision.
-        # Currently, we use this workaround for visualization purposes.
         self.cube: RigidObject = self.sim.add_rigid_object(
             cfg=RigidObjectCfg(
                 uid="cube",
@@ -155,23 +154,15 @@ class RandomReachEnv(BaseEnv):
         return action
 
     def _extend_obs(self, obs: EnvObs, **kwargs) -> EnvObs:
-        # You can also use `cube = self.sim.get_rigid_object("cube")` to access obj.
-        # obs["cube_position"] = self.cube.get_local_pose()[:, :3]
+        obs["cube_position"] = self.cube.get_local_pose()[:, :3]
         return obs
 
 
 if __name__ == "__main__":
-    import argparse
     import time
 
-    from embodichain.cli.sim import (
-        add_sim_args_to_parser,
-        add_seed_arg_to_parser,
-        resolve_seed,
-    )
     from embodichain.lab.visualization import visualization_cfg_from_args
 
-    parser = build_parser()
     args = _cli_args
     seed = resolve_seed(args.seed)
     print(f"[INFO]: Environment seed: {seed}", flush=True)
@@ -186,48 +177,21 @@ if __name__ == "__main__":
         physics_cfg=args.physics,
         visualization=visualization_cfg_from_args(args),
     ) as env:
+        home = torch.as_tensor(
+            env.unwrapped.robot_init_qpos,
+            dtype=torch.float32,
+            device=env.unwrapped.device,
+        ).expand(args.num_envs, -1)
         for episode in range(10):
-            print("Episode:", episode)
-            env.reset()
-            start_time = time.time()
-            total_steps = 0
+            obs, info = env.reset()
+            start = time.perf_counter()
+            for step in range(100):
+                # Sample each joint within 0.1 rad of its initial angle.
+                action = home + 0.2 * torch.rand_like(home) - 0.1
+                obs, reward, terminated, truncated, info = env.step(action)
+                if step == 0:
+                    print("Cube positions (m)", obs["cube_position"])
 
-            for i in range(100):
-                action = env.action_space.sample()
-                action = torch.as_tensor(
-                    action, dtype=torch.float32, device=env.get_wrapper_attr("device")
-                )
-
-                init_pose = env.unwrapped.robot_init_qpos
-                init_pose = (
-                    torch.as_tensor(
-                        init_pose,
-                        dtype=torch.float32,
-                        device=env.get_wrapper_attr("device"),
-                    )
-                    .unsqueeze_(0)
-                    .repeat(env.get_wrapper_attr("num_envs"), 1)
-                )
-                action = (
-                    init_pose
-                    + torch.rand_like(
-                        action,
-                        dtype=torch.float32,
-                        device=env.get_wrapper_attr("device"),
-                    )
-                    * 0.2
-                    - 0.1
-                )
-
-                obs, reward, done, truncated, info = env.step(action)
-                total_steps += env.get_wrapper_attr("num_envs")
-
-            end_time = time.time()
-            elapsed_time = end_time - start_time
-            if elapsed_time > 0:
-                fps = total_steps / elapsed_time
-                print(f"Total steps: {total_steps}")
-                print(f"Elapsed time: {elapsed_time:.2f} seconds")
-                print(f"FPS: {fps:.2f}")
-            else:
-                print("Elapsed time is too short to calculate FPS.")
+            elapsed = time.perf_counter() - start
+            steps = 100 * args.num_envs
+            print(f"Episode {episode}: {steps} steps, {steps / elapsed:.2f} FPS")

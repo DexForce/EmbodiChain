@@ -32,7 +32,11 @@ from embodichain.extensions.robots._manipulation.contacts import (
 from embodichain.extensions.robots._manipulation.dual import (
     create_dual_tutorial_robot_cfg,
 )
-from scripts.tutorials.atomic_skill._lesson import lesson_parser
+
+if __package__:
+    from ._lesson import lesson_parser
+else:
+    from _lesson import lesson_parser
 
 VERTICAL_OBJECT_MESH_PATH = "SodaCan/simple_cola_can.obj"
 HORIZONTAL_OBJECT_MESH_PATH = "CoordinatedPlacementAndPickment/pencil.glb"

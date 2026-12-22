@@ -9,6 +9,10 @@ Run from a checkout. The first grasp validation can take several minutes.
 
    python scripts/tutorials/atomic_skill/single_arm.py --headless --renderer no-render --device cpu --n_sample 64
 
+The walkthrough keeps gripper geometry in ``_pick.py`` and optional viewer
+and replay code in ``_lesson.py``. The steps below show how the script
+binds the robot, constructs two goals and compiles a trajectory.
+
 Bind a participant
 ------------------
 
@@ -18,7 +22,7 @@ the tool geometry and the open and closed positions.
 
 .. literalinclude:: ../../../scripts/tutorials/atomic_skill/single_arm.py
    :language: python
-   :start-at: binding = {
+   :start-at: engine = create_simulation_atomic_skill_engine(
    :end-before: # -- Planning --
    :dedent: 4
 
@@ -34,6 +38,13 @@ physics and shows whether the object actually stayed in the hand.
    :start-at: context = engine.initial_context
    :end-before: # -- Playback --
    :dedent: 4
+
+The helper yields one resolved request at a time. This lets the compiler
+project the result of one skill before requesting the next.
+
+.. literalinclude:: ../../../scripts/tutorials/atomic_skill/_lesson.py
+   :language: python
+   :pyobject: prepared_requests
 
 .. _atomic-embodiment-switching:
 

@@ -16,22 +16,36 @@ Run the inspection script from the repository root.
 
    python -m scripts.tutorials.robotics.robot
 
-How it works
-------------
+:download:`Download robot.py <../../../../scripts/tutorials/robotics/robot.py>`
+and run ``python robot.py`` in the download directory.
 
-The base sits on the table surface. Select the original Panda explicitly. The default Franka model is FR3. The bare arm ends at the flange and has no finger joints.
+Mount the arm
+-------------
+
+``FrankaCfg`` defaults to FR3. Select the bare Panda explicitly and set
+the base height to the tabletop height. The wrist joints have lower
+torque limits, so they use lower stiffness and damping. Keep the handle
+returned by ``sim.add_robot()``.
 
 .. literalinclude:: ../../../../scripts/tutorials/robotics/robot.py
    :language: python
-   :pyobject: add_arm
+   :start-at: robot_cfg = FrankaCfg
+   :end-at: sim.prepare()
+   :dedent: 8
 
-After preparation, select the arm columns by control group. The first
-dimension of the result counts arenas, even with a single robot.
+Read seven joint angles
+-----------------------
+
+``get_joint_ids("arm")`` gives the column indices in control-group order.
+Select these columns for every arena with ``[:, joints]``. One arena and
+seven joints give a tensor of shape ``(1, 7)``. The bare arm ends at the
+flange and has no finger joints.
 
 .. literalinclude:: ../../../../scripts/tutorials/robotics/robot.py
    :language: python
    :start-at: joints = robot.get_joint_ids
-   :end-at: print("Angles (rad)"
+   :end-before: if __name__
+   :dedent: 8
 
 Try it yourself
 ---------------

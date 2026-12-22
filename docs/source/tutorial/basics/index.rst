@@ -62,15 +62,19 @@ Getting started
 ---------------
 
 Install the :doc:`core SDK from source </quick_start/install>` and run the
-lessons from the repository root. The first four run headlessly on CPU with
-Newton and DexUni. They use simple shapes and require no asset downloads or
-official extensions.
+lessons from the repository root. Each file includes its own scene and
+configuration. The first four run headlessly on CPU with Newton and DexUni.
+They use simple shapes and require no asset downloads or official extensions.
 
 .. code-block:: bash
 
    python -m scripts.tutorials.basics.scene
 
-The first cube should settle near **0.425 m**. Each lesson runs independently.
+The first cube should settle near **0.425 m**. Look for the same sequence
+in each file. Declare objects inside ``with SimulationManager(sim_cfg)``,
+call ``sim.prepare()``, then advance time with ``sim.update()``. The context
+closes the simulation when you leave the block.
+
 Predict a result, run the script, then change one input to test your prediction.
 
 .. dropdown:: Record your own experiment

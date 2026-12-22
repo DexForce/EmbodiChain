@@ -24,13 +24,22 @@ FFmpeg, Pillow and DejaVu Sans. The lessons themselves need no video tools.
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image
+import torch
 
-from embodichain.lab.sim.cfg import LightCfg
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import (
+    LightCfg,
+    NewtonPhysicsCfg,
+    RenderCfg,
+    RigidObjectCfg,
+)
+from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.sensors import CameraCfg
 from scripts.tutorials.basics import (
     scene,
@@ -40,6 +49,20 @@ from scripts.tutorials.basics import (
     multiphysics as multi,
 )
 from docs.scripts._lesson_video import encode
+
+
+def _colored(cfg: RigidObjectCfg) -> RigidObjectCfg:
+    """Style a copy so recording never changes the headless lesson."""
+    colors = {
+        "table": [0.08, 0.18, 0.26, 1.0],
+        "cube": [0.95, 0.22, 0.03, 1.0],
+        "smooth": [0.02, 0.62, 0.54, 1.0],
+        "rough": [0.97, 0.23, 0.04, 1.0],
+        "ball": [0.97, 0.66, 0.04, 1.0],
+    }
+    cfg = deepcopy(cfg)
+    cfg.shape.visual_material = VisualMaterialCfg(base_color=colors[cfg.uid])
+    return cfg
 
 
 def record(idx: int, folder: Path, output: Path) -> None:
@@ -57,16 +80,29 @@ def record(idx: int, folder: Path, output: Path) -> None:
     values = []
     root = folder / str(idx)
     root.mkdir(exist_ok=True)
-    with scene.make_sim(
-        count, renderer="rt", physics=multi.physics_config() if idx == 5 else None
-    ) as sim:
+    sim_cfg = SimulationManagerCfg(
+        headless=True,
+        startup_summary="off",
+        enable_ground_plane=False,
+        num_envs=count,
+        arena_space=2.0,
+        physics_cfg=(
+            multi.physics_config()
+            if idx == 5
+            else NewtonPhysicsCfg(device="cpu", physics_dt=0.01, use_cuda_graph=False)
+        ),
+        render_cfg=RenderCfg(renderer="rt"),
+    )
+    with SimulationManager(sim_cfg) as sim:
         if idx == 5:
             cloth, gel = multi.build_scene(sim, 12000.0)
         elif idx == 2:
-            bodies = objects.add_bodies(sim)
+            sim.add_rigid_object(_colored(objects.TABLE_CFG))
+            bodies = [sim.add_rigid_object(_colored(cfg)) for cfg in objects.BODY_CFGS]
         else:
-            solref = scene.DROP_SOLREF if idx in (1, 4) else None
-            cube = scene.add_tabletop(sim, solref=solref)
+            lesson = {1: scene, 3: states, 4: parallel}[idx]
+            sim.add_rigid_object(_colored(lesson.TABLE_CFG))
+            cube = sim.add_rigid_object(_colored(lesson.CUBE_CFG))
         for name, direction, intensity in [
             ("key", (-0.45, 0.32, -1), 3.0),
             ("fill", (0.6, -0.5, -1), 1.3),
@@ -96,11 +132,16 @@ def record(idx: int, folder: Path, output: Path) -> None:
         )
         sim.prepare()
         if idx == 4:
-            parallel.set_heights(cube)
+            poses = cube.get_local_pose().clone()
+            poses[:, 2] = torch.tensor(parallel.START_HEIGHTS)
+            cube.set_local_pose(poses)
         if idx == 3:
-            states.launch(cube)
+            cube.set_velocity(lin_vel=torch.tensor([[states.LAUNCH_SPEED, 0.0, 0.0]]))
         if idx == 2:
-            objects.launch(bodies)
+            for body in bodies:
+                body.set_velocity(
+                    lin_vel=torch.tensor([[objects.LAUNCH_SPEED, 0.0, 0.0]])
+                )
 
         def sample(i: int) -> None:
             sim.render_camera_group([cam.group_id])

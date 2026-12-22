@@ -21,22 +21,44 @@ when it reaches the table and reset only arenas 1 and 3.
 
    python -m scripts.tutorials.basics.parallel
 
-One row per arena
------------------
+:download:`Download parallel.py <../../../../scripts/tutorials/basics/parallel.py>`
+and run ``python parallel.py`` in the download directory.
 
-``make_sim(count=4)`` repeats the same scene four times. Keep the contact
-settings from :doc:`scene` and vary only the release height. Each row of
-``poses`` is local to its own arena. Write all four heights at once with
-``poses[:, 2]``. Changing the spacing between arenas leaves these heights
-unchanged.
+Create four arenas
+------------------
+
+Set ``num_envs=4`` in ``SimulationManagerCfg``. Declare the table and cube
+once. The manager creates one copy of each body in every arena. Keep the
+contact parameters from :doc:`scene` so only the release heights differ.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/parallel.py
    :language: python
-   :start-at: def set_heights(
-   :end-before: if __name__ == "__main__":
+   :start-at: sim_cfg = SimulationManagerCfg(
+   :end-at: sim.prepare()
+   :dedent: 4
+
+Write one height per row
+------------------------
+
+The four starting heights are 0.50, 0.60, 0.70 and 0.80 m. The pose tensor
+has shape ``(4, 7)``. Change only column 2, leaving X, Y and the quaternion
+intact. ``set_local_pose()`` applies all four rows in one call. Changing
+``arena_space`` leaves these local heights unchanged.
+
+.. literalinclude:: ../../../../scripts/tutorials/basics/parallel.py
+   :language: python
+   :start-at: poses = cube.get_local_pose()
+   :end-at: cube.set_local_pose(poses)
+   :dedent: 8
 
 Read the trajectories
 ---------------------
+
+.. literalinclude:: ../../../../scripts/tutorials/basics/parallel.py
+   :language: python
+   :start-at: threshold = TABLE_Z
+   :end-before: reset_rows =
+   :dedent: 8
 
 .. figure:: /_static/tutorials/drop_heights.svg
    :alt: Measured heights approach 0.425 metres in order of increasing release height.
@@ -55,10 +77,16 @@ Try it yourself
 All four cubes settle near 0.425 m. Predict the result of resetting rows
 1 and 3. Will row 3 return to 0.80 m?
 
+.. literalinclude:: ../../../../scripts/tutorials/basics/parallel.py
+   :language: python
+   :start-at: reset_rows =
+   :end-before: if __name__
+   :dedent: 8
+
 .. dropdown:: Check your prediction
 
    The result is approximately **[0.425, 0.600, 0.425, 0.600] m**.
-   The declaration in :doc:`scene` sets every starting height to 0.60 m.
+   This script sets the initial height to 0.60 m in ``CUBE_CFG``.
    Writing a new pose after preparation changes the live state only.
    Change ``reset_rows`` to ``[0, 2]`` and check the two rows that moved.
 

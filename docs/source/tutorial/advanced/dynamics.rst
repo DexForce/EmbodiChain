@@ -12,10 +12,22 @@ Run the experiment
 
    python -m scripts.tutorials.advanced.dynamics
 
+:download:`Download dynamics.py <../../../../scripts/tutorials/advanced/dynamics.py>`
+and run ``python dynamics.py`` in the download directory.
+
 Read the result
 ---------------
 
-The CPU simulation supplies 41 measurements. Fit a constant change in
+The script creates a table and cube on CPU and samples both height and
+vertical velocity. The first reading comes before any simulation steps.
+
+.. literalinclude:: ../../../../scripts/tutorials/advanced/dynamics.py
+   :language: python
+   :start-at: dt = sim.sim_config.physics_dt
+   :end-before: # Fit the constant
+   :dedent: 8
+
+The simulation supplies 41 measurements. Fit a constant change in
 vertical speed from the first ten intervals. Starting at step 10, the
 predictor uses only its own previous state. Compare both heights at
 steps 15, 25 and 40.

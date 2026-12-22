@@ -20,74 +20,70 @@ from __future__ import annotations
 
 import torch
 
-from embodichain.lab.sim import SimulationManager
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     MassPropertiesCfg,
+    NewtonPhysicsCfg,
     NewtonRigidBodyMaterialCfg,
+    RenderCfg,
     RigidBodyPhysicsCfg,
     RigidObjectCfg,
 )
-from embodichain.lab.sim.material import VisualMaterialCfg
-from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.shapes import CubeCfg, SphereCfg
 
-from scripts.tutorials.basics.scene import SIDE, TABLE_Z, add_table, make_sim
+TABLE_Z = 0.40
+SIDE = 0.05
 
+TABLE_CFG = RigidObjectCfg(
+    uid="table",
+    body_type="static",
+    shape=CubeCfg(size=[1.2, 1.0, 0.04]),
+    init_pos=[0.3, 0.0, TABLE_Z - 0.02],
+    attrs=RigidBodyPhysicsCfg(
+        material_props=NewtonRigidBodyMaterialCfg(dynamic_friction=0.1),
+    ),
+)
 
-def add_body(
-    sim: SimulationManager,
-    name: str,
-    shape: CubeCfg | SphereCfg,
-    y: float,
-    friction: float,
-    mass: float = 0.10,
-) -> RigidObject:
-    """Give each body its own lane, mass in kg and sliding friction."""
-    return sim.add_rigid_object(
-        RigidObjectCfg(
-            uid=name,
-            body_type="dynamic",
-            shape=shape,
-            init_pos=[0.0, y, TABLE_Z + SIDE / 2],
-            attrs=RigidBodyPhysicsCfg(
-                mass_props=MassPropertiesCfg(mass=mass),
-                material_props=NewtonRigidBodyMaterialCfg(dynamic_friction=friction),
-            ),
-        )
+# Each lane has a name, shape, Y coordinate (m), friction and mass (kg).
+LANES = [
+    ("smooth", CubeCfg(size=[SIDE] * 3), -0.15, 0.05, 0.10),
+    ("rough", CubeCfg(size=[SIDE] * 3), 0.00, 0.80, 0.10),
+    ("ball", SphereCfg(radius=SIDE / 2), 0.15, 0.80, 0.10),
+]
+BODY_CFGS = [
+    RigidObjectCfg(
+        uid=name,
+        body_type="dynamic",
+        shape=shape,
+        init_pos=[0.0, y, TABLE_Z + SIDE / 2],
+        attrs=RigidBodyPhysicsCfg(
+            mass_props=MassPropertiesCfg(mass=mass),
+            material_props=NewtonRigidBodyMaterialCfg(dynamic_friction=friction),
+        ),
     )
-
-
-def add_bodies(sim: SimulationManager) -> list[RigidObject]:
-    """Keep mass fixed, change friction first and then change the shape."""
-    add_table(sim)
-    smooth = VisualMaterialCfg(base_color=[0.02, 0.62, 0.54, 1.0])
-    rough = VisualMaterialCfg(base_color=[0.97, 0.23, 0.04, 1.0])
-    ball = VisualMaterialCfg(base_color=[0.97, 0.66, 0.04, 1.0])
-    return [
-        add_body(
-            sim, "smooth", CubeCfg(size=[SIDE] * 3, visual_material=smooth), -0.15, 0.05
-        ),
-        add_body(
-            sim, "rough", CubeCfg(size=[SIDE] * 3, visual_material=rough), 0.0, 0.8
-        ),
-        add_body(
-            sim, "ball", SphereCfg(radius=SIDE / 2, visual_material=ball), 0.15, 0.8
-        ),
-    ]
-
-
-def launch(bodies: list[RigidObject]) -> None:
-    """Give all three objects the same starting speed."""
-    for body in bodies:
-        body.set_velocity(lin_vel=torch.tensor([[0.8, 0.0, 0.0]]))
+    for name, shape, y, friction, mass in LANES
+]
+LAUNCH_SPEED = 0.8
 
 
 def main() -> None:
-    """Change one property at a time and compare displacement in metres."""
-    with make_sim() as sim:
-        bodies = add_bodies(sim)
+    """Compare two sliding cubes and a rolling ball after half a second."""
+    sim_cfg = SimulationManagerCfg(
+        headless=True,
+        startup_summary="off",
+        enable_ground_plane=False,
+        physics_cfg=NewtonPhysicsCfg(
+            device="cpu", physics_dt=0.01, use_cuda_graph=False
+        ),
+        render_cfg=RenderCfg(renderer="no-render"),
+    )
+    with SimulationManager(sim_cfg) as sim:
+        sim.add_rigid_object(cfg=TABLE_CFG)
+        bodies = [sim.add_rigid_object(cfg=cfg) for cfg in BODY_CFGS]
         sim.prepare()
-        launch(bodies)
+
+        for body in bodies:
+            body.set_velocity(lin_vel=torch.tensor([[LAUNCH_SPEED, 0.0, 0.0]]))
         sim.update(step=50)
         for body in bodies:
             x = body.get_local_pose()[0, 0].item()

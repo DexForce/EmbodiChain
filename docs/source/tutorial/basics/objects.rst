@@ -21,6 +21,9 @@ farther in half a second? All three start at X = 0 in separate lanes.
 
    python -m scripts.tutorials.basics.objects
 
+:download:`Download objects.py <../../../../scripts/tutorials/basics/objects.py>`
+and run ``python objects.py`` in the download directory.
+
 Compare one property at a time
 ------------------------------
 
@@ -28,25 +31,28 @@ The green and red cubes have identical geometry and mass. Only the sliding frict
 changes. The second pair shares the same mass and friction, but the ball
 can roll. The table's friction coefficient is 0.1 in all three lanes.
 
-.. literalinclude:: ../../../../scripts/tutorials/basics/objects.py
-   :language: python
-   :pyobject: add_bodies
-
-The shape determines the collision surface. ``mass_props`` sets the mass in
-kilograms, and ``material_props`` describes how the surface interacts with
-other objects. The same code can declare a cube or a sphere.
+Each entry in ``LANES`` specifies a name, shape, Y position, friction
+coefficient and mass in kilograms. Follow the last two values into
+``material_props`` and ``mass_props``.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/objects.py
    :language: python
-   :pyobject: add_body
+   :start-at: LANES =
+   :end-before: def main(
+   :dedent: 0
 
 Read the distances
 ------------------
 
+Keep the handles returned by ``add_rigid_object()``. Use ``set_velocity()``
+to give each body the same speed. Since all three start at X = 0, the
+final X coordinate equals the distance travelled along the table.
+
 .. literalinclude:: ../../../../scripts/tutorials/basics/objects.py
    :language: python
-   :start-at: def launch(
-   :end-before: if __name__ == "__main__":
+   :start-at: sim.add_rigid_object(cfg=TABLE_CFG)
+   :end-before: if __name__
+   :dedent: 8
 
 .. list-table:: One CPU run after 50 steps
    :header-rows: 1
@@ -80,8 +86,8 @@ before experimenting with bounce.
 Try it yourself
 ---------------
 
-Change the rough cube's friction to 0.05. Then repeat with
-``mass=0.20`` on that cube alone. Which change has more effect on travel?
+Change the rough cube's friction from 0.80 to 0.05 in ``LANES``. Then
+change the last value in that row from 0.10 to 0.20 kg. Which change has more effect on travel?
 
 .. dropdown:: Check your prediction
 

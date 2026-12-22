@@ -24,9 +24,10 @@ import math
 import numpy as np
 import torch
 
-from embodichain.lab.sim import SimulationManager
+from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     NewtonPhysicsCfg,
+    RenderCfg,
     RigidObjectCfg,
     SurfaceDeformableObjectCfg,
     SurfaceDeformablePhysicsCfg,
@@ -38,7 +39,6 @@ from embodichain.lab.sim.cfg import (
 from embodichain.lab.sim.material import VisualMaterialCfg
 from embodichain.lab.sim.objects import SurfaceDeformableObject, VolumeDeformableObject
 from embodichain.lab.sim.shapes import CubeCfg, MeshCfg
-from scripts.tutorials.basics.scene import make_sim
 
 
 def physics_config() -> NewtonPhysicsCfg:
@@ -158,27 +158,6 @@ def vertical_span(nodes: torch.Tensor) -> torch.Tensor:
     return z.amax(dim=1) - z.amin(dim=1)
 
 
-def measure(sim: SimulationManager, youngs: float) -> None:
-    """Compare rigid pose, cloth drape and gel compression in one scene."""
-    cloth, gel = build_scene(sim, youngs)
-    sim.prepare()
-    beam = sim.get_rigid_object("beam")
-    start = gel.data.nodal_pos_w.clone()
-    minimum = vertical_span(start)
-    for _ in range(180):
-        sim.update(step=1)
-        minimum = torch.minimum(minimum, vertical_span(gel.data.nodal_pos_w))
-
-    print(f"Beam centre height: {beam.get_local_pose()[0, 2].item():.3f} m")
-    print(
-        f"Cloth vertical span: {1000 * vertical_span(cloth.data.nodal_pos_w).item():.1f} mm"
-    )
-    print(f"Minimum gel height: {1000 * minimum.item():.1f} mm")
-    sim.reset_objects_state(env_ids=[0])
-    torch.testing.assert_close(gel.data.nodal_pos_w, start, atol=1e-6, rtol=0)
-    print("Gel nodes restored at step", sim.physics_step_index)
-
-
 def main() -> None:
     """Change the gel stiffness without rebuilding the mesh by hand."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -190,8 +169,31 @@ def main() -> None:
         parser.error("--youngs must be a finite positive value in pascals.")
     if not torch.cuda.is_available():
         parser.error("This exercise needs a CUDA GPU. See the recording in lesson 05.")
-    with make_sim(physics=physics_config()) as sim:
-        measure(sim, args.youngs)
+    sim_cfg = SimulationManagerCfg(
+        headless=True,
+        startup_summary="off",
+        enable_ground_plane=False,
+        physics_cfg=physics_config(),
+        render_cfg=RenderCfg(renderer="no-render"),
+    )
+    with SimulationManager(sim_cfg) as sim:
+        cloth, gel = build_scene(sim, args.youngs)
+        sim.prepare()
+        beam = sim.get_rigid_object("beam")
+        start = gel.data.nodal_pos_w.clone()
+        minimum = vertical_span(start)
+        for _ in range(180):
+            sim.update(step=1)
+            minimum = torch.minimum(minimum, vertical_span(gel.data.nodal_pos_w))
+
+        print(f"Beam centre height: {beam.get_local_pose()[0, 2].item():.3f} m")
+        print(
+            f"Cloth vertical span: {1000 * vertical_span(cloth.data.nodal_pos_w).item():.1f} mm"
+        )
+        print(f"Minimum gel height: {1000 * minimum.item():.1f} mm")
+        sim.reset_objects_state(env_ids=[0])
+        torch.testing.assert_close(gel.data.nodal_pos_w, start, atol=1e-6, rtol=0)
+        print("Gel nodes restored at step", sim.physics_step_index)
 
 
 if __name__ == "__main__":

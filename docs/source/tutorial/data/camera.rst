@@ -22,6 +22,9 @@ Run the capture script from the repository root.
 
    python -m scripts.tutorials.data.camera
 
+:download:`Download camera.py <../../../../scripts/tutorials/data/camera.py>`
+and run ``python camera.py`` in the download directory.
+
 How it works
 ------------
 
@@ -33,7 +36,18 @@ The saved depth array retains metric values.
 
 .. literalinclude:: ../../../../scripts/tutorials/data/camera.py
    :language: python
-   :pyobject: main
+   :start-at: camera = sim.add_sensor(
+   :end-at: frame = camera.get_data()
+   :dedent: 8
+
+Each buffer contains one row per arena. Select the first row and move it to
+CPU memory before writing it. Keep the first three colour channels for the PNG.
+
+.. literalinclude:: ../../../../scripts/tutorials/data/camera.py
+   :language: python
+   :start-at: rgb = frame[
+   :end-before: if __name__
+   :dedent: 8
 
 Try it yourself
 ---------------

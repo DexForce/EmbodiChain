@@ -51,6 +51,9 @@ Run it from the repository root:
 
    python scripts/tutorials/task_program/build_and_compile.py
 
+:download:`Download build_and_compile.py <../../../scripts/tutorials/task_program/build_and_compile.py>`
+and run ``python build_and_compile.py`` in the download directory.
+
 Before running it again, change ``RepeatCfg(count=3, ...)`` to four
 repetitions. Predict the fourth target. The original run prints the following
 three segments. A fourth iteration should return to target 1.

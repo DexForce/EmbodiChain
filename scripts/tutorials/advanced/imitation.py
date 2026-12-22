@@ -41,16 +41,12 @@ from embodichain.learning.il import (
     TorchPolicyAdapter,
 )
 from embodichain.learning.il.ods import ODSDaggerCollector, dagger_record_spec
-from embodichain.learning.sl import SupervisedLearner
-from scripts.tutorials.advanced.panda import (
-    ARENAS,
-    HORIZON,
-    Servo,
-    Student,
-    Turn,
-    deployment,
-)
-from scripts.tutorials.learning.behavior_cloning import ActionLoss
+from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
+
+if __package__:
+    from . import panda
+else:
+    import panda
 
 GROUPS = 3
 UPDATES = 30
@@ -58,38 +54,49 @@ BATCH = 32
 SEED = 7
 
 
+class ActionLoss:
+    """Compare all seven student commands with their expert labels."""
+
+    def compute_loss(
+        self, model: torch.nn.Module, batch: SupervisedBatch
+    ) -> LossResult:
+        """Average the squared joint error over the batch."""
+        error = model(batch.inputs) - batch.targets
+        return LossResult(error.square().mean(), weight=len(batch.targets))
+
+
 def online(data: DaggerDataset, output: Path) -> ODSDaggerCollector:
     """Keep two episode groups in the ring and archive labels to disk."""
     engine = OnlineDataEngineCfg(
-        gym_config=deployment(),
-        buffer_size=2 * ARENAS,
+        gym_config=panda.deployment(),
+        buffer_size=2 * panda.ARENAS,
         state_dim=7,
         action_dim=7,
-        max_episode_steps=HORIZON + 1,
+        max_episode_steps=panda.HORIZON + 1,
         buffer_device="cpu",
     )
     return ODSDaggerCollector(
         engine,
         data,
         output / "snapshots",
-        worker_factory="scripts.tutorials.advanced.panda:build_worker",
+        worker_factory=f"{panda.__name__}:build_worker",
         record_spec=dagger_record_spec({"shape": [8], "dtype": "float32"}, (7,)),
     )
 
 
 @torch.no_grad()
-def evaluate(task: Turn, policy: Student) -> float:
+def evaluate(task: panda.Turn, policy: panda.Student) -> float:
     """Replay a held-out set of goals without the expert."""
     obs, _ = task.reset(seed=9001)
-    for _ in range(HORIZON):
+    for _ in range(panda.HORIZON):
         obs, *_ = task.step(policy(obs))
     return obs[:, 0].abs().mean().item()
 
 
-def train(task: Turn, mode: str, output: Path) -> None:
+def train(task: panda.Turn, mode: str, output: Path) -> None:
     """Hold the label budget, optimizer and initial policy fixed across runs."""
     torch.manual_seed(SEED)
-    student = Student()
+    student = panda.Student()
     learner = SupervisedLearner(
         student, ActionLoss(), torch.optim.Adam(student.parameters(), lr=0.02)
     )
@@ -101,14 +108,14 @@ def train(task: Turn, mode: str, output: Path) -> None:
             "step_dt": task.env.step_dt,
         },
     )
-    expert = Servo()
-    collector = DaggerCollector(task, max_episode_steps=HORIZON)
+    expert = panda.Servo()
+    collector = DaggerCollector(task, max_episode_steps=panda.HORIZON)
     initial = evaluate(task, student)
     beta = BetaScheduleCfg(rampdown_rounds=2)
     if mode == "bc":
         # Collect the entire teacher dataset before the first update.
         for i in range(GROUPS):
-            request = CollectionRequest(i, 0, ARENAS, 1.0, SEED + 1009 * i)
+            request = CollectionRequest(i, 0, panda.ARENAS, 1.0, SEED + 1009 * i)
             collector.collect_into(TorchPolicyAdapter(student), expert, request, data)
         data.commit()
         view = data.view()
@@ -119,7 +126,7 @@ def train(task: Turn, mode: str, output: Path) -> None:
         # Alternate collection and learning at explicit round boundaries.
         cfg = DaggerCfg(
             rounds=GROUPS,
-            episodes_per_round=ARENAS,
+            episodes_per_round=panda.ARENAS,
             updates_per_round=UPDATES,
             beta=beta,
             batch_size=BATCH,
@@ -174,14 +181,14 @@ def main() -> None:
     if args.output.exists() and any(args.output.iterdir()):
         parser.error("Use a fresh output directory for each experiment.")
     discover_task_packages()
-    cfg = config_to_cfg(deployment(), manager_modules=get_manager_modules())
+    cfg = config_to_cfg(panda.deployment(), manager_modules=get_manager_modules())
     cfg.init_rollout_buffer = False
     cfg.filter_dataset_saving = True
     cfg.sim_cfg.headless = True
     cfg.sim_cfg.render_cfg.renderer = "no-render"
     cfg.sim_cfg.device = "cpu"
     with gym.make("EmbodiedEnv-v1", cfg=cfg) as env:
-        train(Turn(env), args.mode, args.output)
+        train(panda.Turn(env), args.mode, args.output)
 
 
 if __name__ == "__main__":

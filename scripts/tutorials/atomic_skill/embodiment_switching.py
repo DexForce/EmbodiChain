@@ -19,11 +19,6 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
-import sys
-
-if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import torch
 
@@ -54,19 +49,16 @@ from embodichain.extensions.robots._manipulation.contacts import (
     create_antipodal_semantics,
     create_parallel_jaw_grasp_pose_generator,
 )
-from scripts.tutorials.atomic_skill._lesson import (
-    compile_skills,
-    lesson_parser,
-    make_motion,
-    prepare_viewer,
-    replay,
-    skill_scene,
-)
+
+if __package__:
+    from . import _lesson as lesson
+else:
+    import _lesson as lesson
 
 
 def parse_arguments() -> argparse.Namespace:
     """Validate one of the calibrated task and tool combinations."""
-    parser = lesson_parser(
+    parser = lesson.lesson_parser(
         "Switch a task between robot setups.",
         robots=("ur5", "franka", "arx5", "cobotmagic", "tianji", "w1_030"),
     )
@@ -177,7 +169,7 @@ def main() -> None:
     args = parse_arguments()
     set_seed(0)
     cfg = create_embodiment(args.robot, args.gripper, args.task)
-    with skill_scene(args) as sim:
+    with lesson.skill_scene(args) as sim:
         exercise(sim, args, cfg)
 
 
@@ -188,7 +180,7 @@ def exercise(
     robot, obj, pad = create_scene(sim, cfg)
     # 1. Hardware bindings and named jaw commands form the skill interface.
     engine = create_simulation_atomic_skill_engine(
-        motion_generator=make_motion(robot, args.planner),
+        motion_generator=lesson.make_motion(robot, args.planner),
         scene_entities=(obj, pad),
         control_profiles=cfg.command_profiles(robot.device),
         grasp_pose_generators={
@@ -219,17 +211,15 @@ def exercise(
     recipe = pick_place if args.task == "pick_place" else handover
     invocations = recipe(engine, semantics, cfg, target, place_goal)
 
-    wait = prepare_viewer(sim, args)
-    compiled = compile_skills(
-        engine,
-        invocations,
-        engine.initial_context(control_dt=sim.sim_config.physics_dt),
-    )
+    wait = lesson.prepare_viewer(sim, args)
+    context = engine.initial_context(control_dt=sim.sim_config.physics_dt)
+    requests = lesson.prepared_requests(engine, invocations, context)
+    compiled = engine.compile(requests, context)
     if not bool(compiled.plan_success.all()):
         raise RuntimeError("Could not plan the selected task")
     measured = MeasuredTaskCheck(cfg, robot, obj, compiled)
     x, y, z = cfg.task_origin
-    replay(
+    lesson.replay(
         sim,
         robot,
         compiled.trajectory,

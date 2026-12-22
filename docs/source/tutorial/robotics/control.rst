@@ -10,6 +10,9 @@ with the measured position as the drive responds.
    python -m pip install -e . -e ./extensions
    python -m scripts.tutorials.robotics.control
 
+:download:`Download control.py <../../../../scripts/tutorials/robotics/control.py>`
+and run ``python control.py`` in the download directory.
+
 The first run may download Panda assets. Expect seven starting angles
 and samples every 20 physics steps. Joint one should approach 0.25 rad.
 
@@ -26,7 +29,23 @@ simulation lets the drives respond.
 
 .. literalinclude:: ../../../../scripts/tutorials/robotics/control.py
    :language: python
-   :pyobject: move
+   :start-at: joints = robot.get_joint_ids
+   :end-at: target=True)
+   :dedent: 8
+
+With ``target=True``, ``set_qpos()`` gives the drives a goal. Sample
+``get_qpos()`` immediately, then every 20 steps. Each interval represents
+0.2 seconds of simulated time.
+
+.. literalinclude:: ../../../../scripts/tutorials/robotics/control.py
+   :language: python
+   :start-at: for step in range(
+   :end-before: if __name__
+   :dedent: 8
+
+In one run, the first reading was 0.000 rad even though the target was
+0.250 rad. The measured angle reached 0.210 rad at step 20 and 0.245 rad
+at step 40.
 
 Try it yourself
 ---------------

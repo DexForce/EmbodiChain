@@ -14,6 +14,9 @@ Run the experiment
 
    python -m scripts.tutorials.learning.act --chunk 4
 
+:download:`Download act.py <../../../../scripts/tutorials/learning/act.py>`
+and run ``python act.py --chunk 4`` in the download directory.
+
 Read the result
 ---------------
 
@@ -30,6 +33,16 @@ to the stripe in four equal steps. The first target ends at **−0.75**.
 The predicted shape is ``(4, 4, 1)`` for four images, four future times
 and one coordinate. Five updates exercise training and decoding. Compare
 the printed prediction to the target before judging how well it learned.
+
+Use ``predict_action_chunk()`` to inspect all predicted times together.
+Index zero selects the first image. The last index selects the single
+action coordinate.
+
+.. literalinclude:: ../../../../scripts/tutorials/learning/act.py
+   :language: python
+   :start-at: policy.eval()
+   :end-before: if __name__
+   :dedent: 4
 
 Try it yourself
 ---------------

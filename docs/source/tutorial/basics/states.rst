@@ -21,6 +21,9 @@ travel horizontally in 0.1 seconds?
 
    python -m scripts.tutorials.basics.states
 
+:download:`Download states.py <../../../../scripts/tutorials/basics/states.py>`
+and run ``python states.py`` in the download directory.
+
 Read and write state
 --------------------
 
@@ -30,8 +33,9 @@ starting pose with ``clone()`` so you can compare it with the later reading.
 
 .. literalinclude:: ../../../../scripts/tutorials/basics/states.py
    :language: python
-   :start-at: def launch(
-   :end-before: if __name__ == "__main__":
+   :start-at: start = cube.get_local_pose()
+   :end-before: sim.reset_objects_state()
+   :dedent: 8
 
 The first three pose columns are X, Y and Z. In ``body_state``, four
 quaternion components follow the position, so columns ``7:10`` contain the
@@ -41,6 +45,12 @@ horizontal travel and a downward velocity near **−0.981 m/s**.
 Reset the object
 ----------------
 
+.. literalinclude:: ../../../../scripts/tutorials/basics/states.py
+   :language: python
+   :start-at: sim.reset_objects_state()
+   :end-before: if __name__
+   :dedent: 8
+
 After ``reset_objects_state()``, the cube is back at (0.50, 0.10, 0.60) m
 with zero velocity. The physics step counter still reads **10**. A reset
 restores the initial object state and leaves the simulation clock alone.
@@ -48,7 +58,7 @@ restores the initial object state and leaves the simulation clock alone.
 Try it yourself
 ---------------
 
-Reverse the launch speed to −0.4 m/s and repeat. Predict the signs of the
+Set ``LAUNCH_SPEED`` to −0.4 m/s and repeat. Predict the signs of the
 horizontal displacement and vertical velocity.
 
 .. dropdown:: Check your prediction
