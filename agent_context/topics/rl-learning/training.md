@@ -176,10 +176,11 @@ for the public configuration fields.
 `trainer.save_frequency_updates` enables saving at update intervals. An
 explicit positive `save_freq` additionally enables saving by environment steps.
 `trainer.random_initial_episode_progress` (off by default) draws the elapsed
-step count of every training environment below the time limit once, after the
-collector's initial reset, so the time limits do not fall on the same step in
-all environments. It writes the environment's `elapsed_steps` tensor and is
-rejected with an algorithm that resets every rollout.
+step count of every training environment below the time limit after the
+collector's initial reset and after the reset that follows `load_checkpoint`,
+so the time limits do not fall on the same step in all environments. It writes
+the environment's `elapsed_steps` tensor and is rejected with an algorithm
+that resets every rollout.
 
 On the simulator path, distributed mode initializes NCCL, assigns one CUDA
 device per local rank, wraps the policy in

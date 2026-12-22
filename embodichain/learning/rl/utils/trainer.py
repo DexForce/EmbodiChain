@@ -51,9 +51,9 @@ class Trainer:
     event dispatch, reset and cleanup; empty or disabled events require no event API.
 
     ``random_initial_episode_progress`` draws the elapsed step count of every
-    training environment once, uniformly below its time limit, after the
-    collector's initial reset, so the time limits of the environments do not
-    fall on the same step.
+    training environment uniformly below its time limit after the collector's
+    initial reset, and again after the reset that follows a loaded checkpoint,
+    so the time limits of the environments do not fall on the same step.
     """
 
     def __init__(
@@ -174,7 +174,8 @@ class Trainer:
             ),
             bootstrap_timeouts=getattr(self.algorithm, "uses_value_bootstrap", True),
         )
-        if random_initial_episode_progress:
+        self._random_initial_episode_progress = bool(random_initial_episode_progress)
+        if self._random_initial_episode_progress:
             self._randomize_episode_progress()
 
         self.curr_ret = torch.zeros(num_envs, dtype=torch.float32, device=self.device)
@@ -635,6 +636,9 @@ class Trainer:
                 configured curve while preserving optimizer momentum.
         """
         _load(self, path, resume_scheduler)
+        if self._random_initial_episode_progress:
+            # Loading resets every environment at once, which clears the spread.
+            self._randomize_episode_progress()
         self._next_eval_step = (
             (self.global_step // self.eval_freq + 1) * self.eval_freq
             if self.eval_freq > 0

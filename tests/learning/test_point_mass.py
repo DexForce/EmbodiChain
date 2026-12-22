@@ -335,7 +335,7 @@ def test_trainer_random_initial_episode_progress_spreads_time_limits(
 ) -> None:
     limit = 16
 
-    def build(random_progress: bool) -> _ElapsedStepPointMass:
+    def build(random_progress: bool) -> tuple[Trainer, _ElapsedStepPointMass]:
         torch.manual_seed(0)
         env = _ElapsedStepPointMass(num_envs=64, max_episode_steps=limit)
         policy = ActorCritic(
@@ -354,7 +354,7 @@ def test_trainer_random_initial_episode_progress_spreads_time_limits(
             ),
             policy,
         )
-        Trainer(
+        trainer = Trainer(
             policy=policy,
             env=env,
             algorithm=algorithm,
@@ -367,16 +367,30 @@ def test_trainer_random_initial_episode_progress_spreads_time_limits(
             use_wandb=False,
             random_initial_episode_progress=random_progress,
         )
-        return env
+        return trainer, env
 
-    synchronized = build(False)
+    def assert_spread(steps: torch.Tensor) -> None:
+        assert int(steps.min()) >= 0
+        assert int(steps.max()) < limit
+        assert steps.unique().numel() > limit // 2
+
+    source, synchronized = build(False)
     assert int(synchronized.elapsed_steps.max()) == 0
+    checkpoint = source.save_checkpoint()
 
-    env = build(True)
+    # Loading a checkpoint resets every environment at once, so the spread is
+    # drawn again; without the option the counters stay at zero.
+    plain, plain_env = build(False)
+    plain.load_checkpoint(checkpoint)
+    assert int(plain_env.elapsed_steps.max()) == 0
+    resumed, resumed_env = build(True)
+    resumed_env.elapsed_steps.zero_()
+    resumed.load_checkpoint(checkpoint)
+    assert_spread(resumed_env.elapsed_steps)
+
+    _, env = build(True)
     start = env.elapsed_steps.clone()
-    assert int(start.min()) >= 0
-    assert int(start.max()) < limit
-    assert start.unique().numel() > limit // 2
+    assert_spread(start)
 
     # The point mass is held far from its goal, so only the time limit ends an
     # episode: each environment reaches it after the steps it has left.
