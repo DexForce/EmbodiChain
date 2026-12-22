@@ -31,9 +31,6 @@ from embodichain.extensions.playground.presentations.motion_lab._assets import (
     DEFAULT_CACHE,
     resources,
 )
-from embodichain.extensions.playground.scenarios.microduck._catalog import (
-    require_download,
-)
 from embodichain.extensions.playground.presentations.motion_lab._motion_lab import (
     MotionLab,
     camera_rail,
@@ -43,6 +40,9 @@ from embodichain.extensions.playground.presentations.motion_lab._motion_lab impo
 from embodichain.extensions.playground.presentations.motion_lab._venue import (
     LAYOUT_PATH,
     load_layout,
+)
+from embodichain.extensions.playground.scenarios.microduck._catalog import (
+    require_download,
 )
 from PIL import Image
 from scipy.ndimage import gaussian_filter1d
