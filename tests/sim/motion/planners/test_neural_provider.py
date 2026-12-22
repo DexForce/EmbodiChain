@@ -247,6 +247,43 @@ def test_reference_and_tcp_offsets_preserve_model_physical_semantics(scene):
         )
 
 
+def test_part_reference_offset_precedes_model_offset_for_goals_and_fk(scene):
+    planner, robot, provider = scene
+    provider.model_spec = replace(
+        provider.model_spec, reference_offset=(0.3, 0, 0, 0, 0, 0, 1)
+    )
+    # Rotate the right mount 90 degrees about Z. The model's +X offset
+    # therefore lies along scene +Y, independent of the selected arena.
+    mount = [0, 2, 0, 0, 0, 0.5**0.5, 0.5**0.5]
+    provider.scene_bindings["right"] = replace(
+        provider.scene_bindings["right"], reference_offset=mount
+    )
+    mount[1] = 99
+    base = robot.get_link_pose("base", (2, 0), True)
+    pose = base.clone()
+    pose[:, 0, 3] += 1
+    planner.plan_multi_part(
+        {part: [PlanState.from_xpos(pose)] for part in ("left", "right")},
+        synchronize_waypoints=True,
+    )
+    expected = torch.tensor([[0.7, 0, 0], [-2.3, -1, 0]]).repeat_interleave(2, dim=0)
+    torch.testing.assert_close(provider.request.goal_position[:, 0], expected)
+    reference, _ = planner.scene_transforms("right")
+    torch.testing.assert_close(reference @ base, provider.pose[2:])
+    torch.testing.assert_close(
+        provider.pose[2:, :3, 3], torch.tensor([[-2.3, 0, 0]]).expand(2, -1)
+    )
+
+
+@pytest.mark.parametrize(
+    "offset",
+    [IDENTITY[:-1], (float("nan"), *IDENTITY[1:]), (0,) * 7, (*IDENTITY[:-1], 2)],
+)
+def test_invalid_binding_reference_offset(offset):
+    with pytest.raises(ValueError, match="reference_offset"):
+        NeuralSceneBinding(reference_offset=offset)
+
+
 def test_mismatched_bindings_batches_goals_and_transforms_fail_at_boundary(scene):
     planner, robot, provider = scene
     goals = [PlanState.from_qpos(torch.zeros(2, 2))]

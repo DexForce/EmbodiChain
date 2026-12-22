@@ -101,6 +101,11 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    the robot-specific differentiable kinematic chains. Generic runtime
    fields and backend selection follow ``RobotCfg``.
 
+   .. py:classmethod:: left_arm_policy_bindings()
+
+      Return fresh scene bindings for both stock arms to share a left-arm
+      policy using ``base_link``, ``left_ee`` and J1–J7 in model order.
+
 .. py:class:: embodichain.extensions.robots.DexforceH1Cfg
 
    Configure the 31-joint H1 with native joint control and numerical wrist FK/IK.
