@@ -10,3 +10,6 @@ deployments:
   dynamics:
     config: env.yaml
     note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
+  bound_charge:
+    config: env.bound_charge.yaml
+    note: Charges each step for moving the cart or the first link towards its termination bound and refunds a step back, for learners that follow the reward gradient alone; uses agents/apg.bound_charge.yaml. Same DexSim requirement as the default deployment.

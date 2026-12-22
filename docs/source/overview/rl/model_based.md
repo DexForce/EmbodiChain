@@ -721,6 +721,16 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   because the captured graph does not fit an 80 GB GPU at 4096. The image
   tasks, the OpenArm default deployment and the CartPole `shac` and `ahac`
   agents keep their earlier counts.
+- `DiffCartDoublePendulum-v1` has a `bound_charge` deployment
+  (`env.bound_charge.yaml`, `agents/apg.bound_charge.yaml`) for pure APG. A
+  terminated episode loses the reward of its remaining steps, and the reward
+  gradient alone does not show that loss: on the default deployment APG keeps
+  the links up but runs the cart off the rail from the hard starts. The
+  deployment charges each step for moving the cart towards the end of the rail
+  or the first link towards horizontal and refunds a step back (`bound_charge`
+  in `tasks/utils/smooth_reward.py`), so an episode that ends on a bound pays
+  the reward of one balanced episode in total and a detour that returns pays
+  nothing. Observation, action, reset, termination and success are unchanged.
 - Each task reports the per-episode success that the standard score counts
   (`info["success"]` at the end of the episode); the task docstring states the
   criterion, since Isaac Lab defines none for most of these tasks. The walkers

@@ -27,7 +27,11 @@ import gymnasium as gym
 import numpy as np
 import torch
 
-from embodichain.extensions.tasks.utils.smooth_reward import soft_bound, soft_gate
+from embodichain.extensions.tasks.utils.smooth_reward import (
+    bound_charge,
+    soft_bound,
+    soft_gate,
+)
 from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
 from embodichain.lab.gym.utils.registration import register_env
 
@@ -52,6 +56,16 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
     rewards. This environment exposes both actions to a single policy and adds
     the two identical rewards. An episode succeeds when it reaches the time
     limit with both links within 15 degrees of upright for the last second.
+
+    ``env.extensions.bound_charge`` prices the two termination bounds for
+    methods that learn from the reward gradient alone. A terminated episode
+    loses the reward of its remaining steps, which that gradient does not show.
+    With the option, each step is charged for moving the cart towards the end
+    of the rail or the first link towards horizontal and refunded for moving
+    back (see :func:`~embodichain.extensions.tasks.utils.smooth_reward.bound_charge`),
+    so an episode that ends on a bound is charged the reward of one balanced
+    episode in total. ``discount`` is the discount of the learner, which makes
+    the charges of a discounted return add up exactly.
     """
 
     _supports_replay = True
@@ -90,6 +104,16 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
             self.sim.sim_config.physics_dt
         )
         self._required = round(1.0 / self._control_dt)
+        options = (self.cfg.extensions or {}).get("bound_charge")
+        unknown = set(options or {}) - {"discount"}
+        if unknown:
+            raise ValueError(f"Unknown bound_charge options: {sorted(unknown)}.")
+        self._charge_discount = (
+            None if options is None else float(options.get("discount", 1.0))
+        )
+        # Reward of an episode that stays balanced: four unit terms per step, paid
+        # to both agents.
+        self._stake = 8.0 * self._control_dt * int(self.cfg.max_episode_steps)
 
     def _initial_physical_state(
         self,
@@ -160,11 +184,22 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
         dict[str, torch.Tensor],
         dict[str, Any],
     ]:
-        del previous
         x, pole, elbow, speed, pole_rate, elbow_rate = self.dynamics_view.mujoco_state(
             successor
         ).unbind(1)
         terminated = (x.abs() > self.CART_LIMIT) | (pole.abs() > math.pi / 2)
+        charge = None
+        if self._charge_discount is not None:
+            before = self.dynamics_view.mujoco_state(previous)
+            discount = self._charge_discount
+            charge = self._stake * (
+                bound_charge(
+                    before[:, 0].abs(), x.abs(), 0.0, self.CART_LIMIT, discount
+                )
+                + bound_charge(
+                    before[:, 1].abs(), pole.abs(), 0.0, math.pi / 2, discount
+                )
+            )
         steps = task["steps"] + 1.0
         timeout = steps >= self.max_episode_steps
         pole, tip = _wrap(pole), _wrap(pole + elbow)
@@ -196,8 +231,11 @@ class DiffCartDoublePendulumEnv(DifferentiableEnv):
         }
         next_task = {"steps": steps, "upright_steps": upright_steps.detach()}
         # Both agents of the original task receive this same reward.
+        reward = shared + shared
+        if charge is not None:
+            reward = reward - charge
         return (
-            shared + shared,
+            reward,
             terminated,
             torch.zeros_like(terminated),
             next_task,

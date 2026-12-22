@@ -5850,11 +5850,14 @@ embodichain.extensions.tasks.utils.smooth_reward
 
 Smooth counterparts of hard reward conditions, shared by differentiable tasks
 so reward gradients stay defined where the source task uses a threshold.
+``bound_charge`` prices a termination bound for learners that follow the reward
+gradient alone.
 
 .. currentmodule:: embodichain.extensions.tasks.utils.smooth_reward
 
 .. autosummary::
 
+   bound_charge
    soft_bound
    soft_gate
 

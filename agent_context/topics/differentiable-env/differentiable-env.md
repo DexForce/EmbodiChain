@@ -77,7 +77,11 @@ Kuka-Allegro hand tasks under `manipulation/dexterous/`) are listed with their
 config directories in `docs/source/overview/rl/model_based.md` under "Isaac Lab
 task ports"; task-owned state (keys, obstacles, target banks, image encoders)
 lives in the task state, and per-deployment configs (`env.clamp.yaml`,
-`env.play.yaml`) are selected through `catalog.yaml`. A task class that sets
+`env.play.yaml`, `env.bound_charge.yaml`) are selected through `catalog.yaml`.
+A termination has no reward gradient, so pure APG does not see what a
+terminated episode loses; a `bound_charge` deployment prices the bound with
+`bound_charge` from `tasks/utils/smooth_reward.py`
+(`DiffCartDoublePendulum-v1`). A task class that sets
 `_camera_observations = True` can be deployed with sensors and a native
 renderer and read detached images through `_camera_observation(state)`; that
 deployment refuses CUDA graph capture and its agents must not set

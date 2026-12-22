@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import torch
 
-__all__ = ["soft_bound", "soft_gate"]
+__all__ = ["bound_charge", "soft_bound", "soft_gate"]
 
 
 def soft_gate(
@@ -54,3 +54,43 @@ def soft_bound(
         Squared normalized distance towards the bound, clamped to [0, 1].
     """
     return ((value - nominal) / (limit - nominal)).clamp(0.0, 1.0).square()
+
+
+def bound_charge(
+    before: torch.Tensor,
+    after: torch.Tensor,
+    nominal: float | torch.Tensor,
+    limit: float | torch.Tensor,
+    discount: float = 1.0,
+) -> torch.Tensor:
+    """Charge of one step for moving towards a termination bound.
+
+    A terminated episode loses the reward of its remaining steps. That loss has
+    no gradient, so a learner that follows the reward gradient alone does not
+    see it. This charge stands in for it. With ``p`` the squared normalized
+    distance towards the bound, zero at ``nominal`` and one at ``limit``, the
+    charge is ``discount * p(after) - p(before)``: a step towards the bound is
+    charged and a step back refunded. The charges of an episode, discounted by
+    ``discount`` per step, add up to ``discount**n * p(last) - p(first)``, so an
+    episode that ends on the bound is charged one in total, however it got
+    there, and a detour that returns to ``nominal`` is charged nothing.
+
+    Unlike :func:`soft_bound`, ``p`` keeps growing past ``limit``, so the state
+    an episode terminates in still has a gradient.
+
+    Args:
+        before: Quantity tested by the termination condition, before the step.
+        after: The same quantity after the step.
+        nominal: Value in the intended state, where ``p`` is zero.
+        limit: Value at which the episode terminates, where ``p`` is one.
+        discount: Discount of the learner per step.
+
+    Returns:
+        The charge of the step, to be scaled by the reward at stake and
+        subtracted from the step reward.
+    """
+    scale = limit - nominal
+    return (
+        discount * ((after - nominal) / scale).clamp(min=0.0).square()
+        - ((before - nominal) / scale).clamp(min=0.0).square()
+    )

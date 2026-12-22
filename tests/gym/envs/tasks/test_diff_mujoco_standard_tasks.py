@@ -192,6 +192,12 @@ TASK_CONFIGS = (
         ("shac", "shac_eager", "ppo", "apg"),
     ),
     (
+        "DiffCartDoublePendulum-v1",
+        TASKS_ROOT / "classic_control" / "diff_double_pendulum",
+        ("apg.bound_charge",),
+        "env.bound_charge.yaml",
+    ),
+    (
         "DiffArlHover-v1",
         TASKS_ROOT / "classic_control" / "diff_arl_hover",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -288,6 +294,40 @@ def _dexsim_lacks_static_mocap_adjoint() -> bool:
     except (ImportError, OSError, TypeError):
         return False
     return "mocap_pos" not in src
+
+
+def test_bound_charge_adds_up_over_a_path_and_keeps_its_gradient() -> None:
+    """Verify the step charges of a path depend only on its ends and stay differentiable past the bound."""
+    from embodichain.extensions.tasks.utils.smooth_reward import (
+        bound_charge,
+        soft_bound,
+    )
+
+    torch.manual_seed(0)
+    # An upper bound and a lower one, as the rail end and the fall height are.
+    for nominal, limit in ((0.5, 3.0), (1.3, 0.8)):
+        start = torch.full((1, 5), nominal, dtype=torch.float64)
+        onto = torch.full((1, 5), limit, dtype=torch.float64)
+        detour = nominal + 2.0 * torch.randn(38, 5, dtype=torch.float64)
+        for end, charged in ((onto, 1.0), (start, 0.0)):
+            path = torch.cat((start, detour, end))
+            steps = len(path) - 1
+            for discount in (1.0, 0.99):
+                total = sum(
+                    discount**k
+                    * bound_charge(path[k], path[k + 1], nominal, limit, discount)
+                    for k in range(steps)
+                )
+                expected = torch.full_like(total, charged * discount**steps)
+                assert torch.allclose(total, expected, atol=1.0e-9)
+
+        beyond = torch.tensor(limit + 0.2 * (limit - nominal), requires_grad=True)
+        bound_charge(torch.tensor(nominal), beyond, nominal, limit).backward()
+        outward = 1.0 if limit > nominal else -1.0
+        assert float(beyond.grad) * outward > 0.0
+        clamped = torch.tensor(float(beyond), requires_grad=True)
+        soft_bound(clamped, nominal, limit).backward()
+        assert float(clamped.grad) == 0.0
 
 
 @pytest.mark.parametrize(
