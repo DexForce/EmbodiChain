@@ -29,3 +29,16 @@
   font-size: clamp(0.875rem, 8cqi, 1.125rem);
   font-weight: 600;
 }
+
+/* Keep long configuration paths and controller names inside narrow guides. */
+@media (max-width: 48rem) {
+  .bd-article :is(
+    #rlinf,
+    #dexsim-runtime,
+    #robotpolicy-composition-playground,
+    #simulation-framework
+  ) p code.literal .pre {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
