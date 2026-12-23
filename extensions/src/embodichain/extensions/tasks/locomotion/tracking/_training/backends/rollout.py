@@ -30,7 +30,7 @@ from embodichain.extensions.models.dynamics.rwm import (
 from embodichain.extensions.models.dynamics.rwm.robot_state import (
     unpack_robot_state,
 )
-from .._packed import PackedTrackingEnv
+from ..._packed import PackedTrackingEnv
 from embodichain.learning.rl.env import DifferentiableRolloutSpec, DifferentiationSpec
 
 __all__: list[str] = []

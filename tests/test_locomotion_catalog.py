@@ -83,10 +83,23 @@ def test_motion_tracking_displays_both_presets_per_deployment(
     locomotion_catalog: list,
 ) -> None:
     task = catalog._select_task(locomotion_catalog, "motion_tracking")
-    assert {dep.name for dep in task.deployments} == {"g1", "h1"}
+    assert {dep.name for dep in task.deployments} == {"g1", "h1", "g1_dexuni"}
+    expected = {
+        "g1": {
+            "blinkmimic",
+            "xmimic_v2",
+            "ppo",
+            "model_based",
+            "model_based_development",
+            "model_based_fixed_wm",
+            "model_based_full",
+        },
+        "h1": {"blinkmimic", "xmimic_v2", "model_based_full"},
+        "g1_dexuni": set(),
+    }
     for dep in task.deployments:
         assert {Path(ref).name for ref in dep.agent_refs} == {
-            f"{preset}.{dep.name}.yaml" for preset in ("blinkmimic", "xmimic_v2")
+            f"{preset}.{dep.name}.yaml" for preset in expected[dep.name]
         }
 
 

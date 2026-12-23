@@ -66,8 +66,8 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.sim import SimulationManager
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 
     data_root = os.environ.get("EMBODICHAIN_DATA_ROOT")
@@ -77,7 +77,7 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     root = Path(__file__).resolve().parents[4]
     config_path = (
         root
-        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/env.newton.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.newton.yaml"
     )
     gym = yaml.safe_load(config_path.read_text())
     gym["num_envs"] = 2
@@ -91,7 +91,7 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     )
     cfg = config_to_cfg(gym)
     cfg.init_rollout_buffer = False
-    env = UnitreeG1MotionEnv(cfg)
+    env = MotionTrackingEnv(cfg)
     try:
         env.reset(seed=10000)
         env.sim.update(step=1, render_final_step=False)
@@ -195,10 +195,16 @@ def task_and_state():
 
 
 def test_g1_robot_relative_goals_and_strided_preview() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import G1MotionCfg
+    from embodichain.extensions.tasks.locomotion.tracking._scene import SceneOptions
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        _resolve_options,
+    )
 
     task, state = task_and_state()
-    options = G1MotionCfg._from_options({"observation_noise": False})
+    _, settings = _resolve_options(
+        {"profile": "unitree/g1", "observation_noise": False}
+    )
+    options = SceneOptions._from_options(settings)
     assert options.motion_path == "LAFAN1G1/motion.npz"
     task.reference_displacement = options.reference_displacement
     shifted = dict(state, pos=state["pos"] + 1)
@@ -208,7 +214,7 @@ def test_g1_robot_relative_goals_and_strided_preview() -> None:
     torch.testing.assert_close(actor[:, :3], -torch.ones_like(state["pos"]))
 
     offsets = list(range(0, 50, 5))
-    cfg = G1MotionCfg._from_options(
+    cfg = SceneOptions._from_options(
         dict(
             future_offsets=offsets,
             align_body_velocity_heading=True,

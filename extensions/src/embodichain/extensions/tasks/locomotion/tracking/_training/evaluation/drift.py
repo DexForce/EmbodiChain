@@ -31,7 +31,7 @@ def root_drift(
 ) -> dict[str, float | None]:
     """Measure signed position differences before reducing over time.
 
-    Row zero is the physical start. G1 excludes it from pose RMSE but needs
+    Row zero is the physical start. The scene rollout excludes it from pose RMSE but needs
     it for the first displacement window. Never pad an unreached timestamp.
     """
     error = np.asarray(error, dtype=np.float64)

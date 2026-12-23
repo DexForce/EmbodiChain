@@ -93,7 +93,10 @@ def _trim_metrics(path: Path, iteration: int) -> None:
                 if i > iteration:
                     break
                 if entry["phase"] == "online":
-                    if previous is not None and i != previous + 1:
+                    if (
+                        previous is not None
+                        and i != previous + entry["collections_this_step"]
+                    ):
                         raise ValueError(
                             "Metrics do not match the saved iteration prefix"
                         )
@@ -119,12 +122,9 @@ def run_loop(
     first_eval: int | None = None,
     prepare_online: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Advance native iteration boundaries and expose common policy/step counters.
-
-    A G1 iteration is one physical collection. H1 advances to the next policy
-    update. Only the adapter owns the tensors needed to resume its environment.
-    """
-    config = output / "config.json"
+    """Count physical collections even when a backend groups multiple steps."""
+    config = output / "configs" / "train.json"
+    config.parent.mkdir(exist_ok=True)
     latest = output / "latest.pt"
     best = output / "best.pt"
     log = output / "metrics.jsonl"
@@ -134,7 +134,7 @@ def run_loop(
         )
     if session.index:
         _trim_metrics(log, session.index)
-    # G1 logs construction and replay refill before the first online update.
+    # Log construction and replay refill before the first online update.
     if prepare_online is not None:
         prepare_online()
     save_json(config, recipe)
@@ -154,6 +154,7 @@ def run_loop(
     with log.open("a", encoding="utf-8") as stream:
         while session.index < target:
             start = time.perf_counter()
+            previous = session.index
             metrics = session.update()
             elapsed = time.perf_counter() - start
             session.training_s += elapsed
@@ -183,6 +184,7 @@ def run_loop(
                 method=session.method,
                 phase="online",
                 iteration=i,
+                collections_this_step=i - previous,
                 update=update,
                 seconds=elapsed,
                 training_s=session.training_s,

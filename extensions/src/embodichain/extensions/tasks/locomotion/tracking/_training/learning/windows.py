@@ -32,7 +32,7 @@ class WindowGraph:
         self.buf = r = session.replay
         self.batch = batch
         self.steps = torch.arange(horizon, device=r.device)
-        cfg = session.world_config["mimic"]
+        cfg = session.workflow["mimic"]
         self.hard = round(batch * cfg.get("hard_fraction", 0))
         self.priority = session.priority
         self.flip = round(batch * cfg["mirror_fraction"])

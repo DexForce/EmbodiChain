@@ -22,7 +22,7 @@ import argparse
 from pathlib import Path
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
-from .presets import PRESETS
+from .config import PRESETS
 from .workflow import train
 
 __all__: list[str] = []

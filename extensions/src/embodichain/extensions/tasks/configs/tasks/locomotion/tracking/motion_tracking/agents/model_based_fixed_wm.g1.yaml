@@ -1,11 +1,6 @@
 trainer:
-  learning_env:
-    name: MotionTrackingModelRL
-    cfg:
-      horizon: 32
-  num_envs: 4096
-  rollout_mode: complete
-  deterministic_actions: true
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.newton.yaml
+  num_envs: 128
 policy:
   name: motion_tracking
   cfg:
@@ -46,39 +41,39 @@ algorithm:
     actor_grad_value_clip: 0.1
     update_critic_normalization: true
 workflow:
-  kind: convergence
+  kind: test
   seed: 0
   clips: null
-  num_envs: 4096
-  buffer_steps: 1000
+  learning_batch: 128
+  horizon: 32
+  buffer_steps: 128
   prefill_steps: 64
   warmup_updates: 0
-  iterations: 60000
-  utd: 0.4
-  wm_batches: 10
+  collections: 200
+  updates_per_collect: 0.4
+  wm_batches: 0
   wm_batch: 2048
   wm_horizon: 8
   wm_hidden:
   - 2048
   - 2048
   - 2048
-  lr: 0.0002
-  lr_final_frac: 0.03
-  lr_decay_iters: 250000
-  amp: true
+  wm_learning_rate: 0.0002
+  lr_final_fraction: 0.03
+  lr_decay_steps: 250000
   tf32: false
   compile_mode: reduce-overhead
   episode_context_in_info: false
   norm_update_every: 5
   action_noise: 0.1
-  collect_det_frac: 0.25
+  deterministic_fraction: 0.25
   eval_every: 0
-  save_every: 0
+  checkpoint_every: 0
+  snapshot_every: 0
   log_every: 50
   task_options:
     adaptive_sampling: true
     reset_noise: true
     domain_randomization: true
   evaluate_final: true
-  collection_env: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/env.newton.yaml
-  evaluation_env: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/env.newton.yaml
+  learning_mode: fixed_world_model

@@ -18,19 +18,27 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+from pathlib import Path
+import time
 from typing import Any
+import torch
+
+from ..loop import save_weights
 
 from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 from embodichain.learning.rl.checkpoint import _capture_rng, _restore_rng
 
 __all__: list[str] = []
 
+SCHEMA = 2
+
 
 def capture_training(session: Any, config: dict) -> dict:
-    """Capture common trainer state once. Robot adapters add replay or physical rows."""
+    """Capture common trainer state once. Backends add replay or physical rows."""
     t: DifferentiableTrainer = session.trainer
     return dict(
-        schema=1,
+        schema=SCHEMA,
         purpose="training",
         method=session.method,
         identity=session.identity,
@@ -87,3 +95,66 @@ def restore_training(session: Any, state: dict) -> None:
         window.clear()
         window.extend(saved[key])
     _restore_rng(state["rng"], t.env.device)
+
+
+class TrackingCheckpoints:
+    """One checkpoint contract with a backend-owned simulation payload."""
+
+    def snapshot(self) -> dict:
+        return dict(
+            schema=SCHEMA,
+            purpose="evaluation",
+            method=self.method,
+            num_updates=self.trainer.num_updates,
+            identity=self.identity,
+            config=self.config,
+            schedule=self.schedule.state_dict(),
+            policy=self.evaluation_weights(),
+            gym_config=self.gym_config,
+        )
+
+    def save_policy(self, path: Path) -> None:
+        started = time.perf_counter()
+        save_weights(path, self.snapshot())
+        self.phase_times["checkpoint"] += time.perf_counter() - started
+
+    def checkpoint(self, path: Path) -> None:
+        started = time.perf_counter()
+        state = capture_training(self, self.config)
+        state.update(
+            gym_config=self.gym_config,
+            model=self.learner.state_dict(),
+            schedule=self.schedule.state_dict(),
+            sampler=self.backend.sampler.state_dict(),
+            simulation=self.backend.capture(self),
+            invalid_transitions=self.invalid_transitions,
+        )
+        if self.ema is not None:
+            state["ema"] = self.ema.state_dict()
+        save_weights(path, state)
+        self.phase_times["checkpoint"] += time.perf_counter() - started
+
+    def restore(self, path: Path) -> None:
+        """Check task and schedule identity before replacing live training state."""
+        started = time.perf_counter()
+        state = torch.load(path, weights_only=True, map_location="cpu")
+        if state.get("schema") != SCHEMA or state.get("identity") != self.identity:
+            raise ValueError("Training checkpoint recipe or task identity differs.")
+        if state.get("purpose") != "training":
+            raise ValueError("Resume requires a full training checkpoint")
+        sampler = self.backend.sampler
+        self.schedule.validate_state_dict(state["schedule"])
+        sampler.validate_state_dict(state["sampler"])
+        validate_training(self, state)
+        for module, key in ((self.policy, "policy"), (self.learner, "model")):
+            deepcopy(module).load_state_dict(state[key])
+        if self.ema is not None:
+            self.ema.load_state_dict(state["ema"])
+        self.learner.load_state_dict(state["model"])
+        restore_training(self, state)
+        self.schedule.load_state_dict(state["schedule"])
+        sampler.load_state_dict(state["sampler"])
+        self.invalid_transitions = state["invalid_transitions"]
+        self.backend.restore(self, state["simulation"])
+        self.restore_seconds = time.perf_counter() - started
+        self.resume_checkpoint = path.resolve()

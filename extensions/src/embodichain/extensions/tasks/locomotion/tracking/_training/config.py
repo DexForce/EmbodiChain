@@ -20,7 +20,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 import math
+from pathlib import Path
 from typing import Any
+
+from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.utility import load_config
+from ..motion_tracking import _deployment_options
 
 __all__: list[str] = []
 
@@ -28,34 +33,81 @@ __all__: list[str] = []
 MIMIC_NORMALIZATION = {"blinkmimic": "layer", "xmimic_v2": "rms"}
 
 
-def runtime_flow(recipe: dict) -> dict:
-    """Read the active baseline recipes in their native budget units.
+_ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
-    Compact presets already carry a shared physical schedule. The standalone
-    packed baseline counts policy updates. SuperMimic sets the imagined batch
-    in the trainer and the measured batch in the workflow.
-    """
-    trainer = recipe["trainer"]
-    if "workflow" not in recipe:
-        return dict(
-            trainer["workflow"],
-            seed=trainer["seed"],
-            learning_batch=trainer["num_envs"],
+
+PRESETS = tuple(MIMIC_NORMALIZATION)
+
+
+def _override(base: dict, values: dict, *, strict: bool = True) -> None:
+    """Merge a partial block without dropping siblings or accepting typos."""
+    for key, value in values.items():
+        if strict and key not in base:
+            raise ValueError(f"Unknown motion preset override {key!r}")
+        if isinstance(base.get(key), dict):
+            if not isinstance(value, dict):
+                raise ValueError(f"Expected a mapping for {key}")
+            _override(base[key], value, strict=strict)
+        else:
+            base[key] = value
+
+
+def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
+    """Resolve relative paths once and expand compact selectors to the common schema."""
+    data = deepcopy(recipe)
+    trainer = data["trainer"]
+    if (
+        "workflow" not in data
+        or set(trainer) - {"num_envs", "gym_config"}
+        or "gym_config" not in trainer
+    ):
+        raise ValueError(
+            "Expected top-level workflow and trainer.gym_config with optional num_envs"
         )
+    path = trainer.pop("gym_config")
+    if not path.startswith("embodichain/"):
+        resolved = resolve_config_path(path, base_dir=directory).resolve()
+        packaged = resolve_config_path(f"{_ROOT}/catalog.yaml").resolve().parent
+        path = (
+            f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
+        )
+    preset = data["workflow"].pop("preset", None)
+    if preset is not None:
+        if preset not in PRESETS or "mimic" in data["workflow"]:
+            raise ValueError("Choose a single known motion tracking preset")
+        options = _deployment_options(load_config(path))
+        presets = load_config(f"{_ROOT}/presets.yaml")
+        defaults = presets["defaults"]
+        defaults["workflow"].update(presets["layouts"][options["state_layout"]])
+        _override(defaults, presets[preset], strict=False)
+        _override(defaults, data)
+        data = defaults
+    data["trainer"]["gym_config"] = path
+    return data
+
+
+def deployment(recipe: dict) -> dict:
+    """Resolve the exact physical deployment shared by collection and evaluation."""
+    trainer = recipe["trainer"]
+    gym = load_config(trainer["gym_config"])
+    gym["num_envs"] = trainer["num_envs"]
+    options = _deployment_options(gym)
     flow = recipe["workflow"]
-    if flow.get("mimic"):
-        return flow
-    return dict(
-        flow,
-        updates_per_collect=flow["utd"],
-        wm_learning_rate=flow["lr"],
-        lr_final_fraction=flow["lr_final_frac"],
-        lr_decay_steps=flow["lr_decay_iters"],
-        deterministic_fraction=flow["collect_det_frac"],
-        collections=flow["iterations"],
-        snapshot_every=flow["save_every"],
-        learning_batch=trainer["num_envs"],
-    )
+    for key, value in flow.get("task_options", {}).items():
+        if key in ("profile", "state_layout"):
+            raise ValueError(
+                "Select profile and state_layout in the physical deployment"
+            )
+        options.setdefault(key, value)
+    for key in ("clips", "motion_path", "quaternion_order"):
+        if flow.get(key) is not None:
+            options[key] = flow[key]
+    if (
+        options["state_layout"] == "packed"
+        and options.get("quaternion_order") == "xyzw"
+    ):
+        del options["quaternion_order"]
+    return gym
 
 
 def policy_boundary(collections: int, rate: float) -> int:
@@ -73,16 +125,15 @@ def policy_boundary(collections: int, rate: float) -> int:
 
 def validate_wm_cuda_graph(workflow: dict[str, Any]) -> None:
     """Reject ambiguous graph switches before allocating the physical scene."""
-    if not isinstance(workflow.get("wm_cuda_graph", False), bool):
-        raise ValueError("wm_cuda_graph must be a boolean")
+    for key in ("wm_cuda_graph", "mimic_cuda_graph"):
+        if not isinstance(workflow.get(key, False), bool):
+            raise ValueError(f"{key} must be a boolean")
 
 
 def validate_mimic(
     workflow: dict[str, Any], algorithm: dict[str, Any], layout: str
 ) -> None:
     """Check both tracking presets before building a simulator."""
-    if not isinstance(workflow.get("mimic_cuda_graph", False), bool):
-        raise ValueError("mimic_cuda_graph must be a boolean")
     mimic = workflow.get("mimic")
     if mimic is not None:
         if (
@@ -98,120 +149,139 @@ def validate_mimic(
             or mimic.get("actor_decay_length", 0) <= 0
         ):
             raise ValueError(f"Invalid {layout} tracking preset")
-        rate = workflow["updates_per_collect"]
-        if (
-            not 0 < rate <= 1
-            or min(
-                workflow["learning_batch"],
-                workflow["collections"],
-                workflow["snapshot_every"],
-            )
-            < 1
-        ):
-            raise ValueError("Invalid physical collection schedule")
-        if layout == "packed":
-            policy_boundary(workflow["collections"], rate)
-            policy_boundary(workflow["snapshot_every"], rate)
-            if workflow["eval_every"]:
-                policy_boundary(workflow["eval_every"], rate)
         if algorithm["cfg"].get("lr_scheduler") is not None:
             raise ValueError(
                 "The tracking workflow schedules hidden Muon and Adam together"
             )
 
 
-def validate_recipe(config: dict[str, Any]) -> None:
-    """Check the managed scene composition before allocating its environment."""
-    validate_wm_cuda_graph(config["workflow"])
-    validate_mimic(config["workflow"], config["algorithm"], "scene")
-
-    for path, block, expected in (
-        (
-            "trainer.learning_env",
-            config["trainer"].get("learning_env"),
-            "MotionTrackingModelRL",
-        ),
-        ("policy", config["policy"], "motion_tracking"),
-        ("algorithm", config["algorithm"], "apg_actor_critic"),
+def validate_recipe(config: dict, layout: str) -> None:
+    """Validate all learning settings before allocating simulation or replay state."""
+    for path, expected in (
+        ("policy", "motion_tracking"),
+        ("algorithm", "apg_actor_critic"),
     ):
-        name = block.get("name") if isinstance(block, dict) else None
-        if not isinstance(name, str) or name.lower() != expected.lower():
+        name = config[path].get("name")
+        if not isinstance(name, str) or name.lower() != expected:
             raise ValueError(
-                f"Scene motion training requires {path}.name={expected!r}; got {name!r}."
+                f"Motion training requires {path}.name={expected!r}, got {name!r}"
             )
+    w = config["workflow"]
+    unknown = set(w) - {
+        "kind",
+        "seed",
+        "buffer_steps",
+        "prefill_steps",
+        "wm_batches",
+        "wm_batch",
+        "wm_horizon",
+        "wm_hidden",
+        "norm_update_every",
+        "action_noise",
+        "eval_every",
+        "wm_cuda_graph",
+        "mimic_cuda_graph",
+        "collections",
+        "snapshot_every",
+        "checkpoint_every",
+        "learning_batch",
+        "horizon",
+        "lr_final_fraction",
+        "lr_decay_steps",
+        "deterministic_fraction",
+        "updates_per_collect",
+        "wm_learning_rate",
+        "mimic",
+        "warmup_updates",
+        "log_every",
+        "compile_mode",
+        "episode_context_in_info",
+        "task_options",
+        "clips",
+        "motion_path",
+        "quaternion_order",
+        "evaluate_final",
+        "action_adjoint_max_norm",
+        "tf32",
+        "learning_mode",
+        "wm_checkpoint",
+        "first_eval",
+        "eval_cap",
+    }
+    if unknown:
+        raise ValueError(f"Unknown workflow options: {sorted(unknown)}")
+    validate_wm_cuda_graph(w)
+    validate_mimic(w, config["algorithm"], layout)
+    fixed = w.get("learning_mode") == "fixed_world_model"
+    if (
+        w["kind"] not in ("test", "convergence")
+        or w.get("learning_mode", "online") not in ("online", "fixed_world_model")
+        or not 0 < config["algorithm"]["cfg"]["gamma"] < 1
+        or not 0 < w["updates_per_collect"] <= 1
+        or not w["buffer_steps"] >= w["prefill_steps"] >= max(10, w["wm_horizon"])
+        or (fixed and (w["wm_batches"] or w["warmup_updates"]))
+        or (not fixed and w["wm_batches"] < 1)
+        or min(
+            w["snapshot_every"],
+            w["checkpoint_every"],
+            w["warmup_updates"],
+            w["eval_every"],
+        )
+        < 0
+        or min(
+            config["trainer"]["num_envs"],
+            w["collections"],
+            w["learning_batch"],
+            w["horizon"],
+            w["wm_horizon"],
+            w["wm_batch"],
+            w["norm_update_every"],
+            w["lr_decay_steps"],
+            w["log_every"],
+        )
+        < 1
+    ):
+        raise ValueError("Invalid training budget or replay window")
+    if layout == "packed":
+        if (
+            w.get("wm_checkpoint")
+            or fixed
+            or w.get("quaternion_order") not in (None, "xyzw")
+        ):
+            raise ValueError(
+                "Packed training requires online learning and XYZW motions"
+            )
+        for key in (
+            "collections",
+            "snapshot_every",
+            "checkpoint_every",
+            "eval_every",
+            "first_eval",
+        ):
+            if w.get(key):
+                policy_boundary(w[key], w["updates_per_collect"])
 
 
 def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
-    """Select learning settings that must match before restoring any live state."""
+    """Exclude paths, reporting and runtime switches from the learning identity."""
     result = deepcopy(config)
-    workflow = result["workflow"]
     for key in (
-        "iterations",
         "collections",
         "snapshot_every",
+        "checkpoint_every",
         "eval_every",
+        "first_eval",
+        "eval_cap",
         "evaluate_final",
-        "save_every",
         "log_every",
         "compile_mode",
         "wm_cuda_graph",
         "mimic_cuda_graph",
         "episode_context_in_info",
         "wm_checkpoint",
-        "collection_env",
-        "evaluation_env",
+        "motion_path",
     ):
-        workflow.pop(key, None)
-    result["trainer"]["learning_env"].get("cfg", {}).pop("compile_mode", None)
-    # The policy's resolved dimensions and numerical settings have their own identity.
+        result["workflow"].pop(key, None)
+    result["trainer"].pop("gym_config")
     result.pop("policy")
     return result
-
-
-def validate_packed(cfg: dict) -> None:
-    """Check loop bounds before allocating a DexUni world or a replay buffer."""
-    trainer = cfg["trainer"]
-    w = runtime_flow(cfg)
-    validate_wm_cuda_graph(w)
-    validate_mimic(w, cfg["algorithm"], "packed")
-    if not isinstance(w.get("external_eval", False), bool) or (
-        w.get("external_eval") and w["eval_every"]
-    ):
-        raise ValueError("External packed evaluation requires eval_every=0")
-    if "recovery" in w:
-        raise ValueError(
-            "packed recovery curricula are no longer supported. Use the RWM baseline for a new run."
-        )
-    if w["method"] != "rwm":
-        raise ValueError("packed motion training requires the RWM workflow")
-    if (
-        cfg["policy"]["name"] != "motion_tracking"
-        or cfg["algorithm"]["name"] != "apg_actor_critic"
-    ):
-        raise ValueError("packed requires motion_tracking and apg_actor_critic")
-    if (
-        min(
-            w["collections"] if w.get("mimic") else trainer["iterations"],
-            trainer["num_envs"],
-            trainer["save_frequency_updates"],
-            w["horizon"],
-        )
-        < 1
-        or w["eval_every"] < 0
-    ):
-        raise ValueError("Invalid packed training budget")
-    if not 0 < cfg["algorithm"]["cfg"]["gamma"] < 1:
-        raise ValueError("Expected a discount between zero and one")
-    if not (
-        0 < w["updates_per_collect"] <= 1
-        and w["buffer_steps"] >= w["prefill_steps"] >= max(10, w["wm_horizon"])
-        and min(
-            w["wm_horizon"],
-            w["wm_batches"],
-            w["wm_batch"],
-            w["norm_update_every"],
-            w["lr_decay_steps"],
-        )
-        > 0
-    ):
-        raise ValueError("Invalid packed RWM budget or replay window")

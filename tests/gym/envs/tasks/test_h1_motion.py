@@ -33,7 +33,7 @@ from embodichain.lab.gym.utils.registration import get_env_spec
 
 
 def test_h1_calibration_and_registration() -> None:
-    spec = get_env_spec("DexForceH1MotionRL-v1")
+    spec = get_env_spec("MotionTrackingRL-v1")
     assert spec.supports_rl and spec.max_episode_steps == 500
     names = profile.JOINTS
     assert len(set(names)) == 31 and len(profile.TRACKED_LINKS) == 23
@@ -100,11 +100,10 @@ def test_h1_forward_only_same_step_reset(tmp_path: Path) -> None:
 
 
 def _exercise(motion: str) -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.backends.packed import (
         make_env,
     )
 
-    import json
     from embodichain.utils.utility import load_config
 
     # Two physics ticks with two solver substeps must still advance 20 ms.
@@ -113,9 +112,9 @@ def _exercise(motion: str) -> None:
     )
     gym["physics_config"].update(physics_dt=0.01, num_substeps=2)
     gym["env"]["sim_steps_per_control"] = 2
-    path = Path(motion).with_suffix(".json")
-    path.write_text(json.dumps(gym))
-    e = make_env(2, motion=Path(motion), evaluation=True, gym_config=str(path))
+    gym["num_envs"] = 2
+    gym["env"]["extensions"]["motion_tracking"]["motion_path"] = motion
+    e = make_env(gym, seed=0, evaluation=True)
     try:
         assert e.solver_steps == 4
         assert e.step_dt == pytest.approx(0.02) and e.single_action_space.shape == (31,)
@@ -133,7 +132,7 @@ def _exercise(motion: str) -> None:
         torch.testing.assert_close(e.targets(e.frame)[1], torch.zeros_like(e.rest))
         # A perfect model reaches clip end in row zero only. Preserve that
         # row's last reward while suppressing the terminal value bootstrap.
-        from embodichain.extensions.tasks.locomotion.tracking._training.packed_rollout import (
+        from embodichain.extensions.tasks.locomotion.tracking._training.backends.rollout import (
             _Imagined,
         )
         from embodichain.extensions.models.dynamics.rwm.robot_state import (

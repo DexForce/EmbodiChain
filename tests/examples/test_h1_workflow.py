@@ -35,18 +35,17 @@ from examples.learning.motion_tracking import (
     h1_onnx,
     replay,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
+from embodichain.extensions.tasks.locomotion.tracking._training.backends.packed import (
     anchors,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.presets import (
-    compose,
-    PRESETS,
-)
-from embodichain.extensions.tasks.locomotion.tracking._training import (
-    packed_evaluation,
-)
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
-    validate_packed,
+    compose,
+    deployment,
+    PRESETS,
+    validate_recipe,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+    packed as packed_evaluation,
 )
 
 TRACK = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
@@ -177,33 +176,38 @@ def test_timing_uses_recorded_physical_batch(tmp_path) -> None:
         path = tmp_path / f"policy-{step:06d}.pt"
         path.touch()
         os.utime(path, (step / 100, step / 100))
-    (tmp_path / "config.json").write_text(json.dumps({"trainer": {"num_envs": 8}}))
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "train.json").write_text(
+        json.dumps({"trainer": {"num_envs": 8}})
+    )
     _, stats = _timing(tmp_path, stamps)
     assert stats["transitions_per_s"] == pytest.approx(800)
 
 
 def test_packaged_baseline() -> None:
-    cfg = load_config(f"{TRACK}/h1_motion/agents/model_based_full.yaml")
-    validate_packed(cfg)
+    cfg = load_config(f"{TRACK}/motion_tracking/agents/model_based_full.h1.yaml")
+    validate_recipe(cfg, "packed")
     scene = load_config(cfg["trainer"]["gym_config"])
-    assert scene["id"] == "DexForceH1MotionRL-v1"
+    assert scene["id"] == "MotionTrackingRL-v1"
     physics = scene["physics_config"]
     assert not physics["requires_grad"]
     assert "adjoint" not in physics["solver_cfg"]
     assert cfg["policy"]["cfg"]["action_dim"] == 31
     assert cfg["trainer"]["num_envs"] == 4096
-    assert cfg["trainer"]["iterations"] == 10000
-    assert cfg["trainer"]["workflow"]["wm_cuda_graph"] is True
+    assert (
+        cfg["workflow"]["collections"] * cfg["workflow"]["updates_per_collect"] == 10000
+    )
+    assert cfg["workflow"]["wm_cuda_graph"] is True
 
 
 @pytest.mark.parametrize(
     "override", [{"method": "ppo"}, {"recovery": [{"through": 4000}]}]
 )
 def test_retired_h1_configs_do_not_fall_back_to_baseline(override: dict) -> None:
-    cfg = load_config(f"{TRACK}/h1_motion/agents/model_based_full.yaml")
-    cfg["trainer"]["workflow"].update(override)
-    with pytest.raises(ValueError, match="packed"):
-        validate_packed(cfg)
+    cfg = load_config(f"{TRACK}/motion_tracking/agents/model_based_full.h1.yaml")
+    cfg["workflow"].update(override)
+    with pytest.raises(ValueError, match="Unknown workflow"):
+        validate_recipe(cfg, "packed")
 
 
 def test_evaluation_anchors_require_matching_clip_lengths() -> None:
@@ -220,7 +224,7 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
 
 
 def test_drift_uses_vector_differences_and_reached_frames() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.drift import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.drift import (
         root_drift,
         summarize_drift,
     )
@@ -264,7 +268,7 @@ def test_signed_turn_and_strict_gate() -> None:
         rot_rmse_deg=3.0,
         slip_mps=0.05,
         normalized_return=0.93,
-        g1_style_return=0.92,
+        task_return=0.92,
     )
     rows = [dict(row) for _ in range(40)]
     rows[0]["turns"] = [dict(actual=-360.0, passed=True)] * 95
@@ -284,7 +288,7 @@ def test_portable_replay_frame_origin(tmp_path, h1: bool) -> None:
     dof = 31 if h1 else 29
     x = np.zeros((3, 1, 18 + 2 * dof))
     from embodichain.extensions.robots._motion import load_tracking_profile
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
         record_trajectory,
     )
 
@@ -334,7 +338,7 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
         load_policy,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (
@@ -345,14 +349,10 @@ def _train_and_resume(directory: str) -> None:
 
     root = Path(directory)
     for name in ("model_based_full", *PRESETS):
-        path = (
-            f"{TRACK}/motion_tracking/agents/{name}.h1.yaml"
-            if name in PRESETS
-            else f"{TRACK}/h1_motion/agents/{name}.yaml"
-        )
+        path = f"{TRACK}/motion_tracking/agents/{name}.h1.yaml"
         cfg = compose(load_config(path), root)
         cfg["trainer"]["num_envs"] = 8
-        flow = cfg["workflow"] if "workflow" in cfg else cfg["trainer"]["workflow"]
+        flow = cfg["workflow"]
         flow["horizon"] = 4
         flow.update(
             wm_horizon=2,
@@ -376,8 +376,9 @@ def _train_and_resume(directory: str) -> None:
         path = root / "preview.json"
         path.write_text(json.dumps(gym))
         cfg["trainer"]["gym_config"] = str(path)
-        cfg["trainer"]["motion"] = str(root / "motion.npz")
-        run = MotionTraining(cfg, root)
+        flow["motion_path"] = str(root / "motion.npz")
+        run = MotionTraining(cfg, deployment(cfg), root)
+        run.initialize_world()
         e = run.env
         try:
             before = run.policy.actor.decoder[-1].weight.detach().clone()
@@ -396,9 +397,13 @@ def _train_and_resume(directory: str) -> None:
             saved = run.policy.actor.decoder[-1].weight.detach().clone()
             size = run.replay.size
             run.close()
-            resumed = MotionTraining(cfg, root, resume=root / "latest.pt")
+            resumed = MotionTraining(
+                cfg, deployment(cfg), root, resume=root / "latest.pt"
+            )
             e = resumed.env
-            assert resumed.index == 1 and torch.equal(cursor, e.frame)
+            assert resumed.index == math.ceil(
+                1 / flow["updates_per_collect"]
+            ) and torch.equal(cursor, e.frame)
             torch.testing.assert_close(saved, resumed.policy.actor.decoder[-1].weight)
             assert resumed.schedule.policy_updates == 1
             assert resumed.replay.size == size
@@ -407,7 +412,7 @@ def _train_and_resume(directory: str) -> None:
             assert resumed.learner.num_updates == 8
             assert resumed.learner._graph.is_captured
             assert (
-                resumed.index == 2
+                resumed.index == math.ceil(2 / flow["updates_per_collect"])
                 and second["physical_steps"] > first["physical_steps"]
             )
             assert all(np.isfinite(v) for v in second.values())

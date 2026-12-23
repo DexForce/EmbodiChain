@@ -14,28 +14,8 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Unitree G1 registration for the PPO and model-based tasks."""
+"""Reference rollouts and physical metrics."""
 
 from __future__ import annotations
 
-from embodichain.lab.gym.utils.registration import register_env
-from embodichain.utils import configclass
-
-from ._scene import SceneOptions, SceneTrackingEnv
-
-__all__ = ["G1MotionCfg", "UnitreeG1MotionEnv"]
-
-
-@configclass
-class G1MotionCfg(SceneOptions):
-    """G1 motion options for the LAFAN1 archive."""
-
-    motion_path: str = "LAFAN1G1/motion.npz"
-
-
-@register_env("UnitreeG1MotionRL-v1", max_episode_steps=500, supports_rl=True)
-class UnitreeG1MotionEnv(SceneTrackingEnv):
-    """Use the Unitree G1 profile for the managed physical scene."""
-
-    options_type = G1MotionCfg
-    default_profile = "unitree/g1"
+__all__: list[str] = []

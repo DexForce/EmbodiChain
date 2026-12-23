@@ -56,7 +56,9 @@ def _timing(run: Path, stamps: Path) -> tuple[dict[int, float], dict[str, float]
         raise ValueError(
             "Use the original checkpoint timestamps and process start/end times"
         )
-    num_envs = json.loads((run / "config.json").read_text())["trainer"]["num_envs"]
+    num_envs = json.loads((run / "configs" / "train.json").read_text())["trainer"][
+        "num_envs"
+    ]
     per_step = (times[60000] - times[500]) / 59500
     return times, dict(
         wall_s=elapsed, steady_ms=1000 * per_step, transitions_per_s=num_envs / per_step

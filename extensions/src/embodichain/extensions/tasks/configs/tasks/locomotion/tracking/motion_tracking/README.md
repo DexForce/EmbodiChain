@@ -1,0 +1,69 @@
+# Motion tracking
+
+`MotionTrackingRL-v1` tracks a 50 Hz reference library. Each deployment selects
+one robot profile and state layout. The scene backend uses Gym managers.
+The packed backend stores the forward simulator state in contiguous tensors.
+
+| Deployment | Robot | State layout | Solver | Recipes in `agents/` |
+| --- | --- | --- | --- | --- |
+| `env.g1.newton.yaml` | Unitree G1 | scene | MuJoCo Warp | BlinkMimic, XMimic v2, SuperMimic and PPO |
+| `env.g1.dexuni.yaml` | Unitree G1 | scene | DexUni | Alternative physical scene for custom recipes |
+| `env.h1.dexuni.yaml` | DexForce H1 | packed | DexUni | BlinkMimic, XMimic v2 and the H1 RWM baseline |
+
+## Train and evaluate
+
+Install the motion runtime and prepare the reference library using the
+[example guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md).
+Use `prepare_lafan1.py` for G1, then `retarget_h1.py` for H1. Keep the same
+`EMBODICHAIN_DATA_ROOT` for training and evaluation. The full dataset has
+40 clips. From the repository root, run a short check on one GPU.
+
+```bash
+embodichain show-task motion_tracking
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+ex=examples/learning/motion_tracking
+run=outputs/g1-xmimic
+python "$ex/train.py" --config "$task/agents/xmimic_v2.g1.yaml" --iterations 100 --output "$run"
+python "$ex/train.py" --config "$run/configs/train.json" --iterations 200 --output "$run" --resume "$run/latest.pt"
+python "$ex/evaluate_online.py" "$run/last.pt" --output "$run/eval.json" --max-steps 150 --trajectories "$run/replay.npz"
+```
+
+For H1 use `xmimic_v2.h1.yaml` and a fresh directory. Use `blinkmimic.g1.yaml`
+or `blinkmimic.h1.yaml` for BlinkMimic. Omit `--iterations` for 60,000
+collections after 64 prefill steps. Omit `--max-steps` to evaluate complete clips.
+The CLI accepts a physical collection target. `embodichain train-rl --updates`
+accepts an absolute policy update count. For 100 collections the presets
+perform 30 XMimic v2 or 40 BlinkMimic policy updates.
+
+Snapshots store the resolved physical deployment. Use `latest.pt` for recovery.
+Evaluation uses the same EMA actor in full and numbered compact checkpoints.
+The scene backend refills measured replay. Packed recovery restores the
+replay ring and physical cursors. Earlier checkpoint schemas require their
+producing revision.
+
+## Baselines
+
+Use `model_based_full.g1.yaml` for SuperMimic and `model_based_full.h1.yaml`
+for the H1 RWM baseline. The G1 recipe uses a 128-dimensional latent,
+ten model updates per actor update and 4,096 imagined starts. G1 compact
+presets add relative reference orientation to the history, use residuals on
+all joints and randomize the torso center of mass once per world. The G1
+baseline retains its original 930 history channels and 730 preview channels.
+The default actor receives no measured horizontal root position.
+
+For the G1 PPO smoke test and standalone dynamics fitting, use the following commands.
+
+```bash
+embodichain train-rl --config "$task/agents/ppo.g1.yaml"
+python "$ex/evaluate.py" "$(ls -dt outputs/motion_tracking_g1_ppo_* | head -n 1)"
+python "$ex/fit_world_model.py" --config "$task/env.g1.newton.yaml" --output outputs/g1-world
+```
+
+## Add a deployment
+
+Provide `robots/<vendor>/<model>/tracking.yaml` with joint order, drives,
+reference data, links and symmetry. Add an environment YAML with
+`env.extensions.motion_tracking.profile` and `state_layout` under this
+directory. List it in `catalog.yaml` and point an agent selector at it via
+`trainer.gym_config`. Robots with an existing state layout reuse the same
+task registration, trainer and evaluator.

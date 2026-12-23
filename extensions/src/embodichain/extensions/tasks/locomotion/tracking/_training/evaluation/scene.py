@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from pathlib import Path
 import time
 import numpy as np
@@ -28,14 +27,11 @@ from datetime import datetime, timezone
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from embodichain.lab.gym.utils.registration import build_env
-from embodichain.extensions.tasks.locomotion.tracking import (
-    g1_motion,
-)  # Register physical task.
-from .._scene import SceneOptions
-from ..motion_tracking import _resolve_options
-from .evaluation import load_policy, record_trajectory, rollout, summary
+from ..._scene import SceneOptions
+from ...motion_tracking import _resolve_options
+from .rollout import load_policy, record_trajectory, rollout, summary
 from .drift import root_drift
-from .metadata import write_run_metadata
+from ..storage.metadata import write_run_metadata
 
 __all__: list[str] = []
 
@@ -47,8 +43,6 @@ def evaluate(
     *,
     state: dict,
     trajectories: Path | None = None,
-    motion_path: Path | None = None,
-    clips: list[str] | None = None,
     quaternion_order: str | None = None,
     seed: int = 10000,
     mode: str = "quality",
@@ -66,18 +60,8 @@ def evaluate(
         else wp.DeterministicMode.NOT_GUARANTEED
     )
     training_config = state["config"]["workflow"]
-    gym = deepcopy(state["evaluation_gym_config"])
+    gym = state["gym_config"]
     options = gym["env"]["extensions"]["motion_tracking"]
-    saved = state["gym_config"]["env"]["extensions"]["motion_tracking"]
-    options["reference_displacement"] = saved["reference_displacement"]
-    # Evaluation may select different clips but must preserve the training preview.
-    task = SceneOptions._from_options(saved).task
-    options["future_offsets"] = task.future_offsets
-    options["align_body_velocity_heading"] = task.align_body_velocity_heading
-    if motion_path is not None:
-        options["motion_path"] = str(motion_path)
-    if clips is not None:
-        options["clips"] = clips
     if quaternion_order is not None:
         options["quaternion_order"] = quaternion_order
     options["observation_noise"] = False
@@ -90,9 +74,7 @@ def evaluate(
     from embodichain.data import get_data_path
     from embodichain.data_pipeline.datasets.motion import MotionLibrary
 
-    resolved = options
-    if "profile" in options:
-        _, resolved = _resolve_options(options)
+    _, resolved = _resolve_options(options)
     source = SceneOptions._from_options(resolved)
     options.update(
         motion_path=source.motion_path, quaternion_order=source.quaternion_order

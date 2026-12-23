@@ -1,6 +1,6 @@
 trainer:
-  exp_name: g1_motion_ppo_smoke
-  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/env.newton.yaml
+  exp_name: motion_tracking_g1_ppo
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.newton.yaml
   seed: 0
   device: cuda:0
   headless: true

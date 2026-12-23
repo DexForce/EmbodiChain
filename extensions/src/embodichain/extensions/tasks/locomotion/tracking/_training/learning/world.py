@@ -150,19 +150,16 @@ class _GraphWorldLearner(SupervisedLearner):
 
 
 class OnlineWorld(ABC):
-    """Shared online RWM cycle. Each robot supplies measured transitions and imagination."""
+    """Shared online RWM cycle over measured transitions and imagined rollouts."""
 
     def setup_world(
         self,
-        flow: dict,
         *,
-        seed: int,
-        context_dim: int,
         extras: dict,
         error_weights: tuple[float, ...] | None = None,
     ) -> None:
         """Bind the supervised learner, replay and fractional collection schedule."""
-        self.world_config = flow
+        flow = self.workflow
         device = self.env.device
         use_graph = flow.get("wm_cuda_graph", False) and device.type == "cuda"
         self.compile_mode = flow.get("compile_mode")
@@ -200,9 +197,9 @@ class OnlineWorld(ABC):
             self.env.num_envs,
             self.model.state_dim,
             self.model.cfg.action_dim,
-            context_dim=context_dim,
+            context_dim=self.env.context_dim,
             device=device,
-            seed=seed + 1,
+            seed=flow["seed"] + 1,
             extra_fields=extras,
         )
         self.schedule = OnlineModelBasedSchedule(
@@ -215,14 +212,14 @@ class OnlineWorld(ABC):
 
     def _configure_mimic(self, policy: Any, algorithm: Any) -> None:
         """Install the compact preset before the trainer records optimizer rates."""
-        config = self.world_config
+        config = self.workflow
         device = self.env.device
         mimic = config.get("mimic")
         self.ema = None
         self.tied = None
         self._windows = self.priority = None
         if mimic:
-            from ._mimic import HiddenMuon, Mirror
+            from .mimic import HiddenMuon, Mirror
 
             self.mirror = Mirror(self.env.profile.reflection(), device)
             self.learner.optimizer = HiddenMuon(
@@ -234,7 +231,7 @@ class OnlineWorld(ABC):
                 [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
             )
             if mimic["name"] == "xmimic_v2":
-                from ._symmetry import TiedActor, tilted_frames
+                from .symmetry import TiedActor, tilted_frames
 
                 self.priority = tilted_frames(self.env.motion)
                 self.tied = TiedActor(actor, self.mirror, self.env.task)
@@ -257,8 +254,8 @@ class OnlineWorld(ABC):
             and config.get("mimic_cuda_graph", False)
             and config.get("wm_cuda_graph", False)
         ):
-            from ._windows import WindowGraph
-            from ._updater import install
+            from .windows import WindowGraph
+            from .updater import install
 
             self._windows = WindowGraph(self, config["wm_batch"], config["wm_horizon"])
             install(self.learner.optimizer)
@@ -299,14 +296,14 @@ class OnlineWorld(ABC):
 
     def initialize_world(self) -> None:
         """Refill only if the restored checkpoint did not include a full prefill."""
-        while self.replay.size < self.world_config["prefill_steps"]:
+        while self.replay.size < self.workflow["prefill_steps"]:
             self.schedule.collect(self.collect, prefill=True)
 
     def _fit_windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
         """Select intact rows before updating measured-data statistics."""
         if self._windows is not None:
             return self._windows(batch, horizon)
-        mimic = self.world_config.get("mimic") or {}
+        mimic = self.workflow.get("mimic") or {}
         windows = self.replay.sample_complete_windows(
             batch,
             horizon,
@@ -321,7 +318,7 @@ class OnlineWorld(ABC):
     def update_model(self) -> dict[str, float]:
         """Fit only intact replay windows. Never cross a clip or a reset."""
         start = time.perf_counter()
-        cfg = self.world_config
+        cfg = self.workflow
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
         batch = cfg["wm_batch"]
@@ -363,7 +360,7 @@ class OnlineWorld(ABC):
 
     def advance(self, *, policy_boundary: bool) -> dict:
         """Run one collection step or advance to the next policy update."""
-        cfg = self.world_config
+        cfg = self.workflow
         frac = cfg["lr_final_fraction"]
         mimic = cfg.get("mimic")
         index = self.schedule.policy_updates if mimic else self.schedule.iterations

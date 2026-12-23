@@ -625,10 +625,16 @@ Install the matching official extensions and prepare `LAFAN1G1` under
 covers conversion to `LAFAN1H1`. Run each recipe in a separate directory.
 
 ```bash
-TRACK=embodichain/extensions/tasks/configs/tasks/locomotion/tracking
-embodichain train-rl --config "$TRACK/g1_motion/agents/model_based_full.yaml" --output outputs/g1
-embodichain train-rl --config "$TRACK/h1_motion/agents/model_based_full.yaml" --output outputs/h1
+embodichain show-task motion_tracking
+AGENTS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
+embodichain train-rl --config "$AGENTS/model_based_full.g1.yaml" --output outputs/g1
+embodichain train-rl --config "$AGENTS/model_based_full.h1.yaml" --output outputs/h1
 ```
+
+For BlinkMimic or XMimic v2, select the matching `blinkmimic.g1.yaml`,
+`blinkmimic.h1.yaml`, `xmimic_v2.g1.yaml` or `xmimic_v2.h1.yaml`.
+The [motion tracking task](../resources/task/locomotion/tracking.rst)
+shows how to choose the environment and algorithm independently.
 
 The motion workflow uses a single GPU. Select one with `CUDA_VISIBLE_DEVICES`.
 For a short check, append `--num-envs 16 --updates 1 --eval-cap 32`.
@@ -637,8 +643,8 @@ The optional flags below require a workflow recipe.
 | Flag | Meaning |
 |---|---|
 | `--output` | New or empty directory. A new run otherwise uses a timestamped directory under `outputs/`. Resuming defaults to the checkpoint directory. |
-| `--updates` | Absolute policy update target within the recipe budget. G1 translates it to collection steps using `workflow.utd`. |
-| `--num-envs` | Override parallel environments. For G1 this sets both physical collection and imagination batch sizes. |
+| `--updates` | Absolute policy update target within the recipe budget. Both layouts convert this to collections using `workflow.updates_per_collect`. |
+| `--num-envs` | Override physical environments and cap the imagined rollout batch at this size. |
 | `--eval-cap` | Maximum frames per clip during training evaluation, including frame zero. A capped check cannot establish convergence. |
 | `--wm-checkpoint` | Initialize G1 RWM weights from a fitted or online checkpoint. The fixed-model recipe needs this or a resume checkpoint. |
 
@@ -652,7 +658,7 @@ embodichain eval-policy outputs/h1 --checkpoint best --control-steps 31
 ```
 
 For these workflows `latest.pt` resumes the optimizer and sampler state.
-`last.pt` and `best.pt` contain evaluation weights. G1 restores the learner
+`last.pt` and numbered snapshots contain evaluation weights. Scheduled scoring also writes `best.pt`. G1 restores the learner
 and refills the measured replay buffer. H1 restores its physical rows and
 the full RWM replay when present. Distributed mode, environment profiling
 and scheduler restarts are unsupported for these recipes.
@@ -761,13 +767,11 @@ can select another repository snapshot; named revisions resolve to one commit
 before the index and model are downloaded. That snapshot must use a supported
 model format and an installed task package.
 
-For the {ref}`DexForce H1 motion policy <robot-dexforce-h1>`,
-prepare the local H1 motion library first. The headless workflow accepts
-a control-step limit per clip. Omit the limit to score all frames.
-
-```bash
-embodichain eval-policy --pretrained dexforce-h1-motion-rwm-dexuni --control-steps 250
-```
+For {ref}`DexForce H1 motion tracking <robot-dexforce-h1>`, use the published
+ONNX actor for offline inference. Its accompanying PyTorch file lacks the
+physical deployment required by the current evaluator. For headless
+evaluation with a control-step cap, use a local run from the
+[motion tracking workflow](#motion-tracking-workflows).
 
 The first run downloads only the selected model bundle, then resolves robot
 assets through the existing asset downloader. Later runs reuse downloaded

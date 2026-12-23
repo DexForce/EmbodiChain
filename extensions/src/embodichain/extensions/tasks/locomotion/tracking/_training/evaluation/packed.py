@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Evaluate H1 actor snapshots in fresh physical scenes and record portable replays."""
+"""Evaluate packed actor snapshots in fresh physical scenes and record portable replays."""
 
 from __future__ import annotations
 
@@ -31,14 +31,14 @@ from embodichain.extensions.tasks.locomotion.tracking._task import (
     MotionTrackingCfg,
     MotionTrackingTask,
 )
-from .._packed import (
+from ..._packed import (
     PackedTrackingEnv,
     _state,
 )
 
 from .drift import root_drift
-from .evaluation import record_trajectory, rollout, summary
-from .packed_runtime import anchors, identity
+from .rollout import record_trajectory, rollout, summary
+from ..backends.packed import anchors, identity
 
 __all__: list[str] = []
 
@@ -209,7 +209,7 @@ def _metrics(
         joint_rmse_rad=float((s["q"] - r["q"]).square().mean().sqrt()),
         rot_rmse_deg=float(rot.mean().sqrt().rad2deg()),
         normalized_return=score if gap is not None else task_return,
-        g1_style_return=task_return,
+        task_return=task_return,
         slip_mps=slip,
         head_contact_frames=int((gap < 0).sum()) if gap is not None else None,
         min_head_gap_m=float(gap.min()) if gap is not None else None,
@@ -242,7 +242,7 @@ def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
         joint=avg("joint_rmse_rad"),
         rotation=avg("rot_rmse_deg"),
         slip=avg("slip_mps") if contacts else None,
-        g1_style_return=avg("g1_style_return"),
+        task_return=avg("task_return"),
     )
     if not contacts:
         return s

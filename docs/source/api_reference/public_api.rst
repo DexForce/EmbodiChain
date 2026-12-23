@@ -5737,25 +5737,6 @@ frame using the task's per-joint reference weights, then applies encoder bias.
 .. automodule:: embodichain.extensions.tasks.locomotion.managers.actions
    :members:
 
-embodichain.extensions.tasks.locomotion.tracking.g1_motion
-----------------------------------------------------------
-
-The G1 motion task connects reference data and differentiable tracking
-calculations to the simulator Gym loop. It owns frame progress, history,
-reference-state resets and terminal snapshots before automatic row resets.
-
-.. automodule:: embodichain.extensions.tasks.locomotion.tracking.g1_motion
-   :members:
-
-embodichain.extensions.tasks.locomotion.tracking.h1_motion
-----------------------------------------------------------
-
-The floating-base DexForce H1 task owns the measured functional state, clip-local
-resets and history for both direct and model-based motion tracking.
-
-.. automodule:: embodichain.extensions.tasks.locomotion.tracking.h1_motion
-   :members:
-
 embodichain.extensions.tasks.manipulation.drawer_storage
 ---------------------------------------------------------
 

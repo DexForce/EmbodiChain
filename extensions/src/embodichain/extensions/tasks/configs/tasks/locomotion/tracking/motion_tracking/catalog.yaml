@@ -6,5 +6,8 @@ default_deployment: g1
 deployments:
   g1:
     config: env.g1.newton.yaml
+  g1_dexuni:
+    config: env.g1.dexuni.yaml
   h1:
     config: env.h1.dexuni.yaml
+    note: Requires CUDA, MuJoCo Warp and prepared LAFAN1H1 motions.

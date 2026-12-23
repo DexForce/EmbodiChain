@@ -37,8 +37,8 @@ from embodichain.extensions.models.dynamics.rwm import (
     replay_supervised_batch,
 )
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
-from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-    UnitreeG1MotionEnv,
+from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+    MotionTrackingEnv,
 )
 
 
@@ -144,7 +144,7 @@ def main() -> None:
     config["num_envs"] = args.num_envs
     cfg = config_to_cfg(config)
     cfg.init_rollout_buffer = False
-    with UnitreeG1MotionEnv(cfg) as env:
+    with MotionTrackingEnv(cfg) as env:
         env.reset(seed=args.seed)
         task = env.task
         wm_cfg = KinematicWorldModelCfg(

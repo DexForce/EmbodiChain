@@ -89,6 +89,7 @@ def main() -> None:
     manifest = json.loads((bundle / "manifest.json").read_text())
     if manifest.get("format") != "embodichain-motion-inference-v1":
         raise ValueError("Unsupported motion-tracking inference bundle format.")
+    # These identifiers are fields in the published Hub manifests.
     task = "DexForceH1MotionRL-v1" if args.robot == "h1" else "UnitreeG1MotionRL-v1"
     if manifest.get("task") != task or manifest.get("checkpoint") != checkpoint:
         raise ValueError(f"Expected the {task} inference checkpoint.")

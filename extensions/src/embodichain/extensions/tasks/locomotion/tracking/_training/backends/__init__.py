@@ -14,23 +14,28 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""DexForce H1 registration for the model-based task."""
+"""Deployment-specific simulation and imagination."""
 
 from __future__ import annotations
 
-from embodichain.lab.gym.utils.registration import register_env
-from ._packed import PackedTrackingEnv
+from typing import TYPE_CHECKING
 
-__all__ = ["DexForceH1MotionEnv"]
+if TYPE_CHECKING:
+    from .packed import PackedBackend
+    from .scene import SceneBackend
 
 
-@register_env(
-    "DexForceH1MotionRL-v1",
-    max_episode_steps=500,
-    supports_rl=True,
-    supports_handwritten_demo=False,
-)
-class DexForceH1MotionEnv(PackedTrackingEnv):
-    """Use the calibrated H1 profile for the forward simulation."""
+__all__: list[str] = []
 
-    default_profile = "dexforce/h1"
+
+def backend_type(layout: str) -> type[SceneBackend] | type[PackedBackend]:
+    """Load only the implementation selected by the physical deployment."""
+    if layout == "scene":
+        from .scene import SceneBackend
+
+        return SceneBackend
+    if layout == "packed":
+        from .packed import PackedBackend
+
+        return PackedBackend
+    raise ValueError(f"Unknown motion state layout {layout!r}")

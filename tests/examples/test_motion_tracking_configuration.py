@@ -17,39 +17,84 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from pathlib import Path
+
+from embodichain.utils.utility import load_config
 
 import pytest
 
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     recipe_identity,
+    compose,
+    deployment,
     validate_recipe,
 )
 
+_ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
+
+
+def test_supermimic_retains_original_schedule_and_observations():
+    """Lock down the G1 baseline independently of compact scene defaults."""
+    config = compose(
+        load_config(f"{_ROOT}/agents/model_based_full.g1.yaml"), Path.cwd()
+    )
+    validate_recipe(config, "scene")
+    flow = config["workflow"]
+    assert (flow["collections"], flow["updates_per_collect"], flow["wm_batches"]) == (
+        60000,
+        0.4,
+        10,
+    )
+    assert (
+        flow["prefill_steps"],
+        flow["learning_batch"],
+        flow["wm_batch"],
+        flow["horizon"],
+    ) == (64, 4096, 2048, 32)
+    assert flow["wm_hidden"] == [2048] * 3 and flow["wm_learning_rate"] == 0.0002
+    assert "mimic" not in flow and config["policy"]["cfg"]["latent_dim"] == 128
+    from embodichain.extensions.tasks.locomotion.tracking._scene import SceneOptions
+
+    gym = deployment(config)
+    options = SceneOptions._from_options(gym["env"]["extensions"]["motion_tracking"])
+    assert options.reference_displacement and not options.xy_feedback
+    assert not options.randomize_com_once and not options.full_reference_residual
+    assert not options.reference_orientation_history
+    assert (
+        options.adaptive_sampling
+        and options.domain_randomization
+        and options.reset_noise
+    )
+
+
+@pytest.mark.parametrize("layout", ["scene", "packed"])
+def test_deployment_requires_explicit_layout_and_profile(layout):
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        _deployment_options,
+    )
+
+    path = "env.g1.newton.yaml" if layout == "scene" else "env.h1.dexuni.yaml"
+    for key in ("state_layout", "profile"):
+        gym = load_config(f"{_ROOT}/{path}")
+        del gym["env"]["extensions"]["motion_tracking"][key]
+        with pytest.raises(ValueError, match="state_layout and profile"):
+            _deployment_options(gym)
+
 
 @pytest.mark.parametrize(
-    ("owner", "name"),
-    [
-        ("algorithm", "APG_ACTOR_CRITIC"),
-        ("policy", "MOTION_TRACKING"),
-        ("learning_env", "motiontrackingmodelrl"),
-    ],
+    "owner,name", [("algorithm", "APG_ACTOR_CRITIC"), ("policy", "MOTION_TRACKING")]
 )
 def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner, name):
-    config = {
-        "trainer": {"learning_env": {"name": "MotionTrackingModelRL", "cfg": {}}},
-        "policy": {"name": "motion_tracking", "cfg": {}},
-        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
-        "workflow": {"iterations": 10},
-    }
-    block = config["trainer"][owner] if owner == "learning_env" else config[owner]
+    config = load_config(f"{_ROOT}/agents/model_based.g1.yaml")
+    block = config[owner]
     block["name"] = name
     original = deepcopy(config)
     saved_identity = recipe_identity(config)
     resumed = deepcopy(config)
-    resumed["workflow"]["iterations"] = 20
-    validate_recipe(resumed)
+    resumed["workflow"]["collections"] = 20
+    validate_recipe(resumed, "scene")
     assert config == original
-    original["workflow"]["iterations"] = 20
+    original["workflow"]["collections"] = 20
     assert resumed == original
     assert recipe_identity(resumed) == saved_identity
     assert saved_identity["algorithm"]["name"] == config["algorithm"]["name"]
@@ -58,13 +103,13 @@ def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner,
 @pytest.mark.parametrize("name", ["ppo", None, 1])
 def test_recipe_validation_rejects_unsupported_algorithm_names(name):
     config = {
-        "trainer": {"learning_env": {"name": "MotionTrackingModelRL"}},
+        "trainer": {},
         "policy": {"name": "motion_tracking"},
         "algorithm": {"name": name},
         "workflow": {},
     }
     with pytest.raises(ValueError, match="requires algorithm.name='apg_actor_critic'"):
-        validate_recipe(config)
+        validate_recipe(config, "scene")
 
 
 @pytest.mark.parametrize("saved_digest", ["motion-v1:old", None])
@@ -79,7 +124,7 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
     )
 
     config = {
-        "trainer": {"learning_env": {"name": "MotionTrackingModelRL", "cfg": {}}},
+        "trainer": {},
         "policy": {"name": "motion_tracking", "cfg": {}},
         "algorithm": {"name": "apg_actor_critic", "cfg": {}},
         "workflow": {},
@@ -93,7 +138,7 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
     saved_motion = {} if saved_digest is None else {"content_digest": saved_digest}
     path = tmp_path / "checkpoint.pt"
     torch.save(
-        {"schema": 1, "config": config, "identity": {"motion": saved_motion}}, path
+        {"schema": 2, "config": config, "identity": {"motion": saved_motion}}, path
     )
     with pytest.raises(ValueError, match="task identity differs"):
         workflow.restore(path)
@@ -105,3 +150,60 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
         workflow.env.start_sampler,
     ):
         assert owner.mock_calls == []
+
+
+def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tmp_path):
+    """Scoring latest.pt and a numbered snapshot must select the same actor."""
+    import torch
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
+        _load_evaluation_state,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+        SCHEMA,
+    )
+
+    path = tmp_path / "latest.pt"
+    actor = torch.nn.Linear(1, 1)
+    actor.register_buffer("count", torch.tensor(8))
+    ema = torch.optim.swa_utils.AveragedModel(actor, use_buffers=True)
+    ema.update_parameters(actor)
+    state = dict(
+        schema=SCHEMA,
+        purpose="training",
+        num_updates=1,
+        identity={},
+        gym_config={},
+        config={"workflow": {"mimic": {"name": "blinkmimic"}}},
+        policy={
+            "actor.weight": torch.zeros(1, 1),
+            "actor.count": torch.tensor(2),
+            "critic.weight": torch.ones(1),
+        },
+        ema=ema.state_dict(),
+    )
+    torch.save(state, path)
+    policy = _load_evaluation_state(path)["policy"]
+    torch.testing.assert_close(policy["actor.weight"], actor.weight)
+    assert policy["actor.count"] == 8 and policy["critic.weight"] == 1
+    assert torch.load(path, weights_only=True)["policy"]["actor.count"] == 2
+    torch.save(dict(state, schema=SCHEMA - 1), path)
+    with pytest.raises(ValueError, match="self-contained"):
+        _load_evaluation_state(path)
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    ["model_based_full.g1", "model_based_full.h1", "xmimic_v2.g1", "blinkmimic.h1"],
+)
+def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
+    """An expanded run config must resolve to the same physical deployment."""
+    import json
+
+    selector = load_config(f"{_ROOT}/agents/{recipe}.yaml")
+    expanded = compose(selector, Path.cwd())
+    actual = compose(json.loads(json.dumps(expanded)), Path.cwd())
+    assert deployment(actual) == deployment(expanded)
+    assert recipe_identity(actual) == recipe_identity(expanded)
+    selector["trainer"]["workflow"] = selector.pop("workflow")
+    with pytest.raises(ValueError, match="top-level workflow"):
+        compose(selector, Path.cwd())

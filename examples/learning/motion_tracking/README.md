@@ -164,13 +164,13 @@ The step budget is absolute and excludes the 64 prefill collections. Choose a
 multiple of ten to land on an update boundary for both presets. A diagnostic
 cap of 150 means 150 control steps per clip. Remove `--max-steps` for complete
 scoring. The evaluator reads the deployment and observation contract from the
-checkpoint. Keep the packaged deployment files and motion assets available.
+checkpoint. Keep the reference library and robot assets available.
 Use the same deployment and algorithm when resuming a run.
 
 ### Select a preset or override its settings
 
-`embodichain show-task motion_tracking` lists the two deployments and their
-runnable recipes in `motion_tracking/agents/`. Each file pairs a deployment
+`embodichain show-task motion_tracking` lists the G1 and H1 deployments and their
+runnable recipes in `motion_tracking/agents/`. Each compact selector pairs a deployment
 with a method from `motion_tracking/presets.yaml`. For example, the following
 uses the same trainer as `--env env.g1.newton.yaml --agent xmimic_v2`.
 
@@ -208,7 +208,7 @@ overrides preserve unspecified defaults. Unknown preset keys are rejected.
 Use `--clips name1 name2` for training and `--clips name1,name2` for
 `evaluate_online.py`. Omit the evaluation selection to use the saved clips.
 
-### Existing workflows
+### Baseline recipes
 
 Use the same entry point for the G1 and H1 world models. The paths below
 resolve from the installed extensions. For G1, prepare
@@ -216,12 +216,12 @@ the G1 data only. For H1, run the conversion above first.
 
 ```bash
 TRACK=embodichain/extensions/tasks/configs/tasks/locomotion/tracking
-embodichain train-rl --config "$TRACK/g1_motion/agents/model_based_full.yaml" --output outputs/g1
-embodichain train-rl --config "$TRACK/h1_motion/agents/model_based_full.yaml" --output outputs/h1
+embodichain train-rl --config "$TRACK/motion_tracking/agents/model_based_full.g1.yaml" --output outputs/g1
+embodichain train-rl --config "$TRACK/motion_tracking/agents/model_based_full.h1.yaml" --output outputs/h1
 ```
 
 To check a recipe, add `--num-envs 16 --updates 1 --eval-cap 32` to the chosen
-command, using an empty directory. Use G1's `model_based.yaml` for the smaller
+command, using an empty directory. Use G1's `model_based.g1.yaml` for the smaller
 two-clip networks. Resume and evaluate the H1 example as follows.
 
 ```bash
@@ -235,9 +235,11 @@ step limit for complete-clip results. Each run writes `run-manifest.json`,
 `configs/train.json`, `metrics.jsonl`, `result.json` and `latest.pt`. Only
 `latest.pt` restores a run. `last.pt` and, after evaluation, `best.pt` store
 the actor and critic. Use the `online` rows' `update`, `physical_steps`,
-`imagined_steps` and `wm_updates` to compare budgets. G1 `iteration` counts
-physical collection steps. H1 `iteration` counts policy updates. For a G1
-resume the replay refill contributes to physical transitions.
+`imagined_steps` and `wm_updates` to compare budgets. On both layouts, `iteration` counts physical collections
+and `update` counts completed policy updates. One log row may cover multiple
+collections on packed deployments. The `collections_this_step` field records
+that count. Replay refill during a scene resume contributes to physical
+transitions and leaves the collection budget unchanged.
 
 Both G1 scenes default to `update_data_interval: 1`. Use the same interval
 on resume. Interval zero requires complete-world state resets.
@@ -278,12 +280,23 @@ New runs set `env.extensions.motion_tracking.reference_displacement: true`.
 For each future frame the actor receives the displacement from the current
 reference root to the future reference root, in the current reference frame.
 It still compares the future reference orientation with the robot orientation.
-The actor needs no measured robot XYZ. Each of the ten targets keeps its
-three displacement values, so G1 and H1 retain 1,660 and 1,760 actor inputs.
+The default actor needs no measured robot XYZ. Each of the ten targets keeps its
+three displacement values.
+
+| Policy | History | Preview | Total inputs |
+| --- | ---: | ---: | ---: |
+| G1 SuperMimic and PPO | 930 | 730 | 1,660 |
+| G1 BlinkMimic and XMimic v2 | 990 | 730 | 1,720 |
+| H1 RWM, BlinkMimic and XMimic v2 | 990 | 770 | 1,760 |
+
+The extra 60 values in the compact G1 history describe relative reference
+orientation over ten frames.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
 
-The evaluator reads the observation mode saved during training. The published
+The evaluator reads the observation mode saved during training. For compact
+runs, it selects the EMA actor from `latest.pt` after the first policy update.
+Numbered snapshots and `last.pt` store that actor directly. The published
 H1 ONNX policy requires robot position. Matching tensor sizes alone cannot
 identify the mode.
 
@@ -295,18 +308,18 @@ velocity rewards use world coordinates. For a 0.9 s preview at 50 Hz, use
 by the heading difference. Neither option changes next-frame PD control.
 Keep these settings fixed on resume.
 
-The G1 and H1 RWM evaluators report horizontal and vertical root RMSE,
+The shared evaluator reports horizontal and vertical root RMSE,
 horizontal error at 30, 60 and 120 seconds, and relative displacement
 RMSE at lags of 0.5, 2 and 5 seconds. Check each metric's count before
 comparing runs. See the [drift metric definitions](../../../docs/source/overview/rl/model_based.md#measuring-drift).
 
 ## Train and evaluate DexForce H1
 
-The H1 workflow uses `DexForceH1MotionRL-v1` and the local
+The H1 workflow uses the packed `MotionTrackingRL-v1` deployment and the local
 `LAFAN1H1/motion.npz` produced above. The official extensions include all
 31 drive gains, rotor inertias, rest angles, action scales and joint mappings.
 No external calibration files or ONNX policies are needed.
-Inspect the baseline with `embodichain show-task h1_motion`.
+Inspect the baseline with `embodichain show-task motion_tracking`.
 
 The simulator advances at 200 Hz. Each 50 Hz control is held for four physics
 steps. For every joint the target is the next reference angle plus its scale
@@ -330,7 +343,7 @@ physical and imagined transitions, model updates, losses and timing to
 `metrics.jsonl`. Update timing excludes setup, prefill, evaluation and saves.
 The allocator high-water mark excludes non-PyTorch GPU allocations.
 
-Use the [shared training commands](#existing-workflows) above. The
+Use the [shared training commands](#baseline-recipes) above. The
 following commands assume the run directory is `outputs/h1`. Keep the
 recipe, reference, batch size and evaluation cap fixed on resume.
 `--updates` sets an absolute target within the policy update budget.
@@ -382,16 +395,15 @@ updates, and evaluation. The three recipes differ in data and batch size.
 
 | Configuration | Purpose | Clips | Environments | Collection iterations | WM updates per actor update |
 |---|---|---:|---:|---:|---:|
-| `model_based.yaml` | Functional run | 2 | 128 | 200 | 2 |
-| `model_based_development.yaml` | Development training | 4 | 512 | 2,000 | 10 |
-| `model_based_full.yaml` | Complete training | 40 | 4,096 | 60,000 | 10 |
+| `model_based.g1.yaml` | Functional run | 2 | 128 | 200 | 2 |
+| `model_based_development.g1.yaml` | Development training | 4 | 512 | 2,000 | 10 |
+| `model_based_full.g1.yaml` | Complete training | 40 | 4,096 | 60,000 | 10 |
 
 Set the recipe directory in the workspace created above. The installed task
 package resolves these paths.
 
 ```bash
-CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents
-COMPACT=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
+CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
 ```
 
 ### Compact G1 tracking
@@ -426,7 +438,7 @@ checkpoint format differs from upstream exports.
 #### BlinkMimic
 
 ```bash
-embodichain train-rl --config "$COMPACT/blinkmimic.g1.yaml" --output outputs/g1-blinkmimic
+embodichain train-rl --config "$CONFIGS/blinkmimic.g1.yaml" --output outputs/g1-blinkmimic
 ```
 
 The [BlinkMimic](https://github.com/fuyichen0725/blinkmimic/tree/d264658d6c9ce61fb52f9f0f8985a369f3ccc409)
@@ -437,7 +449,7 @@ adaptive reset sampler replaces the upstream probe process. See [license](blinkm
 #### XMimic v2
 
 ```bash
-embodichain train-rl --config "$COMPACT/xmimic_v2.g1.yaml" --output outputs/g1-xmimic
+embodichain train-rl --config "$CONFIGS/xmimic_v2.g1.yaml" --output outputs/g1-xmimic
 ```
 
 The [XMimic v2](https://github.com/nico-bohlinger/xmimic/tree/7f99ee2f5bc3be6ccacb0b573639f4e1a5f98df5)
@@ -540,12 +552,14 @@ for pair in g1.newton h1.dexuni; do
 done
 ```
 
-Training saves a numbered policy every 500 collections. Use `policy-060000.pt` or
+Both compact presets save a numbered policy every 500 collections.
+Full recovery checkpoints are written every 500 collections on scene and every
+5,000 on packed, as well as at the target and before scheduled evaluation. Use `policy-060000.pt` or
 `last.pt` for final evaluation. These snapshots include the averaged actor
 and normalization buffers. `latest.pt` holds live training state and EMA for
 resume. Add `--resume "$run/latest.pt"` to either training command. Packed
 checkpoints restore the replay ring. Managed scenes refill it. Use
-uninterrupted runs for timing. The run's `config.yaml` contains the expanded
+uninterrupted runs for timing. The run's `configs/train.json` contains the expanded
 recipe. In a copy, disable `mimic_cuda_graph` to isolate the captured window
 sampler, optimizer steps and packed rollout. `wm_cuda_graph` controls the
 world-model loss and backward graph separately. Pass a complete recipe with
@@ -553,8 +567,9 @@ world-model loss and backward graph separately. Pass a complete recipe with
 
 #### Checkpoint requirements
 
-Use a self-contained snapshot with the saved configuration, deployment identity
-and policy. Both layouts validate the actor, critic and action dimensions
+Use a schema 2 snapshot with the saved configuration, resolved physical deployment,
+identity and policy. Evaluation can reopen a custom deployment after its original
+YAML file is removed. The motion library and referenced robot files must still be available. Both layouts validate the actor, critic and action dimensions
 against the constructed environment. Training also checks the schedule and
 optimizer state before resuming. Keep the same physical settings and reference
 library. The loader does not infer missing observation settings or translate
@@ -636,7 +651,7 @@ physics runtime or library.
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
-  --config "$CONFIGS/model_based.yaml" --output outputs/functional
+  --config "$CONFIGS/model_based.g1.yaml" --output outputs/functional
 ```
 
 Check `outputs/functional/result.json` for `counters.iterations: 200`,
@@ -649,7 +664,7 @@ Use `invalid_transitions` in `result.json` and the `apg/skipped_update` and
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
-  --config "$CONFIGS/model_based_full.yaml" --seed 0 --output outputs/full-seed0
+  --config "$CONFIGS/model_based_full.g1.yaml" --seed 0 --output outputs/full-seed0
 ```
 
 The full recipe collects one vector step per iteration with 4,096 physical
@@ -721,12 +736,15 @@ motion library.
 
 ## Resume training
 
-Continue the two-clip run to a total of 220 collection iterations:
+To try recovery, stop at 100 collections in a fresh directory and resume to
+the configured budget of 200. Both commands use absolute targets.
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
-  --config "$CONFIGS/model_based.yaml" --output outputs/functional \
-  --iterations 220 --resume outputs/functional/latest.pt
+python examples/learning/motion_tracking/train.py \
+  --config "$CONFIGS/model_based.g1.yaml" --iterations 100 --output outputs/recovery
+python examples/learning/motion_tracking/train.py \
+  --config outputs/recovery/configs/train.json --output outputs/recovery \
+  --iterations 200 --resume outputs/recovery/latest.pt
 ```
 
 `latest.pt` restores networks, normalizers, optimizers, schedule counters, random
@@ -758,9 +776,9 @@ For policy evaluation and replay, use a self-contained snapshot from
 Use the downloaded bundle as the world-model checkpoint.
 
 ```bash
-CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents
+CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
 CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/train.py \
-  --config "$CONFIGS/model_based_fixed_wm.yaml" --wm-checkpoint "$MODEL" \
+  --config "$CONFIGS/model_based_fixed_wm.g1.yaml" --wm-checkpoint "$MODEL" \
   --output outputs/fixed-world-model
 ```
 
@@ -815,7 +833,7 @@ in centimetres.
 
 | Output | Contents |
 |---|---|
-| `config.yaml` | Resolved recipe and seed |
+| `configs/train.json` | Resolved recipe and seed |
 | `metrics.jsonl` | Phase, update counts, WM/APG metrics, physical reward and failures, timing and resource samples |
 | `environment-*.json` | Dataset selection, hardware, imported package versions, precision and source checkout |
 
@@ -838,7 +856,7 @@ sampled native process GPU allocation describe separate memory measurements.
 | APG Actor-Critic | Differentiable rollout, actor objective, lambda-return targets and critic regression |
 | Online schedule and the shared motion workflow | Collection/update order, normalization cadence, records and recovery |
 
-The full model has 9,166,918 WM parameters, 9,214,877 actor parameters and 291,585
+The full G1 SuperMimic model has 9,166,918 WM parameters, 9,214,877 actor parameters and 291,585
 critic parameters. The actor encodes 730 goal features into a 128-dimensional latent,
 then combines it with 930 history features to produce 29 actions. Its encoder and
 decoder use hidden widths 2048/1024/512/256. The critic maps 1,009 privileged features
@@ -849,7 +867,7 @@ eight predicted steps. During the actor's 32-step rollout, WM and critic paramet
 and normalization statistics are fixed, while derivatives through actions, states,
 rewards, continuation and terminal value remain connected. Actor backward finishes
 before critic normalization changes. Critic inputs and lambda-return targets are
-detached for value regression. This recipe uses APG pathwise gradients; `ppo.yaml`
+detached for value regression. This recipe uses APG pathwise gradients; `ppo.g1.yaml`
 provides the separate PPO task recipe.
 
 Control uses unclamped PD position targets with physical joint and effort limits.
@@ -859,46 +877,33 @@ Adaptive sampling caps individual difficult-bin probabilities.
 
 ### Training configuration
 
-`MotionTraining` is the G1/SuperMimic composition entry point. Its recipe
-configures the following supported components:
+The model-based recipes share `MotionTraining`. The physical YAML declares
+`MotionTrackingRL-v1` and chooses a robot profile and state layout. The policy
+and critic widths derive from the constructed task. Any explicit widths must match.
 
-| Selection | Supported component |
+| Setting | Meaning |
 | --- | --- |
-| `workflow.collection_env` / `workflow.evaluation_env` | `UnitreeG1MotionRL-v1` task configurations |
-| `trainer.learning_env.name` | `MotionTrackingModelRL` |
-| `policy.name` | `motion_tracking` goal-conditioned actor and scalar critic |
-| `algorithm.name` | `apg_actor_critic`, with separate actor and critic optimizers |
-| Model and fitting objective | `KinematicWorldModel` and `RobotWorldModelObjective` |
-| Replay | `TransitionReplay` with frame, previous action, policy action and usability fields |
+| `trainer.gym_config` | Physical deployment for both collection and evaluation |
+| `trainer.num_envs` | Parallel physical worlds |
+| `workflow.learning_batch` and `workflow.horizon` | Imagined starts and steps per rollout |
+| `workflow.collections` and `workflow.updates_per_collect` | Physical budget after prefill and policy updates per collection |
+| `workflow.wm_batches` | Dynamics updates per policy update |
+| `workflow.snapshot_every` and `workflow.checkpoint_every` | Intervals for numbered policies and complete training checkpoints, in collections |
+| `workflow.eval_every` and `workflow.evaluate_final` | Periodic scoring interval in collections and final scoring switch |
+| `policy.name` and `algorithm.name` | `motion_tracking` and `apg_actor_critic` |
 
-The entry validates the named selections before constructing the physical
-environment. Policy dimensions derive from the G1 task and world-model features;
-explicit dimensions must match. It constructs the WM optimizer and manages the
-learning rates and recovery of all three optimizers. Alternative model families
-or algorithms require a corresponding composition entry and resource adapters.
-The reusable interfaces are the environment protocols and registries,
-`DifferentiableTrainer.update_once()`, `SupervisedLearner`, and
-`OnlineModelBasedSchedule` in `embodichain.learning.dynamics.schedule`.
+The trainer expands compact selectors in `configs/train.json`. Deployment options
+take precedence over the layout defaults in `presets.yaml`. A command-line motion
+archive or clip selection takes precedence over the deployment. The
+`environment-*.json` records contain the resolved scene and execution settings.
+Resume checks the task, motion contents, order, schedule and optimizer state.
+Evaluation uses the saved deployment with noise and training randomization disabled.
+The actor uses the same history and goal convention it learned.
 
-The workflow injects its live WM, motion library, task and replay-start provider
-into the registered model environment. The model is frozen throughout each
-policy update, while gradients propagate through its predicted states to the actor.
-
-When collection and evaluation resolve to the same environment file, evaluation
-uses the resolved collection motion settings, including workflow and CLI overrides.
-For a separate evaluation file, explicit motion-tracking settings take precedence;
-omitted settings inherit collection defaults, except `clips`. An omitted `clips`
-field or explicit `clips: null` evaluates all clips in the selected motion archive.
-The resolved evaluation configuration is saved in the checkpoint.
-
-In the original G1 model-based recipes, `workflow` owns measured batch size,
-replay, WM fitting, update ratio and run budget. For those recipes only,
-`trainer.num_envs` is the imagined rollout batch size. The saved
-`config.yaml` contains the complete resolved recipe. The `environment-*.json`
-records describe the execution environment. Before restoring learning state, the loader
-compares the
-selected motion clips' positions, velocities, layout, timing and joint order
-against the recorded identity. A changed motion archive requires a new run.
+The managed scene backend injects the live world model, task, motion library
+and replay start provider into `MotionTrackingModelRL`. The packed backend
+uses a differentiable rollout over the same replay API. Both freeze the
+dynamics model while propagating gradients from rewards to the actor.
 
 ### Transition replay and training schedule
 
@@ -912,7 +917,7 @@ histories for APG rollouts.
 
 The from-scratch recipes prefill replay with 64 vector steps. The two-clip and
 development recipes warm up RWM for 50 and 500 updates respectively. The full
-recipe starts joint training after prefill. Its `utd: 0.4` setting schedules two
+recipe starts joint training after prefill. Its `updates_per_collect: 0.4` setting schedules two
 policy updates per five collection steps. Check `optimizer_steps` in
 `result.json` for the recorded counts, including critic updates.
 

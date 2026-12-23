@@ -1,4 +1,20 @@
 # Physical collection counts are independent of the policy update ratio.
+# Physical defaults are applied only when the deployment omits the setting.
+layouts:
+  scene:
+    compile_mode: reduce-overhead
+    task_options:
+      reference_orientation_history: true
+      full_reference_residual: true
+      xy_feedback: false
+      randomize_com_once: true
+      adaptive_sampling: true
+      reset_noise: true
+      domain_randomization: true
+  packed:
+    action_adjoint_max_norm: 0.1
+    checkpoint_every: 5000
+
 defaults:
   policy:
     name: motion_tracking
@@ -28,6 +44,11 @@ defaults:
   trainer:
     num_envs: 4096
   workflow:
+    kind: convergence
+    log_every: 50
+    warmup_updates: 0
+    evaluate_final: false
+    checkpoint_every: 500
     seed: 0
     buffer_steps: 1000
     prefill_steps: 64

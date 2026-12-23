@@ -99,12 +99,15 @@ class SceneOptions:
 class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
     """Use Gym manager state, owned observations and pre-reset successors."""
 
-    options_type = SceneOptions
+    @property
+    def context_dim(self) -> int:
+        """Joint bias and the four physical randomization parameters."""
+        return self.task.dof + 4
 
     def __init__(self, cfg: EmbodiedEnvCfg, **kwargs: Any) -> None:
         cfg = copy.deepcopy(cfg)
         options = self._options(cfg)
-        self.motion_cfg = self.options_type._from_options(options)
+        self.motion_cfg = SceneOptions._from_options(options)
         if isinstance(self.motion_cfg.sampler, dict):
             self.motion_cfg.sampler = MotionStartSamplerCfg(**self.motion_cfg.sampler)
         if not 0 < self.motion_cfg.gamma < 1:

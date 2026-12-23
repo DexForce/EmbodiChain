@@ -29,7 +29,9 @@ import torch
 
 from embodichain.data import get_data_path
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
-from run_metadata import write_run_metadata
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.metadata import (
+    write_run_metadata,
+)
 from embodichain.extensions.tasks.locomotion.tracking._training.session import (
     MotionTraining,
 )
@@ -67,20 +69,15 @@ def main() -> None:
     if args.quaternion_order:
         options["quaternion_order"] = args.quaternion_order
     options["compile_mode"] = None
-    (args.output / "gym.json").write_text(json.dumps(gym, indent=2) + "\n")
     config.update(
         kind="test",
         seed=args.seed,
-        num_envs=args.num_envs,
         buffer_steps=args.collect_steps,
         compile_mode=None,
-        collection_env=str((args.output / "gym.json").resolve()),
-        evaluation_env=str((args.output / "gym.json").resolve()),
     )
     recipe["trainer"]["num_envs"] = args.num_envs
-    recipe["trainer"]["learning_env"].get("cfg", {}).pop("compile_mode", None)
-    config.setdefault("task_options", {}).update(options)
-    workflow = MotionTraining(recipe, args.output)
+    gym["num_envs"] = args.num_envs
+    workflow = MotionTraining(recipe, gym, args.output)
     try:
         model, policy, env = workflow.model, workflow.policy, workflow.env
         model.load_state_dict(saved["model"]["model"])
@@ -90,7 +87,7 @@ def main() -> None:
         metadata = write_run_metadata(
             args.output,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),
-            config=config,
+            config=dict(config, amp=model.cfg.amp_bfloat16),
             gym_config=gym,
             motion=workflow.identity["motion"],
             motion_path=Path(get_data_path(env.motion_cfg.motion_path)),

@@ -178,3 +178,9 @@ Implementation reference
    Select the training algorithm independently when launching the run.
    The task derives the actor, critic and action widths from the selected
    joint order, history and reference preview.
+
+   A measured transition captures the state before automatic resets.
+   The scene backend manages episode state through Gym. The packed backend
+   stores physical rows and restores them with replay on resume. See
+   :doc:`/resources/task/locomotion/tracking` for deployment files and
+   :doc:`/overview/rl/model_based` for collection and update counts.

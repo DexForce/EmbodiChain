@@ -14,12 +14,8 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Record the inputs and execution environment of one motion-training invocation."""
+"""Checkpoint, metadata and run storage."""
 
 from __future__ import annotations
-
-from embodichain.extensions.tasks.locomotion.tracking._training.metadata import (
-    write_run_metadata,
-)
 
 __all__: list[str] = []

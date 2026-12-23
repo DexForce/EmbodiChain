@@ -26,7 +26,7 @@ from embodichain.compute.kinematics.tree import TreeKinematics
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
 from embodichain.extensions.robots._motion import load_tracking_profile
 from embodichain.lab.gym.envs import BaseEnv, EmbodiedEnvCfg
-from embodichain.lab.gym.utils.registration import get_env_spec, register_env
+from embodichain.lab.gym.utils.registration import register_env
 from ._task import MotionTrackingCfg, MotionTrackingTask
 
 __all__ = ["MotionTrackingEnv"]
@@ -45,17 +45,15 @@ def _resolve_options(options: dict) -> tuple:
     return profile, options
 
 
-def _deployment_options(gym: dict, layout: str) -> dict:
-    """Check the registered task and physical state layout before allocating it."""
-    env = get_env_spec(gym["id"]).cls
-    if not issubclass(env, MotionTrackingEnv):
+def _deployment_options(gym: dict) -> dict:
+    """Require the registered task and an explicit physical deployment."""
+    if gym["id"] != "MotionTrackingRL-v1":
         raise ValueError(f"Expected a motion tracking deployment, got {gym['id']!r}")
     options = gym["env"]["extensions"]["motion_tracking"]
-    actual = options.get("state_layout")
-    if env is not MotionTrackingEnv:
-        actual = "packed" if env.packed else "scene"
-    if actual != layout:
-        raise ValueError(f"Expected a {layout} motion tracking deployment")
+    if options.get("state_layout") not in ("scene", "packed") or not options.get(
+        "profile"
+    ):
+        raise ValueError("Motion tracking requires a state_layout and profile")
     return options
 
 
@@ -85,9 +83,6 @@ class MotionTrackingEnv(BaseEnv):
     Both expose ordered joints, the same task and pre-reset replay transitions.
     """
 
-    default_profile: str | None = None
-    packed = False
-
     def __new__(
         cls, cfg: EmbodiedEnvCfg | None = None, **kwargs: Any
     ) -> MotionTrackingEnv:
@@ -110,12 +105,8 @@ class MotionTrackingEnv(BaseEnv):
 
     def _options(self, cfg: EmbodiedEnvCfg) -> dict[str, Any]:
         options = dict((cfg.extensions or {}).get("motion_tracking", {}))
-        layout = options.pop("state_layout", "packed" if self.packed else "scene")
-        if layout != ("packed" if self.packed else "scene"):
-            raise ValueError(
-                "Motion state layout conflicts with the registered environment"
-            )
-        self.profile_key = options.setdefault("profile", self.default_profile)
+        options.pop("state_layout")
+        self.profile_key = options.get("profile")
         self.profile, options = _resolve_options(options)
         self.motion_joint_names = self.names = self.profile.joint_names
         return options
@@ -180,7 +171,7 @@ class MotionTrackingEnv(BaseEnv):
     @property
     def context_dim(self) -> int:
         """Physical randomization context visible to the world model."""
-        return 0 if self.packed else self.task.dof + 4
+        return 0
 
     @property
     def policy_dimensions(self) -> dict[str, int]:
@@ -189,8 +180,6 @@ class MotionTrackingEnv(BaseEnv):
         return dict(
             history_dim=task.observation_dim * task.cfg.history_steps,
             goal_dim=task.goal_dim,
-            critic_dim=task.feature_dim
-            + task.goal_dim
-            + (0 if self.packed else task.dof + 5),
+            critic_dim=self.single_observation_space["critic"].shape[-1],
             action_dim=task.dof,
         )

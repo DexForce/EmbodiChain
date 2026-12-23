@@ -86,7 +86,7 @@ class _Update:
 
 def install(opt: Any) -> None:
     """Keep the eager fallback for restore, incomplete gradients or unsupported Muon."""
-    from ._mimic import HiddenMuon
+    from .mimic import HiddenMuon
 
     if not isinstance(opt, HiddenMuon):
         return

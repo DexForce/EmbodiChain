@@ -21,7 +21,7 @@ from typing import Any
 import torch
 from torch import nn
 
-from ._mimic import Mirror
+from .mimic import Mirror
 
 __all__: list[str] = []
 

@@ -292,8 +292,8 @@ def test_task_analytics_preserves_values_and_state_gradients(compiled):
 def test_physical_transition_excludes_nonfinite_rows(compiled):
     """Divergent state rows terminate with finite features and zero return."""
     from types import SimpleNamespace
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking._scene import (
+        SceneTrackingEnv,
     )
 
     env, _ = make_env()
@@ -309,7 +309,7 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     owner = SimpleNamespace(task=env.task)
 
     def evaluate(*args):
-        return UnitreeG1MotionEnv._compute_transition(owner, *args)
+        return SceneTrackingEnv._compute_transition(owner, *args)
 
     if compiled:
         evaluate = torch.compile(evaluate, backend="aot_eager", fullgraph=True)
@@ -333,12 +333,12 @@ def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatc
     """Reset metrics remain writable when a compiled producer reuses its output."""
     from types import SimpleNamespace
     from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking._scene import (
+        SceneTrackingEnv,
     )
 
     model_env, _ = make_env()
-    env = object.__new__(UnitreeG1MotionEnv)
+    env = object.__new__(SceneTrackingEnv)
     env.motion, env.task = model_env.motion, model_env.task
     env.motion_cfg = SimpleNamespace(gamma=0.99)
     env.motion_frame = torch.tensor([1, 3])

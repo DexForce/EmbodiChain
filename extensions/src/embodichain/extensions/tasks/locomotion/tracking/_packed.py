@@ -88,8 +88,6 @@ def _pack(s: dict[str, Tensor]) -> Tensor:
 class PackedTrackingEnv(MotionTrackingEnv):
     """Own contiguous free-joint tensors and expose the pre-reset successor."""
 
-    packed = True
-
     def __init__(self, cfg: EmbodiedEnvCfg, **kwargs: Any) -> None:
         cfg = deepcopy(cfg)
         self.options = _Options(**self._options(cfg))
