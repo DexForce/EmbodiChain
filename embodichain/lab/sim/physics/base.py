@@ -43,6 +43,9 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ..objects.backends.constraint.base import ConstraintView
+    from ..objects import Articulation, RigidObject
+    from ..cfg import RigidConstraintCfg
     import dexsim
 
     from embodichain.lab.sim.sim_manager import SimulationManager, SimulationManagerCfg
@@ -212,6 +215,14 @@ class PhysicsBackend(ABC):
     def supports_robot(self) -> bool:
         """Whether this backend supports robots (articulated URDF assets)."""
         return False
+
+    def _create_constraint_view(
+        self,
+        cfg: RigidConstraintCfg,
+        first: RigidObject | Articulation,
+        second: RigidObject | Articulation,
+    ) -> ConstraintView:
+        raise NotImplementedError(f"{self.name} does not support rigid constraints.")
 
     @property
     def supports_rigid_constraints(self) -> bool:

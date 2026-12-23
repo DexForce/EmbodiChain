@@ -26,6 +26,9 @@ from embodichain.lab.sim.cfg import DefaultPhysicsCfg
 from .base import PhysicsBackend
 
 if TYPE_CHECKING:
+    from ..objects.backends.constraint.base import ConstraintView
+    from ..objects import Articulation, RigidObject
+    from ..cfg import RigidConstraintCfg
     from embodichain.lab.sim.sim_manager import SimulationManagerCfg
 
 __all__ = ["DefaultPhysicsBackend"]
@@ -94,6 +97,16 @@ class DefaultPhysicsBackend(PhysicsBackend):
     @property
     def supports_robot(self) -> bool:
         return True
+
+    def _create_constraint_view(
+        self,
+        cfg: RigidConstraintCfg,
+        first: RigidObject | Articulation,
+        second: RigidObject | Articulation,
+    ) -> ConstraintView:
+        from ..objects.backends.constraint.default import DefaultConstraintView
+
+        return DefaultConstraintView(self._manager, cfg, first, second)
 
     @property
     def supports_rigid_constraints(self) -> bool:

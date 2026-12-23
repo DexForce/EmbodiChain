@@ -78,7 +78,8 @@ from .rigid import (
 from .rigid_object import RigidObjectCfg, RigidObjectGroupCfg
 from .visual_object import VisualObjectCfg
 from .visuals import GaussianSplatCfg, VisualElementCfg, GaussianRenderCfg
-from .scene import LightCfg, RigidConstraintCfg
+from .scene import LightCfg
+from .constraint import BodyRefCfg, RigidConstraintCfg
 from .physics import (
     DefaultPhysicsCfg,
     GPUMemoryCfg,
@@ -160,6 +161,7 @@ __all__ = [
     "SoftObjectCfg",
     "ClothObjectCfg",
     "RigidObjectGroupCfg",
+    "BodyRefCfg",
     "RigidConstraintCfg",
     "SurfaceElementPropertiesCfg",
     "VolumeDeformableMeshingCfg",

@@ -214,6 +214,8 @@ The {class}`~envs.EmbodiedEnvCfg` class exposes the following additional paramet
 * **rigid_object** (List[{class}`~embodichain.lab.sim.cfg.RigidObjectCfg`]): 
   List of dynamic or kinematic simple bodies. Defaults to an empty list.
 
+* **rigid_constraint** (list of `RigidConstraintCfg`) declares fixed pairs after object and USD setup. See the {doc}`constraint tutorial </tutorial/rigid_constraint>` for activation and reset.
+
 * **rigid_object_group** (List[{class}`~embodichain.lab.sim.cfg.RigidObjectGroupCfg`]): 
   Collections of rigid objects that can be managed together. Efficient for many similar objects. Defaults to an empty list.
 

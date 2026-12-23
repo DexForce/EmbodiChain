@@ -851,13 +851,13 @@ def set_detached_uids_for_env_reset(
 def create_rigid_constraint(
     env: EmbodiedEnv,
     env_ids: torch.Tensor | None,
-    obj_a_cfg: SceneEntityCfg,
-    obj_b_cfg: SceneEntityCfg,
-    name: str,
+    obj_a_cfg: SceneEntityCfg | None = None,
+    obj_b_cfg: SceneEntityCfg | None = None,
+    name: str = "",
     local_frame_a: np.ndarray | None = None,
     local_frame_b: np.ndarray | None = None,
 ) -> None:
-    """Attach two rigid objects via a fixed constraint for the given env_ids.
+    """Activate a declared pair by name or attach two explicit rigid objects.
 
     Registered under a custom event mode (e.g. ``"attach"``); the task triggers it
     with ``env.event_manager.apply(mode="attach", env_ids=...)``. Delegates to
@@ -866,18 +866,31 @@ def create_rigid_constraint(
     Args:
         env: The environment instance.
         env_ids: Target environment indices. None -> all envs.
-        obj_a_cfg: SceneEntityCfg pointing at the first RigidObject.
-        obj_b_cfg: SceneEntityCfg pointing at the second RigidObject.
+        obj_a_cfg: First rigid object. Omit both endpoints for a declared constraint.
+        obj_b_cfg: Second rigid object. Named declarations can also target a link.
         name: Base constraint name; per-arena names derived by the sim layer.
         local_frame_a: Local joint frame on object A. None -> identity (object
             A's origin). Accepts (4,4) or (N,4,4).
         local_frame_b: Local joint frame on object B. None -> computed per env as
-            ``inv(pose_B) @ pose_A`` so the constraint welds the objects at their
+            ``inv(pose_B) @ pose_A @ frame_A`` so the constraint welds the objects at their
             current relative pose. Accepts (4,4) or (N,4,4).
 
     Raises:
         RuntimeError: If either entity is not a RigidObject.
     """
+    if not name:
+        raise ValueError("A constraint name is required.")
+    if obj_a_cfg is None and obj_b_cfg is None:
+        if local_frame_a is not None or local_frame_b is not None:
+            raise ValueError("Configure frames on the named constraint.")
+        constraint = env.sim.rigid_constraints[name]
+        if constraint.cfg.local_frame_b is None:
+            constraint.attach(env_ids)
+        else:
+            constraint.enable(env_ids)
+        return
+    if obj_a_cfg is None or obj_b_cfg is None:
+        raise ValueError("Provide both constraint endpoints or neither.")
     obj_a = env.sim.get_asset(obj_a_cfg.uid)
     obj_b = env.sim.get_asset(obj_b_cfg.uid)
     if not isinstance(obj_a, RigidObject) or not isinstance(obj_b, RigidObject):

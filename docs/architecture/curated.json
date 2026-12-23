@@ -2486,17 +2486,17 @@
       "topic_ids": [
         "simulation-system"
       ],
-      "summary": "Wraps per-arena fixed constraints between two rigid objects.",
-      "details": "The manager creates native fixed constraints and stores their handles with references to both RigidObject endpoints. Inactive arenas retain empty handle slots, so indexing remains aligned with environment IDs.",
+      "summary": "Wraps per-arena fixed constraints between two rigid bodies.",
+      "details": "The manager registers both endpoint owners and a stable constraint object. Shared tensor state tracks each arena. Backend views create Default joints or enable DexUni welds.",
       "boundaries": [
-        "Currently a Default-backend resource; only fixed constraints are supported. This wrapper does not inherit BatchEntity."
+        "DexUni requires two bodies in its dynamic MuJoCo partition and accepts one articulation link endpoint. The wrapper is independent of BatchEntity."
       ],
       "evidence": [
         {
           "path": "embodichain/lab/sim/objects/constraint.py",
           "symbol": "RigidConstraint",
-          "start_line": 36,
-          "end_line": 36,
+          "start_line": 107,
+          "end_line": 107,
           "excerpt": "class RigidConstraint:"
         }
       ],
@@ -5376,15 +5376,15 @@
       "source": "simulation-manager",
       "target": "rigid-constraints",
       "relation": "constructs",
-      "description": "Creates a fixed constraint wrapper for two registered rigid objects.",
+      "description": "Creates a fixed constraint batch for two registered endpoints.",
       "provenance": "source-reviewed",
-      "scope": "Only when the selected backend supports native rigid constraints.",
+      "scope": "Default creates native joints. Composed DexUni binds reserved weld rows.",
       "evidence": [
         {
           "path": "embodichain/lab/sim/sim_manager.py",
-          "symbol": "SimulationManager.create_rigid_constraint",
-          "start_line": 2723,
-          "end_line": 2723,
+          "symbol": "SimulationManager._register_rigid_constraint",
+          "start_line": 5066,
+          "end_line": 5066,
           "excerpt": "        constraint = RigidConstraint("
         }
       ]
@@ -5432,14 +5432,14 @@
       "relation": "holds",
       "description": "Keeps references to the rigid objects linked by the constraint.",
       "provenance": "source-reviewed",
-      "scope": "Two endpoints are assigned when SimulationManager creates the wrapper; native actors remain scene-owned.",
+      "scope": "The wrapper holds the endpoint owners. The scene owns native actors.",
       "evidence": [
         {
           "path": "embodichain/lab/sim/objects/constraint.py",
-          "symbol": "RigidConstraint",
-          "start_line": 55,
-          "end_line": 55,
-          "excerpt": "    rigid_object_a: RigidObject | None = None"
+          "symbol": "RigidConstraint.__init__",
+          "start_line": 130,
+          "end_line": 130,
+          "excerpt": "        self.rigid_object_a = rigid_object_a"
         }
       ]
     },
