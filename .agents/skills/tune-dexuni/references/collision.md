@@ -55,9 +55,9 @@ adapter directly or exercising a different gripper.
   `<inertial><origin xyz>` only to cross-check Newton readback. Compare
   collision origins, mesh scale, component transforms, inertia overrides
   and the actual importer decomposition. Visual meshes cannot certify a pass.
-  Sphere and capsule containment is analytic. Combined hulls involving rounded
-  primitives use sampled surfaces, and cylinder descriptors are polygonal.
-  Inspect borderline results against the native geometry.
+  Sphere, capsule and native Newton cylinder containment is analytic.
+  Combined hulls involving rounded primitives use sampled surfaces.
+  Inspect borderline combined-hull results against the native geometry.
 
 ## Explain the finding and the repair
 

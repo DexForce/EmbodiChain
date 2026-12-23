@@ -30,6 +30,7 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[1]
 _SCRIPTS = _ROOT / ".agents/skills/tune-dexuni/scripts"
 _ASSETS = _ROOT / "examples/sim/atomic_skill/assets"
+_PREFLIGHT = dict(solver="pure_vbd", two_way=False, dexsim="test")
 _DIAG = {
     "solver_type": "dexuni",
     "kernel": "composed",
@@ -146,6 +147,10 @@ def test_program_holdouts_exclude_each_prior_grasp_on_the_same_object_and_hand(
     fresh = [grasp(8), grasp(12), grasp(0, "cap"), grasp(4, hand="right_eef")]
     first = dict(fingerprint="first", program_grasps=fresh)
     run_trials._check_distinct(first, previous, search)
+    with pytest.raises(ValueError, match="Recorded Pick inputs changed"):
+        run_trials._check_distinct(
+            dict(first, recorded_picks=[{"unit_id": "new"}]), previous, search
+        )
     previous.append(first)
 
     # Move a prior grasp to a different call and change its label or its pose.
@@ -167,9 +172,13 @@ def test_repeated_setting_cannot_hide_a_failed_or_worse_trial(
 
     def adapter(_, directory):
         request = json.loads((directory / "request.json").read_text())
+        backend = "pure_vbd" if request["case"] == "search" else "pure_mujoco"
         if request.get("preflight"):
             inside = dict(uid="box", status="inside", pieces=1, com_mm=[0, 0, 0])
-            run_trials._write(directory / "collision.json", {"bodies": [inside]})
+            run_trials._write(
+                directory / "collision.json",
+                dict(_PREFLIGHT, solver=backend, bodies=[inside]),
+            )
             return
         params = {"gain": 1, "damping": 0.1} | request["overrides"]
         params["damping"] = float(np.float32(params["damping"]))
@@ -183,7 +192,10 @@ def test_repeated_setting_cannot_hide_a_failed_or_worse_trial(
         run_trials._write(
             directory / "result.json",
             dict(
-                solver_diagnostics=_DIAG,
+                solver_diagnostics=dict(
+                    _DIAG, features=dict(_DIAG["features"], backend=backend)
+                ),
+                dexsim="test",
                 parameters=params,
                 metrics=metrics,
                 fingerprint=request["case"],
@@ -244,7 +256,7 @@ def test_preflight_grades_the_combined_hull_offset_across_cases(tmp_path, monkey
         z = {"gap": 0, "small": 23, "limit": 26, "large": 27}[case]
         result = collision_check._classify(np.array([0, 0, z / 1000]), pads)
         row = dict(uid=case, pieces=2, com_mm=[0, 0, z], **result)
-        run_trials._write(directory / "collision.json", {"bodies": [row]})
+        run_trials._write(directory / "collision.json", dict(_PREFLIGHT, bodies=[row]))
 
     monkeypatch.setattr(run_trials, "_run_adapter", adapter)
     script = _SCRIPTS / "pickup_trial.py"
@@ -347,12 +359,18 @@ def test_revo1_holdout_identity_follows_executed_commands(tmp_path, monkeypatch)
         _check_distinct(shifted, [original], None)
     baseline = dict(
         original,
+        dexsim="test",
         solver_diagnostics=_DIAG,
         metrics=dict(success=True, loss=0),
         parameters={},
     )
     with pytest.raises(ValueError, match="frozen inputs changed"):
-        _validate(dict(baseline, carry_tick=shifted["carry_tick"]), baseline, {})
+        _validate(
+            dict(baseline, carry_tick=shifted["carry_tick"]),
+            baseline,
+            {},
+            ("pure_vbd", False, "test"),
+        )
 
     # A different timing in an unrelated file named grasp155.npz has no built-in ID.
     ticks[0] += 1
@@ -391,15 +409,199 @@ def test_planning_failure_invalidates_physical_trial(monkeypatch, parallel, code
     runtime = dict(branches={"arm": result}) if parallel else result
     segment = dict(name="place", success=False, metadata={"runtime": runtime})
     with pytest.raises(RuntimeError, match="Planning failed in place"):
-        _check_planning({"segments": [segment]})
+        _check_planning({"segments": [segment], "truncated": [False]})
 
     result.update(events=[], failures=[dict(phase="preparation")])
     with pytest.raises(RuntimeError, match="Preparation failed in place"):
-        _check_planning({"segments": [segment]})
+        _check_planning({"segments": [segment], "truncated": [False]})
 
     # A physical effect failure is a valid negative measurement.
     result.update(
         events=[dict(kind="effect_verification_failed")],
         failures=[dict(phase="execution")],
     )
-    _check_planning({"segments": [segment]})
+    _check_planning({"segments": [segment], "truncated": [False]})
+    with pytest.raises(RuntimeError, match="Truncated episode"):
+        _check_planning({"segments": [segment], "truncated": [False, True]})
+
+
+def test_cylinder_containment_uses_native_dimensions(monkeypatch):
+    newton = pytest.importorskip("newton")
+    pytest.importorskip("trimesh")
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from collision_check import _classify
+    from embodichain.lab.sim.objects.backends.collision import _from_newton_shapes
+
+    model = SimpleNamespace(
+        shape_type=[int(newton.GeoType.CYLINDER)],
+        shape_flags=[int(newton.ShapeFlags.COLLIDE_SHAPES)],
+        shape_scale=[[0.05, 0.1, 0]],
+        shape_transform=[[0, 0, 0, 0, 0, 0, 1]],
+    )
+    shapes = _from_newton_shapes(model, [0])
+    assert shapes[0].shape_type.name == "CONVEX"
+    assert float(shapes[0].vertices[:, 0].max()) > 0.05001
+    assert _classify(np.array([0.05, 0, 0]), shapes)["status"] == "inside"
+    for point, offset in [([0.05001, 0, 0], 0.01), ([0.05003, 0, 0.10004], 0.05)]:
+        result = _classify(np.array(point), shapes)
+        assert result["status"] == "outside_hull"
+        assert result["distance_mm"] == pytest.approx(offset, abs=2e-6)
+
+
+@pytest.mark.parametrize("kind", ["CONVEX", "MESH"])
+def test_small_face_projection_respects_micron_tolerance(monkeypatch, kind):
+    trimesh = pytest.importorskip("trimesh")
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from collision_check import _classify, _piece
+
+    cube = trimesh.creation.box(extents=[0.001] * 3)
+    shape = SimpleNamespace(
+        shape_type=SimpleNamespace(name=kind),
+        vertices=cube.vertices,
+        triangles=cube.faces,
+        local_pose=np.eye(4),
+    )
+    point = np.array([0.0005005, 0.00018, -0.00012])
+    assert _piece(shape, point)[0] == pytest.approx(0.5e-6)
+    assert _classify(point, [shape])["status"] == "inside"
+
+
+@pytest.mark.parametrize(
+    "evidence, stopped_before_trial",
+    [
+        ({"solver": "unknown"}, True),
+        ({"two_way": 0}, True),
+        ({"dexsim": ""}, True),
+        ({"solver": "pure_mujoco"}, False),
+        ({"solver": "coupled", "two_way": True}, False),
+        ({"dexsim": "different"}, False),
+    ],
+)
+def test_preflight_solver_evidence_cannot_be_replaced_by_the_baseline(
+    tmp_path, monkeypatch, evidence, stopped_before_trial
+):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    import run_trials
+
+    def adapter(_, directory):
+        if json.loads((directory / "request.json").read_text()).get("preflight"):
+            body = dict(uid="box", status="inside", pieces=1, com_mm=[0, 0, 0])
+            run_trials._write(
+                directory / "collision.json", dict(_PREFLIGHT, bodies=[body]) | evidence
+            )
+            return
+        diag = (
+            dict(
+                _DIAG, features=dict(backend="coupled", two_way_coupling_enabled=False)
+            )
+            if evidence.get("two_way")
+            else _DIAG
+        )
+        run_trials._write(
+            directory / "result.json",
+            dict(
+                solver_diagnostics=diag,
+                dexsim="test",
+                parameters={"gain": 1},
+                fingerprint="case",
+                metrics=dict(success=True, loss=1),
+            ),
+        )
+
+    out = tmp_path / "out"
+    monkeypatch.setattr(run_trials, "_run_adapter", adapter)
+    monkeypatch.setattr(
+        sys, "argv", ["run_trials.py", "--case", "case", "--output", str(out)]
+    )
+    with pytest.raises(
+        SystemExit,
+        match=(
+            "Stopped before tuning" if stopped_before_trial else "Incomplete baseline"
+        ),
+    ):
+        run_trials._main()
+    assert (out / "000").exists() != stopped_before_trial
+    if not stopped_before_trial:
+        assert "differs from preflight" in (out / "trials.csv").read_text()
+    assert not (out / "best_config.yaml").exists()
+
+
+def test_recorded_pick_does_not_consume_a_sampled_branch(monkeypatch):
+    from dataclasses import make_dataclass
+    import torch
+    from embodichain.lab.sim.atomic_skills import AtomicSkillEngine, _grasp_selection
+
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from task_trial import _record_grasps
+
+    def endpoint(_, name):
+        return SimpleNamespace(
+            target=SimpleNamespace(target_id=name, joint_ids=(int(name == "grasp"),))
+        )
+
+    request = SimpleNamespace(
+        skill_id="pick_up",
+        binding=SimpleNamespace(endpoint=endpoint),
+        goal=SimpleNamespace(semantics=SimpleNamespace(entity_id="cube")),
+    )
+    context = make_dataclass("Context", ["affordance_sampling"])(None)
+    engine = SimpleNamespace(grasp_pose_generators={})
+    selected, recorded = [], []
+    trajectory = SimpleNamespace(
+        positions=torch.zeros(1, 2, 2), dt=torch.tensor([[0.0, 0.1]])
+    )
+    provenance = dict(
+        source_id="src",
+        source_revision="r",
+        unit_id="u",
+        authority="qpos",
+        prototype_sha256="a" * 64,
+        gripper_mode="recorded",
+        affordance_sample=None,
+    )
+    labels = dict(
+        grasp=dict(
+            success=True,
+            reused=False,
+            label_keys="cube",
+            label_ids=2,
+            reference_poses=np.eye(4).tolist(),
+            selected_poses=np.eye(4).tolist(),
+            close_qpos=[[0.1]],
+        )
+    )
+
+    def plan(_, request, current, *, nominal_source=None):
+        if nominal_source is not None:
+            assert current is context
+            diagnostics = SimpleNamespace(
+                backend="external_nominal", metadata=provenance
+            )
+        else:
+            assert current.affordance_sampling.branch_override == 2
+            diagnostics = SimpleNamespace(metadata=dict(affordance_sample=labels))
+        return SimpleNamespace(
+            diagnostics=diagnostics,
+            plan_success=torch.tensor([True]),
+            joint_trajectory=trajectory,
+        )
+
+    monkeypatch.setattr(AtomicSkillEngine, "_plan_request", plan)
+    monkeypatch.setattr(
+        _grasp_selection, "_grasp_label_inputs", lambda *a, **kw: [True]
+    )
+    with _record_grasps(selected, recorded, branch=2, seed=7):
+        AtomicSkillEngine._plan_request(
+            engine, request, context, nominal_source=object()
+        )
+        assert not selected and recorded[0]["prototype_sha256"] == "a" * 64
+        trajectory.dt[0, 1] += 0.01
+        AtomicSkillEngine._plan_request(
+            engine, request, context, nominal_source=object()
+        )
+        assert recorded[0]["command_sha256"] != recorded[1]["command_sha256"]
+        AtomicSkillEngine._plan_request(engine, request, context)
+        assert len(selected) == 1 and selected[0]["entity_id"] == "cube"
+        labels.clear()
+        with pytest.raises(ValueError, match="Missing physical grasp selection"):
+            AtomicSkillEngine._plan_request(engine, request, context)

@@ -35,6 +35,16 @@ _COM_TOLERANCE_M = 1e-6
 _HULL_BLOCK_RATIO = 0.10
 
 
+def _solver_ownership(path: str, feedback: bool) -> tuple[str, bool]:
+    if (
+        path not in ("pure_mujoco", "coupled", "pure_vbd")
+        or type(feedback) is not bool
+        or (feedback and path != "coupled")
+    ):
+        raise ValueError("Unknown solver path or invalid two-way coupling flag")
+    return path, feedback
+
+
 def _solver_path(diagnostics: dict) -> tuple[str, bool]:
     features = (diagnostics or {}).get("features") or {}
     path = features.get("backend")
@@ -48,12 +58,9 @@ def _solver_path(diagnostics: dict) -> tuple[str, bool]:
         or features.get("particle_solve_enabled")
         or features.get("particle_count", 0)
         or (diagnostics.get("model") or {}).get("particle_count", 0)
-        or path not in ("pure_mujoco", "coupled", "pure_vbd")
-        or type(feedback) is not bool
-        or (feedback and path != "coupled")
     ):
         raise ValueError("Expected a prepared rigid DexUni scene with known ownership")
-    return path, feedback
+    return _solver_ownership(path, feedback)
 
 
 def _write(path: Path, data: dict) -> None:
@@ -113,6 +120,8 @@ def _check_distinct(
     poses = result.get("program_grasps")
     if program and (not poses or _program_calls(poses) != _program_calls(program)):
         raise ValueError("Missing or changed sequence of sampled grasp calls")
+    if program and result.get("recorded_picks") != previous[0].get("recorded_picks"):
+        raise ValueError("Recorded Pick inputs changed across sampling branches")
     for other in previous:
         if result["fingerprint"] == other["fingerprint"] or (
             result.get("grasp") is not None and result["grasp"] == other.get("grasp")
@@ -139,9 +148,18 @@ def _matches_readback(params: dict, expected: dict) -> bool:
     return all(math.isclose(params[k], v, rel_tol=1e-5) for k, v in expected.items())
 
 
-def _validate(result: dict, reference: dict | None, overrides: dict) -> None:
+def _validate(
+    result: dict,
+    reference: dict | None,
+    overrides: dict,
+    inspected: tuple[str, bool, str],
+) -> None:
     diag = result["solver_diagnostics"]
     path = _solver_path(diag)
+    if (*path, result.get("dexsim")) != inspected:
+        raise ValueError(
+            "Solver path, coupling or DexSim version differs from preflight"
+        )
     if (
         diag["num_substeps"] <= 0
         or diag["dt"] <= 0
@@ -179,6 +197,7 @@ def _validate(result: dict, reference: dict | None, overrides: dict) -> None:
         or result.get("grasp") != reference.get("grasp")
         or result.get("affordance") != reference.get("affordance")
         or result.get("recording_grasps") != reference.get("recording_grasps")
+        or result.get("recorded_picks") != reference.get("recorded_picks")
         or result["fingerprint"] != reference["fingerprint"]
     ):
         raise ValueError("Solver path, control clock or frozen inputs changed")
@@ -396,11 +415,14 @@ def _resample_pickup(
     return {f"{output}#{int(index)}": item for index, item in fresh.items()}
 
 
-def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
+def _preflight(
+    root: Path, cases: list[str], adapter: Path
+) -> dict[str, tuple[str, bool, str]]:
     """Inspect each actual scene, including holdouts, before scheduling any trial."""
     report = root / "preflight.md"
     lines = ["# DexUni collision preflight", ""]
     warnings = 0
+    inspected = {}
     for index, case in enumerate(cases):
         directory = root / f"preflight-{index:03d}"
         directory.mkdir()
@@ -424,6 +446,14 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
                     "Adapter must inspect the prepared scene and write collision.json without replay."
                 )
             data = json.loads(evidence.read_text())
+            ownership = _solver_ownership(data["solver"], data["two_way"])
+            version = data["dexsim"]
+            if not isinstance(version, str) or version.strip().lower() in (
+                "",
+                "unknown",
+            ):
+                raise ValueError("Missing DexSim version")
+            inspected[case] = (*ownership, version)
             bodies = data["bodies"]
             if not isinstance(bodies, list) or not any(
                 row["status"] != "helper_frame" for row in bodies
@@ -481,6 +511,7 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
     lines.append(f"Collision preflight passed{suffix}.")
     report.write_text("\n".join(lines) + "\n")
     print(lines[-1], report, flush=True)
+    return inspected
 
 
 def _main() -> None:
@@ -527,7 +558,7 @@ def _main() -> None:
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     adapter = args.adapter.resolve()
-    _preflight(root, [args.case, *args.holdout], adapter)
+    inspected = _preflight(root, [args.case, *args.holdout], adapter)
     if args.preflight_only:
         return
     rows = []
@@ -562,7 +593,7 @@ def _main() -> None:
                     _check_change(ref[1]["parameters"], overrides)
                 _run_adapter(adapter, directory)
                 result = json.loads((directory / "result.json").read_text())
-                _validate(result, ref and ref[1], overrides)
+                _validate(result, ref and ref[1], overrides, inspected[request["case"]])
                 if case in fresh and result.get("affordance") != fresh[case]:
                     raise ValueError("Replay disagrees with the freshly sampled grasp")
                 if result.get("grasp") is not None:
@@ -671,8 +702,13 @@ def _main() -> None:
         if ref.get("affordance"):
             try:
                 used = _pickup_history([r for _, r in references.values()])
-                fresh = _resample_pickup(root, ref, best, used)
+                planned = _resample_pickup(root, ref, best, used)
+                fresh_root = root / "fresh-preflight"
+                fresh_root.mkdir()
+                inspected.update(_preflight(fresh_root, list(planned), adapter))
+                fresh = planned
             except (
+                SystemExit,
                 subprocess.CalledProcessError,
                 OSError,
                 ValueError,

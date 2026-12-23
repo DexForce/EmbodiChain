@@ -32,10 +32,17 @@ __all__ = []
 
 
 def _surface_distance(triangles: np.ndarray, point: np.ndarray) -> float:
+    # Trimesh uses absolute thresholds for the barycentric tests. Normalize
+    # each face separately so small triangles in a large mesh stay resolvable.
+    origin = triangles[:, 0]
+    scale = np.ptp(triangles, axis=1).max(axis=1)
+    if np.any(scale <= 0):
+        raise ValueError("Degenerate collision triangle")
+    local = (point - origin) / scale[:, None]
     nearest = trimesh.triangles.closest_point(
-        triangles, np.broadcast_to(point, (len(triangles), 3))
+        (triangles - origin[:, None]) / scale[:, None, None], local
     )
-    return float(np.linalg.norm(nearest - point, axis=1).min())
+    return float((np.linalg.norm(nearest - local, axis=1) * scale).min())
 
 
 def _convex_distance(vertices: np.ndarray, point: np.ndarray) -> float:
@@ -75,6 +82,15 @@ def _piece(shape, com: np.ndarray) -> tuple[float, np.ndarray]:
         distance = max(0.0, np.linalg.norm(point) - radius)
         sphere = trimesh.creation.icosphere(radius=radius).vertices
         vertices = np.vstack([sphere + [0, 0, z] for z in (-half, half)])
+    elif kind == "CONVEX" and getattr(shape, "radius", None) is not None:
+        # Newton cylinders expose a circumscribed convex proxy for planning.
+        radius, half = float(shape.radius), float(shape.half_height)
+        if not (radius > 0 and half > 0):
+            raise ValueError("Invalid cylinder dimensions")
+        distance = np.hypot(
+            max(0.0, np.linalg.norm(point[:2]) - radius), max(0.0, abs(point[2]) - half)
+        )
+        vertices = trimesh.creation.cylinder(radius, 2 * half, sections=128).vertices
     elif kind in ("CONVEX", "MESH"):
         # get_*_collision_shapes has applied mesh scaling already.
         vertices = np.asarray(shape.vertices, dtype=float)

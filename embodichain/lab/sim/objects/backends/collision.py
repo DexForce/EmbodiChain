@@ -428,10 +428,13 @@ def _from_newton_shapes(
         elif kind == newton.GeoType.CYLINDER:
             from dexsim.utility.primitive_mesh import generate_cylinder_mesh
 
+            # Keep native dimensions alongside the conservative planner proxy.
+            shape.radius = float(scale[0])
+            shape.half_height = float(scale[1])
             divisions = 128
             vertices, triangles, _, _ = generate_cylinder_mesh(
-                float(scale[0]) / math.cos(math.pi / divisions),
-                2 * float(scale[1]),
+                shape.radius / math.cos(math.pi / divisions),
+                2 * shape.half_height,
                 divide=divisions,
                 axis="z",
             )

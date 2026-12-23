@@ -33,6 +33,8 @@ from run_trials import _solver_path, _validated_grasp, _write
 
 
 def _check_planning(episode: dict[str, Any]) -> None:
+    if any(episode["truncated"]):
+        raise RuntimeError("Truncated episode. Check episode.json.")
     # A failed plan can still send a final stop command through env.step().
     for segment in episode["segments"]:
         if segment["success"]:
@@ -55,7 +57,41 @@ def _check_planning(episode: dict[str, Any]) -> None:
                 )
 
 
-def _record_grasps(selected: list[dict], branch: int, seed: int):
+def _recorded_pick(request, plan) -> dict:
+    """Freeze the source and the actual recorded joint commands for this Pick."""
+    metadata = plan.diagnostics.metadata
+    if plan.diagnostics.backend != "external_nominal" or not metadata.get(
+        "prototype_sha256"
+    ):
+        raise ValueError("Missing recorded Pick provenance")
+    identity = {
+        key: metadata[key]
+        for key in (
+            "source_id",
+            "source_revision",
+            "unit_id",
+            "authority",
+            "gripper_mode",
+            "prototype_sha256",
+        )
+    }
+    hand = request.binding.endpoint("primary", "grasp").target
+    identity["hand"] = hand.target_id
+    identity["entity_id"] = getattr(
+        getattr(request.goal, "semantics", None), "entity_id", None
+    )
+    if identity["authority"] == "qpos":
+        motion = request.binding.endpoint("primary", "motion").target
+        joints = [*motion.joint_ids, *hand.joint_ids]
+        trajectory = plan.joint_trajectory
+        digest = hashlib.sha256()
+        for tensor in (trajectory.positions[:, :, joints], trajectory.dt):
+            digest.update(tensor.detach().cpu().numpy().tobytes())
+        identity["command_sha256"] = digest.hexdigest()
+    return identity
+
+
+def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed: int):
     """Observe the final label choice, changing only grasp sampling for holdouts."""
     from embodichain.lab.sim.affordance.sampling import AffordanceSamplingContext
     from embodichain.lab.sim.atomic_skills.engine import AtomicSkillEngine
@@ -70,6 +106,11 @@ def _record_grasps(selected: list[dict], branch: int, seed: int):
     def plan(engine, request, context=None, **kwargs):
         if request.skill_id not in SAMPLED_GRASP_SKILLS:
             return original(engine, request, context, **kwargs)
+        if request.skill_id == "pick_up" and kwargs.get("nominal_source") is not None:
+            result = original(engine, request, context, **kwargs)
+            if result.plan_success.any():
+                recorded.append(_recorded_pick(request, result))
+            return result
         current = context if context is not None else engine.initial_context()
         sampled = any(
             _grasp_label_inputs(
@@ -95,7 +136,7 @@ def _record_grasps(selected: list[dict], branch: int, seed: int):
             # Preserve the planner's own failure code in the runtime events.
             return result
         before = len(selected)
-        samples = result.diagnostics.metadata.get("affordance_sample", {})
+        samples = result.diagnostics.metadata.get("affordance_sample") or {}
         for name, sample in samples.items():
             if isinstance(sample, dict) and "label_keys" in sample:
                 item = _validated_grasp(_row_sample(sample, 0, 1))
@@ -190,7 +231,9 @@ def _trial(directory: Path) -> dict[str, Any] | None:
             digest.update(Path(owner).read_bytes())
         prepared = False
         for _, _, label in _prepare_program_grasps(
-            adapter.assemble_runtime(program.integration), program
+            adapter.assemble_runtime(program.integration),
+            program,
+            nominal_sources=adapter.configured_nominal_sources,
         ):
             prepared = True
             digest.update(label.read_bytes())
@@ -201,8 +244,9 @@ def _trial(directory: Path) -> dict[str, Any] | None:
 
         start = perf_counter()
         selected = []
+        recorded = []
         branch = request.get("affordance_branch", 0)
-        with _record_grasps(selected, branch, cfg.seed):
+        with _record_grasps(selected, recorded, branch, cfg.seed):
             episode = execute_demo_episode(env, step_observer=observe)
         trace = torch.stack(positions).cpu()
         duration = perf_counter() - start
@@ -211,8 +255,10 @@ def _trial(directory: Path) -> dict[str, Any] | None:
         diagnostics = env.sim.spawn_result.get_solver_diagnostics(include_options=True)
         _write(directory / "solver_diagnostics.json", diagnostics)
         _check_planning(metadata)
-        if (prepared or branch) and not selected:
+        if (branch or (prepared and not recorded)) and not selected:
             raise ValueError("Missing selected grasp evidence for this program")
+        if recorded:
+            digest.update(json.dumps(recorded, sort_keys=True).encode())
         identity = None
         if selected:
             identity = json.dumps(
@@ -236,6 +282,7 @@ def _trial(directory: Path) -> dict[str, Any] | None:
             "fingerprint": digest.hexdigest(),
             "grasp": identity,
             "program_grasps": selected,
+            "recorded_picks": recorded,
             "metrics": {
                 "success": episode.completed and episode.all_success,
                 "loss": error,

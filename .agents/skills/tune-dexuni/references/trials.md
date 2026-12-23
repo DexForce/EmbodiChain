@@ -133,7 +133,10 @@ that changes collision or mass properties, then call
 file paths. Return immediately after writing `collision.json`. Do not play
 the commands, produce `result.json` or compute a score. Use the same simulation
 context manager for preflight and replay. Split setup from playback so
-inspection can return immediately after preparation.
+inspection can return immediately after preparation. The driver requires a
+known rigid solver path (`solver`), a boolean coupling flag (`two_way`) and
+the installed version (`dexsim`) in each case's preflight evidence. All
+trials, including the first baseline, must match their own case's values.
 
 For measured trials, write `result.json` with these fields.
 

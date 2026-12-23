@@ -46,9 +46,12 @@ pose, endpoint, order or closing target. After selection it requests two new
 affordance branches with the deployment seed unchanged. For each object and
 hand, every sampled grasp must differ in label and object-relative pose from
 all grasps used in the search and earlier branches, even across repeated
-calls. Each branch must pass its own paired checks. If a program
-prepares labels but supplies no selected grasp evidence, inspect the call
-bindings before continuing. Explicit targets without sampling need no branches.
+calls. Each branch must pass its own paired checks. Only calls that
+sample a grasp require selection evidence and fresh branches. An external
+Pick takes its motion from the bound prototype. Its refinement may consult
+labels, but the adapter keeps its source identity fixed in `recorded_picks`
+and checks the joint commands and timing for qpos replay. Other Picks in
+the same program can still sample independently.
 The expert can respond to measured state, so inspect retries
 and segment boundaries before attributing a change to contacts alone.
 
@@ -67,6 +70,8 @@ joint's drive to bypass initialization invalidates the comparison.
 The adapter rejects a trial if a failed segment or one of its parallel branches
 reports a `skill_planning_failed` event, regardless of the specific failure code.
 It also rejects call preparation errors even when no events were emitted.
+A truncated episode cannot be scored. A completed physical failure remains
+a valid negative measurement.
 Inspect `episode.json` and `solver_diagnostics.json` for the cause. A stop
 command after failed IK cannot qualify a physical baseline.
 
