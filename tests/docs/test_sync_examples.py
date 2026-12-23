@@ -30,6 +30,7 @@ sys.path.insert(0, str(_REPO_ROOT / "docs/scripts"))
 from sync_examples import (  # noqa: E402
     _DOCS_SITE,
     _GENERATED_HEADER,
+    main as sync_examples_main,
     render_galleries,
     sync_galleries,
 )
@@ -182,6 +183,21 @@ def test_render_galleries_uses_docs_html_links_exact_refs_and_output_notes(
             True,
             "Invalid gallery lead configuration",
         ),
+        (
+            lambda m: m["examples"][0].update({"tutorial": "tutorial/advanced/wf.rst"}),
+            True,
+            "Invalid path or tutorial docname",
+        ),
+        (
+            lambda m: m["examples"][0].update({"tutorial": "../outside"}),
+            True,
+            "Invalid path or tutorial docname",
+        ),
+        (
+            lambda m: m["examples"][0].update({"readme": "../../outside.md"}),
+            True,
+            "Path escapes repository root",
+        ),
     ],
 )
 def test_render_galleries_rejects_invalid_manifest_contracts(
@@ -222,6 +238,24 @@ def test_sync_galleries_detects_and_prunes_only_stale_generated_pages(
     assert not stale_generated.exists()
     assert manual_page.exists()
     assert sync_galleries(root, check=True) == []
+
+
+def test_sync_examples_main_check_exit_codes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _build_fixture_repo(tmp_path)
+    monkeypatch.setattr(
+        sys.modules["sync_examples"],
+        "sync_galleries",
+        lambda *, check=False: sync_galleries(root, check=check),
+    )
+
+    assert sync_examples_main(["--check"]) == 1
+    assert "Out of date:" in capsys.readouterr().out
+
+    assert sync_examples_main([]) == 0
+    assert sync_examples_main(["--check"]) == 0
+    assert capsys.readouterr().out == ""
 
 
 def test_repository_gallery_matches_featured_manifest() -> None:

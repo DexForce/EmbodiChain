@@ -442,3 +442,10 @@ def test_unusable_gallery_does_not_block_normal_discovery(
     assert not capsys.readouterr().out
     launcher.main(["--list"])
     assert "nested/demo" in capsys.readouterr().out
+
+
+def test_featured_requires_list(examples: Path, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        launcher.main(["--featured"])
+    assert exc.value.code == 2
+    assert "--featured requires --list" in capsys.readouterr().err

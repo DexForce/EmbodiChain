@@ -27,9 +27,10 @@ expert run. Assume the recorder accepts successes only.
 3. **Submit.** The environment calls `DatasetManager.apply(mode="save", ...)`
    for selected rows. In this example only the successful transfer reaches
    the writer. An asynchronous writer may still have pending work.
-4. **Finalize.** Leaving the environment context drains committed writes
-   and releases writer resources. Uncommitted data is discarded. Handle
-   write errors at reset, flush or close.
+4. **Finalize.** Leaving the environment context drains committed dataset and
+   camera writes and releases writer resources. Uncommitted data is discarded.
+   Handle dataset write errors at reset or close, and camera flush errors at
+   `flush_recordings()` or close.
 
 ### Control the reset boundary
 
@@ -53,9 +54,13 @@ on any save term enables failed-row submission for all save terms.
 The {doc}`expert executor </guides/run_task>` also checks for empty
 episodes, exceptions and fragment eligibility.
 
-Use `env.unwrapped.flush_recordings()` when an application needs a write
-barrier before closing. Flushing cannot turn a live buffer into a
-committed episode.
+Use `env.unwrapped.flush_recordings()` for `record_camera_data` video
+recorders when an application needs a camera write barrier before closing: it
+discards uncommitted live camera frames across all arenas and waits for
+already-committed camera video writes to finish. Flushing cannot turn a live
+buffer into a committed episode and does not drain `DatasetManager` writers;
+asynchronous dataset writers drain and finalize on `env.close()` (or
+`dataset_manager.finalize()`).
 
 ## Two buffer layouts
 

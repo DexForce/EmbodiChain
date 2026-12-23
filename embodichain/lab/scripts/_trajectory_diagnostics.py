@@ -24,13 +24,22 @@ import math
 import os
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-os.environ.setdefault("MPLCONFIGDIR", "/tmp/embodichain-matplotlib")
-
-import matplotlib.pyplot as plt
 import torch
-from matplotlib.figure import Figure
-from mpl_toolkits.mplot3d.axes3d import Axes3D
+
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
+    from mpl_toolkits.mplot3d.axes3d import Axes3D
+
+
+def _pyplot() -> Any:
+    """Import matplotlib lazily so importing diagnostics has no env/GUI side effects."""
+    os.environ.setdefault("MPLCONFIGDIR", "/tmp/embodichain-matplotlib")
+    import matplotlib.pyplot as plt
+
+    return plt
+
 
 from embodichain.cli.sim import add_sim_args_to_parser
 from embodichain.lab.sim import SimulationManager
@@ -60,7 +69,7 @@ PROFILE_SPECS = {
 
 def configure_plot_fonts() -> None:
     """Apply lightweight readable font defaults for this tutorial."""
-    plt.rcParams.update(
+    _pyplot().rcParams.update(
         {
             "font.sans-serif": ["Noto Sans CJK SC", "DejaVu Sans", "sans-serif"],
             "font.size": 11.0,
@@ -489,6 +498,7 @@ def plot_trajectory_diagnostics(
     peak_acceleration = acceleration.abs().max().item()
     line_deviation_mm = maximum_line_deviation(xyz).item() * 1000.0
 
+    plt = _pyplot()
     figure = plt.figure(figsize=(16, 13), layout="constrained")
     grid = figure.add_gridspec(3, 2)
     path_axis = figure.add_subplot(grid[0, 0], projection="3d")

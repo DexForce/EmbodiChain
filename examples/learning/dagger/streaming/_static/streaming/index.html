@@ -160,14 +160,18 @@ function show(){
     if(r.status!=="done")continue;
     const p=r.history.at(-1),tr=document.createElement("tr");
     if(key===mode)tr.className="selected";
-    for(const value of [names[key],p.update,r.labels,r.used,r.after_student,rate(p),mm(p),r.seconds.toFixed(1)+" s"]){
+    const afterStudent=p.after_student ?? r.after_student;
+    for(const value of [names[key],p.update,r.labels,r.used,afterStudent,rate(p),mm(p),r.seconds.toFixed(1)+" s"]){
       const td=document.createElement("td");td.textContent=value;tr.append(td);
     }
     $("rows").append(tr);
   }
   $("comparison").hidden=!$("rows").children.length;
-  $("note").textContent="One row per completed method. Used counts distinct labels drawn in successful updates. After student counts labels following a student action. Times include collection, evaluation and storage. Streaming includes worker startup. Chart values run from the first sample to the selected update. Methods use different collection backends."+
-    (done && run.generations?" ODS generations "+run.generations.join(", ")+" · "+run.drained+" labels arrived after training.":"");
+  const drainNotes=Object.entries(report.runs)
+    .filter(([,r])=>r.status==="done" && r.generations && typeof r.drained==="number")
+    .map(([k,r])=>names[k]+": ODS generations "+r.generations.join(", ")+" · "+r.drained+" labels arrived after training.");
+  $("note").textContent="One row per completed method. Used counts distinct labels drawn in successful updates. After student counts archived labels following a student action available at the final update (excluding post-training drained labels). Times include collection, evaluation and storage. Streaming includes worker startup. Chart values run from the first sample to the selected update. Methods use different collection backends."+
+    (drainNotes.length?" "+drainNotes.join(" "):"");
   render();
 }
 function pause(){playing=false;$("play").textContent="Play"}

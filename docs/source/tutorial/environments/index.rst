@@ -35,8 +35,10 @@ Define a task
 
    Generate a scene and a task plan <../generative_sim>
    Write a Task Program in Python <../task_program_python>
-   Edit an existing program </overview/task_program/quickstart>
    Bind a program to a robot <../task_program>
+
+To edit an existing deployment before authoring your own, follow the
+:doc:`Task Program quickstart </overview/task_program/quickstart>`.
 
 For a runnable bridge from a program to a Gym episode, install the
 official extensions and run the following from a checkout.

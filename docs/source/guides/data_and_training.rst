@@ -2,7 +2,7 @@ Data & Training
 ===============
 
 1. :doc:`Add task and segment instructions <expert_task_language>` if needed,
-   then :doc:`collect expert demonstrations </tutorial/data_expansion>`.
+   then :doc:`collect expert demonstrations <data_expansion>`.
 2. :doc:`Validate and split the dataset <offline_expert_datasets>`. Use
    :doc:`lerobot_export` when the training environment requires that format.
 3. :doc:`Choose a training framework <training_frameworks>` and
@@ -16,7 +16,7 @@ For live training batches during collection, see :doc:`/tutorial/advanced/ods` a
 .. toctree::
    :maxdepth: 1
 
-   /tutorial/data_expansion
+   data_expansion
    expert_task_language
    offline_expert_datasets
    lerobot_export

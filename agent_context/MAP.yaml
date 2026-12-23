@@ -135,7 +135,7 @@ topics:
   - docs/source/resources/task/
   - docs/source/tutorial/basic_env.rst
   - docs/source/tutorial/modular_env.rst
-  - docs/source/tutorial/data_expansion.rst
+  - docs/source/guides/data_expansion.rst
   related_topics: [simulation-system, manager-functor, sim-visualization, task-programs, data-pipeline]
   status: active
 - id: manager-functor
@@ -690,7 +690,7 @@ topics:
   - docs/source/overview/task_program/
   - docs/source/tutorial/task_program.rst
   - docs/source/tutorial/task_program_python.rst
-  - docs/source/tutorial/data_expansion.rst
+  - docs/source/guides/data_expansion.rst
   related_topics: [atomic-actions, env-framework, simulation-system, motion-planning, sensor-system, data-pipeline]
   status: active
 - id: task-engine
@@ -786,6 +786,8 @@ topics:
   - docs/source/overview/generative_sim/model_services.md
   - docs/source/guides/scene_providers.md
   - docs/source/guides/gensim_model_services.md
+  - docs/source/guides/gensim_scripted_deployment.rst
+  - docs/source/tutorial/generative_sim.rst
   related_topics: [simulation-system, data-assets, env-framework, task-engine, assembly-assets]
   status: active
 - id: assembly-assets
@@ -890,6 +892,7 @@ topics:
   user_docs:
   - docs/source/features/online_data.md
   - docs/source/tutorial/advanced/ods.rst
+  - docs/source/tutorial/data/record.rst
   - docs/source/features/ods/
   - docs/source/guides/offline_expert_datasets.md
   - docs/source/guides/lerobot.md
@@ -955,6 +958,8 @@ topics:
   watch_paths: [tests/learning/il/, tests/learning/sl/, tests/models/policy/]
   user_docs:
   - docs/source/overview/learning/supervised_learning.md
+  - docs/source/tutorial/learning/supervised.rst
+  - docs/source/tutorial/learning/act.rst
   - docs/source/tutorial/advanced/
   - docs/source/examples/streaming.rst
   - docs/source/resources/models/policy/act.md

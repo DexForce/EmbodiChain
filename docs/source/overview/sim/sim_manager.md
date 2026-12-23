@@ -168,7 +168,7 @@ with gym.make(
 The environment finishes committed recordings and closes its manager.
 If you manage the environment explicitly, call `env.close()` once. Do not
 wrap `env.unwrapped.sim` in another context or close it separately.
-See {doc}`/overview/gym/env` for the full environment lifecycle.
+See {doc}`/overview/gym/runtime` for the full environment lifecycle.
 :::
 ::::
 
@@ -185,6 +185,25 @@ A Python `with` block does not create a new variable scope. Keep borrowed
 native handles, views and callbacks inside a helper that returns before the
 manager closes. To keep a result, return a scalar with `.item()` or copy a
 tensor with `.detach().cpu().clone()`.
+```
+
+(simulation-migration)=
+```{dropdown} Upgrading from earlier simulation APIs
+Existing scripts that used the previous lifecycle or thread-configuration APIs
+need the following replacements:
+
+| Previous interface | Current replacement |
+| --- | --- |
+| `sim.init_gpu_physics()` or `sim.finalize_newton_physics()` | Call `sim.prepare()` once after declaring the initial scene, on CPU or GPU. |
+| `sim.destroy()` or `sim.destroy(exit_process=...)` | Use `with SimulationManager(cfg) as sim:` or call `sim.close()` in the owner's shutdown path. |
+| `SimulationManager.flush_cleanup_queue()` | Remove the call; each owner releases native resources synchronously on close. |
+| `env.close(exit_process=...)` | Call `env.close()` on the outer wrapper or use `with gym.make(...) as env:`. |
+| `EMBODICHAIN_SIM_EXIT_PROCESS` | Remove from launchers, CI, and worker environments; application code controls process exit. |
+| `SimulationManagerCfg(..., thread_mode=..., cpu_num=...)` | Remove `thread_mode` and `cpu_num` from constructor calls and saved dicts; EmbodiChain uses DexSim's `RENDER_SHARE_ENGINE` default and a single CPU thread budget (`dexsim.WorldConfig` callers retain native control). Pass `num_envs` and later arguments by keyword. |
+
+These removals apply to `SimulationManager` and `BaseEnv`. Object-specific
+cleanup methods such as `sensor.destroy()` and native `dexsim.World` methods
+keep their own contracts.
 ```
 
 ## Configuration
@@ -224,15 +243,15 @@ below lists SDK defaults. Omitting `physics_cfg` entirely still selects
 | `width` | `int` | `1920` | The width of the simulation window. |
 | `height` | `int` | `1080` | The height of the simulation window. |
 | `headless` | `bool` | `False` | Whether to run the simulation in headless mode (no Window). |
-| `scene_node_capacity` | `int` \| `None` | `None` | Optional DexSim scene-node allocation capacity. `None` keeps the native default. |
 | `render_cfg` | `RenderCfg` | `RenderCfg()` | The rendering configuration parameters. |
 | `gpu_id` | `int` | `0` | Rendering GPU index; also resolves an unindexed CUDA compute device. |
-| `num_envs` | `int` | `1` | The number of parallel environments (arenas) to simulate. |
+| `num_envs` | `int` | `1` | The number of parallel environments (arenas) to simulate. *(Keyword-only from here onward.)* |
 | `arena_space` | `float` | `5.0` | The distance between each arena when building multiple arenas. |
 | `device` | `str` \| `torch.device` \| `None` | `None` | Optional explicit compute-device override. When omitted, the selected physics config keeps its backend default. |
 | `physics_cfg` | `NewtonPhysicsCfg` \| `DefaultPhysicsCfg` | `DefaultPhysicsCfg()` | Use `NewtonPhysicsCfg()` for DexUni. The configuration class selects the backend. |
 | `profiler` | `ProfilerCfg` \| `None` | `None` | Optional hierarchical wall-time profiler for simulation updates. |
 | `visualization` | `VisualizationCfg` | `VisualizationCfg()` | Browser visualization, opt-in Gizmo commands, and Viser server settings. |
+| `scene_node_capacity` | `int` \| `None` | `None` | Optional DexSim scene-node allocation capacity. `None` keeps the native default. |
 
 Large articulated batches can set `scene_node_capacity: 262144` in the training
 configuration, or pass `scene_node_capacity=262144` to `SimulationManagerCfg`.

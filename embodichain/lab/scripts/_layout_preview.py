@@ -22,11 +22,13 @@ import math
 from pathlib import Path
 import shutil
 import subprocess
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from embodichain.data import get_data_path
-from embodichain.gen_sim.scene_engine.randomization.loading import LoadedLayouts
+
+if TYPE_CHECKING:
+    from embodichain.gen_sim.scene_engine.randomization.loading import LoadedLayouts
 
 
 def snapshot_export(source_ref: str, output_root: Path) -> Path:

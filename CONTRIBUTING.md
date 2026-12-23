@@ -101,7 +101,8 @@ run, output files and success criteria in the topic README. Preserve existing
 entry paths when moving code. Put numerical regression checks in
 `scripts/validation/` and timing studies in `scripts/benchmark/`.
 
-Keep four CPU fundamentals and three project tracks on the tutorial page.
+Keep the six CUDA Fundamentals lessons and four project tracks (Robotics, Task
+Development, Data Generation, and Robot Learning) on the tutorial page.
 Put online learning, streaming and differentiable labs in Advanced Tutorials.
 Long reference material belongs in guides. Place each new page under the
 directory of the `toctree` that owns it. For a new gallery workflow include

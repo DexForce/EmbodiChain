@@ -112,6 +112,7 @@ def train(task: panda.Turn, mode: str, output: Path) -> None:
     collector = DaggerCollector(task, max_episode_steps=panda.HORIZON)
     initial = evaluate(task, student)
     beta = BetaScheduleCfg(rampdown_rounds=2)
+    drained = 0
     if mode == "bc":
         # Collect the entire teacher dataset before the first update.
         for i in range(GROUPS):
@@ -161,14 +162,19 @@ def train(task: panda.Turn, mode: str, output: Path) -> None:
             output / "run",
             phase_controller=phase,
         ).run()
-        print(
-            "Labels archived in final drain",
-            result["completion_drain"]["samples_added"],
-        )
+        drained = result["completion_drain"]["samples_added"]
+        print("Labels archived in final drain", drained)
 
     history = data.view()
     print("Archived labels", history.size, "updates", learner.num_updates)
-    print("Frames after a student action", int(history.index["source_kind"].sum()))
+    after_student = int(history.index["source_kind"].sum())
+    if drained:
+        print(
+            "Frames after a student action (archive total, incl. final drain)",
+            after_student,
+        )
+    else:
+        print("Frames after a student action", after_student)
     print(f"Mean held-out error: {initial:.4f} -> {evaluate(task, student):.4f} rad")
 
 

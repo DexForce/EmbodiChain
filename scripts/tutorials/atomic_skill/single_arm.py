@@ -46,8 +46,12 @@ if __package__:
     from . import _lesson as lesson
     from . import _pick as scene
 else:
-    import _lesson as lesson
-    import _pick as scene
+    try:
+        import _lesson as lesson
+        import _pick as scene
+    except ModuleNotFoundError:
+        from scripts.tutorials.atomic_skill import _lesson as lesson
+        from scripts.tutorials.atomic_skill import _pick as scene
 
 
 def main() -> None:

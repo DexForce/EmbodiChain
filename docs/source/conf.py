@@ -144,12 +144,8 @@ doc_redirects = {
     "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics.warp_trajectory": "api_reference/embodichain/embodichain.utils.warp.kinematics#trajectory-warping-utilities",
     "introduction": "index",
     "tutorial/simulation/index": "tutorial/index",
-    "tutorial/simulation/tabletop_layout": "tutorial/environments/tabletop_layout",
     "tutorial/create_scene": "tutorial/basics/scene",
-    "tutorial/simulation/panda_arm": "tutorial/robotics/robot",
-    "tutorial/basics/multiphysics": "tutorial/advanced/multiphysics",
-    "tutorial/basics/control": "tutorial/robotics/control",
-    "tutorial/basics/reach": "tutorial/robotics/reach",
+    "tutorial/data_expansion": "guides/data_expansion",
     "features/generative_sim/index": "overview/generative_sim/index",
     "features/generative_sim/asset_engine": "overview/generative_sim/asset_engine",
     "features/generative_sim/scene_engine": "overview/generative_sim/scene_engine",
@@ -199,10 +195,8 @@ doc_redirects = {
 }
 doc_redirect_anchors = {
     "tutorial/simulation/index": {
-        "simulation": "tutorial/index#tutorials",
-        "scenes-and-assets": "tutorial/environments/index#scene-construction",
-        "multiphysics": "tutorial/advanced/index#advanced-physics",
-        "sensors-and-visualization": "tutorial/data/index#sensors-and-perception",
+        "simulation-and-control": "tutorial/index#tutorials",
+        "additional-runnable-scripts": "tutorial/index#choose-a-project",
     },
     "tutorial/create_scene": {
         "creating-a-simulation-scene": "tutorial/basics/scene#build-a-simulation",

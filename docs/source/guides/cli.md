@@ -152,7 +152,7 @@ for configuration, artifact meanings, Python use, and the execution handoff.
 
 ---
 
-(cli-preview-asset)=
+(cli-expansion)=
 ## Expansion Engine
 
 Use `embodichain expansion` to [collect and verify offline demonstrations](../overview/generative_sim/expansion_engine.rst).
@@ -180,6 +180,9 @@ A bounded collection that misses its target exits with status 2. Check
 for the difference between collection and export status. For a deployment
 with its own `expansion` block, use `embodichain run-task --gym-config TASK`.
 
+---
+
+(cli-preview-asset)=
 ## Preview Asset
 
 Load one or more USD, mesh, or URDF assets without writing a simulation script:

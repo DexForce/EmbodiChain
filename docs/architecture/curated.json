@@ -510,7 +510,7 @@
       ],
       "documentation": [
         {
-          "docname": "overview/gym/env",
+          "docname": "overview/gym/base_env",
           "label": "BaseEnv documentation"
         }
       ],
@@ -700,8 +700,12 @@
       ],
       "documentation": [
         {
-          "docname": "overview/gym/index",
-          "label": "Gym managers and environment lifecycle"
+          "docname": "overview/gym/managers",
+          "label": "Managers & Functors"
+        },
+        {
+          "docname": "overview/gym/runtime",
+          "label": "Runtime & Lifecycle"
         }
       ],
       "details": "Managers organize task behavior around observations, actions, rewards, events, and dataset recording. Each manager invokes functors with its own contract, letting tasks compose behavior while sharing the environment reset and step lifecycle."
@@ -1400,6 +1404,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/gym/differentiable_env",
+          "label": "DifferentiableEnv overview"
+        },
+        {
           "docname": "overview/rl/model_based",
           "label": "Differentiable and model-based RL guide"
         },
@@ -1711,6 +1719,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/gym/recording",
+          "label": "Recording & Replay"
+        },
+        {
           "docname": "overview/gym/dataset_functors",
           "label": "LeRobot recording documentation"
         }
@@ -1738,6 +1750,10 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/gym/recording",
+          "label": "Recording & Replay"
+        },
         {
           "docname": "overview/gym/dataset_functors",
           "label": "Async recording documentation"

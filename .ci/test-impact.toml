@@ -1047,6 +1047,7 @@ paths = [
   "scripts/tutorials/learning/*.py",
   "scripts/tutorials/rl/*.py",
   "scripts/tutorials/data/*.py",
+  "scripts/tutorials/advanced/*.py",
 ]
 tests = ["tests/visualization/test_example_tutorial_coverage.py"]
 risk = "low"

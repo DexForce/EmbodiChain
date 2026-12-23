@@ -8,8 +8,8 @@ to rotate both, or scrub the 24 measured steps together. The drawing uses
 the simulator's link origins. The orange circle is the target flange
 position. Each policy sees joint error and controls the first three joints.
 
-Each method starts from the same initialization and uses 960 feedback
-labels and 240 optimizer steps. The evaluation seed is separate from
+Each method starts from the same initialization and shares a 960-label
+collection budget and 240 optimizer steps. The evaluation seed is separate from
 collection. In this recording, all three policies reached all eight
 goals within 25 mm by the last update. Compare earlier updates and the
 number of labels used before drawing conclusions. The examples illustrate

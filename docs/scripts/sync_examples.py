@@ -158,12 +158,31 @@ def render_galleries(root: Path = _ROOT) -> tuple[str, dict[str, str]]:
         if section not in _SECTIONS:
             raise ValueError(f"Unknown gallery section {section!r} for {key!r}")
 
-        preview = root / item["preview"]
-        readme = examples_dir / item["readme"]
+        preview_rel = item["preview"]
+        readme_rel = item["readme"]
         tutorial = item["tutorial"]
-        lesson = (docs_dir / tutorial).with_suffix(".rst")
+        if (
+            not isinstance(preview_rel, str)
+            or not isinstance(readme_rel, str)
+            or not isinstance(tutorial, str)
+            or not tutorial
+            or tutorial.startswith("/")
+            or ".." in PurePosixPath(tutorial).parts
+            or tutorial.endswith((".rst", ".md", ".html"))
+        ):
+            raise ValueError(f"Invalid path or tutorial docname for {key!r}")
+
+        preview = (root / preview_rel).resolve()
+        readme = (examples_dir / readme_rel).resolve()
+        lesson = (docs_dir / f"{tutorial}.rst").resolve()
         if not lesson.exists():
-            lesson = lesson.with_suffix(".md")
+            lesson = (docs_dir / f"{tutorial}.md").resolve()
+        if (
+            not preview.is_relative_to(root.resolve())
+            or not readme.is_relative_to(examples_dir.resolve())
+            or not lesson.is_relative_to(docs_dir.resolve())
+        ):
+            raise ValueError(f"Path escapes repository root for {key!r}")
         if not all(p.is_file() for p in (preview, readme, lesson)):
             raise ValueError(f"Missing image, README or tutorial for {key}")
 

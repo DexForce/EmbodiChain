@@ -59,7 +59,7 @@ class Turn:
 
     def reset(self, seed: int) -> tuple[torch.Tensor, dict]:
         """Choose one goal offset per arena without changing the global RNG."""
-        self.env.reset(seed=seed, options={"save_data": False})
+        self.env.reset(options={"save_data": False})
         self.home = self.env.robot.get_qpos().clone()
         self.goal = (
             self.home[:, :1]

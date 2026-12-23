@@ -356,7 +356,9 @@ configured grasp generator. The physical acceptance checks apply to both.
       :language: python
       :pyobject: handover
 
-``embodichain.extensions.robots._manipulation.embodiments`` owns the replaceable physical
+The internal fixture helper module
+``embodichain.extensions.robots._manipulation.embodiments`` (tutorial/example
+scaffolding, not a stable public SDK API) owns the replaceable physical
 configuration: robot assets and control parts, initial IK seeds and branch
 limits, task frames, gripper installation transforms, full TCPs, command units
 and directions, mimic relations, grasp models and drive parameters. Pika uses

@@ -499,4 +499,4 @@ python examples/data_pipeline/online_dataset_demo.py
 ## See Also
 
 - [RL Architecture](../overview/rl/index.rst) — RL training pipeline
-- [Expert Data Expansion Tutorial](../tutorial/data_expansion.rst) — Generating offline datasets
+- [Expert Data Expansion](../guides/data_expansion.rst) — Generating offline datasets

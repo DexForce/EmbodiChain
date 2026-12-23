@@ -173,12 +173,12 @@ These are two abstraction levels, not two unrelated planning engines:
 * Use ``MotionGenerator.generate()`` directly when the task already owns the
   joint or Cartesian waypoints and only needs a planned joint trajectory. Wrap
   ``PlanResult.positions`` as a ``DemoSegment`` action iterable and combine
-  ``PlanResult.success`` with a physical validator. See :doc:`motion_gen` for
+  ``PlanResult.success`` with a physical validator. See :doc:`/tutorial/motion_gen` for
   the complete planning API.
 * Use ``AtomicSkillEngine`` when the behavior matches reusable skills such as
   PickUp, Place, MoveEndEffector, Pour, or HandOver. The engine owns the shared
   motion generator, command profiles, typed goals, and projected semantic
-  context. See :doc:`atomic_skills` for the action contracts.
+  context. See :doc:`/tutorial/atomic_skills` for the action contracts.
 
 When using ``MotionGenerator`` directly, its planned positions are ordered for
 the selected ``control_part``. The actions yielded to the environment must
@@ -215,7 +215,7 @@ The planner must merge arm, gripper and hold commands into the environment's
 active action layout. Keep release settling in the placement iterable and
 measure its physical outcome independently of planning success. For a
 multi-object episode, yield lazily so later planning reads the updated scene.
-See :doc:`atomic_skills` for reusable Atomic Skill planning and execution.
+See :doc:`/tutorial/atomic_skills` for reusable Atomic Skill planning and execution.
 
 Legacy tasks implementing ``create_demo_action_list()`` remain supported and
 are wrapped as one segment named ``legacy``. New handwritten experts should
@@ -306,8 +306,8 @@ registered transport and pour lowerers:
 The program remains provider-independent. Simulation UIDs, grasp affordances,
 fixed object-to-end-effector transforms, and live target resolution stay in the
 trusted integration. For a detailed deployment walkthrough, see
-:doc:`task_program`; for constructing and compiling the language directly in
-Python, see :doc:`task_program_python`.
+:doc:`/tutorial/task_program`; for constructing and compiling the language directly in
+Python, see :doc:`/tutorial/task_program_python`.
 
 Run the configured Task Program
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

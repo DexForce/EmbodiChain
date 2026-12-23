@@ -53,7 +53,10 @@ from embodichain.extensions.robots._manipulation.contacts import (
 if __package__:
     from . import _lesson as lesson
 else:
-    import _lesson as lesson
+    try:
+        import _lesson as lesson
+    except ModuleNotFoundError:
+        from scripts.tutorials.atomic_skill import _lesson as lesson
 
 
 def parse_arguments() -> argparse.Namespace:

@@ -34,5 +34,5 @@ task segments. The last two lessons use their own calibrated deployments.
 Use the :doc:`/overview/generative_sim/expansion_engine` to decide what
 can change across episodes and how each result earns credit.
 
-See :doc:`../data_expansion` for the expert recording contract or
+See :doc:`/guides/data_expansion` for the expert recording contract or
 :doc:`supply online batches <../advanced/ods>` to train during collection.

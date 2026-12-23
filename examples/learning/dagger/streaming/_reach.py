@@ -105,7 +105,7 @@ class Reach:
 
     def reset(self, seed: int) -> tuple[torch.Tensor, dict]:
         """Generate reachable targets from joint offsets with a local RNG."""
-        self.env.reset(seed=seed, options={"save_data": False})
+        self.env.reset(options={"save_data": False})
         self.step_index = 0
         self.home = self.robot.get_qpos().clone()
         self.goal = self.home.clone()

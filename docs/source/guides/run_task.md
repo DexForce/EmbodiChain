@@ -390,7 +390,7 @@ Dataset video is still structured training data; it is not interchangeable
 with a replay trajectory. Conversely, `--record_trajectory` does not configure
 a LeRobot dataset or export an MP4.
 
-For structured datasets, see {doc}`/tutorial/data_expansion` and
+For structured datasets, see {doc}`/guides/data_expansion` and
 {doc}`/overview/gym/dataset_functors`. For human-viewable video, see
 {doc}`/overview/gym/event_functors`.
 
