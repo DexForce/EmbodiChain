@@ -56,44 +56,11 @@ from embodichain.extensions.tasks.locomotion.tracking.motion_model import (
     replay_motion_starts,
 )
 
+from ..motion_tracking import _deployment_options
 from .metadata import TrainingLog, write_run_metadata
 from .config import recipe_identity, runtime_flow, policy_boundary
 
 __all__: list[str] = []
-
-
-def _load_gym(path: str, saved: dict | None) -> dict:
-    """Inherit only the saved synchronization interval for packaged G1 presets."""
-    gym = load_config(path)
-    if not saved:
-        return gym
-    current = gym.get("physics_config", {}).get("solver_cfg", {})
-    previous = saved.get("physics_config", {}).get("solver_cfg", {})
-    solver = current.get("solver_type")
-    if solver != previous.get("solver_type") or solver not in ("mujoco_warp", "dexuni"):
-        return gym
-    field = "physics_config.solver_cfg."
-    if solver == "dexuni":
-        previous = previous.get("mujoco_options", {})
-        current = current.get("mujoco_options", {})
-        field += "mujoco_options."
-    interval = previous.get("update_data_interval")
-    configured = current.get("update_data_interval")
-    if interval is None or configured == interval:
-        return gym
-    preset = "env.dexuni.yaml" if solver == "dexuni" else "env.newton.yaml"
-    default = resolve_config_path(
-        f"embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/{preset}",
-        base_dir=Path(__file__).parent,
-    )
-    if configured is None or resolve_config_path(path).resolve() != default.resolve():
-        raise ValueError(
-            f"{field}update_data_interval differs in {path}: saved={interval}, "
-            f"current={configured}. Set update_data_interval to {interval} in "
-            "the environment config or resume with the packaged G1 preset."
-        )
-    current["update_data_interval"] = interval
-    return gym
 
 
 def _optimizer_steps(optimizer: torch.optim.Optimizer) -> dict[str, int]:
@@ -154,46 +121,15 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         torch.set_num_threads(4)
         torch.backends.cuda.matmul.allow_tf32 = config.get("tf32", False)
         torch.backends.cudnn.allow_tf32 = config.get("tf32", False)
-        # Solver synchronization is fixed when the environment is built.
-        state = (
-            torch.load(resume, map_location="cpu", weights_only=True) if resume else {}
-        )
-        saved_gym = state.get("gym_config")
-        gym = _load_gym(config["collection_env"], saved_gym)
-        self.evaluation_gym_config = _load_gym(
-            config["evaluation_env"], state.get("evaluation_gym_config", saved_gym)
-        )
-        for name, environment in (
-            ("collection_env", gym),
-            ("evaluation_env", self.evaluation_gym_config),
-        ):
-            if environment.get("id") not in (
-                "UnitreeG1MotionRL-v1",
-                "MotionTrackingRL-v1",
-            ):
-                raise ValueError(
-                    f"Scene tracking requires workflow.{name} to select "
-                    f"a scene tracking deployment, got {environment.get('id')!r}."
-                )
+        gym = load_config(config["collection_env"])
+        self.evaluation_gym_config = load_config(config["evaluation_env"])
+        collection_options = _deployment_options(gym, "scene")
+        evaluation_options = _deployment_options(self.evaluation_gym_config, "scene")
         gym["num_envs"] = config.get("num_envs", trainer_block["num_envs"])
-        gym["env"]["extensions"]["motion_tracking"]["clips"] = config.get("clips")
-        gym["env"]["extensions"]["motion_tracking"].update(
-            config.get("task_options", {})
-        )
-        gym["env"]["extensions"]["motion_tracking"].setdefault(
-            "compile_mode", config.get("compile_mode")
-        )
+        collection_options["clips"] = config.get("clips")
+        collection_options.update(config.get("task_options", {}))
+        collection_options.setdefault("compile_mode", config.get("compile_mode"))
         self.gym_config = gym
-        evaluation_options = self.evaluation_gym_config["env"]["extensions"][
-            "motion_tracking"
-        ]
-        collection_options = gym["env"]["extensions"]["motion_tracking"]
-        # The two goal layouts have identical widths but different normalizers.
-        if saved_gym is not None:
-            saved_options = saved_gym["env"]["extensions"]["motion_tracking"]
-            collection_options["reference_displacement"] = saved_options.get(
-                "reference_displacement", False
-            )
         evaluation_options["reference_displacement"] = collection_options.setdefault(
             "reference_displacement", True
         )
@@ -282,7 +218,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
 
         if resume is not None:
             try:
-                self._restore(resume, state)
+                self.restore(resume)
             except BaseException:
                 self.close()
                 raise
@@ -314,8 +250,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         try:
             e.discount = config["algorithm"]["cfg"]["gamma"]
             self.identity = identity(e)
-            # Preserve the initial RNG stream of previously published policies:
-            # packed deployments initialize the actor before the dynamics model.
+            # Initialization order fixes the seeded actor and dynamics weights.
             self._bind_dimensions(config["policy"])
             self.policy = motion_tracking.MotionTrackingPolicy.from_config(
                 config["policy"],
@@ -350,7 +285,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.best = None
             self.training_s = 0.0
             if resume is not None:
-                self._restore_packed(resume)
+                self.restore(resume)
             else:
                 self.policy.train()
                 self.initialize_world()

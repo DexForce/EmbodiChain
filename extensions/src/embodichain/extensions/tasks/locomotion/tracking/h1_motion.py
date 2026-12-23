@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Legacy environment ID and packed-state imports for the calibrated H1."""
+"""DexForce H1 registration for the model-based task."""
 
 from __future__ import annotations
 
@@ -31,6 +31,6 @@ __all__ = ["DexForceH1MotionEnv"]
     supports_handwritten_demo=False,
 )
 class DexForceH1MotionEnv(PackedTrackingEnv):
-    """Default profile for untagged H1 deployments."""
+    """Use the calibrated H1 profile for the forward simulation."""
 
     default_profile = "dexforce/h1"

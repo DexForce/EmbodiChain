@@ -48,9 +48,7 @@ def test_tracking_recipe_budget_and_observability(
     """Every selector uses physical collections and the same snapshot interval."""
     from embodichain.extensions.tasks.locomotion.tracking._training.config import (
         validate_recipe,
-    )
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
-        validate_packed as validate_h1,
+        validate_packed,
     )
     from embodichain.learning.dynamics import (
         OnlineModelBasedSchedule,
@@ -61,26 +59,24 @@ def test_tracking_recipe_budget_and_observability(
         compose,
     )
 
-    selector = load_config(f"{_ROOT}/{robot}_motion/agents/{name}.yaml")
-    config = compose(selector, Path.cwd())
     selector = load_config(f"{_ROOT}/motion_tracking/agents/{name}.{robot}.yaml")
-    paired = compose(selector, Path.cwd())
-    if robot == "g1":
-        for key in ("collection_env", "evaluation_env"):
-            paired["workflow"][key] = config["workflow"][key]
-    else:
-        paired["trainer"]["gym_config"] = config["trainer"]["gym_config"]
-    assert paired == config
+    config = compose(selector, Path.cwd())
     trainer = config["trainer"]
-    validate = validate_recipe if robot == "g1" else validate_h1
+    validate = validate_recipe if robot == "g1" else validate_packed
     validate(config)
     flow = config["workflow"]
-    if robot == "g1":
-        options = flow["task_options"]
-        assert (
-            options["reference_displacement"]
-            and options["reference_orientation_history"]
-        )
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        _deployment_options,
+    )
+
+    scene = robot == "g1"
+    gym = load_config(flow["collection_env"] if scene else trainer["gym_config"])
+    options = _deployment_options(gym, "scene" if scene else "packed")
+    with pytest.raises(ValueError, match="motion tracking deployment"):
+        _deployment_options(gym, "packed" if scene else "scene")
+    assert options["reference_displacement"]
+    if scene:
+        assert options["reference_orientation_history"]
         assert options["full_reference_residual"] and not options["xy_feedback"]
         assert options["randomize_com_once"]
     else:
@@ -109,27 +105,27 @@ def test_tracking_recipe_budget_and_observability(
 
 
 def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -> None:
-    """A custom legacy scene must win over packaged defaults."""
+    """A custom deployment and nested learner overrides must retain their settings."""
     from embodichain.extensions.tasks.locomotion.tracking._training.presets import (
         compose,
     )
 
-    gym = load_config(f"{_ROOT}/g1_motion/env.newton.yaml")
+    gym = load_config(f"{_ROOT}/motion_tracking/env.g1.newton.yaml")
     gym["env"]["extensions"]["motion_tracking"].update(
         clips=["stand"], reference_displacement=False, xy_feedback=True
     )
     (tmp_path / "custom.json").write_text(json.dumps(gym))
     selector = dict(
-        trainer=dict(gym_config="custom.json", num_envs=16, seed=7),
-        workflow=dict(preset="blinkmimic", learning_batch=8),
+        trainer=dict(gym_config="custom.json", num_envs=16),
+        workflow=dict(preset="blinkmimic", learning_batch=8, seed=7),
         policy=dict(cfg=dict(latent_dim=16)),
         algorithm=dict(cfg=dict(optimizer=dict(learning_rate=0.0005))),
     )
     config = compose(selector, tmp_path)
     flow = config["workflow"]
     assert flow["clips"] == ["stand"] and flow["seed"] == 7
-    assert flow["task_options"]["xy_feedback"]
-    assert not flow["task_options"]["reference_displacement"]
+    assert Path(flow["collection_env"]) == tmp_path / "custom.json"
+    assert "task_options" not in flow
     assert config["trainer"]["num_envs"] == 16 and flow["learning_batch"] == 8
     assert config["policy"]["cfg"]["latent_dim"] == 16
     optimizer = config["algorithm"]["cfg"]["optimizer"]
@@ -137,8 +133,7 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
     selector["workflow"]["num_envs"] = 4
     with pytest.raises(ValueError, match="num_envs"):
         compose(selector, tmp_path)
-    del selector["trainer"]["num_envs"]
-    assert compose(selector, tmp_path)["trainer"]["num_envs"] == 4
+    del selector["workflow"]["num_envs"]
     selector["policy"]["cfg"]["latent_dims"] = 12
     with pytest.raises(ValueError, match="latent_dims"):
         compose(selector, tmp_path)
@@ -193,7 +188,11 @@ def test_cli_preserves_policy_update_target_and_workflow(
     tmp_path, monkeypatch, robot, recipe, expected
 ):
     """Both layouts stop at two updates, regardless of the collection ratio."""
-    cfg = f"{_ROOT}/{robot}_motion/agents/{recipe}.yaml"
+    cfg = (
+        f"{_ROOT}/motion_tracking/agents/{recipe}.{robot}.yaml"
+        if recipe == "xmimic_v2"
+        else f"{_ROOT}/{robot}_motion/agents/{recipe}.yaml"
+    )
     dest = tmp_path / "run"
     cap = 32
     if recipe == "model_based_full":
@@ -350,7 +349,9 @@ def test_resume_repairs_metrics_before_prefill(tmp_path, tail):
     session = _Session()
     session.update()
     metrics = tmp_path / "metrics.jsonl"
-    metrics.write_text('{"iteration": 1}' + ("\n" + tail if tail else ""))
+    metrics.write_text(
+        '{"iteration": 1, "phase": "online"}' + ("\n" + tail if tail else "")
+    )
 
     def prefill():
         with metrics.open("a") as stream:
@@ -368,32 +369,11 @@ def test_resume_repairs_metrics_before_prefill(tmp_path, tail):
         prepare_online=prefill,
     )
     rows = [json.loads(line) for line in metrics.read_text().splitlines()]
-    assert [(r.get("phase", "online"), r["iteration"]) for r in rows] == [
+    assert [(r["phase"], r["iteration"]) for r in rows] == [
         ("online", 1),
         ("prefill", 1),
         ("online", 2),
     ]
-
-
-@pytest.mark.parametrize("preset", ["env.newton.yaml", "env.dexuni.yaml"])
-def test_g1_resume_sync_interval_respects_explicit_environment(tmp_path, preset):
-    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        _load_gym,
-    )
-
-    path = f"{_ROOT}/g1_motion/{preset}"
-    saved = load_config(path)
-    solver = saved["physics_config"]["solver_cfg"]
-    options = solver.get("mujoco_options", solver)
-    assert options["update_data_interval"] == 1
-    custom = tmp_path / "explicit.json"
-    custom.write_text(json.dumps(saved))
-
-    options["update_data_interval"] = 0
-    assert _load_gym(path, saved) == saved
-    assert _load_gym(path, None) == load_config(custom)
-    with pytest.raises(ValueError, match="update_data_interval.*saved=0.*current=1"):
-        _load_gym(str(custom), saved)
 
 
 def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
@@ -402,6 +382,7 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     from embodichain.extensions.tasks.locomotion.tracking._training import (
         packed_runtime,
         packed_evaluation,
+        evaluation,
     )
     from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
 
@@ -412,8 +393,22 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     run = tmp_path / "bundle"
     run.mkdir()
     checkpoint = run / "checkpoint.pt"
-    torch.save({}, checkpoint)
     recipe = load_config(f"{_ROOT}/h1_motion/agents/model_based_full.yaml")
+    torch.save(
+        dict(
+            schema=1,
+            purpose="evaluation",
+            config=recipe,
+            identity={"observation": {"reference_displacement": True}},
+            policy={},
+        ),
+        checkpoint,
+    )
+    monkeypatch.setattr(
+        packed_runtime,
+        "identity",
+        lambda env: {"observation": {"reference_displacement": True}},
+    )
     train = run / "train.json"
     train.write_text(json.dumps(recipe))
     write_run_manifest(run, train_config=train, latest_checkpoint=checkpoint)
@@ -427,7 +422,7 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
         packed_runtime, "make_env", lambda *a, **kw: SimpleNamespace(close=lambda: None)
     )
     monkeypatch.setattr(
-        packed_runtime, "load_policy", lambda env, path: SimpleNamespace(actor=path)
+        evaluation, "load_policy", lambda env, weights: SimpleNamespace(actor=weights)
     )
     monkeypatch.setattr(
         packed_evaluation, "evaluate", lambda env, actor, *, cap, record: dict(cap=cap)
@@ -447,6 +442,9 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     result = json.loads(policy_cli.run(args).read_text())
     assert result["pretrained"] == source
     assert result["cap"] == 251 and not result["full_horizon"]
+    torch.save({"policy": {}}, checkpoint)
+    with pytest.raises(ValueError, match="self-contained"):
+        evaluation.evaluate(checkpoint, tmp_path / "invalid.json")
 
 
 @pytest.mark.gpu
@@ -847,23 +845,3 @@ def test_rollout_cannot_restart_a_terminal_clip(poll):
     )
     assert active.tolist() == [False, True, False]
     assert steps.tolist() == [1, 3, 0]
-
-
-def test_legacy_registration_matches_only_the_same_scene():
-    """An ID migration must preserve differences in control and observations."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.artifacts import (
-        _canonical_scene,
-    )
-
-    legacy = load_config(f"{_ROOT}/g1_motion/env.newton.yaml")
-    shared = load_config(f"{_ROOT}/motion_tracking/env.g1.newton.yaml")
-    _canonical_scene(legacy)
-    assert legacy != shared
-    options = legacy["env"]["extensions"]["motion_tracking"]
-    assert options["profile"] == "unitree/g1" and options["state_layout"] == "scene"
-    for key, value in shared["env"]["extensions"]["motion_tracking"].items():
-        options.setdefault(key, value)
-    assert legacy == shared
-    options["xy_feedback"] = True
-    _canonical_scene(legacy)
-    assert legacy != shared

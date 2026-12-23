@@ -36,7 +36,6 @@ from examples.learning.motion_tracking import (
     replay,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
-    CONFIG,
     anchors,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.presets import (
@@ -44,11 +43,13 @@ from embodichain.extensions.tasks.locomotion.tracking._training.presets import (
     PRESETS,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training import (
-    packed_evaluation as evaluate_h1,
+    packed_evaluation,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     validate_packed,
 )
+
+TRACK = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
 
 
 @pytest.mark.parametrize("h1", [False, True])
@@ -176,17 +177,13 @@ def test_timing_uses_recorded_physical_batch(tmp_path) -> None:
         path = tmp_path / f"policy-{step:06d}.pt"
         path.touch()
         os.utime(path, (step / 100, step / 100))
-    for recipe in (
-        {"trainer": {"num_envs": 8}},
-        {"trainer": {"num_envs": 4}, "workflow": {"num_envs": 8}},
-    ):
-        (tmp_path / "config.json").write_text(json.dumps(recipe))
-        _, stats = _timing(tmp_path, stamps)
-        assert stats["transitions_per_s"] == pytest.approx(800)
+    (tmp_path / "config.json").write_text(json.dumps({"trainer": {"num_envs": 8}}))
+    _, stats = _timing(tmp_path, stamps)
+    assert stats["transitions_per_s"] == pytest.approx(800)
 
 
 def test_packaged_baseline() -> None:
-    cfg = load_config(f"{CONFIG}/agents/model_based_full.yaml")
+    cfg = load_config(f"{TRACK}/h1_motion/agents/model_based_full.yaml")
     validate_packed(cfg)
     scene = load_config(cfg["trainer"]["gym_config"])
     assert scene["id"] == "DexForceH1MotionRL-v1"
@@ -203,7 +200,7 @@ def test_packaged_baseline() -> None:
     "override", [{"method": "ppo"}, {"recovery": [{"through": 4000}]}]
 )
 def test_retired_h1_configs_do_not_fall_back_to_baseline(override: dict) -> None:
-    cfg = load_config(f"{CONFIG}/agents/model_based_full.yaml")
+    cfg = load_config(f"{TRACK}/h1_motion/agents/model_based_full.yaml")
     cfg["trainer"]["workflow"].update(override)
     with pytest.raises(ValueError, match="packed"):
         validate_packed(cfg)
@@ -253,11 +250,11 @@ def test_signed_turn_and_strict_gate() -> None:
     x[:, 3:7] = Rotation.from_euler(
         "z", np.linspace(0, -2 * np.pi, len(x))[:, None]
     ).as_quat()[:, [3, 0, 1, 2]]
-    assert evaluate_h1._turn_scores(x, x)[0]["passed"]
-    assert not evaluate_h1._turn_scores(x[::-1], x)[0]["passed"]
-    assert evaluate_h1._turn_scores(x[:90], x)[0]["actual"] is None
+    assert packed_evaluation._turn_scores(x, x)[0]["passed"]
+    assert not packed_evaluation._turn_scores(x[::-1], x)[0]["passed"]
+    assert packed_evaluation._turn_scores(x[:90], x)[0]["actual"] is None
     row = dict(
-        name="clip",
+        clip="clip",
         coverage=1.0,
         complete=True,
         turns=[],
@@ -271,12 +268,14 @@ def test_signed_turn_and_strict_gate() -> None:
     )
     rows = [dict(row) for _ in range(40)]
     rows[0]["turns"] = [dict(actual=-360.0, passed=True)] * 95
-    assert evaluate_h1._summary(rows, [8] * 51, full=True)["qualified"]
-    assert not evaluate_h1._summary(rows, [8] * 51, full=False)["qualified"]
+    assert packed_evaluation._summary(rows, [8] * 51, full=True)["qualified"]
+    assert not packed_evaluation._summary(rows, [8] * 51, full=False)["qualified"]
     extra = dict(row, complete=False, coverage=0.01, normalized_return=0.0)
-    assert not evaluate_h1._summary(rows + [extra], [8] * 51, full=True)["qualified"]
+    assert not packed_evaluation._summary(rows + [extra], [8] * 51, full=True)[
+        "qualified"
+    ]
     rows[0]["head_contact_frames"] = 1
-    assert not evaluate_h1._summary(rows, [8] * 51, full=True)["qualified"]
+    assert not packed_evaluation._summary(rows, [8] * 51, full=True)["qualified"]
 
 
 @pytest.mark.parametrize("h1", [True, False])
@@ -284,20 +283,25 @@ def test_portable_replay_frame_origin(tmp_path, h1: bool) -> None:
     path = tmp_path / "recording.npz"
     dof = 31 if h1 else 29
     x = np.zeros((3, 1, 18 + 2 * dof))
-    np.savez(
-        path,
-        state=x,
-        reference=x,
-        active=np.ones((3, 1), bool),
-        dt=0.02,
-        names=["clip"],
-        joint_names=[str(i) for i in range(dof)],
-        tracked_link_names=["root"],
-        **({"robot": "DexforceH1"} if h1 else {}),
+    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+        record_trajectory,
     )
+
+    key = "dexforce/h1" if h1 else "unitree/g1"
+    profile = load_tracking_profile(key)
+    env = SimpleNamespace(
+        profile_key=key,
+        profile=profile,
+        names=profile.joint_names,
+        step_dt=0.02,
+        motion=SimpleNamespace(names=["clip"]),
+    )
+    record_trajectory(path, env, x, x, np.ones((3, 1), bool), first_frame=int(not h1))
     args = replay.build_parser().parse_args([str(path), "--output", "demo.mp4"])
     data = replay._load(args)
-    assert data["h1"] == h1 and data["clips"][0]["first_frame"] == int(not h1)
+    assert data["profile"].robot == profile.robot
+    assert data["clips"][0]["first_frame"] == int(not h1)
 
 
 @pytest.mark.gpu
@@ -330,7 +334,7 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
         load_policy,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (
@@ -341,7 +345,12 @@ def _train_and_resume(directory: str) -> None:
 
     root = Path(directory)
     for name in ("model_based_full", *PRESETS):
-        cfg = compose(load_config(f"{CONFIG}/agents/{name}.yaml"), root)
+        path = (
+            f"{TRACK}/motion_tracking/agents/{name}.h1.yaml"
+            if name in PRESETS
+            else f"{TRACK}/h1_motion/agents/{name}.yaml"
+        )
+        cfg = compose(load_config(path), root)
         cfg["trainer"]["num_envs"] = 8
         flow = cfg["workflow"] if "workflow" in cfg else cfg["trainer"]["workflow"]
         flow["horizon"] = 4
@@ -381,7 +390,7 @@ def _train_and_resume(directory: str) -> None:
             )
             assert first["imagined_steps"] == 4 * 8
             cursor = e.frame.clone()
-            assert run.snapshot()["h1"]["actor_goal"] == "reference_displacement_v1"
+            assert run.snapshot()["identity"]["observation"]["reference_displacement"]
             run.checkpoint(root / "latest.pt")
             e.reset()
             saved = run.policy.actor.decoder[-1].weight.detach().clone()
@@ -402,49 +411,18 @@ def _train_and_resume(directory: str) -> None:
                 and second["physical_steps"] > first["physical_steps"]
             )
             assert all(np.isfinite(v) for v in second.values())
-            legacy = torch.load(
+            snapshot = resumed.snapshot()
+            assert snapshot["identity"]["observation"]["future_offsets"] == tuple(
+                offsets
+            )
+            actor = load_policy(e, snapshot["policy"]).actor
+            assert actor(e.obs["policy"]).shape == e.prev.shape
+            state = torch.load(
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )
-            del legacy["h1"]["actor_goal"]
-            saved = legacy["recipe"]
-            saved_flow = saved.get("workflow", saved["trainer"].get("workflow"))
-            del saved_flow["wm_cuda_graph"]
-            if saved_flow.get("mimic"):
-                # This short run has only eight worlds despite the original 2,048-start recipe.
-                resumed.config["workflow"]["learning_batch"] = e.num_envs
-            torch.save(legacy, root / "legacy.pt")
-            resumed.restore(root / "legacy.pt")
-            assert not e.task.reference_displacement
-            assert "actor_goal" not in resumed.snapshot()["h1"]
-            # Same tensor width, different preview. Standalone evaluation
-            # must recover the original policy inputs even in a reused scene.
-            del (
-                legacy["h1"]["future_offsets"],
-                legacy["h1"]["align_body_velocity_heading"],
-            )
-            torch.save(legacy, root / "original.pt")
-            load_policy(e, root / "original.pt")
-            assert e.task.future_offsets.tolist() == list(range(1, 11))
-            assert not e.task.cfg.align_body_velocity_heading
-            # Loading a different preview width must rebuild the cached Gym spaces.
-            from embodichain.extensions.models.policy.motion_tracking import (
-                MotionTrackingPolicy,
-            )
-
-            short = resumed.policy.cfg.replace(
-                goal_dim=2 * 77, critic_dim=e.task.feature_dim + 2 * 77
-            )
-            legacy["h1"]["future_offsets"] = (1, 3)
-            legacy["policy"] = MotionTrackingPolicy(short).state_dict()
-            actor = load_policy(e, legacy).actor
-            assert actor(e.obs["policy"]).shape == e.prev.shape
-            legacy["h1"]["solver_steps"] = e.solver_steps * 2
-            with pytest.raises(ValueError, match="solver"):
-                load_policy(e, legacy)
-            load_policy(e, root / "latest.pt")
-            assert e.task.future_offsets.tolist() == offsets
-            assert (
-                e.task.cfg.align_body_velocity_heading and e.task.reference_displacement
-            )
+            state["identity"]["solver_steps"] += 1
+            torch.save(state, root / "mismatch.pt")
+            with pytest.raises(ValueError, match="identity"):
+                resumed.restore(root / "mismatch.pt")
         finally:
             e.close()

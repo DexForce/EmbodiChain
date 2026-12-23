@@ -19,9 +19,6 @@
 from __future__ import annotations
 
 from embodichain.extensions.tasks.locomotion.tracking._training.cli import main
-from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-    MotionTraining,
-)
 
 __all__: list[str] = []
 

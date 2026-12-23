@@ -194,13 +194,13 @@ def task_and_state():
     return task, state
 
 
-def test_g1_untagged_ppo_and_strided_preview() -> None:
+def test_g1_robot_relative_goals_and_strided_preview() -> None:
     from embodichain.extensions.tasks.locomotion.tracking.g1_motion import G1MotionCfg
 
     task, state = task_and_state()
-    legacy = G1MotionCfg._from_options({"observation_noise": False})
-    assert legacy.motion_path == "LAFAN1G1/motion.npz"
-    task.reference_displacement = legacy.reference_displacement
+    options = G1MotionCfg._from_options({"observation_noise": False})
+    assert options.motion_path == "LAFAN1G1/motion.npz"
+    task.reference_displacement = options.reference_displacement
     shifted = dict(state, pos=state["pos"] + 1)
     preview = {key: value[:, None] for key, value in state.items()}
     actor, critic = task.goals(shifted, state, preview)

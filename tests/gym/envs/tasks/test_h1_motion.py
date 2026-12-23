@@ -106,12 +106,11 @@ def _exercise(motion: str) -> None:
 
     import json
     from embodichain.utils.utility import load_config
-    from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
-        CONFIG,
-    )
 
     # Two physics ticks with two solver substeps must still advance 20 ms.
-    gym = load_config(CONFIG + "/env.dexuni.yaml")
+    gym = load_config(
+        "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.h1.dexuni.yaml"
+    )
     gym["physics_config"].update(physics_dt=0.01, num_substeps=2)
     gym["env"]["sim_steps_per_control"] = 2
     path = Path(motion).with_suffix(".json")

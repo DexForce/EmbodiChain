@@ -50,6 +50,7 @@ class TrackingProfile:
     model_weights: tuple[float, ...] = ()
     calibration: str | None = None
     motion_path: str | None = None
+    replay_asset: str | None = None
     head: str | None = None
     feet: tuple[str, ...] = ()
     head_geometry: tuple[float, ...] = ()

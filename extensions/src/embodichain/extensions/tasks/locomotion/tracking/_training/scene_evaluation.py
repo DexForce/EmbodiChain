@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-import json
 from pathlib import Path
 import time
 import numpy as np
@@ -27,10 +26,6 @@ import torch
 import warp as wp
 from datetime import datetime, timezone
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-from embodichain.extensions.models.policy.motion_tracking import (
-    MotionTrackingPolicy,
-    MotionTrackingPolicyCfg,
-)
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from embodichain.lab.gym.utils.registration import build_env
 from embodichain.extensions.tasks.locomotion.tracking import (
@@ -38,7 +33,7 @@ from embodichain.extensions.tasks.locomotion.tracking import (
 )  # Register physical task.
 from .._scene import SceneOptions
 from ..motion_tracking import _resolve_options
-from .evaluation import rollout, summary
+from .evaluation import load_policy, record_trajectory, rollout, summary
 from .drift import root_drift
 from .metadata import write_run_metadata
 
@@ -70,11 +65,11 @@ def evaluate(
         if mode == "physics-regression"
         else wp.DeterministicMode.NOT_GUARANTEED
     )
-    training_config = state["config"].get("workflow", state["config"])
-    gym = deepcopy(state.get("evaluation_gym_config", state["gym_config"]))
+    training_config = state["config"]["workflow"]
+    gym = deepcopy(state["evaluation_gym_config"])
     options = gym["env"]["extensions"]["motion_tracking"]
     saved = state["gym_config"]["env"]["extensions"]["motion_tracking"]
-    options["reference_displacement"] = saved.get("reference_displacement", False)
+    options["reference_displacement"] = saved["reference_displacement"]
     # Evaluation may select different clips but must preserve the training preview.
     task = SceneOptions._from_options(saved).task
     options["future_offsets"] = task.future_offsets
@@ -95,14 +90,9 @@ def evaluate(
     from embodichain.data import get_data_path
     from embodichain.data_pipeline.datasets.motion import MotionLibrary
 
-    _, resolved = _resolve_options(
-        options,
-        (
-            g1_motion.UnitreeG1MotionEnv.default_profile
-            if gym["id"] == "UnitreeG1MotionRL-v1"
-            else None
-        ),
-    )
+    resolved = options
+    if "profile" in options:
+        _, resolved = _resolve_options(options)
     source = SceneOptions._from_options(resolved)
     options.update(
         motion_path=source.motion_path, quaternion_order=source.quaternion_order
@@ -139,11 +129,7 @@ def evaluate(
             device=env.device,
             resume_checkpoint=checkpoint.resolve(),
         )
-        pcfg = MotionTrackingPolicyCfg(**state["identity"]["policy"])
-        pcfg.amp_bfloat16 = False
-        policy = MotionTrackingPolicy(pcfg, env.device)
-        policy.load_state_dict(state["policy"])
-        policy.eval()
+        policy = load_policy(env, state["policy"])
         tracking_errors = env.task.tracking_errors
         if env.motion_cfg.compile_mode is not None:
             # Fuse metric FK without adding a CUDA graph output lifetime to evaluation.
@@ -210,7 +196,7 @@ def evaluate(
         errors = position_error.cpu().numpy()
         counts = measured_steps.tolist()
         result = {
-            "checkpoint": str(checkpoint),
+            "identity": {"motion": env.motion.content_digest},
             "iteration": state["schedule"]["iterations"],
             "kind": "evaluation",
             "mode": mode,
@@ -292,22 +278,14 @@ def evaluate(
         )
         result["macro_normalized_return"] = result["metrics"]["reward"]
         if trajectory_path:
-            np.savez_compressed(
+            record_trajectory(
                 trajectory_path,
-                format_version=1,
-                state=np.asarray(trajectories),
-                reference=np.asarray(references),
-                active=np.asarray(alive),
-                names=env.motion.names,
-                joint_names=env.motion.joint_names,
-                tracked_link_names=[
-                    env.task.kinematics.link_names[i]
-                    for i in env.task.tracked.cpu().tolist()
-                ],
-                state_layout="root_position[3],root_rotation_row_major[9],root_linear_velocity[3],root_angular_velocity[3],joint_position[dof],joint_velocity[dof]",
-                dt=env.step_dt,
+                env,
+                np.asarray(trajectories),
+                np.asarray(references),
+                np.asarray(alive),
+                first_frame=1,
             )
-        print(json.dumps(result, indent=2), flush=True)
         return result
     finally:
         env.close()

@@ -18,12 +18,6 @@
 
 from __future__ import annotations
 
-import argparse
-import csv
-import hashlib
-import json
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -42,8 +36,8 @@ from .._packed import (
     _state,
 )
 
-from .drift import root_drift, summarize_drift
-from .evaluation import evaluate as evaluate_checkpoint, rollout, summary
+from .drift import root_drift
+from .evaluation import record_trajectory, rollout, summary
 from .packed_runtime import anchors, identity
 
 __all__: list[str] = []
@@ -206,7 +200,7 @@ def _metrics(
             )
     actual, expected = x.cpu().numpy(), ref.cpu().numpy()
     return dict(
-        frames=len(ref),
+        reference_steps=len(ref) - 1,
         alive_frames=len(x),
         complete=len(x) == len(ref),
         first_failure_frame=None if len(x) == len(ref) else len(x),
@@ -236,7 +230,7 @@ def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
             coverage=[r["coverage"] for r in rows],
             invalid=0,
         ),
-        worst_clip=min(rows, key=lambda r: (r["coverage"], -r["root_rmse_m"]))["name"],
+        worst_clip=min(rows, key=lambda r: (r["coverage"], -r["root_rmse_m"]))["clip"],
         turns=len(events),
         reached=sum(t["actual"] is not None for t in events),
         passed=sum(t["passed"] for t in events),
@@ -310,7 +304,7 @@ def evaluate(
                 row = _metrics(e, original, x, ref, acts[: n - 1, j])
                 if cap is not None and n == cap and cap < len(ref):
                     row["first_failure_frame"] = None
-                rows.append(dict(name=e.motion.names[i], **row))
+                rows.append(dict(clip=e.motion.names[i], **row))
                 if record:
                     actual[:n, i] = pack_robot_state(_state(x)).cpu().numpy()
                     target[:n, i] = pack_robot_state(_state(ref[:n])).cpu().numpy()
@@ -320,17 +314,7 @@ def evaluate(
         actor.cfg.amp_bfloat16 = amp
         actor.train(train)
     if record:
-        np.savez_compressed(
-            record,
-            state=actual,
-            reference=target,
-            active=active,
-            dt=e.step_dt,
-            names=e.motion.names,
-            joint_names=e.names,
-            tracked_link_names=e.profile.tracked_links,
-            robot=e.profile.robot,
-        )
+        record_trajectory(record, e, actual, target, active, first_frame=0)
     return dict(
         metrics=_summary(rows, hits, full=cap is None and bool(e.profile.head)),
         clips=rows,
@@ -346,117 +330,3 @@ def evaluate(
         cap=cap,
         identity=identity(e),
     )
-
-
-def _csv(path: Path, rows: list[dict]) -> None:
-    if not rows:
-        return
-    with path.open("w", newline="", encoding="utf8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
-
-
-def main() -> None:
-    """Run repetitions in separate Python processes and retain individual scores."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkpoint", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--motion", type=Path)
-    parser.add_argument("--clips", nargs="+")
-    parser.add_argument("--num-envs", type=int, default=64)
-    parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--cap", type=int)
-    parser.add_argument("--trajectories", action="store_true")
-    args = parser.parse_args()
-    if args.runs < 1 or args.num_envs < 1:
-        parser.error("Expected positive --runs and --num-envs")
-    if args.cap is not None and args.cap < 2:
-        parser.error("An evaluation cap requires at least two frames")
-    out = args.output
-    if out.exists() and (not out.is_dir() or any(out.iterdir())):
-        parser.error("Use a new or empty evaluation directory")
-    out.mkdir(parents=True, exist_ok=True)
-    if args.runs > 1:
-        with args.checkpoint.open("rb") as stream:
-            sha = hashlib.file_digest(stream, "sha256").hexdigest()
-        runs = []
-        clips_by_run = []
-        reference_id = None
-        for i in range(args.runs):
-            folder = out / f"run-{i+1}"
-            cmd = [
-                sys.executable,
-                "-m",
-                __package__ + ".packed_evaluation",
-                str(args.checkpoint),
-                "--runs",
-                "1",
-                "--num-envs",
-                str(args.num_envs),
-                "--output",
-                str(folder),
-            ]
-            if args.clips:
-                cmd.extend(["--clips", *args.clips])
-            if args.motion:
-                cmd.extend(["--motion", str(args.motion)])
-            if args.cap:
-                cmd.extend(["--cap", str(args.cap)])
-            if args.trajectories and i == 0:
-                cmd.append("--trajectories")
-            subprocess.run(cmd, check=True)
-            report = json.loads((folder / "evaluation.json").read_text())
-            if report["checkpoint_sha256"] != sha:
-                raise RuntimeError("Checkpoint changed across runs")
-            if reference_id is not None and report["identity"] != reference_id:
-                raise RuntimeError(
-                    "Motion library or H1 configuration changed across runs"
-                )
-            reference_id = report["identity"]
-            runs.append(report["metrics"])
-            clips_by_run.append(report["clips"])
-        result = dict(
-            checkpoint_sha256=sha,
-            identity=reference_id,
-            cap=args.cap,
-            runs=runs,
-            minimum_complete=min(r["complete"] for r in runs),
-            stable_complete_under_50cm=sum(
-                all(c["complete"] and c["root_rmse_m"] <= 0.5 for c in group)
-                for group in zip(*clips_by_run, strict=True)
-            ),
-            pooled_drift=summarize_drift([c for clips in clips_by_run for c in clips]),
-            means={
-                k: float(np.mean([r[k] for r in runs]))
-                for k, v in runs[0].items()
-                if type(v) in (int, float) and all(r[k] is not None for r in runs)
-            },
-            qualified=all(r["qualified"] for r in runs),
-        )
-        (out / "summary.json").write_text(json.dumps(result, indent=2, allow_nan=False))
-        print(result)
-        return
-    report = evaluate_checkpoint(
-        args.checkpoint,
-        out / "evaluation.json",
-        motion_path=args.motion,
-        clips=args.clips,
-        num_envs=args.num_envs,
-        max_steps=args.cap - 1 if args.cap else None,
-        trajectories=out / "trajectory.npz" if args.trajectories else None,
-    )
-    rows = report["clips"]
-    _csv(
-        out / "clips.csv", [{k: v for k, v in r.items() if k != "turns"} for r in rows]
-    )
-    _csv(
-        out / "turns.csv",
-        [dict(clip=r["name"], **ev) for r in rows for ev in r["turns"]],
-    )
-    _csv(out / "anchors.csv", report["anchors"])
-    print(report["metrics"], flush=True)
-
-
-if __name__ == "__main__":
-    main()

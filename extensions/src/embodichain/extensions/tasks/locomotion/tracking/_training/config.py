@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Normalize the online recipe and its saved pre-configuration checkpoints."""
+"""Validate active motion workflows and resolve their training schedules."""
 
 from __future__ import annotations
 
@@ -27,30 +27,31 @@ __all__: list[str] = []
 
 MIMIC_NORMALIZATION = {"blinkmimic": "layer", "xmimic_v2": "rms"}
 
-_SCENE_KEYS = dict(
-    utd="updates_per_collect",
-    lr="wm_learning_rate",
-    lr_final_frac="lr_final_fraction",
-    lr_decay_iters="lr_decay_steps",
-    collect_det_frac="deterministic_fraction",
-)
-
-
-def _scene_schedule(flow: dict) -> dict:
-    return {name: flow[key] for key, name in _SCENE_KEYS.items()}
-
 
 def runtime_flow(recipe: dict) -> dict:
-    """Expose physical collection counts and learner settings using one vocabulary."""
+    """Read the active baseline recipes in their native budget units.
+
+    Compact presets already carry a shared physical schedule. The standalone
+    packed baseline counts policy updates. SuperMimic sets the imagined batch
+    in the trainer and the measured batch in the workflow.
+    """
     trainer = recipe["trainer"]
-    flow = recipe.get("workflow", trainer.get("workflow"))
+    if "workflow" not in recipe:
+        return dict(
+            trainer["workflow"],
+            seed=trainer["seed"],
+            learning_batch=trainer["num_envs"],
+        )
+    flow = recipe["workflow"]
     if flow.get("mimic"):
         return flow
-    if "gym_config" in trainer:
-        return dict(flow, seed=trainer["seed"], learning_batch=trainer["num_envs"])
     return dict(
         flow,
-        **_scene_schedule(flow),
+        updates_per_collect=flow["utd"],
+        wm_learning_rate=flow["lr"],
+        lr_final_fraction=flow["lr_final_frac"],
+        lr_decay_steps=flow["lr_decay_iters"],
+        deterministic_fraction=flow["collect_det_frac"],
         collections=flow["iterations"],
         snapshot_every=flow["save_every"],
         learning_batch=trainer["num_envs"],
@@ -68,89 +69,6 @@ def policy_boundary(collections: int, rate: float) -> int:
     ):
         raise ValueError("Use a positive collection count ending on a policy update")
     return round(bound)
-
-
-def normalize_recipe(config: dict[str, Any]) -> dict[str, Any]:
-    """Return trainer/policy/algorithm blocks and task-owned workflow settings."""
-    result = deepcopy(config)
-    if "trainer" in result:
-        trainer = result["trainer"]
-        if "workflow" in trainer and "workflow" not in result:
-            if not trainer["workflow"].get("mimic"):
-                return result  # Preserve the packed baseline checkpoint format.
-            result["workflow"] = trainer.pop("workflow")
-        if set(result) != {"trainer", "policy", "algorithm", "workflow"}:
-            raise ValueError(
-                "Motion recipes require trainer, policy, algorithm and workflow."
-            )
-        w = result["workflow"]
-        if w.get("mimic") and "collections" not in w:
-            # Convert earlier compact checkpoints once, before validation or
-            # identity comparison. Baseline recipes retain their native units.
-            if "gym_config" in trainer:
-                rate = w["updates_per_collect"]
-                w.update(
-                    seed=trainer.pop("seed"),
-                    collections=round(trainer.pop("iterations") / rate),
-                    snapshot_every=round(w.pop("snapshot_updates") / rate),
-                    eval_every=round(w["eval_every"] / rate),
-                )
-            else:
-                w.update(
-                    collections=w.pop("iterations"),
-                    snapshot_every=w.pop("save_every"),
-                    learning_batch=trainer["num_envs"],
-                    **_scene_schedule(w),
-                )
-                trainer["num_envs"] = w.pop("num_envs")
-                for key in _SCENE_KEYS:
-                    del w[key]
-        return result
-    workflow = result
-    collection = workflow.pop("gym_config")
-    trainer = {
-        "learning_env": {
-            "name": "MotionTrackingModelRL",
-            "cfg": {"horizon": workflow.pop("horizon")},
-        },
-        "num_envs": workflow.pop("pi_batch"),
-        "rollout_mode": "complete",
-        "deterministic_actions": True,
-    }
-    actor_hidden = workflow.pop("actor_hidden")
-    policy = {
-        "name": "motion_tracking",
-        "cfg": {
-            "latent_dim": workflow.pop("latent"),
-            "encoder_hidden": actor_hidden,
-            "decoder_hidden": list(actor_hidden),
-            "critic_hidden": workflow.pop("critic_hidden"),
-            "amp_bfloat16": workflow["amp"],
-        },
-    }
-    algorithm = {
-        "name": "apg_actor_critic",
-        "cfg": {
-            "gamma": workflow.pop("gamma"),
-            "gae_lambda": workflow.pop("lambda"),
-            "max_grad_norm": 1.0,
-            "optimizer": {
-                "learning_rate": workflow["lr"],
-                "kwargs": {"betas": [0.9, 0.95], "fused": True},
-            },
-            "critic_optimizer": {
-                "learning_rate": workflow["lr"],
-                "kwargs": {"fused": True},
-            },
-            "critic_epochs": workflow.pop("critic_epochs"),
-            "critic_minibatches": workflow.pop("critic_minibatches"),
-            "actor_grad_value_clip": 0.1,
-            "update_critic_normalization": True,
-        },
-    }
-    workflow["collection_env"] = collection
-    workflow["evaluation_env"] = collection
-    return dict(trainer=trainer, policy=policy, algorithm=algorithm, workflow=workflow)
 
 
 def validate_wm_cuda_graph(workflow: dict[str, Any]) -> None:
@@ -225,7 +143,7 @@ def validate_recipe(config: dict[str, Any]) -> None:
 
 def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
     """Select learning settings that must match before restoring any live state."""
-    result = normalize_recipe(config)
+    result = deepcopy(config)
     workflow = result["workflow"]
     for key in (
         "iterations",
@@ -273,7 +191,7 @@ def validate_packed(cfg: dict) -> None:
         raise ValueError("packed requires motion_tracking and apg_actor_critic")
     if (
         min(
-            w.get("collections", trainer.get("iterations", 0)),
+            w["collections"] if w.get("mimic") else trainer["iterations"],
             trainer["num_envs"],
             trainer["save_frequency_updates"],
             w["horizon"],

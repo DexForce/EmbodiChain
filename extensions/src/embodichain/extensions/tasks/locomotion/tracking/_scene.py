@@ -64,8 +64,7 @@ class SceneOptions:
 
     motion_path: str = ""
     quaternion_order: str = "xyzw"
-    # Untagged Gym snapshots (including PPO) used the measured robot root.
-    # Both packaged presets explicitly enable reference displacements.
+    # The packaged tracking deployments explicitly select reference displacements.
     reference_displacement: bool = False
     clips: list[str] | None = None
     observation_noise: bool = True
@@ -100,10 +99,12 @@ class SceneOptions:
 class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
     """Use Gym manager state, owned observations and pre-reset successors."""
 
+    options_type = SceneOptions
+
     def __init__(self, cfg: EmbodiedEnvCfg, **kwargs: Any) -> None:
         cfg = copy.deepcopy(cfg)
         options = self._options(cfg)
-        self.motion_cfg = SceneOptions._from_options(options)
+        self.motion_cfg = self.options_type._from_options(options)
         if isinstance(self.motion_cfg.sampler, dict):
             self.motion_cfg.sampler = MotionStartSamplerCfg(**self.motion_cfg.sampler)
         if not 0 < self.motion_cfg.gamma < 1:

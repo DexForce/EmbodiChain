@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Shared update-boundary state for tracking runs and pre-workflow checkpoints."""
+"""Shared update-boundary state for motion training."""
 
 from __future__ import annotations
 
@@ -59,38 +59,31 @@ def validate_training(session: Any, state: dict) -> None:
     """Validate before mutating policy, optimizer or environment state."""
     t = session.trainer
     saved = state["trainer"]
-    count = saved.get("num_updates", saved.get("count"))
-    if (
-        state.get("schema", 1) != 1
-        or state.get("method", session.method) != session.method
-        or count is None
-        or count != state.get("num_updates", count)
-    ):
+    count = saved["num_updates"]
+    if state["method"] != session.method or count != state["num_updates"]:
         raise ValueError("Incompatible tracking checkpoint or update count")
-    schedule = state.get("schedule") or (state.get("world") or {}).get("schedule")
-    if schedule and schedule["policy_updates"] != count:
+    if state["schedule"]["policy_updates"] != count:
         raise ValueError("Checkpoint policy and world-model counters differ")
-    t.bptt_strategy.validate_state_dict(saved.get("bptt_state", {}), t.cfg)
+    t.bptt_strategy.validate_state_dict(saved["bptt_state"], t.cfg)
     t.algorithm.validate_state_dict(state["algorithm"])
 
 
 def restore_training(session: Any, state: dict) -> None:
-    """Restore trainer state, including the earlier H1 counter names."""
+    """Restore the validated trainer state."""
     t = session.trainer
     t.policy.load_state_dict(state["policy"])
     t.algorithm.load_state_dict(state["algorithm"])
-    session.training_s = state.get("training_s", 0.0)
-    session.best = state.get("best")
+    session.training_s = state["training_s"]
+    session.best = state["best"]
     saved = state["trainer"]
-    t.global_step = saved.get("global_step", saved.get("step"))
-    t.num_updates = saved.get("num_updates", saved.get("count"))
-    t._rollout_index = saved.get("rollout_index", saved.get("rollout"))
-    t.num_skipped_updates = saved.get("num_skipped_updates", saved.get("skipped", 0))
-    t.bptt_strategy.load_state_dict(saved.get("bptt_state", {}), t.cfg)
-    if "episode_return" in saved:
-        t._episode_return.copy_(saved["episode_return"])
-        t._episode_length.copy_(saved["episode_length"])
-        for window, key in ((t.ret_window, "returns"), (t.len_window, "lengths")):
-            window.clear()
-            window.extend(saved[key])
+    t.global_step = saved["global_step"]
+    t.num_updates = saved["num_updates"]
+    t._rollout_index = saved["rollout_index"]
+    t.num_skipped_updates = saved["num_skipped_updates"]
+    t.bptt_strategy.load_state_dict(saved["bptt_state"], t.cfg)
+    t._episode_return.copy_(saved["episode_return"])
+    t._episode_length.copy_(saved["episode_length"])
+    for window, key in ((t.ret_window, "returns"), (t.len_window, "lengths")):
+        window.clear()
+        window.extend(saved[key])
     _restore_rng(state["rng"], t.env.device)

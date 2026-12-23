@@ -1,5 +1,6 @@
 calibrated: true
 motion_path: LAFAN1H1/motion.npz
+replay_asset: DexforceH1/h1.urdf
 robot: DexforceH1
 root: torso_link
 torso: torso_link

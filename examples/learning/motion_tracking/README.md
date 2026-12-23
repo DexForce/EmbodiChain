@@ -1,15 +1,15 @@
 # Motion tracking on Unitree G1 and DexForce H1
 
-This guide trains a 29-joint G1 to track 40 LAFAN1 clips at 50 Hz with MuJoCo
-Warp (`env.newton.yaml`). The training loop fits a Robot World Model (RWM) to
+Train a 29-joint Unitree G1 or a 31-joint DexForce H1 to track 40 LAFAN1
+clips at 50 Hz. The training loop fits a Robot World Model (RWM) to
 measured transitions and uses APG Actor-Critic to update a policy through
 differentiable model rollouts.
 
 See [the G1 and H1 comparison](#reproduce-the-g1-and-h1-comparison) for the four compact presets.
 Start with runtime installation and motion preparation below. Then
 [train from scratch](#train-from-scratch) or
-evaluate a pretrained [G1](#download-and-evaluate-the-pretrained-model) or
-[DexForce H1](#try-the-pretrained-dexforce-h1-policy) policy.
+try the published [G1 world model](#download-and-evaluate-the-pretrained-model) or
+[DexForce H1 ONNX actor](#try-the-pretrained-dexforce-h1-policy).
 Use the same shell and asset cache for each step. The installed
 `embodichain run-example` entry supports data and outputs outside the source
 checkout.
@@ -202,8 +202,7 @@ workflow:
 imagined rollout starts. `--num-envs` also caps the latter for small tests.
 `collections` and `snapshot_every` count physical control steps per world.
 `--iterations` sets an absolute collection target within that budget.
-`train-rl --updates` and the historical `train_h1.py --updates` count policy
-updates. For packed deployments, choose collection and snapshot intervals
+`train-rl --updates` counts policy updates. For packed deployments, choose collection and snapshot intervals
 that end on whole policy updates. Nested `policy.cfg` and `algorithm.cfg`
 overrides preserve unspecified defaults. Unknown preset keys are rejected.
 Use `--clips name1 name2` for training and `--clips name1,name2` for
@@ -240,12 +239,8 @@ the actor and critic. Use the `online` rows' `update`, `physical_steps`,
 physical collection steps. H1 `iteration` counts policy updates. For a G1
 resume the replay refill contributes to physical transitions.
 
-Both G1 scenes default to `update_data_interval: 1`. For interval-zero
-runs use a backend that supports complete-world state resets. On resume,
-packaged G1 presets inherit the checkpoint's synchronization interval.
-Custom environment files must match that interval. The example commands
-below forward to the same training implementation and retain their
-robot-specific options.
+Both G1 scenes default to `update_data_interval: 1`. Use the same interval
+on resume. Interval zero requires complete-world state resets.
 
 ## Try the pretrained DexForce H1 policy
 
@@ -256,35 +251,13 @@ motions and robot assets are acquired separately. First [prepare the local
 H1 library](#retarget-the-g1-library-to-dexforce-h1). Keep the same
 `EMBODICHAIN_DATA_ROOT` across commands.
 
-For a short headless check, the native policy ID selects the matching
-checkpoint and training configuration. Omit `--control-steps` for full clips.
-
-```bash
-embodichain eval-policy --pretrained dexforce-h1-motion-rwm-dexuni --control-steps 250
-```
-
-To also download the ONNX actor and record a replay, run the example downloader:
+Use the published ONNX actor for a CPU inference check. Its PyTorch bundle
+lacks the deployment identity required by the training evaluator. For
+closed-loop evaluation, use a snapshot from [H1 training](#train-and-evaluate-dexforce-h1).
 
 ```bash
 embodichain run-example learning/motion_tracking/download_pretrained.py \
     --robot h1 --revision 91fc38ab46030238eeb8762d38b3f3aac618ae18 --output models/h1
-MODEL=$(python -c 'import json; print(json.load(open("models/h1/download.json"))["checkpoint"])')
-
-# Simulate five seconds, then render the recorded motion alongside the reference.
-embodichain run-example learning/motion_tracking/evaluate_h1.py \
-    "$MODEL" --runs 1 --clips dance1_subject1 --cap 251 --trajectories --output h1-demo
-embodichain run-example learning/motion_tracking/replay.py \
-    h1-demo/trajectory.npz --clips dance1_subject1 --seconds 5 --output h1-demo.mp4
-```
-
-To score the entire library, omit `--cap` and `--clips` and use a new output
-directory. The published evaluation finished 40/40 training clips and 95/95
-turns. It recorded 27 frames of head penetration and failed strict qualification.
-
-For a CPU-only inference check, use the prepared `library.json` and
-`sim_states.npy` with ONNX Runtime. From the repository root:
-
-```bash
 python -m pip install onnxruntime
 ONNX=$(python -c 'import json; print(json.load(open("models/h1/download.json"))["onnx"])')
 python examples/learning/motion_tracking/h1_onnx.py "$ONNX" \
@@ -310,10 +283,9 @@ three displacement values, so G1 and H1 retain 1,660 and 1,760 actor inputs.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
 
-The RWM evaluation and resume commands read the saved observation mode.
-Older checkpoints without this setting and the published H1 ONNX policy
-require robot position. Use `reference_displacement: false` to reproduce that
-input for a new run. Matching tensor sizes alone cannot identify the mode.
+The evaluator reads the observation mode saved during training. The published
+H1 ONNX policy requires robot position. Matching tensor sizes alone cannot
+identify the mode.
 
 Both robots accept `future_offsets` and `align_body_velocity_heading` in the
 same Gym options. By default, the actor previews steps 1–10 and body
@@ -321,8 +293,7 @@ velocity rewards use world coordinates. For a 0.9 s preview at 50 Hz, use
 `future_offsets: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]`. Use
 `align_body_velocity_heading: true` to rotate reference body velocities
 by the heading difference. Neither option changes next-frame PD control.
-Keep these settings fixed on resume. An untagged G1 PPO Gym snapshot retains
-the original robot-relative input.
+Keep these settings fixed on resume.
 
 The G1 and H1 RWM evaluators report horizontal and vertical root RMSE,
 horizontal error at 30, 60 and 120 seconds, and relative displacement
@@ -334,8 +305,8 @@ comparing runs. See the [drift metric definitions](../../../docs/source/overview
 The H1 workflow uses `DexForceH1MotionRL-v1` and the local
 `LAFAN1H1/motion.npz` produced above. The official extensions include all
 31 drive gains, rotor inertias, rest angles, action scales and joint mappings.
-No external calibration files or ONNX policies are needed. The `train_h1.py` compatibility command accepts either a packaged recipe
-or a local YAML copy passed to `--config`. Check the task with `embodichain show-task h1_motion`.
+No external calibration files or ONNX policies are needed.
+Inspect the baseline with `embodichain show-task h1_motion`.
 
 The simulator advances at 200 Hz. Each 50 Hz control is held for four physics
 steps. For every joint the target is the next reference angle plus its scale
@@ -359,23 +330,10 @@ physical and imagined transitions, model updates, losses and timing to
 `metrics.jsonl`. Update timing excludes setup, prefill, evaluation and saves.
 The allocator high-water mark excludes non-PyTorch GPU allocations.
 
-```bash
-# A short end-to-end check, including a resume to a total of three updates
-embodichain run-example learning/motion_tracking/train_h1.py \
-    --recipe model_based_full --output ./h1-checkpoint-test --num-envs 64 --updates 2 --eval-cap 96
-embodichain run-example learning/motion_tracking/train_h1.py \
-    --recipe model_based_full --output ./h1-checkpoint-test --num-envs 64 --updates 3 --eval-cap 96 --resume
-
-# Full baseline with the packaged budget
-embodichain run-example learning/motion_tracking/train_h1.py \
-    --recipe model_based_full --output ./h1-rwm
-```
-
-`--motion` overrides the input archive and `--clips` selects a space-separated
-subset. Use the same recipe, reference, batch and evaluation cap on resume.
-For an older RWM run with a different budget, use
-`--config <run>/config.json --output <run> --resume` to restore the saved recipe.
-`--updates` sets an absolute target within that recipe's budget.
+Use the [shared training commands](#existing-workflows) above. The
+following commands assume the run directory is `outputs/h1`. Keep the
+recipe, reference, batch size and evaluation cap fixed on resume.
+`--updates` sets an absolute target within the policy update budget.
 `latest.pt` holds optimizer and sampling state, episode cursors, RNGs and,
 for RWM, the model and transition replay. Reserve space for a multi-GB
 checkpoint and a second copy during atomic saves. `best.pt` and `last.pt`
@@ -387,19 +345,17 @@ are used only for evaluation and apply to matching clip names and lengths.
 Each anchor has nine local tests, with eight required to pass.
 
 ```bash
-embodichain run-example learning/motion_tracking/evaluate_h1.py \
-    ./h1-rwm/best.pt --output ./h1-eval --runs 3 --trajectories
+embodichain run-example learning/motion_tracking/evaluate_online.py \
+    outputs/h1/best.pt --output outputs/h1-eval/evaluation.json \
+    --trajectories outputs/h1-eval/trajectory.npz
 embodichain run-example learning/motion_tracking/replay.py \
-    ./h1-eval/run-1/trajectory.npz --output ./h1-motion.mp4 \
+    outputs/h1-eval/trajectory.npz --output outputs/h1-motion.mp4 \
     --clips dance1_subject1,walk1_subject1 --seconds 5
 ```
 
-Evaluation rebuilds the simulator in a fresh process for each repeat, verifies
-the same checkpoint and input identity, and reports per-run results and
-means in `summary.json`. Each run writes `evaluation.json`, `clips.csv` and,
-when applicable, `turns.csv` and `anchors.csv`. With `--runs 1` these files
-are directly in the output directory. `--trajectories` records the first
-run only. The player uses recorded states at 50 Hz, including H1 frame zero.
+The JSON report includes per-clip metrics. The optional trajectory records
+states at 50 Hz, including H1 frame zero. To limit a diagnostic to five seconds,
+add `--max-steps 250` to the evaluator.
 
 Each rollout starts at frame zero and stops on its first failure. Errors use
 the valid prefix. Both the H1 and G1-style returns are normalized against the
@@ -414,7 +370,7 @@ H1 return at least 0.75, mean joint RMSE at most 0.15 rad, root position
 RMSE at most 0.20 m on average and 0.50 m per clip, mean root rotation RMSE
 at most 10 degrees and mean near-ground foot slip at most 0.12 m/s.
 Non-finite state, action or contact data abort the evaluation. Reports from
-`--eval-cap` during training or `--cap` during evaluation cannot qualify.
+`--eval-cap` during training or `--max-steps` during evaluation cannot qualify.
 Independent replays of one training seed do not measure generalization.
 
 <a name="train-and-resume"></a>
@@ -435,6 +391,7 @@ package resolves these paths.
 
 ```bash
 CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents
+COMPACT=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
 ```
 
 ### Compact G1 tracking
@@ -469,7 +426,7 @@ checkpoint format differs from upstream exports.
 #### BlinkMimic
 
 ```bash
-embodichain train-rl --config "$CONFIGS/blinkmimic.yaml" --output outputs/g1-blinkmimic
+embodichain train-rl --config "$COMPACT/blinkmimic.g1.yaml" --output outputs/g1-blinkmimic
 ```
 
 The [BlinkMimic](https://github.com/fuyichen0725/blinkmimic/tree/d264658d6c9ce61fb52f9f0f8985a369f3ccc409)
@@ -480,7 +437,7 @@ adaptive reset sampler replaces the upstream probe process. See [license](blinkm
 #### XMimic v2
 
 ```bash
-embodichain train-rl --config "$CONFIGS/xmimic_v2.yaml" --output outputs/g1-xmimic
+embodichain train-rl --config "$COMPACT/xmimic_v2.g1.yaml" --output outputs/g1-xmimic
 ```
 
 The [XMimic v2](https://github.com/nico-bohlinger/xmimic/tree/7f99ee2f5bc3be6ccacb0b573639f4e1a5f98df5)
@@ -594,19 +551,14 @@ sampler, optimizer steps and packed rollout. `wm_cuda_graph` controls the
 world-model loss and backward graph separately. Pass a complete recipe with
 `--config` in place of the pair of selectors.
 
-#### Checkpoint compatibility
+#### Checkpoint requirements
 
-The original `g1_motion/agents/` and `h1_motion/agents/` selector paths,
-`train_h1.py`, `evaluate_h1.py` and both old Gym IDs remain available.
-Resume a pre-refactor `latest.pt` with the matching deployment and preset
-or with the original expanded recipe. The identity check includes the physical task, clip archive and
-observation settings. Supply a numbered policy directly to
-`evaluate_online.py` for either robot. The loader honors historical actor goal
-markers, preview widths and velocity alignment before constructing the actor.
-The loader converts older collection and policy counters when resuming.
-Untagged older checkpoints
-retain their original position convention. Loading a policy for inference
-does not restore optimizer or replay state.
+Use a self-contained snapshot with the saved configuration, deployment identity
+and policy. Both layouts validate the actor, critic and action dimensions
+against the constructed environment. Training also checks the schedule and
+optimizer state before resuming. Keep the same physical settings and reference
+library. The loader does not infer missing observation settings or translate
+older training state. Use the producing revision for those artifacts.
 
 #### Add a tracking deployment
 
@@ -614,7 +566,8 @@ does not restore optimizer or replay state.
    ordered joints, root convention and link names. Add `tracking.yaml` under
    `extensions/src/embodichain/extensions/robots/<vendor>/<model>/`. Specify
    `robot`, `root`, `torso`, `tracked_links`, the motion path, mirror pairs and
-   joints whose signs change under reflection. Unpaired joints keep their index.
+   joints whose signs change under reflection. Set `replay_asset` to the URDF asset ID
+   used to render this profile, or pass `--asset` when replaying. Unpaired joints keep their index.
    Both members of a pair need the same sign and scale. Their rest angles
    must agree after applying that sign.
 2. Use the existing locomotion profile for joint order and drives, as in
@@ -796,26 +749,9 @@ contains actor, critic and world-model weights, normalization statistics, portab
 configuration and evaluation results. The download record stores its immutable
 revision and checkpoint path. Checkpoint loading uses `weights_only=True`.
 
-Evaluate ten seconds of walking and save the states needed for replay:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate_online.py "$MODEL" \
-  --clips walk1_subject1 --max-steps 500 \
-  --output outputs/pretrained-walk/evaluation.json \
-  --trajectories outputs/pretrained-walk/trajectory.npz
-```
-
-For the complete 40-clip evaluation, omit `--clips` and `--max-steps`:
-
-```bash
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate_online.py "$MODEL" \
-  --output outputs/pretrained-full40/evaluation.json \
-  --trajectories outputs/pretrained-full40/trajectory.npz
-```
-
-The bundle also contains RWM weights. To check its open-loop predictions, use
-`"$MODEL"` as the checkpoint in [Check world-model predictions](#check-world-model-predictions)
-and select a separate output directory.
+Use the downloaded dynamics weights for the fixed-world-model workflow below.
+For policy evaluation and replay, use a self-contained snapshot from
+[the current training run](#evaluate-the-policy-in-simulation).
 
 ### Train through the published world model
 
@@ -834,6 +770,9 @@ selected checkpoint.
 
 ## Render the recorded policy with FastRT
 
+Both layouts write the robot profile and first reference frame into the trajectory.
+Packed trajectories include frame zero. Managed trajectories begin with the first
+measured successor, frame one. Re-record trajectories missing this metadata.
 Use the trajectory archive from [policy evaluation](#evaluate-the-policy-in-simulation).
 
 ```bash
@@ -872,9 +811,6 @@ tracking points align heading and horizontal root position for body-pose compari
 The panel reports world root XY error and aligned tracked-link RMS position error
 in centimetres.
 
-For published weights, use the trajectory archive from
-[the published-checkpoint evaluation](#download-and-evaluate-the-pretrained-model).
-
 ## Additional run records
 
 | Output | Contents |
@@ -893,7 +829,7 @@ sampled native process GPU allocation describe separate memory measurements.
 | Component | Responsibility |
 |---|---|
 | `MotionLibrary` | Reference queries, clip boundaries and adaptive start sampling |
-| `UnitreeG1MotionRL-v1` | Robot/control mapping, physical reset and measured transitions |
+| `MotionTrackingRL-v1` | Robot/control mapping, physical reset and measured transitions |
 | Shared tracking task | Observations, future goals, rewards and termination from tensor states |
 | `KinematicWorldModel` | Kinematic features, normalized state increments and integration |
 | `RobotWorldModelObjective` and `SupervisedLearner` | Eight-step measured windows and WM optimization |
@@ -959,11 +895,10 @@ In the original G1 model-based recipes, `workflow` owns measured batch size,
 replay, WM fitting, update ratio and run budget. For those recipes only,
 `trainer.num_envs` is the imagined rollout batch size. The saved
 `config.yaml` contains the complete resolved recipe. The `environment-*.json`
-records describe the execution environment. The loader normalizes flat recipe
-fields in older checkpoints. Before restoring learning state, it compares the
+records describe the execution environment. Before restoring learning state, the loader
+compares the
 selected motion clips' positions, velocities, layout, timing and joint order
-against the recorded identity. Start a new run for a changed motion archive or
-an older checkpoint without this identity.
+against the recorded identity. A changed motion archive requires a new run.
 
 ### Transition replay and training schedule
 

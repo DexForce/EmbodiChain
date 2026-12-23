@@ -30,8 +30,9 @@ import torch
 from embodichain.data import get_data_path
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
 from run_metadata import write_run_metadata
-from train import MotionTraining
-from _configuration import normalize_recipe
+from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+    MotionTraining,
+)
 
 
 @torch.no_grad()
@@ -57,7 +58,7 @@ def main() -> None:
         parser.error("Environment and batch sizes must be positive.")
     args.output.mkdir(parents=True, exist_ok=False)
     saved = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    recipe = normalize_recipe(saved["config"])
+    recipe = deepcopy(saved["config"])
     config = recipe["workflow"]
     gym = deepcopy(saved["gym_config"])
     options = gym["env"]["extensions"]["motion_tracking"]

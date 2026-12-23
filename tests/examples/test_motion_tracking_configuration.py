@@ -20,8 +20,7 @@ from copy import deepcopy
 
 import pytest
 
-from examples.learning.motion_tracking._configuration import (
-    normalize_recipe,
+from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     recipe_identity,
     validate_recipe,
 )
@@ -46,7 +45,7 @@ def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner,
     block["name"] = name
     original = deepcopy(config)
     saved_identity = recipe_identity(config)
-    resumed = normalize_recipe(config)
+    resumed = deepcopy(config)
     resumed["workflow"]["iterations"] = 20
     validate_recipe(resumed)
     assert config == original
@@ -70,16 +69,14 @@ def test_recipe_validation_rejects_unsupported_algorithm_names(name):
 
 @pytest.mark.parametrize("saved_digest", ["motion-v1:old", None])
 def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
-    tmp_path, monkeypatch, saved_digest
+    tmp_path, saved_digest
 ):
-    from pathlib import Path
     from types import SimpleNamespace
     from unittest.mock import Mock
     import torch
-
-    example = Path(__file__).resolve().parents[2] / "examples/learning/motion_tracking"
-    monkeypatch.syspath_prepend(str(example))
-    from examples.learning.motion_tracking.train import MotionTraining
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        MotionTraining,
+    )
 
     config = {
         "trainer": {"learning_env": {"name": "MotionTrackingModelRL", "cfg": {}}},

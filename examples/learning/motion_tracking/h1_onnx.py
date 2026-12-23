@@ -17,7 +17,7 @@
 """Run the DexForce H1 ONNX actor offline against a local 50 Hz reference.
 
 This example uses the reference as a perfect observation to exercise the
-interface. Use evaluate_h1.py for a closed-loop simulation and tracking scores.
+interface. Use evaluate_online.py with a training snapshot for closed-loop scores.
 """
 
 from __future__ import annotations

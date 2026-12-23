@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Legacy environment ID and imports for managed-scene checkpoints."""
+"""Unitree G1 registration for the PPO and model-based tasks."""
 
 from __future__ import annotations
 
@@ -28,13 +28,14 @@ __all__ = ["G1MotionCfg", "UnitreeG1MotionEnv"]
 
 @configclass
 class G1MotionCfg(SceneOptions):
-    """Retain the original motion archive default for direct config construction."""
+    """G1 motion options for the LAFAN1 archive."""
 
     motion_path: str = "LAFAN1G1/motion.npz"
 
 
 @register_env("UnitreeG1MotionRL-v1", max_episode_steps=500, supports_rl=True)
 class UnitreeG1MotionEnv(SceneTrackingEnv):
-    """Default profile for untagged G1 deployments."""
+    """Use the Unitree G1 profile for the managed physical scene."""
 
+    options_type = G1MotionCfg
     default_profile = "unitree/g1"

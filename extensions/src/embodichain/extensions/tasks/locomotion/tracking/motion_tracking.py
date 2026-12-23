@@ -26,16 +26,16 @@ from embodichain.compute.kinematics.tree import TreeKinematics
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
 from embodichain.extensions.robots._motion import load_tracking_profile
 from embodichain.lab.gym.envs import BaseEnv, EmbodiedEnvCfg
-from embodichain.lab.gym.utils.registration import register_env
+from embodichain.lab.gym.utils.registration import get_env_spec, register_env
 from ._task import MotionTrackingCfg, MotionTrackingTask
 
 __all__ = ["MotionTrackingEnv"]
 
 
-def _resolve_options(options: dict, default_profile: str | None = None) -> tuple:
+def _resolve_options(options: dict) -> tuple:
     """Resolve the profile and archive identically for simulation and clip discovery."""
     options = options.copy()
-    key = options.pop("profile", default_profile)
+    key = options.pop("profile", None)
     if not key:
         raise ValueError("Motion tracking requires a vendor/model profile")
     profile = load_tracking_profile(key)
@@ -43,6 +43,20 @@ def _resolve_options(options: dict, default_profile: str | None = None) -> tuple
     if not options["motion_path"]:
         raise ValueError("A reference motion archive is required")
     return profile, options
+
+
+def _deployment_options(gym: dict, layout: str) -> dict:
+    """Check the registered task and physical state layout before allocating it."""
+    env = get_env_spec(gym["id"]).cls
+    if not issubclass(env, MotionTrackingEnv):
+        raise ValueError(f"Expected a motion tracking deployment, got {gym['id']!r}")
+    options = gym["env"]["extensions"]["motion_tracking"]
+    actual = options.get("state_layout")
+    if env is not MotionTrackingEnv:
+        actual = "packed" if env.packed else "scene"
+    if actual != layout:
+        raise ValueError(f"Expected a {layout} motion tracking deployment")
+    return options
 
 
 class _MeasuredStep(NamedTuple):
@@ -81,7 +95,7 @@ class MotionTrackingEnv(BaseEnv):
             if cfg is None:
                 raise ValueError("Motion tracking requires a Gym configuration")
             options = (cfg.extensions or {}).get("motion_tracking", {})
-            layout = options.get("state_layout", "scene")
+            layout = options.get("state_layout")
             if layout == "scene":
                 from ._scene import SceneTrackingEnv
 
@@ -101,7 +115,8 @@ class MotionTrackingEnv(BaseEnv):
             raise ValueError(
                 "Motion state layout conflicts with the registered environment"
             )
-        self.profile, options = _resolve_options(options, self.default_profile)
+        self.profile_key = options.setdefault("profile", self.default_profile)
+        self.profile, options = _resolve_options(options)
         self.motion_joint_names = self.names = self.profile.joint_names
         return options
 

@@ -80,6 +80,47 @@ def summary(
     )
 
 
+def record_trajectory(
+    path: Path,
+    env: Any,
+    state: np.ndarray,
+    reference: np.ndarray,
+    active: np.ndarray,
+    *,
+    first_frame: int,
+) -> None:
+    """Record a contiguous prefix per clip with its explicit reference frame origin."""
+    np.savez_compressed(
+        path,
+        profile=env.profile_key,
+        first_frame=first_frame,
+        state=state,
+        reference=reference,
+        active=active,
+        dt=env.step_dt,
+        names=env.motion.names,
+        joint_names=env.names,
+        tracked_link_names=env.profile.tracked_links,
+    )
+
+
+def load_policy(env: Any, weights: dict) -> torch.nn.Module:
+    """Build against the actual observation spaces and strictly load the actor and critic."""
+    from embodichain.extensions.models.policy.motion_tracking import (
+        MotionTrackingPolicy,
+    )
+
+    net = MotionTrackingPolicy.from_config(
+        {"cfg": weights["_extra_state"]},
+        obs_space=env.single_observation_space,
+        action_space=env.single_action_space,
+        device=env.device,
+    )
+    net.load_state_dict(weights, strict=True)
+    net.actor.cfg.amp_bfloat16 = False
+    return net.eval()
+
+
 def evaluate(
     checkpoint: Path,
     output: Path,
@@ -91,7 +132,6 @@ def evaluate(
     quaternion_order: str | None = None,
     seed: int = 10000,
     mode: str = "quality",
-    trainer: dict | None = None,
     num_envs: int | None = None,
 ) -> dict[str, Any]:
     """Replay a policy or full checkpoint, with the horizon expressed in control steps."""
@@ -100,24 +140,26 @@ def evaluate(
     # A full checkpoint can contain several GiB of replay data. Inference
     # needs only the policy and its physical deployment.
     state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
-    trainer = {
-        **(trainer or {}),
-        **state.get("recipe", {}).get("trainer", {}),
-        **state.get("deployment", {}),
-    }
+    if (
+        state.get("schema") != 1
+        or state.get("purpose") not in ("evaluation", "training")
+        or not {"config", "identity", "policy"} <= state.keys()
+    ):
+        raise ValueError(
+            "Expected a self-contained motion checkpoint with config, identity and policy"
+        )
+    deployment = state["identity"]
+    trainer = state["config"]["trainer"]
     selected = clips.split(",") if isinstance(clips, str) else clips
     output.parent.mkdir(parents=True, exist_ok=True)
     if trajectories:
         trajectories.parent.mkdir(parents=True, exist_ok=True)
-    # A compact selector can name a Gym config for either layout. Prefer the
-    # embedded scene over a caller's selector, including for old G1 policies.
-    packed = "h1" in state or "physics" in state or "world" in state.get("meta", {})
-    if packed or ("gym_config" in trainer and "gym_config" not in state):
+    if "gym_config" in trainer:
         if quaternion_order not in (None, "xyzw") or mode != "quality":
             raise ValueError(
                 "Packed evaluation expects XYZW references and quality mode"
             )
-        from .packed_runtime import CONFIG, make_env, load_policy
+        from .packed_runtime import make_env, identity
         from .packed_evaluation import evaluate as evaluate_packed
 
         env = make_env(
@@ -125,24 +167,27 @@ def evaluate(
             motion=motion_path
             or (Path(trainer["motion"]) if trainer.get("motion") else None),
             clips=selected or trainer.get("clips"),
-            gym_config=trainer.get("gym_config", CONFIG + "/env.dexuni.yaml"),
+            gym_config=trainer["gym_config"],
+            observation=deployment["observation"],
             evaluation=True,
             seed=seed,
         )
         try:
+            if any(
+                deployment[k] != value
+                for k, value in identity(env).items()
+                if k != "motion"
+            ):
+                raise ValueError("Checkpoint and deployment physics or controls differ")
             report = evaluate_packed(
                 env,
-                load_policy(env, state).actor,
+                load_policy(env, state["policy"]).actor,
                 cap=max_steps + 1 if max_steps is not None else None,
                 record=trajectories,
             )
         finally:
             env.close()
-        with checkpoint.open("rb") as stream:
-            report["checkpoint_sha256"] = hashlib.file_digest(
-                stream, "sha256"
-            ).hexdigest()
-        report.update(checkpoint=str(checkpoint), full_horizon=max_steps is None)
+        report["full_horizon"] = max_steps is None
     else:
         if num_envs is not None:
             raise ValueError(
@@ -162,6 +207,9 @@ def evaluate(
             mode=mode,
             max_steps=max_steps,
         )
+    report["checkpoint"] = str(checkpoint)
+    with checkpoint.open("rb") as stream:
+        report["checkpoint_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
     output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     return report
 

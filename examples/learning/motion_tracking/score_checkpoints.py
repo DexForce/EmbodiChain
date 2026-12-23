@@ -56,9 +56,7 @@ def _timing(run: Path, stamps: Path) -> tuple[dict[int, float], dict[str, float]
         raise ValueError(
             "Use the original checkpoint timestamps and process start/end times"
         )
-    # Early managed-scene runs stored the physical batch in workflow.
-    recipe = json.loads((run / "config.json").read_text())
-    num_envs = recipe.get("workflow", {}).get("num_envs", recipe["trainer"]["num_envs"])
+    num_envs = json.loads((run / "config.json").read_text())["trainer"]["num_envs"]
     per_step = (times[60000] - times[500]) / 59500
     return times, dict(
         wall_s=elapsed, steady_ms=1000 * per_step, transitions_per_s=num_envs / per_step
@@ -75,41 +73,30 @@ def _replay(policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
         report = folder / "evaluation.json"
         if not report.exists():
             folder.parent.mkdir(parents=True, exist_ok=True)
-            # Do not reuse a half-written report after interruption. H1 also
-            # requires a fresh output directory each time it starts.
+            # Publish only complete reports, even if a worker is interrupted.
             with tempfile.TemporaryDirectory(dir=folder.parent) as scratch:
                 staging = Path(scratch) / folder.name
-                path = staging / report.name
-                script = "evaluate_online.py"
-                options = ["--output", str(path)]
                 subprocess.run(
                     [
                         sys.executable,
-                        str(Path(__file__).with_name(script)),
+                        str(Path(__file__).with_name("evaluate_online.py")),
                         str(policy),
-                        *options,
+                        "--output",
+                        str(staging / report.name),
                     ],
                     check=True,
                 )
                 staging.rename(folder)
         result = json.loads(report.read_text())
-        packed = "cap" in result
-        if packed:
-            full = result["cap"] is None and result["checkpoint_sha256"] == digest
-            if reports and result["identity"] != reports[0]["identity"]:
-                raise ValueError(
-                    f"Physical model or motion changed across repetitions: {report}"
-                )
-        else:
-            full = result["full_horizon"]
-        key = "name" if packed else "clip"
-        names = [clip[key] for clip in result["clips"]]
-        frames = sum(
-            clip["frames"] if packed else clip["reference_steps"] + 1
-            for clip in result["clips"]
-        )
+        if reports and result["identity"] != reports[0]["identity"]:
+            raise ValueError(
+                f"Physical model or motion changed across repetitions: {report}"
+            )
+        names = [clip["clip"] for clip in result["clips"]]
+        frames = sum(clip["reference_steps"] + 1 for clip in result["clips"])
         if (
-            not full
+            not result["full_horizon"]
+            or result["checkpoint_sha256"] != digest
             or frames != 441_140
             or ("qualified" in result["metrics"] and result["metrics"]["turns"] != 95)
             or len(names) != 40
@@ -117,7 +104,7 @@ def _replay(policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
             or result["metrics"]["invalid"]
         ):
             raise ValueError(f"Incomplete or invalid evaluation: {report}")
-        if reports and names != [clip[key] for clip in reports[0]["clips"]]:
+        if reports and names != [clip["clip"] for clip in reports[0]["clips"]]:
             raise ValueError(f"Motion clips changed across repetitions: {report}")
         reports.append(result)
     return reports

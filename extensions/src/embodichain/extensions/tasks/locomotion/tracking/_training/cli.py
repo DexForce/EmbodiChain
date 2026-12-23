@@ -28,38 +28,27 @@ from .workflow import train
 __all__: list[str] = []
 
 
-def main(*, legacy: bool = False) -> None:
-    """Train by collection count, or accept the historical packed update CLI."""
+def main() -> None:
+    """Train either layout by physical collection count."""
     parser = argparse.ArgumentParser(description=__doc__)
-    inputs = parser.add_mutually_exclusive_group(required=not legacy)
+    inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--config", type=Path)
-    if legacy:
-        inputs.add_argument(
-            "--recipe",
-            choices=("model_based_full", *PRESETS),
-            default="model_based_full",
-        )
-        parser.add_argument("--updates", type=int)
-        parser.add_argument("--resume", action="store_true")
-    else:
-        inputs.add_argument("--env", type=Path)
-        parser.add_argument("--agent", choices=PRESETS)
-        parser.add_argument("--resume", type=Path)
-        parser.add_argument(
-            "--iterations", type=int, help="Absolute physical collection target"
-        )
-        parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
-        parser.add_argument("--wm-checkpoint", type=Path)
-        parser.add_argument(
-            "--evaluate-final", action=argparse.BooleanOptionalAction, default=None
-        )
+    inputs.add_argument("--env", type=Path)
+    parser.add_argument("--agent", choices=PRESETS)
+    parser.add_argument("--resume", type=Path)
+    parser.add_argument(
+        "--iterations", type=int, help="Absolute physical collection target"
+    )
+    parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
+    parser.add_argument("--wm-checkpoint", type=Path)
+    parser.add_argument(
+        "--evaluate-final", action=argparse.BooleanOptionalAction, default=None
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--eval-cap", type=int)
     parser.add_argument("--num-envs", type=int)
     parser.add_argument("--seed", type=int)
-    parser.add_argument(
-        "--motion" if legacy else "--motion-path", type=Path, dest="motion"
-    )
+    parser.add_argument("--motion-path", type=Path, dest="motion")
     parser.add_argument("--clips", nargs="+")
     args = vars(parser.parse_args())
     path = args.pop("config")
@@ -67,14 +56,7 @@ def main(*, legacy: bool = False) -> None:
     agent = args.pop("agent", None)
     if bool(agent) != bool(env):
         parser.error("Pass --env and --agent together")
-    if legacy:
-        from .packed_runtime import CONFIG
-
-        name = args.pop("recipe")
-        path = path or f"{CONFIG}/agents/{name}.yaml"
-        args["resume"] = args["output"] / "latest.pt" if args["resume"] else None
-    else:
-        args["collections"] = args.pop("iterations")
+    args["collections"] = args.pop("iterations")
     try:
         config_path = resolve_config_path(path or env).resolve()
         recipe = (

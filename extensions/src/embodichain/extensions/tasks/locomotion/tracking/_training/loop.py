@@ -63,7 +63,7 @@ def save_weights(path: Path, state: dict) -> None:
 
 def _score(metrics: dict) -> tuple:
     if "qualified" in metrics:
-        # Preserve the H1 strict gate and its historical best-policy ordering.
+        # Rank qualification ahead of returns for deployments with contact checks.
         return tuple(
             metrics[k]
             for k in ("qualified", "complete", "coverage", "passed", "solved")
@@ -89,10 +89,10 @@ def _trim_metrics(path: Path, iteration: int) -> None:
                     if src.read(1):
                         raise
                     break  # Partial final line.
-                i = entry.get("iteration", entry.get("update", 0))
+                i = entry["iteration"]
                 if i > iteration:
                     break
-                if entry.get("phase", "online") == "online":
+                if entry["phase"] == "online":
                     if previous is not None and i != previous + 1:
                         raise ValueError(
                             "Metrics do not match the saved iteration prefix"

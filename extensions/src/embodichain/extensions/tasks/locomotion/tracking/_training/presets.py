@@ -27,7 +27,7 @@ from typing import Any
 
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
-from .config import MIMIC_NORMALIZATION, normalize_recipe
+from .config import MIMIC_NORMALIZATION
 
 __all__: list[str] = []
 
@@ -54,7 +54,7 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
     """Resolve one deployment and one preset. Complete recipes need no defaults."""
     selector = recipe.get("workflow", {})
     if "preset" not in selector:
-        return normalize_recipe(recipe)
+        return deepcopy(recipe)
     preset = selector["preset"]
     if preset not in PRESETS:
         raise ValueError("Unknown motion tracking preset")
@@ -71,22 +71,13 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
             f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
         )
     gym = load_config(path)
+    if gym["id"] != "MotionTrackingRL-v1":
+        raise ValueError("Select a MotionTrackingRL-v1 deployment for this preset")
     options = gym["env"]["extensions"]["motion_tracking"]
-    layout = options.get(
-        "state_layout", "packed" if gym["id"] == "DexForceH1MotionRL-v1" else "scene"
-    )
+    layout = options["state_layout"]
     flow = data["workflow"]
     custom = overrides["workflow"]
     del custom["preset"]
-    # Earlier selectors accepted the physical batch in workflow.
-    for key, source, target in (
-        ("num_envs", custom, trainer),
-        ("seed", trainer, custom),
-    ):
-        if key in source:
-            if key in target:
-                raise ValueError(f"Specify {key} only once")
-            target[key] = source.pop(key)
     if "mimic" in custom:
         raise ValueError("Choose a preset instead of overriding its mimic block")
     _override(data, overrides)
@@ -107,11 +98,6 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
             action_adjoint_max_norm=0.1,
         )
     elif layout == "scene":
-        if gym["id"] == "UnitreeG1MotionRL-v1":
-            defaults = load_config(f"{_ROOT}/env.g1.newton.yaml")["env"]["extensions"][
-                "motion_tracking"
-            ]
-            options = {**defaults, **options}
         trainer.update(
             learning_env=dict(
                 name="MotionTrackingModelRL", cfg=dict(horizon=flow.pop("horizon"))
@@ -128,20 +114,6 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
             compile_mode="reduce-overhead",
             episode_context_in_info=False,
             log_every=50,
-            task_options={
-                k: options[k]
-                for k in (
-                    "reference_displacement",
-                    "reference_orientation_history",
-                    "full_reference_residual",
-                    "xy_feedback",
-                    "randomize_com_once",
-                    "adaptive_sampling",
-                    "reset_noise",
-                    "domain_randomization",
-                )
-                if k in options
-            },
             evaluate_final=False,
             collection_env=path,
             evaluation_env=path,

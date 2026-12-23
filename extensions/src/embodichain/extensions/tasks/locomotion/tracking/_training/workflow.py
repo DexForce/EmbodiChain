@@ -68,7 +68,7 @@ def _prepare(
         raise ValueError("Select exactly one environment for motion training")
     if collections is not None and updates is not None:
         raise ValueError("Choose either collections or updates")
-    w = recipe.get("workflow", trainer.get("workflow"))
+    w = recipe["workflow"] if "workflow" in recipe else trainer["workflow"]
     if num_envs is not None:
         trainer["num_envs"] = num_envs
         if w.get("mimic"):
@@ -129,7 +129,6 @@ def _prepare(
     if updates is not None and updates > limit:
         raise ValueError("--updates exceeds the configured budget")
     trainer["eval_cap"] = eval_cap
-    # Keep portable package references intact for old H1 checkpoint identities.
     gym = trainer["gym_config"]
     if not gym.startswith("embodichain/"):
         trainer["gym_config"] = str(
@@ -284,7 +283,6 @@ def evaluate_checkpoint(
         report = evaluate(
             checkpoint,
             Path(tmp) / "evaluation.json",
-            trainer=recipe["trainer"],
             max_steps=steps,
             num_envs=args.num_envs,
         )

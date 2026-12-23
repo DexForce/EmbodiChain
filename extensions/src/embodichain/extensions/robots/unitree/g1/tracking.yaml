@@ -1,4 +1,5 @@
 motion_path: LAFAN1G1/motion.npz
+replay_asset: LAFAN1G1/robot/g1_29dof_rev_1_0.urdf
 robot: UnitreeG1
 root: pelvis
 torso: torso_link

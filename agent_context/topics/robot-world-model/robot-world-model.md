@@ -68,7 +68,7 @@ The deployment chooses a robot-owned
 `_scene.py` owns manager state and `_packed.py` owns forward-only state.
 Both emit pre-reset measurements in model coordinates. Read
 `robots/_motion.py` for drive calibration, joint order and signed symmetry.
-The original G1 and H1 environment IDs remain aliases with default profiles.
+The standalone G1 and H1 registrations serve the PPO and model-based recipes.
 
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
@@ -87,12 +87,10 @@ G1 and H1 use `MotionTrackingTask.goals` during collection and imagination.
 With `env.extensions.motion_tracking.reference_displacement` enabled (default),
 the actor sees future displacements in the current reference frame and
 orientations relative to the robot. Only the critic goal uses measured XYZ.
-For RWM evaluation and resume, G1 reads the saved Gym option and H1 reads
-`h1.actor_goal` (`reference_displacement_v1`). Missing markers select the
-original robot-relative position input, including for published policies
-and untagged G1 PPO Gym snapshots. Shared task options `future_offsets` and
-`align_body_velocity_heading` control preview timing and the reward frame.
-The H1 checkpoint binds nondefault settings to its identity. At the last
+Self-contained checkpoints bind the policy to the observation settings and
+deployment. Training and evaluation require the saved identity, configuration
+and policy. Shared options `future_offsets` and `align_body_velocity_heading`
+control preview timing and the reward frame. At the last
 clip frame H1 imagination retains reward and clears continuation.
 `_training/drift.py` owns the [drift metrics](../../../docs/source/overview/rl/model_based.md#measuring-drift)
 used by the shared physical RWM evaluator.
@@ -103,8 +101,7 @@ The G1/SuperMimic composition keeps `trainer / policy / algorithm` blocks and a 
 motion library, task and Replay start provider without copying their state.
 `MotionTrackingPolicy.from_config` owns network configuration and observation/action
 space validation. Collection and evaluation use separate `workflow.collection_env`
-and `workflow.evaluation_env` paths. Checkpoints retain the full recipe, and the
-entry normalizes earlier flat recipe fields before compatibility checks. It validates
+and `workflow.evaluation_env` paths. Checkpoints retain the full recipe. The entry validates
 `MotionTrackingModelRL`, `motion_tracking` and `apg_actor_critic` selections before
 physical allocation.
 
@@ -114,9 +111,9 @@ and `eval-policy`. See
 `presets.py` expands selectors. For both compact methods, `trainer.num_envs`
 counts physical worlds and `workflow.learning_batch` counts imagined starts.
 `workflow.collections` and `workflow.snapshot_every` count physical steps.
-`config.py` converts earlier saved recipes. `workflow.py` resolves CLI targets.
+`config.py` validates the schedule. `workflow.py` resolves CLI targets.
 `session.py` owns collection and learning for both layouts. `artifacts.py`
-preserves both checkpoint formats. `evaluation.py` shares clip masks, inference
+writes one checkpoint schema with layout-specific simulation state. `evaluation.py` shares clip masks, inference
 and metric reduction while the state drivers retain their own terminal frame
 conventions. `world.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
@@ -132,8 +129,8 @@ process-local and reset on restore. See the [model-based training guide](../../.
 policy snapshots, trainer state and run manifests across G1 and H1 RWM.
 Commit `latest.pt` and the manifest before online evaluation. Trim interrupted
 metrics before any new phase records. G1 refills measured replay. H1 restores
-it. Packaged G1 presets default to every-step synchronization and recover the
-saved interval before scene construction on resume. See [solver-world resets](../simulation-system/lifecycle.md) for sparse MuJoCo inputs.
+it. Packaged G1 presets use every-step synchronization. Keep the interval
+fixed on resume. See [solver-world resets](../simulation-system/lifecycle.md) for sparse MuJoCo inputs.
 The task's `agents/model_based*.yaml` configs distinguish functional tests,
 four-clip development, complete 40-clip convergence and frozen-WM policy tests.
 The full recipe uses 60,000 collection iterations, no model-only warmup and
@@ -142,7 +139,7 @@ The full recipe uses 60,000 collection iterations, no model-only warmup and
 DexUni alternative. `save_every: 0` retains final checkpoints only.
 `--wm-checkpoint` initializes the fixed-model recipe from fitted or online WM
 weights, while `--no-evaluate-final` separates successful training from evaluation.
-Use `embodichain train-rl --config <recipe>`. The earlier example commands are compatibility entry points.
+Use `embodichain train-rl --config <recipe>`.
 
 The full recipe enables `compile_mode: reduce-overhead` for the actor, complete
 WM objective, tensor-only model transition and reference-window FK. Sampling and episode bookkeeping
@@ -173,8 +170,9 @@ validity checks. Both options are runtime settings outside checkpoint identity.
 
 `evaluate_online.py` loads a checkpoint in a separate physical process and runs
 all selected clips from their first frame, with deterministic actions, no observation
-or reset noise and a full-clip horizon. Optional trajectories contain measured successor state, the matching reference,
-active masks, joint names and tracked-link names for visualization. Per-clip failures and normalized full-clip return measure
+or reset noise and a full-clip horizon. Optional trajectories contain states and matching references, active masks,
+joint and link names, the robot profile and the first reference frame. Replay
+loads the profile’s asset and calibration. Per-clip failures and normalized full-clip return measure
 convergence. The [online recipe guide](../../../examples/learning/motion_tracking/README.md)
 owns commands and output semantics. `latest.pt` retains complete learning state;
 `policy-NNNNNN.pt` retains evaluation weights at configured save/evaluation intervals.
@@ -195,11 +193,11 @@ step ranges and per-invocation first-call durations, including lazy initializati
 The DexForce H1 example `retarget_h1.py` delegates to
 `embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library`.
 The converter and tracking environment share the 50 Hz state layout, joint order
-and contact checks in the H1 robot package. `evaluate_h1.py` uses the same
-`signed_turn_windows` function as the conversion report.
+and contact checks in the H1 robot package. `packed_evaluation.py` uses the
+same `signed_turn_windows` function as the conversion report.
 H1 uses forward-only MuJoCo Warp, packed state and same-step resets without
-randomized model context. The compatibility commands `train_h1.py` and
-`evaluate_h1.py` delegate to the shared entry points. Packed training commits
+randomized model context. Both layouts use `train.py` and `evaluate_online.py`.
+Packed training commits
 at policy update boundaries. Compact online evaluations and numbered snapshots
 use the same EMA actor after the first update. `world.py` shares the mirror,
 optimizers, EMA and complete-window selection. `mimic_cuda_graph` captures
