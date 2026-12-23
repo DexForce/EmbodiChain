@@ -125,12 +125,6 @@
       }
     }
 
-    @media (prefers-reduced-motion: reduce) {
-      .ods-diagram-graphic .ods-pulse,
-      .ods-diagram-graphic .ods-anim {
-        animation-play-state: paused;
-      }
-    }
 
     .ods-diagram-graphic .ods-mono {
       font-family: var(--mono, 'SFMono-Regular', Consolas, monospace);
