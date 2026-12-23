@@ -37,6 +37,7 @@ from ._codex import (
 )
 from ._evaluator import (
     DEFAULT_LOCK_PATH,
+    MAX_EVAL_WORKERS,
     SimBridge,
     evaluate_independent,
     run_reset_sanity_probe,
@@ -57,6 +58,7 @@ DEFAULT_SKILL_DIR = REPO_ROOT / ".agents" / "skills" / SKILL
 DEFAULT_DATA_ROOT = Path.home() / ".cache" / "embodichain_data"
 DEFAULT_AUTH_PATH = Path.home() / ".codex" / "auth.json"
 DEFAULT_DEV_VERIFY_SEEDS = "101,202"
+DEFAULT_EVAL_WORKERS = 2
 
 
 def _parse_dev_verify_seeds(raw: str | None, dev_seed: int) -> tuple[int, ...]:
@@ -86,6 +88,10 @@ def _parse_seeds(
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    if not (1 <= args.eval_workers <= MAX_EVAL_WORKERS):
+        raise ValueError(
+            f"--eval-workers must be in [1, {MAX_EVAL_WORKERS}], got {args.eval_workers}"
+        )
     fault_spec = (
         json.loads(Path(args.fault_file).read_text(encoding="utf-8"))
         if args.fault_file
@@ -141,6 +147,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             admit_gib=args.admit_gib,
             stop_gib=args.stop_gib,
             min_gpu_free_mib=args.min_gpu_mib,
+            max_workers=args.eval_workers,
         )
         if not sanity_probe["passed"]:
             report = {
@@ -201,6 +208,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         admit_gib=args.admit_gib,
         stop_gib=args.stop_gib,
         min_gpu_free_mib=args.min_gpu_mib,
+        eval_workers=args.eval_workers,
         stats=stats,
         deadline=deadline,
     )
@@ -284,6 +292,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             admit_gib=args.admit_gib,
             stop_gib=args.stop_gib,
             min_gpu_free_mib=args.min_gpu_mib,
+            max_workers=args.eval_workers,
         )
         status = (
             "verified" if required_dev_pass and independent["all_passed"] else "failed"
@@ -299,6 +308,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "renderer_reason": job.renderer_reason,
         "dev_seed": args.seed,
         "dev_verify_seeds": list(dev_verify_seeds),
+        "eval_workers": args.eval_workers,
         "blind_mask": args.blind_mask,
         "fault_id": fault_spec.get("id") if fault_spec else None,
         "model": args.model,
@@ -487,6 +497,15 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--lock-path", default=str(DEFAULT_LOCK_PATH))
     run_p.add_argument("--admit-gib", type=float, default=DEFAULT_ADMIT_GIB)
     run_p.add_argument("--min-gpu-mib", type=int, default=2048)
+    run_p.add_argument(
+        "--eval-workers",
+        type=int,
+        default=DEFAULT_EVAL_WORKERS,
+        help=(
+            f"Max concurrent RAM/VRAM-gated seed workers for --verify-dev-seeds and "
+            f"independent_eval (1..{MAX_EVAL_WORKERS}, default: {DEFAULT_EVAL_WORKERS})."
+        ),
+    )
     run_p.add_argument("--skip-eval", action="store_true")
     run_p.set_defaults(handler=_cmd_run)
 
