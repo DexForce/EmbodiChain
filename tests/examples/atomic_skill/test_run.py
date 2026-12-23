@@ -678,9 +678,10 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
     [
         ("pickup", [], True),
         ("pickup", ["--object", "cylinder"], True),
-        ("pickup", ["--object", "cube"], False),
-        ("pickup", ["--mesh", "part.obj"], False),
-        ("pickup", ["--grasps", "validated.npz"], False),
+        ("pickup", ["--object", "cube"], True),
+        ("pickup", ["--object", "box"], True),
+        ("pickup", ["--mesh", "part.obj"], True),
+        ("pickup", ["--grasps", "validated.npz", "--candidate-id", "7"], True),
         ("pickup", ["--physics", "default"], False),
         ("pickup", ["--robot", "ur5"], False),
         ("place", [], False),

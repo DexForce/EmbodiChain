@@ -374,13 +374,14 @@ An explicit ``--candidate-id`` must be in the passing set. An empty set or
 invalid selection stops before PickUp and records a failure in ``result.json``.
 No built-in pose is substituted. An eligible grasp can still fail on the arm.
 
-For a freshly sampled cylinder ``pickup`` on UR10 with Newton, the mounted
-hand uses damping 0.18 and armature 0.003 for the six active finger joints.
+On UR10 with Newton, Revo1 ``pickup`` uses the same physics settings for
+all built-in objects, custom ``--mesh`` inputs and validated ``--grasps``
+archives. The mounted hand uses damping 0.18 and armature 0.003 for the
+six active finger joints.
 The four passive PIP followers have armature 0.0003 and remain undriven.
 VBD keeps contact history with ``rigid_contact_stick_freeze_translation_eps``
-set to zero. These simulation settings reduce slip during lift and hold.
-They leave the hand-only validator, ``--grasps`` replays, custom meshes,
-other primitives, ``place``, UR5 and PhysX unchanged.
+set to zero. These settings apply only to the mounted pickup. The hand-only
+validator, ``place``, UR5 and PhysX retain their existing settings.
 
 ``pickup`` attempts a lift and a 1.2 second hold. ``place`` adds transport,
 release, withdrawal and a 1.2 second settling check. Use

@@ -114,18 +114,11 @@ def _validated_gripper(args: argparse.Namespace) -> Revo1Gripper:
     return gripper
 
 
-def _configure_cylinder_pickup(
+def _configure_pickup_physics(
     args: argparse.Namespace, gripper: Revo1Gripper
 ) -> dict[str, object] | None:
-    """Apply the measured drive and contact settings only to the mounted demo."""
-    if (
-        args.physics != "newton"
-        or args.robot != "ur10"
-        or args.skill != "pickup"
-        or args.mesh is not None
-        or args.grasps is not None
-        or args.grasp_object not in (None, "cylinder")
-    ):
+    """Use one mounted UR10 pickup configuration across all grasp sources."""
+    if args.physics != "newton" or args.robot != "ur10" or args.skill != "pickup":
         return None
 
     # Add inertia to the followers without turning them into driven joints.
@@ -143,7 +136,7 @@ def _configure_cylinder_pickup(
 def run(args: argparse.Namespace) -> None:
     """Run the selected UR arm and Revo1 from the pickup or place example."""
     gripper = _validated_gripper(args)
-    options = _configure_cylinder_pickup(args, gripper)
+    options = _configure_pickup_physics(args, gripper)
     with sample_simulation(
         args, default_num_substeps=4, newton_solver_options=options
     ) as sim:

@@ -131,9 +131,10 @@ For `--gripper revo1`, `examples/sim/atomic_skill/revo1_gripper.py` owns the
 mount, palm TCP and named hand commands. Before building the arm world,
 `revo1.py` validates fresh samples or checks a supplied archive. Both stages
 default to two-way Newton/DexUni with matching mimic constraints.
-`--physics default` selects PhysX for both. Only freshly sampled UR10
-cylinder pickup on Newton adjusts mounted finger damping, joint armature
-and the VBD sticking threshold. PickUp uses one verified row's
+`--physics default` selects PhysX for both. On UR10 with Newton, Revo1
+`pickup` uses the same mounted finger damping, joint armature and VBD
+sticking threshold for all primitives, meshes and validated archives.
+PickUp uses one verified row's
 `fixed_object_to_eef` and joint commands. Place uses its measured held TCP
 at the supported object height. The example compiles once and reports
 `result.json` and `measured_task_success` after playback. The `pre_release`
