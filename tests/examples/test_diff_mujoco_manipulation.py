@@ -1675,3 +1675,17 @@ def test_pin_lateral_projection_bounds_actor_drift_on_raw_observations() -> None
     assert diff.max() <= 0.12 and torch.quantile(diff, 0.95, dim=0).max() <= 0.05
     assert torch.equal(raw, x) and (policy.log_std == -1).all()
     assert all(torch.equal(w, critic[n]) for n, w in policy.critic.state_dict().items())
+
+
+def test_lateral_recovery_allows_a_clean_best_below_the_initial_trigger() -> None:
+    from examples.learning.diff_mujoco_rl.run_gradient_study import _restored_trust
+    from examples.learning.diff_mujoco_rl.core.runner import build_actor_critic
+
+    policy = build_actor_critic(57, 4, torch.device("cpu"), hidden=(128, 64))
+    for count, wall in ((0, 0), (229, 1), (229, 0)):
+        row = dict(both_endpoints_safe=count, pad_wall_scenes=wall)
+        anchor = _restored_trust(policy, 5, row)
+        if count and not wall:
+            assert anchor is not None and anchor.index == 5
+        else:
+            assert anchor is None

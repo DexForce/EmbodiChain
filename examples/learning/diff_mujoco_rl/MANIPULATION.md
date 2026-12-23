@@ -79,6 +79,26 @@ The critic and exploration variance are excluded from this projection.
 Inspect `updates.jsonl` for the reference index, drift and retained factor.
 Evaluation runs the resulting policy directly.
 
+### Optional diagnostics for late regression
+
+The commands above leave all the following interventions disabled. Keep
+their replays and any future training runs in separate output directories.
+
+* For coordinated FORGE nut runs, set `--nut-brake rates` for both policies.
+  From step 301 this caps reverse rotation at 0.002 rad per unit action and
+  slows withdrawal near full rotation and seating. `--nut-brake stop`
+  additionally restricts feed below −0.272 mm, blocking it at −0.312 mm.
+  Neither option initiates motion. `--nut-brake relief` can command
+  withdrawal below −0.312 mm, capped at 0.7 action units for the added
+  correction. This is active controller assistance. Report it separately.
+  All use the same unmodified pose, load, deadline and hold checks.
+* With coordinated pin PPO, `--pin-drift-recovery` also enables the
+  projection when an observed regression triggers a rollback to a
+  collision-free policy with nonzero safe validation success. This covers
+  the case where the validation peak fell below 90%. The reference is
+  updated at the next clean best and discarded if that best is unsafe.
+  No test observations or test scores enter this rule.
+
 ## Paired rigid assembly training
 
 Use the model preparation and ordered contact setup below. Set `LIFT_ASSETS`

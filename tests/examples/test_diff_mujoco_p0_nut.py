@@ -452,3 +452,43 @@ def test_coordinated_progress_rewards_free_spin_and_both_depth_margins() -> None
     # Factory itself still accepts the over-deep sample and has no lower bound.
     assert valid[3:].tolist() == [False, True, True]
     assert not state[:, 1].any()
+
+
+def test_late_brake_separates_passive_stops_and_active_relief() -> None:
+    """A mixed batch can cross the boundary row by row, without automatic rotation."""
+
+    def drive(mode: str) -> tuple[torch.Tensor, torch.Tensor]:
+        env = _nut(5)
+        env.timed = env.coordinated = True
+        env.nut_brake = mode
+        env.dt, env.control_substeps = env._control_timing()
+        env.plan = torch.zeros(5, 5)
+        env.strength = 2.0
+        env._step_count = torch.tensor([299, 300, 300, 300, 300])
+        env.refs = torch.zeros(83, 7)
+        env.correction = torch.zeros(83, 3, 7)
+        env.ctrl_range = torch.tensor([[-9.0, 9.0]]).expand(10, -1)
+        env._phys_state = torch.zeros(5, 33)
+        env._phys_state[:, 12] = env.goal[2] - 0.0004
+        env._phys_state[4, 12] = env.goal[2] - 0.0002
+        env.turn[:] = 5.65
+        env.command[:, 1] = 5.65
+        env._phys_state[:, 7] = 5.65
+        start = env.command.clone()
+        a = torch.zeros(5, 5)
+        a[:, 2] = torch.tensor([1, 1, 0, -1, -1])
+        a[:, 3] = torch.tensor([-1, -1, 0, 1, 0])
+        env._action_to_ctrl(a.requires_grad_())
+        assert torch.autograd.grad(env.command.sum(), a)[0].isfinite().all()
+        return (env.command - start).unbind(1)
+
+    base, spin0 = drive("off")
+    slow, spin = drive("rates")
+    stop, spin2 = drive("stop")
+    relief, spin3 = drive("relief")
+    assert base[0] == slow[0] == stop[0] == relief[0] < 0 and spin0[0] == spin[0]
+    assert torch.equal(spin, spin2) and torch.equal(spin2, spin3)
+    assert spin0[1] < spin[1] < 0 and spin[3] == spin0[3] > 0 and spin[2] == 0
+    assert slow[1] < 0 and stop[1] == stop[2] == 0
+    assert relief[1] > 0 and relief[2] > 0 and relief[3] == stop[3] > 0
+    assert base[4] > slow[4] > 0

@@ -272,12 +272,16 @@ class P0Nut(PerturbedAssembly):
     deadline plus a bounded post-deadline reward. Coordinated feed retains
     these deadlines and both controls, with a pitch-dependent downward
     rate limit and measured spindle progress through free approach.
+    Optional late braking caps reverse and withdrawal rates and can
+    block further feed at depth. Only the explicit relief mode can initiate
+    a corrective withdrawal on its own.
     """
 
     refinement = False
     persistence = False
     timed = False
     coordinated = False
+    nut_brake = "off"
 
     def __init__(
         self,
@@ -290,6 +294,7 @@ class P0Nut(PerturbedAssembly):
         persistence: bool = False,
         timed: bool = False,
         coordinated: bool = False,
+        nut_brake: str = "off",
         **kwargs: Any,
     ) -> None:
         if task not in ("nut", "forge_nut"):
@@ -300,6 +305,11 @@ class P0Nut(PerturbedAssembly):
             raise ValueError("Timed assembly requires persistence=True")
         if coordinated and not timed:
             raise ValueError("Coordinated feed requires timed=True")
+        if nut_brake not in ("off", "rates", "stop", "relief"):
+            raise ValueError("Unknown nut brake mode")
+        if nut_brake != "off" and not coordinated:
+            raise ValueError("Nut brake requires coordinated feed")
+        self.nut_brake = nut_brake
         self.coordinated = coordinated
         self.timed = timed
         self.load_feedback = timed
@@ -337,6 +347,17 @@ class P0Nut(PerturbedAssembly):
         near = torch.sigmoid((height - 0.0001) / 0.00006)
         axial = 0.000007 + 0.000009 * near + 0.000044 * entry
         rotary = 0.0004 + 0.0446 * torch.sigmoid((2 * pi - self.turn - 0.68) / 0.115)
+        if self.nut_brake != "off":
+            # The rate limit is applied to the request before integrating
+            # the command. A reverse request can still back out of a jam.
+            feed, spin = self._brake_request.unbind(1)
+            late = self._step_count >= 300
+            unloading = 1 - feed / (feed.square() + 0.01).sqrt()
+            near_depth = torch.sigmoid((height + 0.0003) / 0.000012)
+            near_turn = torch.sigmoid((self.turn - 5.55) / 0.06)
+            gain = 1 - 0.20 * unloading * near_depth * near_turn
+            axial = torch.where(late, axial * gain, axial)
+            rotary = torch.where(late & (spin < 0), rotary.clamp_max(0.002), rotary)
         return axial, rotary
 
     def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
@@ -465,6 +486,16 @@ class P0Nut(PerturbedAssembly):
             low = torch.sigmoid((-0.08 - self._phys_state[:, self.arm_dof]) / 0.035)
             gain = gain * (1 - 0.90 * low * reverse)
             height = self._phys_state[:, self.j + 2] - self.goal[2]
+            if self.nut_brake != "off":
+                # Save the unfiltered request only for this call to
+                # _retention_rates. Relief is an active intervention.
+                self._brake_request = action[:, 2:4]
+                if self.nut_brake != "rates":
+                    floor = -0.7 if self.nut_brake == "relief" else 0.0
+                    cap = ((height + 0.000312) / 0.000040).clamp_min(floor)
+                    feed = torch.where(
+                        self._step_count >= 300, torch.minimum(feed, cap), feed
+                    )
             feed = feed * _feed_scale(
                 height, self.parts.pitch, self.parts.travel, self.turn, feed
             )
@@ -479,6 +510,8 @@ class P0Nut(PerturbedAssembly):
         )
         start = self.command[:, 1]
         ctrl = super()._action_to_ctrl(drive)
+        if self.nut_brake != "off":
+            del self._brake_request
         if self.coordinated:
             # Like _drive_angle, this is overwritten before every reward.
             self._spindle_request = start + self._drive_angle

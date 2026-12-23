@@ -337,6 +337,8 @@ def _run(args, train, ev, folder):
             else None
         ),
         variant=args.variant,
+        nut_brake=getattr(train, "nut_brake", "off"),
+        pin_drift_recovery=args.pin_drift_recovery,
         force_grad=method in ("apg", "no_load", "force", "short", "no_wrench"),
         wrench_grad=method in ("apg", "no_load", "short", "no_force", "state_short"),
         object_transfer=method not in ("ppo", "direct"),
@@ -609,11 +611,17 @@ def _run(args, train, ev, folder):
                     and current["pad_wall_scenes"] == 0
                 ):
                     lateral = _LateralTrust(algo.policy, interval)
+                elif lateral is not None and args.pin_drift_recovery:
+                    lateral = _restored_trust(algo.policy, interval, current)
             elif anchor is not None and completed >= args.steps // 2:
                 best = rows[meta["selected_validation"]]
                 if _regressed(current, best, args.eval_envs):
                     algo.policy.load_state_dict(anchor[0])
                     algo.load_state_dict(copy.deepcopy(anchor[1]))
+                    if protect_pin and args.pin_drift_recovery:
+                        lateral = _restored_trust(
+                            algo.policy, meta["selected_validation"], best
+                        )
                     meta["rollbacks"].append(
                         dict(after=interval, to=meta["selected_validation"])
                     )
@@ -772,6 +780,15 @@ def _run(args, train, ev, folder):
     print("DONE", method, meta["test"]["strict"], flush=True)
 
 
+def _restored_trust(
+    policy: torch.nn.Module, index: int, best: dict[str, int]
+) -> _LateralTrust | None:
+    """Anchor only a clean, genuinely successful policy restored after regression."""
+    if best["pad_wall_scenes"] or not best["both_endpoints_safe"]:
+        return None
+    return _LateralTrust(policy, index)
+
+
 def _paired_assembly(
     task: str,
     count: int,
@@ -782,6 +799,7 @@ def _paired_assembly(
     guarded: bool = False,
     timed: bool = False,
     coordinated: bool = False,
+    nut_brake: str = "off",
 ) -> CADAssembly | PandaPin:
     """Build the same physical model for all methods, with held-out nominal evaluation."""
     if coordinated and not timed:
@@ -814,6 +832,7 @@ def _paired_assembly(
             persistence=guarded,
             timed=timed,
             coordinated=coordinated,
+            nut_brake=nut_brake,
             condition="mixed" if steps else "plain",
             curriculum_steps=steps,
         )
@@ -917,7 +936,28 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Use low-gain seating feedback and guard only unusually large APG adjoints",
     )
+    parser.add_argument(
+        "--nut-brake",
+        choices=("off", "rates", "stop", "relief"),
+        default="off",
+        help="Late nut rate limits. Relief may actively retract the spindle at excessive depth.",
+    )
+    parser.add_argument(
+        "--pin-drift-recovery",
+        action="store_true",
+        help="Also anchor lateral drift after restoring a clean pin PPO validation best.",
+    )
     args = parser.parse_args(argv)
+    if args.nut_brake != "off" and (
+        args.variant != "coordinated_assembly" or args.task != "forge_nut"
+    ):
+        parser.error("--nut-brake requires coordinated_assembly and forge_nut")
+    if args.pin_drift_recovery and (
+        args.variant != "coordinated_assembly"
+        or args.task != "pin"
+        or args.method != "ppo"
+    ):
+        parser.error("--pin-drift-recovery requires coordinated_assembly and pin PPO")
     if args.gear_feedback and not args.gear_seat:
         parser.error("--gear-feedback requires --gear-seat")
     if args.gear_seat and not args.gear_stable:
@@ -1097,6 +1137,7 @@ def main() -> None:
             guarded=guarded,
             timed=args.variant in ("timed_assembly", "coordinated_assembly"),
             coordinated=args.variant == "coordinated_assembly",
+            nut_brake=args.nut_brake,
         )
         ev = _paired_assembly(
             args.task,
@@ -1107,6 +1148,7 @@ def main() -> None:
             guarded=guarded,
             timed=args.variant in ("timed_assembly", "coordinated_assembly"),
             coordinated=args.variant == "coordinated_assembly",
+            nut_brake=args.nut_brake,
         )
     elif args.variant == "r14":
         from .tasks.precision_assembly import precision_pair
