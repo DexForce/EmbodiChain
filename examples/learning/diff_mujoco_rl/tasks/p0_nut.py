@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from math import pi
+from math import exp, log1p, pi
 from typing import Any
 
 from gymnasium.spaces import Box
@@ -139,6 +139,69 @@ def _persistence_terms(
     return correction, forecast
 
 
+def _timed_objective(
+    step: torch.Tensor,
+    state: torch.Tensor,
+    valid: torch.Tensor,
+    factory: torch.Tensor,
+    base: torch.Tensor,
+    yaw: torch.Tensor,
+    pitch: torch.Tensor,
+    error: torch.Tensor,
+    turn: torch.Tensor,
+    drift: torch.Tensor,
+    lateral: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Pay for Factory success at 30 s, bounding optional retention credit.
+
+    The progress component telescopes up to the original deadline. This
+    prevents a slow approach or a late seat from accumulating hundreds of
+    positive milestones. All physical quantities remain differentiable
+    across steps within a rollout. Exact predicates only supply bonuses.
+    """
+    previous, eligibility = state.unbind(1)
+    radial = base[:, :2].norm(dim=1)
+    upper = 0.375 * pitch - base[:, 2]
+    gate = (
+        torch.sigmoid(upper / 0.000007)
+        * torch.sigmoid((0.0025 - radial) / 0.00015)
+        * torch.sigmoid(-yaw.sin() / 0.06)
+    )
+    # The two height margins have their common centre at error zero.
+    # Extrapolate roughly half a second at 15 Hz, limiting the effect
+    # of an isolated contact impulse. Use measured vertical drift.
+    forecast = error + 0.00015 * torch.tanh(drift * 8 / 0.00015)
+    aligned = 1 / (1 + lateral + ((turn - 2 * pi) / (0.2 * pi)).square())
+
+    def seat(distance: torch.Tensor) -> torch.Tensor:
+        return 1 / (1 + (distance / 0.000060).square())
+
+    stable = aligned * (0.7 * seat(error) + 0.3 * seat(forecast))
+    # Reward actual rotation inside the thread even far from engagement.
+    # A broad depth term retains a gradient outside the narrow final band.
+    rotation = 1 - ((turn / (2 * pi) - 1).square() + 0.0025).sqrt()
+    broad = (
+        0.2 * (factory - valid.float())
+        + 0.5 * rotation
+        - 0.1 * torch.log1p((error / 0.0006).square())
+    )
+    phase = ((step - 320) / 130).clamp(0, 1)
+    ramp = phase.square() * (3 - 2 * phase)
+    value = torch.lerp(broad, gate, ramp) + 0.5 * stable
+    passed = valid.float()
+    eligibility = torch.where(step == 450, 0.5 * (gate + passed), eligibility)
+    # Cover both the upstream timeout frame and the historical deadline.
+    progress = value - previous + (step == 450) * passed + (step == 449) * gate
+    # The 150 post-deadline rewards total at most 1/4 of one hard
+    # success. A late arrival cannot replace the deadline observation.
+    hold = eligibility * stable * (0.25 / 150)
+    return (
+        64 * torch.where(step <= 450, progress, hold),
+        torch.stack((value, eligibility), dim=1),
+        forecast,
+    )
+
+
 class P0Nut(PerturbedAssembly):
     """Limit spindle speed during free approach while keeping both drives independent.
 
@@ -157,10 +220,18 @@ class P0Nut(PerturbedAssembly):
     stability. With persistence, FORGE runs 600 steps, adds relative motion
     and a hold clock to the policy input, and retains the Factory result at
     step 450. The historical eight-step success is reported at timeout.
+
+    The timed variant uses a 15 Hz policy and 67 simulation steps per
+    control period. The original 30 s deadline is followed by a separate
+    10 s retention interval. Disturbances start at the original control
+    index and retain the original 80 ms impulse duration.
+    Only this variant replaces cumulative retention with progress to the
+    deadline plus a bounded post-deadline reward.
     """
 
     refinement = False
     persistence = False
+    timed = False
 
     def __init__(
         self,
@@ -171,12 +242,17 @@ class P0Nut(PerturbedAssembly):
         condition: str = "mixed",
         refinement: bool = False,
         persistence: bool = False,
+        timed: bool = False,
         **kwargs: Any,
     ) -> None:
         if task not in ("nut", "forge_nut"):
             raise ValueError("P0Nut requires nut or forge_nut")
         if persistence and (task != "forge_nut" or not refinement):
             raise ValueError("Persistence requires forge_nut and refinement=True")
+        if timed and not persistence:
+            raise ValueError("Timed assembly requires persistence=True")
+        self.timed = timed
+        self.load_feedback = timed
         self.persistence = persistence
         self.refinement = refinement
         super().__init__(
@@ -190,6 +266,28 @@ class P0Nut(PerturbedAssembly):
                 -float("inf"), float("inf"), shape=(self.obs_dim,)
             )
             self._motion = self._phys_state.new_zeros((num_envs, 7))
+            if timed:
+                self._deadline = self._phys_state.new_zeros((num_envs, 2))
+
+    def _control_timing(self) -> tuple[float, int]:
+        if self.timed:
+            # Keep contact integration below 1 ms; exactly 1/15 s per action.
+            return 1 / 1005, 67
+        return super()._control_timing()
+
+    def _retention_rates(
+        self, height: torch.Tensor, axial_rate: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        if not self.timed:
+            return super()._retention_rates(height, axial_rate)
+        # Passive slip can exceed 2 um per policy sample. Leave enough
+        # authority to move in either direction near the seat. No motion
+        # is requested unless the policy supplies a nonzero action.
+        entry = torch.sigmoid((height - self.parts.travel - 0.0001) / 0.00004)
+        near = torch.sigmoid((height - 0.0001) / 0.00006)
+        axial = 0.000007 + 0.000009 * near + 0.000044 * entry
+        rotary = 0.0004 + 0.0446 * torch.sigmoid((2 * pi - self.turn - 0.68) / 0.115)
+        return axial, rotary
 
     def _observation_phase(self, clock: torch.Tensor) -> torch.Tensor:
         if self.persistence:
@@ -247,6 +345,12 @@ class P0Nut(PerturbedAssembly):
             rel, yaw = self._relative_pose(state, pos, mat)
             zeros = torch.zeros_like(yaw[:, None])
             fresh = torch.cat((rel, zeros, yaw[:, None], zeros, zeros), 1)
+            if self.timed:
+                self._deadline = (
+                    fresh.new_zeros((len(fresh), 2))
+                    if reset_mask is None
+                    else torch.where(reset_mask[:, None], 0.0, self._deadline)
+                )
             self._motion = (
                 fresh
                 if reset_mask is None
@@ -255,29 +359,53 @@ class P0Nut(PerturbedAssembly):
 
     def _extra_checkpoint_tensors(self):
         extra = super()._extra_checkpoint_tensors()
+        if self.timed:
+            extra = (*extra, self._deadline)
         return (*extra, self._motion) if self.persistence else extra
 
     def _restore_extra_checkpoint_tensors(self, extra):
         if self.persistence:
             extra, self._motion = extra[:-1], extra[-1]
+        if self.timed:
+            extra, self._deadline = extra[:-1], extra[-1]
         super()._restore_extra_checkpoint_tensors(extra)
 
     def detach_state(self) -> torch.Tensor:
         """End the velocity filter's gradient history at the rollout boundary."""
+        if self.timed:
+            self._deadline = self._deadline.detach()
         if self.persistence:
             self._motion = self._motion.detach()
         return super().detach_state()
 
+    def _applied_pulse(self) -> torch.Tensor:
+        if not self.timed:
+            return super()._applied_pulse()
+        # _step_wrench has already logged this substep. Keep the old 80 ms
+        # impulse by weighting the final partially covered physics step.
+        return self._pulse * self._pulse_weights[len(self.loads) - 1]
+
     def _action_to_ctrl(self, action):
+        if self.timed:
+            age = self._step_count + 1 - self.plan[:, 1]
+            remaining = 0.08 / self.dt - self.control_substeps * age
+            ticks = torch.arange(self.control_substeps, device=action.device)
+            self._pulse_weights = (
+                remaining[None, :, None] - ticks[:, None, None]
+            ).clamp(0, 1)
+
         # Compare the measured spindle angle to the turn accumulated inside
         # the thread. Above the entrance, a large phase lead can put the nut
         # on the opposite flank. At 40 degrees this is 0.22 mm of M16 lead.
         # Reduce the rate smoothly in that regime, leaving both directions
         # available. Zero input never advances the spindle.
         clearance = self._phys_state[:, self.j + 2] - self.goal[2] - self.parts.travel
-        free = torch.sigmoid((clearance - 0.0001) / 0.000025)
+        # At the lower policy rate the spindle can build more lead before
+        # the next observation. Begin slowing earlier at the thread entrance.
+        width, threshold = (0.00004, 26) if self.timed else (0.000025, 40)
+        free = torch.sigmoid((clearance - 0.0001) / width)
         lead_deg = (self._phys_state[:, self.arm_dof] - self.turn).abs() * 180 / pi
-        gain = 1 - 0.95 * torch.sigmoid((lead_deg - 40) / 3) * free
+        gain = 1 - 0.95 * torch.sigmoid((lead_deg - threshold) / 3) * free
         drive = torch.cat(
             (action[:, :3], action[:, 3:4] * gain[:, None], action[:, 4:]), 1
         )
@@ -319,7 +447,10 @@ class P0Nut(PerturbedAssembly):
                 1,
             )
             old = torch.cat((self._motion[:, 3:4], self._motion[:, 5:]), 1)
-            rates = torch.lerp(old, increment, 1 / 16)
+            hz = 15 if self.timed else 100
+            # Match the time constant of the 100 Hz velocity estimate.
+            decay = 1 - exp(log1p(-1 / 16) * 100 / hz) if self.timed else 1 / 16
+            rates = torch.lerp(old, increment, decay)
             self._motion = torch.cat(
                 (rel, rates[:, :1], tool_yaw[:, None], rates[:, 1:]), 1
             )
@@ -330,8 +461,8 @@ class P0Nut(PerturbedAssembly):
                 load=self.load.detach(),
                 limit=self.limit.detach(),
                 command=self.command.detach(),
-                relative_velocity_z_mps=(100 * rates[:, 0]).detach(),
-                carrier_velocity_z_mps=(100 * rates[:, 1]).detach(),
+                relative_velocity_z_mps=(hz * rates[:, 0]).detach(),
+                carrier_velocity_z_mps=(hz * rates[:, 1]).detach(),
             )
         hand = int(self.mj_model.jnt_bodyid[self.arm_dof])
         carrier = int(self.mj_model.jnt_bodyid[self.j])
@@ -351,6 +482,7 @@ class P0Nut(PerturbedAssembly):
         tcp = xpos[:, hand] + 0.1029 * xmat[:, hand, :, 2]
         spindle_error = self.command[:, 1] - next_state[:, self.arm_dof]
         score = factory_score
+        measured_cost = torch.zeros_like(factory_score)
         if self.sensed:
             load = torch.stack(self.loads).amax(0)
             pos_error = (
@@ -359,12 +491,18 @@ class P0Nut(PerturbedAssembly):
                 - tcp
             )
             tracking = pos_error.norm(dim=1) / 0.02 + spindle_error.abs() / 0.097
-            score = (
-                score
-                - 0.001 * tracking
-                - 0.1 * (action - prev_action).norm(dim=1)
-                - 0.05 * (load - self.limit).relu()
-            )
+            # The instantiated v3 ForgeNutThread task inherits the zero
+            # action-difference coefficient through its NutThread parent.
+            if self.timed:
+                measured_cost = 0.001 * tracking + 0.05 * (load - self.limit).relu()
+                score = score - measured_cost
+            else:
+                score = (
+                    score
+                    - 0.001 * tracking
+                    - 0.1 * (action - prev_action).norm(dim=1)
+                    - 0.05 * (load - self.limit).relu()
+                )
         info.update(
             isaac_valid=valid,
             isaac_success=valid
@@ -379,6 +517,35 @@ class P0Nut(PerturbedAssembly):
             servo_error_m=(tcp[:, 2] - self.goal[2] - self.command[:, 0]).detach(),
             spindle_error_rad=spindle_error.detach(),
         )
+        if self.timed:
+            height = next_state[:, self.j + 2] - self.goal[2]
+            error = 0.5 * (height + 0.00035 - (0.375 * pitch - base[:, 2]))
+            deadline, self._deadline, forecast = _timed_objective(
+                step_count,
+                self._deadline,
+                valid,
+                factory_score,
+                base,
+                yaw,
+                pitch,
+                error,
+                self.turn,
+                self._motion[:, 5],
+                (info["error_mm"] / 0.65).square(),
+            )
+            # Charge tracking, overload and peak penetration
+            # regardless of eligibility. Never gate these costs on success.
+            contact = torch.stack(self.pen).amax(0)
+            risk = torch.nn.functional.softplus((contact - 0.0006) / 0.00005)
+            cost = measured_cost + 0.05 * risk + 0.06 * (self.peak >= 0.0008)
+            info.update(
+                seating_error_m=error.detach(),
+                forecast_error_m=forecast.detach(),
+                deadline_reward=deadline.detach(),
+                deadline_cost=cost.detach(),
+                handover=self._deadline[:, 1].detach(),
+            )
+            return deadline - cost, terminated, truncated, info
         # Scale the larger legacy hold reward (about 60 at timeout) to the
         # order of the two binary Factory milestones.
         reward = score + 0.03 * retention

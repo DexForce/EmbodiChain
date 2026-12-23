@@ -6,6 +6,55 @@ build that includes `_pure_mujoco_forest_gpu`. Model preparation uses MuJoCo,
 NumPy and SciPy. Training uses the same Torch, TensorDict, Newton and Warp
 stack as the other differentiable tasks.
 
+## Time-aligned pin insertion and FORGE nut threading
+
+Use the prepared assets and ordered contact setup described below. Run both
+methods with the same scene and sample budget. Choose a fresh output directory.
+
+```bash
+set -e
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+for task in pin forge_nut; do
+    envs=512
+    if [[ "$task" == forge_nut ]]; then envs=256; fi
+    for method in apg ppo; do
+        python -m examples.learning.diff_mujoco_rl.run_gradient_study \
+            --variant timed_assembly --task "$task" --method "$method" \
+            --seed 11 --num-envs "$envs" --eval-envs 256 --intervals 8 \
+            --steps 4194304 --out results/timed
+    done
+done
+```
+
+Both policies run at 15 Hz. The local free pin takes 134 physics steps at
+2010 Hz per decision, the CAD nut takes 67 at 1005 Hz. The controllers and
+contact models remain local approximations. The 80 ms disturbance preserves
+the impulse of the earlier controller. The nominal horizons are 150 and 450
+decisions. Isaac Lab v3.0.0 DirectRLEnv increments its counter before Factory
+tests the nominal horizon minus one. Report `isaac_timeout` at 149 or 449,
+and separately `reference_final` for the pin or `reference_450` for the nut.
+A post-deadline nut rollout to step 600 measures retention independently.
+The timed evaluator reports `endpoint_changes` and `both_endpoints_safe`.
+The latter combines both readings with the original local safety and hold tests.
+
+Nut training uses differences in a potential up to the deadline, bonuses at
+449 and 450 and a bounded extension gated by seating at 450. Safety costs
+remain active throughout. Pin training measures motion of the shaft in the
+moving gripper, margin above the rim, and collisions over all substeps.
+Its first-half reset curriculum is absent from evaluation.
+
+APG differentiates all dynamics within 16-decision segments. The nut update
+accumulates four such segments with frozen normalization. PPO collects 64
+decisions per update and tapers the adaptive learning-rate ceiling in the
+second half. Before a new batch, a drop exceeding two percentage points on
+timeout or joint success, or renewed pad collision after a clean validation,
+can restore the validation anchor with its optimizer and normalization.
+Recovery never rewinds the interaction budget. Compare raw final policies
+and validation-selected policies separately. Selection uses safe success at
+both readings, then timeout success and fewer pad contacts. Only nominal
+validation data enter selection and recovery.
+
 ## Paired rigid assembly training
 
 Use the model preparation and ordered contact setup below. Set `LIFT_ASSETS`

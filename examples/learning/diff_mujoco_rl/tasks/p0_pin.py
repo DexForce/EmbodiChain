@@ -32,9 +32,27 @@ from .pin_model import pin_reference, pin_scene
 __all__ = ["P0Pin"]
 
 
-def _factory_xml(xml: str) -> str:
+# Small enough to respect the socket's 1 ms impedance time constant while
+# preserving a constant number of equal simulator steps per action.
+_PIN_SUBSTEPS = 134
+_PIN_DT = 1 / (15 * _PIN_SUBSTEPS)
+
+
+def _factory_xml(xml: str, *, timed: bool = False) -> str:
     """Match Factory's materials and closed finger drives on the existing MJCF."""
     root = ET.fromstring(xml)
+    if timed:
+        root.find("option").set("timestep", str(_PIN_DT))
+        # Preserve the three chamfered shaft rings through the convex-hull
+        # import. A half-facet rotation presents a flat face to each pad at
+        # reset, avoiding asymmetric impulses from balancing on two vertices.
+        rod = root.find('asset/mesh[@name="rod"]')
+        vertices = np.fromstring(rod.attrib["vertex"], sep=" ").reshape(3, 96, 3)
+        angle = np.pi / vertices.shape[1]
+        c, s = np.cos(angle), np.sin(angle)
+        vertices[:, :, :2] = vertices[:, :, :2] @ np.array([[c, s], [-s, c]])
+        rod.set("vertex", " ".join(map(str, vertices.ravel())))
+        rod.set("maxhullvert", str(vertices.size // 3))
     # PegInsert disables gravity on both moving assets. The socket is static.
     root.find("option").set("gravity", "0 0 0")
     for geom in root.findall(".//geom"):
@@ -98,12 +116,49 @@ def _factory_score(
     return valid, score(5, 4) + score(50, 2) + score(100, 0) + engaged + valid
 
 
+def _grip_cost(
+    slip_mm: torch.Tensor,
+    gap_mm: torch.Tensor,
+    depth_mm: torch.Tensor,
+    slew_mm: torch.Tensor,
+    pad_wall: torch.Tensor,
+    pad_force_n: torch.Tensor,
+) -> torch.Tensor:
+    """Price measured slip and rim approach before a real pad collision.
+
+    Bound the slip terms to keep a stalled shaft worth recovering. The
+    clearance proxy measures distance above the mouth plane, while the
+    independent collision flag uses every solver substep and actual wall IDs.
+    """
+    lateral = slip_mm[:, :2].square().sum(1)
+    axial = slip_mm[:, 2].square()
+    slew = slew_mm.square().sum(1)
+    # During free approach the pads are still settling around the shaft.
+    # Ramp in grip feedback over the mouth, keeping the collision cost active.
+    engagement = torch.sigmoid(depth_mm / 0.27)
+    inserted = torch.sigmoid((depth_mm - 1) / 0.3)
+    clearance = torch.sigmoid((0.12 - gap_mm.amin(1)) / 0.03)
+    collision = pad_wall * (1.0 + 0.25 * torch.tanh(pad_force_n / 2))
+    return (
+        engagement
+        * (0.20 * axial / (0.35**2 + axial) + 0.15 * lateral / (0.20**2 + lateral))
+        + 0.05 * inserted * slew / (0.04**2 + slew)
+        + 0.55 * clearance
+        + collision
+    )
+
+
 class _FactoryScene(DiffMuJoCoBaseEnv):
     """Adapt the scene before solver construction and friction replication."""
 
     def __init__(self, *, xml: str, **kwargs: Any) -> None:
         self.obs_dim += 6
-        super().__init__(xml=_factory_xml(xml), gravity=(0.0, 0.0, 0.0), **kwargs)
+        if self.timed:
+            self.obs_dim += 5
+            kwargs.update(dt=_PIN_DT, control_substeps=_PIN_SUBSTEPS)
+        super().__init__(
+            xml=_factory_xml(xml, timed=self.timed), gravity=(0.0, 0.0, 0.0), **kwargs
+        )
 
 
 class P0Pin(StudyPin, _FactoryScene):
@@ -125,12 +180,19 @@ class P0Pin(StudyPin, _FactoryScene):
     It changes only reset poses and the matching command, never the controller.
     Use zero for evaluation. Contact diagnostics use the original collisions.
 
+    With timed=True each of 150 actions spans 1/15 second. The last five
+    observations are the pin center's displacement in the moving grip frame
+    since reset (positive Z towards the palm) and the two pad clearances
+    above the socket rim, all in mm. No pose or force feedback is injected
+    into the control targets.
+
     The isaac_valid info entry is the instantaneous Isaac Lab v3.0.0 PegInsert
     criterion. The isaac_success entry scores it at timeout and success keeps the
     original eight-tick strict criterion. The isaac_reward entry excludes the
     optional tip alignment term. Friction factors cycle by world index.
     """
 
+    timed = False
     clearance = False
     curriculum_steps = 0
 
@@ -146,7 +208,13 @@ class P0Pin(StudyPin, _FactoryScene):
         refinement: bool = False,
         clearance: bool = False,
         curriculum_steps: int = 0,
+        timed: bool = False,
     ) -> None:
+        if timed and not (clearance and refinement and align_tip):
+            raise ValueError(
+                "Timed insertion requires refinement, clearance and tip alignment"
+            )
+        self.timed = timed
         if curriculum_steps < 0 or (curriculum_steps and not clearance):
             raise ValueError(
                 "Pin curriculum requires clearance and a nonnegative budget"
@@ -188,6 +256,25 @@ class P0Pin(StudyPin, _FactoryScene):
         self.knots = self.initial.new_tensor(_upright_knots(intervals))
         self.filtered = torch.zeros_like(self._prev_action)
         self.origin = self.filtered[:, :2].clone()
+        if timed:
+            self._pad_half = self.initial.new_tensor(self.mj_model.geom_size[34:36])
+            self._grip_origin = self._prev_action[:, :3].clone()
+
+    def _grip_geometry(self, state: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return pin in the moving grip frame and lowest pad heights in mm."""
+        pos, rot = self.fk.forward(state[:, : self.nq])
+        left, right = self.fk.geom_bodyid[34:36]
+        body_pos = torch.stack((pos[:, left], pos[:, right]), dim=1)
+        body_rot = torch.stack((rot[:, left], rot[:, right]), dim=1)
+        centers = body_pos + (body_rot @ self.fk.geom_pos[34:36, :, None]).squeeze(-1)
+        box_rot = body_rot @ self.fk.geom_mat[34:36]
+        extent = (box_rot[:, :, 2].abs() * self._pad_half).sum(-1)
+        gap = centers[:, :, 2] - extent - self.target[2]
+        # Local pad Z points down. Report the shaft relative to the midpoint
+        # in a frame whose axes coincide with world XYZ at nominal reset.
+        rel = state[:, 9:12] - centers.mean(1)
+        local = (rel[:, None, :] @ box_rot[:, 0]).squeeze(1)
+        return 1000 * torch.cat((local[:, :1], -local[:, 1:]), 1), 1000 * gap
 
     def _start_feed_mm(self) -> float:
         # The bottom starts 2 mm above the mouth. Start 40 um into the
@@ -220,6 +307,13 @@ class P0Pin(StudyPin, _FactoryScene):
                 self.feed = torch.full_like(self.feed, feed)
             else:
                 self.feed = torch.where(reset_mask, feed, self.feed)
+        if self.timed:
+            baseline, _ = self._grip_geometry(self._phys_state.detach())
+            self._grip_origin = (
+                baseline
+                if reset_mask is None
+                else torch.where(reset_mask[:, None], baseline, self._grip_origin)
+            )
         # In the paired precision reset the hand follows only the Y offset.
         y = self._phys_state[:, 10].detach()
         origin = torch.stack((torch.zeros_like(y), y), dim=1)
@@ -231,9 +325,13 @@ class P0Pin(StudyPin, _FactoryScene):
             self.filtered = torch.where(reset_mask[:, None], 0.0, self.filtered)
 
     def _extra_checkpoint_tensors(self):
-        return (*super()._extra_checkpoint_tensors(), self.origin, self.filtered)
+        extra = (*super()._extra_checkpoint_tensors(), self.origin, self.filtered)
+        return (*extra, self._grip_origin) if self.timed else extra
 
     def _restore_extra_checkpoint_tensors(self, extra):
+        if self.timed:
+            self._grip_origin = extra[-1].detach()
+            extra = extra[:-1]
         super()._restore_extra_checkpoint_tensors(extra[:-2])
         self.origin, self.filtered = extra[-2:]
 
@@ -258,9 +356,11 @@ class P0Pin(StudyPin, _FactoryScene):
         return ctrl.clamp(self.ranges[:, 0], self.ranges[:, 1])
 
     def _obs(self, x, feed, t, prev):
-        return torch.cat(
-            (super()._obs(x, feed, t, prev), self.filtered, self.origin * 1000), 1
-        )
+        fields = (super()._obs(x, feed, t, prev), self.filtered, self.origin * 1000)
+        if self.timed:
+            relative, gap = self._grip_geometry(x)
+            fields += (relative - self._grip_origin, gap)
+        return torch.cat(fields, 1)
 
     def _load_metrics(self, samples: torch.Tensor) -> dict[str, torch.Tensor]:
         if not self.clearance:
@@ -310,11 +410,37 @@ class P0Pin(StudyPin, _FactoryScene):
                 center = ((st[:, 9:11] - self.target[:2]) * 1000).square().sum(1)
                 alignment = 1 / (1 + radial / 0.257**2 + center / 0.6**2)
                 reward = reward + 0.55 * torch.sigmoid((depth + 0.5) / 1.5) * alignment
+                if self.timed:
+                    # Separate a wide pre-contact approach signal from the
+                    # smooth margin for the original strict 24 mm threshold.
+                    reward = reward + 0.35 * torch.sigmoid((depth + 1.5) / 0.6)
+                    reward = reward + 0.45 * torch.sigmoid((depth - 24.08) / 0.12)
         return reward
 
     def step(self, action: torch.Tensor) -> tuple:
         """Report both pre-reset verdicts and the unshaped Factory score."""
+        previous = self.filtered
         obs, reward, term, tr, info = super().step(action)
+        if self.timed:
+            # Use pre-reset fields even on a timeout. Packed contact diagnostics
+            # are detached; the FK margin and slip keep their physical gradients.
+            final = info["terminal_observation"]
+            slip, gap = final[:, -5:-2], final[:, -2:]
+            slew = 0.6 * (final[:, 46:48] - previous[:, :2])
+            cost = _grip_cost(
+                slip,
+                gap,
+                info["height"] * 1000,
+                slew,
+                info["pad_wall"],
+                info["pad_wall_n"],
+            )
+            reward = reward - cost
+            info.update(
+                grip_slip_mm=slip.detach(),
+                pad_clearance_mm=gap.detach(),
+                grip_cost=cost.detach(),
+            )
         info.update(
             isaac_valid=self._isaac_valid,
             isaac_success=self._isaac_valid & tr,

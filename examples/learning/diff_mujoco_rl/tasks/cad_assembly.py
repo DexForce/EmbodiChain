@@ -217,6 +217,14 @@ class CADAssembly(DiffMuJoCoBaseEnv):
     force_grad = True
     load_feedback = False
 
+    def _control_timing(self) -> tuple[float, int]:
+        return 0.001 / self._ticks_per_ms, 10 * self._ticks_per_ms
+
+    def _retention_rates(
+        self, height: torch.Tensor, axial_rate: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        return _seating_rates(height, self.turn, axial_rate)
+
     def __init__(
         self,
         task: str,
@@ -263,11 +271,12 @@ class CADAssembly(DiffMuJoCoBaseEnv):
         self.obs_dim = 2 * self.j + 13 + 3 + 3 + 5 + 1 + 4 + int(self.sensed) * 2
         if self.r9 or self.profiled:
             self.obs_dim += 6
+        dt, substeps = self._control_timing()
         super().__init__(
             xml=assembly_scene(arm, self.rotary),
             num_envs=num_envs,
-            dt=0.001 / self._ticks_per_ms,
-            control_substeps=10 * self._ticks_per_ms,
+            dt=dt,
+            control_substeps=substeps,
             max_episode_steps=ASSEMBLY_TASKS[task],
             nconmax=32,
             njmax=160,
@@ -437,7 +446,7 @@ class CADAssembly(DiffMuJoCoBaseEnv):
             da = 0.003 + 0.042 * slow_yaw
             if self.retention:
                 measured_z = self._phys_state[:, self.j + 2] - self.goal[2]
-                dz, da = _seating_rates(measured_z, self.turn, dz)
+                dz, da = self._retention_rates(measured_z, dz)
             drive_z = dz * action[:, 2]
             drive_angle = da * action[:, 3]
             if self.retention:

@@ -279,3 +279,89 @@ def test_persistence_gradients_allow_correction_on_both_sides() -> None:
     assert torch.autograd.gradcheck(
         score, (e, v, z, spin), eps=1e-10, atol=0.0001, rtol=0.0001
     )
+
+
+def test_timed_policy_period_preserves_impulse_and_corrective_authority() -> None:
+    env = _nut(2)
+    env.timed = True
+    env.dt, env.control_substeps = env._control_timing()
+    assert env.dt * env.control_substeps * 450 == pytest.approx(30.0)
+    assert env.dt <= 0.001
+    env._phys_state = torch.zeros(2, 33)
+    env._phys_state[:, 12] = env.goal[2] - 0.0003
+    env.turn.fill_(2 * pi)
+    env.plan = torch.tensor([[2, 120, -1, 1, 0], [3, 120, 1, 1, 0]])
+    env.strength = 2.0
+    env.refs = torch.zeros(83, 7)
+    env.correction = torch.zeros(83, 3, 7)
+    env.ctrl_range = torch.tensor([[-9.0, 9.0]]).expand(10, -1)
+    pulse = torch.zeros(2, 6)
+    for step in range(118, 128):
+        env._step_count = torch.full((2,), step)
+        env._action_to_ctrl(torch.zeros(2, 5))
+        env.loads = []
+        for _ in range(env.control_substeps):
+            env.loads.append(torch.zeros(2))
+            pulse += env.dt * env._applied_pulse()
+    # Both physical pulses last 80 ms, including the fractional final substep.
+    torch.testing.assert_close(pulse[0, 2], torch.tensor(-3.0 * 0.08))
+    torch.testing.assert_close(pulse[1, 5], torch.tensor(0.036 * 0.08))
+    assert not env.command.any()
+    a = torch.zeros(2, 5)
+    a[:, 2] = torch.tensor([1.0, -1.0])
+    env._action_to_ctrl(a.requires_grad_())
+    assert env.command[0, 0] < -3e-6 and env.command[1, 0] > 3e-6
+    grad = torch.autograd.grad(env.command[:, 0].sum(), a)[0]
+    assert (grad[:, 2] < 0).all()
+
+
+def test_timed_reward_cannot_replace_ontime_success_by_late_seating() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.p0_nut import (
+        _factory_terms,
+        _timed_objective,
+    )
+
+    def score(z, memory, step):
+        zero = torch.zeros_like(z)
+        base = torch.stack((zero, zero, z + 0.001), dim=1)
+        yaw = zero - 0.5
+        pitch = zero + 0.002
+        valid, factory, _ = _factory_terms(base, torch.zeros_like(base), yaw, pitch)
+        return _timed_objective(
+            zero + step,
+            memory,
+            valid,
+            factory,
+            base,
+            yaw,
+            pitch,
+            z + 0.0003,
+            zero + 2 * pi,
+            zero,
+            zero,
+        )[:2]
+
+    # Every row passes the local depth test at 450, but the second is too
+    # shallow for Factory. Both have exactly the same pose from 451 onwards.
+    z = torch.tensor([-0.00030, -0.00022], dtype=torch.float64)
+    state = z.new_zeros((2, 2))
+    first, state = score(z, state, 449)
+    last, state = score(z, state, 450)
+    hold, _ = score(z.new_full((2,), -0.0003), state, 451)
+    assert first[0] > first[1]
+    assert last[0] > last[1] + 60
+    assert 0 <= hold[1] < hold[0]
+    assert 150 * hold.max() <= 16
+    assert first[0] + last[0] > first[1] + last[1] + 150 * hold[1]
+
+    # Check the true derivative through the transition to the extension.
+    h = torch.tensor([-0.00039, -0.000235], dtype=z.dtype, requires_grad=True)
+
+    def pair(height):
+        before, saved = score(height, torch.zeros_like(state), 450)
+        after, _ = score(z, saved, 451)
+        return before + after
+
+    gradient = torch.autograd.grad(pair(h).sum(), h)[0]
+    assert gradient[0] > 0 > gradient[1]
+    assert torch.autograd.gradcheck(pair, (h,), eps=1e-10, atol=0.001, rtol=1e-5)

@@ -124,7 +124,10 @@ class PerturbedAssembly(CADAssembly):
         self._pulse[:, 5] = active * (mode == 3) * 0.018
         return super()._action_to_ctrl(action)
 
+    def _applied_pulse(self) -> torch.Tensor:
+        return self._pulse
+
     def _step_wrench(self, phys_state):
         wrench = super()._step_wrench(phys_state)
-        wrench[:, -1, :] += self._pulse
+        wrench[:, -1, :] += self._applied_pulse()
         return wrench

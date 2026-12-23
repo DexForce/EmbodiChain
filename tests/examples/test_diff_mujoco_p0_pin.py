@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from types import SimpleNamespace
 
 import numpy as np
@@ -241,3 +242,115 @@ def test_pin_entry_bonus_tracks_actual_bottom_without_request_or_force_labels() 
     jac = torch.autograd.grad(bonus.sum(), state)[0]
     assert (jac[:, 11] < 0).all() and jac[1, 9] < 0
     assert torch.equal(reward, env._control_reward(state, state, a + 1, a, con + 1))
+
+
+def test_timed_pin_moving_grip_frame_clearance_and_reset() -> None:
+    env = _pin_probe()
+    env.timed = env.record_pin_geoms = env.clearance = True
+    env.adjoint.last_contact_geoms = torch.full((2, 1, 2), -1.0)
+    # Two independent pad boxes with different tilts. Use the world positions
+    # of all vertices as an independent reference for the rim clearance.
+    pad = torch.tensor([[0.47, -0.008, 0.0401], [0.47, 0.008, 0.0401]])
+    rotations = Rotation.from_euler("x", [[180.0], [178.0]], degrees=True).as_matrix()
+    rot = torch.tensor(rotations, dtype=torch.float32)
+    env._pad_half = torch.tensor([[0.011, 0.004, 0.015]]).expand(2, 3)
+
+    def forward(q: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        # Joint 0 translates the entire grip. The pin stays a free body.
+        offset = torch.stack((q[:, 0], q[:, 0] * 0, q[:, 0] * 0), 1)
+        return pad + offset[:, None], rot.expand(len(q), -1, -1, -1)
+
+    env.fk = SimpleNamespace(
+        forward=forward,
+        geom_bodyid=[0] * 35 + [1],
+        geom_pos=torch.zeros(36, 3),
+        geom_mat=torch.eye(3).expand(36, -1, -1),
+    )
+    env._reset_task_buffers(None)
+    env._phys_state[:, 0] += 0.0002
+    env._phys_state[:, 9] += 0.0002
+    env._phys_state[:, 11] += 0.0003
+    env._step_count[:] = torch.tensor([149, 0])
+    initial = env.detach_state()
+    assert initial.shape == (2, 57)
+    torch.testing.assert_close(
+        initial[:, -5:-2], torch.tensor([[0.0, 0.0, 0.3]]).expand(2, -1)
+    )
+    signs = np.asarray(np.unravel_index(np.arange(8), (2, 2, 2))).T * 2 - 1
+    corners = signs * np.array([0.011, 0.004, 0.015])
+    expected = 1000 * (
+        0.0401 + (corners @ rotations.transpose(0, 2, 1))[:, :, 2].min(1) - 0.025
+    )
+    np.testing.assert_allclose(initial[0, -2:].numpy(), expected, atol=1e-5)
+
+    saved = env.capture_checkpoint_state()
+    a = torch.zeros(2, 4, requires_grad=True)
+    live, _, _, done, info = env.step(a)
+    assert done.tolist() == [True, False]
+    assert not live[0, -5:-2].any()
+    torch.testing.assert_close(live[1, -5:], initial[1, -5:])
+    torch.testing.assert_close(info["grip_slip_mm"], initial[:, -5:-2])
+    assert not env.detach_state().requires_grad
+    torch.testing.assert_close(env.restore_checkpoint_state(*saved), initial)
+
+
+def test_timed_grip_cost_guides_recovery_before_contact() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.p0_pin import _grip_cost
+
+    slip = torch.tensor([[0.0, 0.0, 0.3]] * 3, requires_grad=True)
+    gap = torch.tensor([[0.10, 0.25]] * 3, requires_grad=True)
+    cost = _grip_cost(
+        slip,
+        gap,
+        torch.full((3,), 24.0),
+        torch.zeros(3, 2),
+        torch.tensor([False, True, True]),
+        torch.tensor([0.0, 0.0, 4.0]),
+    )
+    assert cost[0] < cost[1] < cost[2]
+    dz, dg = torch.autograd.grad(cost.sum(), (slip, gap))
+    assert (dz[:, 2] > 0).all()
+    assert (dg[:, 0] < 0).all() and not dg[:, 1].any()
+
+
+def test_timed_peg_retains_chamfer_and_faces_both_pads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from examples.learning.diff_mujoco_rl.tasks import pin_model
+    from examples.learning.diff_mujoco_rl.tasks.p0_pin import _factory_xml
+
+    # Use the actual shaft and socket builders without the Panda asset.
+    monkeypatch.setattr(
+        pin_model,
+        "build",
+        lambda robot: (
+            "<mujoco><option/><default><geom/></default>"
+            '<worldbody><body name="cube"/></worldbody></mujoco>'
+        ),
+    )
+    scene = pin_model.pin_scene()
+    old = ET.fromstring(_factory_xml(scene))
+    timed = ET.fromstring(_factory_xml(scene, timed=True))
+    rod = timed.find("asset/mesh")
+    assert old.find("asset/mesh").get("maxhullvert") is None
+    assert rod.get("maxhullvert") == "288"
+    assert 150 * 134 * float(timed.find("option").get("timestep")) == pytest.approx(10)
+    assert [g.attrib for g in timed.findall("worldbody/geom")] == [
+        g.attrib for g in old.findall("worldbody/geom")
+    ]
+    vertices = np.fromstring(rod.get("vertex"), sep=" ").reshape(3, 96, 3)
+    original = np.fromstring(old.find("asset/mesh").get("vertex"), sep=" ").reshape(
+        3, 96, 3
+    )
+    np.testing.assert_array_equal(vertices[..., 2], original[..., 2])
+    np.testing.assert_allclose(
+        np.linalg.norm(vertices[..., :2], axis=2),
+        np.linalg.norm(original[..., :2], axis=2),
+        rtol=1e-12,
+    )
+    # Each opposing pad at ±Y should rest on a whole shaft facet.
+    for sign in (-1, 1):
+        y = sign * vertices[-1, :, 1]
+        face = vertices[-1, np.isclose(y, y.max(), atol=1e-14, rtol=0)]
+        assert len(face) == 2
+        assert abs(face[:, 0].sum()) < 1e-14

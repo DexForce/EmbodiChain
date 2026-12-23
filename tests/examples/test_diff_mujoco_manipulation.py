@@ -1591,3 +1591,59 @@ def test_guarded_pin_exploration_and_batch_boundaries() -> None:
         floor = _pin_exploration(torch.zeros(4), fraction)
         assert floor[2].item() == pytest.approx(expected)
         assert 0 < floor[0] < floor[2]
+
+
+@pytest.mark.no_sim
+def test_timed_endpoints_and_ppo_recovery() -> None:
+    """A last-frame correction must not become a native timeout success."""
+    from examples.learning.diff_mujoco_rl.run_gradient_study import (
+        _ppo_decay,
+        _regressed,
+        _timed_metrics,
+        _validation_rank,
+    )
+
+    reference = np.ones((600, 4), bool)
+    reference[448, 0] = False
+    reference[449, 1] = False
+    valid = np.ones_like(reference)
+    valid[590, 2] = False
+    report = _timed_metrics(
+        dict(
+            isaac_valid=reference, seat_valid=valid, load_limit_n=np.ones((600, 4, 2))
+        ),
+        False,
+    )
+    assert report == dict(isaac_timeout=3, endpoint_changes=2, both_endpoints_safe=1)
+    pin = reference[:150].copy()
+    pin[148, 1] = False
+    pad = np.zeros_like(pin)
+    pad[12, 2] = True
+    report = _timed_metrics(
+        dict(
+            isaac_valid=pin,
+            trace=np.ones((150, 4, 9)),
+            pad_wall=pad,
+            pad_grip=np.ones_like(pin),
+        ),
+        True,
+    )
+    assert report == dict(isaac_timeout=3, endpoint_changes=1, both_endpoints_safe=2)
+    best = dict(
+        isaac_timeout=248, joint_hits=248, both_endpoints_safe=248, pad_wall_scenes=0
+    )
+    regressed = dict(
+        best,
+        isaac_timeout=202,
+        joint_hits=179,
+        both_endpoints_safe=179,
+        pad_wall_scenes=23,
+    )
+    assert _regressed(regressed, best, 256) and _validation_rank(
+        regressed
+    ) < _validation_rank(best)
+    assert _regressed(dict(best, pad_wall_scenes=1), best, 256)
+    assert not _regressed(dict(best, isaac_timeout=245), best, 256)
+    assert [_ppo_decay(v) for v in (0, 0.5, 0.75, 1)] == pytest.approx(
+        [1, 1, 0.55, 0.1]
+    )

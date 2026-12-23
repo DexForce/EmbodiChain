@@ -373,6 +373,8 @@ def run_benchmark(
     checkpoint_callback: Callable[[nn.Module, Any], None] | None = None,
     ppo_continue: Callable[[int, nn.Module], bool] | None = None,
     gradient_callback: Callable[[dict[str, float]], None] | None = None,
+    ppo_before_batch: Callable[[int, PPO], None] | None = None,
+    ppo_after_batch: Callable[[int, dict[str, float]], None] | None = None,
     before_update: Callable[[int, DifferentiableTrainer], None] | None = None,
     stop_at_steps: int | None = None,
 ) -> dict[str, Any]:
@@ -383,7 +385,9 @@ def run_benchmark(
     callback gets the policy and any external observation normalizer.
     For compute-matched controls, ppo_continue can sample additional whole
     batches after the fixed-budget evaluation. It owns extension snapshots.
-    Early stopping at a validation boundary preserves the full LR schedule.
+    The PPO hooks run before collection and after optimization, respectively.
+    Their step counts refer to completed transitions. Early stopping at a
+    validation boundary preserves the full LR schedule.
     """
     actor_sched = critic_sched = None
     limit = cfg.total_steps if stop_at_steps is None else stop_at_steps
@@ -496,6 +500,8 @@ def run_benchmark(
         while env_steps < limit or (
             ppo_continue is not None and ppo_continue(env_steps, policy)
         ):
+            if ppo_before_batch is not None:
+                ppo_before_batch(env_steps, algo)
             rollout = buffer.start_rollout()
             rollout = collector.collect(num_steps=rollout_steps, rollout=rollout)
             buffer.add(rollout)
@@ -504,6 +510,8 @@ def run_benchmark(
                 auxiliary_update(policy, None)
             upd += 1
             env_steps += batch_total
+            if ppo_after_batch is not None:
+                ppo_after_batch(env_steps, train_m)
             if env_steps > cfg.total_steps and ppo_continue is not None:
                 continue
             if env_steps >= next_eval or env_steps >= cfg.total_steps:

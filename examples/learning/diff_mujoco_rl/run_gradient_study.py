@@ -19,6 +19,8 @@
 
 from __future__ import annotations
 import argparse
+import copy
+import math
 import hashlib
 import json
 import os
@@ -61,6 +63,7 @@ def _threaded(args):
         "paired_assembly",
         "refined_assembly",
         "guarded_assembly",
+        "timed_assembly",
     ) and args.task in (
         "nut",
         "forge_nut",
@@ -69,7 +72,7 @@ def _threaded(args):
 
 def _study_horizon(args: argparse.Namespace) -> int:
     if (
-        args.variant == "guarded_assembly"
+        args.variant in ("guarded_assembly", "timed_assembly")
         and args.task == "pin"
         and args.method == "ppo"
     ):
@@ -85,6 +88,57 @@ def _pin_exploration(std: torch.Tensor, fraction: float) -> torch.Tensor:
     return std.new_tensor((lateral, lateral, axial, lateral))
 
 
+def _ppo_decay(fraction: float) -> float:
+    """Leave exploration intact for half the budget, then taper the LR cap."""
+    t = min(1.0, max(0.0, 2 * fraction - 1))
+    return 0.1 + 0.9 * (1 - t * t * (3 - 2 * t))
+
+
+def _regressed(current: dict, best: dict, count: int) -> bool:
+    """Check a two-percentage-point drop or the return of pad collisions."""
+    return any(
+        best[k] - current[k] > 0.02 * count for k in ("isaac_timeout", "joint_hits")
+    ) or (best.get("pad_wall_scenes", 0) == 0 and current.get("pad_wall_scenes", 0) > 0)
+
+
+def _validation_rank(row: dict) -> tuple[int, int, int]:
+    """Prioritize both the native timeout and safe completion on the same rows."""
+    return (
+        row["both_endpoints_safe"],
+        row["isaac_timeout"],
+        -row.get("pad_wall_scenes", 0),
+    )
+
+
+def _timed_metrics(archive: dict, pin: bool) -> dict[str, int]:
+    """Report the v3.0.0 timeout and the nominal full duration separately.
+
+    DirectRLEnv increments episode_length_buf before Factory checks
+    max_episode_length - 1. Keep the extra local safety gates independent.
+    """
+    valid = archive["isaac_valid"]
+    horizon = 150 if pin else 450
+    if len(valid) != (150 if pin else 600):
+        raise ValueError("Incomplete timed evaluation")
+    timeout, full = valid[horizon - 2 : horizon]
+    if pin:
+        safe = (
+            (archive["trace"][-1, :, 3] > 0)
+            & archive["pad_grip"][-8:].all(0)
+            & ~archive["pad_wall"].any(0)
+        )
+    else:
+        pair = archive["load_limit_n"]
+        safe = archive["seat_valid"][442:].all(0) & (pair[..., 0] <= pair[..., 1]).all(
+            0
+        )
+    return dict(
+        isaac_timeout=int(timeout.sum()),
+        endpoint_changes=int((timeout != full).sum()),
+        both_endpoints_safe=int((timeout & full & safe).sum()),
+    )
+
+
 def _fingerprint(module: torch.nn.Module) -> str:
     h = hashlib.sha256()
     for t in module.state_dict().values():
@@ -97,11 +151,17 @@ def _run(args, train, ev, folder):
     holdout = (
         (1400120 if args.gear_brake else 1400119) if args.variant == "r14" else HELD_OUT
     )
-    if args.variant in ("paired_assembly", "refined_assembly", "guarded_assembly"):
+    if args.variant in (
+        "paired_assembly",
+        "refined_assembly",
+        "guarded_assembly",
+        "timed_assembly",
+    ):
         holdout = {
             "paired_assembly": 2000122,
             "refined_assembly": 2100122,
             "guarded_assembly": 2200122,
+            "timed_assembly": 2300122,
         }[args.variant]
     if args.gear_impulse:
         holdout = 1400121
@@ -116,6 +176,11 @@ def _run(args, train, ev, folder):
         horizon = 32
     segment = 4 if method in ("short", "state_short") else horizon
     if args.variant in ("r11", "r12") and method == "short":
+        segment = 16
+    timed = args.variant == "timed_assembly"
+    if timed and method == "apg":
+        # Retain the update batch. Limit the graph spanning fine contact
+        # substeps, with a frozen normalizer across the accumulated segments.
         segment = 16
     cfg = runner.BenchConfig(
         task_name=args.task,
@@ -138,6 +203,7 @@ def _run(args, train, ev, folder):
             "paired_assembly",
             "refined_assembly",
             "guarded_assembly",
+            "timed_assembly",
         ),
         ppo_horizon=horizon,
         apg_beta1=0.50 if args.gear_credit else 0.90,
@@ -152,13 +218,19 @@ def _run(args, train, ev, folder):
         out_dir=str(folder),
     )
     pin_ppo = (
-        args.variant == "guarded_assembly" and args.task == "pin" and method == "ppo"
+        args.variant in ("guarded_assembly", "timed_assembly")
+        and args.task == "pin"
+        and method == "ppo"
     )
     if pin_ppo:
         cfg.ppo_max_lr = 5e-4
         cfg.ppo_desired_kl = 0.008
         cfg.ppo_minibatches = 8
         cfg.ppo_initial_std = 0.45
+    timed_ppo = timed and method == "ppo"
+    if timed_ppo and not pin_ppo:
+        cfg.ppo_max_lr = 1e-3
+        cfg.ppo_desired_kl = 0.01
     if args.gear_feedback and cfg.algo == "apg":
         # Keep the per-row guard for runaway contact adjoints. Ordinary
         # contributions are summed before the actor-wide norm clip at 1.
@@ -185,6 +257,18 @@ def _run(args, train, ev, folder):
         gear_feedback=args.gear_feedback,
         apg_beta1=cfg.apg_beta1 if cfg.algo == "apg" else None,
         training_episode_steps=train.max_episode_steps,
+        **(
+            dict(
+                control_hz=15,
+                physics_substeps=train.control_substeps,
+                reference_step=150 if args.task == "pin" else 450,
+                segment_discount=cfg.gamma,
+                scheduled_ppo=timed_ppo,
+                rollbacks=[],
+            )
+            if timed
+            else {}
+        ),
         controller=getattr(args, "controller", None),
         load_gradient=(
             method == "apg"
@@ -212,6 +296,7 @@ def _run(args, train, ev, folder):
                 "paired_assembly",
                 "refined_assembly",
                 "guarded_assembly",
+                "timed_assembly",
             )
             and cfg.algo == "apg"
             else None
@@ -318,6 +403,9 @@ def _run(args, train, ev, folder):
     def assess(policy, norm, name, seed):
         r = _evaluate(ev, policy, norm, seed, folder / f"{name}.npz")
         r["strict"] = r.get("opposed_hits", r["hits"])
+        if timed:
+            with np.load(folder / f"{name}.npz") as archive:
+                r.update(_timed_metrics(archive, args.task == "pin"))
         if args.task in INSERTIONS:
             with np.load(folder / f"{name}.npz") as values:
                 trace = values["trace"]
@@ -369,13 +457,20 @@ def _run(args, train, ev, folder):
         save(policy, obs_normalizer, f"val{i}", step)
         rows.append(r)
         _put(folder / f"val{i}.json", r)
-        if args.variant in ("refined_assembly", "guarded_assembly") and i > 0:
+        if (
+            args.variant in ("refined_assembly", "guarded_assembly", "timed_assembly")
+            and i > 0
+        ):
             # No test or disturbance data enters selection. Pick the first
             # trained policy attaining the best nominal validation count.
             key = "safe_hits" if args.task == "forge_nut" else "hits"
-            if args.variant == "guarded_assembly":
+            if args.variant in ("guarded_assembly", "timed_assembly"):
                 key = "joint_hits"
-            if i == 1 or r[key] > max(x[key] for x in rows[1:-1]):
+
+            def rank(row):
+                return _validation_rank(row) if timed else (row[key],)
+
+            if i == 1 or rank(r) > max(rank(x) for x in rows[1:-1]):
                 save(policy, obs_normalizer, "best_validation", step)
                 meta["selected_validation"] = i
         if step == args.steps:
@@ -418,6 +513,40 @@ def _run(args, train, ev, folder):
                     **(helper.metrics() if helper else {}),
                 ),
             )
+
+    anchor = None
+
+    def ppo_before_batch(completed: int, algo: runner.PPO) -> None:
+        nonlocal anchor
+        # Check the *previous* validation before drawing the next on-policy
+        # batch. Never swap a policy after its rollout or replace final scores.
+        interval = completed // cfg.eval_interval_steps
+        if completed and completed % cfg.eval_interval_steps == 0:
+            current = rows[interval]
+            if meta["selected_validation"] == interval:
+                anchor = copy.deepcopy((algo.policy.state_dict(), algo.state_dict()))
+                torch.save(anchor[1], folder / "best_optimizer.pt")
+            elif anchor is not None and completed >= args.steps // 2:
+                best = rows[meta["selected_validation"]]
+                if _regressed(current, best, args.eval_envs):
+                    algo.policy.load_state_dict(anchor[0])
+                    algo.load_state_dict(copy.deepcopy(anchor[1]))
+                    meta["rollbacks"].append(
+                        dict(after=interval, to=meta["selected_validation"])
+                    )
+                    _put(folder / "rollbacks.json", dict(events=meta["rollbacks"]))
+        factor = _ppo_decay(completed / args.steps)
+        rate = max(1e-5, cfg.ppo_max_lr * factor * 0.5 ** len(meta["rollbacks"]))
+        algo.cfg.maximum_learning_rate = rate
+        algo.cfg.desired_kl = cfg.ppo_desired_kl * (0.5 + 0.5 * factor)
+        for group in algo.optimizer.param_groups:
+            group["lr"] = min(group["lr"], rate)
+
+    def ppo_after_batch(completed: int, metrics: dict[str, float]) -> None:
+        if not all(math.isfinite(float(x)) for x in metrics.values()):
+            raise FloatingPointError(f"Nonfinite PPO update at {completed}")
+        with (folder / "updates.jsonl").open("a") as stream:
+            print(json.dumps(dict(steps=completed, **metrics)), file=stream)
 
     def before_update(index, trainer):
         if index not in (1, 32, 64, 96, 128, 192, 240):
@@ -506,6 +635,8 @@ def _run(args, train, ev, folder):
         cfg,
         evaluation_callback=evaluate,
         auxiliary_update=after_update,
+        ppo_before_batch=ppo_before_batch if timed_ppo else None,
+        ppo_after_batch=ppo_after_batch if timed_ppo else None,
         gradient_callback=record_gradients if revised else None,
         before_update=(
             before_update
@@ -565,8 +696,11 @@ def _paired_assembly(
     *,
     refinement: bool = False,
     guarded: bool = False,
+    timed: bool = False,
 ) -> CADAssembly | PandaPin:
     """Build the same physical model for all methods, with held-out nominal evaluation."""
+    if timed and not guarded:
+        raise ValueError("Timed tasks require guarded evaluation")
     if guarded and (task not in ("pin", "forge_nut") or not refinement):
         raise ValueError("Guarded training requires the refined pin or FORGE nut task")
     if task == "pin":
@@ -577,6 +711,7 @@ def _paired_assembly(
             seed=seed,
             refinement=refinement,
             clearance=guarded,
+            timed=timed,
             curriculum_steps=steps // 2 if guarded else 0,
             friction_scales=(1.0, 0.8, 0.9, 1.1) if steps else (1.0,),
         )
@@ -589,6 +724,7 @@ def _paired_assembly(
             seed=seed,
             refinement=refinement,
             persistence=guarded,
+            timed=timed,
             condition="mixed" if steps else "plain",
             curriculum_steps=steps,
         )
@@ -630,6 +766,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "paired_assembly",
             "refined_assembly",
             "guarded_assembly",
+            "timed_assembly",
             "baseline",
             "control",
             "reward",
@@ -783,13 +920,19 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "paired_assembly",
         "refined_assembly",
         "guarded_assembly",
+        "timed_assembly",
     ):
         parser.error("Gradient ablations require the complete revised task")
-    if args.variant in ("paired_assembly", "refined_assembly", "guarded_assembly"):
+    if args.variant in (
+        "paired_assembly",
+        "refined_assembly",
+        "guarded_assembly",
+        "timed_assembly",
+    ):
         if (
             args.task not in (*CAD, "pin")
             or (
-                args.variant == "guarded_assembly"
+                args.variant in ("guarded_assembly", "timed_assembly")
                 and args.task not in ("pin", "forge_nut")
             )
             or args.method not in ("apg", "ppo")
@@ -807,6 +950,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "paired_assembly",
         "refined_assembly",
         "guarded_assembly",
+        "timed_assembly",
     ):
         if (
             args.task not in (*CAD, *RGB, "cable")
@@ -837,9 +981,14 @@ def main() -> None:
     np.random.seed(args.seed)
     folder = args.out / f"{args.task}_{args.method}_{args.seed}"
     folder.mkdir(exist_ok=False, parents=True)
-    if args.variant in ("paired_assembly", "refined_assembly", "guarded_assembly"):
+    if args.variant in (
+        "paired_assembly",
+        "refined_assembly",
+        "guarded_assembly",
+        "timed_assembly",
+    ):
         refinement = args.variant != "paired_assembly"
-        guarded = args.variant == "guarded_assembly"
+        guarded = args.variant in ("guarded_assembly", "timed_assembly")
         train = _paired_assembly(
             args.task,
             args.num_envs,
@@ -847,6 +996,7 @@ def main() -> None:
             args.steps,
             refinement=refinement,
             guarded=guarded,
+            timed=args.variant == "timed_assembly",
         )
         ev = _paired_assembly(
             args.task,
@@ -855,6 +1005,7 @@ def main() -> None:
             0,
             refinement=refinement,
             guarded=guarded,
+            timed=args.variant == "timed_assembly",
         )
     elif args.variant == "r14":
         from .tasks.precision_assembly import precision_pair
