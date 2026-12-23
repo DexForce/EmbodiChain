@@ -356,7 +356,7 @@ class SharpaSimulation:
         except Exception:
             self.robot = self.object = None
             if self.sim is not None:
-                self.sim.destroy(exit_process=False)
+                self.sim.close()
                 self.sim = None
             raise
         self.identity = {
@@ -479,9 +479,8 @@ class SharpaSimulation:
         return self.read_state()
 
     def close(self) -> None:
-        """Drop native children and queue cleanup; flush after caller frames exit."""
+        """Release native children before closing the owned simulation."""
         self.robot = self.object = None
         manager, self.sim = self.sim, None
         if manager is not None:
-            manager.destroy(exit_process=False)
-            manager = None
+            manager.close()

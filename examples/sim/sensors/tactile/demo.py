@@ -394,20 +394,13 @@ def main() -> None:
             parser.error("--surface uses a separate planar contact scene")
         from .surface_demo import collect_samples as collect_surface_samples
 
-        try:
-            samples = collect_surface_samples(args)
-        finally:
-            SimulationManager.flush_cleanup_queue()
+        samples = collect_surface_samples(args)
         export(samples, args)
         return
 
-    sim = create_manager(args)
-    try:
+    with create_manager(args) as sim:
         tool, sensor = create_scene(sim, args)
         samples = collect_samples(sim, tool, sensor, args)
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
     export(samples, args)
 
 

@@ -166,8 +166,12 @@ class FrankaReachApgEnv(DifferentiableEnv):
         super().__init__(cfg)
         # EmbodiedEnv has added the robot and BaseEnv has finalized the
         # Newton model. Cache joint-limit Warp arrays and EE body indices.
-        self._cache_franka_buffers()
-        self._init_targets()
+        try:
+            self._cache_franka_buffers()
+            self._init_targets()
+        except BaseException as error:
+            self._cleanup_failed_initialization(error)
+            raise
 
     # -- scene setup ----------------------------------------------------- #
 
@@ -507,7 +511,3 @@ class FrankaReachApgEnv(DifferentiableEnv):
                 dim=-1,
             )
             return obs.detach()
-
-    def close(self) -> None:
-        """Close the environment and release resources."""
-        self.sim.destroy()

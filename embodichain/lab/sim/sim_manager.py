@@ -17,12 +17,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from embodichain.lab.sim._lifecycle import _CleanupQueue, _clear_failure_frames
 from embodichain.lab.sim.cfg.fluid import FluidObjectCfg
 from embodichain.lab.sim.objects.fluid import FluidObject
 
 import os
 import gc
-import sys
 import queue
 import struct
 import time
@@ -36,6 +36,7 @@ import numpy as np
 import warp as wp
 
 from pathlib import Path
+from types import TracebackType
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from copy import deepcopy
@@ -779,7 +780,9 @@ class SimulationManager:
     # DexSim NoRender uses the 17-bit EntityManager node allocator.
     _NO_RENDER_SCENE_NODE_CAPACITY = 131071
 
-    _cleanup_queue: queue.Queue = queue.Queue()
+    _cleanup_queue = _CleanupQueue()
+    _registry_lock = threading.RLock()
+    _is_pending_kill = False
     _DEFAULT_PLANE_GIZMO_TARGET_ID = (1 << 64) - 1
 
     # Compatibility overrides for pre-registry factories. New extensions use
@@ -792,17 +795,21 @@ class SimulationManager:
         *,
         defer_startup_summary: bool = False,
         requires_native_renderer: bool | None = None,
-    ):
-        """Create or return the instance based on instance_id."""
-        n_instance = 0
-        while n_instance in cls._instances:
-            n_instance += 1
-        instance = super(SimulationManager, cls).__new__(cls)
-        # Store sim_config in the instance for use in __init__ or elsewhere
+    ) -> SimulationManager:
+        """Reserve a unique slot before native construction starts."""
+        instance = super().__new__(cls)
         instance.sim_config = sim_config
         instance._is_constructed = False
-        instance.instance_id = n_instance
-        cls._instances[n_instance] = instance
+        instance._closed = False
+        instance._entered = False
+        instance._close_error: BaseException | None = None
+        instance._close_lock = threading.RLock()
+        with cls._registry_lock:
+            n_instance = 0
+            while n_instance in cls._instances:
+                n_instance += 1
+            instance.instance_id = n_instance
+            cls._instances[n_instance] = instance
         return instance
 
     def __init__(
@@ -814,9 +821,8 @@ class SimulationManager:
     ) -> None:
         """Construct the simulation World with a fixed renderer selection.
 
-        Failed construction queues cleanup for its owned World without exiting
-        the process. Flush the cleanup queue after constructor frames unwind.
-        Failures before World creation remove only their own registry entry.
+        Construction rolls back its own resources on failure, including when
+        used as a context manager. Other managers and deferred tasks survive.
 
         Args:
             sim_config: Simulation, physics and rendering configuration.
@@ -832,17 +838,53 @@ class SimulationManager:
                 defer_startup_summary=defer_startup_summary,
                 requires_native_renderer=requires_native_renderer,
             )
-        except BaseException:
-            if getattr(self, "_world", None) is not None:
-                try:
-                    self.destroy(exit_process=False)
-                except Exception as error:
-                    logger.log_warning(
-                        f"Failed to queue constructor cleanup: {error!r}"
-                    )
-            elif type(self)._instances.get(self.instance_id) is self:
-                type(self)._instances.pop(self.instance_id)
+        except BaseException as error:
+            # __exit__ cannot run if construction itself fails.
+            if getattr(self, "_world", None) is None:
+                self._unregister()
+            else:
+                self._close_after_failure(error)
             raise
+
+    def _unregister(self) -> None:
+        with self._registry_lock:
+            if SimulationManager._instances.get(self.instance_id) is self:
+                SimulationManager.reset(self.instance_id)
+
+    def _require_open(self) -> None:
+        if self._is_pending_kill:
+            raise RuntimeError("SimulationManager is closing or already closed.")
+
+    def __enter__(self) -> SimulationManager:
+        """Return this manager for a single, non-reentrant ownership scope."""
+        with self._close_lock:
+            self._require_open()
+            if self._entered:
+                raise RuntimeError("SimulationManager is already in a context.")
+            self._entered = True
+            return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close on success, failure or interruption without suppressing errors."""
+        if exc_value is None:
+            self.close()
+        else:
+            self._close_after_failure(exc_value)
+
+    def _close_after_failure(self, error: BaseException) -> None:
+        if self._close_error is error:
+            return
+        _clear_failure_frames(error)
+        try:
+            self.close()
+        except BaseException as cleanup_error:
+            if cleanup_error is not error:
+                error.add_note(f"Simulation cleanup also failed: {cleanup_error!r}")
 
     def _initialize_simulation(
         self,
@@ -1129,9 +1171,10 @@ class SimulationManager:
 
         This allows creating a new instance with different configuration.
         """
-        if instance_id in cls._instances:
-            logger.log_debug(f"Resetting SimulationManager instance {instance_id}.")
-            del cls._instances[instance_id]
+        with cls._registry_lock:
+            if instance_id in cls._instances:
+                logger.log_debug(f"Resetting SimulationManager instance {instance_id}.")
+                del cls._instances[instance_id]
 
     @classmethod
     def is_instantiated(cls, instance_id: int = 0) -> bool:
@@ -2251,6 +2294,7 @@ class SimulationManager:
 
     def prepare(self) -> None:
         """Materialize declarations, bind state, and restore camera parents."""
+        self._require_open()
         self._ready_spawn_topology_revision = -1
         managed_sensors = getattr(self, "_managed_sensors", {})
         scene = self._spawn_scene
@@ -7785,11 +7829,15 @@ class SimulationManager:
             return False
 
     @staticmethod
-    def wait_scene_destruction(timeout_ms: int = 10000) -> None:
-        """A public helper to wait for the underlying C++ scenes (dexsim.World) to destruct completely."""
-        import dexsim
-        import gc
+    def wait_scene_destruction(
+        timeout_ms: int = 10000, *, raise_on_timeout: bool = False
+    ) -> None:
+        """Wait for all native Worlds after releasing the last manager.
 
+        Args:
+            timeout_ms: Maximum polling duration in milliseconds.
+            raise_on_timeout: Raise TimeoutError instead of logging a warning.
+        """
         if dexsim.get_world_num() == 0:
             return
 
@@ -7802,6 +7850,9 @@ class SimulationManager:
         scene_count = dexsim.get_world_num()
         max_loops = timeout_ms // 10
         while scene_count > 0 and wait_times < max_loops:
+            # Another owner may have started after the last-manager check.
+            if raise_on_timeout and SimulationManager._instances:
+                return
             time.sleep(0.01)
             scene_count = dexsim.get_world_num()
             wait_times += 1
@@ -7814,39 +7865,98 @@ class SimulationManager:
         if scene_count > 0:
             from embodichain.utils import logger
 
-            logger.log_warning(
-                f"Scene destruction wait timeout, {scene_count} C++ scene(s) still alive!"
-            )
+            message = f"Scene destruction wait timeout, {scene_count} C++ scene(s) still alive!"
+            if raise_on_timeout:
+                raise TimeoutError(message)
+            logger.log_warning(message)
 
-    def destroy(self, exit_process: bool | None = None) -> None:
-        """
-        No longer destructs C++ objects in place due to lingering deep local variables;
-        instead, packages itself into a destruction task, submits to the cleanup queue,
-        and waits for top-level delayed consumption.
-
-        Args:
-            exit_process (bool | None): Whether to call os._exit(0) after queuing
-                the destruction task. If None, reads EMBODICHAIN_SIM_EXIT_PROCESS.
-        """
-
+    def _request_close(self) -> None:
+        self._is_pending_kill = True
         try:
             self.stop_visualization()
-            self._web_camera_group = None
         except Exception as error:
-            logger.log_warning(f"Failed to stop Viser visualization cleanly: {error!r}")
+            # Continue teardown even if an optional viewer failed to stop.
+            _clear_failure_frames(error)
+            self._close_error = error
+        finally:
+            self._web_camera_group = None
 
+    def close(self) -> None:
+        """Release this manager synchronously without exiting Python.
+
+        A successful close is idempotent. A failure is reported on subsequent
+        calls without retrying a partially completed native teardown. This also
+        completes a previously deferred :meth:`destroy` for this manager alone.
+
+        Release borrowed Scene views and stop consumers before closing. Prefer
+        a context manager around a function that owns those views.
+
+        Raises:
+            TimeoutError: If native Worlds remain after closing the last manager.
+        """
+        with self._close_lock:
+            if self._closed:
+                if self._close_error is not None:
+                    raise self._close_error
+                return
+            if not self._is_pending_kill:
+                self._request_close()
+            elif not self._entered:
+                self._cleanup_queue.discard(self._finish_close)
+            self._finish_close()
+            # The destruction frame must unwind before post-World collection.
+            try:
+                gc.collect()
+                if not SimulationManager._instances:
+                    self.wait_scene_destruction(raise_on_timeout=True)
+            except BaseException as error:
+                self._close_error = error
+                raise
+
+    def destroy(self, exit_process: bool | None = None) -> None:
+        """Queue legacy process-level teardown. Prefer :meth:`close` in new code.
+
+        Args:
+            exit_process: If true, immediately exit the process with status zero.
+                Outside a context, the default reads EMBODICHAIN_SIM_EXIT_PROCESS
+                (enabled by default). Inside a context, the owner closes on exit.
+                If false, the host must call :meth:`flush_cleanup_queue` once all
+                borrowed views have gone out of scope, or call :meth:`close`.
+        """
+        with self._close_lock:
+            if self._is_pending_kill:
+                return
+            self._request_close()
+            # A nested owner (e.g. Gym) can still use the legacy API. The
+            # surrounding context owns teardown and must return to Python.
+            if self._entered and exit_process is not True:
+                return
+            self._cleanup_queue.put(self._finish_close)
         if exit_process is None:
-            exit_process = (
-                os.getenv("EMBODICHAIN_SIM_EXIT_PROCESS", "1").strip().lower()
-            )
-            exit_process = exit_process not in ("0", "false", "no", "off")
-
-        self._is_pending_kill = True
-        # Transfer the actual destruction logic to the cleanup queue
-        SimulationManager._cleanup_queue.put(self._deferred_destroy)
-
+            value = os.getenv("EMBODICHAIN_SIM_EXIT_PROCESS", "1").strip().lower()
+            exit_process = value not in ("0", "false", "no", "off")
         if exit_process:
             os._exit(0)
+
+    def _finish_close(self) -> None:
+        """Consume a direct or deferred request exactly once."""
+        with self._close_lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._is_constructed = False
+            try:
+                self._deferred_destroy()
+            except BaseException as error:
+                if self._close_error is not None:
+                    error.add_note(
+                        f"Viewer shutdown also failed: {self._close_error!r}"
+                    )
+                self._close_error = error
+                self._unregister()
+                raise
+            if self._close_error is not None:
+                raise self._close_error
 
     def _deferred_destroy(self) -> None:
         """Destroy all simulated assets and release resources."""
@@ -7869,8 +7979,6 @@ class SimulationManager:
         # Env::Clean tears down render objects used by the in-flight frame.
         if getattr(self, "is_window_opened", False):
             self.close_window()
-
-        import sys, gc
 
         # Release backend-owned views before Scene closes the native
         # resources that back them. Newton also synchronizes its device here.
@@ -7944,11 +8052,6 @@ class SimulationManager:
         if self._world:
             self._world.quit()
 
-        # REMOVE INSTANCE FROM POOL
-        instance_id = getattr(self, "instance_id", 0)
-        if SimulationManager._instances.get(instance_id) is self:
-            SimulationManager.reset(instance_id)
-
         # Helper to aggressively decouple C++ wrapped objects
         def _sever_wrapper_refs(obj_registry):
             if not hasattr(self, obj_registry):
@@ -7997,11 +8100,7 @@ class SimulationManager:
         self._gizmos.clear()
         self._constraints.clear()
 
-        if SimulationManager._instances.get(self.instance_id) is self:
-            SimulationManager.reset(self.instance_id)
-
-        # The queue performs the post-World collection after destruction-task
-        # locals unwind. Keep the pre-Scene collection for child destructors.
+        self._unregister()
 
     @staticmethod
     def flush_cleanup_queue() -> None:
@@ -8012,9 +8111,8 @@ class SimulationManager:
         live worlds, and waiting for the global world count to reach zero would
         block until the timeout even though there is nothing to clean up.
         """
-        import gc
-
         drained_task = False
+        failures: list[Exception] = []
         while True:
             try:
                 task = SimulationManager._cleanup_queue.get_nowait()
@@ -8024,21 +8122,24 @@ class SimulationManager:
             drained_task = True
             try:
                 task()
-            except Exception as e:
-                from embodichain.utils import logger
-
-                logger.log_error(f"Error during delayed destruction: {e}")
+            except Exception as error:
+                failures.append(error)
 
         if not drained_task:
             return
 
-        # After the queue is emptied, perform a top-level full GC to thoroughly reclaim dead objects that haven't released their RefPtrs yet
+        # All destruction frames have unwound. Collect once for the batch.
         gc.collect()
 
         # Other live managers still own native worlds; their world count must
         # not be mistaken for an incomplete teardown of the drained tasks.
         if not SimulationManager._instances:
             SimulationManager.wait_scene_destruction()
+        if failures:
+            failure = RuntimeError(f"Error during delayed destruction: {failures[0]}")
+            for error in failures[1:]:
+                failure.add_note(f"Additional cleanup failure: {error!r}")
+            raise failure from failures[0]
 
 
 def get_physics_scene(instance_id: int = 0):

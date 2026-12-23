@@ -60,12 +60,14 @@ Command-line arguments are parsed with ``argparse`` to select the number of para
    :start-at: def parse_arguments(
    :end-at: return parser.parse_args()
 
-The parsed arguments are passed to ``initialize_simulation``, which builds a :class:`SimulationManagerCfg` and creates the :class:`SimulationManager` instance. When ray tracing is enabled a directional :class:`cfg.LightCfg` is also added to the scene.
+The factory builds a :class:`SimulationManagerCfg` and returns the manager.
+The entry point uses ``with initialize_simulation(_cli_args) as sim:`` to own its
+lifetime. The scene function adds the light, robot and mug inside that scope.
 
 .. literalinclude:: ../../../../scripts/tutorials/grasp/grasp_generator.py
    :language: python
    :start-at: def initialize_simulation(args) -> SimulationManager:
-   :end-at: return sim
+   :end-at: return SimulationManager(config)
 
 Creating a robot and a target object
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

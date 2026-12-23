@@ -63,7 +63,7 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.shapes import MeshCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         physics_cfg=NewtonPhysicsCfg(
@@ -71,8 +71,7 @@ sim = SimulationManager(
         ),
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     soft = sim.add_deformable_object(
         VolumeDeformableObjectCfg(
             uid="soft_body",
@@ -87,9 +86,6 @@ try:
     sim.prepare()
     sim.update(step=1, render_final_step=False)
     state = soft.data.nodal_state_w  # (1, 4, 6)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 For a file-backed mesh, set `shape=MeshCfg(fpath="body.obj")` and configure

@@ -253,7 +253,10 @@ gradients and still respect `torch.no_grad()`. Goal switches, active constraints
 and sample counts remain discrete. See the [NMG guide](../../../docs/source/resources/models/policy/nmg.md).
 
 EC's facade owns world/reference transforms, TCP transforms and joint/scene-row
-mapping. A position-only target cannot imply orientation for a translated TCP;
+mapping. `NeuralSceneBinding.reference_offset` inserts a fixed local mount
+between the scene link and model reference offset for both goals and FK.
+Robot presets own mount geometry, e.g. `TianjiMarvinCfg.left_arm_policy_bindings()`.
+A position-only target cannot imply orientation for a translated TCP;
 the scene boundary rejects that ambiguity.
 
 `scene_transforms(control_part)` returns owned policy-from-world matrices for

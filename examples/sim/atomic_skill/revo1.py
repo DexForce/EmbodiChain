@@ -27,6 +27,7 @@ import tempfile
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     EndEffectorPoseGoal,
     GraspGoal,
@@ -39,7 +40,10 @@ from embodichain.lab.sim.atomic_skills import (
 from examples.sim.atomic_skill._revo1_scene import Revo1Scene
 from examples.sim.atomic_skill.defaults import _revo1_sampling_args
 from examples.sim.atomic_skill.revo1_gripper import Revo1Gripper, load_revo1_gripper
-from examples.sim.atomic_skill.support import create_tutorial_motion_generator
+from examples.sim.atomic_skill.support import (
+    create_tutorial_motion_generator,
+    sample_simulation,
+)
 
 __all__ = ["run"]
 
@@ -111,10 +115,17 @@ def _validated_gripper(args: argparse.Namespace) -> Revo1Gripper:
 
 def run(args: argparse.Namespace) -> None:
     """Run the selected UR arm and Revo1 from the pickup or place example."""
-    # -- PickUp --
     gripper = _validated_gripper(args)
+    with sample_simulation(args, default_num_substeps=4) as sim:
+        _simulate(sim, args, gripper)
+
+
+def _simulate(
+    sim: SimulationManager, args: argparse.Namespace, gripper: Revo1Gripper
+) -> None:
+    # -- PickUp --
     pre_grasp_distance = 0.08
-    scene = Revo1Scene(args, gripper, pre_grasp_distance=pre_grasp_distance)
+    scene = Revo1Scene(sim, args, gripper, pre_grasp_distance=pre_grasp_distance)
     engine = create_simulation_atomic_skill_engine(
         motion_generator=create_tutorial_motion_generator(scene.robot, args.planner),
         scene_entities=(scene.obj,),

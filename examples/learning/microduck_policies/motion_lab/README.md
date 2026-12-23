@@ -2,7 +2,7 @@
 
 Five metre-scale render bays for EmbodiChain DexUni policy replays share the
 same wood, concrete, and rubber palette. The camera and floor markings use
-the [venue layout](layout.json). Ball, platform, wheel and wall poses follow
+the [venue layout](../../../../extensions/src/embodichain/extensions/playground/presentations/motion_lab/layout.json). Ball, platform, wheel and wall poses follow
 the captured simulation rather than the presentation geometry.
 
 | Bay | Framing |
@@ -14,6 +14,11 @@ the captured simulation rather than the presentation geometry.
 | Climb bay | The wall opening and exterior ticks show height and contact; the table uses a side view |
 
 ## Reproduce
+
+For a live view use `embodichain playground run microduck-basketball`. The
+viewer shares this venue, lighting, materials and camera framing, and follows
+the measured motion without waiting for future frames. The offline workflow
+below smooths the camera over the full recording.
 
 From a prepared EmbodiChain installation, capture a DexUni replay, fetch
 the versioned presentation inputs, and render the same actor's timeline.

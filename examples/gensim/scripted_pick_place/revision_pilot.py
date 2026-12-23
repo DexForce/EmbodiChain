@@ -43,7 +43,6 @@ def _attempt(root: Path, revision: int) -> None:
         _measured,
         _world_bounds,
     )
-    from embodichain.lab.sim import SimulationManager
 
     path = _template(root / f"attempt-{revision}", side=0.04, seed=7, batch_index=0)
     directory = path.parent
@@ -125,7 +124,6 @@ def _attempt(root: Path, revision: int) -> None:
         )
     finally:
         (directory / "feedback.json").write_text(json.dumps(result, indent=2))
-        SimulationManager.flush_cleanup_queue()
 
 
 def main() -> None:

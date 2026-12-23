@@ -42,7 +42,6 @@ from embodichain.utils.math import matrix_from_quat
 from examples.sim.atomic_skill.revo1_gripper import Revo1Gripper
 from examples.sim.atomic_skill.support import (
     _compile_demo,
-    create_tutorial_simulation,
     prepare_tutorial_scene,
     replay_trajectory,
 )
@@ -140,6 +139,7 @@ class Revo1Scene:
 
     def __init__(
         self,
+        sim: SimulationManager,
         args: argparse.Namespace,
         gripper: Revo1Gripper,
         *,
@@ -148,7 +148,7 @@ class Revo1Scene:
         self.args = args
         self.out = Path(getattr(args, "output_dir", f"/tmp/atomic-skill/{args.skill}"))
         self.out.mkdir(parents=True, exist_ok=True)
-        self.sim = create_tutorial_simulation(args, default_num_substeps=4)
+        self.sim = sim
         self.gripper = gripper
         robot, obj, sensor, origin, self.table = _scene(self.sim, gripper)
         self.robot, self.obj, self.sensor = robot, obj, sensor

@@ -199,6 +199,14 @@ callers manage that consumption lifetime themselves. See
 {download}`sequence bridge example notes <../../../../examples/learning/sl_data_source/README.md>`
 for the data-supply side.
 
+### DAgger producer lifetime
+
+`DaggerTrainer.run()` and `StreamingDaggerTrainer.run()` close an owned
+collector on success, setup failure, interruption or training failure.
+An ODS collector stops its worker after collection. Keep the evaluation
+environment in a separate Gym context owned by the application. A cleanup
+failure accompanies an existing training error as an exception note.
+
 ## Single-node distributed training
 
 Run the same CPU recipe with two workers using Gloo, after choosing a fresh output

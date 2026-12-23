@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 from typing import Any
 
@@ -53,14 +52,17 @@ def main() -> None:
     args = parser.parse_args()
     if args.steps < 1:
         parser.error("--steps must be positive")
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     import gymnasium as gym
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+    from embodichain.lab.gym.utils.registration import discover_task_packages
+    from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
 
-    config = load_config(
+    discover_task_packages()
+    path = resolve_config_path(
         "embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
+    config = load_config(path)
     config.update(
         seed=args.seed,
         device=args.device,
@@ -74,7 +76,7 @@ def main() -> None:
     cfg.init_rollout_buffer = False
     env = gym.make(config["id"], cfg=cfg).unwrapped
     trace = []
-    try:
+    with env:
         env.reset(seed=args.seed)
         generator = torch.Generator(device=env.device).manual_seed(args.seed)
         for step in range(args.steps):
@@ -113,8 +115,6 @@ def main() -> None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2) + "\n")
         print(f"Wrote {args.output.resolve()}", flush=True)
-    finally:
-        env.close()
 
 
 if __name__ == "__main__":

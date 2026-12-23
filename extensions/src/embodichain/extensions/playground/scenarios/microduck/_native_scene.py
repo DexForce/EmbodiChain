@@ -20,16 +20,19 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import mujoco
 import newton
 import numpy as np
-import warp as wp
 from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
 from embodichain.lab.visualization import VisualizationCfg
+
+if TYPE_CHECKING:
+    from ...presentations.motion_lab._motion_lab import LiveMotionLab
 
 
 def _solver_name(label: str) -> str:
@@ -41,7 +44,13 @@ class NativeScene:
     """Step imported MJCF through SimulationManager and expose live source-order state."""
 
     def __init__(
-        self, xml: Path, model: mujoco.MjModel, data: mujoco.MjData, dt: float
+        self,
+        xml: Path,
+        model: mujoco.MjModel,
+        data: mujoco.MjData,
+        dt: float,
+        *,
+        display: LiveMotionLab | None = None,
     ) -> None:
         self.source_model = model
         self.source_data = data
@@ -64,7 +73,11 @@ class NativeScene:
                 enable_ground_plane=False,
                 startup_summary="off",
                 num_envs=1,
-                render_cfg=RenderCfg(renderer="no-render"),
+                render_cfg=(
+                    display.render_cfg
+                    if display is not None
+                    else RenderCfg(renderer="no-render")
+                ),
                 physics_cfg=NewtonPhysicsCfg(
                     physics_dt=dt,
                     num_substeps=1,
@@ -121,6 +134,8 @@ class NativeScene:
             self.joint_labels = tuple(builder.joint_label)
             self.source_joints = self._match_joints(builder.joint_label)
             self._seed_builder(builder)
+            if display is not None:
+                display.bind(self.sim, model, data)
             self.sim.prepare()
             solver = self.backend.mujoco_solver
             diagnostics = self.backend.get_solver_diagnostics() or {}
@@ -146,11 +161,6 @@ class NativeScene:
             # data from the prepared World before the actor's first read.
             self.reset()
         except BaseException:
-            # Record the failure before native World teardown on SDK versions
-            # which exit the process when unwinding their last World.
-            import traceback
-
-            traceback.print_exc()
             self.close()
             raise
 
@@ -336,5 +346,4 @@ class NativeScene:
 
     def close(self) -> None:
         """Destroy the owning EmbodiChain World."""
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()

@@ -394,8 +394,11 @@ the exact repository and revision used for evaluation.
 .. autosummary::
 
    download_pretrained_policy
+   get_pretrained_policy_cache_path
 
 .. autofunction:: download_pretrained_policy
+
+.. autofunction:: get_pretrained_policy_cache_path
 
 embodichain.data.assets.scene_assets
 ------------------------------------

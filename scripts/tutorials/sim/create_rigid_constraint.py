@@ -22,7 +22,6 @@ observe the constraint holding their relative pose, and then remove it.
 from __future__ import annotations
 
 import argparse
-import sys
 from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
@@ -71,11 +70,6 @@ def main(args: argparse.Namespace | None = None) -> None:
     if args.physics != "default":
         parser.error("Rigid constraints require --physics default.")
 
-    # The simulation teardown (``SimulationManager.destroy``) calls ``os._exit``,
-    # which skips flushing Python's stdout buffer. Line-buffer stdout so every
-    # ``print`` below is visible even when the script is piped to a file.
-    sys.stdout.reconfigure(line_buffering=True)
-
     # Configure the simulation.
     sim_cfg = SimulationManagerCfg(
         width=1920,
@@ -90,7 +84,11 @@ def main(args: argparse.Namespace | None = None) -> None:
         visualization=visualization_cfg_from_args(args),
     )
 
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # Shared physics attributes for the two cubes.
     physics_attrs = RigidBodyPhysicsCfg.from_dict(
@@ -162,7 +160,6 @@ def main(args: argparse.Namespace | None = None) -> None:
     _run_phase(sim, cube_a, cube_b, attached=False)
 
     print("\n[INFO]: Tutorial complete.")
-    sim.destroy()
 
 
 def _relative_z(cube_a, cube_b) -> float:

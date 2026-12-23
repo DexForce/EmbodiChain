@@ -38,6 +38,7 @@ from .types import (
 )
 from .phases import DaggerPhaseController
 from .trainer import (
+    _collector_lifetime,
     _RecentHistorySampler,
     _rng_state,
     _restore_rng,
@@ -148,6 +149,10 @@ class StreamingDaggerTrainer:
         Returns:
             Successful update, archive and checkpoint receipts.
         """
+        with _collector_lifetime(self.backend):
+            return self._train()
+
+    def _train(self) -> dict[str, Any]:
         self.output.mkdir(parents=True, exist_ok=False)
         dataset = self.backend.dataset
         view = dataset.view()
@@ -197,94 +202,85 @@ class StreamingDaggerTrainer:
             self.backend.acknowledge(receipt["generation"])
             view = dataset.view()
 
-        try:
-            publish()
-            ingest(self.backend.poll(wait=not view.size))
-            device = next(self.learner.model.parameters()).device
-            while self.learner.num_updates - started < self.cfg.total_updates:
-                ingest(self.backend.poll())
-                if (
-                    self.learner.num_updates - boundary
-                    >= self.cfg.max_updates_per_snapshot
-                    or (
-                        self.phase_controller is not None
-                        and collecting_phase
-                        != self.phase_controller.state_dict()["phase"]
-                    )
-                ):
-                    if not self.backend.complete:
-                        receipt = self.backend.poll(wait=True)
-                        if receipt is None:
-                            raise RuntimeError(
-                                "Retention blocked a required policy refresh"
-                            )
-                        ingest(receipt)
-                    publish()
-                    ingest(self.backend.poll())
-                if not view.size:
-                    ingest(self.backend.poll(wait=True))
-                    if not view.size:
-                        raise RuntimeError(
-                            "Streaming source has no archived supervision"
-                        )
-                candidate = torch.Generator(device="cpu")
-                candidate.set_state(sampler.get_state())
-                indices = self._recent_sampler.sample(
-                    view, self.cfg.batch_size, candidate
+        publish()
+        ingest(self.backend.poll(wait=not view.size))
+        device = next(self.learner.model.parameters()).device
+        while self.learner.num_updates - started < self.cfg.total_updates:
+            ingest(self.backend.poll())
+            if (
+                self.learner.num_updates - boundary >= self.cfg.max_updates_per_snapshot
+                or (
+                    self.phase_controller is not None
+                    and collecting_phase != self.phase_controller.state_dict()["phase"]
                 )
-                record = view.read(indices)
-                batch = view.encoder(record)
-                metrics = self.learner.update(batch.to(device))
-                for component in self.training_states.values():
-                    component.on_update(self.learner)
-                if device.type == "cuda":
-                    torch.cuda.synchronize(device)
-                sampler.set_state(candidate.get_state())
-                self.backend.record_update(record, update=self.learner.num_updates)
-            completion_drain = dict(generations=[], samples_added=0)
-            if self.cfg.drain_pending_on_completion:
-                previous_size = view.size
-                while not self.backend.complete:
+            ):
+                if not self.backend.complete:
                     receipt = self.backend.poll(wait=True)
                     if receipt is None:
                         raise RuntimeError(
-                            "The pending completion group could not be archived"
+                            "Retention blocked a required policy refresh"
                         )
                     ingest(receipt)
-                    completion_drain["generations"].append(receipt["generation"])
-                completion_drain["samples_added"] = view.size - previous_size
-            state = dict(
-                kind="streaming-dagger-warm-start-v1",
-                learner=self.learner.state_dict(),
-                manifest=dataset.commit(),
-                cfg=self.cfg.to_dict(),
-                schema=dataset.schema,
-                encoder_id=dataset.encoder_id,
-                expert_id=self.expert.expert_id,
-                sampler=sampler.get_state(),
-                last_metrics=metrics,
-            )
-            if self.cfg.drain_pending_on_completion:
-                state["completion_drain"] = completion_drain
-            if self.training_states:
-                state["training_state_types"] = _state_types(self.training_states)
-                state["training_states"] = {
-                    name: component.state_dict()
-                    for name, component in self.training_states.items()
-                }
-            path = self.output / "streaming.pt"
-            _atomic_write(path, lambda f: torch.save(state, f))
-            return dict(
-                updates=self.learner.num_updates - started,
-                samples=view.size,
-                snapshots=schedule_round,
-                checkpoint=str(path),
-                metrics=metrics,
-                **(
-                    {"completion_drain": completion_drain}
-                    if self.cfg.drain_pending_on_completion
-                    else {}
-                ),
-            )
-        finally:
-            self.backend.close()
+                publish()
+                ingest(self.backend.poll())
+            if not view.size:
+                ingest(self.backend.poll(wait=True))
+                if not view.size:
+                    raise RuntimeError("Streaming source has no archived supervision")
+            candidate = torch.Generator(device="cpu")
+            candidate.set_state(sampler.get_state())
+            indices = self._recent_sampler.sample(view, self.cfg.batch_size, candidate)
+            record = view.read(indices)
+            batch = view.encoder(record)
+            metrics = self.learner.update(batch.to(device))
+            for component in self.training_states.values():
+                component.on_update(self.learner)
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+            sampler.set_state(candidate.get_state())
+            self.backend.record_update(record, update=self.learner.num_updates)
+        completion_drain = dict(generations=[], samples_added=0)
+        if self.cfg.drain_pending_on_completion:
+            previous_size = view.size
+            while not self.backend.complete:
+                receipt = self.backend.poll(wait=True)
+                if receipt is None:
+                    raise RuntimeError(
+                        "The pending completion group could not be archived"
+                    )
+                ingest(receipt)
+                completion_drain["generations"].append(receipt["generation"])
+            completion_drain["samples_added"] = view.size - previous_size
+        state = dict(
+            kind="streaming-dagger-warm-start-v1",
+            learner=self.learner.state_dict(),
+            manifest=dataset.commit(),
+            cfg=self.cfg.to_dict(),
+            schema=dataset.schema,
+            encoder_id=dataset.encoder_id,
+            expert_id=self.expert.expert_id,
+            sampler=sampler.get_state(),
+            last_metrics=metrics,
+        )
+        if self.cfg.drain_pending_on_completion:
+            state["completion_drain"] = completion_drain
+        if self.training_states:
+            state["training_state_types"] = _state_types(self.training_states)
+            state["training_states"] = {
+                name: component.state_dict()
+                for name, component in self.training_states.items()
+            }
+        path = self.output / "streaming.pt"
+        _atomic_write(path, lambda f: torch.save(state, f))
+        return dict(
+            updates=self.learner.num_updates - started,
+            samples=view.size,
+            snapshots=schedule_round,
+            checkpoint=str(path),
+            metrics=metrics,
+            **(
+                {"completion_drain": completion_drain}
+                if self.cfg.drain_pending_on_completion
+                else {}
+            ),
+        )

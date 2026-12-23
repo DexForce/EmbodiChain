@@ -18,12 +18,13 @@
 
 from __future__ import annotations
 
-from collections import deque
 import json
 import math
 import xml.etree.ElementTree as ET
+from collections import deque
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 
 import numpy as np
 from dexsim.kit.motion_policy.types import (
@@ -32,6 +33,9 @@ from dexsim.kit.motion_policy.types import (
     PolicyContext,
     RobotDescription,
 )
+
+if TYPE_CHECKING:
+    from ...presentations.motion_lab._motion_lab import LiveMotionLab
 
 from ._catalog import JOINTS, Replay
 from ._replay import CONTROL_HZ, FPS, HEIGHT, WIDTH, Recorder
@@ -62,7 +66,10 @@ class NativeFixtureReplay:
     """Run an ONNX actor and its props on EmbodiChain's native World."""
 
     physics_backend = "embodichain-dexuni"
-    viewer_is_open = False
+
+    @property
+    def viewer_is_open(self) -> bool:
+        return self.display is not None and self.display.is_running()
 
     def __init__(
         self,
@@ -72,12 +79,14 @@ class NativeFixtureReplay:
         video: Path | None,
         *,
         seed: int,
+        display: LiveMotionLab | None = None,
     ) -> None:
         import mujoco
         from bam.model import load_model
 
         from ._native_scene import NativeScene
 
+        self.display = display
         self.replay = replay
         profile = json.loads((fixture / "profile.json").read_text())
         self.seed = seed
@@ -127,7 +136,7 @@ class NativeFixtureReplay:
         self.clip = profile["action_clip"]
         # Resolve rolling contact and the ladder's edge contacts with half steps,
         # retaining the exported actuator delay and 50 Hz policy cadence.
-        self.physics_substeps = 2 if task in {"basketball", "desk-climb"} else 1
+        self.physics_substeps = replay.substeps
         self.dt = float(profile["physics_dt"]) / self.physics_substeps
         self.decimation = int(profile["decimation"])
         self.policy_context = PolicyContext(
@@ -139,7 +148,9 @@ class NativeFixtureReplay:
         with TemporaryDirectory() as directory:
             xml = Path(directory) / "scene.xml"
             xml.write_text(_world_planes(spec, self.model, self.data))
-            self.native = NativeScene(xml, self.model, self.data, self.dt)
+            self.native = NativeScene(
+                xml, self.model, self.data, self.dt, display=display
+            )
         self.native.install_bam(
             motor,
             calibration["voltage_drop"],
@@ -171,10 +182,10 @@ class NativeFixtureReplay:
         self.vopt.sitegroup[:] = 0
 
     def open_viewer(self, title: str) -> None:
-        """Use the offscreen recorder for headless native execution."""
+        """The first poll opens the window after the native scene has been reset."""
 
-    def poll(self) -> None:
-        """There are no interactive events in recordings."""
+    def poll(self) -> str | None:
+        return self.display.poll(self.steps) if self.display is not None else None
 
     def reset(self) -> EvaluationFrame:
         if self.samples:

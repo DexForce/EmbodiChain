@@ -178,10 +178,11 @@ topics:
   status: active
 - id: robot-system
   title: Robot System
-  aliases: [robot system, robot config, robot catalog, list robot, robot preview, 机器人配置, 机器人系统, 机型解析, 列出机器人, 机器人预览]
+  aliases: [robot system, robot config, robot catalog, list robot, robot preview, policy catalog, policy playground, robot policy composition, 机器人配置, 机器人系统, 机型解析, 列出机器人, 机器人预览, 策略组合, 策略目录]
   keywords: [embodichain_get_robot_state, embodichain mcp, embodichain_server_info, MCP catalog, MCP Resources, URDFGravityCompensation, encoder gravity compensation, 编码器重力补偿, AgibotG1, AgibotG1Cfg, UnitreeGo1Cfg, UnitreeGo2Cfg, UnitreeG1Cfg, UnitreeH12Cfg, ANYmalCCfg, MicroDuckCfg, load_locomotion_robot_profile, RobotCfg, RobotPresetCfg, control_parts, get_qvel_limits, build_pk_serial_chain, DexforceW1Cfg, CobotMagicCfg, ARX5Cfg, ARX5, FlexivRizon4SCfg, FlexivRizon4S,
     FrankaCfg, FrankaPandaCfg, YamI2rtCfg, URRobotCfg, BrainCoRevo1Cfg, DualArmRobotCfg, merge_robot_cfg, JointDrivePropertiesCfg,
     asset_physics_mode, target_mode, mimic joint, quaternion, xyzw, embodichain.extensions.robots, resolve_robot_cfg, list-robot, preview-robot,
+    policy_registry, PolicySpec, find_policies_for_robot, robot_policy_index, check_robot_policy_compatibility, compose_robot_policy, ComposedRobotPolicy, RobotPolicyController, RobotPolicyCfg, run_playground, ScenePlaygroundSession, embodichain.extensions.playground, PartyMimic, MicroDuck, list-policy, embodichain playground, FlatVelocityRLSessionAdapter, execute_capability,
     RobotHandGeometryCfg, RobotHandGeometryProvider, RobotCoordinatedGraspProvider, ParallelJawGripperCfg, resolve_gripper_defaults, GripperOpeningCalibration, 夹具标定, 二指夹爪, 机器人手部几何采样, Rizon4S,
     RoboPartyRPO, RoboPartyRP1, RoboPartyRPHand, RoboPartyRPOCfg, RoboPartyRP1Cfg, RoboPartyRPHandCfg,
     XHumanoidTianyi2Pro, XHumanoidTiangong3, XHumanoidTianyi2ProCfg, XHumanoidTiangong3Cfg, 天轶, 天工3.0]
@@ -192,8 +193,13 @@ topics:
   - embodichain/lab/sim/utility/grasp_geometry.py
   - embodichain/lab/sim/robots/
   - embodichain/robot_registry.py
+  - embodichain/policy_registry.py
+  - embodichain/lab/policy/
+  - embodichain/cli/playground.py
+  - embodichain/cli/playground_export.py
   - embodichain/mcp/server.py
   - embodichain/mcp/_discovery.py
+  - embodichain/mcp/capabilities.py
   - embodichain/cli/mcp.py
   - embodichain/mcp/tools/robot.py
   - embodichain/lab/observations/joints.py
@@ -205,9 +211,13 @@ topics:
   - embodichain/cli/list_robot.py
   - embodichain/lab/scripts/preview_robot.py
   - extensions/src/embodichain/extensions/robots/
+  - extensions/src/embodichain/extensions/models/policy/_catalog.py
+  - extensions/src/embodichain/extensions/models/policy/_providers/
+  - extensions/src/embodichain/extensions/playground/
+  - extensions/src/embodichain/extensions/models/policy/flat_velocity_rl.py
   - embodichain/lab/sim/cfg/
   - embodichain/lab/gym/envs/embodied_env.py
-  watch_paths: [tests/sim/robots/, tests/test_robot_registry.py, tests/cli/test_list_robot.py, tests/lab/scripts/test_preview_robot.py,
+  watch_paths: [tests/sim/robots/, tests/test_robot_registry.py, tests/test_policy_registry.py, tests/lab/policy/, tests/cli/test_list_robot.py, tests/cli/test_playground_cli.py, tests/mcp/test_capabilities.py, tests/lab/scripts/test_preview_robot.py,
     tests/sim/utility/test_grasp_geometry.py]
   user_docs:
   - docs/source/overview/sim/sim_robot.md
@@ -218,6 +228,7 @@ topics:
   - docs/source/guides/parallel_jaw_grippers.md
   - docs/source/guides/add_robot.rst
   - docs/source/guides/robot_catalog.md
+  - docs/source/guides/policy_playground.md
   - docs/source/guides/preview_robot.md
   - docs/source/guides/dexsim_session_controllers.md
   - docs/source/guides/mcp.rst

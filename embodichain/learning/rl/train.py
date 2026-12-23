@@ -1076,25 +1076,20 @@ def cli(argv: Sequence[str] | None = None) -> None:
     discover_task_packages()
     execute_init_hooks()
 
-    try:
-        train_from_config(
-            args.config,
-            distributed=args.distributed,
-            profile=args.profile,
-            profile_output=args.profile_output,
-            resume=args.resume,
-            run=args.run,
-            resume_scheduler=args.resume_scheduler,
-            output=args.output,
-            updates=args.updates,
-            num_envs=args.num_envs,
-            eval_cap=args.eval_cap,
-            wm_checkpoint=args.wm_checkpoint,
-        )
-    finally:
-        from embodichain.lab.sim.sim_manager import SimulationManager
-
-        SimulationManager.flush_cleanup_queue()
+    train_from_config(
+        args.config,
+        distributed=args.distributed,
+        profile=args.profile,
+        profile_output=args.profile_output,
+        resume=args.resume,
+        run=args.run,
+        resume_scheduler=args.resume_scheduler,
+        output=args.output,
+        updates=args.updates,
+        num_envs=args.num_envs,
+        eval_cap=args.eval_cap,
+        wm_checkpoint=args.wm_checkpoint,
+    )
 
 
 if __name__ == "__main__":

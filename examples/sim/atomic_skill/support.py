@@ -25,7 +25,8 @@ import math
 import pathlib
 import re
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence, Iterable
+from collections.abc import Callable, Collection, Mapping, Sequence, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any, TYPE_CHECKING, Literal
 
 import numpy as np
@@ -1537,54 +1538,50 @@ def create_tutorial_simulation(
             visualization=visualization_cfg_from_args(args),
         )
     )
-    if sim.has_native_renderer:
-        sim.add_light(
-            cfg=LightCfg(
-                uid="main_light",
-                light_type="sun",
-                color=(0.6, 0.6, 0.6),
-                intensity=DEFAULT_TUTORIAL_SUN_INTENSITY,
-                direction=tuple(sun_direction),
+    try:
+        if sim.has_native_renderer:
+            sim.add_light(
+                cfg=LightCfg(
+                    uid="main_light",
+                    light_type="sun",
+                    color=(0.6, 0.6, 0.6),
+                    intensity=DEFAULT_TUTORIAL_SUN_INTENSITY,
+                    direction=tuple(sun_direction),
+                )
             )
-        )
+    except BaseException as failure:
+        try:
+            sim.close()
+        except BaseException as cleanup_error:
+            failure.add_note(f"Simulation cleanup also failed: {cleanup_error!r}")
+        raise
     return sim
 
 
-def run_tutorial(main: Callable[[], None]) -> None:
-    """Run a tutorial entry point and release its simulation at top level.
-
-    ``SimulationManager.destroy`` defers native cleanup because action and
-    planner locals may still retain wrapped C++ objects. Calling it only after
-    ``main`` has unwound makes the cleanup deterministic and avoids native
-    teardown during Python interpreter finalization.
+@contextmanager
+def sample_simulation(
+    args: argparse.Namespace, **options: Any
+) -> Iterator[SimulationManager]:
+    """Keep the sample's own scene alive through validation and optional replay.
 
     Args:
-        main: Zero-argument tutorial entry point.
-    """
-    interrupted = False
-    try:
-        try:
-            main()
-        except KeyboardInterrupt:
-            # Handle Ctrl+C before native cleanup.  An active traceback keeps
-            # main() locals (including borrowed C++ material wrappers) alive;
-            # destroying World first would make their later destructors unsafe.
-            interrupted = True
-            logger.log_info("Tutorial interrupted; shutting down cleanly.")
-    finally:
-        if SimulationManager.is_instantiated():
-            sim = SimulationManager.get_instance()
-            if not getattr(sim, "_is_constructed", False):
-                SimulationManager.reset(getattr(sim, "instance_id", 0))
-            else:
-                if sim.is_window_recording():
-                    sim.stop_window_record()
-                sim.wait_window_record_saves()
-                sim.destroy(exit_process=False)
-                SimulationManager.flush_cleanup_queue()
+        args: Standalone or configured sample arguments.
+        **options: Scene options forwarded to create_tutorial_simulation.
 
-    if interrupted:
-        raise SystemExit(130)
+    Yields:
+        The simulation owned by this invocation.
+    """
+    with create_tutorial_simulation(args, **options) as sim:
+        yield sim
+        run = getattr(args, "run", None)
+        if run is not None:
+            run.validate_variants()
+            if args.keep_alive:
+                try:
+                    while True:
+                        sim.update(step=1)
+                except KeyboardInterrupt:
+                    pass
 
 
 def add_ur5_gripper_robot(
@@ -3316,7 +3313,7 @@ __all__ = [
     "parse_affordance_sampling_arguments",
     "publish_tutorial_scene",
     "replay_trajectory",
-    "run_tutorial",
+    "sample_simulation",
     "serve_tutorial_scene",
     "should_open_tutorial_window",
     "should_wait_for_tutorial_input",

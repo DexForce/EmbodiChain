@@ -74,41 +74,38 @@ def main() -> None:
             viser_server=ViserServerCfg(host="127.0.0.1", port=args.port),
         ),
     )
-    sim = SimulationManager(cfg)
     try:
-        points = np.zeros((25, 3), dtype=np.float32)
-        points[:, 0] = np.linspace(0.0, 0.8, len(points))
-        sim.add_cable_object(
-            CableObjectCfg(
-                uid="preview_cable",
-                points=points,
-                radius=0.01,
-                init_pos=(-0.4, 0.0, 1.2),
-                fixed_segments=(0,),
-                render_mode="capsules",
-                attrs=CablePhysicsCfg(bend_stiffness=0.01, twist_stiffness=0.01),
+        with SimulationManager(cfg) as sim:
+            points = np.zeros((25, 3), dtype=np.float32)
+            points[:, 0] = np.linspace(0.0, 0.8, len(points))
+            sim.add_cable_object(
+                CableObjectCfg(
+                    uid="preview_cable",
+                    points=points,
+                    radius=0.01,
+                    init_pos=(-0.4, 0.0, 1.2),
+                    fixed_segments=(0,),
+                    render_mode="capsules",
+                    attrs=CablePhysicsCfg(bend_stiffness=0.01, twist_stiffness=0.01),
+                )
             )
-        )
-        runtime = sim.start_visualization()
-        sim.capture_visualization(force=True)
-        print(
-            f"Open {runtime.endpoint} — {args.num_envs} cables; Ctrl+C to stop.",
-            flush=True,
-        )
-        frame = 0
-        while args.duration == 0.0 or frame * dt < args.duration:
-            started = time.perf_counter()
-            if frame and frame % (6 * fps) == 0:
-                sim.reset_objects_state()
-                sim.capture_visualization(force=True)
-            sim.update(step=1)
-            frame += 1
-            time.sleep(max(0.0, dt - (time.perf_counter() - started)))
+            runtime = sim.start_visualization()
+            sim.capture_visualization(force=True)
+            print(
+                f"Open {runtime.endpoint} — {args.num_envs} cables; Ctrl+C to stop.",
+                flush=True,
+            )
+            frame = 0
+            while args.duration == 0.0 or frame * dt < args.duration:
+                started = time.perf_counter()
+                if frame and frame % (6 * fps) == 0:
+                    sim.reset_objects_state()
+                    sim.capture_visualization(force=True)
+                sim.update(step=1)
+                frame += 1
+                time.sleep(max(0.0, dt - (time.perf_counter() - started)))
     except KeyboardInterrupt:
         pass
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":
