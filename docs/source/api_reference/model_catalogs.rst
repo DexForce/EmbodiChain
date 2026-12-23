@@ -18,7 +18,7 @@ Neural Motion Generator
 -----------------------
 
 The official ``embodichain-extensions`` wheel registers the ``nmg`` provider.
-It runs verified NMG v2 graphs without the private training package.
+It runs verified NMG v2 and v3 graphs without the private training package.
 Use :mod:`embodichain.extensions.models.policy.nmg` to load a policy without
 a scene. The :doc:`NMG integration guide </resources/models/policy/nmg>`
 covers retiming, input gradients and the optional simulation examples.

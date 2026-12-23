@@ -78,6 +78,8 @@ class NeuralPlanOptions(PlanOptions):
     start_qpos: torch.Tensor | None = None
     waypoint_modalities: list[str] | None = None
     constraints: dict | None = None
+    apply_limits_to_policy: bool = False
+    """Also use resolved timing limits during rollout on supporting providers."""
 
     def __post_init__(self) -> None:
         """Take a numeric snapshot of tensor-valued request inputs."""
@@ -338,6 +340,88 @@ class NeuralPlanner(BasePlanner):
         route = self._route(control_part, rows)
         return route.reference_from_world.clone(), route.runtime_from_policy_tcp.clone()
 
+    def _resolve_limits(
+        self,
+        routes: Mapping[str, _Route],
+        options: Mapping[str, NeuralPlanOptions],
+        rows: tuple[int, ...],
+    ) -> tuple[dict[str, dict[str, object]], torch.Tensor | None, torch.Tensor | None]:
+        """Resolve scene-order timing bounds once and pack optional policy inputs."""
+        configured = self.trajectory_constraints
+        defaults = {
+            "velocity": self.model_spec.velocity_limit_rad_s,
+            "acceleration": self.model_spec.acceleration_limit_rad_s2,
+        }
+        limits = {}
+        for part, route in routes.items():
+            opts = options[part]
+            if opts.constraints is not None and (
+                not isinstance(opts.constraints, Mapping)
+                or set(opts.constraints) - {"velocity", "acceleration"}
+            ):
+                raise ValueError(
+                    "Neural timing constraints support velocity and acceleration"
+                )
+            if type(opts.apply_limits_to_policy) is not bool:
+                raise TypeError("apply_limits_to_policy must be a bool")
+            if (
+                opts.apply_limits_to_policy
+                and not self.model_spec.supports_policy_limits
+            ):
+                raise ValueError("This provider does not support policy limits")
+            if configured is None and opts.constraints is None:
+                if opts.apply_limits_to_policy:
+                    raise ValueError("Policy limits require retiming constraints")
+                continue
+
+            # Only bundle defaults need to be reordered into scene order.
+            bounds = dict(configured or {})
+            for key, values in defaults.items():
+                if (
+                    values is not None
+                    and bounds.get(key) is None
+                    and (opts.constraints or {}).get(key) is None
+                ):
+                    bounds[key] = [values[i] for i in route.scene_columns]
+            limits[part] = _resolve_joint_constraints(
+                self.robot,
+                bounds,
+                dof=len(route.policy_columns),
+                control_part=part,
+                batch_size=len(rows),
+                env_ids=rows,
+                request_constraints=opts.constraints,
+                allow_zero_acceleration=True,
+            )
+
+        if not any(opt.apply_limits_to_policy for opt in options.values()):
+            return limits, None, None
+
+        def pack(key: str) -> torch.Tensor:
+            # Match the part-major layout of initial_q. Unconditioned arms
+            # in the same batch retain the model's ordinary policy inputs.
+            values = []
+            for part, route in routes.items():
+                if not options[part].apply_limits_to_policy:
+                    if defaults[key] is None:
+                        raise ValueError(
+                            f"Mixed policy limits require model {key} defaults"
+                        )
+                    values.append(torch.tensor(defaults[key], dtype=torch.float64))
+                    continue
+                limit = torch.as_tensor(limits[part][key])
+                if limit.ndim == 2:
+                    if not torch.equal(-limit[:, 0], limit[:, 1]):
+                        raise ValueError(f"Policy {key} limits must be symmetric")
+                    limit = limit[:, 1]
+                values.append(route.policy_q(limit))
+            packed = torch.stack(values).float()
+            if not bool((torch.isfinite(packed) & (packed > 0)).all()):
+                raise ValueError(f"Policy {key} limits must be finite and positive")
+            return packed.to(self.device).repeat_interleave(len(rows), dim=0)
+
+        return limits, pack("velocity"), pack("acceleration")
+
     def plan(
         self, target_states: list[PlanState], options: NeuralPlanOptions | None = None
     ) -> PlanResult:
@@ -426,13 +510,6 @@ class NeuralPlanner(BasePlanner):
         for part in parts:
             route, opts = routes[part], options[part]
             part_goal_count = part_counts[part]
-            if opts.constraints is not None and (
-                not isinstance(opts.constraints, Mapping)
-                or set(opts.constraints) - {"velocity", "acceleration"}
-            ):
-                raise ValueError(
-                    "Neural timing constraints support velocity and acceleration"
-                )
             if opts.start_qpos is None:
                 start = self.robot.get_qpos(name=part)[list(rows)].to(
                     device=self.device, dtype=torch.float32
@@ -536,6 +613,12 @@ class NeuralPlanner(BasePlanner):
             if synchronize_waypoints and len(parts) > 1
             else tuple((row_index,) for row_index in range(actor_batch))
         )
+        settings = self.provider.trajectory_options
+        limits, speed, accel = self._resolve_limits(routes, options, rows)
+        if synchronize_waypoints and limits and len(limits) != len(parts):
+            raise ValueError(
+                "All synchronized parts must select the same retiming mode"
+            )
         request = NeuralPlanRequest(
             torch.cat(starts),
             torch.cat(goal_q),
@@ -546,6 +629,8 @@ class NeuralPlanner(BasePlanner):
             tuple((part, row) for part in parts for row in rows),
             groups,
             forward_kinematics,
+            velocity_limit=speed,
+            acceleration_limit=accel,
         )
         output = self.provider.plan(request)
         positions = {
@@ -570,43 +655,6 @@ class NeuralPlanner(BasePlanner):
             ].clone()
             for index, part in enumerate(parts)
         }
-        settings = self.provider.trajectory_options
-        limits = {}
-        for part in parts:
-            if (
-                settings.constraints is not None
-                or options[part].constraints is not None
-            ):
-                # A bundle describes its own joint order. Planner and request
-                # constraints are already in scene order and take precedence.
-                configured = dict(settings.constraints or {})
-                requested = options[part].constraints or {}
-                for key, defaults in (
-                    ("velocity", self.model_spec.velocity_limit_rad_s),
-                    ("acceleration", self.model_spec.acceleration_limit_rad_s2),
-                ):
-                    if (
-                        defaults is not None
-                        and configured.get(key) is None
-                        and requested.get(key) is None
-                    ):
-                        configured[key] = [
-                            defaults[i] for i in routes[part].scene_columns
-                        ]
-                limits[part] = _resolve_joint_constraints(
-                    self.robot,
-                    configured,
-                    dof=joints,
-                    control_part=part,
-                    batch_size=batch,
-                    env_ids=rows,
-                    request_constraints=options[part].constraints,
-                    allow_zero_acceleration=True,
-                )
-        if synchronize_waypoints and limits and len(limits) != len(parts):
-            raise ValueError(
-                "All synchronized parts must select the same retiming mode"
-            )
         timed: dict[str, tuple[torch.Tensor, ...]] = {}
         if limits:
             if synchronize_waypoints and len(parts) > 1:

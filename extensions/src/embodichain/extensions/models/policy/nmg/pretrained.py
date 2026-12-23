@@ -35,6 +35,10 @@ __all__ = [
 ]
 
 
+_V2_REVISION = "a6849fe3bbfc788242ad9a827916a6b6a6dfc3c5"
+_V3_REVISION = "b3cafa9fec3ca8e79a4f93b05f812c1477295554"
+
+
 @dataclass(frozen=True)
 class PretrainedBundleSpec:
     """Public export metadata for discovery without loading the graph.
@@ -49,12 +53,65 @@ class PretrainedBundleSpec:
     export_sha256: Mapping[str, str]
     control_dt_s: float = 0.05
     repo_id: str = "GS-World/nmg"
-    revision: str = "a6849fe3bbfc788242ad9a827916a6b6a6dfc3c5"
+    revision: str = _V3_REVISION
 
 
 PRETRAINED_BUNDLES: Mapping[str, PretrainedBundleSpec] = MappingProxyType(
     {
         "franka": PretrainedBundleSpec(
+            subfolder="v3/franka",
+            joint_names=tuple(f"fr3_joint{i}" for i in range(1, 8)),
+            manifest_sha256="62722443bb6c33d99507ad588228223f312d6fba557237355533a9ccb552dabb",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "08894338f878e9f1a1e78464264adc8baf91a95516735243392797da915f85a9",
+                    "pt2": "6d887e5f02ec44b75443687d37dbc71b2414445d7d0a5cf20c7a9c12407670ca",
+                }
+            ),
+        ),
+        "piper": PretrainedBundleSpec(
+            subfolder="v3/piper",
+            joint_names=tuple(f"joint{i}" for i in range(1, 7)),
+            manifest_sha256="8bf770f77bf3417f6040715f367cb03285215974960ad144e7991324d80d8fcf",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "c4694078e50058e0e07ebd68966786b7188059f56a493695bef2624122f131de",
+                    "pt2": "7d5e126ee0d7179a9d21d5b7fc3c12a9ecb1a98b8079320048162f9b0b554aff",
+                }
+            ),
+        ),
+        "ur5": PretrainedBundleSpec(
+            subfolder="v3/ur5",
+            joint_names=tuple(f"joint{i}" for i in range(1, 7)),
+            manifest_sha256="f99f56d3f10afbd8ee0f219e1371c5b1cb84c2875bb75aa381a67e139cdf98f4",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "e1bb0a0a2e058f0f32298e376bb3e50a0cb6f3bde6c713bf9e8c6db218bff282",
+                    "pt2": "b06df55fcb68d41178c7c95298481f7466402a3301a03f1d3a61fa4f616ad371",
+                }
+            ),
+        ),
+        "tianji_left": PretrainedBundleSpec(
+            subfolder="v3/tianji_left",
+            joint_names=(
+                "SHOULDER_PITCH_L_J1",
+                "SHOULDER_ROLL_L_J2",
+                "ELBOW_PITCH_L_J3",
+                "ELBOW_YAW_L_J4",
+                "WRIST_PITCH_L_J5",
+                "WRIST_YAW_L_J6",
+                "WRIST_ROLL_L_J7",
+            ),
+            manifest_sha256="76ca077a3d3adaaf29afc86a34dadb66a6656a09333ea73000378c3cbee3330e",
+            export_sha256=MappingProxyType(
+                {
+                    "onnx": "b4ca4f524a4401b1db58e29bd16dae98e63fd0113ee39b81486c49852dc96363",
+                    "pt2": "1f5c8cc06198afc4bc341a91fd9c36e61a8207c92de88182c6323ca7e636c962",
+                }
+            ),
+        ),
+        "franka_v2": PretrainedBundleSpec(
+            revision=_V2_REVISION,
             subfolder="v2/franka",
             joint_names=tuple(f"fr3_joint{i}" for i in range(1, 8)),
             manifest_sha256="e6072df1d2e9a5917841fc9c2769bb38c9347c8d3c0427dd562e3c0ef9a588ff",
@@ -65,7 +122,8 @@ PRETRAINED_BUNDLES: Mapping[str, PretrainedBundleSpec] = MappingProxyType(
                 }
             ),
         ),
-        "piper": PretrainedBundleSpec(
+        "piper_v2": PretrainedBundleSpec(
+            revision=_V2_REVISION,
             subfolder="v2/piper",
             joint_names=tuple(f"joint{i}" for i in range(1, 7)),
             manifest_sha256="a5d415d4ebb30ffc57068fa845c24138ac435a0e6b859c4e4c46efb8c1d26393",
@@ -104,7 +162,10 @@ def _bundle_files(name: str, format: str, root: Path) -> tuple[Path, dict[str, s
     spec = PRETRAINED_BUNDLES[name]
     if format not in spec.export_sha256:
         raise ValueError("format must be 'onnx' or 'pt2'")
-    directory = root / "pretrained" / name / spec.revision[:12]
+    # The v2 aliases retain their original cache locations. The pinned
+    # revision already separates them from the current bundles.
+    cache_name = name.removesuffix("_v2")
+    directory = root / "pretrained" / cache_name / spec.revision[:12]
     return directory, {
         "manifest.json": spec.manifest_sha256,
         f"policy.{format}": spec.export_sha256[format],

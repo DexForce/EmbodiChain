@@ -27,7 +27,7 @@ Choose a planner
    * - :doc:`neural_planner`
      - Following ordered joint and end-effector goals with a learned policy.
      - The :doc:`NMG provider </resources/models/policy/nmg>` supports ONNX and
-       PT2 bundles for Franka FR3 and PiPER V100.
+       PT2 bundles for Franka FR3, PiPER V100, UR5 and Tianji Marvin.
 
 For joint-only planners, ``MotionGenerator`` can convert Cartesian targets
 through IK when ``is_interpolate=True``. Only cuRobo provides collision-aware
