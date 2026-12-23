@@ -63,8 +63,12 @@ def _sphere_urdf(source: Path, model: ET.Element) -> Path:
     # DexSim resolves mesh paths relative to the URDF. Share the source GLBs
     # and include their directory in the key so different asset roots never mix.
     content = ET.tostring(model, encoding="utf-8", xml_declaration=True)
-    glb = (source.parent / "glb").resolve(strict=True)
-    key = sha256(bytes(glb) + b"\0" + content).hexdigest()
+    glb = (
+        (source.parent / "glb").resolve(strict=True)
+        if model.find(".//mesh") is not None
+        else None
+    )
+    key = sha256((bytes(glb) if glb is not None else b"") + b"\0" + content).hexdigest()
     cache = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "derived" / "DexforceH1" / "motion"
     target = cache / key
     path = target / "h1.urdf"
@@ -73,7 +77,8 @@ def _sphere_urdf(source: Path, model: ET.Element) -> Path:
         with TemporaryDirectory(dir=cache) as scratch:
             staged = Path(scratch) / "model"
             staged.mkdir()
-            (staged / "glb").symlink_to(glb, target_is_directory=True)
+            if glb is not None:
+                (staged / "glb").symlink_to(glb, target_is_directory=True)
             (staged / path.name).write_bytes(content)
             try:
                 staged.rename(target)
@@ -94,7 +99,7 @@ def h1_motion_robot_cfg(
 
     Args:
         foot_collision: Keep the authored boxes or use ten 5 mm spheres per foot.
-        fpath: Optional prepared H1 URDF with its sibling glb directory.
+        fpath: Optional H1 URDF. Mesh references require a sibling glb directory.
         joint_drive_props: Optional training-specific drive calibration.
 
     Returns:

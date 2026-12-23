@@ -38,11 +38,61 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_t
 
 PRESETS = tuple(MIMIC_NORMALIZATION)
 
+_WORKFLOW_KEYS = frozenset(
+    {
+        "kind",
+        "seed",
+        "buffer_steps",
+        "prefill_steps",
+        "wm_batches",
+        "wm_batch",
+        "wm_horizon",
+        "wm_hidden",
+        "norm_update_every",
+        "action_noise",
+        "eval_every",
+        "wm_cuda_graph",
+        "mimic_cuda_graph",
+        "collections",
+        "snapshot_every",
+        "checkpoint_every",
+        "learning_batch",
+        "horizon",
+        "lr_final_fraction",
+        "lr_decay_steps",
+        "deterministic_fraction",
+        "updates_per_collect",
+        "wm_learning_rate",
+        "mimic",
+        "warmup_updates",
+        "log_every",
+        "compile_mode",
+        "episode_context_in_info",
+        "task_options",
+        "clips",
+        "motion_path",
+        "quaternion_order",
+        "evaluate_final",
+        "action_adjoint_max_norm",
+        "tf32",
+        "learning_mode",
+        "wm_checkpoint",
+        "first_eval",
+        "eval_cap",
+    }
+)
 
-def _override(base: dict, values: dict, *, strict: bool = True) -> None:
+
+def _override(
+    base: dict,
+    values: dict,
+    *,
+    strict: bool = True,
+    allowed: frozenset[str] = frozenset(),
+) -> None:
     """Merge a partial block without dropping siblings or accepting typos."""
     for key, value in values.items():
-        if strict and key not in base:
+        if strict and key not in base and key not in allowed:
             raise ValueError(f"Unknown motion preset override {key!r}")
         if isinstance(base.get(key), dict):
             if not isinstance(value, dict):
@@ -80,6 +130,9 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         defaults = presets["defaults"]
         defaults["workflow"].update(presets["layouts"][options["state_layout"]])
         _override(defaults, presets[preset], strict=False)
+        # Optional workflow fields need not have defaults. Nested blocks still
+        # reject misspelled settings against the selected preset.
+        _override(defaults["workflow"], data.pop("workflow"), allowed=_WORKFLOW_KEYS)
         _override(defaults, data)
         data = defaults
     data["trainer"]["gym_config"] = path
@@ -167,47 +220,7 @@ def validate_recipe(config: dict, layout: str) -> None:
                 f"Motion training requires {path}.name={expected!r}, got {name!r}"
             )
     w = config["workflow"]
-    unknown = set(w) - {
-        "kind",
-        "seed",
-        "buffer_steps",
-        "prefill_steps",
-        "wm_batches",
-        "wm_batch",
-        "wm_horizon",
-        "wm_hidden",
-        "norm_update_every",
-        "action_noise",
-        "eval_every",
-        "wm_cuda_graph",
-        "mimic_cuda_graph",
-        "collections",
-        "snapshot_every",
-        "checkpoint_every",
-        "learning_batch",
-        "horizon",
-        "lr_final_fraction",
-        "lr_decay_steps",
-        "deterministic_fraction",
-        "updates_per_collect",
-        "wm_learning_rate",
-        "mimic",
-        "warmup_updates",
-        "log_every",
-        "compile_mode",
-        "episode_context_in_info",
-        "task_options",
-        "clips",
-        "motion_path",
-        "quaternion_order",
-        "evaluate_final",
-        "action_adjoint_max_norm",
-        "tf32",
-        "learning_mode",
-        "wm_checkpoint",
-        "first_eval",
-        "eval_cap",
-    }
+    unknown = set(w) - _WORKFLOW_KEYS
     if unknown:
         raise ValueError(f"Unknown workflow options: {sorted(unknown)}")
     validate_wm_cuda_graph(w)

@@ -188,6 +188,24 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.no_sim
+def test_h1_sphere_contacts_without_visual_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The physics-only training URDF must work in an empty data root."""
+    monkeypatch.setattr(motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
+    source = tmp_path / "h1.urdf"
+    source.write_bytes(
+        (
+            Path(__file__).parents[2] / "fixtures/kinematics/dexforce_h1.urdf"
+        ).read_bytes()
+    )
+    cfg = motion.h1_motion_robot_cfg(fpath=str(source), foot_collision="spheres")
+    derived = Path(cfg.fpath)
+    assert len(ET.parse(derived).findall("link/collision/geometry/sphere")) == 20
+    assert not (derived.parent / "glb").is_symlink()
+
+
+@pytest.mark.no_sim
 def test_h1_motion_rejects_unknown_foot_collision() -> None:
     with pytest.raises(ValueError, match="foot_collision"):
         motion.h1_motion_robot_cfg(foot_collision="mesh")

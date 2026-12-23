@@ -490,7 +490,7 @@ described above. Keep the same `EMBODICHAIN_DATA_ROOT` for training and evaluati
 Each archive should contain the same 40 clip names and 441,140 frames at 50 Hz.
 The reference H1 training asset is byte-identical to
 `tests/fixtures/kinematics/dexforce_h1.urdf`. This physics-only URDF has no
-visual meshes. For a clean headless data root, place it at
+visual meshes and needs no sibling `glb/` directory. For a clean headless data root, place it at
 `DexforceH1/h1.urdf` **before** retargeting and training. Keep the full
 catalog asset and its `glb/` directory for rendering and tests of visual
 geometry. Use separate roots to preserve the originals.

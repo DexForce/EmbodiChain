@@ -207,3 +207,18 @@ def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
     selector["trainer"]["workflow"] = selector.pop("workflow")
     with pytest.raises(ValueError, match="top-level workflow"):
         compose(selector, Path.cwd())
+
+
+@pytest.mark.parametrize("recipe", ["blinkmimic.g1", "xmimic_v2.h1"])
+def test_compact_optional_workflow_fields(recipe):
+    """Optional clip and evaluation controls share the full recipe schema."""
+    selector = load_config(f"{_ROOT}/agents/{recipe}.yaml")
+    clips = ["walk1_subject1"]
+    selector["workflow"].update(clips=clips, eval_cap=32)
+    config = compose(selector, Path.cwd())
+    options = deployment(config)["env"]["extensions"]["motion_tracking"]
+    validate_recipe(config, options["state_layout"])
+    assert options["clips"] == clips and config["workflow"]["eval_cap"] == 32
+    selector["workflow"]["eval_caps"] = 32
+    with pytest.raises(ValueError, match="eval_caps"):
+        compose(selector, Path.cwd())
