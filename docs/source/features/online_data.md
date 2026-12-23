@@ -11,6 +11,19 @@ can inspect later, use the {doc}`/overview/generative_sim/expansion_engine`.
 
 Start with the {doc}`online BC lab </tutorial/advanced/ods>` to watch a simulator feed a learner, or try the [raw sampling example](#runnable-examples).
 
+```{raw} html
+:file: ../_static/ods/ods-architecture-animated.svg
+```
+
+*Animated ODS overview (<a href="../_static/ods/ods-architecture-animated.svg" target="_blank" rel="noopener">open full-size SVG</a>).
+Left (**a**): asynchronous simulation collection (`G0`, `G1`, `G2`) overlaps
+supervised learner updates, with optional DAgger policy snapshot refreshes.
+Right (**b**): four repeating phases—**(1)** publish complete grouped rollouts
+into the shared **L1** CPU cache, **(2)** stream owned batches to the learner,
+**(3)** retain selected windows (FIFO) or commit immutable DAgger shards with
+read-through **L2** LRU caching before protected slot reuse, and **(4)** update
+the policy and refresh snapshots.*
+
 | Component | Responsibility |
 | --- | --- |
 | `OnlineDataEngine` | Own the simulation producer, shared storage, publication, locked selection/copy and optional live sampling ledger. |

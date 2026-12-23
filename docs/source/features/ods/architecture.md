@@ -35,6 +35,16 @@ that requests targeted collection from the producer.
 
 ## L1 and L2 caches
 
+```{raw} html
+:file: ../../_static/ods/ods-architecture-animated.svg
+```
+
+*Animated ODS cache mechanisms (<a href="../../_static/ods/ods-architecture-animated.svg" target="_blank" rel="noopener">open full-size SVG</a>):
+panel **(b)** contrasts bounded **L1 → L2 FIFO retention** (eviction drops
+retained windows) against **DAgger archive replay** (commit immutable shards
+before `consumer_ack`, with a read-through **L2 LRU** cache whose evictions
+preserve the durable archive).*
+
 The grouped workflows here require [grouped publication (#1268)](https://github.com/DexForce/EmbodiChain/pull/1268)
 and [standard DAgger and shared L2 (#1327)](https://github.com/DexForce/EmbodiChain/pull/1327).
 

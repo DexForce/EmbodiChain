@@ -1,0 +1,791 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1688" height="980" viewBox="0 0 1688 980" fill="none" class="ods-diagram-graphic" role="img" aria-label="Animated ODS architecture: (a) asynchronous policy learning with simulation collection, ODS delivery, and DAgger snapshots; (b) L1 shared live cache, L2 local tensor cache, and durable archive mechanisms.">
+  <title>Online Data Streaming (ODS) architecture and cache mechanisms</title>
+  <desc>Asynchronous simulation collection publishes complete trajectory groups to L1 shared live cache. The learner reads owned batches directly from L1 or through L2 local tensor cache via FIFO bounded retention or DAgger read-through archival LRU, while protected reuse gates slot recycling and refreshed policy snapshots feed subsequent collection.</desc>
+  <style>
+    .ods-diagram-graphic {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 10px;
+      border: 1px solid var(--ods-card-line);
+      font-family: var(--body, 'Embodi Manrope', Manrope, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+      --ods-canvas: var(--bg, #ffffff);
+      --ods-text: var(--diagram-172033, #181a22);
+      --ods-muted: var(--diagram-46556d, #454b65);
+      --ods-card: var(--diagram-ffffff, #ffffff);
+      --ods-card-line: var(--diagram-cad5e5, #d4d6dc);
+      --ods-gray: var(--diagram-f0f4f9, #f0f1f2);
+      --ods-gray-header: var(--diagram-e4ebf4, #e2e4e7);
+      --ods-gray-line: var(--diagram-bccbdd, #c7c9ce);
+      --ods-subtle: var(--diagram-f7f9fc, #f7f8f9);
+      --ods-blue: var(--diagram-eaf2fe, #e1ecff);
+      --ods-blue-header: var(--diagram-d7e7fd, #bcd4ff);
+      --ods-blue-line: var(--diagram-9eb9db, #8bb2ff);
+      --ods-purple: var(--diagram-ebf6f3, #e6e8ff);
+      --ods-purple-header: var(--diagram-d8eee8, #d6dbfe);
+      --ods-purple-line: var(--diagram-9bc8bc, #a5a8fa);
+
+      --ods-data: #1b6f58;
+      --ods-data-soft: #e2f4ee;
+      --ods-data-line: #6bb99e;
+      --ods-data-glow: #0fa57c;
+      --ods-policy: var(--diagram-flow-data, #385c96);
+      --ods-policy-glow: #2f6ae0;
+      --ods-policy-soft: #e4eeff;
+      --ods-archive: var(--diagram-flow-policy-gradient, #6c32b3);
+      --ods-archive-soft: #eee6fb;
+      --ods-reuse: var(--diagram-flow-commands, #475569);
+      --ods-slot-filled: #8ab4ee;
+      --ods-slot-filled-stroke: #5b8ad0;
+      --ods-slot-writing: #c8daf4;
+      --ods-slot-pad: #ffffff;
+      --ods-table-header: #eef1f6;
+      --ods-table-evict: #f7f8fb;
+      --ods-table-hit: #e5f5ef;
+      --ods-badge-text: #ffffff;
+      --ods-track-opacity: 0.34;
+      --ods-cycle: 8s;
+    }
+
+    html[data-theme='dark'] .ods-diagram-graphic,
+    html[data-theme='engine'] .ods-diagram-graphic {
+      --ods-canvas: #14161a;
+      --ods-text: #f3f3f5;
+      --ods-muted: #cccee2;
+      --ods-card: #191a1d;
+      --ods-card-line: #41434a;
+      --ods-gray: #232427;
+      --ods-gray-header: #303236;
+      --ods-gray-line: #47494f;
+      --ods-subtle: #202124;
+      --ods-blue: #11275c;
+      --ods-blue-header: #0b2f96;
+      --ods-blue-line: #3d6ffb;
+      --ods-purple: #303142;
+      --ods-purple-header: #41425d;
+      --ods-purple-line: #6e6ea7;
+      --ods-data: #7ad3b0;
+      --ods-data-soft: #16332a;
+      --ods-data-line: #49a180;
+      --ods-data-glow: #a6f7d6;
+      --ods-policy: #8eb8ff;
+      --ods-policy-glow: #a8cbff;
+      --ods-policy-soft: #1a2c4f;
+      --ods-archive: #c59bff;
+      --ods-archive-soft: #2c2246;
+      --ods-reuse: #c8d3e3;
+      --ods-slot-filled: #4c7dd6;
+      --ods-slot-filled-stroke: #7aa5f4;
+      --ods-slot-writing: #2a3a58;
+      --ods-slot-pad: #14161a;
+      --ods-table-header: #26282e;
+      --ods-table-evict: #22242a;
+      --ods-table-hit: #19372e;
+      --ods-badge-text: #101216;
+      --ods-track-opacity: 0.44;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme='light']) .ods-diagram-graphic,
+      svg.ods-diagram-graphic:root {
+      --ods-canvas: #14161a;
+      --ods-text: #f3f3f5;
+      --ods-muted: #cccee2;
+      --ods-card: #191a1d;
+      --ods-card-line: #41434a;
+      --ods-gray: #232427;
+      --ods-gray-header: #303236;
+      --ods-gray-line: #47494f;
+      --ods-subtle: #202124;
+      --ods-blue: #11275c;
+      --ods-blue-header: #0b2f96;
+      --ods-blue-line: #3d6ffb;
+      --ods-purple: #303142;
+      --ods-purple-header: #41425d;
+      --ods-purple-line: #6e6ea7;
+      --ods-data: #7ad3b0;
+      --ods-data-soft: #16332a;
+      --ods-data-line: #49a180;
+      --ods-data-glow: #a6f7d6;
+      --ods-policy: #8eb8ff;
+      --ods-policy-glow: #a8cbff;
+      --ods-policy-soft: #1a2c4f;
+      --ods-archive: #c59bff;
+      --ods-archive-soft: #2c2246;
+      --ods-reuse: #c8d3e3;
+      --ods-slot-filled: #4c7dd6;
+      --ods-slot-filled-stroke: #7aa5f4;
+      --ods-slot-writing: #2a3a58;
+      --ods-slot-pad: #14161a;
+      --ods-table-header: #26282e;
+      --ods-table-evict: #22242a;
+      --ods-table-hit: #19372e;
+      --ods-badge-text: #101216;
+      --ods-track-opacity: 0.44;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .ods-diagram-graphic .ods-pulse,
+      .ods-diagram-graphic .ods-anim {
+        animation-play-state: paused;
+      }
+    }
+
+    .ods-diagram-graphic .ods-mono {
+      font-family: var(--mono, 'SFMono-Regular', Consolas, monospace);
+    }
+
+    .ods-track {
+      fill: none;
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: var(--ods-track-opacity);
+    }
+
+    .ods-pulse {
+      fill: none;
+      stroke-width: 6.4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 24 180;
+      stroke-dashoffset: 28;
+      opacity: 0;
+      animation-duration: var(--ods-cycle);
+      animation-iteration-count: infinite;
+      animation-timing-function: linear;
+      animation-play-state: running;
+    }
+
+    .ods-anim {
+      animation-duration: var(--ods-cycle);
+      animation-iteration-count: infinite;
+      animation-timing-function: linear;
+      animation-play-state: running;
+    }
+
+    [data-motion-offscreen] .ods-pulse,
+    [data-motion-offscreen] .ods-anim {
+      animation-play-state: paused;
+    }
+
+    /* Phase 1 (0% - 25%): Publish complete groups (Collect -> ODS -> L1) */
+    .ods-p1-flow { animation-name: ods-pulse-p1; }
+    @keyframes ods-pulse-p1 {
+      0%, 1% { stroke-dashoffset: 28; opacity: 0; }
+      5% { opacity: 1; }
+      22% { opacity: 1; }
+      26%, 100% { stroke-dashoffset: -104; opacity: 0; }
+    }
+
+    .ods-p1-ring { animation-name: ods-ring-p1; opacity: 0; }
+    @keyframes ods-ring-p1 {
+      0%, 2% { opacity: 0; }
+      8%, 22% { opacity: 0.92; }
+      27%, 100% { opacity: 0; }
+    }
+
+    .ods-writing-fill-1 { animation-name: ods-write-1; opacity: 0; }
+    @keyframes ods-write-1 {
+      0%, 5% { opacity: 0; }
+      11%, 74% { opacity: 1; }
+      83%, 100% { opacity: 0; }
+    }
+
+    .ods-writing-fill-2 { animation-name: ods-write-2; opacity: 0; }
+    @keyframes ods-write-2 {
+      0%, 13% { opacity: 0; }
+      19%, 74% { opacity: 1; }
+      83%, 100% { opacity: 0; }
+    }
+
+    /* Phase 2 (25% - 50%): Stream owned batches (L1 -> Live -> Owned reads and ODS -> Learner) */
+    .ods-p2-flow-a { animation-name: ods-pulse-p2a; }
+    @keyframes ods-pulse-p2a {
+      0%, 23% { stroke-dashoffset: 28; opacity: 0; }
+      27% { opacity: 1; }
+      45% { opacity: 1; }
+      49%, 100% { stroke-dashoffset: -104; opacity: 0; }
+    }
+
+    .ods-p2-flow-b { animation-name: ods-pulse-p2b; }
+    @keyframes ods-pulse-p2b {
+      0%, 28% { stroke-dashoffset: 28; opacity: 0; }
+      32% { opacity: 1; }
+      48% { opacity: 1; }
+      52%, 100% { stroke-dashoffset: -104; opacity: 0; }
+    }
+
+    .ods-p2-ring { animation-name: ods-ring-p2; opacity: 0; }
+    @keyframes ods-ring-p2 {
+      0%, 24% { opacity: 0; }
+      30%, 47% { opacity: 0.94; }
+      52%, 100% { opacity: 0; }
+    }
+
+    /* Phase 3 (50% - 75%): Retain (FIFO), DAgger archive (LRU) -> L2 -> Owned copy and Protected reuse */
+    .ods-p3-flow-a { animation-name: ods-pulse-p3a; }
+    @keyframes ods-pulse-p3a {
+      0%, 48% { stroke-dashoffset: 28; opacity: 0; }
+      52% { opacity: 1; }
+      64% { opacity: 1; }
+      68%, 100% { stroke-dashoffset: -104; opacity: 0; }
+    }
+
+    .ods-p3-flow-b { animation-name: ods-pulse-p3b; }
+    @keyframes ods-pulse-p3b {
+      0%, 55% { stroke-dashoffset: 28; opacity: 0; }
+      59% { opacity: 1; }
+      72% { opacity: 1; }
+      76%, 100% { stroke-dashoffset: -104; opacity: 0; }
+    }
+
+    .ods-p3-reuse { animation-name: ods-pulse-p3r; }
+    @keyframes ods-pulse-p3r {
+      0%, 58% { stroke-dashoffset: 28; opacity: 0; }
+      62% { opacity: 1; }
+      74% { opacity: 1; }
+      78%, 100% { stroke-dashoffset: -104; opacity: 0; }
+    }
+
+    .ods-p3-ring { animation-name: ods-ring-p3; opacity: 0; }
+    @keyframes ods-ring-p3 {
+      0%, 49% { opacity: 0; }
+      55%, 72% { opacity: 0.94; }
+      77%, 100% { opacity: 0; }
+    }
+
+    /* Phase 4 (75% - 100%): Supervised update and Policy snapshot refresh */
+    .ods-p4-flow { animation-name: ods-pulse-p4; }
+    @keyframes ods-pulse-p4 {
+      0%, 73% { stroke-dashoffset: 28; opacity: 0; }
+      77% { opacity: 1; }
+      94% { opacity: 1; }
+      98%, 100% { stroke-dashoffset: -104; opacity: 0; }
+    }
+
+    .ods-p4-ring { animation-name: ods-ring-p4; opacity: 0; }
+    @keyframes ods-ring-p4 {
+      0%, 74% { opacity: 0; }
+      80%, 95% { opacity: 0.94; }
+      99%, 100% { opacity: 0; }
+    }
+
+    /* Timeline cursor sweeping continuously across G0 -> G1 -> G2 while Learn overlaps */
+    .ods-time-cursor {
+      animation-name: ods-cursor-sweep;
+      transform: translateX(0px);
+    }
+    @keyframes ods-cursor-sweep {
+      0% { transform: translateX(0px); opacity: 0.35; }
+      5% { opacity: 1; }
+      93% { opacity: 1; }
+      100% { transform: translateX(434px); opacity: 0.35; }
+    }
+
+    /* Timeline active block highlights */
+    .ods-tl-ingest0 { animation-name: ods-tl-i0; opacity: 0; }
+    @keyframes ods-tl-i0 {
+      0%, 16% { opacity: 0; }
+      22%, 38% { opacity: 0.94; }
+      44%, 100% { opacity: 0; }
+    }
+    .ods-tl-update0 { animation-name: ods-tl-u0; opacity: 0; }
+    @keyframes ods-tl-u0 {
+      0%, 38% { opacity: 0; }
+      44%, 58% { opacity: 0.94; }
+      64%, 100% { opacity: 0; }
+    }
+    .ods-tl-ingest1 { animation-name: ods-tl-i1; opacity: 0; }
+    @keyframes ods-tl-i1 {
+      0%, 58% { opacity: 0; }
+      64%, 78% { opacity: 0.94; }
+      84%, 100% { opacity: 0; }
+    }
+    .ods-tl-update1 { animation-name: ods-tl-u1; opacity: 0; }
+    @keyframes ods-tl-u1 {
+      0%, 76% { opacity: 0; }
+      82%, 95% { opacity: 0.94; }
+      100% { opacity: 0; }
+    }
+
+    /* Bottom 4-phase progress strip */
+    .ods-phase-bar-1 { animation-name: ods-bar-1; opacity: 1; }
+    @keyframes ods-bar-1 {
+      0%, 23% { opacity: 1; }
+      26%, 98% { opacity: 0.14; }
+      100% { opacity: 1; }
+    }
+    .ods-phase-bar-2 { animation-name: ods-bar-2; opacity: 0.14; }
+    @keyframes ods-bar-2 {
+      0%, 23% { opacity: 0.14; }
+      26%, 48% { opacity: 1; }
+      51%, 100% { opacity: 0.14; }
+    }
+    .ods-phase-bar-3 { animation-name: ods-bar-3; opacity: 0.14; }
+    @keyframes ods-bar-3 {
+      0%, 48% { opacity: 0.14; }
+      51%, 73% { opacity: 1; }
+      76%, 100% { opacity: 0.14; }
+    }
+    .ods-phase-bar-4 { animation-name: ods-bar-4; opacity: 0.14; }
+    @keyframes ods-bar-4 {
+      0%, 73% { opacity: 0.14; }
+      76%, 97% { opacity: 1; }
+      100% { opacity: 0.14; }
+    }
+
+    .ods-phase-text-1 { animation-name: ods-txt-1; opacity: 1; }
+    @keyframes ods-txt-1 {
+      0%, 23% { opacity: 1; }
+      26%, 98% { opacity: 0.45; }
+      100% { opacity: 1; }
+    }
+    .ods-phase-text-2 { animation-name: ods-txt-2; opacity: 0.45; }
+    @keyframes ods-txt-2 {
+      0%, 23% { opacity: 0.45; }
+      26%, 48% { opacity: 1; }
+      51%, 100% { opacity: 0.45; }
+    }
+    .ods-phase-text-3 { animation-name: ods-txt-3; opacity: 0.45; }
+    @keyframes ods-txt-3 {
+      0%, 48% { opacity: 0.45; }
+      51%, 73% { opacity: 1; }
+      76%, 100% { opacity: 0.45; }
+    }
+    .ods-phase-text-4 { animation-name: ods-txt-4; opacity: 0.45; }
+    @keyframes ods-txt-4 {
+      0%, 73% { opacity: 0.45; }
+      76%, 97% { opacity: 1; }
+      100% { opacity: 0.45; }
+    }
+  </style>
+  <defs>
+
+    <!-- Hatching pattern for unfinished writing slots -->
+    <pattern id="ods-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="8" height="8" fill="var(--ods-card)" />
+      <line x1="0" y1="0" x2="0" y2="8" stroke="var(--ods-slot-filled-stroke)" stroke-width="2.2" stroke-opacity="0.45" />
+    </pattern>
+
+    <!-- Panel clip paths -->
+    <clipPath id="ods-clip-left">
+      <rect x="18" y="18" width="596" height="870" rx="16" />
+    </clipPath>
+    <clipPath id="ods-clip-right">
+      <rect x="634" y="18" width="1036" height="870" rx="16" />
+    </clipPath>
+
+    <!-- Crisp Material-style vector icon symbols -->
+    <symbol id="ods-icon-sim" viewBox="0 0 24 24">
+      <path d="M12 2.5 3.5 7v10L12 21.5 20.5 17V7L12 2.5Zm0 2.2 6.3 3.3L12 11.3 5.7 8 12 4.7ZM5.5 10.1l5.5 2.9v6.2l-5.5-2.9v-6.2Zm13 6.2-5.5 2.9V13l5.5-2.9v6.2Z" />
+    </symbol>
+    <symbol id="ods-icon-db" viewBox="0 0 24 24">
+      <path d="M12 3C7.58 3 4 4.57 4 6.5v11C4 19.43 7.58 21 12 21s8-1.57 8-3.5v-11C20 4.57 16.42 3 12 3Zm0 2c3.52 0 6 1.04 6 1.5S15.52 8 12 8 6 6.96 6 6.5 8.48 5 12 5Zm0 14c-3.52 0-6-1.04-6-1.5v-2.46c1.54.82 3.74 1.26 6 1.26s4.46-.44 6-1.26v2.46c0 .46-2.48 1.5-6 1.5Zm0-4.7c-3.52 0-6-1.04-6-1.5V10.1c1.54.82 3.74 1.26 6 1.26s4.46-.44 6-1.26v2.7c0 .46-2.48 1.5-6 1.5Z" />
+    </symbol>
+    <symbol id="ods-icon-learner" viewBox="0 0 24 24">
+      <line x1="6.5" y1="7.5" x2="17.5" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      <line x1="6.5" y1="16.5" x2="17.5" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      <circle cx="6.5" cy="7.5" r="2.7" fill="currentColor" />
+      <circle cx="6.5" cy="16.5" r="2.7" fill="currentColor" />
+      <circle cx="17.5" cy="12" r="2.9" fill="currentColor" />
+    </symbol>
+    <symbol id="ods-icon-layers" viewBox="0 0 24 24">
+      <path d="m12 3.5 9 4.7-9 4.7-9-4.7 9-4.7Zm-7.6 8.3L12 15.8l7.6-4 1.4.8L12 17.3 3 12.6l1.4-.8Zm0 3.8L12 19.6l7.6-4 1.4.8L12 21.1 3 16.4l1.4-.8Z" />
+    </symbol>
+    <symbol id="ods-icon-cache" viewBox="0 0 24 24">
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-13ZM6 6v3h12V6H6Zm0 5v2.5h12V11H6Zm0 4.5V18h12v-2.5H6Z" />
+    </symbol>
+    <symbol id="ods-icon-shield" viewBox="0 0 24 24">
+      <path d="M12 2.8 4.5 6v5.7c0 4.9 3.2 9.4 7.5 10.6 4.3-1.2 7.5-5.7 7.5-10.6V6L12 2.8Zm0 2.2 5.5 2.3v4.4c0 3.9-2.4 7.5-5.5 8.5-3.1-1-5.5-4.6-5.5-8.5V7.3L12 5Zm-1.1 9.6 4.7-4.7-1.4-1.4-3.3 3.3-1.6-1.6-1.4 1.4 3 3Z" />
+    </symbol>
+
+    <!-- Connector path definitions (pathLength=100 for uniform phased pulse timing) -->
+    <!-- Left panel -->
+    <path id="ods-path-left-publish" pathLength="100" d="M307 184 V276" />
+    <path id="ods-path-left-deliver" pathLength="100" d="M307 384 V476" />
+    <path id="ods-path-left-reuse" pathLength="100" d="M136 336 H72 Q64 336 64 328 V148 Q64 140 72 140 H124" />
+    <path id="ods-path-left-snapshot" pathLength="100" d="M478 532 H568 Q576 532 576 524 V148 Q576 140 568 140 H490" />
+    <!-- Right panel -->
+    <path id="ods-path-live-read" pathLength="100" d="M894 168 V138 Q894 130 902 130 H1626" />
+    <path id="ods-path-l2-owned" pathLength="100" d="M1412 168 V130 H1626" />
+    <path id="ods-path-l1-retain" pathLength="100" d="M894 424 V456" />
+    <path id="ods-path-retain-l2" pathLength="100" d="M1056 512 H1144 Q1152 512 1152 504 V304 Q1152 296 1160 296 H1198" />
+    <path id="ods-path-l1-dagger" pathLength="100" d="M694 342 H680 Q674 342 674 348 V650 Q674 656 680 656 H720" />
+    <path id="ods-path-dagger-lru" pathLength="100" d="M1056 656 H1198" />
+    <path id="ods-path-lru-l2" pathLength="100" d="M1582 656 H1632 Q1640 656 1640 648 V454 Q1640 446 1632 446 H1488 Q1480 446 1480 438 V436" />
+    <path id="ods-path-reuse-right" pathLength="100" d="M694 805 H660 Q654 805 654 799 V242 Q654 236 660 236 H682" />
+  </defs>
+
+  <!-- Canvas background -->
+  <rect x="0" y="0" width="1688" height="980" fill="var(--ods-canvas)" />
+
+  <!-- ===================================================================== -->
+  <!-- LEFT PANEL: (a) ODS for policy learning                               -->
+  <!-- ===================================================================== -->
+  <g clip-path="url(#ods-clip-left)">
+    <rect x="18" y="18" width="596" height="870" rx="16" fill="var(--ods-blue)" />
+    <rect x="18" y="18" width="596" height="46" fill="var(--ods-blue-header)" />
+    <text x="316" y="49" font-size="26" font-weight="700" text-anchor="middle" fill="var(--ods-text)">(a) ODS for policy learning</text>
+
+    <!-- Static connector tracks & arrowheads -->
+    <g>
+      <use href="#ods-path-left-publish" class="ods-track" stroke="var(--ods-data)" />
+      <polygon points="307,288 300,274 314,274" fill="var(--ods-data)" />
+
+      <use href="#ods-path-left-deliver" class="ods-track" stroke="var(--ods-data)" />
+      <polygon points="307,488 300,474 314,474" fill="var(--ods-data)" />
+
+      <use href="#ods-path-left-reuse" class="ods-track" stroke="var(--ods-reuse)" stroke-dasharray="7 5" />
+      <polygon points="136,140 122,133 122,147" fill="var(--ods-reuse)" />
+
+      <use href="#ods-path-left-snapshot" class="ods-track" stroke="var(--ods-policy)" />
+      <polygon points="478,140 492,133 492,147" fill="var(--ods-policy)" />
+    </g>
+
+    <!-- Animated flow pulses (Left: direct path elements for universal browser support) -->
+    <g>
+      <path pathLength="100" d="M307 184 V276" class="ods-pulse ods-p1-flow" stroke="var(--ods-data-glow)" />
+      <path pathLength="100" d="M307 384 V476" class="ods-pulse ods-p2-flow-a" stroke="var(--ods-data-glow)" />
+      <path pathLength="100" d="M136 336 H72 Q64 336 64 328 V148 Q64 140 72 140 H124" class="ods-pulse ods-p3-reuse" stroke="var(--ods-reuse)" />
+      <path pathLength="100" d="M478 532 H568 Q576 532 576 524 V148 Q576 140 568 140 H490" class="ods-pulse ods-p4-flow" stroke="var(--ods-policy-glow)" />
+    </g>
+
+    <!-- Card 1: Simulation collection -->
+    <rect x="136" y="96" width="342" height="88" rx="11" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1.4" />
+    <rect x="136" y="96" width="342" height="88" rx="11" fill="none" stroke="var(--ods-data-glow)" stroke-width="2.4" class="ods-anim ods-p1-ring" />
+    <use href="#ods-icon-sim" x="176" y="114" width="24" height="24" fill="var(--ods-text)" />
+    <text x="208" y="134" font-size="22" font-weight="700" text-anchor="start" fill="var(--ods-text)">Simulation collection</text>
+    <text x="307" y="164" font-size="18.5" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Demonstrations · DAgger</text>
+
+    <!-- Card 2: ODS (Hero hub) -->
+    <rect x="136" y="288" width="342" height="96" rx="11" fill="var(--ods-card)" stroke="var(--ods-policy)" stroke-width="2" />
+    <rect x="136" y="288" width="342" height="96" rx="11" fill="none" stroke="var(--ods-data-glow)" stroke-width="2.6" class="ods-anim ods-p2-ring" />
+    <use href="#ods-icon-db" x="255" y="308" width="25" height="25" fill="var(--ods-policy)" />
+    <text x="288" y="329" font-size="25" font-weight="700" text-anchor="start" fill="var(--ods-policy)">ODS</text>
+    <text x="307" y="362" font-size="19" font-weight="500" text-anchor="middle" fill="var(--ods-muted)">Asynchronous delivery</text>
+
+    <!-- Card 3: Policy learner -->
+    <rect x="136" y="488" width="342" height="88" rx="11" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1.4" />
+    <rect x="136" y="488" width="342" height="88" rx="11" fill="none" stroke="var(--ods-policy)" stroke-width="2.4" class="ods-anim ods-p4-ring" />
+    <g transform="translate(206 506)" color="var(--ods-text)">
+      <use href="#ods-icon-learner" width="24" height="24" fill="var(--ods-text)" />
+    </g>
+    <text x="238" y="526" font-size="22" font-weight="700" text-anchor="start" fill="var(--ods-text)">Policy learner</text>
+    <text x="307" y="556" font-size="18.5" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Supervised updates</text>
+
+    <!-- Left edge labels & numbered step badges -->
+    <text x="284" y="242" font-size="18.5" font-weight="600" text-anchor="end" fill="var(--ods-data)">Expert labels</text>
+    <circle cx="307" cy="236" r="14" fill="var(--ods-data)" />
+    <text x="307" y="242" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-badge-text)">1</text>
+
+    <text x="284" y="442" font-size="18.5" font-weight="600" text-anchor="end" fill="var(--ods-data)">Owned batches</text>
+    <circle cx="307" cy="436" r="14" fill="var(--ods-data)" />
+    <text x="307" y="442" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-badge-text)">2</text>
+
+    <!-- Reuse badge (3) with clean backdrop pill -->
+    <rect x="34" y="210" width="60" height="58" rx="8" fill="var(--ods-blue)" />
+    <circle cx="64" cy="227" r="14" fill="var(--ods-reuse)" />
+    <text x="64" y="233" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-badge-text)">3</text>
+    <text x="64" y="261" font-size="17" font-weight="600" text-anchor="middle" fill="var(--ods-reuse)">Reuse</text>
+
+    <!-- Policy snapshots label on right feedback loop -->
+    <text x="526" y="314" font-size="17" font-weight="600" text-anchor="middle" fill="var(--ods-policy)">Policy</text>
+    <text x="526" y="336" font-size="17" font-weight="600" text-anchor="middle" fill="var(--ods-policy)">snapshots</text>
+    <text x="526" y="359" font-size="15.5" font-weight="500" text-anchor="middle" fill="var(--ods-muted)">(DAgger)</text>
+
+    <!-- Asynchronous execution timeline card -->
+    <rect x="40" y="610" width="552" height="254" rx="12" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1.4" />
+    <text x="316" y="644" font-size="21" font-weight="700" text-anchor="middle" fill="var(--ods-text)">Asynchronous execution</text>
+
+    <!-- Time axis -->
+    <line x1="122" y1="674" x2="554" y2="674" stroke="var(--ods-muted)" stroke-width="1.6" />
+    <polygon points="564,674 553,669 553,679" fill="var(--ods-muted)" />
+    <text x="562" y="663" font-size="15.5" font-weight="600" text-anchor="end" fill="var(--ods-muted)">Time</text>
+
+    <!-- Lane labels -->
+    <text x="54" y="720" font-size="18" font-weight="600" text-anchor="start" fill="var(--ods-muted)">Collect</text>
+    <text x="54" y="788" font-size="18" font-weight="600" text-anchor="start" fill="var(--ods-muted)">Learn</text>
+
+    <!-- Collect lane blocks: G0, G1, G2 -->
+    <rect x="122" y="695" width="68" height="38" rx="7" fill="var(--ods-blue)" stroke="var(--ods-blue-line)" stroke-width="1.4" />
+    <text x="156" y="720" font-size="17.5" font-weight="700" text-anchor="middle" fill="var(--ods-text)" class="ods-mono">G0</text>
+
+    <rect x="198" y="695" width="178" height="38" rx="7" fill="var(--ods-blue)" stroke="var(--ods-blue-line)" stroke-width="1.4" />
+    <text x="287" y="720" font-size="17.5" font-weight="700" text-anchor="middle" fill="var(--ods-text)" class="ods-mono">G1</text>
+
+    <rect x="384" y="695" width="178" height="38" rx="7" fill="var(--ods-blue)" stroke="var(--ods-blue-line)" stroke-width="1.4" />
+    <text x="473" y="720" font-size="17.5" font-weight="700" text-anchor="middle" fill="var(--ods-text)" class="ods-mono">G2</text>
+
+    <!-- Handoff step arrows between Collect and Learn -->
+    <path d="M156 733 V747 H241 V757" fill="none" stroke="var(--ods-data)" stroke-width="1.8" stroke-linejoin="round" />
+    <polygon points="241,763 236.5,755 245.5,755" fill="var(--ods-data)" />
+
+    <path d="M356 733 V747 H427 V757" fill="none" stroke="var(--ods-data)" stroke-width="1.8" stroke-linejoin="round" />
+    <polygon points="427,763 422.5,755 431.5,755" fill="var(--ods-data)" />
+
+    <!-- Learn lane blocks: Ingest G0, Update 0, Ingest G1, Update 1 -->
+    <rect x="198" y="763" width="86" height="38" rx="7" fill="var(--ods-data-soft)" stroke="var(--ods-data-line)" stroke-width="1.5" />
+    <rect x="198" y="763" width="86" height="38" rx="7" fill="none" stroke="var(--ods-data-glow)" stroke-width="2.4" class="ods-anim ods-tl-ingest0" />
+    <text x="241" y="787" font-size="15.5" font-weight="700" text-anchor="middle" fill="var(--ods-data)">Ingest G0</text>
+
+    <rect x="290" y="763" width="86" height="38" rx="7" fill="var(--ods-policy-soft)" stroke="var(--ods-blue-line)" stroke-width="1.5" />
+    <rect x="290" y="763" width="86" height="38" rx="7" fill="none" stroke="var(--ods-policy)" stroke-width="2.4" class="ods-anim ods-tl-update0" />
+    <text x="333" y="787" font-size="15.5" font-weight="700" text-anchor="middle" fill="var(--ods-policy)">Update 0</text>
+
+    <rect x="384" y="763" width="86" height="38" rx="7" fill="var(--ods-data-soft)" stroke="var(--ods-data-line)" stroke-width="1.5" />
+    <rect x="384" y="763" width="86" height="38" rx="7" fill="none" stroke="var(--ods-data-glow)" stroke-width="2.4" class="ods-anim ods-tl-ingest1" />
+    <text x="427" y="787" font-size="15.5" font-weight="700" text-anchor="middle" fill="var(--ods-data)">Ingest G1</text>
+
+    <rect x="476" y="763" width="86" height="38" rx="7" fill="var(--ods-policy-soft)" stroke="var(--ods-blue-line)" stroke-width="1.5" />
+    <rect x="476" y="763" width="86" height="38" rx="7" fill="none" stroke="var(--ods-policy)" stroke-width="2.4" class="ods-anim ods-tl-update1" />
+    <text x="519" y="787" font-size="15.5" font-weight="700" text-anchor="middle" fill="var(--ods-policy)">Update 1</text>
+
+    <!-- Animated vertical time sweep cursor -->
+    <g class="ods-anim ods-time-cursor">
+      <line x1="126" y1="680" x2="126" y2="810" stroke="var(--ods-data-glow)" stroke-width="3" stroke-linecap="round" />
+      <circle cx="126" cy="674" r="5.5" fill="var(--ods-data-glow)" />
+    </g>
+
+    <!-- Overlap bracket -->
+    <path d="M198 812 V820 H376 V812" fill="none" stroke="var(--ods-muted)" stroke-width="1.5" />
+    <text x="287" y="845" font-size="17.5" font-weight="500" text-anchor="middle" fill="var(--ods-muted)">Collection overlaps learning</text>
+  </g>
+  <rect x="18.7" y="18.7" width="594.6" height="868.6" rx="15.3" stroke="var(--ods-blue-line)" stroke-width="1.4" />
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT PANEL: (b) ODS cache mechanisms                                 -->
+  <!-- ===================================================================== -->
+  <g clip-path="url(#ods-clip-right)">
+    <rect x="634" y="18" width="1036" height="870" rx="16" fill="var(--ods-gray)" />
+    <rect x="634" y="18" width="1036" height="46" fill="var(--ods-gray-header)" />
+    <text x="1152" y="49" font-size="26" font-weight="700" text-anchor="middle" fill="var(--ods-text)">(b) ODS cache mechanisms</text>
+    <text x="1152" y="88" font-size="19" font-weight="500" text-anchor="middle" fill="var(--ods-muted)">ODS owns caches · Learner owns sampling</text>
+
+    <!-- Static connector tracks & arrowheads (Right) -->
+    <g>
+      <!-- Live direct read track (L1 -> Owned reads -> 2) -->
+      <use href="#ods-path-live-read" class="ods-track" stroke="var(--ods-data)" />
+      <!-- L2 upward owned read merge -->
+      <use href="#ods-path-l2-owned" class="ods-track" stroke="var(--ods-data)" />
+      <circle cx="1412" cy="130" r="4" fill="var(--ods-data)" />
+      <polygon points="1640,130 1626,123 1626,137" fill="var(--ods-data)" />
+
+      <!-- L1 -> Retain selected windows (FIFO) -> L2 -->
+      <use href="#ods-path-l1-retain" class="ods-track" stroke="var(--ods-data)" />
+      <polygon points="894,468 887,454 901,454" fill="var(--ods-data)" />
+
+      <use href="#ods-path-retain-l2" class="ods-track" stroke="var(--ods-data)" />
+      <polygon points="1210,296 1196,289 1196,303" fill="var(--ods-data)" />
+
+      <!-- L1 -> DAgger full history -> Read-through LRU -> L2 -->
+      <use href="#ods-path-l1-dagger" class="ods-track" stroke="var(--ods-archive)" />
+      <polygon points="732,656 718,649 718,663" fill="var(--ods-archive)" />
+
+      <use href="#ods-path-dagger-lru" class="ods-track" stroke="var(--ods-archive)" />
+      <polygon points="1210,656 1196,649 1196,663" fill="var(--ods-archive)" />
+
+      <use href="#ods-path-lru-l2" class="ods-track" stroke="var(--ods-archive)" />
+      <polygon points="1480,424 1473,438 1487,438" fill="var(--ods-archive)" />
+
+      <!-- Protected reuse dashed control back to L1 -->
+      <use href="#ods-path-reuse-right" class="ods-track" stroke="var(--ods-reuse)" stroke-dasharray="7 5" />
+      <polygon points="694,236 680,229 680,243" fill="var(--ods-reuse)" />
+    </g>
+
+    <!-- Animated flow pulses (Right: direct path elements for universal browser support) -->
+    <g>
+      <path pathLength="100" d="M894 168 V138 Q894 130 902 130 H1626" class="ods-pulse ods-p2-flow-a" stroke="var(--ods-data-glow)" />
+      <path pathLength="100" d="M894 424 V456" class="ods-pulse ods-p3-flow-a" stroke="var(--ods-data-glow)" />
+      <path pathLength="100" d="M1056 512 H1144 Q1152 512 1152 504 V304 Q1152 296 1160 296 H1198" class="ods-pulse ods-p3-flow-b" stroke="var(--ods-data-glow)" />
+      <path pathLength="100" d="M694 342 H680 Q674 342 674 348 V650 Q674 656 680 656 H720" class="ods-pulse ods-p3-flow-a" stroke="var(--ods-archive)" />
+      <path pathLength="100" d="M1056 656 H1198" class="ods-pulse ods-p3-flow-a" stroke="var(--ods-archive)" />
+      <path pathLength="100" d="M1582 656 H1632 Q1640 656 1640 648 V454 Q1640 446 1632 446 H1488 Q1480 446 1480 438 V436" class="ods-pulse ods-p3-flow-b" stroke="var(--ods-archive)" />
+      <path pathLength="100" d="M1412 168 V130 H1626" class="ods-pulse ods-p2-flow-b" stroke="var(--ods-data-glow)" />
+      <path pathLength="100" d="M694 805 H660 Q654 805 654 799 V242 Q654 236 660 236 H682" class="ods-pulse ods-p3-reuse" stroke="var(--ods-reuse)" />
+    </g>
+
+    <!-- Top track labels & badge (2) -->
+    <text x="1152" y="120" font-size="18.5" font-weight="600" text-anchor="middle" fill="var(--ods-data)">Live</text>
+    <text x="1506" y="120" font-size="18.5" font-weight="600" text-anchor="middle" fill="var(--ods-data)">Owned reads</text>
+    <circle cx="1598" cy="130" r="14" fill="var(--ods-data)" />
+    <text x="1598" y="136" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-badge-text)">2</text>
+
+    <!-- Card R1: L1 Shared live cache -->
+    <rect x="694" y="168" width="400" height="256" rx="12" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1.4" />
+    <rect x="694" y="168" width="400" height="256" rx="12" fill="none" stroke="var(--ods-data-glow)" stroke-width="2.4" class="ods-anim ods-p1-ring" />
+    <circle cx="704" cy="168" r="14" fill="var(--ods-data)" />
+    <text x="704" y="174" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-badge-text)">1</text>
+
+    <use href="#ods-icon-layers" x="760" y="185" width="23" height="23" fill="var(--ods-text)" />
+    <text x="790" y="204" font-size="21.5" font-weight="700" text-anchor="start" fill="var(--ods-text)">L1 · Shared live cache</text>
+    <text x="894" y="232" font-size="17.5" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">CPU · grouped trajectories</text>
+
+    <!-- L1 Inner Box A: G0 published -->
+    <rect x="712" y="248" width="176" height="128" rx="9" fill="var(--ods-subtle)" stroke="var(--ods-blue-line)" stroke-width="1.3" />
+    <text x="800" y="272" font-size="16.5" font-weight="700" text-anchor="middle" fill="var(--ods-text)">G0 · published</text>
+
+    <!-- E0 row -->
+    <text x="723" y="305" font-size="15" font-weight="600" fill="var(--ods-muted)" class="ods-mono">E0</text>
+    <rect x="750" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="775" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="800" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="825" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="850" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <!-- Valid sampling window highlight on E0[1..3] -->
+    <rect x="772" y="285.5" width="52" height="27" rx="5" fill="none" stroke="var(--ods-data)" stroke-width="2.4" />
+    <rect x="772" y="285.5" width="52" height="27" rx="5" fill="var(--ods-data-glow)" fill-opacity="0.22" stroke="var(--ods-data-glow)" stroke-width="2.6" class="ods-anim ods-p2-ring" />
+
+    <!-- E1 row (4 filled + 1 padding) -->
+    <text x="723" y="335" font-size="15" font-weight="600" fill="var(--ods-muted)" class="ods-mono">E1</text>
+    <rect x="750" y="319" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="775" y="319" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="800" y="319" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="825" y="319" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="850" y="319" width="21" height="20" rx="3" fill="var(--ods-slot-pad)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1.2" />
+
+    <!-- G0 time arrow -->
+    <text x="730" y="365" font-size="14.5" font-weight="600" fill="var(--ods-muted)" class="ods-mono">t</text>
+    <line x1="744" y1="360" x2="862" y2="360" stroke="var(--ods-muted)" stroke-width="1.3" />
+    <polygon points="871,360 861,356 861,364" fill="var(--ods-muted)" />
+
+    <!-- L1 Inner Box B: G1 writing -->
+    <rect x="900" y="248" width="176" height="128" rx="9" fill="var(--ods-subtle)" stroke="var(--ods-card-line)" stroke-width="1.3" />
+    <text x="988" y="272" font-size="16.5" font-weight="700" text-anchor="middle" fill="var(--ods-text)">G1 · writing</text>
+
+    <!-- E2 row (2 filled + 3 hatched, 2 subtly filling during Phase 1) -->
+    <text x="911" y="305" font-size="15" font-weight="600" fill="var(--ods-muted)" class="ods-mono">E2</text>
+    <rect x="938" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="963" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="988" y="289" width="21" height="20" rx="3" fill="url(#ods-hatch)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="988" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" class="ods-anim ods-writing-fill-1" />
+    <rect x="1013" y="289" width="21" height="20" rx="3" fill="url(#ods-hatch)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="1013" y="289" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" class="ods-anim ods-writing-fill-2" />
+    <rect x="1038" y="289" width="21" height="20" rx="3" fill="url(#ods-hatch)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+
+    <!-- E3 row (hatched writing slots) -->
+    <text x="911" y="335" font-size="15" font-weight="600" fill="var(--ods-muted)" class="ods-mono">E3</text>
+    <rect x="938" y="319" width="21" height="20" rx="3" fill="url(#ods-hatch)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="938" y="319" width="21" height="20" rx="3" fill="var(--ods-slot-filled)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" class="ods-anim ods-writing-fill-2" />
+    <rect x="963" y="319" width="21" height="20" rx="3" fill="url(#ods-hatch)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="988" y="319" width="21" height="20" rx="3" fill="url(#ods-hatch)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="1013" y="319" width="21" height="20" rx="3" fill="url(#ods-hatch)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+    <rect x="1038" y="319" width="21" height="20" rx="3" fill="url(#ods-hatch)" stroke="var(--ods-slot-filled-stroke)" stroke-width="1" />
+
+    <!-- G1 time arrow -->
+    <text x="918" y="365" font-size="14.5" font-weight="600" fill="var(--ods-muted)" class="ods-mono">t</text>
+    <line x1="932" y1="360" x2="1050" y2="360" stroke="var(--ods-muted)" stroke-width="1.3" />
+    <polygon points="1059,360 1049,356 1049,364" fill="var(--ods-muted)" />
+
+    <text x="894" y="405" font-size="17" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Obs · expert labels · masks · IDs</text>
+
+    <!-- Card R2: L2 Local tensor cache -->
+    <rect x="1210" y="168" width="404" height="256" rx="12" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1.4" />
+    <rect x="1210" y="168" width="404" height="256" rx="12" fill="none" stroke="var(--ods-data-glow)" stroke-width="2.4" class="ods-anim ods-p3-ring" />
+    <use href="#ods-icon-cache" x="1272" y="181" width="23" height="23" fill="var(--ods-text)" />
+    <text x="1302" y="200" font-size="21.5" font-weight="700" text-anchor="start" fill="var(--ods-text)">L2 · Local tensor cache</text>
+    <text x="1412" y="226" font-size="17.5" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">CPU · byte and entry limits</text>
+
+    <!-- L2 Table header -->
+    <text x="1260" y="253" font-size="15.5" font-weight="700" text-anchor="middle" fill="var(--ods-muted)">Key</text>
+    <text x="1416" y="253" font-size="15.5" font-weight="700" text-anchor="middle" fill="var(--ods-muted)">Row indices</text>
+    <text x="1564" y="253" font-size="15.5" font-weight="700" text-anchor="middle" fill="var(--ods-muted)">Bytes</text>
+
+    <!-- L2 Table rows -->
+    <rect x="1230" y="261" width="364" height="30" rx="6" fill="var(--ods-table-evict)" stroke="var(--ods-card-line)" stroke-width="1.1" />
+    <text x="1260" y="281" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-text)" class="ods-mono">A</text>
+    <rect x="1334" y="265" width="34" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1351" y="281" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">0</text>
+    <rect x="1376" y="265" width="34" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1393" y="281" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">1</text>
+    <rect x="1418" y="265" width="34" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1435" y="281" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">2</text>
+    <rect x="1460" y="265" width="36" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1478" y="281" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">…</text>
+    <text x="1564" y="281" font-size="15.5" font-weight="500" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">bA</text>
+
+    <!-- Row B (selected rows 0, 2) -->
+    <rect x="1230" y="295" width="364" height="30" rx="6" fill="var(--ods-table-hit)" stroke="var(--ods-data-line)" stroke-width="1.2" />
+    <text x="1260" y="315" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-text)" class="ods-mono">B</text>
+    <rect x="1334" y="299" width="34" height="22" rx="4" fill="var(--ods-data-soft)" stroke="var(--ods-data)" stroke-width="1.8" />
+    <text x="1351" y="315" font-size="14.5" font-weight="700" text-anchor="middle" fill="var(--ods-data)" class="ods-mono">0</text>
+    <rect x="1376" y="299" width="34" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1393" y="315" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">1</text>
+    <rect x="1418" y="299" width="34" height="22" rx="4" fill="var(--ods-data-soft)" stroke="var(--ods-data)" stroke-width="1.8" />
+    <text x="1435" y="315" font-size="14.5" font-weight="700" text-anchor="middle" fill="var(--ods-data)" class="ods-mono">2</text>
+    <rect x="1460" y="299" width="36" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1478" y="315" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">…</text>
+    <text x="1564" y="315" font-size="15.5" font-weight="600" text-anchor="middle" fill="var(--ods-data)" class="ods-mono">bB</text>
+
+    <!-- Row C -->
+    <rect x="1230" y="329" width="364" height="30" rx="6" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1.1" />
+    <text x="1260" y="349" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-text)" class="ods-mono">C</text>
+    <rect x="1334" y="333" width="34" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1351" y="349" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">0</text>
+    <rect x="1376" y="333" width="34" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1393" y="349" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">1</text>
+    <rect x="1418" y="333" width="34" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1435" y="349" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">2</text>
+    <rect x="1460" y="333" width="36" height="22" rx="4" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1" />
+    <text x="1478" y="349" font-size="14.5" font-weight="600" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">…</text>
+    <text x="1564" y="349" font-size="15.5" font-weight="500" text-anchor="middle" fill="var(--ods-muted)" class="ods-mono">bC</text>
+
+    <text x="1412" y="382" font-size="15.5" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Top entry: evicted first</text>
+    <text x="1412" y="405" font-size="16.5" font-weight="700" text-anchor="middle" fill="var(--ods-data)" class="ods-mono">B[0, 2] → owned copy</text>
+
+    <!-- Card R3: Retain selected windows (FIFO) -->
+    <rect x="732" y="468" width="324" height="88" rx="11" fill="var(--ods-card)" stroke="var(--ods-data-line)" stroke-width="1.4" />
+    <rect x="732" y="468" width="324" height="88" rx="11" fill="none" stroke="var(--ods-data-glow)" stroke-width="2.4" class="ods-anim ods-p3-ring" />
+    <text x="894" y="506" font-size="20.5" font-weight="700" text-anchor="middle" fill="var(--ods-text)">Retain selected windows</text>
+    <text x="894" y="535" font-size="18" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Before reuse · FIFO</text>
+
+    <!-- Bounded retention callout -->
+    <text x="1412" y="505" font-size="20.5" font-weight="700" text-anchor="middle" fill="var(--ods-data)">Bounded retention</text>
+    <text x="1412" y="534" font-size="17.5" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Eviction drops retained windows</text>
+
+    <!-- Card R4: DAgger full history -->
+    <rect x="732" y="612" width="324" height="88" rx="11" fill="var(--ods-purple)" stroke="var(--ods-purple-line)" stroke-width="1.5" />
+    <rect x="732" y="612" width="324" height="88" rx="11" fill="none" stroke="var(--ods-archive)" stroke-width="2.4" class="ods-anim ods-p3-ring" />
+    <text x="894" y="650" font-size="20.5" font-weight="700" text-anchor="middle" fill="var(--ods-text)">DAgger · full history</text>
+    <text x="894" y="679" font-size="18" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Commit before ACK</text>
+
+    <!-- Card R5: Read-through LRU -->
+    <rect x="1210" y="612" width="372" height="88" rx="11" fill="var(--ods-purple)" stroke="var(--ods-purple-line)" stroke-width="1.5" />
+    <rect x="1210" y="612" width="372" height="88" rx="11" fill="none" stroke="var(--ods-archive)" stroke-width="2.4" class="ods-anim ods-p3-ring" />
+    <text x="1396" y="650" font-size="20.5" font-weight="700" text-anchor="middle" fill="var(--ods-text)">Read-through · LRU</text>
+    <text x="1396" y="679" font-size="18" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Load shard on miss</text>
+    <text x="1396" y="730" font-size="17.5" font-weight="500" text-anchor="middle" fill="var(--ods-muted)">Eviction preserves the archive</text>
+
+    <!-- Card R6: Protected reuse gate -->
+    <rect x="694" y="762" width="920" height="86" rx="11" fill="var(--ods-card)" stroke="var(--ods-card-line)" stroke-width="1.4" />
+    <rect x="694" y="762" width="920" height="86" rx="11" fill="none" stroke="var(--ods-reuse)" stroke-width="2.2" class="ods-anim ods-p3-ring" />
+    <circle cx="728" cy="805" r="14" fill="var(--ods-reuse)" />
+    <text x="728" y="811" font-size="16" font-weight="700" text-anchor="middle" fill="var(--ods-badge-text)">3</text>
+    <use href="#ods-icon-shield" x="1054" y="779" width="22" height="22" fill="var(--ods-text)" />
+    <text x="1083" y="798" font-size="21" font-weight="700" text-anchor="start" fill="var(--ods-text)">Protected reuse</text>
+    <text x="1154" y="828" font-size="18" font-weight="400" text-anchor="middle" fill="var(--ods-muted)">Capture / commit + release rule</text>
+  </g>
+  <rect x="634.7" y="18.7" width="1034.6" height="868.6" rx="15.3" stroke="var(--ods-gray-line)" stroke-width="1.4" />
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM SYNCHRONIZED 4-PHASE STRIP                                     -->
+  <!-- ===================================================================== -->
+  <rect x="18.7" y="902.7" width="1650.6" height="58.6" rx="11" fill="var(--ods-gray)" stroke="var(--ods-gray-line)" stroke-width="1.4" />
+
+  <!-- Phase 1 -->
+  <text x="224" y="936" font-size="19.5" font-weight="700" text-anchor="middle" fill="var(--ods-data)" class="ods-anim ods-phase-text-1">1 · Publish complete groups</text>
+  <rect x="86" y="948" width="276" height="4" rx="2" fill="var(--ods-data)" class="ods-anim ods-phase-bar-1" />
+
+  <!-- Phase 2 -->
+  <text x="636" y="936" font-size="19.5" font-weight="700" text-anchor="middle" fill="var(--ods-data)" class="ods-anim ods-phase-text-2">2 · Stream owned batches</text>
+  <rect x="502" y="948" width="268" height="4" rx="2" fill="var(--ods-data)" class="ods-anim ods-phase-bar-2" />
+
+  <!-- Phase 3 -->
+  <text x="1048" y="936" font-size="19.5" font-weight="700" text-anchor="middle" fill="var(--ods-archive)" class="ods-anim ods-phase-text-3">3 · Retain, archive &amp; reuse</text>
+  <rect x="912" y="948" width="272" height="4" rx="2" fill="var(--ods-archive)" class="ods-anim ods-phase-bar-3" />
+
+  <!-- Phase 4 -->
+  <text x="1460" y="936" font-size="19.5" font-weight="700" text-anchor="middle" fill="var(--ods-policy)" class="ods-anim ods-phase-text-4">4 · Update &amp; refresh snapshot</text>
+  <rect x="1308" y="948" width="304" height="4" rx="2" fill="var(--ods-policy)" class="ods-anim ods-phase-bar-4" />
+</svg>
