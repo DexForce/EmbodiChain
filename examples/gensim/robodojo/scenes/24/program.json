@@ -5,7 +5,6 @@
   "program": {"kind": "sequence", "items": [
     {"kind": "segment", "name": "left_pick_middle_left_tube", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "middle_left_tube", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_middle_left_tube", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "middle_left_tube", "on": "center_opening", "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_right_tube", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "right_tube", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_right_tube", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "right_tube", "on": "right_opening", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_pick_far_left_tube", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "far_left_tube", "resources": {"primary": "left"}}}},

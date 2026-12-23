@@ -32,7 +32,7 @@ scene_binding:
         - kind: support_surface
           entity_id: center_opening
           native_name: center_opening
-          object_target_pose: [1, 0, 0, 0.0, 0, 0, -1, -0.018, 0, 1, 0, 0.035, 0, 0, 0, 1]
+          object_target_pose: [0.8829475929, 0, -0.4694715628, 0, -0.4694715628, 0, -0.8829475929, -0.018, 0, 1, 0, 0.035, 0, 0, 0, 1]
           object_target_frame: parent
         - kind: support_surface
           entity_id: right_opening
@@ -69,7 +69,7 @@ profile:
     place:
       kind: place
       release_settle_duration: 0.14
-      lift_height: 0.062
+      lift_height: 0.088
       approach_lift_height: 0.089
       cartesian_approach: true
       hand_interp_steps: 5

@@ -16,7 +16,7 @@ scene_binding:
       dynamics: dynamic
       semantic_type: object
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: letter_O1_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: letter_O1_grasp, pick_object_to_eef: [-0.0, 0.913545458, 0.406736643, 0, 1.0, 0.0, 0.0, 0, 0, 0.406736643, -0.913545458, 0.0075, 0, 0, 0, 1]}]
     - entity_id: letter_B
       simulation_uid: letter_B
       dynamics: dynamic
@@ -34,7 +34,7 @@ scene_binding:
       dynamics: dynamic
       semantic_type: object
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: letter_D_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: letter_D_grasp, pick_object_to_eef: [-0.0, 0.913545458, -0.406736643, 0, 1.0, 0.0, -0.0, 0, 0, -0.406736643, -0.913545458, 0.0075, 0, 0, 0, 1]}]
     - entity_id: letter_O3
       simulation_uid: letter_O3
       dynamics: dynamic
@@ -77,9 +77,7 @@ scene_binding:
         - kind: support_surface
           native_name: letter_position_4
           entity_id: letter_position_4
-          object_target_pose: [
-            0.9945218953682733, 0.10452846326765347, 0, -0.037, -0.10452846326765347, 0.9945218953682733, 0, 0.010500000000000004, 0, 0, 1,
-            0.035500000000000004, 0, 0, 0, 1]
+          object_target_pose: [1.0, -0.0, 0, -0.037, 0.0, 1.0, 0, 0.0195, 0, 0, 1, 0.0355, 0, 0, 0, 1]
           object_target_frame: world_axes
         - kind: support_surface
           native_name: letter_position_5

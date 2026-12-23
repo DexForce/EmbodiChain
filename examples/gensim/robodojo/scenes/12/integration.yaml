@@ -47,8 +47,8 @@ runtime_services:
     - kind: place_fabric
       material_uid: cardigan
       regions:
-        - {name: fold_left_sleeve, operation: place, nodes: [443, 425, 433, 442], clearance: 0.028}
-        - {name: left_clears_the_folded_sleeve, operation: retract, nodes: [4574, 4567, 4558, 4575], clearance: 0.052}
+        - {name: fold_left_sleeve, operation: place, nodes: [376, 387, 375, 392], clearance: 0.028}
+        - {name: left_clears_the_folded_sleeve, operation: retract, nodes: [4574, 4567, 4558, 4575], clearance: 0.245}
         - {name: fold_right_sleeve, operation: place, nodes: [1122, 1142, 2183, 2174, 1141, 1134, 1116], clearance: 0.024}
         - name: right_clears_the_folded_sleeve
           operation: retract
@@ -60,8 +60,8 @@ runtime_services:
         - name: clear_right_hem
           operation: retract
           nodes: [122, 138, 1548, 123]
-          clearance: 0.012
-          edge_clearance: 0.034
+          clearance: 0.006
+          edge_clearance: 0.049
       release_steps: 9
     - kind: fold_fabric
       material_uid: cardigan
