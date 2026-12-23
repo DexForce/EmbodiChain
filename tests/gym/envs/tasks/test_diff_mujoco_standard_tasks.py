@@ -213,6 +213,12 @@ TASK_CONFIGS = (
     (
         "DiffCartPoleCamera-v1",
         TASKS_ROOT / "classic_control" / "diff_cartpole_camera",
+        ("shac_eager.centering",),
+        "env.centering.yaml",
+    ),
+    (
+        "DiffCartPoleCamera-v1",
+        TASKS_ROOT / "classic_control" / "diff_cartpole_camera",
         ("shac_eager.camera", "ppo.camera", "apg.camera"),
         "env.camera.yaml",
     ),
@@ -537,18 +543,18 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     ), (result.stdout + result.stderr)
 
 
-def _check_isaaclab_reward_changes_the_reward_only(
-    env: Any, device: torch.device, *, expect_change: bool
+def _check_reward_option(
+    env: Any, device: torch.device, option_name: str, *, expect_change: bool
 ) -> None:
     """Replay one rollout with and without the option and compare everything but the reward."""
-    assert env._isaaclab_reward is True
+    assert getattr(env, option_name) is True
     env.reset(seed=11)
     snap_t, snap_m = env.capture_checkpoint_state()
     act_dim = env.single_action_space.shape[-1]
     actions = torch.empty((6, 8, act_dim), device=device).uniform_(-0.25, 0.25)
 
     def _rollout(option: bool) -> list[tuple[torch.Tensor, ...]]:
-        env._isaaclab_reward = option
+        setattr(env, option_name, option)
         steps = []
         with torch.no_grad():
             env.restore_checkpoint_state(tuple(t.clone() for t in snap_t), snap_m)
@@ -558,6 +564,7 @@ def _check_isaaclab_reward_changes_the_reward_only(
         return steps
 
     with_option, without = _rollout(True), _rollout(False)
+    setattr(env, option_name, True)
     for chosen, default in zip(with_option, without):
         # A replay repeats the observation up to the rounding of the contact
         # solver, whose warm start is not part of the checkpoint state.
@@ -645,12 +652,18 @@ def _exercise_standard_diff_mujoco_task_gpu(
         if env_file == _ISAACLAB_REWARD_ENV:
             # The Isaac Lab rewards have hard conditions, which a two-point
             # difference steps across, so this deployment gets its own check.
-            _check_isaaclab_reward_changes_the_reward_only(
-                env, device, expect_change=env_id not in _ISAACLAB_REWARD_EVENT_ONLY
+            _check_reward_option(
+                env,
+                device,
+                "_isaaclab_reward",
+                expect_change=env_id not in _ISAACLAB_REWARD_EVENT_ONLY,
             )
             if env_id == "DiffFrankaDrawer-v1":
                 _check_franka_arm_target_moves_once_per_control_step(env, device)
             return
+
+        if env_file == "env.centering.yaml":
+            _check_reward_option(env, device, "_cart_centering", expect_change=True)
 
         # 1. Multi-step central FD directional gradient check along gradient direction.
         env.reset(seed=11)
