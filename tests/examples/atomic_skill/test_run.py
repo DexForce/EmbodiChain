@@ -673,6 +673,56 @@ def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
     assert selected.candidate_id == 0
 
 
+@pytest.mark.parametrize(
+    "skill, extra, tuned",
+    [
+        ("pickup", [], True),
+        ("pickup", ["--object", "cylinder"], True),
+        ("pickup", ["--object", "cube"], False),
+        ("pickup", ["--mesh", "part.obj"], False),
+        ("pickup", ["--grasps", "validated.npz"], False),
+        ("pickup", ["--physics", "default"], False),
+        ("pickup", ["--robot", "ur5"], False),
+        ("place", [], False),
+    ],
+)
+def test_revo1_mounted_pickup_physics(
+    monkeypatch: pytest.MonkeyPatch, skill: str, extra: list[str], tuned: bool
+) -> None:
+    from contextlib import nullcontext
+
+    from examples.sim.atomic_skill import revo1, support
+
+    args = launcher._create_parser().parse_args(
+        ["--skill", skill, "--gripper", "revo1", *extra]
+    )
+    scene = _scene_args(launcher._resolve_sample(args))
+    cfg = RobotCfg()
+    cfg.joint_drive_props.damping = {"arm": 1000.0, "eef": 0.06}
+    hand = SimpleNamespace(robot_cfg=cfg)
+    monkeypatch.setattr(revo1, "_validated_gripper", lambda _: hand)
+    simulation = Mock(return_value=nullcontext())
+    monkeypatch.setattr(revo1, "sample_simulation", simulation)
+    monkeypatch.setattr(revo1, "_simulate", Mock())
+    revo1.run(scene)
+
+    options = simulation.call_args.kwargs.get("newton_solver_options")
+    assert cfg.joint_drive_props.damping == {
+        "arm": 1000.0,
+        "eef": 0.18 if tuned else 0.06,
+    }
+    if tuned:
+        assert cfg.joint_drive_props.armature == {"eef": 0.003, "RIGHT_.*_PIP": 0.0003}
+        shared = support._tutorial_physics_cfg("newton", gripper="revo1")
+        assert options["vbd_options"] == {
+            **shared.solver_cfg["vbd_options"],
+            "rigid_contact_stick_freeze_translation_eps": 0.0,
+        }
+    else:
+        assert not cfg.joint_drive_props.armature
+        assert options is None
+
+
 def test_revo1_release_targets_the_supported_object_pose() -> None:
     from examples.sim.atomic_skill._revo1_scene import Revo1Scene
 

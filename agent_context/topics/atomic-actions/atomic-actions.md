@@ -128,16 +128,16 @@ calibrated embodiments, and the
 [switching walkthrough](../../../scripts/tutorials/atomic_skill/README.md).
 
 For `--gripper revo1`, `examples/sim/atomic_skill/revo1_gripper.py` owns the
-mount, palm TCP and named hand commands. Its sibling `revo1.py` samples and
-validates a fresh batch before creating the arm world unless an explicit
-archive is supplied. Only a verified row can supply `fixed_object_to_eef`
-and its joint commands for PickUp. The validation stage and the mounted hand
-default to Newton/DexUni with two-way coupling and matching mimic constraints.
-An explicit `--physics default` selects PhysX for both stages. Place uses the same
-row's measured held TCP at the supported object height. The example compiles
-the sequence once. Physical outcomes are reported after playback in
-`result.json` and `measured_task_success` without interrupting the demo.
-The `pre_release` report covers transport before the hand opens.
+mount, palm TCP and named hand commands. Before building the arm world,
+`revo1.py` validates fresh samples or checks a supplied archive. Both stages
+default to two-way Newton/DexUni with matching mimic constraints.
+`--physics default` selects PhysX for both. Only freshly sampled UR10
+cylinder pickup on Newton adjusts mounted finger damping, joint armature
+and the VBD sticking threshold. PickUp uses one verified row's
+`fixed_object_to_eef` and joint commands. Place uses its measured held TCP
+at the supported object height. The example compiles once and reports
+`result.json` and `measured_task_success` after playback. The `pre_release`
+report covers transport before the hand opens.
 
 The shared Atomic plan adapter rebuilds trajectories, velocities and phase
 metadata through Motion expansion. Built-in permissions can only narrow;

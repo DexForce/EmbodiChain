@@ -41,6 +41,7 @@ from examples.sim.atomic_skill._revo1_scene import Revo1Scene
 from examples.sim.atomic_skill.defaults import _revo1_sampling_args
 from examples.sim.atomic_skill.revo1_gripper import Revo1Gripper, load_revo1_gripper
 from examples.sim.atomic_skill.support import (
+    _tutorial_physics_cfg,
     create_tutorial_motion_generator,
     sample_simulation,
 )
@@ -113,10 +114,39 @@ def _validated_gripper(args: argparse.Namespace) -> Revo1Gripper:
     return gripper
 
 
+def _configure_cylinder_pickup(
+    args: argparse.Namespace, gripper: Revo1Gripper
+) -> dict[str, object] | None:
+    """Apply the measured drive and contact settings only to the mounted demo."""
+    if (
+        args.physics != "newton"
+        or args.robot != "ur10"
+        or args.skill != "pickup"
+        or args.mesh is not None
+        or args.grasps is not None
+        or args.grasp_object not in (None, "cylinder")
+    ):
+        return None
+
+    # Add inertia to the followers without turning them into driven joints.
+    drives = gripper.robot_cfg.joint_drive_props
+    drives.damping["eef"] = 0.18
+    drives.armature = {**(drives.armature or {}), "eef": 0.003, "RIGHT_.*_PIP": 0.0003}
+    gripper.robot_cfg.validate()
+
+    # The scene override replaces the entire VBD group. Keep contact history.
+    physics = _tutorial_physics_cfg("newton", gripper="revo1")
+    vbd = physics.solver_cfg["vbd_options"]
+    return {"vbd_options": {**vbd, "rigid_contact_stick_freeze_translation_eps": 0.0}}
+
+
 def run(args: argparse.Namespace) -> None:
     """Run the selected UR arm and Revo1 from the pickup or place example."""
     gripper = _validated_gripper(args)
-    with sample_simulation(args, default_num_substeps=4) as sim:
+    options = _configure_cylinder_pickup(args, gripper)
+    with sample_simulation(
+        args, default_num_substeps=4, newton_solver_options=options
+    ) as sim:
         _simulate(sim, args, gripper)
 
 

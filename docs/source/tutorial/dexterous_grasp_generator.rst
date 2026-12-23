@@ -359,7 +359,7 @@ checkout with the right Revo1 hand and DexUni on CUDA. Select
        --object cube --grasp-count 96 --seed 19 --headless --renderer no-render
 
 Choose ``--object cylinder`` (default), ``--object box``, ``--object cube`` or
-``--mesh PATH``. Only mesh construction varies. Each run uses a fresh
+``--mesh PATH``. Each run uses a fresh
 ``grasps-*`` directory under the output directory. The example starts the
 same headless sampler and validator in a separate process to release the
 validation world before creating the arm. Use ``--grasp-count`` for the
@@ -373,6 +373,14 @@ supplies the palm pose, all three joint commands and the measured held pose.
 An explicit ``--candidate-id`` must be in the passing set. An empty set or
 invalid selection stops before PickUp and records a failure in ``result.json``.
 No built-in pose is substituted. An eligible grasp can still fail on the arm.
+
+For a freshly sampled cylinder ``pickup`` on UR10 with Newton, the mounted
+hand uses damping 0.18 and armature 0.003 for the six active finger joints.
+The four passive PIP followers have armature 0.0003 and remain undriven.
+VBD keeps contact history with ``rigid_contact_stick_freeze_translation_eps``
+set to zero. These simulation settings reduce slip during lift and hold.
+They leave the hand-only validator, ``--grasps`` replays, custom meshes,
+other primitives, ``place``, UR5 and PhysX unchanged.
 
 ``pickup`` attempts a lift and a 1.2 second hold. ``place`` adds transport,
 release, withdrawal and a 1.2 second settling check. Use

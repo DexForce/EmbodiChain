@@ -64,6 +64,12 @@ must clear the object by 2 mm throughout the 8 cm approach
 `--max-candidates` limits physical trials to 32 by default. Each run writes a fresh
 `grasps-*` subdirectory under the output directory.
 
+For a freshly sampled cylinder pickup on UR10 with Newton, the mounted hand
+uses higher finger damping and joint inertia to reduce slip during the lift
+and 1.2 s hold. This takes effect with the first command above. The hand-only
+validator, saved grasp archives, other objects, UR5, PhysX and `place` keep
+their existing settings. Check `result.json` for the measured lift and hold.
+
 Only complete lift, disturbance and hold successes without hand-table
 contact qualify. To reuse [validation results](../../../docs/source/tutorial/dexterous_grasp_generator.rst),
 pass `--grasps path/to/validated.npz` with its sibling `trials.json` and
