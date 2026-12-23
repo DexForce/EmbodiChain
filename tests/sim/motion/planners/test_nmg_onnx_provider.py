@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -798,6 +799,41 @@ def test_tracking_samples_join_drive_targets_across_feedback(bundle_fixture) -> 
             assert torch.count_nonzero(grad[1]) == 0
 
 
+def test_sampled_reversal_with_lagging_velocity(bundle_fixture) -> None:
+    """The policy sees measured velocity while the drive ramps from its last target."""
+    path, _, fmt = bundle_fixture
+    q = torch.zeros(1, 2)
+    obs = {
+        # The second joint starts far enough from rest that the two velocity
+        # constraints cannot overlap after feedback falls to zero.
+        "joint_velocity": torch.tensor([[0.0, 0.4]]),
+        "joint_position": q,
+        "tcp_position": torch.zeros(1, 3),
+        "tcp_quaternion": torch.tensor([[0.0, 0.0, 0.0, 1.0]]),
+    }
+    limits = dict(velocity_limit=0.6, acceleration_limit=1.5, sample_dt=0.01)
+    with NeuralMotionGenerator.from_bundle(path, format=fmt) as model:
+        first, state = model.step(obs, {"target_joint_position": q + 1}, **limits)
+        obs.update(joint_position=first.joint_target, joint_velocity=q)
+        target = {"target_joint_position": q - 1}
+        inputs = []
+        model.register_forward_pre_hook(lambda _, args: inputs.append(args[0]))
+        second, history = model.step(obs, target, state, **limits)
+        torch.testing.assert_close(inputs[0]["joint_velocity"], q)
+        references = torch.cat(
+            (first.joint_velocity_target[:, None], second.joint_velocity_samples), dim=1
+        )
+        assert (references.diff(dim=1).abs() <= 1.5 * 0.01).all()
+        assert (second.joint_velocity_target < first.joint_velocity_target).all()
+        torch.testing.assert_close(references[:, -1], second.joint_velocity_target)
+        torch.testing.assert_close(history.joint_velocity, second.joint_velocity_target)
+        torch.testing.assert_close(
+            second.joint_target,
+            first.joint_target
+            + 0.5 * model.bundle.control_dt_s * (q + history.joint_velocity),
+        )
+
+
 def test_tracking_brakes_within_acceleration_limit_at_joint_stops(
     bundle_fixture,
 ) -> None:
@@ -905,6 +941,45 @@ def test_rollout_advances_groups_independently(bundle_fixture) -> None:
             assert not grad[[0, 2]].any()
 
 
+def test_rollout_rechecks_group_while_an_early_arm_brakes(bundle_fixture) -> None:
+    """A first visit survives drift, but release requires both arms in tolerance."""
+    path, _, fmt = bundle_fixture
+    q = torch.zeros(2, 2)
+
+    def run(budget, targets, speed, accel):
+        with NeuralMotionGenerator.from_bundle(
+            path, format=fmt, task_config=TaskConfig(steps_per_goal=budget)
+        ) as model:
+            return model.rollout(
+                initial_q=q,
+                targets=[{"target_joint_position": targets}],
+                forward_kinematics=lambda joints: torch.eye(4).expand(
+                    len(joints), -1, -1
+                ),
+                groups=((0, 1),),
+                velocity_limit=speed,
+                acceleration_limit=accel,
+            )
+
+    # Both arms visit the goal before the deadline, but never at the same time.
+    expired = run(75, torch.tensor([[0.108, 0.0], [0.195, 0.0]]), 0.07, 0.08)
+    assert (expired.arrival_indices >= 0).all()
+    assert not expired.success.any()
+    assert (expired.completion_indices == -1).all()
+
+    # Here the first arm leaves tolerance and has time to track its goal again.
+    goals = torch.tensor([[0.07, 0.0], [0.19, 0.0]])
+    result = run(120, goals, 0.1, 0.2)
+    assert result.success.all()
+    first = result.arrival_indices[0, 0]
+    end = result.completion_indices[0, 0]
+    assert (result.completion_indices == end).all()
+    errors = (result.positions - goals[:, None]).abs().amax(dim=2)
+    assert errors[0, first] <= 0.01
+    assert errors[0, first:end].max() > 0.01
+    assert (errors[:, end] <= 0.01).all()
+
+
 def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
     """A timed-out row holds its last sample and never records a false arrival."""
     path, _, fmt = bundle_fixture
@@ -932,6 +1007,41 @@ def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
         torch.testing.assert_close(
             result.positions[0, 2:], result.positions[0, 2].expand(3, -1)
         )
+
+
+@pytest.mark.parametrize("robot", ["franka", "piper"])
+def test_v2_reuses_verified_legacy_cache(
+    bundle_fixture, robot: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the pre-v3 verified directory is available on an offline machine."""
+    import huggingface_hub
+    from embodichain.extensions.models.policy.nmg import pretrained
+
+    path, digest, fmt = bundle_fixture
+    name = f"{robot}_v2"
+    bundle = ModelBundle.load(path)
+    spec = replace(
+        pretrained.PRETRAINED_BUNDLES[name],
+        joint_names=bundle.joint_names,
+        manifest_sha256=digest,
+        export_sha256={fmt: bundle.artifacts[fmt][1]},
+    )
+    monkeypatch.setattr(pretrained, "PRETRAINED_BUNDLES", {name: spec})
+    monkeypatch.setattr(
+        huggingface_hub,
+        "hf_hub_download",
+        lambda **_: pytest.fail("unexpected Hub call"),
+    )
+    directory = tmp_path / "pretrained" / robot / spec.revision[:12]
+    shutil.copytree(path, directory)
+    assert (
+        pretrained.get_cached_bundle_path(name, format=fmt, cache_dir=tmp_path)
+        == directory
+    )
+    loaded = ModelBundle.from_pretrained(
+        name, format=fmt, cache_dir=tmp_path, local_files_only=True
+    )
+    assert loaded.root == directory
 
 
 def test_pt2_pretrained_selection_and_action_gradients(tmp_path, monkeypatch):

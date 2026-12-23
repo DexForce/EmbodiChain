@@ -86,6 +86,7 @@ def _integrate_joints(
     lower: torch.Tensor,
     upper: torch.Tensor,
     dt: float,
+    drive_velocity: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     v_eff = v_limit * _VEL_FD_GUARD
     a_eff = a_limit * _ACC_FD_GUARD
@@ -129,6 +130,13 @@ def _integrate_joints(
         torch.where(waiting[:, None], rest_v, policy_v),
         torch.zeros_like(v),
     )
+    if drive_velocity is not None:
+        # Bound the reference change even if the measured and commanded
+        # velocities disagree. Brake towards a tighter speed cap if needed.
+        delta = a_eff * dt
+        next_v = next_v.clamp(-v_eff, v_eff).clamp(
+            drive_velocity - delta, drive_velocity + delta
+        )
     next_q = torch.where(
         alive_col, (q + 0.5 * dt * (v + next_v)).clamp(min=lower, max=upper), q
     )

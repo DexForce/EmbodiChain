@@ -242,15 +242,21 @@ For discovery use `embodichain.extensions.models.policy.nmg.pretrained`.
 Its `PRETRAINED_BUNDLES` and read-only `get_cached_bundle_path()` avoid loading
 Torch or starting downloads. The extension owns the repository ID, revisions,
 checksums and `download_pretrained_bundle()`. Preparation and model loading
-share the same verified cache. The NMG provider is `NeuralMotionGenerator`.
+share the same verified cache. The v2 names retain their original cache
+directories under the unversioned robot name and pinned revision.
+The NMG provider is `NeuralMotionGenerator`.
 Dynamic `step()` accepts one target per row at each tick and carries explicit
 `NMGState` across calls. With `sample_dt` dividing the control period it
 also returns paired position and velocity samples for (0, control_dt].
-The state carries the last drive target across observations. The host sends
+The state carries the last drive target across observations. Measured
+velocity feeds the policy and integration while consecutive velocity
+references remain acceleration-limited from the last command. The host sends
 one pair per physics step and resets the reference on a drive reset.
 For live feedback the host decides when to advance from the measured state.
 `plan()` delegates to `rollout()` for fixed sequences. The rollout owns its
-progress, paired waits and deadlines locally. Both paths reuse the graph and
+progress, paired waits and deadlines locally. An early arm resumes tracking
+if it leaves tolerance. Release requires current readiness across the group,
+independent of first-arrival bookkeeping. Both paths reuse the graph and
 second-order integration. A standalone PT2 executor follows PyTorch grad mode
 with frozen weights. The model and planner require `enable_grad=True` for input
 gradients and still respect `torch.no_grad()`. Goal switches, active constraints

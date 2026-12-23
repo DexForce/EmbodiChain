@@ -162,7 +162,10 @@ def _bundle_files(name: str, format: str, root: Path) -> tuple[Path, dict[str, s
     spec = PRETRAINED_BUNDLES[name]
     if format not in spec.export_sha256:
         raise ValueError("format must be 'onnx' or 'pt2'")
-    directory = root / "pretrained" / name / spec.revision[:12]
+    # The v2 aliases retain their original cache locations. The pinned
+    # revision already separates them from the current bundles.
+    cache_name = name.removesuffix("_v2")
+    directory = root / "pretrained" / cache_name / spec.revision[:12]
     return directory, {
         "manifest.json": spec.manifest_sha256,
         f"policy.{format}": spec.export_sha256[format],

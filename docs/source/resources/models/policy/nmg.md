@@ -46,7 +46,9 @@ It returns the directory you can pass to `bundle_path` or
 
 The unversioned Franka and PiPER identifiers now select v3. For reproducibility
 with earlier runs, use the explicit v2 identifiers. Each revision has its own
-cache directory. Both releases use the same physical-input manifest schema.
+cache directory. The v2 identifiers reuse the verified pre-v3 Franka and
+PiPER directories, even if the Hub cache is unavailable. Both releases
+use the same physical-input manifest schema.
 
 Read the pinned catalog to find the joint order, control interval, available
 formats and checksums. This step and the cache probe use no Torch, ONNX Runtime
@@ -223,10 +225,13 @@ with NeuralMotionGenerator.from_pretrained("franka", device=q.device) as model:
 ```
 
 Omit `groups` for independent progress. Groups partition the batch, and each
-group must have equal goal counts. `result.arrival_indices` records individual
-visits, while `result.completion_indices` records releases after any group wait.
-Check `result.success` and use `result.lengths` to exclude padding. Unreached
-indices are -1. The standalone rollout keeps nominal policy time, with
+group must have equal goal counts. `result.arrival_indices` records each
+row's first visit. An arm that drifts outside tolerance while braking resumes
+tracking the same goal. The group advances only when every arm meets the goal
+and stop tolerances on the same tick. If the group times out, its shared
+`result.completion_indices` entry stays at -1 even for arms that arrived
+earlier. Check `result.success` and use `result.lengths` to exclude padding.
+The standalone rollout keeps nominal policy time, with
 optional finer sampling via `sample_dt`.
 
 For variable counts across rows or already packed planner inputs, omit
@@ -398,7 +403,13 @@ to `None`. The sampling interval does not change inference or the policy clock.
 
 The first interval starts at the observation. Subsequent intervals start
 at the last commanded position and velocity carried in `NMGState`. Velocity
-ramps linearly. Position follows the model's constant-acceleration integration
+ramps linearly. When you supply measured `joint_velocity`, the policy and
+integrator still use that measurement. Across consecutive sampled calls the
+new velocity target also respects the acceleration bound from the last drive
+target. If these bounds conflict, the drive reference changes at most by the
+allowed acceleration times the control period.
+
+Position follows the model's constant-acceleration integration
 with any feedback correction distributed across the interval. After a reset
 that also resets the drive, restart the state at the new position and velocity.
 

@@ -309,7 +309,8 @@ class NeuralMotionGenerator(nn.Module):
         Args:
             observation: ``joint_position``, ``tcp_position`` and ``tcp_quaternion``
                 (xyzw) in model coordinates. Optional ``joint_velocity`` overrides
-                the velocity in the supplied history.
+                the velocity used for policy feedback and integration. Consecutive
+                sampled commands still ramp from the last velocity target.
             target: Supply ``target_position``, ``target_quaternion`` or
                 ``target_joint_position`` as (B, D) or (B, 1, D). Required masks
                 default to the supplied modalities. Set ``stop_required`` to
@@ -339,6 +340,7 @@ class NeuralMotionGenerator(nn.Module):
             self._check_joints(q)
         window = _tracking_window(target, q)
         velocity = observation.get("joint_velocity", state.joint_velocity)
+        prior = state.previous_joint_target if count is not None else None
         command, history = self._command(
             q,
             velocity,
@@ -352,12 +354,17 @@ class NeuralMotionGenerator(nn.Module):
             ),
             alive=torch.ones_like(window["valid"][:, 0]),
             waiting=~window["valid"][:, 0],
+            # Only explicit feedback can differ from the ramp's starting velocity.
+            drive_velocity=(
+                state.joint_velocity
+                if prior is not None and "joint_velocity" in observation
+                else None
+            ),
         )
         if count is None:
             return command, history
         # Keep the actuator reference continuous even when the measured
         # position used for inference lags the preceding drive target.
-        prior = state.previous_joint_target
         positions, velocities = _sample_command(
             q if prior is None else prior,
             velocity if prior is None else state.joint_velocity,
@@ -390,6 +397,7 @@ class NeuralMotionGenerator(nn.Module):
         accel: torch.Tensor,
         alive: torch.Tensor,
         waiting: torch.Tensor,
+        drive_velocity: torch.Tensor | None = None,
         steps: torch.Tensor | None = None,
         deadline: torch.Tensor | None = None,
     ) -> tuple[NMGCommand, NMGState]:
@@ -419,6 +427,7 @@ class NeuralMotionGenerator(nn.Module):
             deadline=deadline,
             v_limit=speed,
             a_limit=accel,
+            drive_velocity=drive_velocity,
             lower=self._lower,
             upper=self._upper,
             dt=self.bundle.control_dt_s,
@@ -571,15 +580,18 @@ class NeuralMotionGenerator(nn.Module):
             reached = _goal_reached(
                 q, state.joint_velocity, pose[:, :3, 3], tcp_quat, window, cfg
             )
-            arrived = active & ~waiting & reached
-            ready = waiting | arrived
+            # A waiting row can drift outside tolerance while braking. Recheck
+            # the whole group at every tick, keeping its first visits separate.
+            ready = active & reached
             if group_indices is None:
-                advance = arrived
+                advance = ready
             else:
                 members, owner = group_indices
-                advance = active & ready[members].all(dim=1)[owner]
+                advance = ready[members].all(dim=1)[owner]
             match = slots == index[:, None]
-            arrivals = torch.where(match & arrived[:, None], tick, arrivals)
+            arrivals = torch.where(
+                match & ready[:, None] & (arrivals < 0), tick, arrivals
+            )
             completions = torch.where(match & advance[:, None], tick, completions)
             steps = steps + active
             index = index + advance
