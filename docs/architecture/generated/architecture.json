@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "765f08976c7e873b8dfa5a7357ec629600caff8c",
+  "revision": "0b228359e8274bac94e0c1e3fe7bf0755e113557",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
