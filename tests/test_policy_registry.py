@@ -76,13 +76,28 @@ def test_official_policy_catalog_matches_installed_robot_catalog(
 ) -> None:
     """Every official policy must bind to a valid robot, variant, control part, and DOF."""
     specs = pr.list_policy_specs()
-    assert len(specs) >= 3
     policy_ids = {spec.policy_id for spec in specs}
     assert {
-        "g1-flat-ppo-newton",
+        "dexforce-h1-motion-rwm-dexuni",
         "anymal-c-newton-velocity",
         "rp1-partymimic-sparse5",
     } <= policy_ids
+    for prefix, robot_id in (
+        ("g1", "UnitreeG1"),
+        ("go1", "UnitreeGo1"),
+        ("go2", "UnitreeGo2"),
+        ("h1-2", "UnitreeH1_2"),
+        ("anymal-c", "ANYmalC"),
+        ("microduck", "MicroDuck"),
+    ):
+        for backend in ("default", "newton"):
+            model = f"{prefix}-flat-ppo-{backend}"
+            policy = pr.get_policy_spec(model)
+            assert policy.artifacts.pretrained_model_id == model
+            assert policy.robot.robot_id == robot_id
+            assert policy.runtime.physics_backends == (backend,)
+            assert policy.runtime.control_frequency_hz == 50
+            assert policy.interface.kind == "velocity_command"
 
     robot_specs = rr._robot_specs()
     for spec in specs:
@@ -112,12 +127,13 @@ def test_find_policies_for_robot_and_index(
 ) -> None:
     """Robot-centric discovery returns default policies first and indexes cleanly."""
     anymal = pr.find_policies_for_robot("ANYmalC")
-    assert [s.policy_id for s in anymal] == ["anymal-c-newton-velocity"]
+    assert anymal[0].policy_id == "anymal-c-newton-velocity"
     assert anymal[0].default_for_robot is True
 
     g1 = pr.find_policies_for_robot("UnitreeG1", physics_backend="newton")
     assert [s.policy_id for s in g1] == ["g1-flat-ppo-newton"]
-    assert pr.find_policies_for_robot("UnitreeG1", physics_backend="default") == ()
+    default_backend = pr.find_policies_for_robot("UnitreeG1", physics_backend="default")
+    assert [s.policy_id for s in default_backend] == ["g1-flat-ppo-default"]
 
     rp1_24 = pr.find_policies_for_robot("RoboPartyRP1", variant="24dof")
     assert rp1_24 == ()
@@ -133,7 +149,16 @@ def test_find_policies_for_robot_and_index(
     assert pr.get_policy_spec("microduck-basketball").runtime.sim_steps_per_control == 8
 
     index = pr.robot_policy_index(session_attachable=True)
-    assert set(index) == {"ANYmalC", "UnitreeG1"}
+    assert set(index) == {
+        "ANYmalC",
+        "UnitreeG1",
+        "UnitreeGo1",
+        "UnitreeGo2",
+        "UnitreeH1_2",
+        "MicroDuck",
+    }
+    for policies in pr.robot_policy_index().values():
+        assert [p for p in policies if p.default_for_robot] == [policies[0]]
 
 
 def test_compatibility_rejects_mismatched_robot_variant_and_physics(
@@ -323,7 +348,7 @@ def eps(*, group=None):
 rr.metadata.entry_points = eps
 pr.metadata.entry_points = eps
 specs = pr.find_policies_for_robot("UnitreeG1")
-assert [s.policy_id for s in specs] == ["g1-flat-ppo-newton"]
+assert [s.policy_id for s in specs] == ["g1-flat-ppo-newton", "g1-flat-ppo-default"]
 compat = pr.check_robot_policy_compatibility("UnitreeG1", "g1-flat-ppo-newton")
 assert compat.compatible
 index = pr.robot_policy_index()

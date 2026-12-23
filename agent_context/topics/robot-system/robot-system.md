@@ -115,6 +115,12 @@ the `list` alias). Both `list --json` and `info --json` use the metadata-only
 resources. Declare provider requirements in `provider_config.playground_setup`.
 Keep downloads separate from installed extras, local inputs and cache readiness.
 
+For `rl_bundle` policies, distinguish `velocity_command` from `reference_clip`.
+The flat velocity adapter supports single-robot command rollouts and session
+attachment. Reference clips use the native headless motion workflow, including
+for per-clip step caps. They require a prepared motion library outside the
+model cache and return per-clip metrics instead of Gym episode outcomes.
+
 For finite scenarios, `ScenePlaygroundSession` in
 `embodichain/lab/policy/playground.py` bounds one rollout and writes the
 standard report. Robot-only launches select a unique actor by scenario.

@@ -338,7 +338,12 @@ def _apply_physics_config_override(
 
 
 class NativeGymPlaygroundSession:
-    """Playground session wrapping EmbodiChain's native RL Gym evaluation runtime."""
+    """Playground session wrapping EmbodiChain's native RL Gym evaluation runtime.
+
+    With ``reference_clip=True``, the control step cap applies to each reference
+    clip. The result exposes per-clip records in ``episodes`` and leaves aggregate
+    step and time counters unset. The report retains the full tracking metrics.
+    """
 
     def __init__(
         self,
@@ -349,6 +354,7 @@ class NativeGymPlaygroundSession:
         physics_backend: str,
         run_dir: Path,
         options: PlaygroundRunOptions,
+        reference_clip: bool = False,
         checkpoint: str | Path | None = None,
         pretrained_source: Mapping[str, str] | None = None,
         robot_overrides: Mapping[str, Any] | None = None,
@@ -360,6 +366,7 @@ class NativeGymPlaygroundSession:
         self._variant = variant
         self._physics_backend = physics_backend
         self._run_dir = Path(run_dir).expanduser().resolve()
+        self._reference_clip = reference_clip
         self._options = options
         self._checkpoint = checkpoint
         self._pretrained_source = pretrained_source
@@ -526,7 +533,8 @@ class NativeGymPlaygroundSession:
             effective_duration = 20.0
 
         is_viewer = (opts.viewer and not opts.headless) or opts.web
-        if not is_viewer:
+        # Reference workflows use a step cap per clip and validate their own options.
+        if not is_viewer and not self._reference_clip:
             unsupported = [
                 flag
                 for flag, val in (
@@ -600,13 +608,29 @@ class NativeGymPlaygroundSession:
             )
             report_path = eval_cli.run(eval_args)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
-        res = payload.get("result", {})
+        res = payload if self._reference_clip else payload.get("result", {})
         report_mode = payload.get("mode")
         metrics = {
             k: float(v)
             for k, v in (res.get("metrics") or {}).items()
             if isinstance(v, (int, float)) and not isinstance(v, bool)
         }
+        if self._reference_clip:
+            clips = tuple(res["clips"])
+            return PlaygroundResult(
+                policy_id=self._policy_id,
+                robot_id=self._robot_id,
+                variant=self._variant,
+                mode=_mode_label(opts),
+                reason=f"{len(clips)} reference clips evaluated",
+                physics_backend=self._physics_backend,
+                simulation_time=None,
+                simulation_steps=None,
+                control_steps=None,
+                episodes=clips,
+                metrics=metrics,
+                report_path=report_path,
+            )
         if report_mode == "headless" or "episode_outcomes" in res:
             raw_outcomes = res.get("episode_outcomes")
             ep_tuple: tuple[Mapping[str, Any], ...] = (

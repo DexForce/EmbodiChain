@@ -37,15 +37,73 @@ Installing `embodichain[extensions]` registers official policies via the
 
 | Policy ID | Robot ID | Family | Execution Mode | Physics | Control Hz | Playground | DexPilot Session |
 |---|---|---|---|---|---|---|---|
-| `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Viewer / Web / Headless | Yes |
+| Flat velocity PPO (see below) | Six presets | `rl_bundle` | `continuous` | `default` or `newton` | 50 Hz | Viewer / Web / Headless | Yes |
+| `dexforce-h1-motion-rwm-dexuni`* | `DexforceH1` | `rl_bundle` | `episodic` | `newton` | 50 Hz | Headless | No |
 | `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Viewer / Headless | Yes |
 | `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | Via `rp1_loaded_step_up` |
-| `microduck-walking`* and other `microduck-*` releases | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | No |
+| `microduck-walking`* and other MicroDuck ONNX releases | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | No |
 
 `*` marks the default policy registered for its robot. For a `custom_scene`
 policy, the provider assembles the robot, fixtures and initial state. Check
 `supports_viewer`, `supports_headless` and `supports_web` for launch modes.
 Attachment to an existing DexPilot session is a separate capability.
+
+### Flat-ground velocity policies
+
+Each column selects a separately trained checkpoint. The suffix fixes the
+physics backend. Choose the policy ID explicitly to use a different backend
+or to run PPO on ANYmal-C or MicroDuck, which default to their existing
+TorchScript and ONNX policies.
+
+| Robot ID | Default physics | Newton physics |
+|---|---|---|
+| `UnitreeG1` | `g1-flat-ppo-default` | `g1-flat-ppo-newton`* |
+| `UnitreeGo1` | `go1-flat-ppo-default` | `go1-flat-ppo-newton`* |
+| `UnitreeGo2` | `go2-flat-ppo-default` | `go2-flat-ppo-newton`* |
+| `UnitreeH1_2` | `h1-2-flat-ppo-default` | `h1-2-flat-ppo-newton`* |
+| `ANYmalC` | `anymal-c-flat-ppo-default` | `anymal-c-flat-ppo-newton` |
+| `MicroDuck` | `microduck-flat-ppo-default` | `microduck-flat-ppo-newton` |
+
+The ANYmal-C default-backend checkpoint and both MicroDuck PPO checkpoints
+are experimental. Sampled-command episodes can terminate early. A fixed
+step budget alone does not check posture or velocity tracking.
+
+For G1 whole-body motion tracking, use the separate
+[SuperMimic example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking).
+The two G1 policies above track velocity commands.
+
+Use a single environment for a fixed command. The three values specify
+forward and lateral velocity in m/s and yaw rate in rad/s. At 50 Hz,
+250 control steps cover five seconds. For a native Gym evaluation with the
+task's sampled commands, use `--episodes` without a fixed command or step cap.
+
+```bash
+embodichain playground run go2-flat-ppo-newton --headless \
+  --command 0.3 0 0 --control-steps 250 --sim-device gpu --renderer no-render
+embodichain playground run h1-2-flat-ppo-default --headless --num-envs 1 --episodes 1
+```
+
+### DexForce H1 reference motion
+
+This policy tracks whole-body motion on the 31-joint DexForce H1. It uses
+CUDA and DexUni. Follow the {ref}`DexForce H1 guide <robot-dexforce-h1>`
+to prepare the robot and retarget the LAFAN1 library.
+Keep `EMBODICHAIN_DATA_ROOT` set to the same directory for preparation and
+evaluation. The model download does not include `LAFAN1H1/motion.npz`.
+
+```bash
+embodichain playground prepare dexforce-h1-motion-rwm-dexuni
+embodichain playground run dexforce-h1-motion-rwm-dexuni --headless --control-steps 250
+embodichain playground run --robot DexforceH1 --headless --output outputs/h1-motion
+```
+
+The step cap applies to **each clip**. Omit it for full tracking and turn
+evaluation. Inspect the per-clip results in `episodes` and the complete
+evaluation at `report_path`. Clip completion alone does not establish
+tracking quality. This experimental checkpoint can finish all clips with
+head contacts. Check `metrics.qualified` in the evaluation file.
+The reference workflow uses the saved scene and clip
+selection and accepts neither velocity commands nor `--episodes`.
 
 ## Export launch commands and first-run requirements
 

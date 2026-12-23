@@ -181,6 +181,9 @@ def test_catalog_commands_match_cli_and_scene_preparation(
                 words = shlex.split(command)
                 if words[1] == "playground":
                     parser.parse_args(words[2:])
+    (h1,) = catalog["dexforce-h1-motion-rwm-dexuni"]["launches"]
+    assert h1["mode"] == "headless"
+    assert "LAFAN1H1/motion.npz" in h1["dependencies"]
     rp = catalog["rp1-partymimic-sparse5"]
     assert {(row["scenario"], row["mode"]) for row in rp["launches"]} == {
         (scene, mode)

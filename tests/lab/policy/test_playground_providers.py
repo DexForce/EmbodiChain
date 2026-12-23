@@ -241,6 +241,34 @@ def test_microduck_motion_lab_covers_releases_and_frames_the_prop() -> None:
     assert np.all(eyes[:, 2] > targets[:, 2]) and focal > 0
 
 
+def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step cap on motion evaluation must not select the velocity controller."""
+    from embodichain.learning.rl.policy_evaluation import cli as eval_cli
+
+    composed = _fake_composed("dexforce-h1-motion-rwm-dexuni", tmp_path)
+    clips = [{"name": "dance1_subject1", "alive_frames": 251}]
+
+    def evaluate(args: Any) -> Path:
+        assert args.control_steps == 250 and args.command is None
+        report = tmp_path / "evaluation.json"
+        report.write_text(json.dumps({"clips": clips, "metrics": {"coverage": 0.04}}))
+        return report
+
+    monkeypatch.setattr(eval_cli, "run", evaluate)
+    session = RLBundleProvider().create_playground_session(
+        composed,
+        artifacts=PreparedArtifacts(cache_dir=tmp_path, paths={"run_dir": tmp_path}),
+        options=PlaygroundRunOptions(headless=True, control_steps=250),
+    )
+    with session:
+        result = session.run()
+    assert result.episodes == tuple(clips)
+    assert result.metrics["coverage"] == 0.04
+    assert result.control_steps is None
+
+
 def test_rl_bundle_provider_capability_and_playground_session(
     official_registries: None, tmp_path: Path
 ) -> None:

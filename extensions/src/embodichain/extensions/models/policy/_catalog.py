@@ -60,33 +60,91 @@ _ANYMAL_C_DEFAULT_POSITIONS: dict[str, float] = {
     "RH_KFE": 0.8,
 }
 
-POLICY_SPECS: dict[str, dict[str, Any]] = {
-    "g1-flat-ppo-newton": {
-        "policy_id": "g1-flat-ppo-newton",
-        "title": "Unitree G1 Flat Velocity (PPO / Newton)",
+
+def _bundle_artifacts(model_id: str) -> dict[str, Any]:
+    return {
+        "requires_prepare": True,
+        "cache_subdir": "DexForceAI--embodichain_model",
+        "pretrained_model_id": model_id,
+        "optional_extras": (),
+        "license": "Apache-2.0",
+        "provenance": {
+            "repo_id": "DexForceAI/embodichain_model",
+            "model_id": model_id,
+            "format": "embodichain-rl-run-v1",
+        },
+    }
+
+
+def _flat_velocity_spec(
+    task_key: str,
+    task: dict[str, Any],
+    name: str,
+    dof: int,
+    morphology: str,
+    backend: str,
+) -> dict[str, Any]:
+    robot_id = task["robot"]["class_type"]
+    env_id = f"{robot_id}FlatRL-v1"
+    model_id = f"{task_key.replace('_', '-')}-ppo-{backend}"
+    ranges = task["commands"]["twist"]["ranges"]
+    bounds = tuple(
+        zip(ranges["lin_vel_x"], ranges["lin_vel_y"], ranges["ang_vel_z"], strict=True)
+    )
+    provider: dict[str, Any] = {
+        "pretrained_model_id": model_id,
+        "task_key": task_key,
+        "env_id": env_id,
+    }
+    if backend == "newton":
+        # Standalone sessions need the trained constraint budget before preparation.
+        provider["physics_config"] = {
+            "num_substeps": 1,
+            "solver_cfg": {
+                "solver_type": "dexuni",
+                "joint_mode": "dynamic",
+                "contact_mode": "auto",
+                "mujoco_options": {
+                    "njmax": 1024,
+                    "nconmax": 256,
+                    "iterations": 20,
+                    "ls_iterations": 50,
+                    "integrator": "implicitfast",
+                    "separate_worlds": True,
+                    "tolerance": 1.0e-8,
+                    "cone": "pyramidal",
+                    "impratio": 1.0,
+                    "ls_parallel": False,
+                    "use_mujoco_cpu": False,
+                },
+            },
+        }
+    return {
+        "policy_id": model_id,
+        "title": f"{name} Flat Velocity (PPO / {backend.title()})",
         "description": (
             "Official EmbodiChain PPO locomotion policy tracking planar velocity and "
-            "yaw-rate commands on Unitree G1 (29 DOF) using Newton physics."
+            f"yaw-rate commands on {name} ({dof} DOF) using {backend.title()} physics."
         ),
         "family": "rl_bundle",
         "provider_path": _RL_BUNDLE_PROVIDER,
         "robot": {
-            "robot_id": "UnitreeG1",
+            "robot_id": robot_id,
             "control_parts": ("locomotion",),
-            "required_dof": 29,
+            "required_dof": dof,
         },
         "runtime": {
-            "physics_backends": ("newton",),
-            "default_physics_backend": "newton",
-            "physics_dt": 0.005,
-            "sim_steps_per_control": 4,
+            "physics_backends": (backend,),
+            "default_physics_backend": backend,
+            "physics_dt": task["physics"]["physics_dt"],
+            "sim_steps_per_control": task["physics"]["decimation"],
             "supports_viewer": True,
             "supports_web": True,
             "supports_headless": True,
             "supports_session_attach": True,
             "apply_drive_control": False,
             "scene_mode": "task_env",
-            "default_task_id": "UnitreeG1FlatRL-v1",
+            "default_task_id": env_id,
         },
         "interface": {
             "kind": "velocity_command",
@@ -100,53 +158,58 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             },
             "command_fields": ("vx_mps", "vy_mps", "yaw_rate_radps"),
             "default_command": (0.3, 0.0, 0.0),
-            "command_bounds": ((-1.0, -1.0, -1.0), (2.0, 1.0, 1.0)),
+            "command_bounds": bounds,
             "keymap_support": True,
             "default_duration_s": 10.0,
             "supports_dry_run": False,
             "supports_outcome": True,
         },
-        "artifacts": {
-            "requires_prepare": True,
-            "cache_subdir": "DexForceAI--embodichain_model",
-            "pretrained_model_id": "g1-flat-ppo-newton",
-            "optional_extras": (),
-            "license": "Apache-2.0",
-            "provenance": {
-                "repo_id": "DexForceAI/embodichain_model",
-                "model_id": "g1-flat-ppo-newton",
-                "format": "embodichain-rl-run-v1",
-            },
-        },
-        "tags": ("locomotion", "humanoid", "velocity", "ppo", "rl"),
+        "artifacts": _bundle_artifacts(model_id),
+        "tags": ("locomotion", morphology, "velocity", "ppo", "rl"),
         "source": "official",
-        "status": "verified",
+        "status": (
+            "experimental"
+            if robot_id == "MicroDuck" or model_id == "anymal-c-flat-ppo-default"
+            else "verified"
+        ),
+        "default_for_robot": backend == "newton"
+        and robot_id not in ("ANYmalC", "MicroDuck"),
+        "provider_config": provider,
+    }
+
+
+_H1_MOTION = "dexforce-h1-motion-rwm-dexuni"
+POLICY_SPECS: dict[str, dict[str, Any]] = {
+    _H1_MOTION: {
+        "policy_id": _H1_MOTION,
+        "title": "DexForce H1 Motion Tracking (RWM / DexUni)",
+        "description": "Track retargeted LAFAN1 reference clips with the DexForce H1 motion policy.",
+        "family": "rl_bundle",
+        "provider_path": _RL_BUNDLE_PROVIDER,
+        "robot": {"robot_id": "DexforceH1", "required_dof": 31},
+        "runtime": {
+            "physics_backends": ("newton",),
+            "default_physics_backend": "newton",
+            "physics_dt": 0.005,
+            "sim_steps_per_control": 4,
+            "supports_viewer": False,
+            "supports_headless": True,
+            "scene_mode": "task_env",
+            "default_task_id": "DexForceH1MotionRL-v1",
+        },
+        "interface": {
+            "kind": "reference_clip",
+            "execution_mode": "episodic",
+            "supports_outcome": True,
+        },
+        "artifacts": _bundle_artifacts(_H1_MOTION),
+        "tags": ("locomotion", "humanoid", "motion_tracking", "rwm", "rl"),
+        "source": "official",
+        "status": "experimental",
         "default_for_robot": True,
         "provider_config": {
-            "pretrained_model_id": "g1-flat-ppo-newton",
-            "task_key": "g1_flat",
-            "env_id": "UnitreeG1FlatRL-v1",
-            "physics_config": {
-                "num_substeps": 1,
-                "solver_cfg": {
-                    "solver_type": "dexuni",
-                    "joint_mode": "dynamic",
-                    "contact_mode": "auto",
-                    "mujoco_options": {
-                        "njmax": 1024,
-                        "nconmax": 256,
-                        "iterations": 20,
-                        "ls_iterations": 50,
-                        "integrator": "implicitfast",
-                        "separate_worlds": True,
-                        "tolerance": 1.0e-8,
-                        "cone": "pyramidal",
-                        "impratio": 1.0,
-                        "ls_parallel": False,
-                        "use_mujoco_cpu": False,
-                    },
-                },
-            },
+            "pretrained_model_id": _H1_MOTION,
+            "playground_setup": {"dependencies": ("NVIDIA GPU", "LAFAN1H1/motion.npz")},
         },
     },
     "anymal-c-newton-velocity": {
@@ -470,6 +533,28 @@ def _microduck_spec(name: str, replay: dict[str, Any]) -> dict[str, Any]:
             "requires_checkpoint": replay["group"] == "318",
         },
     }
+
+
+# Read only packaged metadata. Importing task modules here would initialize Torch.
+_VELOCITY_TASKS = files("embodichain.extensions").joinpath(
+    "tasks", "configs", "tasks", "locomotion", "velocity"
+)
+for _task_key, _name, _dof, _morphology in (
+    ("g1_flat", "Unitree G1", 29, "humanoid"),
+    ("go1_flat", "Unitree Go1", 12, "quadruped"),
+    ("go2_flat", "Unitree Go2", 12, "quadruped"),
+    ("h1_2_flat", "Unitree H1-2", 27, "humanoid"),
+    ("anymal_c_flat", "ANYmal-C", 12, "quadruped"),
+    ("microduck_flat", "MicroDuck", 14, "biped"),
+):
+    _task = json.loads(
+        _VELOCITY_TASKS.joinpath(_task_key, "task.json").read_text(encoding="utf-8")
+    )
+    for _backend in ("default", "newton"):
+        _spec = _flat_velocity_spec(
+            _task_key, _task, _name, _dof, _morphology, _backend
+        )
+        POLICY_SPECS[_spec["policy_id"]] = _spec
 
 
 # Read the same release manifest as the scene runtime without importing it.

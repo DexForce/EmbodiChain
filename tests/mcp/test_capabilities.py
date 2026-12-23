@@ -148,7 +148,7 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
 
     # Filtering by robot_id / variant / family
     g1_only = _call_tool(server, "list_capabilities", {"robot_id": "UnitreeG1"})
-    assert [c["id"] for c in g1_only] == ["g1-flat-ppo-newton"]
+    assert {c["id"] for c in g1_only} == {"g1-flat-ppo-newton", "g1-flat-ppo-default"}
 
     rp1_only = _call_tool(server, "list_capabilities", {"robot_id": "RoboPartyRP1"})
     assert [c["id"] for c in rp1_only] == ["rp1_loaded_step_up"]
@@ -159,7 +159,10 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
     assert [c["id"] for c in fr3_only] == ["fr3_hand_pick_place"]
 
     rl_only = _call_tool(server, "list_capabilities", {"family": "rl_bundle"})
-    assert [c["id"] for c in rl_only] == ["g1-flat-ppo-newton"]
+    assert {c["id"] for c in rl_only} == {
+        key for key, cap in by_id.items() if cap.get("family") == "rl_bundle"
+    }
+    assert "dexforce-h1-motion-rwm-dexuni" not in by_id
 
     # Disabling registry discovery exposes only directory YAMLs.
     yaml_only_server = create_server(
@@ -265,8 +268,10 @@ def test_prepare_and_execute_continuous_registry_policy(
 
     # Prepared YAML in data_dir supersedes registry summary and clears needs_prepare.
     g1_list = _call_tool(server, "list_capabilities", {"robot_id": "UnitreeG1"})
-    assert len(g1_list) == 1
-    assert "needs_prepare" not in g1_list[0]
+    g1_policies = {c["id"]: c for c in g1_list}
+    assert len(g1_list) == len(g1_policies) == 2
+    assert "needs_prepare" not in g1_policies["g1-flat-ppo-newton"]
+    assert g1_policies["g1-flat-ppo-default"]["needs_prepare"] is True
 
     # Continuous execute_capability computes finite steps (2.0s / 0.005s = 400) without until="controllers_idle".
     result = _call_tool(
