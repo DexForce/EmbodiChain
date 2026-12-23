@@ -341,6 +341,15 @@ class DexforceW1Cfg(RobotCfg):
                 {eef_joint_names: DEFAULT_EEF_JOINT_DRIVE_PARAMS["max_effort"]}
             )
 
+            # Keep the light passive PIP joints close to their mimic targets
+            # with an open hand at 100 Hz and one integration substep.
+            joint_drive_props.armature = {
+                f"{side.name}_(INDEX|MIDDLE|RING|PINKY)_PIP": 5e-6
+                for side in DexforceW1ArmSide
+                if self.hand_types.get(side, DexforceW1HandBrand.BRAINCO_HAND)
+                == DexforceW1HandBrand.BRAINCO_HAND
+            } or None
+
         return {
             "joint_drive_props": joint_drive_props,
             "root_props": ArticulationRootPropertiesCfg(

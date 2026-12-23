@@ -107,24 +107,11 @@ existing calibration. See {ref}`W1 <robot-dexforce-w1>` for its assembly interfa
 A hand can be an independent `Robot` or a mounted EEF without duplicating its
 model definition.
 
-On the Default CPU backend, the W1 `v021/BrainCo` preset uses 32 position
-iterations. With one hand open under gravity, the passive finger joints can
-deflect from the URDF mimic relation. In a 100-step check at 100 Hz, moving
-the right fingers by 0.15 rad left a maximum error of 0.02665 rad on the
-open left hand. Two integration substeps reduced it to 0.01586 rad in the
-same scene. To use this setting for a particular task while keeping the W1
-preset and control interval unchanged, pass this configuration to
-`SimulationManager`:
-
-```python
-from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import DefaultPhysicsCfg
-
-sim_cfg = SimulationManagerCfg(
-    headless=True,
-    physics_cfg=DefaultPhysicsCfg(device="cpu", physics_dt=0.01, num_substeps=2),
-)
-```
+W1 adds 5 × 10⁻⁶ kg·m² of armature to each mounted BrainCo hand's four
+passive PIP joints. This keeps the open hand within the 0.02 rad mimic
+tolerance when only the other hand moves in the 100 Hz Default CPU check
+with one substep and 32 position iterations. Standalone Revo1 hands retain
+their own settings.
 
 **Provenance**
 

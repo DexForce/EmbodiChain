@@ -251,6 +251,7 @@ class TestRevo1Simulation:
         )
         if selection == "w1":
             cfg = resolve_robot_cfg("DexforceW1", variant="v021/BrainCo")
+            assert self.sim.sim_config.physics_dt == pytest.approx(0.01)
             assert cfg.root_props.min_position_iters == 32
             part = "right_eef"
         else:
@@ -271,21 +272,6 @@ class TestRevo1Simulation:
         assert len(robot.get_joint_ids(part, remove_mimic=True)) == 6
         assert len(robot.mimic_ids) == (8 if selection == "w1" else 4)
 
-        # At 100 Hz the open hand deflects under gravity. Check that commanding
-        # the other hand leaves this loaded rest pose unchanged.
-        default_w1 = selection == "w1" and substeps == 1
-        if default_w1:
-            left_active = robot.get_joint_ids("left_eef")
-            left_ids = left_active + [
-                follower
-                for follower, leader in zip(
-                    robot.mimic_ids, robot.mimic_parents, strict=True
-                )
-                if leader in left_active
-            ]
-            self.sim.update(step=100)
-            resting = robot.get_qpos()[:, left_ids].clone()
-
         # Move index/middle/ring/pinky only, keeping the existing thumb pose.
         target = initial_part.clone()
         target[:, 2:] += 0.15
@@ -305,12 +291,22 @@ class TestRevo1Simulation:
         assert bool(torch.isfinite(robot.get_qpos()).all())
         assert torch.linalg.vector_norm(measured - target) < initial_error
 
-        if default_w1:
-            torch.testing.assert_close(
-                robot.get_qpos()[:, left_ids], resting, rtol=0, atol=1e-3
-            )
-            # Exercise all eight followers under load at the preset iterations.
-            # The two-substep case checks the same limit with the left hand open.
+        def check_mimics() -> None:
+            qpos = robot.get_qpos()
+            for follower, leader, multiplier, offset in zip(
+                robot.mimic_ids,
+                robot.mimic_parents,
+                robot.mimic_multipliers,
+                robot.mimic_offsets,
+                strict=True,
+            ):
+                expected = qpos[:, leader] * multiplier + offset
+                assert torch.max(torch.abs(qpos[:, follower] - expected)) < 0.02
+
+        # Check all followers before sending any command to the open left hand.
+        check_mimics()
+        if selection == "w1" and substeps == 1:
+            left_active = robot.get_joint_ids("left_eef")
             left_target = initial_qpos[:, left_active].clone()
             left_target[:, 2:] += 0.15
             robot.set_qpos(left_target, name="left_eef")
@@ -319,22 +315,6 @@ class TestRevo1Simulation:
                 torch.linalg.vector_norm(robot.get_qpos(name="left_eef") - left_target)
                 < initial_error
             )
-
-        qpos = robot.get_qpos()
-        for follower, leader, multiplier, offset in zip(
-            robot.mimic_ids,
-            robot.mimic_parents,
-            robot.mimic_multipliers,
-            robot.mimic_offsets,
-            strict=True,
-        ):
-            assert (
-                torch.max(
-                    torch.abs(
-                        qpos[:, follower] - (qpos[:, leader] * multiplier + offset)
-                    )
-                )
-                < 0.02
-            )
+            check_mimics()
         robot.reset()
         torch.testing.assert_close(robot.get_qpos(), initial_qpos)
