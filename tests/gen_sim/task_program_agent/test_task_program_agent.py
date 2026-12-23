@@ -711,9 +711,39 @@ def test_resolve_sim_renderer_glb_guards() -> None:
     }
     renderer_z, reason_z, _ = resolve_sim_renderer({}, zup_env)
     assert renderer_z == "no-render"
-    assert reason_z == "prebaked_zup_glb_collision"
+    assert reason_z == "env_declared_no_render"
     with pytest.raises(ValueError, match="incompatible with pre-baked"):
         resolve_sim_renderer({}, zup_env, override="hybrid")
+
+    # Generic filename (.glb without -zup suffix) still honors explicit env no-render contract.
+    declared_norender_glb = {
+        "render_cfg": {"renderer": "no-render"},
+        "simulation": {
+            "background": [
+                {
+                    "uid": "table",
+                    "shape": {"shape_type": "Mesh", "fpath": "/data/m/0/o.glb"},
+                }
+            ]
+        },
+    }
+    assert resolve_sim_renderer({}, declared_norender_glb)[:2] == (
+        "no-render",
+        "env_declared_no_render",
+    )
+
+    # Pre-baked *-zup.glb without explicit render_cfg still routes to no-render.
+    implicit_zup_env = {
+        "simulation": {
+            "background": [
+                {"uid": "table", "shape": {"shape_type": "Mesh", "fpath": "t-zup.glb"}}
+            ]
+        }
+    }
+    assert resolve_sim_renderer({}, implicit_zup_env)[:2] == (
+        "no-render",
+        "prebaked_zup_glb_collision",
+    )
 
     mixed_env = {
         "simulation": {
