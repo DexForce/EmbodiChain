@@ -120,6 +120,12 @@ TASK_CONFIGS = (
         ("shac", "shac_eager", "ppo", "apg"),
     ),
     (
+        "DiffFrankaDrawer-v1",
+        TASKS_ROOT / "manipulation" / "diff_franka_drawer",
+        ("ppo.touch",),
+        "env.touch.yaml",
+    ),
+    (
         "DiffSo101Keyboard-v1",
         TASKS_ROOT / "manipulation" / "diff_so101_keyboard",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -377,6 +383,28 @@ def test_bound_charge_adds_up_over_a_path_and_keeps_its_gradient() -> None:
         clamped = torch.tensor(float(beyond), requires_grad=True)
         soft_bound(clamped, nominal, limit).backward()
         assert float(clamped.grad) == 0.0
+
+
+def test_drawer_touch_option_pays_the_hold_only_with_both_pads_on_the_handle() -> None:
+    """Verify the opening terms lose the chosen share of the hold without contact and the contact has no gradient."""
+    from embodichain.extensions.tasks.manipulation._diff_drawer_clamp import (
+        ClampDrawerCfg,
+        _touch_gated,
+    )
+
+    hold = torch.tensor([0.9, 0.9, 0.4], requires_grad=True)
+    touching = torch.tensor([True, False, True])
+    assert _touch_gated(hold, touching, 0.0) is hold
+    assert torch.allclose(_touch_gated(hold, touching, 1.0), hold * touching)
+    partly = _touch_gated(hold, touching, 0.25)
+    assert torch.allclose(partly, hold * torch.tensor([1.0, 0.75, 1.0]))
+    partly.sum().backward()
+    assert torch.allclose(hold.grad, torch.tensor([1.0, 0.75, 1.0]))
+
+    assert ClampDrawerCfg.from_dict(None).touch == 0.0
+    assert ClampDrawerCfg.from_dict({"touch": 1.0}).touch == 1.0
+    with pytest.raises(ValueError, match="touch"):
+        ClampDrawerCfg.from_dict({"touch": 1.5})
 
 
 def test_shadow_camera_replays_a_checkpoint_only_with_a_fixed_encoder() -> None:

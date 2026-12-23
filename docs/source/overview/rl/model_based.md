@@ -767,6 +767,20 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   of that recipe does. An update takes 32 steps of 4096 environments where the
   recipe takes 16 steps of 8192, the same number of samples per update and in
   total.
+- `DiffFrankaDrawer-v1` has a `touch` deployment (`env.touch.yaml`,
+  `agents/ppo.touch.yaml`) for PPO. It sets two opt-in terms of the clamp
+  reward. `clamp_drawer.effort` charges the gap between the arm command and
+  the arm position, which keeps the command inside the joint range.
+  `clamp_drawer.touch` pays the opening terms only at the steps where both
+  finger pads touch the handle, the contact the success measure counts. The
+  hold measure of the reward is a function of the pad poses and stays near its
+  full value with a pad a fraction of a millimetre off the bar, so a PPO
+  policy whose command alternates between two values from one control step to
+  the next lifts one pad off the bar on every other step without losing
+  reward. The contact condition has no gradient. The agent uses observation
+  normalization, 24-step rollouts, an initial action std of 0.5 and
+  `trainer.random_initial_episode_progress`. Observation, action, reset,
+  termination and success are unchanged.
 - The Isaac Lab v3.0.0 reward of the Franka drawer charges arm joint speeds
   above 0.3 rad/s and belongs with the action of that task. The
   `isaaclab_reward` deployment of `DiffFrankaDrawer-v1` therefore also sets

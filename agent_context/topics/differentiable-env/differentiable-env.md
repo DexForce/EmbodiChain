@@ -77,14 +77,18 @@ Kuka-Allegro hand tasks under `manipulation/dexterous/`) are listed with their
 config directories in `docs/source/overview/rl/model_based.md` under "Isaac Lab
 task ports"; task-owned state (keys, obstacles, target banks, image encoders)
 lives in the task state, and per-deployment configs (`env.clamp.yaml`,
-`env.play.yaml`, `env.bound_charge.yaml`, `env.isaaclab_reward.yaml`) are
-selected through `catalog.yaml`. The default rewards are smooth versions of the
+`env.play.yaml`, `env.bound_charge.yaml`, `env.touch.yaml`,
+`env.isaaclab_reward.yaml`) are selected through `catalog.yaml`. The default rewards are smooth versions of the
 Isaac Lab rewards; `env.extensions.isaaclab_reward` switches a task to the
 Isaac Lab reward itself and changes nothing else (PPO reference,
 `agents/ppo.isaaclab_reward.yaml`). The Franka drawer deployment also sets
 `env.extensions.isaaclab_action`, because that reward is written for the
 slowly moving arm target of the Isaac Lab task, and takes that task's arm and
-finger drive and 16 s episode. The Shadow reorientation PPO agents carry the
+finger drive and 16 s episode. Its `touch` deployment is the PPO deployment
+of the default reward: `clamp_drawer.touch` pays the opening terms only while
+both finger pads touch the handle (the contact the success measure counts, no
+gradient) and `clamp_drawer.effort` charges the gap between the arm command
+and the arm position. The Shadow reorientation PPO agents carry the
 Isaac Lab PPO settings of that task and
 `trainer.random_initial_episode_progress`.
 A termination has no reward gradient, so pure APG does not see what a

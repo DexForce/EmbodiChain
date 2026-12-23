@@ -139,6 +139,13 @@ class ClampDrawerCfg:
     """Pay a finger face for its depth on the bar only with both faces on their
     own sides of the bar."""
 
+    touch: float = 0.0
+    """Share of the opening terms that is paid only at the steps where both pads
+    touch the handle, the contact the success measure counts. The hold measure
+    is a function of the pad poses and stays near its full value with a pad a
+    fraction of a millimetre off the bar. The contact is read from the contact
+    list and has no gradient."""
+
     @classmethod
     def from_dict(cls, options: Mapping[str, Any] | None) -> ClampDrawerCfg:
         """Build the options from an ``env.extensions`` mapping.
@@ -156,6 +163,8 @@ class ClampDrawerCfg:
         cfg = cls(**options)
         if not 0.0 < cfg.margin <= 1.0 or cfg.between not in (0, 1, 2):
             raise ValueError("clamp_drawer needs 0 < margin <= 1 and between in 0..2.")
+        if not 0.0 <= cfg.touch <= 1.0:
+            raise ValueError("clamp_drawer needs 0 <= touch <= 1.")
         return cfg
 
 
@@ -225,6 +234,25 @@ def _gate(
 ) -> torch.Tensor:
     """Soft version of a hard condition: 0.5 at ``threshold``, about 0.98 at ``ideal``."""
     return torch.sigmoid((value - threshold) * 4.0 / (ideal - threshold))
+
+
+def _touch_gated(
+    hold: torch.Tensor, touching: torch.Tensor, share: float
+) -> torch.Tensor:
+    """Scale the hold measure by the contact of both pads with the handle.
+
+    Args:
+        hold: Hold measure of shape ``(num_envs,)``.
+        touching: Whether both pads touch the handle, of shape ``(num_envs,)``.
+        share: Share of the hold that needs the contact, in [0, 1].
+
+    Returns:
+        The hold where both pads touch and ``(1 - share) * hold`` elsewhere. The
+        contact condition carries no gradient.
+    """
+    if not share:
+        return hold
+    return hold * (1.0 - share + share * touching.to(hold.dtype))
 
 
 class ClampDrawer:
@@ -689,8 +717,13 @@ class ClampDrawer:
             approach = near * spread
             grasp = between * grasp
         hold, seated = self._hold(pos, rot, command)
+        with torch.no_grad():
+            touching = self.pads_on_handle(successor, pos.detach(), rot.detach()).all(
+                -1
+            )
         # The opening terms keep their upstream sizes, measured as a fraction of
         # the travel and paid in proportion to the hold.
+        grip = _touch_gated(hold, touching, cfg.touch)
         part = drawer / self.stroke
         # A drawer that moves in the opening direction without being held is
         # charged; one that springs back is not. The root keeps it smooth at rest.
@@ -705,8 +738,8 @@ class ClampDrawer:
             + 0.125 * around
             + 0.5 * grasp
             + 2.0 * hold
-            + 6.0 * hold * part
-            + hold
+            + 6.0 * grip * part
+            + grip
             * (
                 0.5 * _gate(part, 0.025, 1.0)
                 + _gate(part, 0.5, 1.0)
@@ -732,9 +765,7 @@ class ClampDrawer:
 
         with torch.no_grad():
             opening = drawer.detach()
-            clamped = self.pads_on_handle(successor, pos.detach(), rot.detach()).all(
-                -1
-            ) & (hold.detach() > self.CLAMPED)
+            clamped = touching & (hold.detach() > self.CLAMPED)
             # The pull runs from the first opening to the step that crosses the line.
             pulling = (opening > self.PULLING) & (task["crossed"] < 0.5)
             pull_steps = task["pull_steps"] + pulling.float()
