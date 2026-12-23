@@ -1,0 +1,24 @@
+--- a/extensions/src/embodichain/extensions/tasks/manipulation/_diff_drawer_clamp.py
++++ b/extensions/src/embodichain/extensions/tasks/manipulation/_diff_drawer_clamp.py
+@@ -750,6 +750,21 @@
+             - layout.action_rate * (command - prev_command).square().sum(1)
+             - (self.speed_weight * v.square()).sum(1)
+         )
++        if cfg.seat_both and cfg.funnel:
++            # Use the full gradient to align a sideways wrist. The pads
++            # stay open in transit, then close when seated around the bar.
++            aligned = 0.5 * (z + a)
++            at_bar = torch.sigmoid(150.0 * (0.027 - distance))
++            ready = at_bar * torch.sigmoid(30.0 * (aligned - 0.88))
++            goal_open = 0.65 - 1.53 * ready
++            opening_cost = (issued[:, 7] - cfg.margin * goal_open).square()
++            face = z.clamp(min=0.0).square()
++            score = (
++                score + 1.8 * aligned - 0.5 * orient
++                - 0.8 * opening_cost - 1.5 * reach_distance
++                + 1.2 * hold * face + 5.0 * grip * face * part
++                + 2.0 * hold * face * torch.tanh(50.0 * part)
++            )
+         if cfg.effort:
+             # The arm command against where the arm is, before the command is held
+             # inside the joint range. A command that presses the hand on the closed
