@@ -29,6 +29,7 @@ from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
 from examples.sim.atomic_skill.revo1_qpos import (
     _configs,
+    _DEFAULT,
     _load_overrides,
     _play,
     _scene,
@@ -52,6 +53,41 @@ def _trial(directory: Path) -> None:
             return
         metrics, trace = _play(data, cfg, sim, robot, obj)
         _record(directory, path, data, cfg, sim, robot, metrics, trace)
+
+
+def _recording_identity(path: Path, data: dict, carry: int) -> dict[str, str | int]:
+    """Identify the physical replay independently of NPZ storage and labels."""
+    # Newton projects the four passive PIPs from the named active joints.
+    ids = data["driven_joint_ids"]
+    order = np.argsort(data["joint_names"][ids])
+    active = ids[order]
+    names = data["joint_names"][active].tolist()
+    initial = data["q0"][active].astype("<f4")
+    targets = data["targets"][:, order].astype("<f4")
+    # A held command and repeated copies of it have the same final tick.
+    ticks = np.cumsum(data["steps"], dtype="<i8")
+    ends = np.r_[np.any(targets[1:] != targets[:-1], axis=1), True]
+    digest = hashlib.sha256(json.dumps(names).encode())
+
+    # Preserve winding while ignoring the vertex and face numbering.
+    vertices, remap = np.unique(
+        data["vertices"].astype("<f4"), axis=0, return_inverse=True
+    )
+    faces = remap.ravel()[data["triangles"]]
+    corners = (faces.argmin(axis=1)[:, None] + np.arange(3)) % 3
+    faces = np.take_along_axis(faces, corners, axis=1)
+    faces = faces[np.lexsort(faces.T[::-1])].astype("<i4")
+    for array in (initial, targets[ends], ticks[ends], vertices, faces):
+        if array.dtype.kind == "f":
+            array[array == 0] = 0  # Canonicalize negative zero.
+        digest.update(str(array.shape).encode())
+        digest.update(array.tobytes())
+    fingerprint = digest.hexdigest()
+    label = data.get("candidate_id", 155 if path.resolve() == _DEFAULT else fingerprint)
+    # Moving the scoring boundary changes the measurement, not the commands.
+    return dict(
+        fingerprint=fingerprint, grasp=str(label), carry_tick=int(ticks[carry - 1])
+    )
 
 
 def _record(directory, path, data, cfg, sim, robot, metrics, trace):
@@ -108,18 +144,6 @@ def _record(directory, path, data, cfg, sim, robot, metrics, trace):
         trace["targets"][carry - 1 :, fingers] == trace["targets"][-1, fingers]
     ).all():
         raise ValueError("Hand commands must stay fixed through transport")
-    digest = hashlib.sha256()
-    for key in (
-        "joint_names",
-        "driven_joint_ids",
-        "q0",
-        "targets",
-        "steps",
-        "vertices",
-        "triangles",
-    ):
-        digest.update(data[key].tobytes())
-    digest.update(str(carry).encode())
     np.savez_compressed(
         directory / "trace.npz", **trace, joint_names=robot.joint_names, carry=carry
     )
@@ -130,13 +154,7 @@ def _record(directory, path, data, cfg, sim, robot, metrics, trace):
             solver_diagnostics=diag,
             metrics=metrics,
             dexsim=version("dexsim-engine"),
-            fingerprint=digest.hexdigest(),
-            grasp=str(
-                data.get(
-                    "candidate_id",
-                    155 if path.name == "grasp155.npz" else digest.hexdigest(),
-                )
-            ),
+            **_recording_identity(path, data, carry),
             source=str(path.resolve()),
         ),
     )

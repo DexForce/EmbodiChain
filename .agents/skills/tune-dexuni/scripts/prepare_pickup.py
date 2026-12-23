@@ -170,17 +170,16 @@ def _main() -> None:
 
 def _select_fresh(output: Path, used: list[dict]) -> None:
     """Select by validated identity and local geometry, before scoring any row."""
-    from pickup_trial import _grasp
+    from pickup_trial import _grasps, _recording
     from run_trials import _same_poses, _write
 
-    manifest = json.loads((output / "expansion_manifest.json").read_text())
+    manifest, _, _ = _recording(output, 0)
     (record,) = manifest["replays"]
     if manifest["status"] != "executed" or record.get("measured_task_success") is False:
         raise ValueError("Fresh PickUp planning or host verification failed")
 
     fresh = {}
-    for i in range(manifest["config"]["variants"]):
-        item = _grasp(record, i)
+    for i, item in enumerate(_grasps(record)):
         if any(
             item["label"] == other["label"] or _same_poses([item], [other])
             for other in used

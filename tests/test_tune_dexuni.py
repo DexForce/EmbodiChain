@@ -40,10 +40,126 @@ _DIAG = {
 }
 
 
+def test_pickup_resampling_checks_the_whole_recorded_batch(tmp_path, monkeypatch):
+    import torch
+
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from pickup_trial import _grasps, _recording
+    from prepare_pickup import _select_fresh
+    from run_trials import _pickup_history
+
+    def pose_at(i):
+        pose = np.eye(4)
+        pose[0, 3] = i * 0.01
+        return pose.tolist()
+
+    rows = []
+    for i in range(4):
+        sample = dict(
+            label_keys="cube",
+            label_ids=i,
+            success=True,
+            reused=False,
+            reference_poses=pose_at(0),
+            selected_poses=pose_at(i),
+            close_qpos=[0.01],
+        )
+        rows.append(dict(row_index=i, env_id=i, affordance_samples={"grasp": sample}))
+    stages = [dict(skill_id="pick_up", rows=rows)]
+    cfg = dict(
+        skill="pickup",
+        physics="newton",
+        robot="ur5",
+        gripper="so101",
+        variants=4,
+        expansion="affordance",
+    )
+    record = dict(
+        status="executed",
+        trajectory_path="/original/replay.pt",
+        stages=stages,
+        hold_durations={"1": 0.2},
+    )
+    manifest = dict(status="executed", config=cfg, replays=[record])
+    (tmp_path / "expansion_manifest.json").write_text(json.dumps(manifest))
+    positions = torch.zeros(4, 2, 1)
+    dt = torch.ones(4, 1)
+    payload = dict(
+        stages=tuple(stages),
+        env_ids=torch.arange(4),
+        hold_durations=record["hold_durations"],
+        planned_positions=positions,
+        planned_dt=dt,
+        positions=positions,
+        velocities=positions,
+        dt=dt,
+    )
+    torch.save(payload, tmp_path / "replay.pt")
+
+    # Unscored siblings of the search and manual holdout overlap the new
+    # recording by label and by pose respectively.
+    grasps = _grasps(record)
+    search = grasps[0] | {"label": "search", "pose": pose_at(-1)}
+    manual = grasps[1] | {"label": "manual", "pose": pose_at(-2)}
+    first = dict(
+        affordance=search, recording_grasps=[search, grasps[0] | {"pose": pose_at(-3)}]
+    )
+    second = dict(
+        affordance=manual, recording_grasps=[manual, grasps[1] | {"label": "other"}]
+    )
+    used = _pickup_history([first, second, first])
+    assert len(used) == 4
+    _select_fresh(tmp_path, used)
+    assert json.loads((tmp_path / "fresh_grasps.json").read_text()) == {
+        "2": grasps[2],
+        "3": grasps[3],
+    }
+
+    # A different same-name PT must fail even when the selected row matches.
+    rows[-1]["affordance_samples"]["grasp"]["label_ids"] = 99
+    torch.save(payload, tmp_path / "replay.pt")
+    with pytest.raises(ValueError, match="metadata disagree"):
+        _recording(tmp_path, 0)
+
+
+def test_program_holdouts_exclude_each_prior_grasp_on_the_same_object_and_hand(
+    monkeypatch,
+):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    import run_trials
+
+    def grasp(x_mm, entity_id="cube", hand="left_eef"):
+        pose = np.eye(4)
+        pose[0, 3] = x_mm / 1000
+        return dict(
+            skill="pick_up",
+            endpoint="grasp",
+            entity_id=entity_id,
+            hand=hand,
+            label=str(x_mm),
+            pose=pose.tolist(),
+        )
+
+    search = [grasp(0), grasp(4), grasp(8, "cap"), grasp(12, hand="right_eef")]
+    previous = [dict(fingerprint="search", program_grasps=search)]
+    # A pose seen only on a different object or hand is still eligible.
+    fresh = [grasp(8), grasp(12), grasp(0, "cap"), grasp(4, hand="right_eef")]
+    first = dict(fingerprint="first", program_grasps=fresh)
+    run_trials._check_distinct(first, previous, search)
+    previous.append(first)
+
+    # Move a prior grasp to a different call and change its label or its pose.
+    for reused in (search[1] | {"label": "other"}, grasp(16) | {"label": "12"}):
+        poses = [reused, grasp(20), grasp(24, "cap"), grasp(28, hand="right_eef")]
+        second = dict(fingerprint="second", program_grasps=poses)
+        with pytest.raises(ValueError, match="Repeated Task Program grasp"):
+            run_trials._check_distinct(second, previous, search)
+
+
 @pytest.mark.parametrize(
-    "repeat", [dict(success=False, loss=0.1), dict(success=True, loss=0.8)]
+    "repeat", [dict(success=False, loss=0.1), dict(success=True, loss=0.8), None]
 )
-def test_repeated_setting_cannot_hide_a_drop_or_worse_loss(
+def test_repeated_setting_cannot_hide_a_failed_or_worse_trial(
     tmp_path, monkeypatch, repeat
 ):
     monkeypatch.syspath_prepend(str(_SCRIPTS))
@@ -59,6 +175,10 @@ def test_repeated_setting_cannot_hide_a_drop_or_worse_loss(
         params["damping"] = float(np.float32(params["damping"]))
         metrics = dict(success=True, loss={1: 1.0, 2: 0.1, 3: 0.2}[params["gain"]])
         if "damping" in request["overrides"] and request["case"] == "search":
+            if repeat is None:
+                raise ValueError("Failed before parameter readback")
+            # One readback uses double precision for the same damping.
+            params["damping"] = request["overrides"]["damping"]
             metrics = repeat
         run_trials._write(
             directory / "result.json",
@@ -84,6 +204,14 @@ def test_repeated_setting_cannot_hide_a_drop_or_worse_loss(
         args.extend(["--candidate", json.dumps(candidate)])
     monkeypatch.setattr(sys, "argv", args)
     monkeypatch.setattr(run_trials, "_run_adapter", adapter)
+    if repeat is None:
+        with pytest.raises(SystemExit, match="Invalid trials"):
+            run_trials._main()
+        report = yaml.safe_load((output / "best_config.yaml").read_text())
+        assert report == {"verdict": "Invalid trials", "overrides": {}}
+        assert json.loads((output / "parameter_diff.json").read_text()) == {}
+        assert not (output / "regression.csv").exists()
+        return
     run_trials._main()
     report = yaml.safe_load((output / "best_config.yaml").read_text())
     assert report["verdict"] == "Holdout passed"
@@ -142,6 +270,52 @@ def test_missing_finger_stops_preflight_but_fixed_frame_is_exempt(
     assert "hand/frame" not in report
 
 
+def test_revo1_holdout_identity_follows_executed_commands(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from revo1_trial import _recording_identity
+    from run_trials import _check_distinct, _validate
+
+    path = _ASSETS / "grasp155.npz"
+    with np.load(path) as source:
+        data = dict(source)
+    original = _recording_identity(path, data, 288)
+    assert original["grasp"] == "155"
+
+    # Reverse command columns, expand holds into ticks and renumber the mesh.
+    ticks = data["steps"].astype(np.int64)
+    copy = dict(
+        data,
+        candidate_id=999,
+        driven_joint_ids=data["driven_joint_ids"][::-1],
+        targets=np.repeat(data["targets"][:, ::-1], ticks, axis=0).astype(np.float64),
+        steps=np.ones(ticks.sum(), dtype=np.int64),
+        vertices=data["vertices"][::-1].astype(np.float64),
+        triangles=len(data["vertices"]) - 1 - data["triangles"][::-1],
+    )
+    alias = _recording_identity(tmp_path / "copy.npz", copy, int(ticks[:288].sum()))
+    assert alias["carry_tick"] == original["carry_tick"]
+    with pytest.raises(ValueError, match="Repeated holdout"):
+        _check_distinct(alias, [original], None)
+
+    # Shifting the scoring window neither creates a holdout nor preserves a trial.
+    shifted = _recording_identity(tmp_path / "copy.npz", data, 289)
+    with pytest.raises(ValueError, match="Repeated holdout"):
+        _check_distinct(shifted, [original], None)
+    baseline = dict(
+        original,
+        solver_diagnostics=_DIAG,
+        metrics=dict(success=True, loss=0),
+        parameters={},
+    )
+    with pytest.raises(ValueError, match="frozen inputs changed"):
+        _validate(dict(baseline, carry_tick=shifted["carry_tick"]), baseline, {})
+
+    # A different timing in an unrelated file named grasp155.npz has no built-in ID.
+    ticks[0] += 1
+    changed = _recording_identity(tmp_path / path.name, dict(data, steps=ticks), 288)
+    _check_distinct(changed, [original], None)
+
+
 def test_revo1_trial_is_relative_to_the_recording_but_standalone_yaml_replaces_it(
     tmp_path,
 ):
@@ -158,3 +332,30 @@ def test_revo1_trial_is_relative_to_the_recording_but_standalone_yaml_replaces_i
     assert _load_overrides(tmp_path / "grasp155.npz", path) == delta
     path.write_text(yaml.safe_dump({"overrides": delta}))
     assert _load_overrides(_ASSETS / "grasp155.npz", path) == delta
+
+
+@pytest.mark.parametrize(
+    ("parallel", "code"),
+    [(False, "planning_wall_budget_exhausted"), (True, "final_velocity_limit")],
+)
+def test_planning_failure_invalidates_physical_trial(monkeypatch, parallel, code):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from task_trial import _check_planning
+
+    event = dict(kind="skill_planning_failed", failure_code=code)
+    result = dict(events=[event])
+    runtime = dict(branches={"arm": result}) if parallel else result
+    segment = dict(name="place", success=False, metadata={"runtime": runtime})
+    with pytest.raises(RuntimeError, match="Planning failed in place"):
+        _check_planning({"segments": [segment]})
+
+    result.update(events=[], failures=[dict(phase="preparation")])
+    with pytest.raises(RuntimeError, match="Preparation failed in place"):
+        _check_planning({"segments": [segment]})
+
+    # A physical effect failure is a valid negative measurement.
+    result.update(
+        events=[dict(kind="effect_verification_failed")],
+        failures=[dict(phase="execution")],
+    )
+    _check_planning({"segments": [segment]})

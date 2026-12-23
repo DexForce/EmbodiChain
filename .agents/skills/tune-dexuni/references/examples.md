@@ -75,9 +75,11 @@ python "$S/run_trials.py" --case "$D/top" --output "$D/check" \
     --repeats 2 --tolerance 0.00015 --candidate '{"num_substeps":32}'
 ```
 
-Keep the recording, manifest and validation settings together. The adapter reads
-`affordance_samples.grasp` from the selected `pick_up` row, reconstructs the
-object-relative TCP pose and verifies the label, jaw side and closing target.
+Keep the recording, manifest and validation settings together. Before replay,
+the adapter checks the stages, holds and batch rows in the local `.pt` file
+against `expansion_manifest.json`. If they disagree, restore both files from
+the same run. For each row it reads `affordance_samples.grasp`, reconstructs
+the object-relative TCP pose and verifies the label, jaw side and closing target.
 It checks the replayed positions, velocities and intervals against the recording
 and hashes the command stream independently. A case ending in `#1` selects
 the second row with its recorded batch clock. Use a complete executed row only.
@@ -86,9 +88,11 @@ trajectory, grasp and terminal holds are complete and the solver did not overflo
 
 Once a candidate qualifies, the driver starts a new Atomic run with the
 selected settings, a new seed and affordance-only expansion. It preserves the
-robot, validator policy, planner, symmetry and closure options. It checks
-**every** fresh pose, requiring at least two distinct from the search and
-any manual holdout. Each gets its own paired baseline and candidate replays.
+robot, validator policy, planner, symmetry and closure options. It excludes
+the labels and object-relative poses of **all** executed rows in the search
+and manual holdout recordings, including rows that were never scored.
+At least two distinct new grasps must remain. Each gets its own paired
+baseline and candidate replays.
 No manual branch preparation is required. Inspect `resample.log`,
 `resampled/fresh_grasps.json` and `regression.csv`. Missing evidence,
 reused grasps, planning failure, failed retention or worse loss beyond the
@@ -154,8 +158,13 @@ Compare finger tracking during lift before attributing a loss to carry.
 Inspect `trace.npz` for measured joint positions and the poses of the object
 and `right_hand_base`. Use `joint_names` for the measured order and the
 source's `joint_names[driven_joint_ids]` for the target order. Skip any
-candidate that repeats the current scene values. If both supplied recordings
-have informed the search, use another independent recording for the holdout.
+candidate that repeats the current scene values. Renaming a recording,
+changing its label or storage type, reordering joints or renumbering mesh
+vertices cannot turn the same replay into an independent holdout. Keep the
+transport start tick fixed, since moving it changes how slip is scored.
+Only the bundled `grasp155.npz` has an implicit grasp ID of 155. If both supplied
+recordings have informed the search, use another independent recording for
+the holdout.
 
 If preflight flags the original Revo1 palm or finger links, report each
 gap and the source asset as described in [collision review](collision.md).

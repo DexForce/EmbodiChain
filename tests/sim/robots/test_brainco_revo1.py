@@ -218,13 +218,6 @@ def test_w1_revo1_adapter_retains_names_frames_and_mount(side: str) -> None:
 class TestRevo1Simulation:
     """Default-backend creation, joint commands, mimic tracking, and reset."""
 
-    def setup_method(self) -> None:
-        from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-
-        self.sim = SimulationManager(
-            SimulationManagerCfg(headless=True, device="cpu", num_envs=1)
-        )
-
     def teardown_method(self) -> None:
         from embodichain.lab.sim import SimulationManager
 
@@ -234,16 +227,31 @@ class TestRevo1Simulation:
         SimulationManager.flush_cleanup_queue()
         gc.collect()
 
-    @pytest.mark.parametrize("selection", ("left", "right", "w1"))
-    def test_standalone_and_mounted_hand_control(self, selection: str) -> None:
-        if selection == "w1":
-            # Match the standalone Revo1 position iterations so the low-inertia
-            # PIP joints on both hands can converge to their mimic targets.
-            cfg = resolve_robot_cfg(
-                "DexforceW1",
-                variant="v021/BrainCo",
-                overrides={"root_props": {"min_position_iters": 64}},
+    @pytest.mark.parametrize(
+        ("selection", "substeps"),
+        [
+            pytest.param("left", 1, id="left"),
+            pytest.param("right", 1, id="right"),
+            pytest.param("w1", 1, id="w1"),
+            pytest.param("w1", 2, id="w1-single-hand-two-substeps"),
+        ],
+    )
+    def test_standalone_and_mounted_hand_control(
+        self, selection: str, substeps: int
+    ) -> None:
+        from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+        from embodichain.lab.sim.cfg import DefaultPhysicsCfg
+
+        self.sim = SimulationManager(
+            SimulationManagerCfg(
+                headless=True,
+                num_envs=1,
+                physics_cfg=DefaultPhysicsCfg(device="cpu", num_substeps=substeps),
             )
+        )
+        if selection == "w1":
+            cfg = resolve_robot_cfg("DexforceW1", variant="v021/BrainCo")
+            assert cfg.root_props.min_position_iters == 32
             part = "right_eef"
         else:
             cfg = resolve_robot_cfg("BrainCoRevo1", variant=selection)
@@ -263,6 +271,21 @@ class TestRevo1Simulation:
         assert len(robot.get_joint_ids(part, remove_mimic=True)) == 6
         assert len(robot.mimic_ids) == (8 if selection == "w1" else 4)
 
+        # At 100 Hz the open hand deflects under gravity. Check that commanding
+        # the other hand leaves this loaded rest pose unchanged.
+        default_w1 = selection == "w1" and substeps == 1
+        if default_w1:
+            left_active = robot.get_joint_ids("left_eef")
+            left_ids = left_active + [
+                follower
+                for follower, leader in zip(
+                    robot.mimic_ids, robot.mimic_parents, strict=True
+                )
+                if leader in left_active
+            ]
+            self.sim.update(step=100)
+            resting = robot.get_qpos()[:, left_ids].clone()
+
         # Move index/middle/ring/pinky only, keeping the existing thumb pose.
         target = initial_part.clone()
         target[:, 2:] += 0.15
@@ -281,6 +304,21 @@ class TestRevo1Simulation:
         measured = robot.get_qpos(name=part)
         assert bool(torch.isfinite(robot.get_qpos()).all())
         assert torch.linalg.vector_norm(measured - target) < initial_error
+
+        if default_w1:
+            torch.testing.assert_close(
+                robot.get_qpos()[:, left_ids], resting, rtol=0, atol=1e-3
+            )
+            # Exercise all eight followers under load at the preset iterations.
+            # The two-substep case checks the same limit with the left hand open.
+            left_target = initial_qpos[:, left_active].clone()
+            left_target[:, 2:] += 0.15
+            robot.set_qpos(left_target, name="left_eef")
+            self.sim.update(step=100)
+            assert (
+                torch.linalg.vector_norm(robot.get_qpos(name="left_eef") - left_target)
+                < initial_error
+            )
 
         qpos = robot.get_qpos()
         for follower, leader, multiplier, offset in zip(

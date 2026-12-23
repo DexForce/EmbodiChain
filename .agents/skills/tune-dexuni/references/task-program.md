@@ -22,6 +22,9 @@ For all compiled calls and policy overrides use
 The task adapter runs [collision preflight](collision.md) after reset, before
 preparing program grasps or executing commands. Use `--preflight-only` to
 inspect the scene without measuring an episode. Stop on any flagged body.
+Preflight and trials run headless with the deployment's sensor and renderer
+settings. The default `auto` renderer lets Gym reserve native rendering when
+an enabled camera such as `cam_high` in `HandOver-DexUni-v1` needs it.
 
 ## Measure a placement
 
@@ -33,14 +36,16 @@ python "$S/run_trials.py" --adapter "$S/task_trial.py" \
 
 This adapter supports a single environment, verified expert execution and
 one world-frame `object_near_target` validator in the final segment. It uses the
-deployment seed or 7 if absent, runs headless and keeps dataset recording off.
+deployment seed or 7 if absent and keeps dataset recording off.
 The built-in grasp preparation may populate the label cache on the first run.
 The input fingerprint covers the seed, program, selected component files and
 prepared labels and actual selected grasp identities. The adapter inspects the
 final plan's physical grasp metadata. It rejects a changed label, object-relative
 pose, endpoint, order or closing target. After selection it requests two new
-affordance branches with the deployment seed unchanged. Each branch must
-produce distinct grasp geometry and pass its own paired checks. If a program
+affordance branches with the deployment seed unchanged. For each object and
+hand, every sampled grasp must differ in label and object-relative pose from
+all grasps used in the search and earlier branches, even across repeated
+calls. Each branch must pass its own paired checks. If a program
 prepares labels but supplies no selected grasp evidence, inspect the call
 bindings before continuing. Explicit targets without sampling need no branches.
 The expert can respond to measured state, so inspect retries
@@ -58,9 +63,11 @@ If preparation fails, keep the log and stop the search. For a MuJoCo
 `actfrcrange` error, inspect `zero_effort_rules` and compare the named joint's
 `max_effort` with its URDF effort limit and mimic declaration. Changing a passive
 joint's drive to bypass initialization invalidates the comparison.
-When a failed segment reports `planning_failed`, the adapter leaves
-`episode.json` and `solver_diagnostics.json` for investigation and rejects
-the trial. A stop command after failed IK cannot qualify a physical baseline.
+The adapter rejects a trial if a failed segment or one of its parallel branches
+reports a `skill_planning_failed` event, regardless of the specific failure code.
+It also rejects call preparation errors even when no events were emitted.
+Inspect `episode.json` and `solver_diagnostics.json` for the cause. A stop
+command after failed IK cannot qualify a physical baseline.
 
 ## Extend coverage
 

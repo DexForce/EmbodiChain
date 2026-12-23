@@ -94,16 +94,21 @@ def _same_poses(first: list[dict], second: list[dict]) -> bool:
     )
 
 
+def _grasp_scope(grasp: dict) -> tuple:
+    return grasp.get("entity_id"), grasp.get("hand", grasp["endpoint"])
+
+
+def _program_calls(grasps: list[dict]) -> list[tuple]:
+    return [(g["skill"], g["endpoint"], _grasp_scope(g)) for g in grasps]
+
+
 def _check_distinct(
     result: dict, previous: list[dict], program: list[dict] | None
 ) -> None:
     """Check used inputs independently of the sampled label file and seed."""
     poses = result.get("program_grasps")
-    if program:
-        if not poses or [(g["skill"], g["endpoint"]) for g in poses] != [
-            (g["skill"], g["endpoint"]) for g in program
-        ]:
-            raise ValueError("Missing or changed sequence of sampled grasp calls")
+    if program and (not poses or _program_calls(poses) != _program_calls(program)):
+        raise ValueError("Missing or changed sequence of sampled grasp calls")
     for other in previous:
         if result["fingerprint"] == other["fingerprint"] or (
             result.get("grasp") is not None and result["grasp"] == other.get("grasp")
@@ -115,12 +120,19 @@ def _check_distinct(
             and _same_poses([result["affordance"]], [other["affordance"]])
         ):
             raise ValueError("Repeated object-relative holdout grasp")
-        if (
-            program
-            and other.get("program_grasps")
-            and _same_poses(poses, other["program_grasps"])
+        # Repeated picks can move an old grasp to a different call in the program.
+        if poses and any(
+            _grasp_scope(new) == _grasp_scope(old)
+            and (new["label"] == old["label"] or _same_poses([new], [old]))
+            for new in poses
+            for old in other.get("program_grasps") or ()
         ):
-            raise ValueError("Repeated Task Program grasp geometry")
+            raise ValueError("Repeated Task Program grasp label or geometry")
+
+
+def _matches_readback(params: dict, expected: dict) -> bool:
+    """Match the requested keys at the precision accepted for solver readback."""
+    return all(math.isclose(params[k], v, rel_tol=1e-5) for k, v in expected.items())
 
 
 def _validate(result: dict, reference: dict | None, overrides: dict) -> None:
@@ -159,8 +171,10 @@ def _validate(result: dict, reference: dict | None, overrides: dict) -> None:
         or diag["dt"] != base["dt"]
         or diag.get("device") != base.get("device")
         or result.get("dexsim") != reference.get("dexsim")
+        or result.get("carry_tick") != reference.get("carry_tick")
         or result.get("grasp") != reference.get("grasp")
         or result.get("affordance") != reference.get("affordance")
+        or result.get("recording_grasps") != reference.get("recording_grasps")
         or result["fingerprint"] != reference["fingerprint"]
     ):
         raise ValueError("Solver path, control clock or frozen inputs changed")
@@ -169,6 +183,7 @@ def _validate(result: dict, reference: dict | None, overrides: dict) -> None:
         if (
             not planned
             or not frozen
+            or _program_calls(planned) != _program_calls(frozen)
             or not _same_poses(planned, frozen)
             or [g["close_qpos"] for g in planned] != [g["close_qpos"] for g in frozen]
         ):
@@ -176,9 +191,8 @@ def _validate(result: dict, reference: dict | None, overrides: dict) -> None:
     expected = {**reference["parameters"], **overrides}
     if expected.keys() != params.keys():
         raise ValueError("Parameter set changed")
-    for key, value in expected.items():
-        if not math.isclose(params[key], value, rel_tol=1e-5):
-            raise ValueError(f"Unexpected effective {key}: {params[key]} vs {value}")
+    if not _matches_readback(params, expected):
+        raise ValueError(f"Unexpected effective parameters: {params} vs {expected}")
 
 
 def _candidate(raw: str) -> dict:
@@ -212,7 +226,7 @@ def _check_change(params: dict, overrides: dict) -> None:
         raise ValueError(
             f"Unsupported parameters for this adapter and solver path: {sorted(unknown)}"
         )
-    if all(math.isclose(v, params[k], rel_tol=1e-5) for k, v in overrides.items()):
+    if _matches_readback(params, overrides):
         raise ValueError("Overrides repeat the baseline")
 
 
@@ -305,6 +319,16 @@ def _run_script(log_path: Path, *args: str | Path) -> None:
 
 def _run_adapter(adapter: Path, directory: Path) -> None:
     _run_script(directory / "run.log", adapter, directory)
+
+
+def _pickup_history(results: list[dict]) -> list[dict]:
+    """Count each executed row once when several cases use the same batch."""
+    used = []
+    for result in results:
+        for grasp in result.get("recording_grasps") or [result["affordance"]]:
+            if grasp not in used:
+                used.append(grasp)
+    return used
 
 
 def _resample_pickup(
@@ -539,26 +563,26 @@ def _main() -> None:
         if all(m["success"] for m in baseline)
         else math.inf
     )
-    # A failed batch may have no readback. Match it to other runs of the
-    # same request before grouping aliases that produce identical physics.
     batches = []
-    readbacks = {}
     for i, candidate in enumerate(args.candidate, 1):
         samples = evaluate(args.case, f"candidate-{i}", candidate)
-        requested = frozenset((ref["parameters"] | candidate).items())
-        if samples:
-            readbacks[requested] = frozenset(samples[0]["parameters"].items())
+        if len(samples) != args.repeats:
+            continue
         worst = math.inf
-        if len(samples) == args.repeats and all(_qualified(m) for m in samples):
+        if all(_qualified(m) for m in samples):
             worst = max(m["loss"] for m in samples)
-        batches.append((requested, candidate, worst))
+        batches.append((samples[0]["parameters"], candidate, worst))
 
-    scores = {}
-    for requested, candidate, worst in batches:
-        key = readbacks.get(requested, requested)
-        first, previous = scores.get(key, (candidate, 0.0))
-        scores[key] = first, max(previous, worst)
-    for candidate, worst in scores.values():
+    # An invalid run may have no readback and alias a successful setting after
+    # solver rounding. Keep diagnostics, but never validate or export a winner.
+    if any("error" in row for row in rows):
+        _report(root, ref, rows, {}, "Invalid trials", args.repeats, args.tolerance, [])
+        raise SystemExit("Invalid trials. Inspect trials.csv and the numbered logs.")
+
+    for params, candidate, _ in batches:
+        worst = max(
+            loss for other, _, loss in batches if _matches_readback(params, other)
+        )
         if worst < bound:
             bound, best = worst, candidate
     verdict = "Baseline only" if not args.candidate else "No qualifying improvement"
@@ -592,7 +616,7 @@ def _main() -> None:
             check_holdout(case)
         if ref.get("affordance"):
             try:
-                used = [r["affordance"] for _, r in references.values()]
+                used = _pickup_history([r for _, r in references.values()])
                 fresh = _resample_pickup(root, ref, best, used)
             except (
                 subprocess.CalledProcessError,
@@ -620,8 +644,6 @@ def _main() -> None:
         raise SystemExit(
             "Holdout failed or incomplete. No overrides retained. See report.md."
         )
-    if any("error" in row for row in rows):
-        raise SystemExit("Invalid trials. Inspect trials.csv and the numbered logs.")
 
 
 def _report(
@@ -690,7 +712,7 @@ def _report(
                     ]
             if (root / "resampled/fresh_grasps.json").is_file():
                 lines += [
-                    "[Fresh object-relative grasps](resampled/fresh_grasps.json) exclude the search and manual holdout poses.",
+                    "[Fresh object-relative grasps](resampled/fresh_grasps.json) exclude all rows of the search and manual holdout recordings.",
                     "",
                 ]
     if pickup:

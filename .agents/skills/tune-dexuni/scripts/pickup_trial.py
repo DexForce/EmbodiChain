@@ -359,7 +359,8 @@ def _measure(
     }
 
 
-def _recording(root: Path, row: int) -> dict:
+def _recording(root: Path, row: int) -> tuple[dict, Path, dict]:
+    """Check both copies of the executed batch before selecting a replay row."""
     manifest = json.loads((root / "expansion_manifest.json").read_text())
     cfg = manifest["config"]
     if (cfg["skill"], cfg["physics"]) != ("pickup", "newton") or (
@@ -371,15 +372,41 @@ def _recording(root: Path, row: int) -> dict:
         cfg["variants"] > 1 and cfg["expansion"] != "affordance"
     ):
         raise ValueError("Select an existing nominal or affordance-only row")
-    return manifest
-
-
-def _grasp(record: dict, row: int) -> dict:
-    """Extract the validated, object-relative grasp from the actual planned row."""
+    (record,) = manifest["replays"]
     (stage,) = record["stages"]
-    if record["status"] != "executed" or stage["skill_id"] != "pick_up":
-        raise ValueError("Expected an executed PickUp trajectory")
-    return _validated_grasp(stage["rows"][row]["affordance_samples"]["grasp"])
+    if (
+        record["status"] != "executed"
+        or stage["skill_id"] != "pick_up"
+        or not record.get("trajectory_path")
+    ):
+        raise ValueError("Expected a saved, executed PickUp trajectory")
+    source = root / Path(record["trajectory_path"]).name
+    payload = torch.load(source, map_location="cpu", weights_only=True)
+    # The host writes the same stage tuple to the PT and as a JSON array.
+    # Different runs commonly have the same trajectory filename.
+    if (
+        list(payload.get("stages", ())) != record["stages"]
+        or payload["hold_durations"] != record["hold_durations"]
+    ):
+        raise ValueError(f"PickUp manifest and trajectory metadata disagree: {source}")
+    rows = stage["rows"]
+    timelines = ("planned_positions", "planned_dt", "positions", "velocities", "dt")
+    if (
+        len(rows) != cfg["variants"]
+        or any(item["row_index"] != i for i, item in enumerate(rows))
+        or payload["env_ids"].tolist() != [item["env_id"] for item in rows]
+        or any(len(payload[key]) != len(rows) for key in timelines)
+    ):
+        raise ValueError(f"PickUp trajectory rows do not match the manifest: {source}")
+    return manifest, source, payload
+
+
+def _grasps(record: dict) -> list[dict]:
+    """Recover every grasp the host executed, including unscored rows."""
+    (stage,) = record["stages"]
+    return [
+        _validated_grasp(row["affordance_samples"]["grasp"]) for row in stage["rows"]
+    ]
 
 
 def _trial(directory: Path) -> None:
@@ -393,19 +420,19 @@ def _trial(directory: Path) -> None:
         if case in ("pickup:so101", "pickup:default", "pickup:ur10"):
             fixture = case.partition(":")[2]
         else:
-            cfg = _recording(root, row)["config"]
+            manifest, _, _ = _recording(root, row)
+            cfg = manifest["config"]
             fixture = "ur10" if cfg["robot"] == "ur10" else cfg["gripper"]
             set_seed(cfg["seed"])
         with _simulation(fixture == "so101", {}) as sim:
             _scene(sim, fixture, {}, inspect_only=True)
             _inspect_scene(sim, directory, [str(Path(pickup.__file__).resolve())])
         return
-    manifest = _recording(root, row)
+    manifest, source, payload = _recording(root, row)
     cfg = manifest["config"]
     (record,) = manifest["replays"]
-    grasp = _grasp(record, row)
-    source = root / Path(record["trajectory_path"]).name
-    payload = torch.load(source, map_location="cpu", weights_only=True)
+    grasps = _grasps(record)
+    grasp = grasps[row]
     # Source intervals share one clock, even if an individual row was padded.
     payload["planned_dt"] = payload["planned_dt"].amax(dim=0, keepdim=True)
     for key in ("planned_positions", "positions", "velocities", "dt"):
@@ -431,6 +458,7 @@ def _trial(directory: Path) -> None:
             "selected_poses"
         ],
         affordance=grasp,
+        recording_grasps=grasps,
         robot=cfg["robot"],
         gripper=cfg["gripper"],
         fingerprint=digest.hexdigest(),

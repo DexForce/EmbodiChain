@@ -44,9 +44,14 @@ or outer physics clock, missing metrics and non-finite losses. Inspect
 the native diagnostics when narrowing a reproduction.
 
 A candidate must succeed every time without a severe overlap flag. Repeated
-entries with the same effective settings share one score. A failed or
-incomplete batch disqualifies the setting for the entire search. If the
-baseline always succeeds, the candidate's worst loss must beat the baseline's
+entries with the same effective settings share one score. A failed
+physical check disqualifies the setting for the entire search. If an adapter
+fails or returns invalid evidence during the search, the run exits with
+`Invalid trials` before holdouts and leaves the proposed overrides empty.
+Without a readback the failed request may match a successful setting after
+solver rounding.
+
+If the baseline always succeeds, the candidate's worst loss must beat the baseline's
 best by more than the tolerance. Among eligible candidates prefer the lowest
 worst loss.
 The baseline wins ties. For sampled grasps the driver automatically requests

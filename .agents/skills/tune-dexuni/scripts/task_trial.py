@@ -35,14 +35,24 @@ from run_trials import _solver_path, _validated_grasp, _write
 def _check_planning(episode: dict[str, Any]) -> None:
     # A failed plan can still send a final stop command through env.step().
     for segment in episode["segments"]:
+        if segment["success"]:
+            continue
         runtime = segment["metadata"].get("runtime") or {}
-        if not segment["success"] and any(
-            event.get("failure_code") == "planning_failed"
-            for event in runtime.get("events", ())
-        ):
-            raise RuntimeError(
-                f"Planning failed in {segment['name']}. Check episode.json."
-            )
+        # Parallel barriers store the event stream on each branch.
+        for result in (runtime, *runtime.get("branches", {}).values()):
+            # An exception during call preparation can leave the event stream empty.
+            if any(f.get("phase") == "preparation" for f in result.get("failures", ())):
+                raise RuntimeError(
+                    f"Preparation failed in {segment['name']}. Check episode.json."
+                )
+            if any(
+                event.get("kind") == "skill_planning_failed"
+                or event.get("failure_code") == "planning_failed"
+                for event in result.get("events", ())
+            ):
+                raise RuntimeError(
+                    f"Planning failed in {segment['name']}. Check episode.json."
+                )
 
 
 def _record_grasps(selected: list[dict], branch: int, seed: int):
@@ -81,12 +91,32 @@ def _record_grasps(selected: list[dict], branch: int, seed: int):
                 ),
             )
         result = original(engine, request, current, **kwargs)
+        if not result.plan_success.any():
+            # Preserve the planner's own failure code in the runtime events.
+            return result
         before = len(selected)
         samples = result.diagnostics.metadata.get("affordance_sample", {})
         for name, sample in samples.items():
             if isinstance(sample, dict) and "label_keys" in sample:
                 item = _validated_grasp(_row_sample(sample, 0, 1))
-                selected.append(dict(skill=request.skill_id, endpoint=name, **item))
+                slot = "primary" if name == "grasp" else name
+                if request.skill_id == "hand_over":
+                    # Either arm can perform the pickup in a handover.
+                    (slot,) = (
+                        ep.slot_id
+                        for ep in request.binding.endpoints
+                        if ep.endpoint_id == "motion"
+                        and ep.target.control_part == sample["control_parts"][0]
+                    )
+                selected.append(
+                    dict(
+                        skill=request.skill_id,
+                        endpoint=name,
+                        entity_id=request.goal.semantics.entity_id,
+                        hand=request.binding.endpoint(slot, "grasp").target.target_id,
+                        **item,
+                    )
+                )
         if len(selected) == before:
             raise ValueError(f"Missing physical grasp selection for {request.skill_id}")
         return result
@@ -116,7 +146,8 @@ def _trial(directory: Path) -> dict[str, Any] | None:
         raise ValueError("This adapter requires verified expert execution.")
     path = Path(info["components"]["deployment"])
     data = load_config(path)
-    data.update(headless=True, renderer="no-render")
+    # Let Gym select the renderer from the deployment's enabled sensors.
+    data["headless"] = True
     cfg = config_to_cfg(data, source_path=path)
     if cfg.num_envs != 1:
         raise ValueError("Use a single-environment deployment.")
@@ -185,7 +216,10 @@ def _trial(directory: Path) -> dict[str, Any] | None:
         identity = None
         if selected:
             identity = json.dumps(
-                [(g["skill"], g["endpoint"], g["label"]) for g in selected]
+                [
+                    (g["skill"], g["endpoint"], g["entity_id"], g["hand"], g["label"])
+                    for g in selected
+                ]
             )
             digest.update(identity.encode())
         if len(trace) < 2 or not torch.isfinite(trace).all():
