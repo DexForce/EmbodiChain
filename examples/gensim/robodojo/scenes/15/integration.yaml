@@ -15,6 +15,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: next_slice_grasp
+          pick_open_fraction: 0.61
           internal_axis: [-1.0, 0.0, 0.0]
           receive_object_to_eef: [0, 0, 1, -0.036, 0, 1, 0, 0.031, -1, 0, 0, 0, 0, 0, 0, 1]
           pick_object_to_eef: [
@@ -127,7 +128,7 @@ profile:
       pre_grasp_distance: 0.044
       hold_steps: 15
       hand_interp_steps: 14
-      retreat_distance: 0.061
+      retreat_distance: 0.072
       retreat_steps: 14
       lift_height: 0.008
       pickup_prefer_least_joint_motion_within_pair: true
@@ -162,7 +163,7 @@ runtime_services:
       required_stable_checks: 4
   handover_pose_providers:
     - kind: configured_pose
-      final_position: [0.0, -0.137, 0.975]
+      final_position: [0.017, -0.102, 0.996]
       final_quaternion_xyzw: [-0.09155736513576732, 0.05585689532194959, 0.19040389603536892, 0.9758297046662092]
   grasp_pose_generator_overrides:
     left_eef: {max_candidates: 25, sample_count: 240, approach_direction_samples: 6}

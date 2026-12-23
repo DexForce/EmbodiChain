@@ -116,6 +116,9 @@ profile:
       retract_height: 0.055
       push_overshoot: 0.008
       tool_calibrations:
+        - control_part: left_arm
+          contact_frame_to_eef: [0.809016994, 0, 0.587785252, 0, 0, 1.0, 0, 0, -0.587785252, 0, 0.809016994, 0, 0, 0, 0, 1]
+          contact_distance: 0.039
         - control_part: support_arm
           contact_frame_to_eef: [-1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
           contact_distance: 0.039

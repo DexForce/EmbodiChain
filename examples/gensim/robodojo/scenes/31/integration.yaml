@@ -58,7 +58,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: opponent_piece2_pinch
-          pick_object_to_eef: [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [0.0, -0.939692621, 0.342020143, 0, -1.0, -0.0, 0.0, 0, 0, -0.342020143, -0.939692621, 0.013, 0, 0, 0, 1]
     - entity_id: player_piece3
       simulation_uid: player_piece3
       dynamics: dynamic
@@ -67,7 +67,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: player_piece3_pinch
-          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [0.48480962, 0.779291865, 0.397069038, 0, 0.874619707, -0.431968535, -0.220098962, 0, 0, 0.4539905, -0.891006524, 0.013, 0, 0, 0, 1]
     - entity_id: opponent_piece3
       simulation_uid: opponent_piece3
       dynamics: dynamic
@@ -85,7 +85,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: player_piece4_pinch
-          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [0.0, -0.927183855, 0.374606593, 0, -1.0, -0.0, 0.0, 0, 0, -0.374606593, -0.927183855, 0.013, 0, 0, 0, 1]
     - entity_id: checkerboard
       simulation_uid: checkerboard
       dynamics: static
@@ -171,7 +171,7 @@ profile:
       cartesian_lift: true
     place:
       kind: place
-      lift_height: 0.055
+      lift_height: 0.067
       release_settle_duration: 0.26
       cartesian_approach: true
       max_approach_retract_z: 0.91

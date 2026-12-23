@@ -5,7 +5,6 @@
   "program": {"kind": "sequence", "items": [
     {"kind": "segment", "name": "right_pick_outer_slice", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "outer_slice", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "hand_over_outer_slice", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "outer_slice", "resources": {"source": "right", "destination": "left"}}}},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_place_outer_slice", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "outer_slice", "on": "first_toaster_slot_release", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_next_slice", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "next_slice", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "hand_over_next_slice", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "next_slice", "resources": {"source": "right", "destination": "left"}}}},

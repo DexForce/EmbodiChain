@@ -8,10 +8,9 @@
     {"kind": "segment", "name": "right_twist_red_nut", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.twist", "arguments": {"object": "red_nut"}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_pick_white_nut", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "white_nut", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_white_nut", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "white_nut", "on": "white_fastener", "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_twist_white_nut", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.twist", "arguments": {"object": "white_nut"}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_pick_blue_nut", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "blue_nut", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_blue_nut", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "blue_nut", "on": "blue_fastener", "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_twist_white_nut", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.twist", "arguments": {"object": "white_nut"}, "resources": {"primary": "right"}}}},
     {"kind": "repeat", "count": 2, "body": {"kind": "segment", "name": "left_twist_blue_nut", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.twist", "arguments": {"object": "blue_nut"}, "resources": {"primary": "left"}}}}},
     {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}

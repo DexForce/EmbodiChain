@@ -33,7 +33,7 @@ scene_binding:
         - kind: support_surface
           entity_id: blue_fastener
           native_name: blue_fastener
-          object_target_pose: [-0.433132164, 0.901330421, 0, 0, -0.901330421, -0.433132164, 0, 0, 0, 0, 1, 0.036, 0, 0, 0, 1]
+          object_target_pose: [-0.433132164, 0.901330421, 0, 0, -0.901330421, -0.433132164, 0, 0, 0, 0, 1, 0.034, 0, 0, 0, 1]
           object_target_frame: parent
     - entity_id: white_bolt
       simulation_uid: bolt_002

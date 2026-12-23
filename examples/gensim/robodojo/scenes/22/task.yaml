@@ -217,5 +217,6 @@ task_program:
       tracking: {in_flight_max_abs_error: 0.194}
       recovery: {max_replans: 2, skill_timeout: 18.0}
       timing:
-        by_resource: {support: {sample_count: 64, velocity_limit: 1.5, acceleration_limit: 6.0, interpolation_mode: adaptive}}
+        by_call: {hand_over: {sample_count: 49, velocity_limit: 1.75, acceleration_limit: 11.0, interpolation_mode: adaptive}}
+        by_resource: {support: {sample_count: 64, velocity_limit: 0.99, acceleration_limit: 6.0, interpolation_mode: adaptive}}
 collection: {max_attempts: 1}

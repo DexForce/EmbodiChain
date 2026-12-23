@@ -35,9 +35,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: far_left_red_ring_pinch
-          pick_object_to_eef: [
-            0.848048096156426, -0.5299192642332049, 0.0, 0.0, -0.5299192642332049, -0.848048096156426, 0.0, 0.0, 0.0, 0.0, -1.0, 0.004, 0.0,
-            0.0, 0.0, 1.0]
+          pick_object_to_eef: [0.275637356, 0.757484553, 0.591811794, 0, 0.961261696, -0.2172052, -0.169699301, 0, 0, 0.615661475, -0.788010754, 0.004, 0, 0, 0, 1]
     - entity_id: right_red_ring
       simulation_uid: block3
       dynamics: dynamic
@@ -198,9 +196,10 @@ profile:
       initial_lift_height: 0.018
       cartesian_lift: true
     place:
+      retract_along_grasp_axis: true
       kind: place
       cartesian_approach: true
-      lift_height: 0.059
+      lift_height: 0.108
       release_settle_duration: 0.16
       approach_lift_height: 0.11
       hand_interp_steps: 6
@@ -243,7 +242,7 @@ runtime_services:
         - object_id: outer_purple_star
           reference_entity_id: stack_base
           relation: 'on'
-          world_displacement: [0.0327, -0.0067, 0.043]
+          world_displacement: [0.0327, -0.0067, 0.038]
         - object_id: blue_piece
           reference_entity_id: stack_base
           relation: 'on'

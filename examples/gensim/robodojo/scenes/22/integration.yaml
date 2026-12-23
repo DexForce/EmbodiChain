@@ -26,9 +26,7 @@ scene_binding:
         - kind: antipodal_grasp
           entity_id: aim1_pinch
           internal_axis: [-0.9456381094374712, 0.13663251361806036, -0.29512733219517784]
-          pick_object_to_eef: [
-            -0.00547410647532287, 0.991238104141483, -0.13197401381670562, -0.001, 0.02655614988860007, 0.1320734585713445,
-            0.9908841071181878, -0.005, 0.9996323291380609, 0.001919533481655697, -0.027046455889096776, -0.009, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [-0.762851129, 0.632962163, -0.13197401381670562, 0, -0.084104175, 0.105238374, 0.9908841071181878, -0.007, 0.641080827, 0.766996643, -0.027046455889096776, -0.012, 0.0, 0.0, 0.0, 1.0]
     - entity_id: aim2
       simulation_uid: aim2
       dynamics: dynamic
@@ -97,9 +95,8 @@ scene_binding:
         - kind: antipodal_grasp
           entity_id: t2_pinch
           internal_axis: [1.875777034562125e-08, -0.9999999940724836, -1.7006634415915167e-08]
-          pick_object_to_eef: [
-            -0.9945218953682733, 0.0, -0.10452846326765347, 0.0, -0.10452846326765347, 0.0, 0.9945218953682733, -0.005, 0.0, 1, 0.0, 0.056,
-            0.0, 0.0, 0.0, 1.0]
+          receive_object_to_eef: [1.0, 0.0, -0.0, 0, 0.0, 0.438371147, 0.898794046, -0.005, 0, -0.898794046, 0.438371147, 0.021, 0, 0, 0, 1]
+          pick_object_to_eef: [-1.0, 0.0, -0.0, 0, -0.0, 0.469471563, 0.882947593, -0.0055, 0, 0.882947593, -0.469471563, 0.09, 0, 0, 0, 1]
     - entity_id: t3
       simulation_uid: t3
       dynamics: dynamic
@@ -219,14 +216,6 @@ scene_binding:
           native_name: t1_table_relay
           object_target_pose: [1.0, 0.0, 0.0, -0.035, 0.0, 1.0, 0.0, -0.165, 0.0, 0.0, 1.0, 0.05799247646331783, 0.0, 0.0, 0.0, 1.0]
           object_target_frame: parent
-        - kind: support_surface
-          entity_id: t2_table_relay
-          native_name: t2_table_relay
-          object_target_pose: [
-            -0.9997480939746437, 1.3517343943701855e-16, -0.02244416145789243, 0.012, 0.022444161211637274, -1.4289828201732658e-17,
-            -0.9997481234856832, -0.148, 1.875777034562125e-08, -0.9999999940724836, -1.7006634415915167e-08, 0.042252536870000024, 0.0, 0.0,
-            0.0, 1.0]
-          object_target_frame: parent
     - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
   articulations: []
 profile:
@@ -238,8 +227,25 @@ profile:
       params: {attached_rotation_threshold: 0.326, consecutive_samples: 3}
     place: {monitor_id: builtin.composite_effect, revision: '1'}
     simulation.place_relative: {monitor_id: builtin.composite_effect, revision: '1'}
-  skill_presets: {pick_up: safe}
+    hand_over: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, hand_over: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
   skill_options:
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.045
+      retreat_distance: 0.11
+      hand_interp_steps: 8
+      hold_steps: 8
+      retreat_steps: 10
+      lift_height: 0.0
+      receive_prefer_least_joint_motion: true
+      receive_prefer_least_joint_motion_within_pair: true
+      maintain_source_grasp_command: true
+      use_target_as_exchange: true
     pick:
       kind: pick_up
       lift_height: 0.083
@@ -269,6 +275,10 @@ profile:
       preserve_current_object_orientation: true
       cartesian_waypoint_count: 4
 runtime_services:
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [-0.054, -0.211, 0.938]
+      final_quaternion_xyzw: [-0.5609855268, 0.4304593346, -0.4304593346, 0.5609855268]
   registered_semantic_lowerers:
     - {kind: park}
     - kind: place_relative

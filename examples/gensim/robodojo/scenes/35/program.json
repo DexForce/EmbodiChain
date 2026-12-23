@@ -9,7 +9,6 @@
     {"kind": "segment", "name": "left_place_near_left_red_ring", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "near_left_red_ring", "on": "near_left_red_ring_position", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_pick_far_left_red_ring", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "far_left_red_ring", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_far_left_red_ring", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "far_left_red_ring", "on": "far_left_red_ring_position", "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_red_ring_hand_pick_right_red_ring", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "right_red_ring", "resources": {"primary": "right_red_ring_hand"}}}},
     {"kind": "segment", "name": "right_red_ring_hand_place_relative_right_red_ring", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "right_red_ring", "reference": "stack_base", "relation": "on"}, "resources": {"primary": "right_red_ring_hand"}}}},
     {"kind": "segment", "name": "right_pick_inner_yellow_square", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "inner_yellow_square", "resources": {"primary": "right"}}}},
