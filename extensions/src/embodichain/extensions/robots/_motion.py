@@ -24,7 +24,6 @@ from dataclasses import MISSING
 import math
 from typing import Any
 
-import numpy as np
 import yaml
 from embodichain.utils import configclass
 from .locomotion_profiles import load_locomotion_robot_profile
@@ -193,31 +192,3 @@ def load_tracking_profile(key: str) -> TrackingProfile:
     if profile.head and (len(profile.head_geometry) != 4 or not profile.feet):
         raise ValueError("Contact metrics require head geometry and feet")
     return profile
-
-
-def signed_turn_windows(x: np.ndarray) -> list[tuple[int, int, float]]:
-    """Find upright turns of more than 270 degrees in 2.2 second windows.
-
-    Args:
-        x: One 50 Hz clip of MuJoCo states or poses. Columns 3 through 6
-            contain the torso quaternion in WXYZ order.
-
-    Returns:
-        Non-overlapping (first frame, last frame, signed yaw in degrees)
-        tuples in time order. Frame indices are local to the clip.
-    """
-    from scipy.spatial.transform import Rotation
-
-    width = round(2.2 * 50)
-    if len(x) <= width:
-        return []
-    rot = Rotation.from_quat(x[:, [4, 5, 6, 3]]).as_matrix()
-    yaw = np.degrees(np.unwrap(np.arctan2(rot[:, 1, 0], rot[:, 0, 0])))
-    diff = yaw[width:] - yaw[:-width]
-    upright = np.convolve(rot[:, 2, 2] > 0.45, np.ones(width + 1), "valid") == width + 1
-    ids = np.flatnonzero((abs(diff) > 270) & upright)
-    events = []
-    for i in ids[np.argsort(-abs(diff[ids]))]:
-        if all(abs(i - lo) > width for lo, _, _ in events):
-            events.append((int(i), int(i + width), float(diff[i])))
-    return sorted(events)

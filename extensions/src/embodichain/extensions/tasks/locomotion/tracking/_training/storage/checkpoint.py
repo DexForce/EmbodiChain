@@ -31,7 +31,7 @@ from embodichain.learning.rl.checkpoint import _capture_rng, _restore_rng
 
 __all__: list[str] = []
 
-SCHEMA = 3
+SCHEMA = 4
 
 
 def capture_training(session: Any, config: dict) -> dict:

@@ -34,6 +34,17 @@ from embodichain.learning.sl import SupervisedLearner
 __all__: list[str] = []
 
 
+def model_error_weights(
+    joint_weights: tuple[float, ...], device: torch.device
+) -> tuple[float, ...] | None:
+    """Normalize joint penalties for position and velocity after the root channels."""
+    if not joint_weights:
+        return None
+    w = torch.tensor(joint_weights, device=device).clamp(0.25, 4)
+    w = w / w.mean()
+    return tuple(torch.cat((w.new_ones(12), w, w)).cpu().tolist())
+
+
 def build_model(env: Any, flow: dict, amp: bool) -> KinematicWorldModel:
     """Keep the kinematic baseline and compact dynamics on the same state layout."""
     model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
@@ -66,16 +77,22 @@ def build_model(env: Any, flow: dict, amp: bool) -> KinematicWorldModel:
 class TrackingMethod:
     """Own the optimizer, symmetry and sampling choices outside the training loop."""
 
-    def __init__(
+    def __init__(self, config: dict) -> None:
+        self.workflow = config
+        self.policy_first = config.get("policy_first", False)
+        self.zero_critic_output = config.get("zero_critic_output", False)
+        self.group_by_policy_update = config.get("group_by_policy_update", False)
+
+    def bind(
         self,
-        config: dict,
         env: Any,
         actor: torch.nn.Module,
         algorithm: Any,
         learner: SupervisedLearner,
         replay: TransitionReplay,
     ) -> None:
-        self.workflow = config
+        """Bind optimizers and sampling once both seeded networks exist."""
+        config = self.workflow
         self.replay = replay
         device = env.device
         mimic = config.get("mimic")
@@ -87,7 +104,8 @@ class TrackingMethod:
         self.tied = None
         self._windows = self.priority = None
         if mimic:
-            from .mimic import HiddenMuon, Mirror
+            from .optimizers import HiddenMuon
+            from .symmetry import Mirror
 
             self.mirror = Mirror(env.profile.reflection(), device)
             learner.optimizer = HiddenMuon(
@@ -98,7 +116,7 @@ class TrackingMethod:
                 [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
             )
             if self.hard:
-                from .symmetry import tilted_frames
+                from .sampling import tilted_frames
 
                 self.priority = tilted_frames(env.motion)
             if mimic["tie_actor"]:
@@ -122,10 +140,9 @@ class TrackingMethod:
             mimic is not None
             and device.type == "cuda"
             and config.get("mimic_cuda_graph", False)
-            and config.get("wm_cuda_graph", False)
         ):
-            from .windows import WindowGraph
-            from .updater import install
+            from .sampling import WindowGraph
+            from .optimizers import install
 
             self._windows = WindowGraph(
                 replay,

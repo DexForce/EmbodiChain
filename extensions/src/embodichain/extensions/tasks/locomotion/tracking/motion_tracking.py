@@ -108,7 +108,7 @@ class MotionTrackingEnv(BaseEnv):
         options.pop("state_layout")
         self.profile_key = options.get("profile")
         self.profile, options = _resolve_options(options)
-        self.motion_joint_names = self.names = self.profile.joint_names
+        self.names = self.profile.joint_names
         return options
 
     def _init_tracking(

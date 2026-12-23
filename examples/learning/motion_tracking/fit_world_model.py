@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import argparse
-from importlib.resources import files
 import json
 import time
 from pathlib import Path
@@ -37,6 +36,9 @@ from embodichain.extensions.models.dynamics.rwm import (
     replay_supervised_batch,
 )
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
+from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
+    model_error_weights,
+)
 from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
     MotionTrackingEnv,
 )
@@ -116,13 +118,7 @@ def main() -> None:
         "--hidden-dims", type=int, nargs="+", default=[2048, 2048, 2048]
     )
     parser.add_argument(
-        "--weights",
-        type=Path,
-        default=Path(
-            files("embodichain.extensions.robots.unitree.g1").joinpath(
-                "world_model_weights.yaml"
-            )
-        ),
+        "--weights", type=Path, help="Override the profile's joint error weights"
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
@@ -148,7 +144,7 @@ def main() -> None:
         env.reset(seed=args.seed)
         task = env.task
         wm_cfg = KinematicWorldModelCfg(
-            joint_names=env.motion_joint_names,
+            joint_names=env.names,
             resting_position=tuple(task.resting_position.cpu().tolist()),
             action_dim=task.dof,
             context_dim=task.dof + 4,
@@ -159,18 +155,17 @@ def main() -> None:
         model = KinematicWorldModel(Path(cfg.robot.fpath).read_text(), wm_cfg).to(
             env.device
         )
-        table = yaml.safe_load(args.weights.read_text())
-        if set(table) != set(env.motion_joint_names):
-            raise ValueError(
-                "Joint error weights must cover the configured joint names"
-            )
-        joint_weights = torch.tensor(
-            [table[name] for name in env.motion_joint_names], device=env.device
-        ).clamp(0.25, 4)
-        joint_weights = joint_weights / joint_weights.mean()
-        weights = torch.cat((joint_weights.new_ones(12), joint_weights, joint_weights))
+        joint_weights = env.profile.model_weights
+        if args.weights is not None:
+            table = yaml.safe_load(args.weights.read_text())
+            if set(table) != set(env.names):
+                raise ValueError(
+                    "Joint error weights must cover the configured joint names"
+                )
+            joint_weights = tuple(table[name] for name in env.names)
+        weights = model_error_weights(joint_weights, env.device)
         objective = RobotWorldModelObjective(
-            None, temporal_reduction="sum", error_weights=tuple(weights.cpu().tolist())
+            None, temporal_reduction="sum", error_weights=weights
         )
         learner = SupervisedLearner(
             model,
@@ -210,7 +205,7 @@ def main() -> None:
                 k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()
             },
             "model": wm_cfg.to_dict(),
-            "error_weights": weights.cpu().tolist(),
+            "error_weights": weights,
             "parameter_count": sum(p.numel() for p in model.parameters()),
             "collection": "reference joint-position commands with 0.1 Gaussian action noise in 75% of environments",
             "holdout": "last eval_envs worlds; their episodes never enter training or normalization",

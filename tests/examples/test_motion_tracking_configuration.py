@@ -116,6 +116,47 @@ def test_recipe_validation_rejects_unsupported_algorithm_names(name):
         validate_recipe(config, "scene")
 
 
+def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
+    """Changing the reference-relative convention must invalidate a saved policy."""
+    from types import SimpleNamespace
+    import torch
+    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking._training.backends import (
+        verify_deployment,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.backends.scene import (
+        identity,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._task import MotionTrackingCfg
+
+    profile = load_tracking_profile("unitree/g1")
+    task = SimpleNamespace(
+        cfg=MotionTrackingCfg(),
+        reference_displacement=True,
+        reference_orientation_history=False,
+        xy_feedback=False,
+        reference_weight=torch.tensor(profile.reference_weights(False)),
+    )
+    env = SimpleNamespace(
+        profile=profile,
+        names=profile.joint_names,
+        rest=torch.tensor(profile.rest),
+        scale=torch.tensor(profile.scale),
+        motion=SimpleNamespace(content_digest="dance"),
+        step_dt=0.02,
+        solver_steps=4,
+        task=task,
+        urdf="<robot/>",
+    )
+    saved = {"identity": identity(env)}
+    env.motion.content_digest = "walk"
+    verify_deployment(saved, identity(env))
+    profile.absolute_joints = ()
+    task.reference_weight = torch.tensor(profile.reference_weights(False))
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+
+
 @pytest.mark.parametrize("saved_digest", ["motion-v1:old", None])
 def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
     tmp_path, saved_digest
@@ -172,6 +213,7 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         schema=SCHEMA,
         purpose="training",
         num_updates=1,
+        schedule={"iterations": 3},
         identity={},
         gym_config={},
         config={"workflow": {"mimic": {"name": "blinkmimic"}}},
@@ -206,6 +248,9 @@ def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
     selector = load_config(f"{_ROOT}/agents/{recipe}.yaml")
     expanded = compose(selector, Path.cwd())
     actual = compose(json.loads(json.dumps(expanded)), Path.cwd())
+    for source in (selector, expanded):
+        with pytest.raises(ValueError, match="seed"):
+            compose(dict(source, seed=1234), Path.cwd())
     assert deployment(actual) == deployment(expanded)
     assert recipe_identity(actual) == recipe_identity(expanded)
     selector["trainer"]["workflow"] = selector.pop("workflow")

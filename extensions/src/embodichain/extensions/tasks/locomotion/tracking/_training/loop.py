@@ -32,6 +32,8 @@ import torch
 from embodichain.learning.rl.checkpoint import _atomic_write
 from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
 
+from .evaluation.protocol import checkpoint_rank
+
 __all__: list[str] = []
 
 
@@ -59,19 +61,6 @@ def save_json(path: Path, value: dict) -> None:
 
 def save_weights(path: Path, state: dict) -> None:
     _atomic_write(path, lambda stream: torch.save(state, stream))
-
-
-def _score(metrics: dict) -> tuple:
-    if "qualified" in metrics:
-        # Rank qualification ahead of returns for deployments with contact checks.
-        return tuple(
-            metrics[k]
-            for k in ("qualified", "complete", "coverage", "passed", "solved")
-        ) + (
-            -metrics["head"],
-            metrics["reward"],
-        )
-    return metrics["complete"], metrics["coverage"], metrics["reward"]
 
 
 def _trim_metrics(path: Path, iteration: int) -> None:
@@ -206,7 +195,7 @@ def run_loop(
                 review = report["metrics"]
                 report.update(method=session.method, iteration=i, update=update)
                 save_json(output / f"eval_{update:06d}.json", report)
-                score = _score(review)
+                score = checkpoint_rank(review)
                 if session.best is None or score > session.best:
                     session.best = score
                     save_weights(best, session.snapshot())

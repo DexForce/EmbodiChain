@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from ...motion_tracking import MotionTrackingEnv
     from .packed import PackedBackend
     from .scene import SceneBackend
 
@@ -39,3 +40,38 @@ def backend_type(layout: str) -> type[SceneBackend] | type[PackedBackend]:
 
         return PackedBackend
     raise ValueError(f"Unknown motion state layout {layout!r}")
+
+
+def control_identity(env: MotionTrackingEnv) -> dict:
+    """Bind checkpoints to actual calibration, independent of external profile paths."""
+    task = env.task
+    profile = env.profile
+    return dict(
+        joints=env.names,
+        rest=env.rest.tolist(),
+        scale=env.scale.tolist(),
+        reference_weight=task.reference_weight.tolist(),
+        drives=profile.drives,
+        links=(profile.root, profile.torso, profile.tracked_links),
+        contact=(profile.head, profile.feet, profile.head_geometry),
+        step_dt=env.step_dt,
+        solver_steps=env.solver_steps,
+        observation=dict(
+            reference_displacement=task.reference_displacement,
+            reference_orientation_history=task.reference_orientation_history,
+            xy_feedback=task.xy_feedback,
+            future_offsets=task.cfg.future_offsets,
+            align_body_velocity_heading=task.cfg.align_body_velocity_heading,
+        ),
+    )
+
+
+def verify_deployment(state: dict, current: dict) -> None:
+    """Allow independent motions while checking the saved simulation and controls."""
+    if "reference_policy" in state:
+        if state["physics"] is not None and state["physics"] != current["physics"]:
+            raise ValueError("Registered policy and deployment physics differ")
+    elif any(
+        state["identity"].get(k) != v for k, v in current.items() if k != "motion"
+    ):
+        raise ValueError("Checkpoint and deployment physics or controls differ")

@@ -59,11 +59,12 @@ class _Options:
 
     def tracking_cfg(self) -> MotionTrackingCfg:
         """Validate the packed actor against the selected preview."""
-        cfg = MotionTrackingCfg(
+        if not 0 < self.gamma < 1:
+            raise ValueError("Tracking discount must lie in (0, 1).")
+        return MotionTrackingCfg(
             future_offsets=self.future_offsets,
             align_body_velocity_heading=self.align_body_velocity_heading,
         )
-        return cfg
 
 
 def _state(x: Tensor) -> dict[str, Tensor]:
@@ -209,6 +210,10 @@ class PackedTrackingEnv(MotionTrackingEnv):
         """Return next-frame reference angles without crossing clip boundaries."""
         return self._control_q[torch.minimum(f + 1, self.hi[f])]
 
+    def model_control(self, frame: Tensor, action: Tensor) -> Tensor:
+        """Normalize the next reference exactly as in measured replay."""
+        return (self.targets(frame) - self.rest) / self.scale + action.clamp(-16, 16)
+
     def observe(
         self,
         state: dict[str, Tensor],
@@ -243,9 +248,7 @@ class PackedTrackingEnv(MotionTrackingEnv):
     def _measured_step(
         self, start: dict[str, Any], action: torch.Tensor
     ) -> _MeasuredStep:
-        control = (
-            self.targets(start["frame"]) - self.rest
-        ) / self.scale + action.clamp(-16, 16)
+        control = self.model_control(start["frame"], action)
         _, reward, terminated, truncated, info = self.step(action)
         return _MeasuredStep(
             pack_robot_state(start["state"]),

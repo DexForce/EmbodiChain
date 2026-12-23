@@ -878,7 +878,8 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
     generator = torch.Generator().manual_seed(12)
     env = SimpleNamespace(
         num_envs=3,
-        profile=SimpleNamespace(torso="torso_link"),
+        profile=SimpleNamespace(root="pelvis", torso="torso_link"),
+        _root_com=torch.zeros(3, 3),
         _torso_com_initialized=False,
         robot=Mock(),
         sim=Mock(),
@@ -909,7 +910,24 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
         (friction, env._friction),
     ):
         assert torch.equal(old[[0, 2]], new[[0, 2]]) and not torch.equal(old[1], new[1])
+    assert not env._root_com.any()
     env.motion_cfg.randomize_com_once = False
+    env.profile.root = env.profile.torso
     randomize_motion_context(env, torch.tensor([0]))
     assert not torch.equal(initial[0], env._com_offset[0])
     assert torch.equal(initial[1:], env._com_offset[1:])
+    from embodichain.extensions.tasks.locomotion.tracking._scene import SceneTrackingEnv
+
+    # A stationary origin rotates about Z. Its COM translates at (-2y, 2x, 0).
+    x, y, _ = env.robot.set_com_pose.call_args.args[0][0, 0, :3]
+    velocity = torch.zeros(3, 3)
+    velocity[0, :2] = torch.stack((-2 * y, 2 * x))
+    env.policy_joint_ids = torch.arange(29)
+    env.robot.body_data.fetch_state.return_value = dict(
+        root_pose=torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]).expand(3, -1),
+        root_ang_vel=torch.tensor([[0.0, 0.0, 2.0]]).expand(3, -1),
+        root_lin_vel=velocity,
+        qpos=torch.zeros(3, 29),
+        qvel=torch.zeros(3, 29),
+    )
+    torch.testing.assert_close(SceneTrackingEnv.read_state(env)["v"], torch.zeros(3, 3))

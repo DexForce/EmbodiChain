@@ -101,8 +101,14 @@ disable this per-environment action gradient bound. The packed presets use
 
 `workflow.updates_per_collect` controls the fractional
 policy update rate. Read `iteration` for physical collections and `update` for
-policy updates in the `online` rows of `metrics.jsonl`. A packed row can
-cover multiple collections, recorded in `collections_this_step`.
+policy updates in the `online` rows of `metrics.jsonl`. Set
+`workflow.group_by_policy_update` to group collections until a policy update.
+In this mode, use a collection target and save intervals that land on update
+boundaries. Each row records `collections_this_step`. The bundled H1 recipes
+enable grouping, `workflow.policy_first` for seeded network initialization order
+and `workflow.zero_critic_output` for the critic's final weight matrix.
+G1 leaves these three switches off. Set `workflow.seed` inside the workflow
+block. Unknown top-level recipe keys are rejected.
 
 The transition totals include all parallel environments. `physical_steps`
 includes prefill and any scene refill after resumption. `training_s` covers
@@ -155,6 +161,17 @@ the minimum return, error limits and optional anchor file. Adapt these
 to the reference library before training. Checkpoints retain the chosen
 protocol. A capped rollout cannot qualify.
 
+A relative anchor file is resolved from the deployment YAML. Each JSON entry
+maps a clip name to its integer frame count (`length`) and zero-based
+`frames`. For a clip of length N, use integer frame indices from 95 through
+N − 101 inclusive. The nine trials start 25 to 95 frames before the anchor
+and end 100 frames after it. At least eight successful trials solve an
+anchor. This count participates in checkpoint ranking.
+
+The curve scorer checks the saved physical collection count against each
+filename and requires matching motion content, control calibration, clip
+order and score protocol across the whole grid.
+
 ### Measuring drift
 
 RWM evaluations report world-space errors in metres, including for actors
@@ -181,6 +198,8 @@ The H1 RWM baseline and both compact presets enable `workflow.wm_cuda_graph`.
 G1 SuperMimic retains its original compilation settings. The compact
 presets also enable `workflow.mimic_cuda_graph` to capture fixed-shaped
 replay gathers, eligible optimizer steps and the packed model rollout.
+The switches are independent. Disabling the world-model graph alone keeps
+these three optimizations active.
 With `wm_cuda_graph` enabled on CUDA,
 the world-model loss bypasses `compile_mode`. Other compiled stages keep
 their settings. Recipes without the flag retain their previous behavior.
@@ -203,8 +222,10 @@ error propagates and the previous best policy stays available. To continue
 training, resume from `latest.pt` with a higher target. Recovery discards an
 incomplete final metrics record before appending new events.
 
-Training and evaluation use schema 3 checkpoints with a resolved physical
-deployment. Use `latest.pt` to resume, including the live actor, optimizers
+Training and evaluation use schema 4 checkpoints with a resolved physical
+deployment. Both layouts check the ordered joint targets, scales, drives
+and link calibration before restoring training or replaying local policies.
+Changing the robot profile under the same name can invalidate a checkpoint. Use `latest.pt` to resume, including the live actor, optimizers
 and sampler state. For compact methods the evaluator selects the EMA actor
 after the first policy update. Numbered snapshots and `last.pt` contain the
 same evaluation actor. Earlier checkpoint formats require the producing

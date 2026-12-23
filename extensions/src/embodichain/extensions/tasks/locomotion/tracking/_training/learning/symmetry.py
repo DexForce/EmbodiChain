@@ -14,16 +14,48 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""XMimic-style equivariance in the motion tracking actor layout."""
+"""Sagittal data augmentation and optional actor equivariance."""
 
 from __future__ import annotations
 from typing import Any
 import torch
 from torch import nn
 
-from .mimic import Mirror
-
 __all__: list[str] = []
+
+
+class Mirror:
+    """Signed permutation for canonical states, setpoints and physical context."""
+
+    def __init__(
+        self, mapping: tuple[list[int], list[float]], device: torch.device
+    ) -> None:
+        self.index = torch.tensor(mapping[0], device=device)
+        self.sign = torch.tensor(mapping[1], device=device)
+        self.vector = self.sign.new_tensor([1, -1, 1])
+        rotation = (self.vector[:, None] * self.vector[None, :]).flatten()
+        self.root = torch.cat((self.vector, rotation, self.vector, -self.vector))
+
+    def joints(self, values: torch.Tensor) -> torch.Tensor:
+        return values.index_select(-1, self.index) * self.sign
+
+    def augment(self, windows: dict[str, torch.Tensor], count: int) -> None:
+        """Reflect the same owned rows for every time step and target."""
+        if not count:
+            return
+        for key in ("state", "next_state"):
+            s = windows[key][:count]
+            s[..., :18].mul_(self.root)
+            joints = s[..., 18:].unflatten(-1, (2, self.index.numel()))
+            joints.copy_(self.joints(joints))
+        actions = windows["action"][:count]
+        actions.copy_(self.joints(actions))
+        context = windows["context"][:count]
+        if context.shape[-1] == 0:
+            return
+        context[..., 1:-3].copy_(self.joints(context[..., 1:-3]))
+        context[..., -3:].mul_(self.vector)
+
 
 Map = tuple[torch.Tensor, torch.Tensor]
 
@@ -103,12 +135,3 @@ class TiedActor:
                 delta, delta
             )
             stats.standard_deviation.copy_(stats.variance.sqrt())
-
-
-def tilted_frames(motion: Any, lead: int = 50) -> torch.Tensor:
-    """Prefer a reference with Rzz < 0.3 up to one second ahead, within clip."""
-    frame = torch.arange(motion.num_frames, device=motion.device)
-    tilted = motion.frame(frame)["rot"][:, 2, 2] < 0.3
-    end = torch.minimum(frame + lead + 1, motion.ends[motion.clip_ids(frame)])
-    cumulative = torch.nn.functional.pad(tilted.long().cumsum(0), (1, 0))
-    return cumulative[end] > cumulative[:-1]

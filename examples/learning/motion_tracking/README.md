@@ -116,7 +116,7 @@ The CLI delegates to
 The Python API accepts the same source and output directories, optional clip
 names and H1 URDF, and a worker count. Use `workers=1` for an in-process call
 or protect the entry point with `if __name__ == "__main__"` for multiple workers.
-Import `signed_turn_windows` from the same module to score a single 50 Hz
+Import `signed_turn_windows` from `embodichain.data_pipeline.datasets.motion` to score a single 50 Hz
 MuJoCo clip in WXYZ order.
 
 The converter maps the G1 pelvis to the H1 torso across the reversed waist
@@ -400,7 +400,12 @@ and supplies its dataset counts, thresholds and optional challenge anchors.
 This requires calibrated head geometry and feet. The evaluator reads the
 protocol from the saved deployment. To score a different library, adjust
 `clips` and `turns` in a copy of the deployment before training and remove
-any unrelated anchor list. The robot profile alone never selects a score.
+any unrelated anchor list. Relative anchor paths resolve from the deployment
+file. A JSON entry such as `{"spin": {"length": 300, "frames": [150]}}`
+selects frame 150 of the 300-frame clip named `spin`. Name and length must
+match. Anchor frames are zero-based integers. Each must have at least 95
+preceding frames and 100 following frames within that clip. The loader
+rejects invalid windows before simulation.
 
 The packaged H1 protocol requires completing all clips in a 40-clip library and
 passing all 95 turn windows (signed yaw error below 90 degrees), finite transitions, zero head penetration frames,
@@ -585,7 +590,19 @@ and normalization buffers. `latest.pt` holds live training state and EMA for
 resume. Add `--resume "$run/latest.pt"` to either training command. Packed
 checkpoints restore the replay ring. Managed scenes refill it. Use
 uninterrupted runs for timing. The run's `configs/train.json` contains the expanded
-recipe. In a copy, disable `mimic_cuda_graph` to isolate the captured window
+recipe. Keep `seed` and training switches under `workflow`. Both full and
+compact recipes reject unknown top-level keys. The environment supplies
+policy widths from the actual joint order, history and preview length.
+
+Three workflow options govern learning independently of the simulator.
+`policy_first` builds the policy before the world model, which affects
+seeded initialization. `zero_critic_output` zeros the final critic weight
+matrix. `group_by_policy_update` groups physical collections until a
+policy update. For grouped runs, set collection targets and save intervals
+to multiples of the update period. The shipped H1 recipes enable all three.
+G1 disables them. Preserve these settings for reproducible training.
+
+In a copy, disable `mimic_cuda_graph` to isolate the captured window
 sampler, optimizer steps and packed rollout. `wm_cuda_graph` controls the
 world-model loss and backward graph separately. Pass a complete recipe with
 `--config` in place of the pair of selectors.
@@ -600,8 +617,10 @@ library) and is rebuilt on resume. It never enters the checkpoint.
 
 #### Checkpoint requirements
 
-Use a schema 3 snapshot with the saved configuration, resolved physical deployment,
-identity and policy. Evaluation can reopen a custom deployment after its original
+Use a schema 4 snapshot with the saved configuration, resolved physical deployment,
+identity and policy. A local checkpoint binds both layouts to the actual
+drive settings, joint targets, scales and link conventions. Changing the
+calibration under an existing profile name invalidates that checkpoint. Evaluation can reopen a custom deployment after its original
 YAML file is removed. The motion library and referenced robot files must still be available. Both layouts validate the actor, critic and action dimensions
 against the constructed environment. Training also checks the schedule and
 optimizer state before resuming. Keep the same physical settings and reference
@@ -662,7 +681,10 @@ The full pass writes `curve.csv` and `curve.json`. It samples every 500
 steps through 15,000, every 1,000 through 30,000 and every 2,500 through
 60,000. The first 19 points use eight runs per clip, the remaining 38 use
 four. Full evaluation is expensive. Completed reports are cached by snapshot
-digest. Start a new evaluation directory after changing the evaluator,
+digest. The scorer verifies the recorded collection number against each
+filename and checks the motion content, clip order, physical calibration,
+anchor trials and scoring protocol across every step and repetition. It
+stops before writing a mixed curve. Start a new evaluation directory after changing the evaluator,
 physics runtime or library.
 
 - Each clip starts at frame zero. Untracked frames contribute zero to the
@@ -748,7 +770,7 @@ execution for physical regression checks.
 
 ### Check world-model predictions
 
-Use the training checkpoint with the saved RWM weights. Select a new output
+Use a scene training checkpoint with the saved RWM weights and recorded policy actions. Select a new output
 directory for each evaluation.
 
 ```bash

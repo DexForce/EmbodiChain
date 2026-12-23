@@ -26,7 +26,7 @@ from typing import Any
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 from ..motion_tracking import _deployment_options
-from .evaluation.protocol import contact_protocol
+from .evaluation.protocol import resolve_evaluation
 
 __all__: list[str] = []
 
@@ -53,6 +53,9 @@ _WORKFLOW_KEYS = frozenset(
         "action_noise",
         "eval_every",
         "wm_cuda_graph",
+        "policy_first",
+        "zero_critic_output",
+        "group_by_policy_update",
         "mimic_cuda_graph",
         "collections",
         "snapshot_every",
@@ -105,10 +108,14 @@ def _override(
 
 def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
     """Resolve relative paths once and expand compact selectors to the common schema."""
+    unknown = set(recipe) - {"trainer", "workflow", "policy", "algorithm"}
+    if unknown:
+        raise ValueError(f"Unknown top-level motion recipe fields: {sorted(unknown)}")
     data = deepcopy(recipe)
-    trainer = data["trainer"]
+    trainer = data.get("trainer")
     if (
-        "workflow" not in data
+        not isinstance(trainer, dict)
+        or not isinstance(data.get("workflow"), dict)
         or set(trainer) - {"num_envs", "gym_config"}
         or "gym_config" not in trainer
     ):
@@ -123,6 +130,8 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
             f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
         )
     preset = data["workflow"].pop("preset", None)
+    if preset is None and not {"policy", "algorithm"} <= data.keys():
+        raise ValueError("Full recipes require policy and algorithm")
     if preset is not None:
         presets = load_config(f"{_ROOT}/presets.yaml")
         if preset not in presets["methods"] or "mimic" in data["workflow"]:
@@ -147,7 +156,7 @@ def deployment(recipe: dict) -> dict:
     gym = load_config(trainer["gym_config"])
     gym["num_envs"] = trainer["num_envs"]
     options = _deployment_options(gym)
-    contact_protocol(gym["env"]["extensions"])
+    resolve_evaluation(gym["env"]["extensions"], trainer["gym_config"])
     flow = recipe["workflow"]
     for key, value in flow.get("task_options", {}).items():
         if key in ("profile", "state_layout"):
@@ -180,9 +189,15 @@ def policy_boundary(collections: int, rate: float) -> int:
     return round(bound)
 
 
-def validate_wm_cuda_graph(workflow: dict[str, Any]) -> None:
-    """Reject ambiguous graph switches before allocating the physical scene."""
-    for key in ("wm_cuda_graph", "mimic_cuda_graph"):
+def _validate_switches(workflow: dict[str, Any]) -> None:
+    """Reject ambiguous learning switches before creating the physical scene."""
+    for key in (
+        "policy_first",
+        "zero_critic_output",
+        "group_by_policy_update",
+        "wm_cuda_graph",
+        "mimic_cuda_graph",
+    ):
         if not isinstance(workflow.get(key, False), bool):
             raise ValueError(f"{key} must be a boolean")
 
@@ -231,7 +246,9 @@ def validate_recipe(config: dict, layout: str) -> None:
     unknown = set(w) - _WORKFLOW_KEYS
     if unknown:
         raise ValueError(f"Unknown workflow options: {sorted(unknown)}")
-    validate_wm_cuda_graph(w)
+    _validate_switches(w)
+    if w.get("mimic_cuda_graph") and not w.get("mimic"):
+        raise ValueError("mimic_cuda_graph requires a tracking preset")
     validate_mimic(w, config["algorithm"], layout)
     clip = w.get("action_adjoint_max_norm", 0.0)
     if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
@@ -275,6 +292,7 @@ def validate_recipe(config: dict, layout: str) -> None:
             raise ValueError(
                 "Packed training requires online learning and XYZW motions"
             )
+    if w.get("group_by_policy_update"):
         for key in (
             "collections",
             "snapshot_every",

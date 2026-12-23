@@ -28,7 +28,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from .._tracking import DT, FPS, NQ, ROOT_Q
-from ...._motion import signed_turn_windows
+from embodichain.data_pipeline.datasets.motion import signed_turn_windows
 
 __all__: list[str] = []
 

@@ -38,6 +38,9 @@ from examples.learning.motion_tracking import (
 from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
     contact_protocol,
     contact_score,
+    challenge_windows,
+    summarize_tracking,
+    turn_scores,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     compose,
@@ -185,6 +188,48 @@ def test_timing_uses_recorded_physical_batch(tmp_path) -> None:
     assert stats["transitions_per_s"] == pytest.approx(800)
 
 
+@pytest.mark.parametrize("change", ["iteration", "identity", "protocol"])
+def test_curve_rejects_inconsistent_checkpoints(
+    tmp_path, monkeypatch, change: str
+) -> None:
+    """A mislabeled or incomparable second checkpoint cannot contribute to time-to-target."""
+    from examples.learning.motion_tracking import score_checkpoints as scoring
+
+    def replay(policy, root, repeat):
+        step = int(policy.stem.split("-")[-1])
+        report = dict(
+            iteration=step,
+            identity={"motion": "first"},
+            protocol={"protocol": "task"},
+            metrics=dict(
+                reward=0.85,
+                complete=1,
+                root=0.1,
+                joint=0.1,
+                rotation=3,
+                turns=0,
+                passed=0,
+            ),
+            clips=[dict(clip="dance", reference_steps=99)],
+        )
+        if step == 60000:
+            report[change] = {
+                "iteration": 500,
+                "identity": {"motion": "second"},
+                "protocol": {"protocol": "contact"},
+            }[change]
+        return [report] * repeat
+
+    monkeypatch.setattr(scoring, "_STEPS", (500, 60000))
+    monkeypatch.setattr(scoring, "_replay", replay)
+    monkeypatch.setattr(
+        sys, "argv", ["score_checkpoints.py", "run", "--output", str(tmp_path)]
+    )
+    with pytest.raises(ValueError, match="collection 60000"):
+        scoring.main()
+    assert not (tmp_path / "curve.csv").exists()
+
+
 def test_packaged_baseline() -> None:
     cfg = load_config(f"{TRACK}/motion_tracking/agents/model_based_full.h1.yaml")
     validate_recipe(cfg, "packed")
@@ -193,7 +238,6 @@ def test_packaged_baseline() -> None:
     physics = scene["physics_config"]
     assert not physics["requires_grad"]
     assert "adjoint" not in physics["solver_cfg"]
-    assert cfg["policy"]["cfg"]["action_dim"] == 31
     assert cfg["trainer"]["num_envs"] == 4096
     assert (
         cfg["workflow"]["collections"] * cfg["workflow"]["updates_per_collect"] == 10000
@@ -221,6 +265,42 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
     assert len(protocol.starts(motion)) == 14
     motion.lengths[1] -= 1
     assert protocol.starts(motion) == [(0, 5360), (0, 5806)]
+
+
+def test_anchor_windows_are_clip_local_and_owned_by_deployment(
+    tmp_path, monkeypatch
+) -> None:
+    """Adjacent clips cannot provide the approach or suffix of a challenge."""
+    directory = tmp_path / "deploy"
+    directory.mkdir()
+    gym = load_config(f"{TRACK}/motion_tracking/env.h1.dexuni.yaml")
+    gym["env"]["extensions"]["motion_evaluation"]["anchors"] = "anchors.json"
+    path = directory / "env.json"
+    path.write_text(json.dumps(gym))
+    cfg = load_config(f"{TRACK}/motion_tracking/agents/model_based_full.h1.yaml")
+    cfg["trainer"]["gym_config"] = str(path)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "anchors.json").write_text("{}")
+    bank = directory / "anchors.json"
+    bank.write_text(json.dumps({"second": {"length": 300, "frames": [95, 199]}}))
+    protocol = contact_protocol(deployment(cfg)["env"]["extensions"])
+    anchors = protocol.starts(
+        SimpleNamespace(names=("first", "second"), lengths=torch.tensor([300, 300]))
+    )
+    windows = challenge_windows([0, 300], anchors)
+    assert len(windows) == 18 and min(start for start, _ in windows) == 300
+    assert max(start + length for start, length in windows) == 600
+    for frame in (94, 200, 100.5):
+        bank.write_text(json.dumps({"second": {"length": 300, "frames": [frame]}}))
+        with pytest.raises(ValueError, match="outside clip second"):
+            deployment(cfg)
+
+
+def test_packed_discount_rejects_singular_sampling_normalization() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._packed import _Options
+
+    with pytest.raises(ValueError, match="discount"):
+        _Options(gamma=1.0).tracking_cfg()
 
 
 def test_drift_uses_vector_differences_and_reached_frames() -> None:
@@ -268,9 +348,9 @@ def test_signed_turn_and_strict_gate() -> None:
     x[:, 3:7] = Rotation.from_euler(
         "z", np.linspace(0, -2 * np.pi, len(x))[:, None]
     ).as_quat()[:, [3, 0, 1, 2]]
-    assert packed_evaluation._turn_scores(x, x)[0]["passed"]
-    assert not packed_evaluation._turn_scores(x[::-1], x)[0]["passed"]
-    assert packed_evaluation._turn_scores(x[:90], x)[0]["actual"] is None
+    assert turn_scores(x, x)[0]["passed"]
+    assert not turn_scores(x[::-1], x)[0]["passed"]
+    assert turn_scores(x[:90], x)[0]["actual"] is None
     row = dict(
         clip="clip",
         coverage=1.0,
@@ -292,7 +372,7 @@ def test_signed_turn_and_strict_gate() -> None:
     assert protocol.to_dict() == extensions["motion_evaluation"]
 
     def summary(clips, *, full=True):
-        return packed_evaluation._summary(clips, [8] * 51, full=full, protocol=protocol)
+        return summarize_tracking(clips, [8] * 51, full=full, protocol=protocol)
 
     assert summary(rows)["qualified"]
     assert not summary(rows, full=False)["qualified"]
@@ -381,6 +461,8 @@ def _train_and_resume(directory: str) -> None:
         cfg["trainer"]["num_envs"] = 8
         flow = cfg["workflow"]
         flow["horizon"] = 4
+        if name == "blinkmimic":
+            flow["wm_cuda_graph"] = False
         flow.update(
             wm_horizon=2,
             wm_batch=8,
@@ -396,7 +478,7 @@ def _train_and_resume(directory: str) -> None:
             amp_bfloat16=False,
         )
         gym = load_config(cfg["trainer"]["gym_config"])
-        offsets = list(range(0, 50, 5))
+        offsets = [1, 2, 3, 4, 5]
         gym["env"]["extensions"]["motion_tracking"].update(
             future_offsets=offsets, align_body_velocity_heading=True
         )
@@ -412,7 +494,11 @@ def _train_and_resume(directory: str) -> None:
         try:
             before = run.policy.actor.decoder[-1].weight.detach().clone()
             first = run.update()
-            assert run.learner._graph.is_captured
+            assert run.policy.cfg.goal_dim == 385
+            if flow["wm_cuda_graph"]:
+                assert run.learner._graph.is_captured
+            else:
+                assert run.learning._windows.filter.is_captured
             assert not torch.equal(before, run.policy.actor.decoder[-1].weight)
             assert (
                 first["physical_steps"]
@@ -439,7 +525,10 @@ def _train_and_resume(directory: str) -> None:
             assert resumed.learner.num_updates == 4
             second = resumed.update()
             assert resumed.learner.num_updates == 8
-            assert resumed.learner._graph.is_captured
+            if flow["wm_cuda_graph"]:
+                assert resumed.learner._graph.is_captured
+            else:
+                assert resumed.learning._windows.fetch.is_captured
             assert (
                 resumed.index == math.ceil(2 / flow["updates_per_collect"])
                 and second["physical_steps"] > first["physical_steps"]

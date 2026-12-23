@@ -21,15 +21,25 @@ from __future__ import annotations
 from dataclasses import MISSING
 import json
 import math
+from pathlib import Path
 from typing import Any
 
+import numpy as np
 import torch
 
+from embodichain.data_pipeline.datasets.motion import signed_turn_windows
 from embodichain.utils import configclass
 from embodichain.utils.config_paths import resolve_config_path
 from ..._task import MotionTrackingCfg, MotionTrackingTask
+from .rollout import summary
 
 __all__: list[str] = []
+
+
+# Nine trials cover different amounts of approach to the same challenge.
+_APPROACH = (95, 90, 85, 60, 55, 50, 35, 30, 25)
+_FOLLOW = 100
+TRIALS = len(_APPROACH)
 
 
 @configclass
@@ -47,11 +57,34 @@ class ContactProtocol:
     max_slip_mps: float = MISSING
     anchors: str | None = None
 
+    def anchor_bank(self) -> dict:
+        """Validate all clip-local windows before they become global tensor indices."""
+        if self.anchors is None:
+            return {}
+        bank = json.loads(resolve_config_path(self.anchors).read_text())
+        if not isinstance(bank, dict):
+            raise ValueError("Expected a mapping of clip names to challenge frames")
+        for key, entry in bank.items():
+            if (
+                not isinstance(entry, dict)
+                or type(entry.get("length")) is not int
+                or entry["length"] < 1
+                or not isinstance(entry.get("frames"), list)
+            ):
+                raise ValueError(f"Invalid anchor entry for {key}")
+            for frame in entry["frames"]:
+                if (
+                    type(frame) is not int
+                    or not max(_APPROACH) <= frame < entry["length"] - _FOLLOW
+                ):
+                    raise ValueError(
+                        f"Challenge window outside clip {key} at frame {frame}"
+                    )
+        return bank
+
     def starts(self, motion: Any) -> list[tuple[int, int]]:
         """Select challenge frames only for exact matches of clip name and length."""
-        if not self.anchors:
-            return []
-        bank = json.loads(resolve_config_path(self.anchors).read_text())
+        bank = self.anchor_bank()
         return [
             (i, f)
             for i, (key, n) in enumerate(
@@ -112,6 +145,20 @@ def contact_protocol(extensions: dict) -> ContactProtocol | None:
     return cfg
 
 
+def resolve_evaluation(extensions: dict, deployment: str) -> None:
+    """Resolve deployment-local assets and validate them before allocating a scene."""
+    protocol = contact_protocol(extensions)
+    if protocol is None or protocol.anchors is None:
+        return
+    if not protocol.anchors.startswith("embodichain/extensions/tasks/configs/"):
+        owner = resolve_config_path(deployment).resolve().parent
+        protocol.anchors = str(
+            resolve_config_path(protocol.anchors, base_dir=owner).resolve()
+        )
+        extensions["motion_evaluation"]["anchors"] = protocol.anchors
+    protocol.anchor_bank()
+
+
 def contact_reference_task(e: Any) -> MotionTrackingTask:
     """Use a fixed reference reward for comparisons across training recipes."""
     if not e.profile.head or not e.profile.feet or len(e.profile.head_geometry) != 4:
@@ -149,3 +196,82 @@ def contact_score(
     return float(
         total.sum() / (steps * (original.max_step_reward + original.cfg.control_dt))
     )
+
+
+def challenge_windows(
+    starts: list[int], anchors: list[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    """Return global start and inclusive length for each validated trial."""
+    return [
+        (starts[i] + frame - lead, lead + 1 + _FOLLOW)
+        for i, frame in anchors
+        for lead in _APPROACH
+    ]
+
+
+def turn_scores(actual: np.ndarray, reference: np.ndarray) -> list[dict]:
+    """Measure completed signed turns against the unwrapped reference yaw."""
+    from scipy.spatial.transform import Rotation
+
+    yaw = np.unwrap(Rotation.from_quat(actual[:, [4, 5, 6, 3]]).as_euler("ZYX")[:, 0])
+    out = []
+    for start, end, goal in signed_turn_windows(reference):
+        value = float(np.degrees(yaw[end] - yaw[start])) if end < len(yaw) else None
+        out.append(
+            dict(
+                first=start,
+                last=end,
+                expected=goal,
+                actual=value,
+                passed=value is not None and abs(value - goal) < 90,
+            )
+        )
+    return out
+
+
+def summarize_tracking(
+    rows: list[dict], hits: list[int], *, full: bool, protocol: ContactProtocol | None
+) -> dict:
+    """Apply challenge pass rules and the optional full-library gate."""
+    events = [ev for r in rows for ev in r["turns"]]
+    contacts = protocol is not None
+    avg = lambda k: float(np.mean([r[k] for r in rows]))
+    s = dict(
+        **summary(
+            rows,
+            complete=[r["complete"] for r in rows],
+            roots=[r["root_rmse_m"] for r in rows],
+            coverage=[r["coverage"] for r in rows],
+            invalid=0,
+        ),
+        worst_clip=min(rows, key=lambda r: (r["coverage"], -r["root_rmse_m"]))["clip"],
+        turns=len(events),
+        reached=sum(t["actual"] is not None for t in events),
+        passed=sum(t["passed"] for t in events),
+        solved=sum(n >= 8 for n in hits),
+        anchors=len(hits),
+        head=sum(r["head_contact_frames"] for r in rows) if contacts else None,
+        root=avg("root_rmse_m"),
+        worst_root=max(r["root_rmse_m"] for r in rows),
+        joint=avg("joint_rmse_rad"),
+        rotation=avg("rot_rmse_deg"),
+        slip=avg("slip_mps") if contacts else None,
+        task_return=avg("task_return"),
+    )
+    if protocol is not None:
+        s["qualified"] = full and protocol.qualified(s)
+    return s
+
+
+def checkpoint_rank(metrics: dict) -> tuple:
+    """Order complete physical evaluations within the selected scoring protocol."""
+    if "qualified" in metrics:
+        # Rank qualification ahead of returns for deployments with contact checks.
+        return tuple(
+            metrics[k]
+            for k in ("qualified", "complete", "coverage", "passed", "solved")
+        ) + (
+            -metrics["head"],
+            metrics["reward"],
+        )
+    return metrics["complete"], metrics["coverage"], metrics["reward"]

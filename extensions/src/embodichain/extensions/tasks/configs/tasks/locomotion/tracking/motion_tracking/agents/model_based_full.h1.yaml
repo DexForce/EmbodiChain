@@ -3,6 +3,9 @@ trainer:
   num_envs: 4096
 workflow:
   kind: convergence
+  policy_first: true
+  zero_critic_output: true
+  group_by_policy_update: true
   seed: 0
   collections: 25000
   learning_batch: 4096
@@ -32,10 +35,6 @@ workflow:
 policy:
   name: motion_tracking
   cfg:
-    history_dim: 990
-    goal_dim: 770
-    critic_dim: 1031
-    action_dim: 31
     latent_dim: 128
     encoder_hidden: [2048, 1024, 512, 256]
     decoder_hidden: [2048, 1024, 512, 256]

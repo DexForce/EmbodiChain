@@ -65,6 +65,18 @@ def _timing(run: Path, stamps: Path) -> tuple[dict[int, float], dict[str, float]
     )
 
 
+def _comparison_key(report: dict[str, Any], step: int) -> tuple:
+    """Bind every repetition and step to one physical task and scoring convention."""
+    if report.get("iteration") != step:
+        raise ValueError(f"Expected collection {step}, got {report.get('iteration')}")
+    return (
+        report["identity"],
+        report["protocol"],
+        [(c["clip"], c["reference_steps"]) for c in report["clips"]],
+        [(a["clip"], a["frame"], a["trials"]) for a in report.get("anchors", ())],
+    )
+
+
 def _replay(policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
     # Isolate native scene lifetimes. Cache only completed runs under the policy digest.
     with policy.open("rb") as stream:
@@ -90,10 +102,6 @@ def _replay(policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
                 )
                 staging.rename(folder)
         result = json.loads(report.read_text())
-        if reports and result["identity"] != reports[0]["identity"]:
-            raise ValueError(
-                f"Physical model or motion changed across repetitions: {report}"
-            )
         names = [clip["clip"] for clip in result["clips"]]
         frames = sum(clip["reference_steps"] + 1 for clip in result["clips"])
         if (
@@ -109,8 +117,6 @@ def _replay(policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
             or result["metrics"]["invalid"]
         ):
             raise ValueError(f"Incomplete or invalid evaluation: {report}")
-        if reports and names != [clip["clip"] for clip in reports[0]["clips"]]:
-            raise ValueError(f"Motion clips changed across repetitions: {report}")
         reports.append(result)
     return reports
 
@@ -176,12 +182,21 @@ def main() -> None:
     times, summary = _timing(args.run, args.timing) if args.timing else ({}, {})
     args.output.mkdir(parents=True, exist_ok=True)
     rows = []
+    expected = None
     for step in ((60000,) if args.final_only else _STEPS):
         batch = _replay(
             args.run / f"policy-{step:06d}.pt",
             args.output / args.robot,
             8 if step <= 9500 else 4,
         )
+        for report in batch:
+            key = _comparison_key(report, step)
+            if expected is None:
+                expected = key
+            elif key != expected:
+                raise ValueError(
+                    f"Physical model, motion or scoring protocol changed at collection {step}"
+                )
         rows.append(dict(step=step, elapsed_s=times.get(step), **_pool(batch)))
     if not args.final_only:
         hit = next((r for r in rows if r["score"] >= 0.82), {})

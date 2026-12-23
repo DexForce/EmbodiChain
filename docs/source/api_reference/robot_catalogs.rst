@@ -275,8 +275,6 @@ embodichain.extensions.robots.dexforce.h1
 
 .. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library
 
-.. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.signed_turn_windows
-
 
 embodichain.extensions.robots.dexforce.w1
 -----------------------------------------

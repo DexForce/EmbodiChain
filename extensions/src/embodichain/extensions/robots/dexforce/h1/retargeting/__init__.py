@@ -30,14 +30,14 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from ._archive import differentiate, load_clips, save_library, signed_turn_windows
+from ._archive import differentiate, load_clips, save_library
 from .._tracking import JOINT_V
 from ._model import MAX_JOINT_SPEED, build_model
 
 if TYPE_CHECKING:
     import mujoco as mj
 
-__all__ = ["retarget_g1_library", "signed_turn_windows"]
+__all__ = ["retarget_g1_library"]
 
 
 def _convert(

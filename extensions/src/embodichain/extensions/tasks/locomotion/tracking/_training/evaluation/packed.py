@@ -26,7 +26,6 @@ import torch
 from torch import Tensor
 
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
-from embodichain.extensions.robots._motion import signed_turn_windows
 from ..._task import MotionTrackingTask
 from ..._packed import (
     PackedTrackingEnv,
@@ -34,10 +33,13 @@ from ..._packed import (
 )
 
 from .drift import root_drift
-from .rollout import record_trajectory, rollout, summary
-from ..backends import packed as backend
+from .rollout import record_trajectory, rollout
+from ..backends import packed as backend, verify_deployment
 from .protocol import (
-    ContactProtocol,
+    TRIALS,
+    challenge_windows,
+    summarize_tracking,
+    turn_scores,
     contact_protocol,
     contact_reference_task,
     contact_score,
@@ -110,20 +112,14 @@ def _roll(
 
 
 def _hard_cases(
-    e: PackedTrackingEnv, actor: Any, anchors: list[tuple[int, int]]
+    e: PackedTrackingEnv, actor: Any, jobs: list[tuple[int, int]]
 ) -> list[int]:
-    jobs = [
-        (s + f + d, 101 - d)
-        for i, f in anchors
-        for s in [int(e.motion.starts[i])]
-        for d in (-95, -90, -85, -60, -55, -50, -35, -30, -25)
-    ]
     hits = []
     for i in range(0, len(jobs), e.num_envs):
         starts, lengths = map(list, zip(*jobs[i : i + e.num_envs]))
         valid, _, _ = _roll(e, actor, starts, lengths, record=False)
         hits.extend(n == k for n, k in zip(valid, lengths, strict=True))
-    return np.asarray(hits, dtype=int).reshape(-1, 9).sum(1).tolist()
+    return np.asarray(hits, dtype=int).reshape(-1, TRIALS).sum(1).tolist()
 
 
 def _contact_metrics(e: PackedTrackingEnv, links: Any) -> tuple[Tensor, float]:
@@ -153,25 +149,6 @@ def _contact_metrics(e: PackedTrackingEnv, links: Any) -> tuple[Tensor, float]:
         near.append(links.position[1:, j, None, 2] + offset[:, :, 2] <= 0.001)
     mask = torch.cat(near, 1)
     return gap, float((torch.cat(speed, 1) * mask).sum() / mask.sum().clamp_min(1))
-
-
-def _turn_scores(actual: np.ndarray, reference: np.ndarray) -> list[dict]:
-    from scipy.spatial.transform import Rotation
-
-    yaw = np.unwrap(Rotation.from_quat(actual[:, [4, 5, 6, 3]]).as_euler("ZYX")[:, 0])
-    out = []
-    for start, end, goal in signed_turn_windows(reference):
-        value = float(np.degrees(yaw[end] - yaw[start])) if end < len(yaw) else None
-        out.append(
-            dict(
-                first=start,
-                last=end,
-                expected=goal,
-                actual=value,
-                passed=value is not None and abs(value - goal) < 90,
-            )
-        )
-    return out
 
 
 def _metrics(
@@ -209,42 +186,9 @@ def _metrics(
         slip_mps=slip,
         head_contact_frames=int((gap < 0).sum()) if gap is not None else None,
         min_head_gap_m=float(gap.min()) if gap is not None else None,
-        turns=_turn_scores(actual, expected),
+        turns=turn_scores(actual, expected),
         **root_drift(actual[:, :3] - expected[: len(x), :3], e.step_dt),
     )
-
-
-def _summary(
-    rows: list[dict], hits: list[int], *, full: bool, protocol: ContactProtocol | None
-) -> dict:
-    events = [ev for r in rows for ev in r["turns"]]
-    contacts = protocol is not None
-    avg = lambda k: float(np.mean([r[k] for r in rows]))
-    s = dict(
-        **summary(
-            rows,
-            complete=[r["complete"] for r in rows],
-            roots=[r["root_rmse_m"] for r in rows],
-            coverage=[r["coverage"] for r in rows],
-            invalid=0,
-        ),
-        worst_clip=min(rows, key=lambda r: (r["coverage"], -r["root_rmse_m"]))["clip"],
-        turns=len(events),
-        reached=sum(t["actual"] is not None for t in events),
-        passed=sum(t["passed"] for t in events),
-        solved=sum(n >= 8 for n in hits),
-        anchors=len(hits),
-        head=sum(r["head_contact_frames"] for r in rows) if contacts else None,
-        root=avg("root_rmse_m"),
-        worst_root=max(r["root_rmse_m"] for r in rows),
-        joint=avg("joint_rmse_rad"),
-        rotation=avg("rot_rmse_deg"),
-        slip=avg("slip_mps") if contacts else None,
-        task_return=avg("task_return"),
-    )
-    if protocol is not None:
-        s["qualified"] = full and protocol.qualified(s)
-    return s
 
 
 @torch.no_grad()
@@ -289,7 +233,9 @@ def evaluate(
                     actual[:n, i] = pack_robot_state(_state(x)).cpu().numpy()
                     target[:n, i] = pack_robot_state(_state(ref[:n])).cpu().numpy()
                     active[:n, i] = True
-        hits = _hard_cases(e, actor, anchors) if anchors else []
+        hits = (
+            _hard_cases(e, actor, challenge_windows(starts, anchors)) if anchors else []
+        )
     finally:
         actor.cfg.amp_bfloat16 = amp
         actor.train(train)
@@ -297,11 +243,11 @@ def evaluate(
         record_trajectory(record, e, actual, target, active, first_frame=0)
     return dict(
         protocol=protocol.to_dict() if protocol else {"protocol": "task"},
-        metrics=_summary(rows, hits, full=cap is None, protocol=protocol),
+        metrics=summarize_tracking(rows, hits, full=cap is None, protocol=protocol),
         clips=rows,
         anchor_passes=hits,
         anchors=[
-            dict(clip=e.motion.names[i], frame=f, passes=n, trials=9)
+            dict(clip=e.motion.names[i], frame=f, passes=n, trials=TRIALS)
             for (i, f), n in zip(anchors, hits, strict=True)
         ],
         cap=cap,
@@ -329,16 +275,7 @@ def evaluate_checkpoint(
     gym["num_envs"] = 64 if num_envs is None else num_envs
     env = backend.make_env(gym, seed, evaluation=True)
     try:
-        current = backend.identity(env)
-        if "reference_policy" in state:
-            if state["physics"] != current["physics"]:
-                raise ValueError("Registered policy and deployment physics differ")
-        elif any(
-            state["identity"][k] != value
-            for k, value in current.items()
-            if k != "motion"
-        ):
-            raise ValueError("Checkpoint and deployment physics or controls differ")
+        verify_deployment(state, backend.identity(env))
         report = evaluate(
             env,
             load_policy(env, state["policy"]).actor,

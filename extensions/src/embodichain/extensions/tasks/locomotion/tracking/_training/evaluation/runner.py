@@ -41,6 +41,7 @@ def _load_evaluation_state(checkpoint: Path) -> dict:
         state.get("schema") != SCHEMA
         or state.get("purpose") not in ("evaluation", "training")
         or not {"config", "identity", "policy", "gym_config"} <= state.keys()
+        or type(state.get("schedule", {}).get("iterations")) is not int
     ):
         raise ValueError(
             "Expected a self-contained motion checkpoint with config, identity and policy"
@@ -135,6 +136,10 @@ def evaluate(
         report = evaluate_checkpoint(num_envs=num_envs, **args)
     if reference_policy is not None:
         report["reference_policy"] = reference_policy
+    report["iteration"] = (
+        None if reference_policy is not None else state["schedule"]["iterations"]
+    )
+    report["identity"]["simulation"] = gym["physics_config"]
     report["checkpoint"] = str(checkpoint)
     with checkpoint.open("rb") as stream:
         report["checkpoint_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()

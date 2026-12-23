@@ -103,17 +103,21 @@ the deployment. `trainer.num_envs` counts physical worlds and
 `checkpoint_every` and `eval_every` all count collections. `workflow.py` maps
 an absolute policy update request to a physical collection target.
 
-`session.py` builds policy, algorithm and trainer in the seeded layout order.
+The recipe controls seeded network order, critic initialization and policy
+update grouping through `learning/method.py`. `session.py` binds the networks.
 Backends supply replay fields, imagination and simulation state. Packed
 deployment resolution caps the saved learning batch at the physical count.
 `learning/method.py` applies the `presets.yaml` method's model, mirroring,
 optimizer, window selection and decay rules. Both layouts honor profile
 `absolute_joints` unless full reference residuals are enabled.
+Both backends bind controls to the resolved profile in `backends/__init__.py`.
 `storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
 loads current artifacts only. The rollout drivers keep their terminal frame
 conventions. `evaluation/protocol.py` reads the optional contact score, library
 counts and anchor path from `env.extensions.motion_evaluation` independently
-of the robot profile.
+of the robot profile. It validates clip-local windows and owns turn scoring
+and checkpoint ranking. The converter and evaluator share
+`embodichain.data_pipeline.datasets.motion.signed_turn_windows`.
 `learning/world.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
 `DifferentiableTrainer.update_once()`. For CUDA fitting, `wm_cuda_graph` selects
@@ -156,7 +160,10 @@ Both compact methods store their algorithm settings under `workflow.mimic`.
 The structured
 model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
 the root/joint feature prefix. Its loss uses full increment statistics.
-`_training/learning/mimic.py` owns whole-window reflection and hidden-matrix Muon.
+Under `_training/learning/`, `symmetry.py` owns reflection and actor projection,
+`optimizers.py` owns Muon and Adam, and `sampling.py` captures replay sampling.
+Both sampling paths use the same transition validity and gather operations.
+`mimic_cuda_graph` is independent of the model fitting switch.
 The G1 task applies the reference residual once, during conversion to joint
 setpoints. Observation history uses the reference frame at each recorded
 time. Reset friction and bias independently of the per-world torso offset.

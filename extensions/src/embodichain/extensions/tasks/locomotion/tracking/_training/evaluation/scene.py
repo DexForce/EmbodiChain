@@ -34,6 +34,8 @@ from ..._scene import SceneOptions
 from ...motion_tracking import _resolve_options
 from .rollout import load_policy, record_trajectory, rollout, summary
 from .drift import root_drift
+from ..backends import verify_deployment
+from ..backends.scene import identity
 from ..storage.metadata import write_run_metadata
 
 __all__: list[str] = []
@@ -98,23 +100,21 @@ def evaluate(
     options.update(
         motion_path=source.motion_path, quaternion_order=source.quaternion_order
     )
-    joints = profile.joint_names
-    if "reference_policy" not in state and tuple(
-        state["identity"]["wm"]["joint_names"]
-    ) != tuple(joints):
-        raise ValueError("Checkpoint and deployment joint orders differ")
     motion = MotionLibrary.from_npz(
         get_data_path(options["motion_path"]),
-        joints,
+        profile.joint_names,
         quaternion_order=options["quaternion_order"],
         clips=options.get("clips"),
     )
     gym["num_envs"] = motion.num_clips
+    del motion
     gym["max_episode_steps"] = 2**31 - 1
     cfg = config_to_cfg(gym)
     cfg.init_rollout_buffer = False
     env = build_env(gym["id"], base_env_cfg=cfg)
     try:
+        current = identity(env)
+        verify_deployment(state, current)
         metadata = write_run_metadata(
             output.parent,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),
@@ -201,10 +201,8 @@ def evaluate(
         errors = position_error.cpu().numpy()
         counts = measured_steps.tolist()
         result = {
-            "identity": {"motion": env.motion.content_digest},
-            "iteration": (
-                None if "reference_policy" in state else state["schedule"]["iterations"]
-            ),
+            "identity": current,
+            "protocol": {"protocol": "task", "settings": env.task.cfg.to_dict()},
             "kind": "evaluation",
             "mode": mode,
             "environment_metadata": metadata.name,

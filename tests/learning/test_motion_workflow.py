@@ -87,6 +87,12 @@ def test_tracking_recipe_budget_and_observability(
     ratio = flow["updates_per_collect"]
     batch = trainer["num_envs"]
     assert flow["wm_cuda_graph"] and flow["mimic_cuda_graph"]
+    assert (
+        flow["policy_first"]
+        == flow["zero_critic_output"]
+        == flow["group_by_policy_update"]
+        == (not scene)
+    )
     assert flow["mimic"]["name"] == name
     assert batch == 4096 and flow["prefill_steps"] == 64
     schedule = OnlineModelBasedSchedule(
@@ -170,6 +176,19 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
     assert config["policy"]["cfg"]["latent_dim"] == 16
     optimizer = config["algorithm"]["cfg"]["optimizer"]
     assert optimizer["kwargs"]["fused"] and optimizer["learning_rate"] == 0.0005
+    # Grouping changes target validity even with the same physical scene.
+    args = dict(
+        updates=None,
+        num_envs=None,
+        eval_cap=None,
+        resume=None,
+        wm_checkpoint=None,
+        collections=1,
+    )
+    assert workflow._prepare(config, **args)[0] == 1
+    flow["group_by_policy_update"] = True
+    with pytest.raises(ValueError, match="ending on a policy update"):
+        workflow._prepare(config, **args)
     selector["workflow"]["num_envs"] = 4
     with pytest.raises(ValueError, match="num_envs"):
         compose(selector, tmp_path)
@@ -182,7 +201,7 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
 def test_h1_mirror_without_randomization_context() -> None:
     """Check calibrated H1 left/right axes, midline joints and a zero-width context."""
     from embodichain.extensions.robots.dexforce.h1 import _tracking as profile
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.mimic import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
         Mirror,
     )
 
@@ -459,7 +478,9 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
         rollout, "load_policy", lambda env, weights: SimpleNamespace(actor=weights)
     )
     monkeypatch.setattr(
-        packed_evaluation, "evaluate", lambda env, actor, *, cap, record: dict(cap=cap)
+        packed_evaluation,
+        "evaluate",
+        lambda env, actor, *, cap, record: dict(cap=cap, identity={"physics": physics}),
     )
     args = policy_cli.parse_args(
         [
@@ -564,7 +585,7 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
 )
 def test_hidden_muon_matches_native_optimizers_across_resume() -> None:
     from copy import deepcopy
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.mimic import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers import (
         HiddenMuon,
     )
 
@@ -597,7 +618,7 @@ def test_hidden_muon_matches_native_optimizers_across_resume() -> None:
 
 
 def test_mirror_keeps_measurement_and_target_in_one_frame() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.mimic import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
         Mirror,
     )
 
@@ -624,8 +645,6 @@ def test_mirror_keeps_measurement_and_target_in_one_frame() -> None:
 def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
         TiedActor,
-    )
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.mimic import (
         Mirror,
     )
     from embodichain.extensions.models.policy.motion_tracking import (
@@ -678,10 +697,8 @@ def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
 def test_hidden_muon_graph_preserves_projection_hooks() -> None:
     """The accelerated second update and later replays must retain both projections."""
     from copy import deepcopy
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.mimic import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers import (
         HiddenMuon,
-    )
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.updater import (
         install,
     )
 
@@ -729,10 +746,10 @@ def test_mimic_windows_keep_replay_order_and_generator(
 ) -> None:
     """Match the native sampler across ring wrap, rejected starts and graph reuse."""
     from embodichain.extensions.models.dynamics.rwm.replay import TransitionReplay
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.mimic import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
         Mirror,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.windows import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.sampling import (
         WindowGraph,
     )
 
@@ -844,7 +861,7 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(
 def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch):
     """Bind an asymmetric three-axis test rig without changing the trainer."""
     from embodichain.extensions.robots import _motion
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.mimic import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
         Mirror,
     )
     from embodichain.extensions.tasks.locomotion.tracking._packed import _state
@@ -914,9 +931,7 @@ def test_mixed_joint_controls_match_scene(full_residual: bool) -> None:
         env.task, action, reference, torch.zeros_like(action)
     )
     torch.testing.assert_close(env.advance(env.reference, frame, action), goal)
-    torch.testing.assert_close(
-        (env.targets(frame) - env.rest) / env.scale + action, control
-    )
+    torch.testing.assert_close(env.model_control(frame, action), control)
     torch.testing.assert_close(env.reference[1, 7:9], reference[1])
 
 

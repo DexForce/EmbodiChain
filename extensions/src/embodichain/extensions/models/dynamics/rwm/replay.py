@@ -214,6 +214,30 @@ class TransitionReplay:
             generator=self.generator if generator is None else generator,
         )
 
+    def _intact_windows(
+        self, rows: torch.Tensor, envs: torch.Tensor, *, consecutive_frames: bool
+    ) -> torch.Tensor:
+        """Filter candidate indices before gathering the larger state tensors."""
+        episodes = self._data["episode_id"][rows, envs[:, None]]
+        intact = (episodes == episodes[:, :1]).all(1)
+        if "usable" in self._data:
+            intact &= self._data["usable"][rows, envs[:, None]].all(1)
+        if consecutive_frames:
+            frames = self._data["frame"][rows, envs[:, None]]
+            intact &= (frames.diff(dim=1) == 1).all(1)
+        return intact
+
+    def _gather_complete(
+        self, rows: torch.Tensor, envs: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Gather the supervised payload of already selected complete windows."""
+        result = {
+            key: self._data[key][rows, envs[:, None]]
+            for key in ("state", "next_state", "action", "context")
+        }
+        result["valid"] = torch.ones_like(rows, dtype=torch.bool)
+        return result
+
     def sample_complete_windows(
         self,
         batch_size: int,
@@ -268,13 +292,9 @@ class TransitionReplay:
             starts = self._draw(count, self.size - horizon + 1, None)
             envs = self._draw(count, self.num_envs, None)
             rows = self._row(starts[:, None] + steps)
-            episodes = self._data["episode_id"][rows, envs[:, None]]
-            intact = (episodes == episodes[:, :1]).all(1)
-            if "usable" in self._data:
-                intact &= self._data["usable"][rows, envs[:, None]].all(1)
-            if consecutive_frames:
-                frames = self._data["frame"][rows, envs[:, None]]
-                intact &= (frames.diff(dim=1) == 1).all(1)
+            intact = self._intact_windows(
+                rows, envs, consecutive_frames=consecutive_frames
+            )
             selected = torch.where(intact)[0]
             if selected.numel() < batch_size:
                 continue
@@ -296,13 +316,7 @@ class TransitionReplay:
                 ]
             else:
                 selected = selected[:batch_size]
-            rows, columns = rows[selected], envs[selected, None]
-            result = {
-                key: self._data[key][rows, columns]
-                for key in ("state", "next_state", "action", "context")
-            }
-            result["valid"] = torch.ones_like(rows, dtype=torch.bool)
-            return result
+            return self._gather_complete(rows[selected], envs[selected])
         raise RuntimeError("Insufficient intact model replay windows")
 
     def sample_windows(

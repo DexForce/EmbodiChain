@@ -33,7 +33,7 @@ from embodichain.learning.rl.policies import build_policy
 from .backends import backend_type
 from .config import recipe_identity
 from .learning.world import OnlineWorld, build_algorithm
-from .learning.method import TrackingMethod, build_model
+from .learning.method import TrackingMethod, build_model, model_error_weights
 from .loop import run_loop, save_json
 from .storage.checkpoint import TrackingCheckpoints
 from .storage.metadata import TrainingLog, write_run_metadata
@@ -114,6 +114,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         return {
             **self.backend.identity(),
             "gym": gym,
+            "reflection": self.env.profile.reflection(),
+            "model_weights": self.env.profile.model_weights,
             "motion": dict(
                 names=motion.names,
                 lengths=motion.lengths.cpu().tolist(),
@@ -135,17 +137,17 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 )
 
     def _setup_learning(self) -> None:
-        """Retain each layout's seeded initialization order without handing it the session."""
+        """Preserve the recipe's random draw order independently of the simulator."""
+        self.learning = TrackingMethod(self.workflow)
         block = deepcopy(self.config["policy"])
         self._bind_dimensions(block)
-        if self.backend.policy_first:
+        if self.learning.policy_first:
             self._build_policy(block, self.env)
         self._build_world()
         imagined = self.backend.imagination(self.model, self.replay)
-        if not self.backend.policy_first:
+        if not self.learning.policy_first:
             self._build_policy(block, imagined)
-        self.learning = TrackingMethod(
-            self.workflow,
+        self.learning.bind(
             self.env,
             self.policy.actor,
             self.algorithm,
@@ -164,7 +166,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.policy = build_policy(
             block, env.single_observation_space, env.single_action_space, env.device
         )
-        if self.backend.zero_critic_output:
+        if self.learning.zero_critic_output:
             torch.nn.init.zeros_(self.policy.critic[-1].weight)
         self.algorithm = build_algorithm(
             self.config["algorithm"], self.policy, env.device
@@ -177,11 +179,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.model = build_model(
             e, self.workflow, self.config["policy"]["cfg"]["amp_bfloat16"]
         )
-        weights = None
-        if e.profile.model_weights:
-            w = torch.tensor(e.profile.model_weights, device=e.device).clamp(0.25, 4)
-            w = w / w.mean()
-            weights = tuple(torch.cat((w.new_ones(12), w, w)).cpu().tolist())
+        weights = model_error_weights(e.profile.model_weights, e.device)
         extras = dict(
             frame=(None, torch.int64),
             previous_action=(dof, torch.float32),
@@ -218,7 +216,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         if reference_control:
             task = self.env.task
             reference = self.env.motion.future(
-                self.env.motion_frame, task.future_offsets.new_ones(1)
+                before["frame"], task.future_offsets.new_ones(1)
             )["q"][:, 0]
             action = (
                 (reference - task.resting_position)
@@ -271,7 +269,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.save_policy(self.output / f"policy-{self.index:06d}.pt")
 
     def update(self) -> dict:
-        stats = self.advance(policy_boundary=self.backend.policy_boundary)
+        stats = self.advance(policy_boundary=self.learning.group_by_policy_update)
         return dict(
             **stats,
             **{k: float(v) for k, v in self.latest_collection.items()},

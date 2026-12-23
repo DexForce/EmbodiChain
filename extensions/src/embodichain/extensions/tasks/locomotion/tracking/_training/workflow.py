@@ -81,7 +81,7 @@ def _prepare(
         target = math.ceil(updates / rate - 1e-12)
     else:
         target = flow["collections"] if collections is None else collections
-        if layout == "packed":
+        if flow.get("group_by_policy_update"):
             policy_boundary(target, rate)
     if not 1 <= target <= flow["collections"]:
         raise ValueError("Requested target is outside the physical collection budget")

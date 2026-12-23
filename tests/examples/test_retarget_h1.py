@@ -25,10 +25,9 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from embodichain.data_pipeline.datasets import MotionLibrary
+from embodichain.data_pipeline.datasets.motion import MotionLibrary, signed_turn_windows
 from embodichain.extensions.robots.dexforce.h1.retargeting import (
     retarget_g1_library,
-    signed_turn_windows,
 )
 from embodichain.extensions.robots.dexforce.h1.retargeting._archive import (
     differentiate,

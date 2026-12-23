@@ -69,3 +69,6 @@ def _randomize_torso_com(
     com = env._default_torso_com[ids].clone()
     com[:, :, :3] += env._com_offset[ids, None]
     env.robot.set_com_pose(com, link_names=[env.profile.torso], env_ids=ids)
+    if env.profile.torso == env.profile.root:
+        # The simulator reports COM velocity. Both root-origin transforms need this offset.
+        env._root_com[ids] = com[:, 0, :3]

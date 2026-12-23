@@ -29,6 +29,7 @@ from embodichain.extensions.models.dynamics.rwm import (
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
 from ..._packed import PackedTrackingEnv, _state
+from . import control_identity
 from .rollout import _Imagined
 
 __all__: list[str] = []
@@ -86,26 +87,12 @@ def identity(e: PackedTrackingEnv) -> dict:
     return dict(
         physics=digest.hexdigest(),
         motion=e.motion.content_digest,
-        joints=e.names,
-        rest=e.rest.tolist(),
-        scale=e.scale.tolist(),
-        reference_weight=e.task.reference_weight.tolist(),
-        step_dt=e.step_dt,
-        solver_steps=e.solver_steps,
-        observation=dict(
-            reference_displacement=e.task.reference_displacement,
-            future_offsets=e.task.cfg.future_offsets,
-            align_body_velocity_heading=e.task.cfg.align_body_velocity_heading,
-        ),
+        **control_identity(e),
     )
 
 
 class PackedBackend:
     """Use the packed simulator for both learning and in-process rollouts."""
-
-    policy_boundary = True
-    policy_first = True
-    zero_critic_output = True
 
     def __init__(self, gym: dict, flow: dict) -> None:
         self.env = make_env(gym, flow["seed"])
@@ -114,9 +101,7 @@ class PackedBackend:
         self.batch = flow["learning_batch"]
         self.horizon = flow["horizon"]
         self.graph_enabled = bool(
-            flow.get("mimic")
-            and flow.get("mimic_cuda_graph")
-            and self.env.device.type == "cuda"
+            flow.get("mimic_cuda_graph", False) and self.env.device.type == "cuda"
         )
 
     def replay_fields(self) -> dict:

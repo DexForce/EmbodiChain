@@ -16,13 +16,24 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import torch
 
 from embodichain.extensions.models.dynamics.rwm import TransitionReplay
 from embodichain.utils.cuda_graph import CUDAGraphCallable
-from .mimic import Mirror
+from .symmetry import Mirror
 
 __all__: list[str] = []
+
+
+def tilted_frames(motion: Any, lead: int = 50) -> torch.Tensor:
+    """Prefer a reference with Rzz < 0.3 up to one second ahead, within clip."""
+    frame = torch.arange(motion.num_frames, device=motion.device)
+    tilted = motion.frame(frame)["rot"][:, 2, 2] < 0.3
+    end = torch.minimum(frame + lead + 1, motion.ends[motion.clip_ids(frame)])
+    cumulative = torch.nn.functional.pad(tilted.long().cumsum(0), (1, 0))
+    return cumulative[end] > cumulative[:-1]
 
 
 class WindowGraph:
@@ -58,18 +69,14 @@ class WindowGraph:
     def _filter(
         self, rows: torch.Tensor, envs: torch.Tensor
     ) -> tuple[torch.Tensor, ...]:
-        data = self.buf._data
         rows = (rows[:, None] + self.steps) % self.buf.capacity
-        episodes = data["episode_id"][rows, envs[:, None]]
-        good = (episodes == episodes[:, :1]).all(1)
-        if "usable" in data:
-            good &= data["usable"][rows, envs[:, None]].all(1)
-        else:
-            good &= (data["frame"][rows, envs[:, None]].diff(dim=1) == 1).all(1)
+        good = self.buf._intact_windows(
+            rows, envs, consecutive_frames="usable" not in self.buf.extra_fields
+        )
         if self.hard:
             # Stable partitions: uniform prefix, preferred remainder, ordinary remainder, invalid.
             first = good.cumsum(0, dtype=torch.int32) <= self.batch - self.hard
-            tilted = self.priority[data["frame"][rows[:, 0], envs]]
+            tilted = self.priority[self.buf._data["frame"][rows[:, 0], envs]]
             rank = torch.where(good, (~first).int() * (2 - tilted.int()), 3)
             index = rank.argsort(stable=True)[: self.batch]
             enough = good[index[-1:]].all()
@@ -83,9 +90,7 @@ class WindowGraph:
     ) -> dict[str, torch.Tensor]:
         if self.hard:
             rows, envs = rows[order], envs[order]
-        keys = ("state", "next_state", "action", "context")
-        data = {k: self.buf._data[k][rows, envs[:, None]] for k in keys}
-        data["valid"] = torch.ones_like(rows, dtype=torch.bool)
+        data = self.buf._gather_complete(rows, envs)
         self.mirror.augment(data, self.flip)
         return data
 

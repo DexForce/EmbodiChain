@@ -125,7 +125,7 @@ class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
         self._resting = list(self.profile.rest)
         self._scales = list(self.profile.scale)
         robot = cfg.robot
-        self._urdf = Path(robot.fpath).expanduser().read_text()
+        self.urdf = Path(robot.fpath).expanduser().read_text()
         robot.init_qpos = self._resting
         robot.build_pk_chain = False
         robot.root_props = ArticulationRootPropertiesCfg(
@@ -136,7 +136,7 @@ class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
         )
         no_collision = [
             re.escape(link.attrib["name"])
-            for link in ElementTree.fromstring(self._urdf).findall("link")
+            for link in ElementTree.fromstring(self.urdf).findall("link")
             if link.find("collision") is None
         ]
         robot.link_attrs = {
@@ -158,7 +158,7 @@ class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
             "joint_position": ActionTermCfg(
                 func=ReferenceJointPositionAction,
                 params={
-                    "joint_names": list(self.motion_joint_names),
+                    "joint_names": list(self.names),
                     "preserve_order": True,
                     "offset": self._resting,
                     "scale": self._scales,
@@ -174,7 +174,7 @@ class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
             raise ValueError(
                 "Motion task control interval differs from simulation timing"
             )
-        self._init_tracking(get_data_path(c.motion_path), self._urdf, c, c.task)
+        self._init_tracking(get_data_path(c.motion_path), self.urdf, c, c.task)
         if c.fixed_clip_assignment and (
             self.num_envs != self.motion.num_clips
             or c.random_start
@@ -225,7 +225,7 @@ class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
         self._friction = torch.ones(self.num_envs, 1, device=self.device)
         self._com_offset = torch.zeros(self.num_envs, 3, device=self.device)
         self.policy_joint_ids = torch.tensor(
-            [self.robot.joint_names.index(n) for n in self.motion_joint_names],
+            [self.robot.joint_names.index(n) for n in self.names],
             device=self.device,
         )
         self._root_com = self.robot.get_com_pose([self.profile.root])[:, 0, :3].clone()

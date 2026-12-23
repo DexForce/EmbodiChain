@@ -2,6 +2,9 @@
 # Physical defaults are applied only when the deployment omits the setting.
 layouts:
   scene:
+    policy_first: false
+    zero_critic_output: false
+    group_by_policy_update: false
     compile_mode: reduce-overhead
     task_options:
       reference_orientation_history: true
@@ -12,6 +15,9 @@ layouts:
       reset_noise: true
       domain_randomization: true
   packed:
+    policy_first: true
+    zero_critic_output: true
+    group_by_policy_update: true
     action_adjoint_max_norm: 0.1
     checkpoint_every: 5000
 

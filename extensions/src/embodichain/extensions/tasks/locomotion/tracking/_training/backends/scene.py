@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import torch
@@ -30,17 +31,24 @@ from embodichain.extensions.models.dynamics.rwm import (
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
 from embodichain.learning.rl.env import build_learning_env
+from . import control_identity
+from ..._scene import SceneTrackingEnv
 from ...motion_model import MotionModelEnv, replay_motion_starts
 
 __all__: list[str] = []
 
 
+def identity(env: SceneTrackingEnv) -> dict:
+    """Include the physical robot definition and resolved actuator conventions."""
+    return dict(
+        **control_identity(env),
+        physics=hashlib.sha256(env.urdf.encode()).hexdigest(),
+        motion=env.motion.content_digest,
+    )
+
+
 class SceneBackend:
     """Keep managed world state in Gym and refill replay on restart."""
-
-    policy_boundary = False
-    policy_first = False
-    zero_critic_output = False
 
     def __init__(self, gym: dict, flow: dict) -> None:
         torch.set_num_threads(4)
@@ -92,7 +100,9 @@ class SceneBackend:
     def identity(self) -> dict:
         task = self.env.motion_cfg.to_dict()
         task.pop("compile_mode", None)
-        return dict(position_target_limits="unclamped_pd", task=task)
+        return dict(
+            **identity(self.env), position_target_limits="unclamped_pd", task=task
+        )
 
     def capture(self, replay: TransitionReplay) -> dict:
         return dict(

@@ -58,12 +58,16 @@ def main() -> None:
         )
     if min(args.num_envs, args.batch_size) < 1:
         parser.error("Environment and batch sizes must be positive.")
-    args.output.mkdir(parents=True, exist_ok=False)
     saved = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     recipe = deepcopy(saved["config"])
     config = recipe["workflow"]
     gym = deepcopy(saved["gym_config"])
     options = gym["env"]["extensions"]["motion_tracking"]
+    if options["state_layout"] != "scene":
+        parser.error(
+            "World-model diagnostics require a scene checkpoint with measured policy actions"
+        )
+    args.output.mkdir(parents=True, exist_ok=False)
     if args.motion_path:
         options["motion_path"] = str(args.motion_path.resolve())
     if args.quaternion_order:

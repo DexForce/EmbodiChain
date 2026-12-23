@@ -40,7 +40,14 @@ Packed runs cap this value at `trainer.num_envs`. Both layouts pass
 `workflow.action_adjoint_max_norm` to APG. Use zero to disable action gradient
 clipping or a positive bound per environment.
 
-Snapshots store the resolved physical deployment and evaluation protocol. Use `latest.pt` for recovery.
+Use `workflow.seed` to change the random seed. The only top-level recipe
+keys are `trainer`, `workflow`, `algorithm` and `policy`. Omit policy input
+and output dimensions to infer them from joint order, history and preview.
+For example, setting `future_offsets: [1, 2, 3, 4, 5]` under
+`env.extensions.motion_tracking` gives the 31-joint H1 a 385-value preview.
+
+Schema 4 snapshots store the resolved physical deployment and evaluation protocol.
+Both layouts reject a changed control calibration on resume and evaluation. Use `latest.pt` for recovery.
 Evaluation uses the same EMA actor in full and numbered compact checkpoints.
 The scene backend refills measured replay. Packed recovery restores the
 replay ring and physical cursors. Earlier checkpoint schemas require their
@@ -78,4 +85,6 @@ joints track the next reference angle. Use `full_reference_residual: true`
 in the deployment to track reference angles on all joints. The optional
 `env.extensions.motion_evaluation` block belongs to the dataset. Omit it for
 the task return, or see `env.h1.dexuni.yaml` for a packed contact protocol
-with explicit thresholds and challenge frames.
+with explicit thresholds and challenge frames. Relative anchor paths resolve
+from the deployment file. For a clip of N frames, every anchor must be an
+integer in the inclusive range 95 through N − 101.

@@ -14,16 +14,76 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
+"""Hidden-layer Muon, Adam and their optional captured updates."""
+
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from typing import Any
-
 import torch
+from torch import nn
 
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 from .world import _run_graph
 
 __all__: list[str] = []
+
+
+class HiddenMuon(torch.optim.Optimizer):
+    """Muon on interior linear matrices, Adam elsewhere, one checkpoint schema.
+
+    Both optimizers share the outer parameter groups and state. The standard
+    learner owns clipping, nonfinite checks, counters and serialization.
+    """
+
+    def __init__(
+        self, networks: Sequence[nn.Module], lr: float, betas: tuple[float, float]
+    ) -> None:
+        hidden = []
+        for net in networks:
+            hidden.extend(
+                [m.weight for m in net.modules() if isinstance(m, nn.Linear)][1:-1]
+            )
+        matrices = set(hidden)
+        other = [p for net in networks for p in net.parameters() if p not in matrices]
+        if not matrices:
+            raise ValueError("Muon requires at least one interior matrix")
+        muon = torch.optim.Muon(
+            hidden, lr=lr, weight_decay=0.0, adjust_lr_fn="match_rms_adamw"
+        )
+        adam = torch.optim.Adam(other, lr=lr, betas=betas, fused=other[0].is_cuda)
+        super().__init__(muon.param_groups + adam.param_groups, {})
+        self._try_graph_step: Callable[[], bool] | None = None
+        self._bind()
+
+    def _bind(self) -> None:
+        muon, adam = self.param_groups
+        self._muon = torch.optim.Muon([muon])
+        self._adam = torch.optim.Adam([adam])
+        self._muon.state = self._adam.state = self.state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        super().__setstate__(state)
+        self._bind()
+
+    @torch.no_grad()
+    def step(self, closure: Callable[[], float] | None = None) -> float | None:
+        """Apply the two disjoint native updates exactly once."""
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+        # Keep the public step wrapper so PyTorch runs TiedActor's gradient
+        # and weight projections on eager, warmup, capture and replay steps.
+        if (
+            closure is None
+            and self._try_graph_step is not None
+            and self._try_graph_step()
+        ):
+            return None
+        self._muon.step()
+        self._adam.step()
+        return loss
 
 
 class _Update:
@@ -86,7 +146,6 @@ class _Update:
 
 def install(opt: Any) -> None:
     """Keep the eager fallback for restore, incomplete gradients or unsupported Muon."""
-    from .mimic import HiddenMuon
 
     if not isinstance(opt, HiddenMuon):
         return

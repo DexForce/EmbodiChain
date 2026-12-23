@@ -139,7 +139,7 @@ class _Imagined:
         noise: Tensor,
     ) -> tuple[Tensor, ...]:
         e = self.env
-        control = (e.targets(frame) - e.rest) / e.scale + action.clamp(-16, 16)
+        control = e.model_control(frame, action)
         new = self.model(old, control, features=features)
         frame = frame + 1
         state = unpack_robot_state(new)
