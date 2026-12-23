@@ -1,0 +1,152 @@
+--- /dev/null
++++ b/drawer_compensated.py
+@@ -0,0 +1,149 @@
++# ----------------------------------------------------------------------------
++# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++# ----------------------------------------------------------------------------
++"""APG actor with a differentiable workspace parameterization for OpenArm."""
++
++from __future__ import annotations
++import math, runpy, sys
++from typing import Any
++import torch
++from torch import nn
++from embodichain.learning.models import build_mlp_from_cfg
++from embodichain.learning.rl.policies.actor_critic import ActorCritic
++from embodichain.learning.rl.policies.registry import register_policy
++
++__all__ = ["register"]
++_NAME = "openarm_compensated"
++
++
++class _Features(nn.Module):
++    def forward(self, obs: torch.Tensor) -> torch.Tensor:
++        q, v, travel, speed, offset, last = obs.split((9, 9, 1, 1, 3, 8), -1)
++        return torch.cat(
++            [
++                q[..., :7],
++                30 * q[..., 7:],
++                0.2 * v,
++                travel * 6,
++                torch.tanh(speed * 4),
++                torch.tanh(20 * offset),
++                torch.tanh(100 * offset),
++                last,
++            ],
++            -1,
++        )
++
++
++class _Workspace(nn.Module):
++    """Predict a pose relative to the bar, with four out-of-plane corrections."""
++
++    def __init__(self, net: nn.Module) -> None:
++        super().__init__()
++        self.features = _Features()
++        self.net = net
++
++    @staticmethod
++    def _project(
++        raw: torch.Tensor, travel: torch.Tensor, error: torch.Tensor
++    ) -> torch.Tensor:
++        dr, dz, pitch, pan, swivel, roll, yaw, grip = raw.unbind(-1)
++        # Geometry of the cabinet, wrist, and two planar links in the task URDF.
++        # All eight action channels are learned, including depth and finger aperture.
++        angle = 0.085 * pitch
++        # Shrink the forward reach when the bar is above or below the opening.
++        # error = handle - TCP in world coordinates, read directly from obs.
++        clearance = (error[..., 2] / 0.028).square()
++        reach = clearance / (1.0 + clearance)
++        x = (
++            0.7
++            - 0.038625
++            - 0.222
++            - travel
++            - 0.003
++            - 0.112 * reach
++            + 0.033 * dr
++            - 0.1901 * angle.cos()
++        )
++        z = 0.3 + 0.1409625 + 0.005 + 0.002 + 0.023 * dz - 0.1225 - 0.1901 * angle.sin()
++        a, b = 0.06625 + 0.15375, 0.0955 + 0.1205
++        cosine = ((x.square() + z.square() - a * a - b * b) / (2 * a * b)).clamp(
++            -0.999, 0.999
++        )
++        elbow = cosine.acos()
++        lift = torch.atan2(b * elbow.sin(), a + b * cosine) - torch.atan2(x, z)
++        wrist = math.pi / 2 + lift - elbow - angle
++        # Planar gravity compensation. Differentiate sum(m_i*g*z_i)/80
++        # for the URDF links, using both fingers at equal aperture. Here 80 is
++        # the task's position drive stiffness in N m / rad.
++        e = elbow - lift
++        w = e + wrist
++        distal = 0.0011767 * w.cos() + 0.005693 * w.sin()
++        mid = -0.0005472 * e.cos() + 0.04586 * e.sin() + distal
++        base = -0.0002772 * lift.cos() - 0.0996269 * lift.sin() + mid
++        scale = 0.8 / 1.5708
++        return torch.stack(
++            (
++                0.03 * pan,
++                scale * (lift + base),
++                0.03 * swivel,
++                scale * (elbow - mid - 1.57),
++                0.803 + 0.025 * roll,
++                scale * (wrist - distal),
++                0.04 * yaw,
++                0.78 * torch.tanh(2.0 * grip + 1.5 * reach),
++            ),
++            -1,
++        )
++
++    def forward(self, obs: torch.Tensor) -> torch.Tensor:
++        return self._project(
++            self.net(self.features(obs)), obs[..., 18], obs[..., 20:23]
++        )
++
++
++class _PlanarActor(ActorCritic):
++    @classmethod
++    def from_config(
++        cls,
++        policy_block: dict[str, Any],
++        obs_space: Any,
++        action_space: Any,
++        device: torch.device,
++    ) -> ActorCritic:
++        assert obs_space.shape[-1] == 31 and action_space.shape[-1] == 8
++        assert not policy_block.get("actor_obs_normalization") and not policy_block.get(
++            "critic_obs_normalization"
++        )
++        return cls(
++            obs_dim=31,
++            action_dim=8,
++            device=device,
++            actor=_Workspace(build_mlp_from_cfg(policy_block["cfg"]["actor"], 34, 8)),
++            critic=nn.Sequential(
++                _Features(), build_mlp_from_cfg(policy_block["cfg"]["critic"], 34, 1)
++            ),
++            initial_action_std=policy_block["initial_action_std"],
++        )
++
++
++def register() -> None:
++    """Register the workspace policy on the normal EC policy registry."""
++    register_policy(_NAME, _PlanarActor)
++
++
++if __name__ == "__main__":
++    register()
++    assert len(sys.argv) == 3 and sys.argv[1] == "--config"
++    runpy.run_module("embodichain.learning.rl.train", run_name="__main__")
