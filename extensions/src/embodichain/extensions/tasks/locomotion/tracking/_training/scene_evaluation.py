@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-import argparse
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -37,34 +36,13 @@ from embodichain.lab.gym.utils.registration import build_env
 from embodichain.extensions.tasks.locomotion.tracking import (
     g1_motion,
 )  # Register physical task.
-from .drift import root_drift, summarize_drift
+from .._scene import SceneOptions
+from .evaluation import rollout, summary
+from .drift import root_drift
 from .metadata import write_run_metadata
 from .config import normalize_recipe
 
 __all__: list[str] = []
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkpoint", type=Path)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--trajectories", type=Path)
-    parser.add_argument("--motion-path", type=Path)
-    parser.add_argument(
-        "--clips",
-        help="Comma-separated evaluation clips; defaults to the checkpoint selection.",
-    )
-    parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
-    parser.add_argument("--seed", type=int, default=10000)
-    parser.add_argument(
-        "--mode", choices=("quality", "physics-regression"), default="quality"
-    )
-    parser.add_argument(
-        "--max-steps",
-        type=int,
-        help="Bound a functional evaluation; results record the shortened horizon.",
-    )
-    evaluate(**vars(parser.parse_args()))
 
 
 @torch.no_grad()
@@ -80,7 +58,7 @@ def evaluate(
     mode: str = "quality",
     max_steps: int | None = None,
 ) -> dict:
-    """Evaluate G1 from the checkpoint's physical scene, optionally bounding the horizon."""
+    """Evaluate a managed scene from the checkpoint's physical scene, optionally bounding the horizon."""
     trajectory_path = trajectories
     torch.set_num_threads(4)
     torch.manual_seed(seed)
@@ -101,7 +79,7 @@ def evaluate(
     saved = state["gym_config"]["env"]["extensions"]["motion_tracking"]
     options["reference_displacement"] = saved.get("reference_displacement", False)
     # Evaluation may select different clips but must preserve the training preview.
-    task = g1_motion.G1MotionCfg._from_options(saved).task
+    task = SceneOptions._from_options(saved).task
     options["future_offsets"] = task.future_offsets
     options["align_body_velocity_heading"] = task.align_body_velocity_heading
     if motion_path is not None:
@@ -189,10 +167,11 @@ def evaluate(
         position_error[0] = (
             env.read_state()["pos"] - env.motion.frame(env.motion.starts)["pos"]
         )
-        for step in range(1, horizon + 1):
-            if not bool(active.any()):
-                break
-            action = policy.actor(obs["policy"])
+
+        def advance(
+            step: int, action: torch.Tensor, active: torch.Tensor
+        ) -> torch.Tensor:
+            nonlocal obs, total, steps, measured_steps, failed
             obs, reward, terminated, truncated, info = env.step(action)
             total += torch.where(active, reward, 0)
             steps += active
@@ -217,7 +196,9 @@ def evaluate(
                 references.append(pack_robot_state(reference).cpu().numpy())
                 alive.append(active.cpu().numpy())
             failed |= terminated & active
-            active &= ~(terminated | truncated)
+            return ~(terminated | truncated)
+
+        active = rollout(policy.actor, lambda: obs["policy"], advance, active, horizon)
         errors = position_error.cpu().numpy()
         counts = measured_steps.tolist()
         result = {
@@ -289,34 +270,19 @@ def evaluate(
             ],
         }
         result["failures"] = sum(x["failed"] for x in result["clips"])
-        result["macro_normalized_return"] = sum(
-            x["normalized_return"] for x in result["clips"]
-        ) / len(result["clips"])
-        result["metrics"] = dict(
-            clips=len(result["clips"]),
-            complete=sum(
-                not x["failed"] and x["steps"] >= x["reference_steps"]
-                for x in result["clips"]
-            ),
-            complete_under_50cm=sum(
-                not x["failed"]
-                and x["steps"] >= x["reference_steps"]
-                and x["tracking_rmse"]["root_pos"] is not None
-                and x["tracking_rmse"]["root_pos"] <= 0.5
-                for x in result["clips"]
-            ),
-            coverage=float(
-                np.mean(
-                    [
-                        min(1.0, x["steps"] / max(1, x["reference_steps"]))
-                        for x in result["clips"]
-                    ]
-                )
-            ),
-            reward=result["macro_normalized_return"],
-            **summarize_drift(result["clips"]),
-            invalid=sum("non_finite" in x["end_reasons"] for x in result["clips"]),
+        rows = result["clips"]
+        result["metrics"] = summary(
+            rows,
+            complete=[
+                not x["failed"] and x["steps"] >= x["reference_steps"] for x in rows
+            ],
+            roots=[x["tracking_rmse"]["root_pos"] for x in rows],
+            coverage=[
+                min(1.0, x["steps"] / max(1, x["reference_steps"])) for x in rows
+            ],
+            invalid=sum("non_finite" in x["end_reasons"] for x in rows),
         )
+        result["macro_normalized_return"] = result["metrics"]["reward"]
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2) + "\n")
         if trajectory_path:
@@ -340,7 +306,3 @@ def evaluate(
         return result
     finally:
         env.close()
-
-
-if __name__ == "__main__":
-    main()

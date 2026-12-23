@@ -875,6 +875,7 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
     generator = torch.Generator().manual_seed(12)
     env = SimpleNamespace(
         num_envs=3,
+        profile=SimpleNamespace(torso="torso_link"),
         _torso_com_initialized=False,
         robot=Mock(),
         sim=Mock(),

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Reset-time physical context for G1 dynamics learning."""
+"""Reset-time physical context for motion dynamics learning."""
 
 from __future__ import annotations
 
@@ -22,14 +22,14 @@ from typing import TYPE_CHECKING
 import torch
 
 if TYPE_CHECKING:
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 
 __all__ = ["randomize_motion_context"]
 
 
-def randomize_motion_context(env: UnitreeG1MotionEnv, env_ids: torch.Tensor) -> None:
+def randomize_motion_context(env: MotionTrackingEnv, env_ids: torch.Tensor) -> None:
     """Set ground friction, joint encoder bias and optional torso COM for reset rows.
 
     The sampled context is retained by the task and stored with each measured
@@ -61,11 +61,11 @@ def randomize_motion_context(env: UnitreeG1MotionEnv, env_ids: torch.Tensor) -> 
 
 
 def _randomize_torso_com(
-    env: UnitreeG1MotionEnv, ids: torch.Tensor, generator: torch.Generator
+    env: MotionTrackingEnv, ids: torch.Tensor, generator: torch.Generator
 ) -> None:
     """Publish the same torso offset to the solver and the replay context."""
     offsets = torch.rand((len(ids), 3), generator=generator, device=env.device)
     env._com_offset[ids] = (2 * offsets - 1) * offsets.new_tensor([0.025, 0.05, 0.05])
     com = env._default_torso_com[ids].clone()
     com[:, :, :3] += env._com_offset[ids, None]
-    env.robot.set_com_pose(com, link_names=["torso_link"], env_ids=ids)
+    env.robot.set_com_pose(com, link_names=[env.profile.torso], env_ids=ids)

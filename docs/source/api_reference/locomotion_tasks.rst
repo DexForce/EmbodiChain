@@ -159,3 +159,22 @@ Implementation reference
    :members:
    :undoc-members:
    :show-inheritance:
+
+
+.. rubric:: Configurable reference motion tracking
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.tracking.motion_tracking
+
+.. autosummary::
+
+   MotionTrackingEnv
+
+.. autoclass:: MotionTrackingEnv
+
+   Build the environment through Gym ID ``MotionTrackingRL-v1``. The
+   ``env.extensions.motion_tracking`` block selects a vendor/model
+   ``profile`` and a ``state_layout``. Use ``scene`` for Gym-managed
+   state or ``packed`` for a forward-only articulation with a free base.
+   Select the training algorithm independently when launching the run.
+   The task derives the actor, critic and action widths from the selected
+   joint order, history and reference preview.

@@ -117,9 +117,9 @@ def validate_mimic(
 
 
 def validate_recipe(config: dict[str, Any]) -> None:
-    """Check the G1/SuperMimic composition before allocating its environment."""
+    """Check the managed scene composition before allocating its environment."""
     validate_wm_cuda_graph(config["workflow"])
-    validate_mimic(config["workflow"], config["algorithm"], "G1")
+    validate_mimic(config["workflow"], config["algorithm"], "scene")
 
     for path, block, expected in (
         (
@@ -133,7 +133,7 @@ def validate_recipe(config: dict[str, Any]) -> None:
         name = block.get("name") if isinstance(block, dict) else None
         if not isinstance(name, str) or name.lower() != expected.lower():
             raise ValueError(
-                f"G1 motion training requires {path}.name={expected!r}; got {name!r}."
+                f"Scene motion training requires {path}.name={expected!r}; got {name!r}."
             )
 
 
@@ -160,3 +160,56 @@ def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
     # The policy's resolved dimensions and numerical settings have their own identity.
     result.pop("policy")
     return result
+
+
+def validate_packed(cfg: dict) -> None:
+    """Check loop bounds before allocating a DexUni world or a replay buffer."""
+    trainer = cfg["trainer"]
+    w = trainer["workflow"]
+    validate_wm_cuda_graph(w)
+    validate_mimic(w, cfg["algorithm"], "packed")
+    if w.get("mimic") and w.get("learning_batch", 0) < 1:
+        raise ValueError("packed tracking requires a positive learning_batch")
+    if "snapshot_updates" in w and w["snapshot_updates"] < 1:
+        raise ValueError("snapshot_updates must be positive")
+    if not isinstance(w.get("external_eval", False), bool) or (
+        w.get("external_eval") and w["eval_every"]
+    ):
+        raise ValueError("External packed evaluation requires eval_every=0")
+    if "recovery" in w:
+        raise ValueError(
+            "packed recovery curricula are no longer supported. Use the RWM baseline for a new run."
+        )
+    if w["method"] != "rwm":
+        raise ValueError("packed motion training requires the RWM workflow")
+    if (
+        cfg["policy"]["name"] != "motion_tracking"
+        or cfg["algorithm"]["name"] != "apg_actor_critic"
+    ):
+        raise ValueError("packed requires motion_tracking and apg_actor_critic")
+    if (
+        min(
+            trainer["iterations"],
+            trainer["num_envs"],
+            trainer["save_frequency_updates"],
+            w["horizon"],
+        )
+        < 1
+        or w["eval_every"] < 0
+    ):
+        raise ValueError("Invalid packed training budget")
+    if not 0 < cfg["algorithm"]["cfg"]["gamma"] < 1:
+        raise ValueError("Expected a discount between zero and one")
+    if not (
+        0 < w["updates_per_collect"] <= 1
+        and w["buffer_steps"] >= w["prefill_steps"] >= max(10, w["wm_horizon"])
+        and min(
+            w["wm_horizon"],
+            w["wm_batches"],
+            w["wm_batch"],
+            w["norm_update_every"],
+            w["lr_decay_steps"],
+        )
+        > 0
+    ):
+        raise ValueError("Invalid packed RWM budget or replay window")

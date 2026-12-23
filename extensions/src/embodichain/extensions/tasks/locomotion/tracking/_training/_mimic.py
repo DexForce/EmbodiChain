@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""G1 and H1 sagittal augmentation and native Torch optimization for tracking."""
+"""Profile-based sagittal augmentation and native Torch optimization for tracking."""
 
 from __future__ import annotations
 
@@ -29,25 +29,11 @@ __all__: list[str] = []
 class Mirror:
     """Signed permutation for canonical states, setpoints and physical context."""
 
-    def __init__(self, names: Sequence[str], device: torch.device) -> None:
-        # G1 uses long side names and roll/yaw, H1 uses l/r and axis suffixes.
-        sides = {"left": "right", "right": "left", "l": "r", "r": "l"}
-        partners = []
-        for name in names:
-            side, sep, rest = name.partition("_")
-            partners.append(sides.get(side, side) + sep + rest)
-        self.index = torch.tensor([names.index(n) for n in partners], device=device)
-        self.sign = torch.tensor(
-            [
-                (
-                    -1.0
-                    if n.endswith(("_roll_joint", "_yaw_joint", "_x_joint", "_z_joint"))
-                    else 1.0
-                )
-                for n in names
-            ],
-            device=device,
-        )
+    def __init__(
+        self, mapping: tuple[list[int], list[float]], device: torch.device
+    ) -> None:
+        self.index = torch.tensor(mapping[0], device=device)
+        self.sign = torch.tensor(mapping[1], device=device)
         self.vector = self.sign.new_tensor([1, -1, 1])
         rotation = (self.vector[:, None] * self.vector[None, :]).flatten()
         self.root = torch.cat((self.vector, rotation, self.vector, -self.vector))

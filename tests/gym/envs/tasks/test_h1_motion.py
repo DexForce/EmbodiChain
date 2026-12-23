@@ -119,7 +119,7 @@ def _exercise(motion: str) -> None:
         torch.testing.assert_close(e.targets(e.frame)[1], torch.zeros_like(e.rest))
         # A perfect model reaches clip end in row zero only. Preserve that
         # row's last reward while suppressing the terminal value bootstrap.
-        from embodichain.extensions.tasks.locomotion.tracking._training.h1_world import (
+        from embodichain.extensions.tasks.locomotion.tracking._training.packed_rollout import (
             _Imagined,
         )
         from embodichain.extensions.models.dynamics.rwm.robot_state import (

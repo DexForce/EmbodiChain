@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""XMimic-style equivariance in EC's native G1 actor layout."""
+"""XMimic-style equivariance in the motion tracking actor layout."""
 
 from __future__ import annotations
 from typing import Any

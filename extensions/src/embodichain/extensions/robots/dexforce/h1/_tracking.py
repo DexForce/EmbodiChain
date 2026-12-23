@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from typing import NamedTuple, TYPE_CHECKING
+from typing import Any, NamedTuple, TYPE_CHECKING
 
 import numpy as np
 
@@ -110,6 +110,15 @@ def drives() -> dict[str, dict[str, float]]:
         field: {name + "_joint": getattr(d, field) for name, d in _DRIVES.items()}
         for field in ("stiffness", "damping", "armature")
     }
+
+
+def prepare_robot(robot: Any, properties: dict[str, dict[str, float]]) -> Any:
+    """Apply the calibrated virtual foot pads before building the packed model."""
+    from .motion import h1_motion_robot_cfg
+
+    return h1_motion_robot_cfg(
+        fpath=robot.fpath, foot_collision="spheres", joint_drive_props=properties
+    )
 
 
 def validate_model(model: mj.MjModel) -> None:

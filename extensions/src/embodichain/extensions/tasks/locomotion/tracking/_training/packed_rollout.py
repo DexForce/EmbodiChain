@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Measured H1 transitions, online world model fitting and imagined policy updates."""
+"""Differentiable packed transitions and graph capture for context-free worlds."""
 
 from __future__ import annotations
 
@@ -26,30 +26,23 @@ from torch import Tensor
 
 from embodichain.extensions.models.dynamics.rwm import (
     KinematicWorldModel,
-    KinematicWorldModelCfg,
     TransitionReplay,
 )
 from embodichain.extensions.models.dynamics.rwm.robot_state import (
-    pack_robot_state,
     unpack_robot_state,
 )
-from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
-    DexForceH1MotionEnv,
-    _state,
-)
-from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainerCfg
+from .._packed import PackedTrackingEnv
 from embodichain.learning.rl.env import DifferentiableRolloutSpec, DifferentiationSpec
-from .world import OnlineWorld
 
 __all__: list[str] = []
 
 
 class _Imagined:
-    """Use the physical H1 observation layout, without privileged G1 context channels."""
+    """Use the measured observation layout without privileged context channels."""
 
     def __init__(
         self,
-        env: DexForceH1MotionEnv,
+        env: PackedTrackingEnv,
         model: KinematicWorldModel,
         replay: TransitionReplay,
         horizon: int,
@@ -82,7 +75,7 @@ class _Imagined:
         for _ in range(4):
             data = self.replay.sample_starts(
                 3 * self.num_envs,
-                10,
+                e.task.cfg.history_steps,
                 fields=("state", "previous_action", "frame", "bias"),
             )
             start = data["start"]
@@ -234,122 +227,3 @@ class _Imagined:
 
     def close(self) -> None:
         """The surrounding physical environment owns the scene."""
-
-
-class WorldTraining(OnlineWorld):
-    """Fit an autoregressive RWM and optimize the actor through frozen predictions."""
-
-    def __init__(
-        self, e: DexForceH1MotionEnv, net: Any, algorithm: Any, cfg: dict, seed: int
-    ) -> None:
-        self.env, self.net, self.cfg = e, net, cfg
-        action_dim = e.single_action_space.shape[0]
-        mimic = cfg.get("mimic")
-        model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
-        options = {}
-        if mimic:
-            from embodichain.extensions.models.dynamics.rwm._structured import (
-                StructuredModel,
-                StructuredCfg,
-            )
-
-            model_type, config_type = StructuredModel, StructuredCfg
-            options = dict(hidden_norm=mimic["hidden_norm"], substeps=4)
-        self.model = model_type(
-            e.urdf,
-            config_type(
-                **options,
-                joint_names=e.names,
-                resting_position=tuple(e.rest.tolist()),
-                action_dim=action_dim,
-                context_dim=0,
-                hidden_dims=tuple(cfg["wm_hidden"]),
-                step_dt=e.step_dt,
-                amp_bfloat16=net.actor.cfg.amp_bfloat16,
-            ),
-        ).to(e.device)
-        self.setup_world(
-            cfg,
-            seed=seed,
-            context_dim=0,
-            extras={
-                "frame": (None, torch.int64),
-                "bias": (action_dim, torch.float32),
-                "previous_action": (action_dim, torch.float32),
-            },
-        )
-        self._configure_mimic(e.names, net, algorithm)
-        imagined = _Imagined(e, self.model, self.replay, cfg["horizon"])
-        if mimic:
-            imagined.num_envs = min(cfg["learning_batch"], e.num_envs)
-        imagined.graph_enabled = bool(
-            mimic and cfg.get("mimic_cuda_graph") and e.device.type == "cuda"
-        )
-        self.bind_imagination(
-            DifferentiableTrainerCfg(
-                rollout_mode="complete",
-                segment_length=cfg["horizon"],
-                deterministic_actions=True,
-                action_adjoint_max_norm=cfg["action_adjoint_max_norm"],
-            ),
-            imagined,
-            net,
-            algorithm,
-        )
-
-    @torch.no_grad()
-    def collect(self) -> int:
-        """Record the measured successor, never the next episode's reset pose."""
-        e = self.env
-        x, f, a0, bias = e.x, e.frame, e.prev, e.bias
-        obs = e.obs["policy"]
-        self.net.update_actor_normalization(obs)
-        if self.tied is not None:
-            self.tied.normalize(self.net.actor)
-        action = self.net.actor(obs)
-        noise = torch.randn_like(action) * self.cfg["action_noise"]
-        noise[: round(e.num_envs * self.cfg["deterministic_fraction"])] = 0
-        action = action + noise
-        control = (e.targets(f) - e.rest) / e.scale + action.clamp(-16, 16)
-        _, r, term, timeout, info = e.step(action)
-        self.replay.append(
-            pack_robot_state(_state(x)),
-            control,
-            pack_robot_state(_state(info["successor"])),
-            terminated=term,
-            truncated=timeout,
-            extras=dict(frame=f, previous_action=a0, bias=bias),
-        )
-        self.reward = r.mean()
-        return e.num_envs
-
-    def update(self, index: int) -> dict:
-        """Advance through the next policy boundary."""
-        if self.schedule.policy_updates + 1 != index:
-            raise ValueError("RWM schedule and policy update counters differ")
-        result = self.advance(policy_boundary=True)
-        return dict(
-            **result,
-            mean_reward=float(self.reward),
-            physical_steps=self.schedule.physical_transitions,
-            imagined_steps=self.trainer.global_step,
-            wm_updates=self.schedule.model_updates,
-        )
-
-    def state_dict(self) -> dict:
-        state = dict(
-            learner=self.learner.state_dict(),
-            replay=self.replay.state_dict(),
-            schedule=self.schedule.state_dict(),
-        )
-
-        if self.ema is not None:
-            state["ema"] = self.ema.state_dict()
-        return state
-
-    def load_state_dict(self, state: dict) -> None:
-        if self.ema is not None:
-            self.ema.load_state_dict(state["ema"])
-        self.learner.load_state_dict(state["learner"])
-        self.replay.load_state_dict(state["replay"])
-        self.schedule.load_state_dict(state["schedule"])

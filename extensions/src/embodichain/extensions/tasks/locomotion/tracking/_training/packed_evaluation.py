@@ -32,25 +32,27 @@ import torch
 from torch import Tensor
 
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
-from embodichain.extensions.robots.dexforce.h1._tracking import TRACKED_LINKS
-from embodichain.extensions.robots.dexforce.h1.retargeting import signed_turn_windows
+from embodichain.extensions.robots._motion import signed_turn_windows
 from embodichain.extensions.tasks.locomotion.tracking._task import (
     MotionTrackingCfg,
     MotionTrackingTask,
 )
-from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
-    DexForceH1MotionEnv,
+from .._packed import (
+    PackedTrackingEnv,
     _state,
 )
 
 from .drift import root_drift, summarize_drift
-from .h1_runtime import anchors, identity, load_policy, make_env
+from .evaluation import rollout, summary
+from .packed_runtime import anchors, identity, load_policy, make_env
 
 __all__: list[str] = []
 
 
-def _initial(e: DexForceH1MotionEnv, f: Tensor) -> tuple[Tensor, Tensor]:
-    idx = (f[:, None] + torch.arange(-9, 1, device=e.device)).maximum(e.lo[f, None])
+def _initial(e: PackedTrackingEnv, f: Tensor) -> tuple[Tensor, Tensor]:
+    idx = (
+        f[:, None] + torch.arange(1 - e.task.cfg.history_steps, 1, device=e.device)
+    ).maximum(e.lo[f, None])
     state = _state(e.reference[idx])
     return e.reference[f], e.task.observation(
         state, torch.zeros_like(state["q"]), torch.zeros_like(e.rest)
@@ -58,7 +60,7 @@ def _initial(e: DexForceH1MotionEnv, f: Tensor) -> tuple[Tensor, Tensor]:
 
 
 def _roll(
-    e: DexForceH1MotionEnv,
+    e: PackedTrackingEnv,
     actor: Any,
     starts: list[int],
     lengths: list[int],
@@ -78,8 +80,9 @@ def _roll(
         xs[0] = x[:count]
         actions = x.new_empty((max(lengths) - 1, count, *e.single_action_space.shape))
     bad = torch.zeros_like(active)
-    for t in range(max(lengths) - 1):
-        a = actor(e.observe(_state(x), f, h, actor_only=True))
+
+    def advance(step: int, a: Tensor, active: Tensor) -> Tensor:
+        nonlocal x, h, f, bad, valid
         nx, ok = e.advance(x, f, a)
         ok = ok & nx.isfinite().all(1) & a.isfinite().all(1)
         bad |= active & ~ok
@@ -91,18 +94,25 @@ def _roll(
         f = torch.where(good, nf, f)
         proprio = e.task.observation(_state(x), a, torch.zeros_like(e.rest))
         h = torch.cat((h[:, 1:], proprio[:, None]), 1)
-        active = good & (f < end)
         if record:
-            xs[t + 1] = x[:count]
-            actions[t] = a[:count]
-        if t % 64 == 63 and not active.any():
-            break
+            xs[step] = x[:count]
+            actions[step - 1] = a[:count]
+        return good & (f < end)
+
+    rollout(
+        actor,
+        lambda: e.observe(_state(x), f, h, actor_only=True),
+        advance,
+        active,
+        max(lengths) - 1,
+        check_every=64,
+    )
     if bad.any():
-        raise FloatingPointError("Non-finite H1 rollout or contacts")
+        raise FloatingPointError("Non-finite packed rollout or contacts")
     return valid[:count].tolist(), xs if record else None, actions if record else None
 
 
-def _hard_cases(e: DexForceH1MotionEnv, actor: Any) -> list[int]:
+def _hard_cases(e: PackedTrackingEnv, actor: Any) -> list[int]:
     jobs = [
         (s + f + d, 101 - d)
         for i, f in anchors(e)
@@ -117,20 +127,21 @@ def _hard_cases(e: DexForceH1MotionEnv, actor: Any) -> list[int]:
     return np.asarray(hits, dtype=int).reshape(-1, 9).sum(1).tolist()
 
 
-def _contact_metrics(e: DexForceH1MotionEnv, links: Any) -> tuple[Tensor, float]:
-    head = e.kin.link_names.index("head_y_link")
+def _contact_metrics(e: PackedTrackingEnv, links: Any) -> tuple[Tensor, float]:
+    profile = e.profile
+    head = e.kin.link_names.index(profile.head)
+    x_offset, z_offset, radius, extent = profile.head_geometry
     z = links.rotation[:, head, 2]
     gap = (
         links.position[:, head, 2]
-        + z[:, 0] * 0.0105
-        + z[:, 2] * 0.0563
-        - 0.08
-        - 0.006 * z[:, 0].abs()
+        + z[:, 0] * x_offset
+        + z[:, 2] * z_offset
+        - radius
+        - extent * z[:, 0].abs()
     )
     speed = []
     near = []
-    for side in "lr":
-        name = f"{side}_ankle_x_link"
+    for name in profile.feet:
         j = e.kin.link_names.index(name)
         ids = np.flatnonzero(e.model.geom_bodyid == e.model.body("arena_0_" + name).id)
         centers = e.rest.new_tensor(e.model.geom_pos[ids])
@@ -165,33 +176,34 @@ def _turn_scores(actual: np.ndarray, reference: np.ndarray) -> list[dict]:
 
 
 def _metrics(
-    e: DexForceH1MotionEnv,
+    e: PackedTrackingEnv,
     original: MotionTrackingTask,
     x: Tensor,
     ref: Tensor,
     a: Tensor,
 ) -> dict:
     s, r = _state(x), _state(ref[: len(x)])
-    gap, slip = _contact_metrics(e, e.task.links(s))
+    gap, slip = _contact_metrics(e, e.task.links(s)) if e.profile.head else (None, None)
     rot = e.task._angle_squared(s["rot"].transpose(-1, -2) @ r["rot"])
-    score = g1 = 0.0
+    score = task_return = 0.0
     if len(x) > 1:
         post, expected = _state(x[1:]), _state(ref[1 : len(x)])
         prev = torch.cat((torch.zeros_like(a[:1]), a[:-1]))
         official, _ = e.task.reward(post, expected, a, prev)
-        g1 = float(official.sum() / ((len(ref) - 1) * e.task.max_step_reward))
-        base, _ = original.reward(post, expected, a, prev)
-        av = (post["w"] - expected["w"]).square().sum(-1)
-        je = (post["q"] - expected["q"]).square().mean(-1)
-        total = base + e.step_dt * (
-            0.65 * torch.exp(-av / 6)
-            + 0.35 * torch.exp(-je / 0.06)
-            - 2 * torch.relu((0.04 - gap[1:]) / 0.04).square()
-            - 0.001 * a.square().mean(-1)
-        )
-        score = float(
-            total.sum() / ((len(ref) - 1) * (original.max_step_reward + e.step_dt))
-        )
+        task_return = float(official.sum() / ((len(ref) - 1) * e.task.max_step_reward))
+        if gap is not None:
+            base, _ = original.reward(post, expected, a, prev)
+            av = (post["w"] - expected["w"]).square().sum(-1)
+            je = (post["q"] - expected["q"]).square().mean(-1)
+            total = base + e.step_dt * (
+                0.65 * torch.exp(-av / 6)
+                + 0.35 * torch.exp(-je / 0.06)
+                - 2 * torch.relu((0.04 - gap[1:]) / 0.04).square()
+                - 0.001 * a.square().mean(-1)
+            )
+            score = float(
+                total.sum() / ((len(ref) - 1) * (original.max_step_reward + e.step_dt))
+            )
     actual, expected = x.cpu().numpy(), ref.cpu().numpy()
     return dict(
         frames=len(ref),
@@ -202,11 +214,11 @@ def _metrics(
         root_rmse_m=float((s["pos"] - r["pos"]).square().sum(-1).mean().sqrt()),
         joint_rmse_rad=float((s["q"] - r["q"]).square().mean().sqrt()),
         rot_rmse_deg=float(rot.mean().sqrt().rad2deg()),
-        normalized_return=score,
-        g1_style_return=g1,
+        normalized_return=score if gap is not None else task_return,
+        g1_style_return=task_return,
         slip_mps=slip,
-        head_contact_frames=int((gap < 0).sum()),
-        min_head_gap_m=float(gap.min()),
+        head_contact_frames=int((gap < 0).sum()) if gap is not None else None,
+        min_head_gap_m=float(gap.min()) if gap is not None else None,
         turns=_turn_scores(actual, expected),
         **root_drift(actual[:, :3] - expected[: len(x), :3], e.step_dt),
     )
@@ -214,31 +226,32 @@ def _metrics(
 
 def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
     events = [ev for r in rows for ev in r["turns"]]
+    contacts = rows[0]["head_contact_frames"] is not None
     avg = lambda k: float(np.mean([r[k] for r in rows]))
     s = dict(
-        clips=len(rows),
-        complete=sum(r["complete"] for r in rows),
-        complete_under_50cm=sum(
-            r["complete"] and r["root_rmse_m"] <= 0.5 for r in rows
+        **summary(
+            rows,
+            complete=[r["complete"] for r in rows],
+            roots=[r["root_rmse_m"] for r in rows],
+            coverage=[r["coverage"] for r in rows],
+            invalid=0,
         ),
-        **summarize_drift(rows),
-        coverage=avg("coverage"),
         worst_clip=min(rows, key=lambda r: (r["coverage"], -r["root_rmse_m"]))["name"],
         turns=len(events),
         reached=sum(t["actual"] is not None for t in events),
         passed=sum(t["passed"] for t in events),
         solved=sum(n >= 8 for n in hits),
         anchors=len(hits),
-        head=sum(r["head_contact_frames"] for r in rows),
-        invalid=0,
+        head=sum(r["head_contact_frames"] for r in rows) if contacts else None,
         root=avg("root_rmse_m"),
         worst_root=max(r["root_rmse_m"] for r in rows),
         joint=avg("joint_rmse_rad"),
         rotation=avg("rot_rmse_deg"),
-        slip=avg("slip_mps"),
-        reward=avg("normalized_return"),
+        slip=avg("slip_mps") if contacts else None,
         g1_style_return=avg("g1_style_return"),
     )
+    if not contacts:
+        return s
     s["qualified"] = bool(
         full
         and s["complete"] == s["clips"] == 40
@@ -256,7 +269,7 @@ def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
 
 @torch.no_grad()
 def evaluate(
-    e: DexForceH1MotionEnv,
+    e: PackedTrackingEnv,
     net: Any,
     *,
     cap: int | None = None,
@@ -274,14 +287,14 @@ def evaluate(
         e.scale,
         e.kin.position_limits,
         torch.ones_like(e.rest),
-        TRACKED_LINKS,
+        e.profile.tracked_links,
         MotionTrackingCfg(reward_weights=(1.0, 1.0, 1.0, 1.0, 0.5, 0.65, -0.002, -1.5)),
     )
     starts = e.motion.starts.tolist()
     lengths = e.motion.lengths.tolist()
     if record:
         dims = (max(min(n, cap or n) for n in lengths), len(starts))
-        actual = np.zeros((*dims, 80), np.float32)
+        actual = np.zeros((*dims, 18 + 2 * e.task.dof), np.float32)
         target = np.zeros_like(actual)
         active = np.zeros(dims, bool)
     rows = []
@@ -315,11 +328,11 @@ def evaluate(
             dt=e.step_dt,
             names=e.motion.names,
             joint_names=e.names,
-            tracked_link_names=TRACKED_LINKS,
-            robot="DexforceH1",
+            tracked_link_names=e.profile.tracked_links,
+            robot=e.profile.robot,
         )
     return dict(
-        metrics=_summary(rows, hits, full=cap is None),
+        metrics=_summary(rows, hits, full=cap is None and bool(e.profile.head)),
         clips=rows,
         anchor_passes=hits,
         cap=cap,
@@ -367,7 +380,7 @@ def main() -> None:
             cmd = [
                 sys.executable,
                 "-m",
-                __package__ + ".evaluate_h1",
+                __package__ + ".packed_evaluation",
                 str(args.checkpoint),
                 "--runs",
                 "1",

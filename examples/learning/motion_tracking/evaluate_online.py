@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from embodichain.extensions.tasks.locomotion.tracking._training.evaluate_g1 import main
+from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import main
 
 __all__: list[str] = []
 

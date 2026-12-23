@@ -1,0 +1,60 @@
+calibrated: true
+motion_path: LAFAN1H1/motion.npz
+robot: DexforceH1
+root: torso_link
+torso: torso_link
+head: head_y_link
+feet:
+- l_ankle_x_link
+- r_ankle_x_link
+head_geometry:
+- 0.0105
+- 0.0563
+- 0.08
+- 0.006
+anchors: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/h1_motion/anchors.json
+mirror_pairs:
+- - l_shoulder_y_joint
+  - r_shoulder_y_joint
+- - l_shoulder_x_joint
+  - r_shoulder_x_joint
+- - l_shoulder_z_joint
+  - r_shoulder_z_joint
+- - l_elbow_y_joint
+  - r_elbow_y_joint
+- - l_wrist_x_joint
+  - r_wrist_x_joint
+- - l_wrist_y_joint
+  - r_wrist_y_joint
+- - l_wrist_z_joint
+  - r_wrist_z_joint
+- - l_hip_y_joint
+  - r_hip_y_joint
+- - l_hip_x_joint
+  - r_hip_x_joint
+- - l_hip_z_joint
+  - r_hip_z_joint
+- - l_knee_y_joint
+  - r_knee_y_joint
+- - l_ankle_y_joint
+  - r_ankle_y_joint
+- - l_ankle_x_joint
+  - r_ankle_x_joint
+negated_joints:
+- head_z_joint
+- l_shoulder_x_joint
+- l_shoulder_z_joint
+- l_wrist_x_joint
+- l_wrist_z_joint
+- r_shoulder_x_joint
+- r_shoulder_z_joint
+- r_wrist_x_joint
+- r_wrist_z_joint
+- waist_x_joint
+- waist_z_joint
+- l_hip_x_joint
+- l_hip_z_joint
+- l_ankle_x_joint
+- r_hip_x_joint
+- r_hip_z_joint
+- r_ankle_x_joint

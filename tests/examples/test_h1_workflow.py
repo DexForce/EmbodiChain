@@ -37,7 +37,11 @@ from examples.learning.motion_tracking import (
     replay,
     train_h1,
 )
-from examples.learning.motion_tracking._h1_runtime import CONFIG, anchors
+from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
+    CONFIG,
+    anchors,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training.presets import compose
 
 
 @pytest.mark.parametrize("h1", [False, True])
@@ -157,7 +161,7 @@ def test_h1_onnx_clip_memory_and_preview(tmp_path: Path, monkeypatch) -> None:
 
 @pytest.mark.parametrize("recipe", train_h1._RECIPES)
 def test_packaged_recipes(recipe: str) -> None:
-    cfg = load_config(f"{CONFIG}/agents/{recipe}.yaml")
+    cfg = compose(load_config(f"{CONFIG}/agents/{recipe}.yaml"), Path.cwd())
     assert set(cfg) == {"trainer", "policy", "algorithm"}
     train_h1._validate(cfg)
     scene = load_config(cfg["trainer"]["gym_config"])
@@ -165,9 +169,17 @@ def test_packaged_recipes(recipe: str) -> None:
     physics = scene["physics_config"]
     assert not physics["requires_grad"]
     assert "adjoint" not in physics["solver_cfg"]
-    assert cfg["policy"]["cfg"]["action_dim"] == 31
+    if recipe == "model_based_full":
+        assert cfg["policy"]["cfg"]["action_dim"] == 31
+    else:
+        assert "action_dim" not in cfg["policy"]["cfg"]
     assert cfg["trainer"]["num_envs"] == 4096
-    assert cfg["trainer"]["iterations"] == 10_000
+    assert (
+        cfg["trainer"]["iterations"]
+        == {"model_based_full": 10_000, "blinkmimic": 24_000, "xmimic_v2": 18_000}[
+            recipe
+        ]
+    )
     assert cfg["trainer"]["workflow"]["wm_cuda_graph"] is True
 
 
@@ -177,7 +189,7 @@ def test_packaged_recipes(recipe: str) -> None:
 def test_retired_h1_configs_do_not_fall_back_to_baseline(override: dict) -> None:
     cfg = load_config(f"{CONFIG}/agents/model_based_full.yaml")
     cfg["trainer"]["workflow"].update(override)
-    with pytest.raises(ValueError, match="H1"):
+    with pytest.raises(ValueError, match="packed"):
         train_h1._validate(cfg)
 
 
@@ -186,7 +198,9 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
         names=("dance1_subject1", "fallAndGetUp1_subject1"),
         lengths=torch.tensor([6574, 8411]),
     )
-    e = SimpleNamespace(motion=motion)
+    from embodichain.extensions.robots._motion import load_tracking_profile
+
+    e = SimpleNamespace(motion=motion, profile=load_tracking_profile("dexforce/h1"))
     assert len(anchors(e)) == 14
     motion.lengths[1] -= 1
     assert anchors(e) == [(0, 5360), (0, 5806)]
@@ -300,25 +314,32 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
-    from examples.learning.motion_tracking._h1_runtime import make_env, load_policy
+    from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
+        load_policy,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        MotionTraining,
+    )
+
+    import math
 
     root = Path(directory)
     for name in train_h1._RECIPES:
-        cfg = load_config(f"{CONFIG}/agents/{name}.yaml")
+        cfg = compose(load_config(f"{CONFIG}/agents/{name}.yaml"), root)
         cfg["trainer"]["num_envs"] = 8
         flow = cfg["trainer"]["workflow"]
         flow["horizon"] = 4
         flow.update(
             wm_horizon=2,
             wm_batch=8,
-            wm_hidden=[32],
+            wm_hidden=[32, 32],
             wm_batches=4,
             prefill_steps=16,
             buffer_steps=32,
         )
         cfg["policy"]["cfg"].update(
-            encoder_hidden=[32],
-            decoder_hidden=[32],
+            encoder_hidden=[32, 32],
+            decoder_hidden=[32, 32],
             critic_hidden=[32],
             amp_bfloat16=False,
         )
@@ -330,34 +351,36 @@ def _train_and_resume(directory: str) -> None:
         path = root / "preview.json"
         path.write_text(json.dumps(gym))
         cfg["trainer"]["gym_config"] = str(path)
-        e = make_env(
-            8, motion=root / "motion.npz", evaluation=True, gym_config=str(path)
-        )
+        cfg["trainer"]["motion"] = str(root / "motion.npz")
+        run = MotionTraining(cfg, root)
+        e = run.env
         try:
-            run = train_h1._Run(e, cfg)
-            run.initialize()
-            before = run.net.actor.decoder[-1].weight.detach().clone()
+            before = run.policy.actor.decoder[-1].weight.detach().clone()
             first = run.update()
-            assert run.world.learner._graph.is_captured
-            assert not torch.equal(before, run.net.actor.decoder[-1].weight)
-            assert first["physical_steps"] == 19 * 8
+            assert run.learner._graph.is_captured
+            assert not torch.equal(before, run.policy.actor.decoder[-1].weight)
+            assert (
+                first["physical_steps"]
+                == (16 + math.ceil(1 / flow["updates_per_collect"])) * 8
+            )
             assert first["imagined_steps"] == 4 * 8
             cursor = e.frame.clone()
             assert run.snapshot()["h1"]["actor_goal"] == "reference_displacement_v1"
             run.checkpoint(root / "latest.pt")
             e.reset()
-            resumed = train_h1._Run(e, cfg)
-            resumed.restore(root / "latest.pt")
+            saved = run.policy.actor.decoder[-1].weight.detach().clone()
+            size = run.replay.size
+            run.close()
+            resumed = MotionTraining(cfg, root, resume=root / "latest.pt")
+            e = resumed.env
             assert resumed.index == 1 and torch.equal(cursor, e.frame)
-            torch.testing.assert_close(
-                run.net.actor.decoder[-1].weight, resumed.net.actor.decoder[-1].weight
-            )
-            assert resumed.world.schedule.policy_updates == 1
-            assert resumed.world.replay.size == run.world.replay.size
-            assert resumed.world.learner.num_updates == 4
+            torch.testing.assert_close(saved, resumed.policy.actor.decoder[-1].weight)
+            assert resumed.schedule.policy_updates == 1
+            assert resumed.replay.size == size
+            assert resumed.learner.num_updates == 4
             second = resumed.update()
-            assert resumed.world.learner.num_updates == 8
-            assert resumed.world.learner._graph.is_captured
+            assert resumed.learner.num_updates == 8
+            assert resumed.learner._graph.is_captured
             assert (
                 resumed.index == 2
                 and second["physical_steps"] > first["physical_steps"]

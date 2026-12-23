@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Forward-only physical sampling for H1's learned world model."""
+"""Forward-only physical sampling for packed tracking states."""
 
 from __future__ import annotations
 
@@ -24,8 +24,6 @@ import mujoco_warp as mjw
 import torch
 from torch import Tensor
 import warp as wp
-
-from embodichain.extensions.robots.dexforce.h1 import _tracking as profile
 
 __all__: list[str] = []
 
@@ -56,14 +54,18 @@ class ForwardDynamics:
     checkpoint restore. No history or output tensor aliases the scratch buffers.
     """
 
-    def __init__(self, solver: Any, device: torch.device) -> None:
+    def __init__(
+        self, solver: Any, device: torch.device, *, dt: float, substeps: int
+    ) -> None:
         self.device = device
+        self.nq = solver.mj_model.nq
+        self.substeps = substeps
         self.model = solver.mjw_model
         template = solver.mjw_data
         self.stream = wp.stream_from_torch(torch.cuda.Stream(device=device))
         with wp.ScopedStream(self.stream):
             # Newton normally sets the GPU timestep on its first live scene update.
-            self.model.opt.timestep.fill_(profile.PHYSICS_DT)
+            self.model.opt.timestep.fill_(dt)
             self.data = mjw.make_data(
                 solver.mj_model,
                 nworld=template.nworld,
@@ -111,14 +113,14 @@ class ForwardDynamics:
                 ) as capture:
                     self._substep()
                 self.graph = capture.graph
-        self.qpos.copy_(x[:, : profile.NQ])
-        self.qvel.copy_(x[:, profile.NQ :])
+        self.qpos.copy_(x[:, : self.nq])
+        self.qvel.copy_(x[:, self.nq :])
         self.ctrl.copy_(control)
         stream = wp.stream_from_torch(torch.cuda.current_stream(self.device))
         with wp.ScopedStream(stream):
             self.invalid.zero_()
             self.data.overflow.zero_()
-            for _ in range(profile.STEPS_PER_CONTROL):
+            for _ in range(self.substeps):
                 wp.capture_launch(self.graph, stream=stream)
         ok = (self._invalid == 0) & (self._overflow == 0)
         return torch.cat((self.qpos, self.qvel), dim=1), ok

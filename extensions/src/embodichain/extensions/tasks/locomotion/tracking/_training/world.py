@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from copy import deepcopy
 import math
 import time
@@ -79,7 +79,7 @@ class _GraphWorldLearner(SupervisedLearner):
     _graph: CUDAGraphCallable | None = None
 
     def __getstate__(self) -> dict[str, Any]:
-        # G1 validates checkpoints on a deep copy. Streams and graphs belong
+        # Managed scenes validate checkpoints on a deep copy. Streams and graphs belong
         # to the live model and must never follow a copy or a checkpoint.
         return {**vars(self), "_graph": None}
 
@@ -213,9 +213,7 @@ class OnlineWorld(ABC):
             )
         )
 
-    def _configure_mimic(
-        self, joint_names: Sequence[str], policy: Any, algorithm: Any
-    ) -> None:
+    def _configure_mimic(self, policy: Any, algorithm: Any) -> None:
         """Install the compact preset before the trainer records optimizer rates."""
         config = self.world_config
         device = self.env.device
@@ -226,7 +224,7 @@ class OnlineWorld(ABC):
         if mimic:
             from ._mimic import HiddenMuon, Mirror
 
-            self.mirror = Mirror(joint_names, device)
+            self.mirror = Mirror(self.env.profile.reflection(), device)
             self.learner.optimizer = HiddenMuon(
                 [self.model.net], config["wm_learning_rate"], (0.9, 0.95)
             )
@@ -296,7 +294,7 @@ class OnlineWorld(ABC):
         ...
 
     def initialize_world(self) -> None:
-        """Refill once on G1 resume and skip prefill when H1 restores its replay."""
+        """Refill only if the restored checkpoint did not include a full prefill."""
         while self.replay.size < self.world_config["prefill_steps"]:
             self.schedule.collect(self.collect, prefill=True)
 

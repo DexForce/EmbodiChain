@@ -199,6 +199,7 @@ def test_g1_untagged_ppo_and_strided_preview() -> None:
 
     task, state = task_and_state()
     legacy = G1MotionCfg._from_options({"observation_noise": False})
+    assert legacy.motion_path == "LAFAN1G1/motion.npz"
     task.reference_displacement = legacy.reference_displacement
     shifted = dict(state, pos=state["pos"] + 1)
     preview = {key: value[:, None] for key, value in state.items()}

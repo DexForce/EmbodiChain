@@ -60,6 +60,15 @@ policy performance.
 
 ## Online motion learning
 
+`tracking/motion_tracking.py` registers `MotionTrackingRL-v1`. Pair one deployment
+in `configs/tasks/locomotion/tracking/motion_tracking/` with one algorithm from
+its `agents/` directory. The deployment chooses a robot-owned
+`robots/<vendor>/<model>/tracking.yaml` profile and a state layout.
+`_scene.py` owns manager state and `_packed.py` owns forward-only state.
+Both emit pre-reset measurements in model coordinates. Read
+`robots/_motion.py` for drive calibration, joint order and signed symmetry.
+The original G1 and H1 environment IDs remain aliases with default profiles.
+
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.
@@ -85,7 +94,7 @@ and untagged G1 PPO Gym snapshots. Shared task options `future_offsets` and
 The H1 checkpoint binds nondefault settings to its identity. At the last
 clip frame H1 imagination retains reward and clears continuation.
 `_training/drift.py` owns the [drift metrics](../../../docs/source/overview/rl/model_based.md#measuring-drift)
-used by both physical RWM evaluators.
+used by the shared physical RWM evaluator.
 
 The G1/SuperMimic composition keeps `trainer / policy / algorithm` blocks and a task-owned
 `workflow` block. `trainer.learning_env` resolves `MotionTrackingModelRL` through
@@ -101,10 +110,13 @@ physical allocation.
 The tracking package registers its `motion_tracking` workflow for `train-rl`
 and `eval-policy`. See
 `extensions/src/embodichain/extensions/tasks/locomotion/tracking/_training/`.
-`workflow.py` resolves recipes and budgets. `world.py` composes
+`presets.py` expands algorithm selectors and `workflow.py` resolves budgets.
+`session.py` owns collection and learning for both layouts. `artifacts.py`
+preserves both checkpoint formats. `evaluation.py` shares clip masks, inference
+and metric reduction while the state drivers retain their own terminal frame
+conventions. `world.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
-`DifferentiableTrainer.update_once()`. The robot adapters own measured
-transitions and imagination. For CUDA fitting, `wm_cuda_graph` selects
+`DifferentiableTrainer.update_once()`. For CUDA fitting, `wm_cuda_graph` selects
 `_GraphWorldLearner` in `world.py`. It captures the complete-window loss
 and parameter gradients with `CUDAGraphCallable`. Capture uses its own cuBLAS
 workspace because compiled policy recording can release eager workspaces
@@ -140,7 +152,7 @@ Physical collection starts its own CUDA graph step before copying measured data
 into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
-The compact G1 and H1 presets use `workflow.mimic` and `trainer.workflow.mimic`, respectively. The structured
+The expanded recipes keep `workflow.mimic` for scenes and `trainer.workflow.mimic` for packed layouts. The structured
 model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
 the root/joint feature prefix. Its loss uses full increment statistics.
 `_training/_mimic.py` owns whole-window reflection and hidden-matrix Muon.
@@ -188,7 +200,7 @@ H1 counts policy updates. Its compact presets save EMA policies by physical
 collection step and score them outside training. `world.py` shares the mirror,
 optimizers, EMA and complete-window selection. `mimic_cuda_graph` captures
 fixed-size gathers and optimizer work, plus the H1 model rollout in
-`h1_world.py`. For budgets, timing and snapshot selection see the
+`packed_rollout.py`. For budgets, timing and snapshot selection see the
 [comparison guide](../../../examples/learning/motion_tracking/README.md#reproduce-the-g1-and-h1-comparison).
 See the [H1 workflow](../../../examples/learning/motion_tracking/README.md#train-and-evaluate-dexforce-h1).
 

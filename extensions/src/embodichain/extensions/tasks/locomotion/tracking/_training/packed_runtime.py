@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""H1 environment construction, artifact identity and policy loading."""
+"""Packed environment construction, artifact identity and policy loading."""
 
 from __future__ import annotations
 
@@ -25,8 +25,9 @@ from pathlib import Path
 import torch
 from embodichain.extensions.models.policy.motion_tracking import MotionTrackingPolicy
 from embodichain.extensions.tasks.locomotion.tracking._task import MotionTrackingCfg
-from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
-    DexForceH1MotionEnv,
+from .. import h1_motion  # Register the legacy environment ID.
+from .._packed import (
+    PackedTrackingEnv,
     _state,
 )
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
@@ -47,11 +48,14 @@ def make_env(
     seed: int = 0,
     evaluation: bool = False,
     gym_config: str = CONFIG + "/env.dexuni.yaml",
-) -> DexForceH1MotionEnv:
+) -> PackedTrackingEnv:
     """Load the same deployment in the training and independent evaluation workers."""
     config = load_config(gym_config)
-    if config["id"] != "DexForceH1MotionRL-v1" or num_envs < 1:
-        raise ValueError("Expected a positive batch and the H1 motion task")
+    if (
+        config["id"] not in ("DexForceH1MotionRL-v1", "MotionTrackingRL-v1")
+        or num_envs < 1
+    ):
+        raise ValueError("Expected a positive batch and a packed motion task")
     options = config["env"]["extensions"]["motion_tracking"]
     if clips is not None:
         options["clips"] = clips
@@ -67,9 +71,11 @@ def make_env(
     return build_env(config["id"], base_env_cfg=cfg)
 
 
-def anchors(e: DexForceH1MotionEnv) -> list[tuple[int, int]]:
+def anchors(e: PackedTrackingEnv) -> list[tuple[int, int]]:
     """Return applicable hard starts in local frame numbers for this clip layout."""
-    bank = json.loads(resolve_config_path(CONFIG + "/anchors.json").read_text())
+    if not e.profile.anchors:
+        return []
+    bank = json.loads(resolve_config_path(e.profile.anchors).read_text())
     return [
         (i, f)
         for i, (key, n) in enumerate(
@@ -92,7 +98,7 @@ def reference_displacement(saved: dict) -> bool:
     return mode == _REFERENCE_GOAL
 
 
-def identity(e: DexForceH1MotionEnv) -> dict:
+def identity(e: PackedTrackingEnv) -> dict:
     """Bind artifacts to motion content, ordered joints, actuator and geometry arrays."""
     digest = hashlib.sha256()
     for field in (
@@ -144,7 +150,7 @@ def identity(e: DexForceH1MotionEnv) -> dict:
     return result
 
 
-def load_policy(e: DexForceH1MotionEnv, path: Path) -> MotionTrackingPolicy:
+def load_policy(e: PackedTrackingEnv, path: Path) -> MotionTrackingPolicy:
     """Accept a policy snapshot or a complete H1 training checkpoint."""
     ck = torch.load(path, map_location="cpu", weights_only=True)
     state = dict(ck["policy"])

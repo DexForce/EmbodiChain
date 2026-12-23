@@ -1,0 +1,10 @@
+task_key: motion_tracking
+title: Reference Motion Tracking
+summary: Track retargeted motions with configurable floating robots.
+tags: [locomotion, reinforcement_learning]
+default_deployment: g1
+deployments:
+  g1:
+    config: env.g1.newton.yaml
+  h1:
+    config: env.h1.dexuni.yaml

@@ -119,9 +119,9 @@ def main() -> None:
         "--weights",
         type=Path,
         default=Path(
-            files(
-                "embodichain.extensions.tasks.locomotion.tracking._training"
-            ).joinpath("world_model_weights.yaml")
+            files("embodichain.extensions.robots.unitree.g1").joinpath(
+                "world_model_weights.yaml"
+            )
         ),
     )
     parser.add_argument("--seed", type=int, default=0)

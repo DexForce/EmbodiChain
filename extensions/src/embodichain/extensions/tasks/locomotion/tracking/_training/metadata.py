@@ -19,7 +19,9 @@
 from __future__ import annotations
 
 import csv
-from datetime import datetime
+from datetime import datetime, timezone
+import time
+import resource
 import io
 import json
 import os
@@ -216,3 +218,72 @@ def write_run_metadata(
         json.dump(result, stream, indent=2)
         stream.write("\n")
     return path
+
+
+class TrainingLog:
+    """Report invocation-scoped resource peaks and synchronized collection metrics."""
+
+    def resource_usage(self) -> dict[str, int | None]:
+        """Sample device-wide usage and this process's Torch/native GPU allocation."""
+        free, total = torch.cuda.mem_get_info(self.env.device)
+        process_bytes = None
+        try:
+            output = subprocess.check_output(
+                [
+                    "nvidia-smi",
+                    "--query-compute-apps=pid,used_gpu_memory",
+                    "--format=csv,noheader,nounits",
+                ],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+            values = [
+                int(memory.strip()) * 1024**2
+                for pid, memory in (line.split(",", 1) for line in output.splitlines())
+                if int(pid.strip()) == os.getpid() and memory.strip().isdigit()
+            ]
+            if values:
+                process_bytes = sum(values)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        self.sampled_peak_process_gpu_bytes = max(
+            self.sampled_peak_process_gpu_bytes, process_bytes or 0
+        )
+        self.sampled_peak_device_used_bytes = max(
+            self.sampled_peak_device_used_bytes, total - free
+        )
+        return {
+            "process_gpu_used_bytes": process_bytes,
+            "device_used_bytes": total - free,
+            "process_peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            * 1024,
+        }
+
+    def record(self, phase: str, metrics: dict[str, Any]) -> None:
+        log_resources = (
+            phase != "online"
+            or self.schedule.iterations % self.workflow["log_every"] == 0
+        )
+        record = {
+            "phase": phase,
+            "kind": self.workflow["kind"],
+            "invocation_started_at": self.invocation_started_at,
+            "environment_metadata": self.environment_metadata,
+            "iteration": self.schedule.iterations,
+            "counters": self.schedule.state_dict(),
+            "imagined_transitions": self.trainer.global_step,
+            "phase_seconds": dict(self.phase_times),
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "invocation_seconds": time.perf_counter() - self.invocation_started,
+            **metrics,
+        }
+        if log_resources:
+            record["resources"] = self.resource_usage()
+        if self._stream is None:
+            with (self.output / "metrics.jsonl").open("a") as stream:
+                print(json.dumps(record, allow_nan=False), file=stream)
+        else:
+            print(json.dumps(record, allow_nan=False), file=self._stream, flush=True)
+        if log_resources:
+            print(json.dumps(record), flush=True)

@@ -148,6 +148,11 @@ class MotionTrackingTask:
         )
 
     @property
+    def feature_dim(self) -> int:
+        """Heading features, joint coordinates and moving link positions/velocities."""
+        return 13 + 2 * self.dof + 6 * self.moving.numel()
+
+    @property
     def observation_dim(self) -> int:
         """One proprioceptive frame's feature count."""
         return (

@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from copy import deepcopy
 from pathlib import Path
 from typing import Any
 import argparse
@@ -93,21 +92,23 @@ def _prepare(
             or min(w["iterations"], w["num_envs"], trainer["num_envs"], w["log_every"])
             < 1
         ):
-            raise ValueError("Invalid G1 collection schedule")
+            raise ValueError("Invalid collection schedule")
         if updates is None:
             return w["iterations"]
         target = math.ceil(updates / w["utd"] - 1e-12)
         if target > w["iterations"] or math.floor(target * w["utd"] + 1e-12) != updates:
             raise ValueError(
-                "Requested update is outside the G1 collection budget or between collection boundaries"
+                "Requested update is outside the physical collection budget or between collection boundaries"
             )
         return target
 
-    from .h1 import _validate
+    from .config import validate_packed
 
-    _validate(recipe)
+    validate_packed(recipe)
     if wm_checkpoint is not None:
-        raise ValueError("H1 expects a gym_config and does not support --wm-checkpoint")
+        raise ValueError(
+            "Packed tracking expects a gym_config and does not support --wm-checkpoint"
+        )
     if updates is not None and updates > trainer["iterations"]:
         raise ValueError("--updates exceeds the configured budget")
     if eval_cap is not None:
@@ -136,7 +137,9 @@ def train(
     """Route a motion recipe and retain one writer for the lifetime of the run."""
     import fcntl
 
-    recipe = deepcopy(config)
+    from .presets import compose
+
+    recipe = compose(config, config_path.resolve().parent)
     target = _prepare(
         recipe,
         config_path.resolve().parent,
@@ -163,33 +166,24 @@ def train(
             raise ValueError(
                 "This output directory already has an active training process"
             ) from exc
-        if "workflow" in recipe:
-            from .g1 import MotionTraining
+        from .session import MotionTraining
 
-            session = MotionTraining(recipe, directory, resume=resume)
-            try:
-                if not resume and recipe["workflow"].get("wm_checkpoint"):
-                    state = torch.load(
-                        recipe["workflow"]["wm_checkpoint"],
-                        map_location=session.env.device,
-                        weights_only=True,
-                    )
-                    learner = state["learner"] if "learner" in state else state["model"]
-                    session.model.load_state_dict(learner["model"])
-                (directory / "config.yaml").write_text(
-                    yaml.safe_dump(recipe, sort_keys=False)
+        session = MotionTraining(recipe, directory, resume=resume)
+        try:
+            if not resume and recipe.get("workflow", {}).get("wm_checkpoint"):
+                state = torch.load(
+                    recipe["workflow"]["wm_checkpoint"],
+                    map_location=session.env.device,
+                    weights_only=True,
                 )
-                return session.run(cap=eval_cap, target=target)
-            finally:
-                session.close()
-        from . import h1
-
-        return h1.train(
-            recipe,
-            directory,
-            resume=resume,
-            updates=target,
-        )
+                learner = state["learner"] if "learner" in state else state["model"]
+                session.model.load_state_dict(learner["model"])
+            (directory / "config.yaml").write_text(
+                yaml.safe_dump(recipe, sort_keys=False)
+            )
+            return session.run(cap=eval_cap, target=target)
+        finally:
+            session.close()
 
 
 def evaluate_checkpoint(
@@ -234,43 +228,21 @@ def evaluate_checkpoint(
     steps = args.control_steps
     if steps is not None and steps < 1:
         raise ValueError("--control-steps must be positive")
-    if "learning_env" in recipe["trainer"]:
-        from . import evaluate_g1
+    from .evaluation import evaluate
 
-        if args.num_envs is not None:
-            raise ValueError(
-                "G1 evaluation allocates one environment per reference clip"
-            )
-        output.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=output) as tmp:
-            report = evaluate_g1.evaluate(
-                checkpoint, Path(tmp) / "evaluation.json", max_steps=steps
-            )
-            if pretrained is not None:
-                report["pretrained"] = dict(pretrained)
-            path = write_evaluation_report(output, report)
-            (Path(tmp) / report["environment_metadata"]).rename(
-                path.parent / report["environment_metadata"]
-            )
-            return path
-    from .h1_runtime import make_env, load_policy
-    from .evaluate_h1 import evaluate
-
-    trainer = recipe["trainer"]
-    e = make_env(
-        64 if args.num_envs is None else args.num_envs,
-        motion=Path(trainer["motion"]) if trainer.get("motion") else None,
-        clips=trainer.get("clips"),
-        gym_config=trainer["gym_config"],
-        evaluation=True,
-    )
-    try:
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output) as tmp:
         report = evaluate(
-            e, load_policy(e, checkpoint), cap=steps + 1 if steps is not None else None
+            checkpoint,
+            Path(tmp) / "evaluation.json",
+            trainer=recipe["trainer"],
+            max_steps=steps,
+            num_envs=args.num_envs,
         )
-        report.update(checkpoint=str(checkpoint), full_horizon=steps is None)
         if pretrained is not None:
             report["pretrained"] = dict(pretrained)
-        return write_evaluation_report(output, report)
-    finally:
-        e.close()
+        path = write_evaluation_report(output, report)
+        if "environment_metadata" in report:
+            metadata = report["environment_metadata"]
+            (Path(tmp) / metadata).rename(path.parent / metadata)
+        return path

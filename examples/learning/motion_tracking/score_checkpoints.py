@@ -62,7 +62,7 @@ def _timing(run: Path, stamps: Path) -> tuple[dict[int, float], dict[str, float]
     )
 
 
-def _replay(robot: str, policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
+def _replay(policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
     # Isolate native scene lifetimes. Cache only completed runs under the policy digest.
     with policy.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -77,12 +77,8 @@ def _replay(robot: str, policy: Path, root: Path, repeat: int) -> list[dict[str,
             with tempfile.TemporaryDirectory(dir=folder.parent) as scratch:
                 staging = Path(scratch) / folder.name
                 path = staging / report.name
-                if robot == "h1":
-                    script = "evaluate_h1.py"
-                    options = ["--output", str(staging), "--runs", "1"]
-                else:
-                    script = "evaluate_online.py"
-                    options = ["--output", str(path)]
+                script = "evaluate_online.py"
+                options = ["--output", str(path)]
                 subprocess.run(
                     [
                         sys.executable,
@@ -94,24 +90,25 @@ def _replay(robot: str, policy: Path, root: Path, repeat: int) -> list[dict[str,
                 )
                 staging.rename(folder)
         result = json.loads(report.read_text())
-        if robot == "h1":
+        packed = "cap" in result
+        if packed:
             full = result["cap"] is None and result["checkpoint_sha256"] == digest
             if reports and result["identity"] != reports[0]["identity"]:
                 raise ValueError(
-                    f"H1 model or motion changed across repetitions: {report}"
+                    f"Physical model or motion changed across repetitions: {report}"
                 )
         else:
             full = result["full_horizon"]
-        key = "name" if robot == "h1" else "clip"
+        key = "name" if packed else "clip"
         names = [clip[key] for clip in result["clips"]]
         frames = sum(
-            clip["frames"] if robot == "h1" else clip["reference_steps"] + 1
+            clip["frames"] if packed else clip["reference_steps"] + 1
             for clip in result["clips"]
         )
         if (
             not full
             or frames != 441_140
-            or (robot == "h1" and result["metrics"]["turns"] != 95)
+            or ("qualified" in result["metrics"] and result["metrics"]["turns"] != 95)
             or len(names) != 40
             or len(set(names)) != 40
             or result["metrics"]["invalid"]
@@ -123,7 +120,7 @@ def _replay(robot: str, policy: Path, root: Path, repeat: int) -> list[dict[str,
     return reports
 
 
-def _pool(robot: str, batch: list[dict[str, Any]]) -> dict[str, Any]:
+def _pool(batch: list[dict[str, Any]]) -> dict[str, Any]:
     clips = [row for run in batch for row in run["clips"]]
     metrics = [run["metrics"] for run in batch]
     row = dict(
@@ -131,17 +128,20 @@ def _pool(robot: str, batch: list[dict[str, Any]]) -> dict[str, Any]:
         complete=sum(m["complete"] for m in metrics),
         tests=len(clips),
     )
-    if robot == "h1":
+    if "root" in metrics[0]:
         row.update(
             root_cm=100 * mean(m["root"] for m in metrics),
             joint_rad=mean(m["joint"] for m in metrics),
             rot_deg=mean(m["rotation"] for m in metrics),
-            slip_mps=mean(m["slip"] for m in metrics),
             turns=sum(m["turns"] for m in metrics),
             passed=sum(m["passed"] for m in metrics),
-            qualified=sum(m["qualified"] for m in metrics),
-            head_frames=sum(m["head"] for m in metrics),
         )
+        if "qualified" in metrics[0]:
+            row.update(
+                slip_mps=mean(m["slip"] for m in metrics),
+                qualified=sum(m["qualified"] for m in metrics),
+                head_frames=sum(m["head"] for m in metrics),
+            )
     else:
         # A clip with no usable successor has no position measurement.
         def error(key: str) -> float:
@@ -161,7 +161,12 @@ def _pool(robot: str, batch: list[dict[str, Any]]) -> dict[str, Any]:
 def main() -> None:
     """Evaluate the published 57-step grid or just the final policy."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("robot", choices=("g1", "h1"))
+    parser.add_argument(
+        "robot",
+        nargs="?",
+        default="tracking",
+        help="Optional output label for the published comparison",
+    )
     parser.add_argument("run", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
@@ -171,19 +176,18 @@ def main() -> None:
     )
     parser.add_argument("--final-only", action="store_true")
     args = parser.parse_args()
+    if not args.robot.isidentifier():
+        parser.error("Expected a single robot label")
     times, summary = _timing(args.run, args.timing) if args.timing else ({}, {})
     args.output.mkdir(parents=True, exist_ok=True)
     rows = []
     for step in ((60000,) if args.final_only else _STEPS):
         batch = _replay(
-            args.robot,
             args.run / f"policy-{step:06d}.pt",
             args.output / args.robot,
             8 if step <= 9500 else 4,
         )
-        rows.append(
-            dict(step=step, elapsed_s=times.get(step), **_pool(args.robot, batch))
-        )
+        rows.append(dict(step=step, elapsed_s=times.get(step), **_pool(batch)))
     if not args.final_only:
         hit = next((r for r in rows if r["score"] >= 0.82), {})
         summary.update(first_step=hit.get("step"), first_s=hit.get("elapsed_s"))

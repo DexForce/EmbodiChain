@@ -143,6 +143,32 @@ original G1 library.
 
 ## Shared training and evaluation CLI
 
+For BlinkMimic and XMimic v2, choose the physical environment with
+`--env` and the algorithm with `--agent`. Both robots use the same scripts.
+The [full comparison](#reproduce-the-g1-and-h1-comparison) lists the data,
+runtime versions, training budgets and scoring commands.
+
+```bash
+ex=examples/learning/motion_tracking
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+deployment="$task/env.g1.newton.yaml"  # or env.h1.dexuni.yaml
+agent=xmimic_v2                       # or blinkmimic
+out=outputs/tracking-check
+python "$ex/train.py" --env "$deployment" --agent "$agent" --iterations 100 --output "$out"
+python "$ex/train.py" --env "$deployment" --agent "$agent" --iterations 200 --output "$out" --resume "$out/latest.pt"
+python "$ex/evaluate_online.py" "$out/last.pt" --output "$out/eval/evaluation.json" \
+  --max-steps 150 --trajectories "$out/eval/trajectory.npz"
+```
+
+The step budget is absolute and excludes the 64 prefill collections. Choose a
+multiple of ten to land on an update boundary for both presets. A diagnostic
+cap of 150 means 150 control steps per clip. Remove `--max-steps` for complete
+scoring. The evaluator reads the deployment and observation contract from the
+checkpoint. Keep the packaged deployment files and motion assets available.
+Use the same deployment and algorithm when resuming a run.
+
+### Existing workflows
+
 Use the same entry point for the G1 and H1 world models. The paths below
 resolve from the installed extensions. For G1, prepare
 the G1 data only. For H1, run the conversion above first.
@@ -380,7 +406,7 @@ action channels plus the six components of the current relative reference
 orientation. Estimate attitude with consistent heading alignment. The 730
 preview channels use reference displacements and robot-relative orientations
 as in the other G1 recipes. Only the critic uses measured position by default.
-Enabling `workflow.task_options.xy_feedback` requires horizontal localization
+Enabling `env.extensions.motion_tracking.xy_feedback` in the deployment requires horizontal localization
 and changes history width from 990 to 1,010. Train a new actor for that layout.
 
 Each world draws its torso COM offset at initialization. Friction and encoder
@@ -428,7 +454,7 @@ Run from the repository root. Install both editable packages so the H1 robot
 and the task entry points are registered. The reference runs used Linux,
 Python 3.12, PyTorch 2.11.0+cu128, TorchVision 0.26.0, DexSim 0.7.0, Newton 1.8.0,
 Warp 1.17.0 and MuJoCo Warp 3.17.0. Use the same package index as above.
-The four presets share the native PyTorch workflow. No additional training
+The four combinations share the native PyTorch workflow. No additional training
 repository is required.
 
 ```bash
@@ -444,9 +470,21 @@ uv pip check
 Prepare both libraries with `prepare_lafan1.py` and `retarget_h1.py` as
 described above. Keep the same `EMBODICHAIN_DATA_ROOT` for training and evaluation.
 Each archive should contain the same 40 clip names and 441,140 frames at 50 Hz.
-H1 also needs the calibrated `DexforceH1/h1.urdf` with its adjacent `glb/`
-directory. Check the motion, joint order and asset versions before comparing
-different machines.
+The reference H1 training asset is byte-identical to
+`tests/fixtures/kinematics/dexforce_h1.urdf`. This physics-only URDF has no
+visual meshes. For a clean headless data root, place it at
+`DexforceH1/h1.urdf` **before** retargeting and training. Keep the full
+catalog asset and its `glb/` directory for rendering and tests of visual
+geometry. Use separate roots to preserve the originals.
+
+```bash
+# Run from the checkout with the new headless data root already selected.
+mkdir -p "${EMBODICHAIN_DATA_ROOT:?}/DexforceH1"
+test -e "$EMBODICHAIN_DATA_ROOT/DexforceH1/h1.urdf" || \
+  cp tests/fixtures/kinematics/dexforce_h1.urdf "$EMBODICHAIN_DATA_ROOT/DexforceH1/h1.urdf"
+```
+
+Check the motion, joint order and asset versions before comparing machines.
 
 The following SHA-256 digests identify the exact reference files. Repackaging
 an archive or changing mesh paths in a URDF can change the digest. For rebuilt
@@ -490,14 +528,14 @@ export PYTORCH_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS
 examples=examples/learning/motion_tracking
 configs=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking
 mkdir -p outputs
-for robot in g1 h1; do
-  script=train.py
-  if [ "$robot" = h1 ]; then script=train_h1.py; fi
+for pair in g1.newton h1.dexuni; do
+  robot=${pair%.*}
   for method in xmimic_v2 blinkmimic; do
     run=outputs/$robot-$method
     test ! -e "$run"
     date -Is > "$run.time"
-    python "$examples/$script" --config "$configs/${robot}_motion/agents/$method.yaml" --output "$run"
+    python "$examples/train.py" --env "$configs/motion_tracking/env.$pair.yaml" \
+      --agent "$method" --output "$run"
     date -Is >> "$run.time"
   done
 done
@@ -506,12 +544,50 @@ done
 Training saves a numbered policy every 500 collections. Use `policy-060000.pt` or
 `last.pt` for final evaluation. These snapshots include the averaged actor
 and normalization buffers. `latest.pt` holds live training state and EMA for
-resume. Pass `--resume "$run/latest.pt"` to the G1 training command or
-`--resume` to H1 with the original output directory. H1 restores the replay
-ring, while G1 refills it. Use uninterrupted runs for timing. Disable
-`mimic_cuda_graph` in a recipe copy to isolate the captured window sampler,
-optimizer steps and H1 differentiable rollout. `wm_cuda_graph` controls the
-world-model loss and backward graph separately.
+resume. Add `--resume "$run/latest.pt"` to either training command. Packed
+checkpoints restore the replay ring. Managed scenes refill it. Use
+uninterrupted runs for timing. The run's `config.yaml` contains the expanded
+recipe. In a copy, disable `mimic_cuda_graph` to isolate the captured window
+sampler, optimizer steps and packed rollout. `wm_cuda_graph` controls the
+world-model loss and backward graph separately. Pass a complete recipe with
+`--config` in place of the pair of selectors.
+
+#### Checkpoint compatibility
+
+The original `g1_motion/agents/` and `h1_motion/agents/` selector paths,
+`train_h1.py`, `evaluate_h1.py` and both old Gym IDs remain available.
+Resume a pre-refactor `latest.pt` with the matching deployment and preset
+or with the original expanded recipe. The identity check includes the physical task, clip archive and
+observation settings. Supply a numbered policy directly to
+`evaluate_online.py` for either robot. The loader honors historical actor goal
+markers, preview offsets and velocity alignment. Untagged older checkpoints
+retain their original position convention. Loading a policy for inference
+does not restore optimizer or replay state.
+
+#### Add a tracking deployment
+
+1. Prepare a free-base robot asset and a 50 Hz reference library with matching
+   ordered joints, root convention and link names. Add `tracking.yaml` under
+   `extensions/src/embodichain/extensions/robots/<vendor>/<model>/`. Specify
+   `robot`, `root`, `torso`, `tracked_links`, the motion path, mirror pairs and
+   joints whose signs change under reflection. Unpaired joints keep their index.
+   Both members of a pair must have the same sign.
+2. Use the existing locomotion profile for joint order and drives, as in
+   `unitree/g1`. Alternatively supply ordered `joint_names`, `rest` and `scale`
+   arrays and per-joint drive maps directly. The H1 profile reuses its existing
+   calibrated foot geometry and drive provider. A new contact model can require
+   a robot-owned geometry adapter. Keep that code with the robot.
+3. Add a deployment YAML beside these examples, with `id: MotionTrackingRL-v1`,
+   a robot asset, one physics backend and
+   `env.extensions.motion_tracking.profile: <vendor>/<model>`. Select `scene`
+   for Gym-managed state or `packed` for a compatible forward-only DexUni
+   articulation. Use the corresponding example for solver settings, reset
+   rules and observation options. Register the file in `catalog.yaml` for
+   discovery. The policy and critic widths follow the constructed task.
+4. Run a short training, resume and capped evaluation with each algorithm.
+   Check joint order, contact geometry, mirroring and the actor's observation
+   convention before a full run. New deployments using either supported
+   layout share the existing Python entry points and both algorithm files.
 
 #### Score the checkpoints
 
@@ -550,7 +626,7 @@ physics runtime or library.
   of each clip. An additional batch covered the first 19 points. H1 used
   batched scoring for the intermediate points and four fresh physical scenes
   for the final checkpoint.
-  This example uses the bundled G1 and H1 evaluators in isolated processes.
+  This example runs the shared evaluator in isolated processes.
   Record the backend, runtime versions and batch layout with results. Independent
   training runs and different simulator batch layouts can change numerical
   trajectories, particularly accumulated root drift. Compare within each robot.
