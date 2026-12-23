@@ -20,9 +20,9 @@ for task in pin forge_nut; do
     if [[ "$task" == forge_nut ]]; then envs=256; fi
     for method in apg ppo; do
         python -m examples.learning.diff_mujoco_rl.run_gradient_study \
-            --variant timed_assembly --task "$task" --method "$method" \
+            --variant coordinated_assembly --task "$task" --method "$method" \
             --seed 11 --num-envs "$envs" --eval-envs 256 --intervals 8 \
-            --steps 4194304 --out results/timed
+            --steps 4194304 --out results/coordinated
     done
 done
 ```
@@ -54,6 +54,30 @@ Recovery never rewinds the interaction budget. Compare raw final policies
 and validation-selected policies separately. Selection uses safe success at
 both readings, then timeout success and fewer pad contacts. Only nominal
 validation data enter selection and recovery.
+
+The coordinated run uses held-out stream 2400122. The previous
+`timed_assembly` protocol retains its own held-out stream 2300122.
+Both methods share the following changes to training and execution.
+
+- The nut score tracks measured spindle progress even before thread entry,
+  effective nut rotation after entry and the two-sided seating margin. Feed
+  ahead of the pitch or near excessive depth is slowed. Reverse requests
+  near the lower spindle stop are slowed, with a cost on both unclamped
+  command limits. The policy must still rotate and feed the nut.
+- The pin uses a smooth lateral travel limit and reduces the lateral filter
+  gain from 0.20 to 0.04 with commanded feed. Alignment at both ends of
+  the pin and in-hand slip contribute to the training cost near the bore.
+  The pin remains free and the actuator receives joint targets.
+
+After a clean nominal pin validation with at least 90% safe success at
+both readings, PPO uses its best qualified actor as a reference. After
+each batch it restores the reference input normalization and measures
+changes in the two lateral means on raw training observations. It scales
+the actor parameter displacement back toward the reference until the
+per-axis 95th percentiles are at most 0.05 and both maxima at most 0.12.
+The critic and exploration variance are excluded from this projection.
+Inspect `updates.jsonl` for the reference index, drift and retained factor.
+Evaluation runs the resulting policy directly.
 
 ## Paired rigid assembly training
 

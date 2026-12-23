@@ -365,3 +365,90 @@ def test_timed_reward_cannot_replace_ontime_success_by_late_seating() -> None:
     gradient = torch.autograd.grad(pair(h).sum(), h)[0]
     assert gradient[0] > 0 > gradient[1]
     assert torch.autograd.gradcheck(pair, (h,), eps=1e-10, atol=0.001, rtol=1e-5)
+
+
+def test_coordinated_rates_allow_recovery_but_no_automatic_feed_or_spin() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.p0_nut import _spindle_cost
+
+    with pytest.raises(ValueError, match="timed"):
+        P0Nut("forge_nut", 1, refinement=True, persistence=True, coordinated=True)
+
+    n = 8
+    env = _nut(n)
+    env.timed = env.coordinated = True
+    env.dt, env.control_substeps = env._control_timing()
+    env.plan = torch.zeros(n, 5)
+    env.strength = 2.0
+    env._step_count = torch.full((n,), 100)
+    env.refs = torch.zeros(83, 7)
+    env.correction = torch.zeros(83, 3, 7)
+    env.ctrl_range = torch.tensor([[-9.0, 9.0]]).expand(10, -1)
+    env._phys_state = torch.zeros(n, 33)
+    env._phys_state[:, 12] = env.goal[2] + 0.001
+    env.turn[1] = pi
+    env.command[1, 1] = pi
+    env.command[4:, 1] = torch.tensor([-0.25, -0.25, 7.8, 0.0])
+    env._phys_state[:, 7] = env.command[:, 1]
+    start = env.command.clone()
+    a = torch.zeros(n, 5)
+    a[:3, 2] = torch.tensor([1, 1, -1])
+    a[3:7, 3] = torch.tensor([-1, -1, 1, 1])
+    env._action_to_ctrl(a.requires_grad_())
+    dz, spin = (env.command - start).unbind(1)
+    # At the same depth the unturned nut has less downward authority,
+    # while the upward command still has its full useful travel.
+    assert 0 < -dz[0] < -0.2 * dz[1] < dz[2]
+    assert not dz[3:].any() and not spin[:3].any() and spin[7] == 0
+    assert spin[3] < env._drive_angle[4] < 0 < spin[5]
+    assert spin[4] == spin[6] == 0
+    score = spin - dz - _spindle_cost(env._spindle_request)
+    grad = torch.autograd.grad(score.sum(), a)[0]
+    assert (grad[:, 2] > 0).all()
+    # The saturated rows still receive a gradient pointing away from the stop.
+    assert grad[4, 3] > 0 > grad[6, 3]
+
+
+def test_coordinated_progress_rewards_free_spin_and_both_depth_margins() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.p0_nut import (
+        _factory_terms,
+        _timed_objective,
+    )
+
+    dtype = torch.float64
+    z = torch.tensor(
+        [0.003, 0.003, 0.003, -0.00022, -0.00030, -0.00038],
+        dtype=dtype,
+        requires_grad=True,
+    )
+    spindle = torch.tensor(
+        [-0.2, 0, 0.2, 6.5, 6.5, 6.5], dtype=dtype, requires_grad=True
+    )
+    turn = torch.tensor([0, 0, 0, 2 * pi, 2 * pi, 2 * pi], dtype=dtype)
+    step = torch.tensor([1, 1, 1, 449, 449, 449])
+    zero = torch.zeros_like(z)
+    base = torch.stack((zero, zero, z + 0.001), dim=1)
+    pitch = zero + 0.002
+    yaw = torch.atan2(-spindle.sin(), spindle.cos())
+    valid, factory, _ = _factory_terms(base, torch.zeros_like(base), yaw, pitch)
+    value, state, _ = _timed_objective(
+        step,
+        z.new_zeros((len(z), 2)),
+        valid,
+        factory,
+        base,
+        yaw,
+        pitch,
+        z + 0.0003,
+        turn,
+        zero,
+        zero,
+        spindle,
+    )
+    depth_grad, angle_grad = torch.autograd.grad(value.sum(), (z, spindle))
+    assert value[0] < value[1] < value[2]
+    assert (angle_grad[:3] > 0).all()
+    assert value[3] < value[4] > value[5]
+    assert depth_grad[3] < 0 < depth_grad[5]
+    # Factory itself still accepts the over-deep sample and has no lower bound.
+    assert valid[3:].tolist() == [False, True, True]
+    assert not state[:, 1].any()

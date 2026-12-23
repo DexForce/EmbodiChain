@@ -374,6 +374,7 @@ def run_benchmark(
     ppo_continue: Callable[[int, nn.Module], bool] | None = None,
     gradient_callback: Callable[[dict[str, float]], None] | None = None,
     ppo_before_batch: Callable[[int, PPO], None] | None = None,
+    ppo_project: Callable[[nn.Module, torch.Tensor], dict[str, float]] | None = None,
     ppo_after_batch: Callable[[int, dict[str, float]], None] | None = None,
     before_update: Callable[[int, DifferentiableTrainer], None] | None = None,
     stop_at_steps: int | None = None,
@@ -505,7 +506,14 @@ def run_benchmark(
             rollout = buffer.start_rollout()
             rollout = collector.collect(num_steps=rollout_steps, rollout=rollout)
             buffer.add(rollout)
-            train_m = algo.update(buffer.get(flatten=False))
+            batch = buffer.get(flatten=False)
+            # Keep raw, pre-action training observations. PPO may normalize
+            # its working batch in place. Exclude the bootstrap slot.
+            if ppo_project is not None:
+                raw = batch["obs"][:, :-1].detach().clone().flatten(0, 1)
+            train_m = algo.update(batch)
+            if ppo_project is not None:
+                train_m.update(ppo_project(policy, raw))
             if auxiliary_update is not None:
                 auxiliary_update(policy, None)
             upd += 1

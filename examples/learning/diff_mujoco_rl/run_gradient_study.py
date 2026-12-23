@@ -64,6 +64,7 @@ def _threaded(args):
         "refined_assembly",
         "guarded_assembly",
         "timed_assembly",
+        "coordinated_assembly",
     ) and args.task in (
         "nut",
         "forge_nut",
@@ -72,7 +73,7 @@ def _threaded(args):
 
 def _study_horizon(args: argparse.Namespace) -> int:
     if (
-        args.variant in ("guarded_assembly", "timed_assembly")
+        args.variant in ("guarded_assembly", "timed_assembly", "coordinated_assembly")
         and args.task == "pin"
         and args.method == "ppo"
     ):
@@ -139,6 +140,63 @@ def _timed_metrics(archive: dict, pin: bool) -> dict[str, int]:
     )
 
 
+class _LateralTrust:
+    """Bound late PPO actor drift on raw pin training states.
+
+    The reference is the agent's own best safe nominal validation checkpoint.
+    Do not condition inference on this reference or use held-out observations.
+    The two limits correspond to 30 and 72 micrometres at the nominal
+    0.6 mm/action gain, before filtering and travel limits.
+    """
+
+    def __init__(self, policy: torch.nn.Module, index: int) -> None:
+        self.actor = copy.deepcopy(policy.actor).eval().requires_grad_(False)
+        self.norm = (
+            copy.deepcopy(policy.actor_obs_normalizer).eval().requires_grad_(False)
+        )
+        self.index = index
+
+    @torch.no_grad()
+    def project(self, policy: torch.nn.Module, raw: torch.Tensor) -> dict[str, float]:
+        """Backtrack only the actor, keeping its input scale fixed after qualification."""
+        policy.actor_obs_normalizer.load_state_dict(self.norm.state_dict())
+        x = self.norm(raw)
+        reference = self.actor(x)[:, :2].clamp(-1, 1)
+
+        def drift() -> tuple[float, float, float]:
+            delta = (policy.actor(x)[:, :2].clamp(-1, 1) - reference).abs()
+            xy = torch.quantile(delta, 0.95, dim=0)
+            return tuple(torch.cat((xy, delta.amax().reshape(1))).tolist())
+
+        before = after = drift()
+        factor = 1.0
+        for k in range(5):
+            if not all(math.isfinite(v) for v in after):
+                raise FloatingPointError("Invalid pin action drift")
+            ratio = max(after[0] / 0.05, after[1] / 0.05, after[2] / 0.12)
+            if ratio <= 1.0:
+                break
+            keep = min(0.75, 0.9 / ratio) if k < 4 else 0.0
+            for p, q in zip(
+                policy.actor.parameters(), self.actor.parameters(), strict=True
+            ):
+                p.lerp_(q, 1.0 - keep)
+            factor *= keep
+            after = drift()
+        if not (max(after[:2]) <= 0.05 and after[2] <= 0.12):
+            raise RuntimeError("Failed to bound lateral policy drift")
+        return dict(
+            lateral_factor=factor,
+            lateral_anchor=float(self.index),
+            x_drift=before[0],
+            y_drift=before[1],
+            max_drift=before[2],
+            x_after=after[0],
+            y_after=after[1],
+            max_after=after[2],
+        )
+
+
 def _fingerprint(module: torch.nn.Module) -> str:
     h = hashlib.sha256()
     for t in module.state_dict().values():
@@ -156,12 +214,14 @@ def _run(args, train, ev, folder):
         "refined_assembly",
         "guarded_assembly",
         "timed_assembly",
+        "coordinated_assembly",
     ):
         holdout = {
             "paired_assembly": 2000122,
             "refined_assembly": 2100122,
             "guarded_assembly": 2200122,
             "timed_assembly": 2300122,
+            "coordinated_assembly": 2400122,
         }[args.variant]
     if args.gear_impulse:
         holdout = 1400121
@@ -177,7 +237,7 @@ def _run(args, train, ev, folder):
     segment = 4 if method in ("short", "state_short") else horizon
     if args.variant in ("r11", "r12") and method == "short":
         segment = 16
-    timed = args.variant == "timed_assembly"
+    timed = args.variant in ("timed_assembly", "coordinated_assembly")
     if timed and method == "apg":
         # Retain the update batch. Limit the graph spanning fine contact
         # substeps, with a frozen normalizer across the accumulated segments.
@@ -204,6 +264,7 @@ def _run(args, train, ev, folder):
             "refined_assembly",
             "guarded_assembly",
             "timed_assembly",
+            "coordinated_assembly",
         ),
         ppo_horizon=horizon,
         apg_beta1=0.50 if args.gear_credit else 0.90,
@@ -218,7 +279,7 @@ def _run(args, train, ev, folder):
         out_dir=str(folder),
     )
     pin_ppo = (
-        args.variant in ("guarded_assembly", "timed_assembly")
+        args.variant in ("guarded_assembly", "timed_assembly", "coordinated_assembly")
         and args.task == "pin"
         and method == "ppo"
     )
@@ -297,6 +358,7 @@ def _run(args, train, ev, folder):
                 "refined_assembly",
                 "guarded_assembly",
                 "timed_assembly",
+                "coordinated_assembly",
             )
             and cfg.algo == "apg"
             else None
@@ -458,13 +520,23 @@ def _run(args, train, ev, folder):
         rows.append(r)
         _put(folder / f"val{i}.json", r)
         if (
-            args.variant in ("refined_assembly", "guarded_assembly", "timed_assembly")
+            args.variant
+            in (
+                "refined_assembly",
+                "guarded_assembly",
+                "timed_assembly",
+                "coordinated_assembly",
+            )
             and i > 0
         ):
             # No test or disturbance data enters selection. Pick the first
             # trained policy attaining the best nominal validation count.
             key = "safe_hits" if args.task == "forge_nut" else "hits"
-            if args.variant in ("guarded_assembly", "timed_assembly"):
+            if args.variant in (
+                "guarded_assembly",
+                "timed_assembly",
+                "coordinated_assembly",
+            ):
                 key = "joint_hits"
 
             def rank(row):
@@ -515,9 +587,14 @@ def _run(args, train, ev, folder):
             )
 
     anchor = None
+    protect_pin = pin_ppo and args.variant == "coordinated_assembly"
+    lateral = None
+
+    def project_pin(policy: torch.nn.Module, raw: torch.Tensor) -> dict[str, float]:
+        return lateral.project(policy, raw) if lateral is not None else {}
 
     def ppo_before_batch(completed: int, algo: runner.PPO) -> None:
-        nonlocal anchor
+        nonlocal anchor, lateral
         # Check the *previous* validation before drawing the next on-policy
         # batch. Never swap a policy after its rollout or replace final scores.
         interval = completed // cfg.eval_interval_steps
@@ -526,6 +603,12 @@ def _run(args, train, ev, folder):
             if meta["selected_validation"] == interval:
                 anchor = copy.deepcopy((algo.policy.state_dict(), algo.state_dict()))
                 torch.save(anchor[1], folder / "best_optimizer.pt")
+                if (
+                    protect_pin
+                    and current["both_endpoints_safe"] >= 0.90 * args.eval_envs
+                    and current["pad_wall_scenes"] == 0
+                ):
+                    lateral = _LateralTrust(algo.policy, interval)
             elif anchor is not None and completed >= args.steps // 2:
                 best = rows[meta["selected_validation"]]
                 if _regressed(current, best, args.eval_envs):
@@ -637,6 +720,7 @@ def _run(args, train, ev, folder):
         auxiliary_update=after_update,
         ppo_before_batch=ppo_before_batch if timed_ppo else None,
         ppo_after_batch=ppo_after_batch if timed_ppo else None,
+        ppo_project=project_pin if protect_pin else None,
         gradient_callback=record_gradients if revised else None,
         before_update=(
             before_update
@@ -697,8 +781,11 @@ def _paired_assembly(
     refinement: bool = False,
     guarded: bool = False,
     timed: bool = False,
+    coordinated: bool = False,
 ) -> CADAssembly | PandaPin:
     """Build the same physical model for all methods, with held-out nominal evaluation."""
+    if coordinated and not timed:
+        raise ValueError("Coordinated tasks require the timed protocol")
     if timed and not guarded:
         raise ValueError("Timed tasks require guarded evaluation")
     if guarded and (task not in ("pin", "forge_nut") or not refinement):
@@ -712,6 +799,7 @@ def _paired_assembly(
             refinement=refinement,
             clearance=guarded,
             timed=timed,
+            coordinated=coordinated,
             curriculum_steps=steps // 2 if guarded else 0,
             friction_scales=(1.0, 0.8, 0.9, 1.1) if steps else (1.0,),
         )
@@ -725,6 +813,7 @@ def _paired_assembly(
             refinement=refinement,
             persistence=guarded,
             timed=timed,
+            coordinated=coordinated,
             condition="mixed" if steps else "plain",
             curriculum_steps=steps,
         )
@@ -767,6 +856,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "refined_assembly",
             "guarded_assembly",
             "timed_assembly",
+            "coordinated_assembly",
             "baseline",
             "control",
             "reward",
@@ -921,6 +1011,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "refined_assembly",
         "guarded_assembly",
         "timed_assembly",
+        "coordinated_assembly",
     ):
         parser.error("Gradient ablations require the complete revised task")
     if args.variant in (
@@ -928,11 +1019,13 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "refined_assembly",
         "guarded_assembly",
         "timed_assembly",
+        "coordinated_assembly",
     ):
         if (
             args.task not in (*CAD, "pin")
             or (
-                args.variant in ("guarded_assembly", "timed_assembly")
+                args.variant
+                in ("guarded_assembly", "timed_assembly", "coordinated_assembly")
                 and args.task not in ("pin", "forge_nut")
             )
             or args.method not in ("apg", "ppo")
@@ -951,6 +1044,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "refined_assembly",
         "guarded_assembly",
         "timed_assembly",
+        "coordinated_assembly",
     ):
         if (
             args.task not in (*CAD, *RGB, "cable")
@@ -986,9 +1080,14 @@ def main() -> None:
         "refined_assembly",
         "guarded_assembly",
         "timed_assembly",
+        "coordinated_assembly",
     ):
         refinement = args.variant != "paired_assembly"
-        guarded = args.variant in ("guarded_assembly", "timed_assembly")
+        guarded = args.variant in (
+            "guarded_assembly",
+            "timed_assembly",
+            "coordinated_assembly",
+        )
         train = _paired_assembly(
             args.task,
             args.num_envs,
@@ -996,7 +1095,8 @@ def main() -> None:
             args.steps,
             refinement=refinement,
             guarded=guarded,
-            timed=args.variant == "timed_assembly",
+            timed=args.variant in ("timed_assembly", "coordinated_assembly"),
+            coordinated=args.variant == "coordinated_assembly",
         )
         ev = _paired_assembly(
             args.task,
@@ -1005,7 +1105,8 @@ def main() -> None:
             0,
             refinement=refinement,
             guarded=guarded,
-            timed=args.variant == "timed_assembly",
+            timed=args.variant in ("timed_assembly", "coordinated_assembly"),
+            coordinated=args.variant == "coordinated_assembly",
         )
     elif args.variant == "r14":
         from .tasks.precision_assembly import precision_pair

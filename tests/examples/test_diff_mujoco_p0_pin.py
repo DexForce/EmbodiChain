@@ -244,8 +244,10 @@ def test_pin_entry_bonus_tracks_actual_bottom_without_request_or_force_labels() 
     assert torch.equal(reward, env._control_reward(state, state, a + 1, a, con + 1))
 
 
-def test_timed_pin_moving_grip_frame_clearance_and_reset() -> None:
+@pytest.mark.parametrize("coordinated", [False, True])
+def test_timed_pin_moving_grip_frame_clearance_and_reset(coordinated: bool) -> None:
     env = _pin_probe()
+    env.coordinated = coordinated
     env.timed = env.record_pin_geoms = env.clearance = True
     env.adjoint.last_contact_geoms = torch.full((2, 1, 2), -1.0)
     # Two independent pad boxes with different tilts. Use the world positions
@@ -290,6 +292,11 @@ def test_timed_pin_moving_grip_frame_clearance_and_reset() -> None:
     assert not live[0, -5:-2].any()
     torch.testing.assert_close(live[1, -5:], initial[1, -5:])
     torch.testing.assert_close(info["grip_slip_mm"], initial[:, -5:-2])
+    if coordinated:
+        assert (info["coordination_cost"] > 0).all()
+        assert (info["grip_cost"] >= info["coordination_cost"]).all()
+    else:
+        assert "coordination_cost" not in info
     assert not env.detach_state().requires_grad
     torch.testing.assert_close(env.restore_checkpoint_state(*saved), initial)
 
@@ -354,3 +361,49 @@ def test_timed_peg_retains_chamfer_and_faces_both_pads(
         face = vertices[-1, np.isclose(y, y.max(), atol=1e-14, rtol=0)]
         assert len(face) == 2
         assert abs(face[:, 0].sum()) < 1e-14
+
+
+def test_coordinated_pin_reaches_both_reset_limits_without_auto_centering() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.p0_pin import _lateral_mm
+
+    with pytest.raises(ValueError, match="timed"):
+        P0Pin(2, coordinated=True)
+
+    env = _pin_probe()
+    env.timed = env.coordinated = True
+    env._phys_state[:, 9:11] += torch.tensor([[0.0003, 0.0002], [-0.0003, -0.0002]])
+    env.origin[:, 1] = env._phys_state[:, 10]
+    # The shaft has a fixed X offset in the pads. A zero command must not
+    # compensate for it. All lateral correction comes from the action.
+    torch.testing.assert_close(
+        env._action_to_ctrl(torch.zeros(2, 4))[:, :2], env.origin
+    )
+    corrected = torch.tensor([[-0.5, -1 / 3], [0.5, 1 / 3]])
+    torch.testing.assert_close(_lateral_mm(corrected), 0.6 * corrected)
+    full = torch.tensor([[-1.0, -1.0], [1.0, 1.0]], requires_grad=True)
+    travel = _lateral_mm(full)
+    torch.testing.assert_close(travel, full * torch.tensor([0.375, 0.280]))
+    assert (torch.autograd.grad(travel.sum(), full)[0] > 0).all()
+
+    env.feed = torch.tensor([0.0, 5.0])
+    a = torch.ones(2, 4)
+    ctrl = env._action_to_ctrl(a)
+    torch.testing.assert_close(env.filtered[:, 2:], torch.full((2, 2), 0.2))
+    expected_mm = torch.tensor([[0.120, 0.120], [0.024, 0.024]])
+    torch.testing.assert_close(ctrl[:, :2], env.origin + 0.001 * expected_mm)
+
+
+def test_coordinated_pin_keeps_slip_gradients_after_entry() -> None:
+    from examples.learning.diff_mujoco_rl.tasks.p0_pin import _coordination_cost
+
+    slip = torch.tensor([[0.5, 0.0, 0.9]] * 3, requires_grad=True)
+    center = torch.tensor([[0.1, 0.0]] * 3, requires_grad=True)
+    tip = torch.tensor([[-0.1, 0.0]] * 3, requires_grad=True)
+    depth = torch.tensor([-1.9, 0.5, 21.0], requires_grad=True)
+    cost = _coordination_cost(slip, center, tip, depth)
+    assert cost[0] == 0 and 0 < cost[1] < cost[2]
+    ds, dc, dt, dz = torch.autograd.grad(cost.sum(), (slip, center, tip, depth))
+    assert not (ds[0].any() or dc[0].any() or dt[0].any() or dz[0])
+    # Nonzero restoring slopes even past the old saturated error scales.
+    assert ds[2, 0] > 0.5 and ds[2, 2] > 0.09
+    assert dc[2, 0] > 0 and dt[2, 0] < 0

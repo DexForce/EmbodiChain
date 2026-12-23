@@ -139,6 +139,33 @@ def _persistence_terms(
     return correction, forecast
 
 
+def _feed_scale(
+    height: torch.Tensor,
+    pitch: torch.Tensor,
+    travel: torch.Tensor,
+    turn: torch.Tensor,
+    feed: torch.Tensor,
+) -> torch.Tensor:
+    """Slow positive feed ahead of the thread, preserving active withdrawal."""
+    # An M16 turn advances one pitch. Leave more clearance for seating
+    # only as the measured nut rotation approaches a full revolution.
+    lead = travel - height - pitch * (turn / (2 * pi))
+    margin = 0.00018 + 0.00022 * torch.sigmoid((turn - 5) / 0.3)
+    track = torch.sigmoid((margin - lead) / 0.000060)
+    depth = torch.sigmoid((height + 0.00024) / 0.000040)
+    # Smoothly suppress only the unsafe direction. This stays monotone
+    # through zero with a nonzero derivative, even for a jammed part.
+    downward = 0.5 + 0.5 * feed / (feed.square() + 0.01).sqrt()
+    return 1 - 0.9 * (1 - track * depth) * downward
+
+
+def _spindle_cost(request: torch.Tensor) -> torch.Tensor:
+    """Penalize cumulative windup before clamping at either command stop."""
+    low = torch.nn.functional.softplus((-0.18 - request) / 0.04)
+    high = torch.nn.functional.softplus((request - 7.73) / 0.04)
+    return 0.01 * (low + high)
+
+
 def _timed_objective(
     step: torch.Tensor,
     state: torch.Tensor,
@@ -151,6 +178,7 @@ def _timed_objective(
     turn: torch.Tensor,
     drift: torch.Tensor,
     lateral: torch.Tensor,
+    spindle: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pay for Factory success at 30 s, bounding optional retention credit.
 
@@ -168,26 +196,41 @@ def _timed_objective(
         * torch.sigmoid(-yaw.sin() / 0.06)
     )
     # The two height margins have their common centre at error zero.
-    # Extrapolate roughly half a second at 15 Hz, limiting the effect
-    # of an isolated contact impulse. Use measured vertical drift.
-    forecast = error + 0.00015 * torch.tanh(drift * 8 / 0.00015)
+    # Use the measured drift to predict slip 8 samples ahead, or 24
+    # samples for coordinated feed. Limit isolated impulse responses.
+    lookahead = 8 if spindle is None else 24
+    forecast = error + 0.00015 * torch.tanh(drift * lookahead / 0.00015)
     aligned = 1 / (1 + lateral + ((turn - 2 * pi) / (0.2 * pi)).square())
 
     def seat(distance: torch.Tensor) -> torch.Tensor:
         return 1 / (1 + (distance / 0.000060).square())
 
-    stable = aligned * (0.7 * seat(error) + 0.3 * seat(forecast))
-    # Reward actual rotation inside the thread even far from engagement.
-    # A broad depth term retains a gradient outside the narrow final band.
     rotation = 1 - ((turn / (2 * pi) - 1).square() + 0.0025).sqrt()
-    broad = (
-        0.2 * (factory - valid.float())
-        + 0.5 * rotation
-        - 0.1 * torch.log1p((error / 0.0006).square())
-    )
+    depth = torch.log1p((error / 0.0006).square())
     phase = ((step - 320) / 130).clamp(0, 1)
     ramp = phase.square() * (3 - 2 * phase)
-    value = torch.lerp(broad, gate, ramp) + 0.5 * stable
+    if spindle is None:
+        broad = 0.2 * (factory - valid.float()) + 0.5 * rotation - 0.1 * depth
+        stable = aligned * (0.7 * seat(error) + 0.3 * seat(forecast))
+        value = torch.lerp(broad, gate, ramp) + 0.5 * stable
+    else:
+        # The measured spindle is continuous across entry. Relying solely
+        # on the in-thread angle can reward reversing above the bolt, as
+        # this shifts the zero at which the accumulated turn begins.
+        # Allow 0.04 free revolutions of lead. At exactly one spindle
+        # revolution the signed wrist test has zero angular margin.
+        shaft = 1 - ((spindle / (2 * pi) - 1.04).square() + 0.0025).sqrt()
+        # Include the opposite depth margin in the smooth deadline score.
+        # The actual Factory test and signed yaw condition are unchanged.
+        lower = 2 * error + upper
+        gate = gate * torch.sigmoid(lower / 0.000007)
+        # A physical approach score gives dense feedback before the narrow
+        # overlap becomes reachable. Preserve rotation and centering until
+        # the deadline even if every terminal sigmoid is still saturated.
+        center = torch.log1p(lateral)
+        phase_score = shaft + 0.15 * rotation - 0.12 * depth - 0.05 * center
+        stable = aligned * (0.5 * seat(error) + 0.5 * seat(forecast))
+        value = phase_score + 0.5 * stable + ramp * gate
     passed = valid.float()
     eligibility = torch.where(step == 450, 0.5 * (gate + passed), eligibility)
     # Cover both the upstream timeout frame and the historical deadline.
@@ -226,12 +269,15 @@ class P0Nut(PerturbedAssembly):
     10 s retention interval. Disturbances start at the original control
     index and retain the original 80 ms impulse duration.
     Only this variant replaces cumulative retention with progress to the
-    deadline plus a bounded post-deadline reward.
+    deadline plus a bounded post-deadline reward. Coordinated feed retains
+    these deadlines and both controls, with a pitch-dependent downward
+    rate limit and measured spindle progress through free approach.
     """
 
     refinement = False
     persistence = False
     timed = False
+    coordinated = False
 
     def __init__(
         self,
@@ -243,6 +289,7 @@ class P0Nut(PerturbedAssembly):
         refinement: bool = False,
         persistence: bool = False,
         timed: bool = False,
+        coordinated: bool = False,
         **kwargs: Any,
     ) -> None:
         if task not in ("nut", "forge_nut"):
@@ -251,6 +298,9 @@ class P0Nut(PerturbedAssembly):
             raise ValueError("Persistence requires forge_nut and refinement=True")
         if timed and not persistence:
             raise ValueError("Timed assembly requires persistence=True")
+        if coordinated and not timed:
+            raise ValueError("Coordinated feed requires timed=True")
+        self.coordinated = coordinated
         self.timed = timed
         self.load_feedback = timed
         self.persistence = persistence
@@ -406,10 +456,33 @@ class P0Nut(PerturbedAssembly):
         free = torch.sigmoid((clearance - 0.0001) / width)
         lead_deg = (self._phys_state[:, self.arm_dof] - self.turn).abs() * 180 / pi
         gain = 1 - 0.95 * torch.sigmoid((lead_deg - threshold) / 3) * free
+        feed = action[:, 2]
+        if self.coordinated:
+            # Approach the reverse stop softly. Keep positive recovery
+            # authority even when an earlier pulse exhausted the range.
+            spin = action[:, 3]
+            reverse = 0.5 - 0.5 * spin / (spin.square() + 0.01).sqrt()
+            low = torch.sigmoid((-0.08 - self._phys_state[:, self.arm_dof]) / 0.035)
+            gain = gain * (1 - 0.90 * low * reverse)
+            height = self._phys_state[:, self.j + 2] - self.goal[2]
+            feed = feed * _feed_scale(
+                height, self.parts.pitch, self.parts.travel, self.turn, feed
+            )
         drive = torch.cat(
-            (action[:, :3], action[:, 3:4] * gain[:, None], action[:, 4:]), 1
+            (
+                action[:, :2],
+                feed[:, None],
+                action[:, 3:4] * gain[:, None],
+                action[:, 4:],
+            ),
+            1,
         )
-        return super()._action_to_ctrl(drive)
+        start = self.command[:, 1]
+        ctrl = super()._action_to_ctrl(drive)
+        if self.coordinated:
+            # Like _drive_angle, this is overwritten before every reward.
+            self._spindle_request = start + self._drive_angle
+        return ctrl
 
     def _compute_reward_and_done(
         self,
@@ -532,12 +605,15 @@ class P0Nut(PerturbedAssembly):
                 self.turn,
                 self._motion[:, 5],
                 (info["error_mm"] / 0.65).square(),
+                next_state[:, self.arm_dof] if self.coordinated else None,
             )
             # Charge tracking, overload and peak penetration
             # regardless of eligibility. Never gate these costs on success.
             contact = torch.stack(self.pen).amax(0)
             risk = torch.nn.functional.softplus((contact - 0.0006) / 0.00005)
             cost = measured_cost + 0.05 * risk + 0.06 * (self.peak >= 0.0008)
+            if self.coordinated:
+                cost = cost + _spindle_cost(self._spindle_request)
             info.update(
                 seating_error_m=error.detach(),
                 forecast_error_m=forecast.detach(),

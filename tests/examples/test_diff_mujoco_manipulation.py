@@ -1647,3 +1647,31 @@ def test_timed_endpoints_and_ppo_recovery() -> None:
     assert [_ppo_decay(v) for v in (0, 0.5, 0.75, 1)] == pytest.approx(
         [1, 1, 0.55, 0.1]
     )
+
+
+def test_pin_lateral_projection_bounds_actor_drift_on_raw_observations() -> None:
+    """Keep XY drift in bounds without changing the critic, exploration or observations."""
+    from examples.learning.diff_mujoco_rl.run_gradient_study import _LateralTrust
+    from examples.learning.diff_mujoco_rl.core.runner import build_actor_critic
+
+    policy = build_actor_critic(57, 4, torch.device("cpu"), hidden=(128, 64))
+    x = torch.linspace(-1.0, 1.0, 512 * 57).reshape(512, 57)
+    policy.actor_obs_normalizer.update(x)
+    trust = _LateralTrust(policy, 4)
+    raw = x.clone()
+    result = trust.project(policy, x)
+    assert result["lateral_factor"] == 1 and result["max_after"] == 0
+    with torch.no_grad():
+        policy.actor[-2].bias[0] += 0.4
+        policy.log_std.fill_(-1)
+        policy.actor_obs_normalizer.update(x + 10)
+    critic = {name: w.clone() for name, w in policy.critic.state_dict().items()}
+    result = trust.project(policy, x)
+    assert 0 < result["lateral_factor"] < 1
+    assert result["x_drift"] > 0.12
+    actual = policy.actor(policy.actor_obs_normalizer(x))
+    base = trust.actor(trust.norm(x))
+    diff = (actual - base).abs()[:, :2]
+    assert diff.max() <= 0.12 and torch.quantile(diff, 0.95, dim=0).max() <= 0.05
+    assert torch.equal(raw, x) and (policy.log_std == -1).all()
+    assert all(torch.equal(w, critic[n]) for n, w in policy.critic.state_dict().items())

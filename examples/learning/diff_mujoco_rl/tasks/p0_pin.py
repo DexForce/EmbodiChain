@@ -148,6 +148,48 @@ def _grip_cost(
     )
 
 
+def _lateral_mm(filtered: torch.Tensor) -> torch.Tensor:
+    """Limit overtravel while preserving the full reset correction in each axis."""
+
+    def limit(value: torch.Tensor, free: float) -> torch.Tensor:
+        # Identity through the edge of the reset range. Outside it, the
+        # remaining travel approaches 0.1 mm with strictly positive slope.
+        excess = (value.abs() - free).relu()
+        return value - value.sign() * excess.square() / (0.10 + excess)
+
+    x, y = (0.6 * filtered[:, :2]).unbind(1)
+    return torch.stack((limit(x, 0.30), limit(y, 0.20)), 1)
+
+
+def _coordination_cost(
+    slip_mm: torch.Tensor,
+    center_mm: torch.Tensor,
+    tip_mm: torch.Tensor,
+    depth_mm: torch.Tensor,
+) -> torch.Tensor:
+    """Penalize lateral loading via displacement, with linear tails in mm.
+
+    The peg can start off-center within the pads. Charge the *change* in
+    its grip coordinates. Measure shaft and tip offsets separately so a tilted
+    peg cannot cancel a lateral error at the mouth. Keep the original
+    free-approach gradient until the tip is within 0.5 mm of the opening.
+    """
+
+    def distance(v: torch.Tensor, width: float) -> torch.Tensor:
+        return (v.square().sum(1) + width**2).sqrt() - width
+
+    t = ((depth_mm + 0.5) / 2).clamp(0, 1)
+    return (
+        t.square()
+        * (3 - 2 * t)
+        * (
+            0.55 * distance(slip_mm[:, :2], 0.08)
+            + 0.10 * distance(slip_mm[:, 2:], 0.25)
+            + 0.45 * (distance(center_mm, 0.10) + distance(tip_mm, 0.057))
+        )
+    )
+
+
 class _FactoryScene(DiffMuJoCoBaseEnv):
     """Adapt the scene before solver construction and friction replication."""
 
@@ -186,12 +228,18 @@ class P0Pin(StudyPin, _FactoryScene):
     above the socket rim, all in mm. No pose or force feedback is injected
     into the control targets.
 
+    With coordinated=True the timed variant reduces lateral command bandwidth
+    with commanded travel and softens large excursions beyond the initial
+    spread. The reset pose is never used to direct or bias the policy action.
+    The additional slip and alignment costs retain gradients at large errors.
+
     The isaac_valid info entry is the instantaneous Isaac Lab v3.0.0 PegInsert
     criterion. The isaac_success entry scores it at timeout and success keeps the
     original eight-tick strict criterion. The isaac_reward entry excludes the
     optional tip alignment term. Friction factors cycle by world index.
     """
 
+    coordinated = False
     timed = False
     clearance = False
     curriculum_steps = 0
@@ -209,7 +257,11 @@ class P0Pin(StudyPin, _FactoryScene):
         clearance: bool = False,
         curriculum_steps: int = 0,
         timed: bool = False,
+        coordinated: bool = False,
     ) -> None:
+        if coordinated and not timed:
+            raise ValueError("Coordinated insertion requires timed=True")
+        self.coordinated = coordinated
         if timed and not (clearance and refinement and align_tip):
             raise ValueError(
                 "Timed insertion requires refinement, clearance and tip alignment"
@@ -345,11 +397,22 @@ class P0Pin(StudyPin, _FactoryScene):
         return (self.feed + 0.25 * self.filtered[:, 2]).clamp(0, travel_mm)
 
     def _action_to_ctrl(self, action):
-        self.filtered = torch.lerp(self.filtered, action.clamp(-1, 1), 0.2)
+        filtered = torch.lerp(self.filtered, action.clamp(-1, 1), 0.2)
+        if self.coordinated:
+            # Preserve entry response. At 5 mm of commanded feed the
+            # lateral filter gain is 0.04, with yaw and feed unchanged.
+            t = ((self.feed - 1.5) / 3.5).clamp(0, 1)
+            blend = 0.8 * t.square() * (3 - 2 * t)
+            xy = torch.lerp(filtered[:, :2], self.filtered[:, :2], blend[:, None])
+            filtered = torch.cat((xy, filtered[:, 2:]), 1)
+            lateral = 0.001 * _lateral_mm(filtered)
+        else:
+            lateral = 0.0006 * filtered[:, :2]
+        self.filtered = filtered
         u = self._cmd(action) * 10
         k = u.long().clamp(0, self.knots.shape[0] - 2)
         ref = torch.lerp(self.knots[k], self.knots[k + 1], (u - k)[:, None])
-        q = ref + (self.origin + 0.0006 * self.filtered[:, :2]) @ self.lateral
+        q = ref + (self.origin + lateral) @ self.lateral
         wrist = q[:, 6:7] - 0.097 * self.filtered[:, 3:4]
         # Closed position targets only. Contact transmits the entire motion.
         ctrl = torch.cat((q[:, :6], wrist, torch.zeros_like(self.origin)), 1)
@@ -426,7 +489,10 @@ class P0Pin(StudyPin, _FactoryScene):
             # are detached; the FK margin and slip keep their physical gradients.
             final = info["terminal_observation"]
             slip, gap = final[:, -5:-2], final[:, -2:]
-            slew = 0.6 * (final[:, 46:48] - previous[:, :2])
+            if self.coordinated:
+                slew = _lateral_mm(final[:, 46:48]) - _lateral_mm(previous)
+            else:
+                slew = 0.6 * (final[:, 46:48] - previous[:, :2])
             cost = _grip_cost(
                 slip,
                 gap,
@@ -435,6 +501,14 @@ class P0Pin(StudyPin, _FactoryScene):
                 info["pad_wall"],
                 info["pad_wall_n"],
             )
+            if self.coordinated:
+                # Use the pre-reset state, including at the timeout boundary.
+                tip = _pin_tip_mm(final, self.target)
+                center = (final[:, 9:11] - self.target[:2]) * 1000
+                depth = info["height"] * 1000 - 50 * final[:, 13:15].square().sum(1)
+                extra = _coordination_cost(slip, center, tip, depth)
+                info["coordination_cost"] = extra.detach()
+                cost = cost + extra
             reward = reward - cost
             info.update(
                 grip_slip_mm=slip.detach(),
