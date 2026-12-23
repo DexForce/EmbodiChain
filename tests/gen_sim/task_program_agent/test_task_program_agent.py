@@ -38,9 +38,13 @@ from embodichain.gen_sim.task_program_agent._codex import (
     run_native,
 )
 from embodichain.gen_sim.task_program_agent._evaluator import (
+    MAX_EVAL_WORKERS,
     SimBridge,
     _extract_failed_trace_summary,
+    _prepare_worker_cache,
+    _resolve_worker_count,
     _seed_passed,
+    evaluate_independent,
     inspect_trajectory,
     run_reset_sanity_probe,
 )
@@ -124,6 +128,13 @@ def test_telemetry_cost_and_cli_defaults() -> None:
     assert args.service_tier == "priority"
     assert args.renderer == "auto"
     assert args.skip_sanity_probe is False
+    assert args.eval_workers == 2
+    assert _resolve_worker_count(2, 3) == 2
+    assert _resolve_worker_count(MAX_EVAL_WORKERS, 2) == 2
+    with pytest.raises(ValueError, match="max_workers"):
+        _resolve_worker_count(0, 3)
+    with pytest.raises(ValueError, match="max_workers"):
+        _resolve_worker_count(MAX_EVAL_WORKERS + 1, 3)
     dev_verify = cli._parse_dev_verify_seeds(args.dev_verify_seeds, args.seed)
     assert dev_verify == (101, 202)
     assert cli._parse_dev_verify_seeds("", args.seed) == ()
@@ -951,3 +962,225 @@ def test_reset_sanity_probe_passes_and_blocks_collapse(
     )
     assert bad["passed"] is False
     assert any("dropped 0.930m" in a for a in bad["anomalies"])
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_parallel_evaluate_independent_order_cache_isolation_and_ram_throttle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.task_program_agent import _evaluator as evaluator
+
+    # 1. Worker cache hydration hardlinks large immutable blobs, copies mutable/lock files,
+    # and preserves private (0o700) directory permissions required by DexSim's PhysX runtime.
+    base_cache = tmp_path / "base_cache"
+    priv_dir = base_cache / "dexsim" / "physx-gpu" / "deadbeef"
+    priv_dir.mkdir(parents=True)
+    priv_dir.chmod(0o700)
+    (base_cache / "cuda").mkdir(parents=True)
+    (base_cache / "cuda").chmod(0o700)
+    (base_cache / "data_locks").mkdir(parents=True)
+    big_so = priv_dir / "libfake.so"
+    big_so.write_bytes(b"X" * (300 * 1024))
+    lock_f = priv_dir / ".lock"
+    lock_f.write_text("lock")
+    cuda_idx = base_cache / "cuda" / "index"
+    cuda_idx.write_text("idx")
+    (base_cache / "data_locks" / "stale.lock").write_text("stale")
+
+    worker_cache = tmp_path / "worker_cache"
+    _prepare_worker_cache(base_cache, worker_cache)
+    w_priv = worker_cache / "dexsim" / "physx-gpu" / "deadbeef"
+    assert (stat.S_IMODE(w_priv.stat().st_mode) & 0o022) == 0
+    assert (stat.S_IMODE((worker_cache / "cuda").stat().st_mode) & 0o022) == 0
+    assert (w_priv / "libfake.so").stat().st_ino == big_so.stat().st_ino
+    assert (w_priv / ".lock").stat().st_ino != lock_f.stat().st_ino
+    assert (worker_cache / "cuda" / "index").stat().st_ino != cuda_idx.stat().st_ino
+    assert not (worker_cache / "data_locks" / "stale.lock").exists()
+
+    # 2. Compare serial vs parallel evaluate_independent on identical synthetic trajectories.
+    def _stage_and_audit(name: str) -> Path:
+        out = tmp_path / name
+        stage_workspace(
+            TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+            out,
+            repo_root=REPO_ROOT,
+            skill_dir=SKILL_DIR,
+            confirm_seeds=(101, 202),
+        )
+        assert audit_submission(out)["passed"] is True
+        return out
+
+    data = tmp_path / "data"
+    (data / "download" / ".locks").mkdir(parents=True)
+    monkeypatch.setattr(evaluator, "gpu_free_mib", lambda: None)
+
+    def fake_stock_cli(
+        selector: str,
+        *,
+        seed: int,
+        device: str,
+        trajectory_dir: str,
+        renderer: str = "no-render",
+        disable_sensor: bool = True,
+    ) -> list[str]:
+        code = (
+            "import os, pathlib, sys, time, torch; from tensordict import TensorDict; "
+            f"seed = {seed}; out = pathlib.Path({trajectory_dir!r}); "
+            "pathlib.Path('/cache/worker_id.txt').write_text(str(seed)); "
+            "pathlib.Path('/data/download/.locks/race.lock').write_text(str(seed)); "
+            "time.sleep(0.35); "
+            "assert pathlib.Path('/cache/worker_id.txt').read_text() == str(seed); "
+            "assert pathlib.Path('/data/download/.locks/race.lock').read_text() == str(seed); "
+            "td = TensorDict({'pos': torch.tensor([[float(seed), float(seed) + 1.0]])}, batch_size=[1, 2]); "
+            "ep = {'completed': True, 'success': True, 'seed': seed, 'segments': [{'name': 's1', 'success': True}]}; "
+            "torch.save({'states': td, 'actions': torch.zeros(1, 2, 1), 'terminal_states': td[:, -1], "
+            "'meta': {'demo_episodes': [ep]}}, out / 'traj_env0_000000.pt'); "
+            "sys.exit(0)"
+        )
+        return ["/opt/py/bin/python", "-c", code]
+
+    monkeypatch.setattr(evaluator, "_stock_cli_args", fake_stock_cli)
+
+    # Ample RAM -> real concurrency across seeds, identical hashes & ordering, temp caches cleaned.
+    monkeypatch.setattr(evaluator, "available", lambda: 20 * 1024**2)
+    monkeypatch.setattr(
+        "embodichain.gen_sim.task_program_agent._isolate.available",
+        lambda: 20 * 1024**2,
+    )
+    out_serial = _stage_and_audit("eval_serial")
+    res_serial = evaluate_independent(
+        out_serial,
+        repo_root=REPO_ROOT,
+        data_root=data,
+        cache_dir=tmp_path / "cache_serial",
+        seeds=(0, 101, 202),
+        lock_paths=(tmp_path / "lock",),
+        max_workers=1,
+        launch_stagger_s=0.0,
+    )
+    out_par = _stage_and_audit("eval_parallel")
+    par_cache = tmp_path / "cache_par"
+    res_par = evaluate_independent(
+        out_par,
+        repo_root=REPO_ROOT,
+        data_root=data,
+        cache_dir=par_cache,
+        seeds=(0, 101, 202),
+        lock_paths=(tmp_path / "lock",),
+        max_workers=3,
+        launch_stagger_s=0.0,
+    )
+    assert res_serial["all_passed"] is True
+    assert res_par["all_passed"] is True
+    assert res_par["peak_active_workers"] >= 2
+    assert [r["seed"] for r in res_par["results"]] == [0, 101, 202]
+    assert [r["trajectory"]["trajectory_sha256"] for r in res_par["results"]] == [
+        r["trajectory"]["trajectory_sha256"] for r in res_serial["results"]
+    ]
+    assert [r["trajectory"]["initial_state_sha256"] for r in res_par["results"]] == [
+        r["trajectory"]["initial_state_sha256"] for r in res_serial["results"]
+    ]
+    assert not (par_cache / "_workers").exists()
+
+    # Tight RAM (8.0 GiB: > admit_gib=6.0, <= 6.0 + 2.5 = 8.5) -> throttles safely to 1 worker.
+    monkeypatch.setattr(evaluator, "available", lambda: 8 * 1024**2)
+    monkeypatch.setattr(
+        "embodichain.gen_sim.task_program_agent._isolate.available",
+        lambda: 8 * 1024**2,
+    )
+    out_throttled = _stage_and_audit("eval_throttled")
+    res_throttled = evaluate_independent(
+        out_throttled,
+        repo_root=REPO_ROOT,
+        data_root=data,
+        cache_dir=tmp_path / "cache_throttled",
+        seeds=(0, 101, 202),
+        lock_paths=(tmp_path / "lock",),
+        max_workers=3,
+        admit_gib=6.0,
+        per_worker_ram_gib=2.5,
+        launch_stagger_s=0.0,
+    )
+    assert res_throttled["all_passed"] is True
+    assert res_throttled["peak_active_workers"] == 1
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_parallel_dev_gate_short_circuit_and_verify_fanout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.task_program_agent import _evaluator as evaluator
+
+    job = stage_workspace(
+        TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+        tmp_path / "trial",
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+        dev_seed=0,
+        dev_verify_seeds=(101, 202),
+        confirm_seeds=(777, 888),
+    )
+    data = tmp_path / "data"
+    data.mkdir()
+    stats: dict = {}
+    bridge = SimBridge(
+        job,
+        repo_root=REPO_ROOT,
+        cache_dir=tmp_path / "cache",
+        data_root=data,
+        lock_paths=(tmp_path / "lock",),
+        eval_workers=2,
+        launch_stagger_s=0.0,
+        stats=stats,
+    )
+    monkeypatch.setattr(evaluator, "gpu_free_mib", lambda: None)
+    monkeypatch.setattr(evaluator, "available", lambda: 20 * 1024**2)
+    monkeypatch.setattr(
+        "embodichain.gen_sim.task_program_agent._isolate.available",
+        lambda: 20 * 1024**2,
+    )
+
+    fail_seeds: set[int] = {0}
+    seen_seeds: list[int] = []
+
+    def fake_stock_cli(
+        selector: str,
+        *,
+        seed: int,
+        device: str,
+        trajectory_dir: str,
+        renderer: str = "no-render",
+        disable_sensor: bool = True,
+    ) -> list[str]:
+        seen_seeds.append(seed)
+        ok = seed not in fail_seeds
+        code = (
+            "import pathlib, sys, time, torch; from tensordict import TensorDict; "
+            f"seed = {seed}; ok = {ok!r}; out = pathlib.Path({trajectory_dir!r}); "
+            "time.sleep(0.3); "
+            "td = TensorDict({'pos': torch.tensor([[float(seed), float(seed) + 1.0]])}, batch_size=[1, 2]); "
+            "ep = {'completed': ok, 'success': ok, 'seed': seed, 'segments': [{'name': 's1', 'success': ok}]}; "
+            "torch.save({'states': td, 'actions': torch.zeros(1, 2, 1), 'terminal_states': td[:, -1], "
+            "'meta': {'demo_episodes': [ep]}}, out / 'traj_env0_000000.pt'); "
+            "sys.exit(0 if ok else 1)"
+        )
+        return ["/opt/py/bin/python", "-c", code]
+
+    monkeypatch.setattr(evaluator, "_stock_cli_args", fake_stock_cli)
+
+    # 1. Primary failure still short-circuits before fanning out verify seeds.
+    out_fail = bridge(["--verify-dev-seeds"])
+    assert "all_passed=False" in out_fail
+    assert seen_seeds == [0]
+
+    # 2. Primary passes -> verify seeds 101 and 202 fan out concurrently and preserve order.
+    seen_seeds.clear()
+    fail_seeds = set()
+    out_pass = bridge(["--verify-dev-seeds"])
+    assert "dev_gate 3/3" in out_pass and "all_passed=True" in out_pass
+    receipt = json.loads((job.output_dir / "runs/sim-02/dev_gate.json").read_text())
+    assert [r["seed"] for r in receipt["results"]] == [0, 101, 202]
+    assert receipt["peak_active_workers"] == 2
+    assert receipt["diversity"]["distinct_trajectories"] == 3

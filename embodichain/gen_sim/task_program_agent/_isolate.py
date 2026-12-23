@@ -26,6 +26,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 __all__: list[str] = []
@@ -46,6 +47,7 @@ def sandbox(
     ro_binds: Sequence[tuple[Path, str]] = (),
     rw_binds: Sequence[tuple[Path, str]] = (),
     masked_paths: Sequence[str] = (),
+    omp_threads: int = 2,
 ) -> list[str]:
     """Build an explicit bubblewrap mount namespace.
 
@@ -128,14 +130,15 @@ def sandbox(
             if Path("/dev", node).exists():
                 argv += ["--dev-bind", "/dev/" + node, "/dev/" + node]
         etc_paths += ["vulkan", "glvnd"]
+        threads = str(max(1, int(omp_threads)))
         env.update(
             PATH="/opt/py/bin:/usr/bin:/bin",
             PYTHONPATH=(DEFAULT_GPU_PYTHONPATH if pythonpath is None else pythonpath),
             CUDA_VISIBLE_DEVICES="0",
             SDL_VIDEODRIVER="dummy",
-            OMP_NUM_THREADS="2",
-            MKL_NUM_THREADS="2",
-            OPENBLAS_NUM_THREADS="2",
+            OMP_NUM_THREADS=threads,
+            MKL_NUM_THREADS=threads,
+            OPENBLAS_NUM_THREADS=threads,
             WARP_CACHE_PATH="/cache/warp",
             XDG_CACHE_HOME="/cache",
             TORCHINDUCTOR_CACHE_DIR="/cache/torch",
@@ -267,12 +270,17 @@ def check(
     stats: dict,
     *,
     stop_gib: float = DEFAULT_STOP_GIB,
+    stats_lock: threading.Lock | None = None,
 ) -> None:
     """Enforce wall-clock deadline and host memory floor strictly above 2 GiB."""
     if stop_gib < HARD_MIN_STOP_GIB:
         raise ValueError(f"stop_gib must be >= {HARD_MIN_STOP_GIB}")
     free = available()
-    stats["minimum_kib"] = min(stats.get("minimum_kib", free), free)
+    if stats_lock is not None:
+        with stats_lock:
+            stats["minimum_kib"] = min(stats.get("minimum_kib", free), free)
+    else:
+        stats["minimum_kib"] = min(stats.get("minimum_kib", free), free)
     if free <= int(stop_gib * 1024**2):
         raise MemoryError(
             f"Host MemAvailable {free / 1024**2:.2f} GiB <= "

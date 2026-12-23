@@ -18,13 +18,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+import errno
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
+import stat
 import sys
+import threading
 import time
 from typing import Any
 
@@ -34,6 +39,7 @@ from ._isolate import (
     DEFAULT_ADMIT_GIB,
     DEFAULT_STOP_GIB,
     EVAL_GPU_PYTHONPATH,
+    available,
     check,
     child,
     gpu_free_mib,
@@ -45,7 +51,299 @@ from ._workspace import StagedJob, review_candidate
 __all__: list[str] = []
 
 DEFAULT_LOCK_PATH = Path("/tmp/embodichain_task_program_sim.lock")
+MAX_EVAL_WORKERS = 4
+DEFAULT_PER_WORKER_RAM_GIB = 2.5
+DEFAULT_PER_WORKER_GPU_MIB = 1024
+DEFAULT_LAUNCH_STAGGER_S = 1.5
 _LABEL_DIR = Path("embodichain/grasp_annotator_cache/validated")
+_HARDLINK_MIN_BYTES = 256 * 1024
+_COPY_ONLY_NAMES = frozenset({"index", ".lock"})
+
+
+def _resolve_worker_count(max_workers: int, num_tasks: int) -> int:
+    """Validate and bound concurrent multi-seed worker count."""
+    if max_workers < 1 or max_workers > MAX_EVAL_WORKERS:
+        raise ValueError(
+            f"max_workers must be in [1, {MAX_EVAL_WORKERS}], got {max_workers}"
+        )
+    return min(max_workers, max(1, num_tasks))
+
+
+def _omp_threads_for_workers(workers: int) -> int:
+    """Scale per-process native CPU threads to avoid oversubscription."""
+    if workers <= 1:
+        return 2
+    cpus = os.cpu_count() or 4
+    return min(2, max(1, cpus // (workers * 2)))
+
+
+def _prepare_worker_cache(base_cache: Path, worker_cache: Path) -> None:
+    """Hydrate an isolated per-worker cache from ``base_cache`` without shared mutable inodes.
+
+    Large read-only artifacts (e.g. ``libdexsim-physics-gpu.so``, assembled meshes,
+    content-addressed CUDA blobs, validated grasp ``.pt`` files) are hardlinked in
+    O(1) space; small metadata, lock files, and mutable indices (e.g. ``cuda/index``)
+    are copied so concurrent workers never race on shared inodes.
+    """
+    base_cache = base_cache.resolve()
+    worker_cache = worker_cache.resolve()
+    if worker_cache.exists():
+        shutil.rmtree(worker_cache)
+    worker_cache.mkdir(parents=True, exist_ok=True)
+    if not base_cache.is_dir():
+        return
+
+    for root, dirs, files in os.walk(base_cache):
+        rel_root = Path(root).relative_to(base_cache)
+        # Skip transient worker dirs and lock dirs (each worker gets fresh locks).
+        if rel_root == Path("."):
+            dirs[:] = [d for d in dirs if d not in ("_workers", "data_locks")]
+        dst_root = worker_cache / rel_root
+        dst_root.mkdir(parents=True, exist_ok=True)
+        if rel_root != Path("."):
+            os.chmod(dst_root, stat.S_IMODE(Path(root).stat().st_mode))
+        for fname in files:
+            src_file = Path(root) / fname
+            dst_file = dst_root / fname
+            if fname in _COPY_ONLY_NAMES or fname.endswith(".lock"):
+                shutil.copy2(src_file, dst_file)
+                continue
+            try:
+                size = src_file.stat().st_size
+            except OSError:
+                continue
+            if size >= _HARDLINK_MIN_BYTES:
+                try:
+                    os.link(src_file, dst_file)
+                    continue
+                except OSError as err:
+                    if err.errno not in (errno.EXDEV, errno.EPERM, errno.EACCES):
+                        raise
+            shutil.copy2(src_file, dst_file)
+
+
+def _promote_worker_cache(worker_cache: Path, base_cache: Path) -> None:
+    """Promote newly compiled cache entries from one worker back into a cold ``base_cache``."""
+    if not worker_cache.is_dir():
+        return
+    base_cache.mkdir(parents=True, exist_ok=True)
+    for root, dirs, files in os.walk(worker_cache):
+        rel_root = Path(root).relative_to(worker_cache)
+        if rel_root == Path("."):
+            dirs[:] = [d for d in dirs if d not in ("_workers", "data_locks")]
+        dst_root = base_cache / rel_root
+        dst_root.mkdir(parents=True, exist_ok=True)
+        if rel_root != Path("."):
+            os.chmod(dst_root, stat.S_IMODE(Path(root).stat().st_mode))
+        for fname in files:
+            if fname == ".lock" or fname.endswith(".lock"):
+                continue
+            src_file = Path(root) / fname
+            dst_file = dst_root / fname
+            if dst_file.exists():
+                continue
+            if fname in _COPY_ONLY_NAMES:
+                try:
+                    shutil.copy2(src_file, dst_file)
+                except OSError:
+                    pass
+                continue
+            try:
+                os.link(src_file, dst_file)
+            except OSError:
+                try:
+                    shutil.copy2(src_file, dst_file)
+                except OSError:
+                    pass
+
+
+def _run_seeds_bounded(
+    seeds: Sequence[int],
+    *,
+    build_cmd: Callable[[int, Path, int], tuple[list[str], Path]],
+    cache_dir: Path,
+    max_workers: int,
+    timeout_s: float,
+    lock_paths: Sequence[Path],
+    admit_gib: float,
+    stop_gib: float,
+    min_gpu_free_mib: int,
+    per_worker_ram_gib: float = DEFAULT_PER_WORKER_RAM_GIB,
+    per_worker_gpu_mib: int = DEFAULT_PER_WORKER_GPU_MIB,
+    gpu_heavy: bool = False,
+    launch_stagger_s: float = DEFAULT_LAUNCH_STAGGER_S,
+    stats: dict[str, Any] | None = None,
+    deadline: float | None = None,
+) -> tuple[list[tuple[int, float]], float, int]:
+    """Execute per-seed sandboxed commands with bounded RAM/VRAM-gated concurrency.
+
+    Acquires ``serial_lock(lock_paths)`` once for the batch so independent host
+    processes remain mutually exclusive while sibling seeds inside this batch
+    run concurrently up to ``max_workers``. If available RAM or VRAM drops below
+    the multi-worker headroom threshold while at least one worker is active,
+    additional sibling launches wait cleanly instead of failing.
+
+    Returns ``([(returncode, wall_s), ...], batch_wall_s, peak_active_workers)``
+    preserving the exact input ``seeds`` order.
+    """
+    seed_list = list(seeds)
+    if not seed_list:
+        return [], 0.0, 0
+    effective_workers = _resolve_worker_count(max_workers, len(seed_list))
+    omp_threads = _omp_threads_for_workers(effective_workers)
+    cache_dir = cache_dir.resolve()
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    shared_stats = stats if stats is not None else {}
+
+    lock_timeout = 3600.0 if deadline is None else max(0.0, deadline - time.monotonic())
+    batch_started = time.monotonic()
+
+    if effective_workers == 1:
+        outcomes: list[tuple[int, float]] = []
+        with serial_lock(lock_paths, timeout_seconds=lock_timeout):
+            for seed in seed_list:
+                free_vram = gpu_free_mib()
+                if free_vram is not None and free_vram < min_gpu_free_mib:
+                    raise MemoryError(
+                        f"GPU free VRAM {free_vram} MiB < {min_gpu_free_mib} MiB admission floor"
+                    )
+                cmd, log_path = build_cmd(seed, cache_dir, omp_threads)
+                started = time.monotonic()
+                eff_timeout = timeout_s
+                if deadline is not None:
+                    eff_timeout = min(eff_timeout, deadline - started)
+                    if eff_timeout <= 0:
+                        raise TimeoutError("Agent wall budget exhausted")
+                with child(cmd, log_path, admit_gib=admit_gib) as proc:
+                    while proc.poll() is None:
+                        check(started, eff_timeout, shared_stats, stop_gib=stop_gib)
+                        time.sleep(0.1)
+                    rc = proc.returncode
+                outcomes.append((rc, time.monotonic() - started))
+        return outcomes, time.monotonic() - batch_started, 1
+
+    # Parallel path: isolate per-worker caches while hydrating from any warm cache_dir.
+    workers_root = cache_dir / "_workers"
+    workers_root.mkdir(parents=True, exist_ok=True)
+    base_was_warm = (cache_dir / "dexsim").is_dir() or (
+        cache_dir / "data_assembled"
+    ).is_dir()
+    promoted_once = False
+    promote_lock = threading.Lock()
+    stats_lock = threading.Lock()
+    gate = threading.Condition()
+    abort_event = threading.Event()
+    active = 0
+    peak_active = 0
+    last_launch_ts = 0.0
+    first_error: list[BaseException] = []
+    outcomes_by_idx: list[tuple[int, float] | None] = [None] * len(seed_list)
+
+    def _has_additional_headroom(current_active: int) -> bool:
+        req_gib = admit_gib + current_active * per_worker_ram_gib
+        if available() <= int(req_gib * 1024**2):
+            return False
+        if gpu_heavy:
+            free_vram = gpu_free_mib()
+            req_vram = min_gpu_free_mib + current_active * per_worker_gpu_mib
+            if free_vram is not None and free_vram < req_vram:
+                return False
+        return True
+
+    def _run_one(idx: int, seed: int) -> None:
+        nonlocal active, peak_active, last_launch_ts, promoted_once
+        worker_cache = workers_root / f"w{idx}-seed-{seed}"
+        admitted = False
+        try:
+            with gate:
+                while True:
+                    if abort_event.is_set():
+                        return
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise TimeoutError("Agent wall budget exhausted")
+                    if active == 0:
+                        free_vram = gpu_free_mib()
+                        if free_vram is not None and free_vram < min_gpu_free_mib:
+                            raise MemoryError(
+                                f"GPU free VRAM {free_vram} MiB < {min_gpu_free_mib} MiB admission floor"
+                            )
+                        break
+                    if active < effective_workers:
+                        since_launch = time.monotonic() - last_launch_ts
+                        if launch_stagger_s > 0.0 and since_launch < launch_stagger_s:
+                            gate.wait(timeout=launch_stagger_s - since_launch)
+                            continue
+                        if _has_additional_headroom(active):
+                            break
+                    gate.wait(timeout=0.5)
+                active += 1
+                peak_active = max(peak_active, active)
+                last_launch_ts = time.monotonic()
+                admitted = True
+
+            _prepare_worker_cache(cache_dir, worker_cache)
+            cmd, log_path = build_cmd(seed, worker_cache, omp_threads)
+            started = time.monotonic()
+            eff_timeout = timeout_s
+            if deadline is not None:
+                eff_timeout = min(eff_timeout, deadline - started)
+                if eff_timeout <= 0:
+                    raise TimeoutError("Agent wall budget exhausted")
+
+            with child(cmd, log_path, admit_gib=admit_gib) as proc:
+                while proc.poll() is None:
+                    if abort_event.is_set():
+                        return
+                    check(
+                        started,
+                        eff_timeout,
+                        shared_stats,
+                        stop_gib=stop_gib,
+                        stats_lock=stats_lock,
+                    )
+                    time.sleep(0.1)
+                rc = proc.returncode
+            wall = time.monotonic() - started
+            outcomes_by_idx[idx] = (rc, wall)
+
+            if not base_was_warm and rc == 0:
+                with promote_lock:
+                    if not promoted_once:
+                        _promote_worker_cache(worker_cache, cache_dir)
+                        promoted_once = True
+        except BaseException as err:
+            with stats_lock:
+                if not first_error:
+                    first_error.append(err)
+            abort_event.set()
+            with gate:
+                gate.notify_all()
+        finally:
+            if worker_cache.exists():
+                shutil.rmtree(worker_cache, ignore_errors=True)
+            if admitted:
+                with gate:
+                    active -= 1
+                    gate.notify_all()
+
+    with serial_lock(lock_paths, timeout_seconds=lock_timeout):
+        try:
+            with ThreadPoolExecutor(max_workers=effective_workers) as pool:
+                futures = [
+                    pool.submit(_run_one, idx, seed)
+                    for idx, seed in enumerate(seed_list)
+                ]
+                for fut in futures:
+                    fut.result()
+        finally:
+            if workers_root.exists():
+                shutil.rmtree(workers_root, ignore_errors=True)
+
+    if first_error:
+        raise first_error[0]
+
+    final_outcomes = [item for item in outcomes_by_idx if item is not None]
+    return final_outcomes, time.monotonic() - batch_started, peak_active
 
 
 def _default_device(physics: str) -> str:
@@ -621,9 +919,13 @@ class SimBridge:
         admit_gib: float = DEFAULT_ADMIT_GIB,
         stop_gib: float = DEFAULT_STOP_GIB,
         min_gpu_free_mib: int = 2048,
+        eval_workers: int = 1,
+        per_worker_ram_gib: float = DEFAULT_PER_WORKER_RAM_GIB,
+        launch_stagger_s: float = DEFAULT_LAUNCH_STAGGER_S,
         stats: dict[str, Any] | None = None,
         deadline: float | None = None,
     ) -> None:
+        _resolve_worker_count(eval_workers, 1)
         self.job = job
         self.repo_root = repo_root.resolve()
         self.data_root = data_root.resolve()
@@ -643,6 +945,9 @@ class SimBridge:
         self.admit_gib = admit_gib
         self.stop_gib = stop_gib
         self.min_gpu_free_mib = min_gpu_free_mib
+        self.eval_workers = eval_workers
+        self.per_worker_ram_gib = per_worker_ram_gib
+        self.launch_stagger_s = launch_stagger_s
         self.stats = stats if stats is not None else {}
         self.deadline = deadline
         self._counter = 0
@@ -681,14 +986,15 @@ class SimBridge:
             raise ValueError("Probe arguments may not reference host-private paths")
         return "probe", None
 
-    def _exec_sandboxed(
+    def _build_sandbox_cmd(
         self,
         *,
         snapshot: Path,
-        log_path: Path,
+        cache_dir: Path,
         inner_cmd: list[str],
         extra_rw_binds: Sequence[tuple[Path, str]] = (),
-    ) -> tuple[int, float]:
+        omp_threads: int = 2,
+    ) -> list[str]:
         labels = self.cache_dir / _LABEL_DIR
         labels.mkdir(parents=True, exist_ok=True)
         cmd = sandbox(
@@ -701,17 +1007,34 @@ class SimBridge:
                 (self.job.output_dir / "runs", "/runs"),
             ),
             rw_binds=_sim_rw_binds(
-                self.cache_dir,
+                cache_dir,
                 self.data_root,
                 extra=extra_rw_binds,
             ),
             masked_paths=self.job.masked_paths,
+            omp_threads=omp_threads,
         )
         for base in ("/cache", "/tmp/.cache"):
             cmd += ["--ro-bind", str(labels), f"{base}/{_LABEL_DIR}"]
         for name in ("task.yaml", "frozen", ".agents"):
             cmd += ["--ro-bind", str(self.job.work_dir / name), f"/job/{name}"]
         cmd += ["--ro-bind", str(snapshot), "/job/editable", "--", *inner_cmd]
+        return cmd
+
+    def _exec_sandboxed(
+        self,
+        *,
+        snapshot: Path,
+        log_path: Path,
+        inner_cmd: list[str],
+        extra_rw_binds: Sequence[tuple[Path, str]] = (),
+    ) -> tuple[int, float]:
+        cmd = self._build_sandbox_cmd(
+            snapshot=snapshot,
+            cache_dir=self.cache_dir,
+            inner_cmd=inner_cmd,
+            extra_rw_binds=extra_rw_binds,
+        )
 
         lock_timeout = (
             3600 if self.deadline is None else self.deadline - time.monotonic()
@@ -896,32 +1219,20 @@ class SimBridge:
         snapshot: Path,
         submitted_hashes: dict[str, str],
     ) -> str:
-        """Run unmodified stock CLI across all declared dev seeds on one candidate snapshot."""
+        """Run unmodified stock CLI across all declared dev seeds on one candidate snapshot.
+
+        Runs the primary ``dev_seed`` first for fast fail-fast short-circuit and
+        cache warming; if primary passes and ``eval_workers > 1``, executes the
+        remaining ``dev_verify_seeds`` concurrently under RAM/VRAM admission control.
+        """
         per_seed: list[dict[str, Any]] = []
-        total_wall = 0.0
         first_fail_log: Path | None = None
         last_log: Path | None = None
+        peak_workers = 1
 
-        for idx, seed in enumerate(self.dev_gate_seeds):
-            seed_dir = run_dir / f"seed-{seed}"
-            seed_dir.mkdir(parents=True, exist_ok=True)
-            log_path = seed_dir / "sim.log"
-            last_log = log_path
-            inner_cmd = _stock_cli_args(
-                "/job/task.yaml",
-                seed=seed,
-                device=self.device,
-                trajectory_dir=f"/runs/{call_name}/seed-{seed}",
-                renderer=self.renderer,
-                disable_sensor=self.disable_sensor,
-            )
-            rc, wall = self._exec_sandboxed(
-                snapshot=snapshot,
-                log_path=log_path,
-                inner_cmd=inner_cmd,
-                extra_rw_binds=((seed_dir, f"/runs/{call_name}/seed-{seed}"),),
-            )
-            total_wall += wall
+        def _collect_row(
+            seed: int, seed_dir: Path, log_path: Path, rc: int, wall: float
+        ) -> tuple[dict[str, Any], dict[str, Any], bool]:
             try:
                 summary, passed = self._summarize_stock(
                     run_dir=seed_dir, log_path=log_path, rc=rc, seed=seed
@@ -934,35 +1245,114 @@ class SimBridge:
                     "error": f"{type(err).__name__}: {err}",
                 }
                 passed = False
-            if idx == 0:
-                self._record_best_primary(
-                    call_name=call_name,
-                    passed=passed,
-                    summary=summary,
-                    submitted_hashes=submitted_hashes,
+            row = {
+                "seed": seed,
+                "returncode": rc,
+                "wall_s": round(wall, 3),
+                "passed": passed,
+                "segments_passed": summary.get("segments_passed", 0),
+                "segments_total": summary.get("segments_total", 0),
+                "terminal_reason": summary.get("terminal_reason"),
+                "evaluation_replayed_passed": summary.get("evaluation_replayed_passed"),
+                "initial_state_sha256": summary.get("initial_state_sha256"),
+                "trajectory_sha256": summary.get("trajectory_sha256"),
+                "log": f"/runs/{call_name}/seed-{seed}/sim.log",
+            }
+            return row, summary, passed
+
+        # Step 1: Primary dev_seed serially (fast short-circuit + cache warmup).
+        primary_seed = self.dev_gate_seeds[0]
+        primary_dir = run_dir / f"seed-{primary_seed}"
+        primary_dir.mkdir(parents=True, exist_ok=True)
+        primary_log = primary_dir / "sim.log"
+        last_log = primary_log
+        primary_cmd = _stock_cli_args(
+            "/job/task.yaml",
+            seed=primary_seed,
+            device=self.device,
+            trajectory_dir=f"/runs/{call_name}/seed-{primary_seed}",
+            renderer=self.renderer,
+            disable_sensor=self.disable_sensor,
+        )
+        rc0, wall0 = self._exec_sandboxed(
+            snapshot=snapshot,
+            log_path=primary_log,
+            inner_cmd=primary_cmd,
+            extra_rw_binds=((primary_dir, f"/runs/{call_name}/seed-{primary_seed}"),),
+        )
+        total_wall = wall0
+        row0, summary0, passed0 = _collect_row(
+            primary_seed, primary_dir, primary_log, rc0, wall0
+        )
+        self._record_best_primary(
+            call_name=call_name,
+            passed=passed0,
+            summary=summary0,
+            submitted_hashes=submitted_hashes,
+        )
+        if not passed0:
+            first_fail_log = primary_log
+        per_seed.append(row0)
+
+        # Step 2: If primary passed, fan out remaining dev_verify_seeds with bounded concurrency.
+        remaining = list(self.dev_gate_seeds[1:])
+        if passed0 and remaining:
+            seed_dirs: dict[int, tuple[Path, Path]] = {}
+            for seed in remaining:
+                s_dir = run_dir / f"seed-{seed}"
+                s_dir.mkdir(parents=True, exist_ok=True)
+                seed_dirs[seed] = (s_dir, s_dir / "sim.log")
+
+            def _build_verify_cmd(
+                seed: int, worker_cache: Path, omp_threads: int
+            ) -> tuple[list[str], Path]:
+                s_dir, s_log = seed_dirs[seed]
+                inner_cmd = _stock_cli_args(
+                    "/job/task.yaml",
+                    seed=seed,
+                    device=self.device,
+                    trajectory_dir=f"/runs/{call_name}/seed-{seed}",
+                    renderer=self.renderer,
+                    disable_sensor=self.disable_sensor,
                 )
-            if not passed and first_fail_log is None:
-                first_fail_log = log_path
-            per_seed.append(
-                {
-                    "seed": seed,
-                    "returncode": rc,
-                    "wall_s": round(wall, 3),
-                    "passed": passed,
-                    "segments_passed": summary.get("segments_passed", 0),
-                    "segments_total": summary.get("segments_total", 0),
-                    "terminal_reason": summary.get("terminal_reason"),
-                    "evaluation_replayed_passed": summary.get(
-                        "evaluation_replayed_passed"
-                    ),
-                    "initial_state_sha256": summary.get("initial_state_sha256"),
-                    "trajectory_sha256": summary.get("trajectory_sha256"),
-                    "log": f"/runs/{call_name}/seed-{seed}/sim.log",
-                }
+                cmd = self._build_sandbox_cmd(
+                    snapshot=snapshot,
+                    cache_dir=worker_cache,
+                    inner_cmd=inner_cmd,
+                    extra_rw_binds=((s_dir, f"/runs/{call_name}/seed-{seed}"),),
+                    omp_threads=omp_threads,
+                )
+                return cmd, s_log
+
+            gpu_heavy = self.renderer != "no-render" or self.device.startswith("cuda")
+            outcomes, batch_wall, peak_workers = _run_seeds_bounded(
+                remaining,
+                build_cmd=_build_verify_cmd,
+                cache_dir=self.cache_dir,
+                max_workers=self.eval_workers,
+                timeout_s=self.per_call_timeout_s,
+                lock_paths=self.lock_paths,
+                admit_gib=self.admit_gib,
+                stop_gib=self.stop_gib,
+                min_gpu_free_mib=self.min_gpu_free_mib,
+                per_worker_ram_gib=self.per_worker_ram_gib,
+                gpu_heavy=gpu_heavy,
+                launch_stagger_s=self.launch_stagger_s,
+                stats=self.stats,
+                deadline=self.deadline,
             )
-            # Short-circuit if primary dev_seed itself failed so budget isn't wasted.
-            if idx == 0 and not passed:
-                break
+            self.stats["sim_wall_s"] = round(
+                self.stats.get("sim_wall_s", 0.0) + batch_wall, 3
+            )
+            total_wall += batch_wall
+
+            for seed, (rc, wall) in zip(remaining, outcomes):
+                s_dir, s_log = seed_dirs[seed]
+                last_log = s_log
+                row, _, passed = _collect_row(seed, s_dir, s_log, rc, wall)
+                if not passed and first_fail_log is None:
+                    first_fail_log = s_log
+                per_seed.append(row)
 
         passed_count = sum(1 for row in per_seed if row["passed"])
         all_passed = len(per_seed) == len(self.dev_gate_seeds) and passed_count == len(
@@ -992,6 +1382,9 @@ class SimBridge:
             "passed_count": passed_count,
             "total_seeds": len(self.dev_gate_seeds),
             "seeds_run": [r["seed"] for r in per_seed],
+            "wall_s": round(total_wall, 3),
+            "eval_workers": self.eval_workers,
+            "peak_active_workers": peak_workers,
             "diversity": diversity,
             "results": per_seed,
         }
@@ -1034,10 +1427,15 @@ def evaluate_independent(
     admit_gib: float = DEFAULT_ADMIT_GIB,
     stop_gib: float = DEFAULT_STOP_GIB,
     min_gpu_free_mib: int = 2048,
+    max_workers: int = 1,
+    per_worker_ram_gib: float = DEFAULT_PER_WORKER_RAM_GIB,
+    launch_stagger_s: float = DEFAULT_LAUNCH_STAGGER_S,
 ) -> dict[str, Any]:
     """Verify the reconstructed clean ``eval_bundle`` across fresh independent CLI runs."""
     output_dir = output_dir.resolve()
     repo_root = repo_root.resolve()
+    data_root = data_root.resolve()
+    cache_dir = cache_dir.resolve()
     eval_bundle = output_dir / "eval_bundle"
     host_meta = output_dir / "host_meta"
     manifest = json.loads((host_meta / "manifest.json").read_text(encoding="utf-8"))
@@ -1052,25 +1450,33 @@ def evaluate_independent(
     original_frozen_selector = (
         selector_source if selector_source.is_file() else (eval_bundle / "task.yaml")
     )
-    per_seed: list[dict[str, Any]] = []
+    seed_list = list(seeds)
+    effective_workers = _resolve_worker_count(max_workers, len(seed_list))
     stats: dict[str, Any] = {}
 
-    for seed in seeds:
-        seed_dir = eval_root / f"seed-{seed}"
-        seed_dir.mkdir(parents=True, exist_ok=True)
-        log_path = seed_dir / "stock.log"
+    seed_dirs: dict[int, tuple[Path, Path]] = {}
+    for seed in seed_list:
+        s_dir = eval_root / f"seed-{seed}"
+        s_dir.mkdir(parents=True, exist_ok=True)
+        seed_dirs[seed] = (s_dir, s_dir / "stock.log")
+
+    def _build_eval_cmd(
+        seed: int, worker_cache: Path, omp_threads: int
+    ) -> tuple[list[str], Path]:
+        s_dir, s_log = seed_dirs[seed]
         # Independent evaluation mounts ONLY eval_bundle as read-only and never adds /job to PYTHONPATH.
         cmd = sandbox(
-            seed_dir,
+            s_dir,
             gpu=True,
             python=python_env,
             pythonpath=EVAL_GPU_PYTHONPATH,
             ro_binds=(
                 (repo_root, "/src"),
-                (data_root.resolve(), "/data"),
+                (data_root, "/data"),
                 (eval_bundle, "/bundle"),
             ),
-            rw_binds=_sim_rw_binds(cache_dir, data_root),
+            rw_binds=_sim_rw_binds(worker_cache, data_root),
+            omp_threads=omp_threads,
         ) + [
             "--",
             *_stock_cli_args(
@@ -1082,25 +1488,32 @@ def evaluate_independent(
                 disable_sensor=disable_sensor,
             ),
         ]
+        return cmd, s_log
 
-        with serial_lock(lock_paths):
-            free_vram = gpu_free_mib()
-            if free_vram is not None and free_vram < min_gpu_free_mib:
-                raise MemoryError(
-                    f"GPU free VRAM {free_vram} MiB < {min_gpu_free_mib} MiB admission floor"
-                )
-            started = time.monotonic()
-            with child(cmd, log_path, admit_gib=admit_gib) as proc:
-                while proc.poll() is None:
-                    check(started, per_seed_timeout_s, stats, stop_gib=stop_gib)
-                    time.sleep(0.1)
-                rc = proc.returncode
-            wall = time.monotonic() - started
+    gpu_heavy = effective_renderer != "no-render" or effective_device.startswith("cuda")
+    outcomes, eval_wall_s, peak_active = _run_seeds_bounded(
+        seed_list,
+        build_cmd=_build_eval_cmd,
+        cache_dir=cache_dir,
+        max_workers=effective_workers,
+        timeout_s=per_seed_timeout_s,
+        lock_paths=lock_paths,
+        admit_gib=admit_gib,
+        stop_gib=stop_gib,
+        min_gpu_free_mib=min_gpu_free_mib,
+        per_worker_ram_gib=per_worker_ram_gib,
+        gpu_heavy=gpu_heavy,
+        launch_stagger_s=launch_stagger_s,
+        stats=stats,
+    )
 
+    per_seed: list[dict[str, Any]] = []
+    for seed, (rc, wall) in zip(seed_list, outcomes):
+        s_dir, s_log = seed_dirs[seed]
         traj = inspect_trajectory(
-            seed_dir,
+            s_dir,
             original_selector=original_frozen_selector,
-            log_path=log_path,
+            log_path=s_log,
         )
         passed = _seed_passed(returncode=rc, seed=seed, traj=traj)
         per_seed.append(
@@ -1110,7 +1523,7 @@ def evaluate_independent(
                 "wall_s": round(wall, 3),
                 "passed": passed,
                 "trajectory": traj,
-                "log": str(log_path),
+                "log": str(s_log),
             }
         )
 
@@ -1128,10 +1541,13 @@ def evaluate_independent(
             ),
             "distinct_trajectories": len({t["trajectory_sha256"] for t in recorded}),
         },
-        "seeds": list(seeds),
+        "seeds": seed_list,
         "passed_count": passed_count,
         "total_count": len(per_seed),
         "all_passed": len(per_seed) > 0 and passed_count == len(per_seed),
+        "eval_wall_s": round(eval_wall_s, 3),
+        "max_workers": effective_workers,
+        "peak_active_workers": peak_active,
         "minimum_ram_gib": (
             round(stats["minimum_kib"] / 1024**2, 3) if "minimum_kib" in stats else None
         ),
