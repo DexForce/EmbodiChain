@@ -33,8 +33,8 @@ is two runs per setting. Use more repeats for noisy physics. One run is a
 smoke test. Set `--tolerance` in loss units before looking at the results.
 
 [Collision preflight](collision.md) runs on all inputs before the first trial.
-Stop on findings or missing evidence. Never write back an earlier candidate
-after a blocked inspection.
+Report warnings and continue. Stop on blocking findings or missing evidence.
+Never write back an earlier candidate after a blocked inspection.
 
 Each `--candidate` supplies a flat JSON object of absolute numeric values.
 Only keys in the adapter's baseline `parameters` are eligible. Reject

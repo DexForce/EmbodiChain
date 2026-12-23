@@ -30,6 +30,10 @@ import time
 
 import yaml
 
+# Allow float32 pose noise at surfaces. The ratio screens for possible model errors.
+_COM_TOLERANCE_M = 1e-6
+_HULL_BLOCK_RATIO = 0.10
+
 
 def _solver_path(diagnostics: dict) -> tuple[str, bool]:
     features = (diagnostics or {}).get("features") or {}
@@ -230,15 +234,44 @@ def _check_change(params: dict, overrides: dict) -> None:
         raise ValueError("Overrides repeat the baseline")
 
 
+def _collision_severity(row: dict) -> str:
+    """Keep cavities visible and grade exterior COMs by the body's own size."""
+    if row["status"] not in ("gap", "outside_hull"):
+        return "block"
+    tolerance_mm = 1000 * _COM_TOLERANCE_M
+    if not (row["nearest_shape"] and tolerance_mm < row["distance_mm"] < math.inf):
+        raise ValueError("Missing nearest collision surface or distance.")
+    offset = row["hull_distance_mm"]
+    if row["status"] == "gap":
+        if not 0 <= offset <= tolerance_mm:
+            raise ValueError(
+                "Gap COM lies outside the combined hull or lacks a finite distance."
+            )
+        return "warning"
+    diagonal = row["bbox_diagonal_mm"]
+    ratio = row["hull_offset_ratio"]
+    if not (
+        tolerance_mm < offset < math.inf
+        and 0 < diagonal < math.inf
+        and 0 < ratio < math.inf
+        and math.isclose(ratio, offset / diagonal)
+    ):
+        raise ValueError("Invalid COM offset or collision bounding box.")
+    # Subtracting the nearest point can round an exact boundary just below 10%.
+    if ratio >= _HULL_BLOCK_RATIO or math.isclose(ratio, _HULL_BLOCK_RATIO):
+        return "block"
+    return "warning"
+
+
 def _collision_findings(issues: list[dict]) -> list[str]:
     lines = [
-        "**Stopped before tuning.** A cavity or deliberate opening can be physically valid. This finding alone does not establish the cause of a slip.",
+        "A cavity or deliberate opening can be physically valid. A COM finding alone does not establish the cause of a slip.",
         "",
     ]
     assets = {}
     for row in issues:
         name = "/".join(filter(None, [row["uid"], row.get("link")]))
-        lines += [f"### `{name}` · {row['status']}", ""]
+        lines += [f"### `{name}` · {row['status']} · {row['severity']}", ""]
         if row["status"] in ("gap", "outside_hull"):
             detail = (
                 "inside the combined hull but outside every piece"
@@ -252,6 +285,13 @@ def _collision_findings(issues: list[dict]) -> list[str]:
                 f"at {row['distance_mm']:.3f} mm ({row['pieces']} pieces).",
                 "",
             ]
+            if row["status"] == "outside_hull":
+                lines += [
+                    f"Hull offset {row['hull_distance_mm']:.3f} mm / local bounding box diagonal "
+                    f"{row['bbox_diagonal_mm']:.3f} mm = {row['hull_offset_ratio']:.2%}. "
+                    f"Tuning stops at {_HULL_BLOCK_RATIO:.0%} or above.",
+                    "",
+                ]
         else:
             lines += [row.get("error", "Unresolved collision geometry."), ""]
         if row.get("source_error"):
@@ -271,7 +311,7 @@ def _collision_findings(issues: list[dict]) -> list[str]:
         "Check units, scale, collision transforms and the inertial origin against the real part. "
         "Review missing or separated solids in a working copy of the source model. "
         "For a solid finger, test one closed convex proxy per physical link. "
-        "Preserve joints and functional openings. Rebuild and rerun preflight before tuning. "
+        "Preserve joints and functional openings. After any model change, rebuild and rerun preflight. "
         "Leave generated files and shared caches intact.",
         "",
     ]
@@ -360,6 +400,7 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
     """Inspect each actual scene, including holdouts, before scheduling any trial."""
     report = root / "preflight.md"
     lines = ["# DexUni collision preflight", ""]
+    warnings = 0
     for index, case in enumerate(cases):
         directory = root / f"preflight-{index:03d}"
         directory.mkdir()
@@ -389,7 +430,7 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
             ):
                 raise ValueError("No physical bodies were checked.")
             if any(
-                row["status"] == "inside"
+                row["status"] in ("inside", "gap", "outside_hull")
                 and not (
                     row["pieces"] > 0
                     and len(row["com_mm"]) == 3
@@ -401,6 +442,9 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
             issues = [
                 row for row in bodies if row["status"] not in ("inside", "helper_frame")
             ]
+            for row in issues:
+                # Recheck the evidence even for custom adapters.
+                row["severity"] = _collision_severity(row)
         except (
             subprocess.CalledProcessError,
             OSError,
@@ -414,17 +458,27 @@ def _preflight(root: Path, cases: list[str], adapter: Path) -> None:
             report.write_text("\n".join(lines) + "\n")
             raise SystemExit(f"{lines[-1]} See {report}") from exc
         checked = sum(b["status"] != "helper_frame" for b in bodies)
+        blocked = sum(row["severity"] == "block" for row in issues)
+        warned = len(issues) - blocked
+        warnings += warned
         lines += [
-            f"Checked {checked} bodies. Found {len(issues)} requiring review.",
+            f"Checked {checked} bodies (warnings {warned}, blockers {blocked}).",
             "",
         ]
         if issues:
             lines.extend(_collision_findings(issues))
+        if warned:
+            print(f"Collision warnings for {case} ({warned}). See {report}", flush=True)
+        if blocked:
+            lines += [
+                "**Stopped before tuning.** Resolve blocking findings and rerun preflight."
+            ]
             report.write_text("\n".join(lines) + "\n")
             raise SystemExit(
-                f"Stopped before tuning. Review {len(issues)} collision findings in {report}"
+                f"Stopped before tuning. Review blocking collision findings in {report}"
             )
-    lines += ["Collision preflight passed."]
+    suffix = f" (warnings {warnings})" if warnings else ""
+    lines.append(f"Collision preflight passed{suffix}.")
     report.write_text("\n".join(lines) + "\n")
     print(lines[-1], report, flush=True)
 

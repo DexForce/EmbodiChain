@@ -79,9 +79,10 @@ python "$S/run_trials.py" --adapter "$S/revo1_trial.py" \
     --preflight-only --output "$D/check"
 ```
 
-Read `$D/check/preflight.md`. Resolve any flagged models before changing
-parameters. Both recordings informed this profile. Use a new recording to
-check generalization. See the [tuning guide](../../../.agents/skills/tune-dexuni/references/examples.md#revo1-cylinder-transport)
+Read `$D/check/preflight.md`. Gaps and small exterior COM offsets are warnings.
+Resolve blocking findings before changing parameters. Both recordings
+informed this profile. Use a new recording to check generalization.
+See the [tuning guide](../../../.agents/skills/tune-dexuni/references/examples.md#revo1-cylinder-transport)
 for candidate sweeps and repeat counts.
 
 The default `assets/grasp155.npz` contains 547 commands from the upright

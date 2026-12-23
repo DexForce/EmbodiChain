@@ -438,6 +438,14 @@ finger joints while keeping their position and velocity drives off.
 This changes their response to contact without changing the link masses
 or centers of mass.
 
+Before tuning, the ``tune-dexuni`` collision preflight checks each body's
+center of mass against its collision geometry. A gap between pieces inside
+the combined convex hull produces a warning. Outside the hull, preflight
+compares the distance to the hull with the diagonal of the body's local
+collision bounding box. Offsets below 10% produce a warning. Offsets of 10%
+or more and incomplete checks stop tuning. See ``preflight.md`` for the
+affected links and source files.
+
 ``sim/atomic_skill/control_dt`` demonstrates two explicit command periods.
 It chooses a minimum sample count that permits the faster interpolation under
 its motion limits, checks that both geometric paths agree, then checks that the

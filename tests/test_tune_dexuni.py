@@ -218,6 +218,50 @@ def test_repeated_setting_cannot_hide_a_failed_or_worse_trial(
     assert report["overrides"] == {"gain": 3}
 
 
+def test_preflight_grades_the_combined_hull_offset_across_cases(tmp_path, monkeypatch):
+    pytest.importorskip("trimesh")
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    import collision_check
+    import run_trials
+
+    # The two pads span 20 x 40 x 40 mm. Their joint bounding box has a
+    # 60 mm diagonal. Even the midpoint is 8 mm from the nearest pad.
+    pads = []
+    for x in (-0.009, 0.009):
+        pose = np.eye(4)
+        pose[0, 3] = x
+        pads.append(
+            SimpleNamespace(
+                name=f"pad{len(pads)}",
+                shape_type=SimpleNamespace(name="BOX"),
+                half_extents=[0.001, 0.02, 0.02],
+                local_pose=pose,
+            )
+        )
+
+    def adapter(_, directory):
+        case = json.loads((directory / "request.json").read_text())["case"]
+        z = {"gap": 0, "small": 23, "limit": 26, "large": 27}[case]
+        result = collision_check._classify(np.array([0, 0, z / 1000]), pads)
+        row = dict(uid=case, pieces=2, com_mm=[0, 0, z], **result)
+        run_trials._write(directory / "collision.json", {"bodies": [row]})
+
+    monkeypatch.setattr(run_trials, "_run_adapter", adapter)
+    script = _SCRIPTS / "pickup_trial.py"
+    run_trials._preflight(tmp_path, ["gap", "small"], script)
+    report = (tmp_path / "preflight.md").read_text()
+    assert "gap · warning" in report and "outside_hull · warning" in report
+    assert "5.00%" in report and "Stopped" not in report
+
+    for case in ("limit", "large"):
+        root = tmp_path / case
+        root.mkdir()
+        with pytest.raises(SystemExit, match="Stopped before tuning"):
+            run_trials._preflight(root, ["gap", case], script)
+        report = (root / "preflight.md").read_text()
+        assert "gap · warning" in report and "outside_hull · block" in report
+
+
 def test_missing_finger_stops_preflight_but_fixed_frame_is_exempt(
     tmp_path, monkeypatch
 ):

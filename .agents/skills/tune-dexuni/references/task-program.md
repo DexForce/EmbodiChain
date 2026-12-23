@@ -21,7 +21,8 @@ For all compiled calls and policy overrides use
 
 The task adapter runs [collision preflight](collision.md) after reset, before
 preparing program grasps or executing commands. Use `--preflight-only` to
-inspect the scene without measuring an episode. Stop on any flagged body.
+inspect the scene without measuring an episode. Report warnings and continue
+unless a body has a blocking finding or inspection is incomplete.
 Preflight and trials run headless with the deployment's sensor and renderer
 settings. The default `auto` renderer lets Gym reserve native rendering when
 an enabled camera such as `cam_high` in `HandOver-DexUni-v1` needs it.

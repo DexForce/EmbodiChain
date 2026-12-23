@@ -4,7 +4,8 @@ Use the requested environment from the checkout. The geometry checks use
 SciPy and Trimesh (available through the `geometry` extra).
 `run_trials.py` prepares the
 unmodified case and each holdout in a separate process **before the first
-baseline**. It stops at the first scene needing review. Inspect the report
+baseline**. Warnings allow the remaining cases and trials to run. The first
+scene with a blocking finding stops the entire search. Inspect the report
 even when no tuning candidate was passed. For diagnosis alone use a new
 directory and `--preflight-only`.
 
@@ -35,13 +36,20 @@ adapter directly or exercising a different gripper.
   frame's zero inertia and 1e-9 kg placeholder. Any other link with no
   enabled collision shapes stops tuning. Check both the source model and
   the collision flags on the prepared link.
-- `inside` means the COM lies in at least one collision solid within 1 µm.
-  `gap` means it lies outside **all** of them but inside their combined convex
-  hull. `outside_hull` means it lies outside that hull too. Both findings halt
-  tuning. An enclosing box or one hull across all parts would miss gaps.
-  The distinction uses the engine's scaled per-shape vertices, with each
-  shape's local pose applied once. The reported distance is to the nearest
-  collision solid, in mm. It is unrelated to hand–object penetration.
+- `inside` passes when the COM lies in at least one collision solid within 1 µm.
+  A `gap` places the COM outside **all** solids but inside their combined convex
+  hull within the same tolerance. Report the gap and continue tuning even
+  when the nearest surface is far away. A hollow part can have a large gap.
+- For `outside_hull`, divide the shortest distance to the combined convex hull
+  (`hull_distance_mm`) by the diagonal of the axis-aligned bounding box of
+  all enabled collision pieces on **that body** (`bbox_diagonal_mm`). Both
+  measurements use scaled vertices transformed once into the body frame.
+  Report `hull_offset_ratio` as a percentage. **Warn and continue below 10%.
+  Stop at 10% or above.** This threshold screens for possible model errors
+  and does not predict physical stability. For a 60 mm diagonal, a 3 mm
+  offset warns and a 6 mm offset blocks. The distance to the nearest
+  individual piece (`distance_mm`) can be much larger. Neither distance
+  measures hand–object penetration.
 - `unresolved`, missing data or failed setup also stop tuning. Obtain the
   missing COM, units and physical shapes before retrying. Use source
   `<inertial><origin xyz>` only to cross-check Newton readback. Compare
@@ -54,7 +62,8 @@ adapter directly or exercising a different gripper.
 ## Explain the finding and the repair
 
 Report in the user's language. Name the case, object UID or robot and link,
-piece count, local COM, classification, nearest piece and distance. Give
+piece count, local COM, classification, severity, nearest piece and distance.
+For exterior COMs include the hull distance, diagonal and percentage. Give
 absolute paths to the **source** URDF and collision mesh or to the object's
 mesh, USD prim, task configuration, NPZ or creation code. Label generated
 assembly files separately. Follow component prefixes, derived subtrees and
@@ -73,7 +82,7 @@ intentional opening, change geometry or adjust gains just to clear the check.
 Keep the task, robot defaults, shared assets and caches intact. After the user
 reviews or repairs the model, reassemble in an isolated workspace, rerun the
 same preflight, and regenerate stale recordings and validation labels as needed.
-Only a clean result permits tuning.
+Proceed with warnings once all cases have completed without blockers.
 
 ## Identify the publication target
 

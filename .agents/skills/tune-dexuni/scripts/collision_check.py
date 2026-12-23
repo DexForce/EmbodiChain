@@ -26,12 +26,9 @@ from scipy.spatial import ConvexHull
 import trimesh
 
 from _collision_sources import _frame_links, _sources
-from run_trials import _solver_path, _write
+from run_trials import _COM_TOLERANCE_M, _collision_severity, _solver_path, _write
 
 __all__ = []
-
-# Descriptors use metres and contain float32 poses. Treat boundary noise as contact.
-_TOLERANCE = 1e-6
 
 
 def _surface_distance(triangles: np.ndarray, point: np.ndarray) -> float:
@@ -88,7 +85,7 @@ def _piece(shape, com: np.ndarray) -> tuple[float, np.ndarray]:
             if not mesh.is_watertight or not mesh.is_winding_consistent:
                 raise ValueError("Triangle mesh has no reliable closed interior")
             distance = _surface_distance(mesh.triangles, point)
-            if distance > _TOLERANCE and mesh.contains(point[None])[0]:
+            if distance > _COM_TOLERANCE_M and mesh.contains(point[None])[0]:
                 distance = 0.0
     else:
         raise ValueError(f"Unsupported collision geometry {kind}")
@@ -104,19 +101,29 @@ def _classify(com: np.ndarray, shapes: list) -> dict:
     parts = [_piece(shape, com) for shape in shapes]
     nearest = min(range(len(parts)), key=lambda i: parts[i][0])
     distance = parts[nearest][0]
-    if distance <= _TOLERANCE:
+    if distance <= _COM_TOLERANCE_M:
         return {"status": "inside"}
+    vertices = parts[0][1] if len(parts) == 1 else np.vstack([v for _, v in parts])
     # Each individual convex solid is already its own hull.
     if len(shapes) == 1 and shapes[0].shape_type.name != "MESH":
         hull_distance = distance
     else:
-        hull_distance = _convex_distance(np.vstack([v for _, v in parts]), com)
-    return {
-        "status": "outside_hull" if hull_distance > _TOLERANCE else "gap",
-        "nearest_shape": shapes[nearest].name,
+        hull_distance = _convex_distance(vertices, com)
+    finding = {
+        "status": "outside_hull" if hull_distance > _COM_TOLERANCE_M else "gap",
+        "nearest_shape": shapes[nearest].name or f"shape_{nearest}",
         "distance_mm": 1000 * distance,
         "hull_distance_mm": 1000 * hull_distance,
     }
+    if finding["status"] == "outside_hull":
+        # Measure the entire body's collision geometry in its local frame.
+        diagonal = float(np.linalg.norm(np.ptp(vertices, axis=0)))
+        if not 0 < diagonal < np.inf:
+            raise ValueError("Invalid collision bounding box")
+        finding.update(
+            bbox_diagonal_mm=1000 * diagonal, hull_offset_ratio=hull_distance / diagonal
+        )
+    return finding
 
 
 def _rigid_shapes(entity, uid: str) -> list:
@@ -162,6 +169,7 @@ def _inspect_scene(sim, directory: Path, owners: list[str]) -> None:
         except (ValueError, RuntimeError, TypeError, IndexError, ImportError) as exc:
             row.update(status="unresolved", error=str(exc)[:400])
         if row["status"] not in ("inside", "helper_frame"):
+            row["severity"] = _collision_severity(row)
             try:
                 row.update(_sources(cfg, link, owners))
             except (
@@ -219,7 +227,7 @@ def _inspect_scene(sim, directory: Path, owners: list[str]) -> None:
             dexsim=version("dexsim-engine"),
             solver=path,
             two_way=feedback,
-            tolerance_m=_TOLERANCE,
+            tolerance_m=_COM_TOLERANCE_M,
             bodies=rows,
         ),
     )

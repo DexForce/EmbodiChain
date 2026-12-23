@@ -10,8 +10,8 @@ Keep the requested fixture throughout a comparison.
 
 Follow [collision review](collision.md) before recording or tuning. The
 preparation helper checks the selected fixture before planning or modifying
-the validator. Stop on findings, including those on the arm or wrist.
-The following recording, probe and replay examples require a clean check.
+the validator. Report warnings and continue. Blocking findings on any body,
+including the arm or wrist, stop recording and tuning.
 
 ## Record the unmodified case
 
@@ -168,8 +168,8 @@ the holdout.
 
 If preflight flags the original Revo1 palm or finger links, report each
 gap and the source asset as described in [collision review](collision.md).
-Checking only the combined hull misses this case. Stop before drive or solver
-experiments. The same palm still needs review after a finger-only change.
+Checking only the combined hull misses this case. Gaps allow drive and solver
+experiments. Check the palm again after a finger-only change.
 
 After clearance, for finger chatter compare `links.json` with the actual cylinder mass and
 the URDF inertial origins in link coordinates. A COM can be in an open slot

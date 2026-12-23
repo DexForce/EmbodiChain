@@ -42,12 +42,13 @@ $tune-dexuni examples/sim/atomic_skill/revo1_qpos.py
 3. **Check collisions before tuning.** Follow [collision preflight](references/collision.md)
    for every scene, including holdouts and custom adapters. Inspect the actual
    local COM against the union of individual collision solids and the combined
-   hull for each physical link and dynamic object. **Stop** on a gap, an
-   outside-hull COM or an incomplete check. Do not measure a tuning baseline,
-   probe parameters, rank candidates or write settings. Show the user the
-   affected bodies, distances, source model and collision files, repair guidance
-   and, for EmbodiChain assets, the verified repository and upload path.
-   Wait for model review or correction and rerun preflight before tuning.
+   hull for each physical link and dynamic object. **Warn and continue** for
+   `gap` and for `outside_hull` offsets below 10% of the local collision
+   bounding box diagonal. **Stop** at 10% or above or on incomplete checks.
+   Report affected bodies, offsets, source model and collision files, repair
+   guidance and, for EmbodiChain assets, the verified repository and upload
+   path. For blocking findings, wait for model review or correction and
+   rerun preflight before measuring a baseline, tuning or writing settings.
    After clearance, preserve logs for failed setup, missing grasps, IK
    failures and solver capacity errors. Diagnose these before ranking any
    execution parameters.
