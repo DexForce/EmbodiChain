@@ -139,6 +139,21 @@ class ClampDrawerCfg:
     """Pay a finger face for its depth on the bar only with both faces on their
     own sides of the bar."""
 
+    align: float = 0.0
+    """Weight of a term that pays the alignment of the fingers with the handle
+    linearly: the cosine between the finger axis and the vertical of the handle,
+    one for the left finger straight above the right one. The alignment term of
+    the upstream reward is quadratic in this cosine and has no slope for level
+    fingers, the posture an arm with a forearm roll starts in."""
+
+    facing: bool = False
+    """Pay the hold term and the opening terms in proportion to the squared
+    cosine between the approach axis of the hand and the opening direction of
+    the drawer. A pull that swings the hand sideways opens the drawer part of
+    the way and ends with the arm stretched out and the wrist on its joint
+    limits; the pull that opens it all the way keeps the hand facing the
+    drawer. The hold measure that the success counts is not scaled."""
+
     touch: float = 0.0
     """Share of the opening terms that is paid only at the steps where both pads
     touch the handle, the contact the success measure counts. The hold measure
@@ -163,8 +178,8 @@ class ClampDrawerCfg:
         cfg = cls(**options)
         if not 0.0 < cfg.margin <= 1.0 or cfg.between not in (0, 1, 2):
             raise ValueError("clamp_drawer needs 0 < margin <= 1 and between in 0..2.")
-        if not 0.0 <= cfg.touch <= 1.0:
-            raise ValueError("clamp_drawer needs 0 <= touch <= 1.")
+        if not 0.0 <= cfg.touch <= 1.0 or cfg.align < 0.0:
+            raise ValueError("clamp_drawer needs 0 <= touch <= 1 and align >= 0.")
         return cfg
 
 
@@ -724,6 +739,11 @@ class ClampDrawer:
         # The opening terms keep their upstream sizes, measured as a fraction of
         # the travel and paid in proportion to the hold.
         grip = _touch_gated(hold, touching, cfg.touch)
+        held = hold
+        if cfg.facing:
+            # One for a hand that points straight into the drawer front.
+            facing = z.clamp(min=0.0).square()
+            grip, held = grip * facing, hold * facing
         part = drawer / self.stroke
         # A drawer that moves in the opening direction without being held is
         # charged; one that springs back is not. The root keeps it smooth at rest.
@@ -734,10 +754,11 @@ class ClampDrawer:
         score = (
             2.0 * reach
             + 0.5 * orient
+            + cfg.align * a
             + 5.0 * approach
             + 0.125 * around
             + 0.5 * grasp
-            + 2.0 * hold
+            + 2.0 * held
             + 6.0 * grip * part
             + grip
             * (

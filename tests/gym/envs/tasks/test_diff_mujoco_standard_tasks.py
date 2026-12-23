@@ -115,6 +115,12 @@ TASK_CONFIGS = (
         "env.clamp.yaml",
     ),
     (
+        "DiffOpenArmDrawer-v1",
+        TASKS_ROOT / "manipulation" / "diff_openarm_drawer",
+        ("ppo.facing",),
+        "env.facing.yaml",
+    ),
+    (
         "DiffFrankaDrawer-v1",
         TASKS_ROOT / "manipulation" / "diff_franka_drawer",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -133,7 +139,7 @@ TASK_CONFIGS = (
     (
         "DiffAllegroReorient-v1",
         TASKS_ROOT / "manipulation" / "dexterous" / "diff_allegro_reorient",
-        ("shac", "shac_eager", "ppo", "apg"),
+        ("shac", "shac_eager", "ppo", "ppo.capped", "apg"),
     ),
     (
         "DiffShadowReorient-v1",
@@ -411,6 +417,20 @@ def test_drawer_touch_option_pays_the_hold_only_with_both_pads_on_the_handle() -
     assert ClampDrawerCfg.from_dict({"touch": 1.0}).touch == 1.0
     with pytest.raises(ValueError, match="touch"):
         ClampDrawerCfg.from_dict({"touch": 1.5})
+
+
+def test_drawer_align_and_facing_options_are_opt_in_and_checked() -> None:
+    """Verify both terms are off by default and a negative alignment weight is refused."""
+    from embodichain.extensions.tasks.manipulation._diff_drawer_clamp import (
+        ClampDrawerCfg,
+    )
+
+    default = ClampDrawerCfg.from_dict(None)
+    assert default.align == 0.0 and default.facing is False
+    chosen = ClampDrawerCfg.from_dict({"align": 1.0, "facing": True})
+    assert chosen.align == 1.0 and chosen.facing is True
+    with pytest.raises(ValueError, match="align"):
+        ClampDrawerCfg.from_dict({"align": -0.5})
 
 
 def test_shadow_camera_replays_a_checkpoint_only_with_a_fixed_encoder() -> None:

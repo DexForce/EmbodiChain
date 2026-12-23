@@ -13,6 +13,9 @@ deployments:
   clamp:
     config: env.clamp.yaml
     note: Clamp-and-pull variant. The drawer counts as opened only with both finger pads holding the handle bar for at least 80% of the pull; uses the agents named <algorithm>.clamp.yaml. Same DexSim requirement as the default deployment.
+  facing:
+    config: env.facing.yaml
+    note: Clamp-and-pull variant with two opt-in terms for PPO, a term linear in the alignment of the fingers with the handle and a hold and opening pay that is scaled by how squarely the hand faces the drawer; uses agents/ppo.facing.yaml. Same DexSim requirement as the default deployment.
   isaaclab_reward:
     config: env.isaaclab_reward.yaml
     note: Clamp-and-pull variant trained on the reward of the Isaac Lab task instead of the smooth default; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.
