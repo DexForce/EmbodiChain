@@ -57,6 +57,7 @@ topics:
   - docs/source/overview/sim/sim_articulation.md
   - docs/source/overview/sim/sim_light.md
   - docs/source/overview/sim/sim_visual_object.md
+  - docs/source/features/gaussian_splatting.md
   - docs/source/overview/sim/sim_fluid_object.md
   - docs/source/overview/sim/sim_cable_object.md
   - docs/source/overview/sim/sim_surface_deformable_object.md
@@ -249,11 +250,11 @@ topics:
   - docs/source/guides/parallel_jaw_grippers.md
   - docs/source/guides/add_robot.rst
   - docs/source/guides/robot_catalog.md
+  - docs/source/features/policy_playground.md
   - docs/source/guides/policy_playground.md
   - docs/source/guides/preview_robot.md
   - docs/source/guides/dexsim_session_controllers.md
   - docs/source/guides/mcp.rst
-  - docs/source/features/mcp/
   - docs/source/tutorial/robot.rst
   - docs/source/tutorial/robotics/
   related_topics: [simulation-system, ik-solvers, motion-planning, sensor-system, sim-visualization, robot-workspace]
@@ -591,6 +592,7 @@ topics:
   - extensions/src/embodichain/extensions/tasks/special/franka_reach_apg.py
   watch_paths: [tests/gym/envs/test_differentiable_gym.py, tests/gym/envs/test_differentiable_embodied_env.py]
   user_docs:
+  - docs/source/features/differentiable_simulation.md
   - docs/source/overview/rl/model_based.md
   - docs/source/overview/gym/differentiable_env.md
   - docs/source/overview/sim/sim_manager/physics/newton/runtime_qualification.md
@@ -622,6 +624,7 @@ topics:
   - embodichain/lab/gym/envs/embodied_env.py
   watch_paths: [tests/gym/envs/managers/, tests/gym/envs/test_env_seed.py]
   user_docs:
+  - docs/source/features/domain_randomization.md
   - docs/source/overview/gym/event_functors.md
   related_topics: [manager-functor, env-framework, robot-workspace]
   status: active

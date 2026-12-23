@@ -94,6 +94,12 @@ UV seams and render detail.
 Gaussian visual composition
 ---------------------------
 
+.. seealso::
+
+   For a capability overview, rendering mode comparison, and runnable 3DGS
+   workflows, see :doc:`/features/gaussian_splatting` and
+   :doc:`/overview/sim/sim_manager/rendering/configuration`.
+
 ``VisualObjectCfg.visuals`` and ``RigidObjectCfg.visuals`` replace the owner's
 appearance. ``ArticulationCfg.link_visuals`` (also available on ``RobotCfg``)
 replaces only the named links. ``None`` preserves existing appearance; an empty

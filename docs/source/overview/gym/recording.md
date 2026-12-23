@@ -122,6 +122,17 @@ embodichain run-task --gym_config "$TASK" --physics default --headless \
 - **Control** lets an operator seek through recorded frames with
   `go_to_step()`.
 
+### Which outputs support physical validation?
+
+Not every recording or playback mode certifies physical behavior:
+
+| Output or replay mode | Steps physics? | Supports physical validation? |
+| --- | --- | --- |
+| Camera video (`record_camera_data`) | Recorded during rollout | No — visual inspection only; does not verify reproducibility or task acceptance. |
+| Kinematic or control replay (`--replay_mode kinematic` / `control`) | No | No — writes saved states for visual inspection or re-rendering without recomputing physical dynamics, rewards, or contacts. |
+| Dynamic replay (`--replay_mode dynamic`) | Yes (`env.step()`) | Yes, when initial state, physics, assets, and recorded reset context match the original run; inspect measured task metrics rather than playback completion alone. |
+| Measured task reports & Expansion Engine receipts | Yes | Yes — authoritative physical qualification evidence (`DemoEpisodeResult`, `execution_report.json`, and confirmed `committed` episode receipts). |
+
 For measured configured RL replay, keep one arena, perform a full reset
 and restore the recorded virtual target. A newly sampled goal changes
 the task. The end of a file is a playback boundary, independent of task

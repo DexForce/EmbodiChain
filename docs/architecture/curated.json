@@ -609,11 +609,7 @@
       "documentation": [
         {
           "docname": "guides/mcp",
-          "label": "Connect a stdio client"
-        },
-        {
-          "docname": "features/mcp/index",
-          "label": "EmbodiChain MCP tool contract"
+          "label": "Connect a stdio client & tool contract"
         },
         {
           "docname": "api_reference/embodichain/embodichain.mcp",

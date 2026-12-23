@@ -291,8 +291,9 @@ the table width is bounded between 80 and 120 columns.
 `NO_COLOR=1 embodichain list-robot` disables terminal colors.
 
 See {doc}`robot_catalog` for variant selection, DOF examples, third-party
-catalog registration, and the current import paths, and {doc}`policy_playground`
-to inspect or launch policies for a listed robot.
+catalog registration, and the current import paths, and
+{doc}`/features/policy_playground` to inspect or launch policies for a listed
+robot.
 
 ---
 
@@ -329,8 +330,9 @@ embodichain playground run --robot MicroDuck --scenario roulade
 
 Cold `playground list`, `list-policy`, and `playground info --no-cache-check`
 read pure catalog metadata without importing PyTorch, DexSim, or simulation
-modules. See {doc}`policy_playground` for complete workflow details, YAML
-schemas, and DexPilot MCP integration.
+modules. See {doc}`/features/policy_playground` for built-in policies and CLI
+launch options, and {doc}`policy_playground` for Python/YAML composition,
+registration, and DexPilot MCP integration.
 
 ---
 
