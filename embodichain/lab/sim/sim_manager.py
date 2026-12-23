@@ -5229,7 +5229,7 @@ class SimulationManager:
     def _reset_rigid_constraints(
         self, env_ids: Sequence[int] | None, excluded: set[str]
     ) -> None:
-        for constraint in getattr(self, "_constraints", {}).values():
+        for constraint in self._constraints.values():
             cfg = constraint.cfg
             if (
                 cfg.rigid_object_a_uid not in excluded
@@ -7686,11 +7686,13 @@ class SimulationManager:
         """
         excluded_uids = set(excluded_uids) if excluded_uids is not None else set()
         excluded_sensor_uids = set(excluded_sensor_uids or ())
-        if getattr(self, "_constraints", None):
+        has_constraints = bool(getattr(self, "_constraints", None))
+        if has_constraints:
             env_ids = self._normalize_env_ids(env_ids, self.num_envs)
         reset_ids = self.physics._reset_scene_state(env_ids, excluded_uids)
         if reset_ids is not None:
-            self._reset_rigid_constraints(reset_ids, excluded_uids)
+            if has_constraints:
+                self._reset_rigid_constraints(reset_ids, excluded_uids)
             # The backend restored physical state and solver history.
             if reset_ids:
                 for uid, visual in getattr(self, "_visual_objects", {}).items():
@@ -7765,7 +7767,8 @@ class SimulationManager:
                 [actors[uid] for uid in reset_articulation_uids],
                 env_ids,
             )
-        self._reset_rigid_constraints(env_ids, excluded_uids)
+        if has_constraints:
+            self._reset_rigid_constraints(env_ids, excluded_uids)
         for uid, fluid_obj in self._fluid_objects.items():
             if uid not in excluded_uids:
                 fluid_obj.reset(env_ids)
