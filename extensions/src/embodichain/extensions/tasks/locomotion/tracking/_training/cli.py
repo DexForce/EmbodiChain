@@ -22,101 +22,70 @@ import argparse
 from pathlib import Path
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
-from .config import normalize_recipe
-from .presets import compose
+from .presets import PRESETS
 from .workflow import train
 
 __all__: list[str] = []
 
 
-def main() -> None:
+def main(*, legacy: bool = False) -> None:
+    """Train by collection count, or accept the historical packed update CLI."""
     parser = argparse.ArgumentParser(description=__doc__)
-    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs = parser.add_mutually_exclusive_group(required=not legacy)
     inputs.add_argument("--config", type=Path)
-    inputs.add_argument(
-        "--env", type=Path, help="Tracking deployment paired with --agent"
-    )
-    parser.add_argument("--agent", choices=("xmimic_v2", "blinkmimic"))
+    if legacy:
+        inputs.add_argument(
+            "--recipe",
+            choices=("model_based_full", *PRESETS),
+            default="model_based_full",
+        )
+        parser.add_argument("--updates", type=int)
+        parser.add_argument("--resume", action="store_true")
+    else:
+        inputs.add_argument("--env", type=Path)
+        parser.add_argument("--agent", choices=PRESETS)
+        parser.add_argument("--resume", type=Path)
+        parser.add_argument(
+            "--iterations", type=int, help="Absolute physical collection target"
+        )
+        parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
+        parser.add_argument("--wm-checkpoint", type=Path)
+        parser.add_argument(
+            "--evaluate-final", action=argparse.BooleanOptionalAction, default=None
+        )
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--resume", type=Path)
-    parser.add_argument("--iterations", type=int)
     parser.add_argument("--eval-cap", type=int)
     parser.add_argument("--num-envs", type=int)
     parser.add_argument("--seed", type=int)
-    parser.add_argument("--motion-path", type=Path)
-    parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
     parser.add_argument(
-        "--wm-checkpoint",
-        type=Path,
-        help="Initialize WM weights from a fitted or online-training checkpoint.",
+        "--motion" if legacy else "--motion-path", type=Path, dest="motion"
     )
-    parser.add_argument(
-        "--evaluate-final", action=argparse.BooleanOptionalAction, default=None
-    )
-    args = parser.parse_args()
-
-    if bool(args.agent) != bool(args.env):
+    parser.add_argument("--clips", nargs="+")
+    args = vars(parser.parse_args())
+    path = args.pop("config")
+    env = args.pop("env", None)
+    agent = args.pop("agent", None)
+    if bool(agent) != bool(env):
         parser.error("Pass --env and --agent together")
-    config_path = resolve_config_path(args.config or args.env).resolve()
-    raw = (
-        load_config(config_path)
-        if args.config
-        else dict(
-            trainer={"gym_config": str(config_path)},
-            policy={"name": "motion_tracking"},
-            algorithm={"name": "apg_actor_critic"},
-            workflow={"preset": args.agent},
-        )
-    )
-    recipe = compose(raw, config_path.parent)
-    updates = None
-    if "gym_config" in recipe.get("trainer", {}):
-        trainer = recipe["trainer"]
-        if (
-            args.quaternion_order not in (None, "xyzw")
-            or args.wm_checkpoint
-            or args.evaluate_final is not None
-        ):
-            parser.error(
-                "Packed motion tracking uses XYZW reference archives and separate evaluation"
-            )
-        if args.motion_path:
-            trainer["motion"] = str(args.motion_path.resolve())
-        if args.seed is not None:
-            trainer["seed"] = args.seed
-        if args.iterations is not None:
-            bound = args.iterations * trainer["workflow"]["updates_per_collect"]
-            if args.iterations <= 0 or abs(bound - round(bound)) > 1e-9:
-                parser.error("Use a collection count ending on a policy update")
-            updates = round(bound)
+    if legacy:
+        from .packed_runtime import CONFIG
+
+        name = args.pop("recipe")
+        path = path or f"{CONFIG}/agents/{name}.yaml"
+        args["resume"] = args["output"] / "latest.pt" if args["resume"] else None
     else:
-        recipe = normalize_recipe(recipe)
-        config = recipe["workflow"]
-        if args.evaluate_final is not None:
-            config["evaluate_final"] = args.evaluate_final
-        if args.iterations is not None:
-            config["iterations"] = args.iterations
-        if args.seed is not None:
-            config["seed"] = args.seed
-        if args.motion_path is not None:
-            config.setdefault("task_options", {})["motion_path"] = str(
-                args.motion_path.resolve()
-            )
-        if args.quaternion_order is not None:
-            config.setdefault("task_options", {})[
-                "quaternion_order"
-            ] = args.quaternion_order
+        args["collections"] = args.pop("iterations")
     try:
-        train(
-            recipe,
-            config_path=config_path,
-            output=args.output,
-            resume=args.resume,
-            updates=updates,
-            wm_checkpoint=args.wm_checkpoint,
-            eval_cap=args.eval_cap,
-            num_envs=args.num_envs,
+        config_path = resolve_config_path(path or env).resolve()
+        recipe = (
+            load_config(config_path)
+            if path
+            else dict(
+                trainer={"gym_config": str(config_path)},
+                workflow={"preset": agent},
+            )
         )
+        train(recipe, config_path=config_path, **args)
     except (ValueError, FileNotFoundError) as exc:
         parser.error(str(exc))
 

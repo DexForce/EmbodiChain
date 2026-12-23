@@ -252,3 +252,18 @@ def test_complete_windows_reject_reference_jumps_within_one_episode() -> None:
     _append(missing, 0)
     with pytest.raises(ValueError, match="recorded frames"):
         missing.sample_complete_windows(1, 1, consecutive_frames=True)
+
+
+@pytest.mark.parametrize(
+    ("field", "dtype"), [("frame", torch.long), ("usable", torch.bool)]
+)
+def test_complete_windows_require_scalar_metadata_before_sampling(field, dtype):
+    replay = TransitionReplay(2, 2, 3, 1, extra_fields={field: (1, dtype)})
+    state = torch.zeros(2, 3)
+    replay.append(
+        state, state[:, :1], state, extras={field: torch.ones(2, 1, dtype=dtype)}
+    )
+    before = replay.generator.get_state()
+    with pytest.raises(ValueError, match="scalar"):
+        replay.sample_complete_windows(1, 1, consecutive_frames=field == "frame")
+    assert torch.equal(replay.generator.get_state(), before)

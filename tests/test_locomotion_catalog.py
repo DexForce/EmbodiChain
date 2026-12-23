@@ -79,6 +79,17 @@ def test_locomotion_deployments_resolve_matching_ppo(
         assert deployment.validation is None
 
 
+def test_motion_tracking_displays_both_presets_per_deployment(
+    locomotion_catalog: list,
+) -> None:
+    task = catalog._select_task(locomotion_catalog, "motion_tracking")
+    assert {dep.name for dep in task.deployments} == {"g1", "h1"}
+    for dep in task.deployments:
+        assert {Path(ref).name for ref in dep.agent_refs} == {
+            f"{preset}.{dep.name}.yaml" for preset in ("blinkmimic", "xmimic_v2")
+        }
+
+
 def test_locomotion_details_and_gallery(
     locomotion_catalog: list, capsys: pytest.CaptureFixture[str]
 ) -> None:

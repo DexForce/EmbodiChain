@@ -231,6 +231,8 @@ class TransitionReplay:
             preferred_frames: Optional Boolean lookup by recorded frame index.
             preferred_count: Slots reserved for preferred starts when available.
             consecutive_frames: Reject jumps in the recorded reference frame.
+                Frame lookup requires a scalar int64 field. Optional usable flags
+                must be scalar booleans.
 
         Returns:
             Owned state, successor, action, context and validity tensors. The
@@ -239,15 +241,24 @@ class TransitionReplay:
         """
         if not 1 <= horizon <= self.size or batch_size < 1:
             raise ValueError("Expected positive batch and retained window length")
-        if consecutive_frames and "frame" not in self._data:
-            raise ValueError("Consecutive windows require recorded frames")
+        # Reject ambiguous shapes before advancing the replay-owned RNG.
+        if (consecutive_frames or preferred_count) and self.extra_fields.get(
+            "frame"
+        ) != (None, torch.int64):
+            raise ValueError(
+                "Window selection requires recorded frames as scalar int64 indices"
+            )
+        if "usable" in self.extra_fields and self.extra_fields["usable"] != (
+            None,
+            torch.bool,
+        ):
+            raise ValueError("Window selection requires a scalar boolean usable flag")
         if not 0 <= preferred_count <= batch_size or (
             preferred_count
             and (
                 preferred_frames is None
                 or preferred_frames.dtype != torch.bool
                 or preferred_frames.ndim != 1
-                or "frame" not in self._data
             )
         ):
             raise ValueError("Invalid preferred window count or frame lookup")

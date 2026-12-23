@@ -32,16 +32,23 @@ from scipy.spatial.transform import Rotation
 from embodichain.utils.utility import load_config
 from examples.learning.motion_tracking import (
     download_pretrained,
-    evaluate_h1,
     h1_onnx,
     replay,
-    train_h1,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
     CONFIG,
     anchors,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.presets import compose
+from embodichain.extensions.tasks.locomotion.tracking._training.presets import (
+    compose,
+    PRESETS,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training import (
+    packed_evaluation as evaluate_h1,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    validate_packed,
+)
 
 
 @pytest.mark.parametrize("h1", [False, True])
@@ -159,27 +166,36 @@ def test_h1_onnx_clip_memory_and_preview(tmp_path: Path, monkeypatch) -> None:
     assert not first["memory"].any() and second["memory"].all()
 
 
-@pytest.mark.parametrize("recipe", train_h1._RECIPES)
-def test_packaged_recipes(recipe: str) -> None:
-    cfg = compose(load_config(f"{CONFIG}/agents/{recipe}.yaml"), Path.cwd())
-    assert set(cfg) == {"trainer", "policy", "algorithm"}
-    train_h1._validate(cfg)
+def test_timing_uses_recorded_physical_batch(tmp_path) -> None:
+    import os
+    from examples.learning.motion_tracking.score_checkpoints import _STEPS, _timing
+
+    stamps = tmp_path / "stamps"
+    stamps.write_text("1970-01-01T00:00:00+00:00\n1970-01-01T00:10:01+00:00\n")
+    for step in _STEPS:
+        path = tmp_path / f"policy-{step:06d}.pt"
+        path.touch()
+        os.utime(path, (step / 100, step / 100))
+    for recipe in (
+        {"trainer": {"num_envs": 8}},
+        {"trainer": {"num_envs": 4}, "workflow": {"num_envs": 8}},
+    ):
+        (tmp_path / "config.json").write_text(json.dumps(recipe))
+        _, stats = _timing(tmp_path, stamps)
+        assert stats["transitions_per_s"] == pytest.approx(800)
+
+
+def test_packaged_baseline() -> None:
+    cfg = load_config(f"{CONFIG}/agents/model_based_full.yaml")
+    validate_packed(cfg)
     scene = load_config(cfg["trainer"]["gym_config"])
     assert scene["id"] == "DexForceH1MotionRL-v1"
     physics = scene["physics_config"]
     assert not physics["requires_grad"]
     assert "adjoint" not in physics["solver_cfg"]
-    if recipe == "model_based_full":
-        assert cfg["policy"]["cfg"]["action_dim"] == 31
-    else:
-        assert "action_dim" not in cfg["policy"]["cfg"]
+    assert cfg["policy"]["cfg"]["action_dim"] == 31
     assert cfg["trainer"]["num_envs"] == 4096
-    assert (
-        cfg["trainer"]["iterations"]
-        == {"model_based_full": 10_000, "blinkmimic": 24_000, "xmimic_v2": 18_000}[
-            recipe
-        ]
-    )
+    assert cfg["trainer"]["iterations"] == 10000
     assert cfg["trainer"]["workflow"]["wm_cuda_graph"] is True
 
 
@@ -190,7 +206,7 @@ def test_retired_h1_configs_do_not_fall_back_to_baseline(override: dict) -> None
     cfg = load_config(f"{CONFIG}/agents/model_based_full.yaml")
     cfg["trainer"]["workflow"].update(override)
     with pytest.raises(ValueError, match="packed"):
-        train_h1._validate(cfg)
+        validate_packed(cfg)
 
 
 def test_evaluation_anchors_require_matching_clip_lengths() -> None:
@@ -324,10 +340,10 @@ def _train_and_resume(directory: str) -> None:
     import math
 
     root = Path(directory)
-    for name in train_h1._RECIPES:
+    for name in ("model_based_full", *PRESETS):
         cfg = compose(load_config(f"{CONFIG}/agents/{name}.yaml"), root)
         cfg["trainer"]["num_envs"] = 8
-        flow = cfg["trainer"]["workflow"]
+        flow = cfg["workflow"] if "workflow" in cfg else cfg["trainer"]["workflow"]
         flow["horizon"] = 4
         flow.update(
             wm_horizon=2,
@@ -390,7 +406,12 @@ def _train_and_resume(directory: str) -> None:
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )
             del legacy["h1"]["actor_goal"]
-            del legacy["recipe"]["trainer"]["workflow"]["wm_cuda_graph"]
+            saved = legacy["recipe"]
+            saved_flow = saved.get("workflow", saved["trainer"].get("workflow"))
+            del saved_flow["wm_cuda_graph"]
+            if saved_flow.get("mimic"):
+                # This short run has only eight worlds despite the original 2,048-start recipe.
+                resumed.config["workflow"]["learning_batch"] = e.num_envs
             torch.save(legacy, root / "legacy.pt")
             resumed.restore(root / "legacy.pt")
             assert not e.task.reference_displacement
@@ -405,6 +426,21 @@ def _train_and_resume(directory: str) -> None:
             load_policy(e, root / "original.pt")
             assert e.task.future_offsets.tolist() == list(range(1, 11))
             assert not e.task.cfg.align_body_velocity_heading
+            # Loading a different preview width must rebuild the cached Gym spaces.
+            from embodichain.extensions.models.policy.motion_tracking import (
+                MotionTrackingPolicy,
+            )
+
+            short = resumed.policy.cfg.replace(
+                goal_dim=2 * 77, critic_dim=e.task.feature_dim + 2 * 77
+            )
+            legacy["h1"]["future_offsets"] = (1, 3)
+            legacy["policy"] = MotionTrackingPolicy(short).state_dict()
+            actor = load_policy(e, legacy).actor
+            assert actor(e.obs["policy"]).shape == e.prev.shape
+            legacy["h1"]["solver_steps"] = e.solver_steps * 2
+            with pytest.raises(ValueError, match="solver"):
+                load_policy(e, legacy)
             load_policy(e, root / "latest.pt")
             assert e.task.future_offsets.tolist() == offsets
             assert (

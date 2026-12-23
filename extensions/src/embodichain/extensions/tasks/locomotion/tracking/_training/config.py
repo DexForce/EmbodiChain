@@ -19,21 +19,92 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import math
 from typing import Any
 
 __all__: list[str] = []
+
+
+MIMIC_NORMALIZATION = {"blinkmimic": "layer", "xmimic_v2": "rms"}
+
+_SCENE_KEYS = dict(
+    utd="updates_per_collect",
+    lr="wm_learning_rate",
+    lr_final_frac="lr_final_fraction",
+    lr_decay_iters="lr_decay_steps",
+    collect_det_frac="deterministic_fraction",
+)
+
+
+def _scene_schedule(flow: dict) -> dict:
+    return {name: flow[key] for key, name in _SCENE_KEYS.items()}
+
+
+def runtime_flow(recipe: dict) -> dict:
+    """Expose physical collection counts and learner settings using one vocabulary."""
+    trainer = recipe["trainer"]
+    flow = recipe.get("workflow", trainer.get("workflow"))
+    if flow.get("mimic"):
+        return flow
+    if "gym_config" in trainer:
+        return dict(flow, seed=trainer["seed"], learning_batch=trainer["num_envs"])
+    return dict(
+        flow,
+        **_scene_schedule(flow),
+        collections=flow["iterations"],
+        snapshot_every=flow["save_every"],
+        learning_batch=trainer["num_envs"],
+    )
+
+
+def policy_boundary(collections: int, rate: float) -> int:
+    """Convert physical steps to an exact committed update count."""
+    bound = collections * rate
+    if (
+        collections < 1
+        or not math.isfinite(bound)
+        or abs(bound - round(bound)) > 1e-9
+        or bound < 1
+    ):
+        raise ValueError("Use a positive collection count ending on a policy update")
+    return round(bound)
 
 
 def normalize_recipe(config: dict[str, Any]) -> dict[str, Any]:
     """Return trainer/policy/algorithm blocks and task-owned workflow settings."""
     result = deepcopy(config)
     if "trainer" in result:
-        if "workflow" not in result and "workflow" in result["trainer"]:
-            result["workflow"] = result["trainer"].pop("workflow")
+        trainer = result["trainer"]
+        if "workflow" in trainer and "workflow" not in result:
+            if not trainer["workflow"].get("mimic"):
+                return result  # Preserve the packed baseline checkpoint format.
+            result["workflow"] = trainer.pop("workflow")
         if set(result) != {"trainer", "policy", "algorithm", "workflow"}:
             raise ValueError(
                 "Motion recipes require trainer, policy, algorithm and workflow."
             )
+        w = result["workflow"]
+        if w.get("mimic") and "collections" not in w:
+            # Convert earlier compact checkpoints once, before validation or
+            # identity comparison. Baseline recipes retain their native units.
+            if "gym_config" in trainer:
+                rate = w["updates_per_collect"]
+                w.update(
+                    seed=trainer.pop("seed"),
+                    collections=round(trainer.pop("iterations") / rate),
+                    snapshot_every=round(w.pop("snapshot_updates") / rate),
+                    eval_every=round(w["eval_every"] / rate),
+                )
+            else:
+                w.update(
+                    collections=w.pop("iterations"),
+                    snapshot_every=w.pop("save_every"),
+                    learning_batch=trainer["num_envs"],
+                    **_scene_schedule(w),
+                )
+                trainer["num_envs"] = w.pop("num_envs")
+                for key in _SCENE_KEYS:
+                    del w[key]
         return result
     workflow = result
     collection = workflow.pop("gym_config")
@@ -89,18 +160,17 @@ def validate_wm_cuda_graph(workflow: dict[str, Any]) -> None:
 
 
 def validate_mimic(
-    workflow: dict[str, Any], algorithm: dict[str, Any], robot: str
+    workflow: dict[str, Any], algorithm: dict[str, Any], layout: str
 ) -> None:
     """Check both tracking presets before building a simulator."""
     if not isinstance(workflow.get("mimic_cuda_graph", False), bool):
         raise ValueError("mimic_cuda_graph must be a boolean")
     mimic = workflow.get("mimic")
     if mimic is not None:
-        presets = {"blinkmimic": "layer", "xmimic_v2": "rms"}
         if (
             not isinstance(mimic, dict)
-            or mimic.get("name") not in presets
-            or mimic.get("hidden_norm") != presets[mimic["name"]]
+            or mimic.get("name") not in MIMIC_NORMALIZATION
+            or mimic.get("hidden_norm") != MIMIC_NORMALIZATION[mimic["name"]]
             or not 0 <= mimic.get("ema", -1) < 1
             or not 0 <= mimic.get("mirror_fraction", -1) <= 1
             or not 0 <= mimic.get("hard_fraction", 0.0) <= 1
@@ -109,7 +179,23 @@ def validate_mimic(
             or mimic.get("actor_decay_start", -1) < 0
             or mimic.get("actor_decay_length", 0) <= 0
         ):
-            raise ValueError(f"Invalid {robot} tracking preset")
+            raise ValueError(f"Invalid {layout} tracking preset")
+        rate = workflow["updates_per_collect"]
+        if (
+            not 0 < rate <= 1
+            or min(
+                workflow["learning_batch"],
+                workflow["collections"],
+                workflow["snapshot_every"],
+            )
+            < 1
+        ):
+            raise ValueError("Invalid physical collection schedule")
+        if layout == "packed":
+            policy_boundary(workflow["collections"], rate)
+            policy_boundary(workflow["snapshot_every"], rate)
+            if workflow["eval_every"]:
+                policy_boundary(workflow["eval_every"], rate)
         if algorithm["cfg"].get("lr_scheduler") is not None:
             raise ValueError(
                 "The tracking workflow schedules hidden Muon and Adam together"
@@ -143,6 +229,8 @@ def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
     workflow = result["workflow"]
     for key in (
         "iterations",
+        "collections",
+        "snapshot_every",
         "eval_every",
         "evaluate_final",
         "save_every",
@@ -165,13 +253,9 @@ def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
 def validate_packed(cfg: dict) -> None:
     """Check loop bounds before allocating a DexUni world or a replay buffer."""
     trainer = cfg["trainer"]
-    w = trainer["workflow"]
+    w = runtime_flow(cfg)
     validate_wm_cuda_graph(w)
     validate_mimic(w, cfg["algorithm"], "packed")
-    if w.get("mimic") and w.get("learning_batch", 0) < 1:
-        raise ValueError("packed tracking requires a positive learning_batch")
-    if "snapshot_updates" in w and w["snapshot_updates"] < 1:
-        raise ValueError("snapshot_updates must be positive")
     if not isinstance(w.get("external_eval", False), bool) or (
         w.get("external_eval") and w["eval_every"]
     ):
@@ -189,7 +273,7 @@ def validate_packed(cfg: dict) -> None:
         raise ValueError("packed requires motion_tracking and apg_actor_critic")
     if (
         min(
-            trainer["iterations"],
+            w.get("collections", trainer.get("iterations", 0)),
             trainer["num_envs"],
             trainer["save_frequency_updates"],
             w["horizon"],

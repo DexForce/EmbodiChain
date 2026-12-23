@@ -45,7 +45,7 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
 def test_tracking_recipe_budget_and_observability(
     robot: str, name: str, updates: int
 ) -> None:
-    """Both iteration units must produce a snapshot every 500 collection steps."""
+    """Every selector uses physical collections and the same snapshot interval."""
     from embodichain.extensions.tasks.locomotion.tracking._training.config import (
         validate_recipe,
     )
@@ -63,11 +63,8 @@ def test_tracking_recipe_budget_and_observability(
 
     selector = load_config(f"{_ROOT}/{robot}_motion/agents/{name}.yaml")
     config = compose(selector, Path.cwd())
-    filename = "env.g1.newton.yaml" if robot == "g1" else "env.h1.dexuni.yaml"
-    selector["trainer"]["gym_config"] = f"{_ROOT}/motion_tracking/{filename}"
+    selector = load_config(f"{_ROOT}/motion_tracking/agents/{name}.{robot}.yaml")
     paired = compose(selector, Path.cwd())
-    assert paired["policy"] == config["policy"]
-    assert paired["algorithm"] == config["algorithm"]
     if robot == "g1":
         for key in ("collection_env", "evaluation_env"):
             paired["workflow"][key] = config["workflow"][key]
@@ -77,8 +74,8 @@ def test_tracking_recipe_budget_and_observability(
     trainer = config["trainer"]
     validate = validate_recipe if robot == "g1" else validate_h1
     validate(config)
+    flow = config["workflow"]
     if robot == "g1":
-        flow = config["workflow"]
         options = flow["task_options"]
         assert (
             options["reference_displacement"]
@@ -86,15 +83,12 @@ def test_tracking_recipe_budget_and_observability(
         )
         assert options["full_reference_residual"] and not options["xy_feedback"]
         assert options["randomize_com_once"]
-        assert flow["iterations"] == 60000 and flow["save_every"] == 500
-        ratio = flow["utd"]
-        batch = flow["num_envs"]
     else:
-        flow = trainer["workflow"]
-        assert trainer["iterations"] == updates and flow["external_eval"]
-        assert "action_dim" not in config["policy"]["cfg"]
-        ratio = flow["updates_per_collect"]
-        batch = trainer["num_envs"]
+        assert flow["external_eval"] and "action_dim" not in config["policy"]["cfg"]
+    assert flow["collections"] == 60000 and flow["snapshot_every"] == 500
+    assert flow["learning_batch"] == 2048
+    ratio = flow["updates_per_collect"]
+    batch = trainer["num_envs"]
     assert flow["wm_cuda_graph"] and flow["mimic_cuda_graph"]
     assert flow["mimic"]["name"] == name
     assert batch == 4096 and flow["prefill_steps"] == 64
@@ -109,11 +103,45 @@ def test_tracking_recipe_budget_and_observability(
         schedule.step(lambda: batch, dict, dict)
     assert schedule.policy_updates * 120 == updates
     assert schedule.model_updates == 5 * schedule.policy_updates
-    if robot == "h1":
-        assert schedule.policy_updates == flow["snapshot_updates"]
     flow["mimic"]["name"] = "blinkmimic" if name == "xmimic_v2" else "xmimic_v2"
     with pytest.raises(ValueError, match="tracking preset"):
         validate(config)
+
+
+def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -> None:
+    """A custom legacy scene must win over packaged defaults."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.presets import (
+        compose,
+    )
+
+    gym = load_config(f"{_ROOT}/g1_motion/env.newton.yaml")
+    gym["env"]["extensions"]["motion_tracking"].update(
+        clips=["stand"], reference_displacement=False, xy_feedback=True
+    )
+    (tmp_path / "custom.json").write_text(json.dumps(gym))
+    selector = dict(
+        trainer=dict(gym_config="custom.json", num_envs=16, seed=7),
+        workflow=dict(preset="blinkmimic", learning_batch=8),
+        policy=dict(cfg=dict(latent_dim=16)),
+        algorithm=dict(cfg=dict(optimizer=dict(learning_rate=0.0005))),
+    )
+    config = compose(selector, tmp_path)
+    flow = config["workflow"]
+    assert flow["clips"] == ["stand"] and flow["seed"] == 7
+    assert flow["task_options"]["xy_feedback"]
+    assert not flow["task_options"]["reference_displacement"]
+    assert config["trainer"]["num_envs"] == 16 and flow["learning_batch"] == 8
+    assert config["policy"]["cfg"]["latent_dim"] == 16
+    optimizer = config["algorithm"]["cfg"]["optimizer"]
+    assert optimizer["kwargs"]["fused"] and optimizer["learning_rate"] == 0.0005
+    selector["workflow"]["num_envs"] = 4
+    with pytest.raises(ValueError, match="num_envs"):
+        compose(selector, tmp_path)
+    del selector["trainer"]["num_envs"]
+    assert compose(selector, tmp_path)["trainer"]["num_envs"] == 4
+    selector["policy"]["cfg"]["latent_dims"] = 12
+    with pytest.raises(ValueError, match="latent_dims"):
+        compose(selector, tmp_path)
 
 
 def test_h1_mirror_without_randomization_context() -> None:
@@ -154,21 +182,35 @@ def test_h1_mirror_without_randomization_context() -> None:
 
 @pytest.mark.parametrize(
     ("robot", "recipe", "expected"),
-    [("g1", "model_based", 5), ("h1", "model_based_full", 2)],
+    [
+        ("g1", "model_based", 5),
+        ("h1", "model_based_full", 2),
+        ("g1", "xmimic_v2", 7),
+        ("h1", "xmimic_v2", 2),
+    ],
 )
 def test_cli_preserves_policy_update_target_and_workflow(
     tmp_path, monkeypatch, robot, recipe, expected
 ):
-    """At 0.4 updates per collection, G1 needs five collections for two updates."""
+    """Both layouts stop at two updates, regardless of the collection ratio."""
     cfg = f"{_ROOT}/{robot}_motion/agents/{recipe}.yaml"
     dest = tmp_path / "run"
+    cap = 32
+    if recipe == "model_based_full":
+        saved = load_config(cfg)
+        saved["trainer"]["eval_cap"] = cap
+        cfg = tmp_path / "saved.json"
+        cfg.write_text(json.dumps(saved))
+        cap = None
     from embodichain.extensions.tasks.locomotion.tracking._training import session
 
     class Session:
         def __init__(self, config, folder, *, resume):
             assert resume is None and folder == dest
             assert config["trainer"]["num_envs"] == 8
-            if "workflow" in config:
+            if recipe == "xmimic_v2":
+                assert config["workflow"]["learning_batch"] == 8
+            elif "workflow" in config:
                 assert config["workflow"]["num_envs"] == 8
             else:
                 assert config["trainer"]["workflow"]["method"] == "rwm"
@@ -181,7 +223,7 @@ def test_cli_preserves_policy_update_target_and_workflow(
 
     monkeypatch.setattr(session, "MotionTraining", Session)
     assert train_from_config(
-        cfg, output=dest, updates=2, num_envs=8, eval_cap=32
+        cfg, output=dest, updates=2, num_envs=8, eval_cap=cap
     ) == dict(cap=32, target=expected, method="rwm")
 
 
@@ -370,7 +412,7 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     run = tmp_path / "bundle"
     run.mkdir()
     checkpoint = run / "checkpoint.pt"
-    checkpoint.touch()
+    torch.save({}, checkpoint)
     recipe = load_config(f"{_ROOT}/h1_motion/agents/model_based_full.yaml")
     train = run / "train.json"
     train.write_text(json.dumps(recipe))
@@ -384,9 +426,11 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     monkeypatch.setattr(
         packed_runtime, "make_env", lambda *a, **kw: SimpleNamespace(close=lambda: None)
     )
-    monkeypatch.setattr(packed_runtime, "load_policy", lambda env, path: path)
     monkeypatch.setattr(
-        packed_evaluation, "evaluate", lambda env, policy, *, cap: dict(cap=cap)
+        packed_runtime, "load_policy", lambda env, path: SimpleNamespace(actor=path)
+    )
+    monkeypatch.setattr(
+        packed_evaluation, "evaluate", lambda env, actor, *, cap, record: dict(cap=cap)
     )
     args = policy_cli.parse_args(
         [
@@ -708,10 +752,15 @@ def test_mimic_windows_keep_replay_order_and_generator(
     assert graph.filter.is_captured and graph.fetch.is_captured
 
 
-def test_evaluation_uses_averaged_actor_and_buffers_only_after_update() -> None:
+def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(
+    monkeypatch,
+) -> None:
     """An evaluation snapshot must leave the live actor and critic intact."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.world import (
-        OnlineWorld,
+    from embodichain.extensions.tasks.locomotion.tracking._training import (
+        packed_evaluation,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        MotionTraining,
     )
 
     policy = torch.nn.Module()
@@ -719,16 +768,19 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update() -> None:
     policy.actor.register_buffer("scale", torch.tensor([3.0]))
     policy.critic = torch.nn.Linear(2, 1)
     ema = torch.optim.swa_utils.AveragedModel(policy.actor, use_buffers=True)
-    world = SimpleNamespace(
-        policy=policy, trainer=SimpleNamespace(num_updates=0), ema=ema
-    )
+    world = object.__new__(MotionTraining)
+    world.env, world.packed = None, True
+    monkeypatch.setattr(packed_evaluation, "evaluate", lambda env, actor, *, cap: actor)
+    world.policy, world.trainer, world.ema = policy, SimpleNamespace(num_updates=0), ema
     with torch.no_grad():
         policy.actor.weight.add_(1.0)
         policy.actor.scale.add_(2.0)
     live = {k: t.clone() for k, t in policy.state_dict().items()}
-    torch.testing.assert_close(OnlineWorld.evaluation_weights(world), live)
+    assert world.evaluate("start") is policy.actor
+    torch.testing.assert_close(world.evaluation_weights(), live)
     world.trainer.num_updates = 1
-    snapshot = OnlineWorld.evaluation_weights(world)
+    assert world.evaluate("update") is ema.module
+    snapshot = world.evaluation_weights()
     torch.testing.assert_close(snapshot["actor.weight"], ema.module.weight)
     torch.testing.assert_close(snapshot["actor.scale"], ema.module.scale)
     torch.testing.assert_close(snapshot["critic.weight"], live["critic.weight"])
@@ -757,6 +809,12 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
     assert state["q"].tolist() == [7, 8, 9]
     assert state["qd"].tolist() == [16, 17, 18]
     assert mirror.joints(state["q"]).tolist() == [-9, 8, -7]
+    for field in ("rest", "scale"):
+        original = getattr(profile, field)
+        setattr(profile, field, (0.5, *original[1:]))
+        with pytest.raises(ValueError, match="symmetric"):
+            profile.reflection()
+        setattr(profile, field, original)
     profile.negated_joints = ["b"]
     with pytest.raises(ValueError, match="involution"):
         profile.reflection()

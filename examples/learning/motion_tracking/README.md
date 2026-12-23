@@ -167,6 +167,48 @@ scoring. The evaluator reads the deployment and observation contract from the
 checkpoint. Keep the packaged deployment files and motion assets available.
 Use the same deployment and algorithm when resuming a run.
 
+### Select a preset or override its settings
+
+`embodichain show-task motion_tracking` lists the two deployments and their
+runnable recipes in `motion_tracking/agents/`. Each file pairs a deployment
+with a method from `motion_tracking/presets.yaml`. For example, the following
+uses the same trainer as `--env env.g1.newton.yaml --agent xmimic_v2`.
+
+```bash
+embodichain train-rl --config "$task/agents/xmimic_v2.g1.yaml" --output outputs/g1-xmimic-check --updates 30
+```
+
+To run a smaller test, copy a selector, keep its `gym_config`, `preset`
+and model names, and edit the following settings. Save this example as
+`small.yaml` and run `python "$ex/train.py" --config small.yaml --output outputs/small`.
+
+```yaml
+trainer:
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.h1.dexuni.yaml
+  num_envs: 128
+policy:
+  name: motion_tracking
+algorithm:
+  name: apg_actor_critic
+workflow:
+  preset: blinkmimic
+  collections: 100
+  snapshot_every: 50
+  learning_batch: 64
+  seed: 7
+```
+
+`trainer.num_envs` counts physical worlds. `workflow.learning_batch` counts
+imagined rollout starts. `--num-envs` also caps the latter for small tests.
+`collections` and `snapshot_every` count physical control steps per world.
+`--iterations` sets an absolute collection target within that budget.
+`train-rl --updates` and the historical `train_h1.py --updates` count policy
+updates. For packed deployments, choose collection and snapshot intervals
+that end on whole policy updates. Nested `policy.cfg` and `algorithm.cfg`
+overrides preserve unspecified defaults. Unknown preset keys are rejected.
+Use `--clips name1 name2` for training and `--clips name1,name2` for
+`evaluate_online.py`. Omit the evaluation selection to use the saved clips.
+
 ### Existing workflows
 
 Use the same entry point for the G1 and H1 world models. The paths below
@@ -504,9 +546,9 @@ assets, also compare the frame counts, joint order and calibration.
 
 The budget is **60,000 physical collection steps** per run, with seed 0,
 4,096 environments and a separate 64-step prefill. Including prefill, the
-physical counter ends at 246,022,144 transitions. G1 counts collections in
-`workflow.iterations`. H1 counts policy updates in `trainer.iterations`.
-Leave the presets' iteration limits intact. Both use a 2,048-start, 32-step
+physical counter ends at 246,022,144 transitions. Both presets set
+`workflow.collections` to 60,000 and `workflow.snapshot_every` to 500.
+Both use a 2,048-start, 32-step
 imagination batch, BF16 network arithmetic and FP32 physical state.
 
 On G1, Newton uses MuJoCo Warp. On H1, the calibrated DexUni environment
@@ -560,7 +602,9 @@ Resume a pre-refactor `latest.pt` with the matching deployment and preset
 or with the original expanded recipe. The identity check includes the physical task, clip archive and
 observation settings. Supply a numbered policy directly to
 `evaluate_online.py` for either robot. The loader honors historical actor goal
-markers, preview offsets and velocity alignment. Untagged older checkpoints
+markers, preview widths and velocity alignment before constructing the actor.
+The loader converts older collection and policy counters when resuming.
+Untagged older checkpoints
 retain their original position convention. Loading a policy for inference
 does not restore optimizer or replay state.
 
@@ -571,7 +615,8 @@ does not restore optimizer or replay state.
    `extensions/src/embodichain/extensions/robots/<vendor>/<model>/`. Specify
    `robot`, `root`, `torso`, `tracked_links`, the motion path, mirror pairs and
    joints whose signs change under reflection. Unpaired joints keep their index.
-   Both members of a pair must have the same sign.
+   Both members of a pair need the same sign and scale. Their rest angles
+   must agree after applying that sign.
 2. Use the existing locomotion profile for joint order and drives, as in
    `unitree/g1`. Alternatively supply ordered `joint_names`, `rest` and `scale`
    arrays and per-joint drive maps directly. The H1 profile reuses its existing
@@ -583,7 +628,10 @@ does not restore optimizer or replay state.
    for Gym-managed state or `packed` for a compatible forward-only DexUni
    articulation. Use the corresponding example for solver settings, reset
    rules and observation options. Register the file in `catalog.yaml` for
-   discovery. The policy and critic widths follow the constructed task.
+   discovery. To expose recipes in `show-task`, copy the small `agents/`
+   selectors and set `trainer.gym_config` to the new deployment. The policy
+   and critic widths follow the constructed task. The solver integrations per
+   control step equal `sim_steps_per_control` times `num_substeps`.
 4. Run a short training, resume and capped evaluation with each algorithm.
    Check joint order, contact geometry, mirroring and the actor's observation
    convention before a full run. New deployments using either supported
@@ -907,8 +955,9 @@ omitted settings inherit collection defaults, except `clips`. An omitted `clips`
 field or explicit `clips: null` evaluates all clips in the selected motion archive.
 The resolved evaluation configuration is saved in the checkpoint.
 
-`workflow` also owns measured batch size, replay, WM fitting, update ratio and run
-budget. `trainer.num_envs` is the imagined rollout batch size. The saved
+In the original G1 model-based recipes, `workflow` owns measured batch size,
+replay, WM fitting, update ratio and run budget. For those recipes only,
+`trainer.num_envs` is the imagined rollout batch size. The saved
 `config.yaml` contains the complete resolved recipe. The `environment-*.json`
 records describe the execution environment. The loader normalizes flat recipe
 fields in older checkpoints. Before restoring learning state, it compares the

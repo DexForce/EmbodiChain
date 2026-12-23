@@ -62,7 +62,8 @@ policy performance.
 
 `tracking/motion_tracking.py` registers `MotionTrackingRL-v1`. Pair one deployment
 in `configs/tasks/locomotion/tracking/motion_tracking/` with one algorithm from
-its `agents/` directory. The deployment chooses a robot-owned
+`presets.yaml`. The `agents/` selectors expose runnable pairs to `show-task`.
+The deployment chooses a robot-owned
 `robots/<vendor>/<model>/tracking.yaml` profile and a state layout.
 `_scene.py` owns manager state and `_packed.py` owns forward-only state.
 Both emit pre-reset measurements in model coordinates. Read
@@ -110,7 +111,10 @@ physical allocation.
 The tracking package registers its `motion_tracking` workflow for `train-rl`
 and `eval-policy`. See
 `extensions/src/embodichain/extensions/tasks/locomotion/tracking/_training/`.
-`presets.py` expands algorithm selectors and `workflow.py` resolves budgets.
+`presets.py` expands selectors. For both compact methods, `trainer.num_envs`
+counts physical worlds and `workflow.learning_batch` counts imagined starts.
+`workflow.collections` and `workflow.snapshot_every` count physical steps.
+`config.py` converts earlier saved recipes. `workflow.py` resolves CLI targets.
 `session.py` owns collection and learning for both layouts. `artifacts.py`
 preserves both checkpoint formats. `evaluation.py` shares clip masks, inference
 and metric reduction while the state drivers retain their own terminal frame
@@ -152,7 +156,8 @@ Physical collection starts its own CUDA graph step before copying measured data
 into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
-The expanded recipes keep `workflow.mimic` for scenes and `trainer.workflow.mimic` for packed layouts. The structured
+Both compact methods store their algorithm settings under `workflow.mimic`.
+The structured
 model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
 the root/joint feature prefix. Its loss uses full increment statistics.
 `_training/_mimic.py` owns whole-window reflection and hidden-matrix Muon.
@@ -192,12 +197,11 @@ The DexForce H1 example `retarget_h1.py` delegates to
 The converter and tracking environment share the 50 Hz state layout, joint order
 and contact checks in the H1 robot package. `evaluate_h1.py` uses the same
 `signed_turn_windows` function as the conversion report.
-H1 supports `model_based_full`, `blinkmimic` and `xmimic_v2` recipes
-under `locomotion/tracking/h1_motion/agents/`. The task owns the packed
-state and same-step resets. Physical collection uses forward-only MuJoCo Warp. H1 uses no randomized model context. `evaluate_h1.py` scores the
-deterministic RWM actor in independent physical runs.
-H1 counts policy updates. Its compact presets save EMA policies by physical
-collection step and score them outside training. `world.py` shares the mirror,
+H1 uses forward-only MuJoCo Warp, packed state and same-step resets without
+randomized model context. The compatibility commands `train_h1.py` and
+`evaluate_h1.py` delegate to the shared entry points. Packed training commits
+at policy update boundaries. Compact online evaluations and numbered snapshots
+use the same EMA actor after the first update. `world.py` shares the mirror,
 optimizers, EMA and complete-window selection. `mimic_cuda_graph` captures
 fixed-size gathers and optimizer work, plus the H1 model rollout in
 `packed_rollout.py`. For budgets, timing and snapshot selection see the

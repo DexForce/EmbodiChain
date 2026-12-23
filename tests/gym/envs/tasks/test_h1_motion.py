@@ -28,7 +28,7 @@ import torch
 
 from embodichain.data_pipeline.datasets import MotionLibrary
 from embodichain.extensions.robots.dexforce.h1 import _tracking as profile
-from embodichain.extensions.tasks.locomotion.tracking.h1_motion import _state, _pack
+from embodichain.extensions.tasks.locomotion.tracking._packed import _state, _pack
 from embodichain.lab.gym.utils.registration import get_env_spec
 
 
@@ -100,10 +100,25 @@ def test_h1_forward_only_same_step_reset(tmp_path: Path) -> None:
 
 
 def _exercise(motion: str) -> None:
-    from examples.learning.motion_tracking._h1_runtime import make_env
+    from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
+        make_env,
+    )
 
-    e = make_env(2, motion=Path(motion), evaluation=True)
+    import json
+    from embodichain.utils.utility import load_config
+    from embodichain.extensions.tasks.locomotion.tracking._training.packed_runtime import (
+        CONFIG,
+    )
+
+    # Two physics ticks with two solver substeps must still advance 20 ms.
+    gym = load_config(CONFIG + "/env.dexuni.yaml")
+    gym["physics_config"].update(physics_dt=0.01, num_substeps=2)
+    gym["env"]["sim_steps_per_control"] = 2
+    path = Path(motion).with_suffix(".json")
+    path.write_text(json.dumps(gym))
+    e = make_env(2, motion=Path(motion), evaluation=True, gym_config=str(path))
     try:
+        assert e.solver_steps == 4
         assert e.step_dt == pytest.approx(0.02) and e.single_action_space.shape == (31,)
         obs, _ = e.reset(options={"reset_ids": [1, 0], "motion_frames": [8, 6]})
         assert e.frame.tolist() == [6, 8]

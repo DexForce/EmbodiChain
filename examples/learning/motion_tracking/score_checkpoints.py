@@ -56,9 +56,12 @@ def _timing(run: Path, stamps: Path) -> tuple[dict[int, float], dict[str, float]
         raise ValueError(
             "Use the original checkpoint timestamps and process start/end times"
         )
+    # Early managed-scene runs stored the physical batch in workflow.
+    recipe = json.loads((run / "config.json").read_text())
+    num_envs = recipe.get("workflow", {}).get("num_envs", recipe["trainer"]["num_envs"])
     per_step = (times[60000] - times[500]) / 59500
     return times, dict(
-        wall_s=elapsed, steady_ms=1000 * per_step, transitions_per_s=4096 / per_step
+        wall_s=elapsed, steady_ms=1000 * per_step, transitions_per_s=num_envs / per_step
     )
 
 

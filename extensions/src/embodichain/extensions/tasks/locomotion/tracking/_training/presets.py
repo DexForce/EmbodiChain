@@ -16,8 +16,7 @@
 
 """Compose a robot-independent algorithm with a physical deployment.
 
-The public unit is a physical collection. Convert once to the original
-checkpoint schemas at the boundary so existing runs remain resumable.
+All compact presets use physical collection counts and the same learning keys.
 """
 
 from __future__ import annotations
@@ -28,31 +27,46 @@ from typing import Any
 
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
+from .config import MIMIC_NORMALIZATION, normalize_recipe
 
 __all__: list[str] = []
 
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
 
+PRESETS = tuple(MIMIC_NORMALIZATION)
+
+
+def _override(base: dict, values: dict, *, strict: bool = True) -> None:
+    """Merge a partial block without dropping siblings or accepting typos."""
+    for key, value in values.items():
+        if strict and key not in base:
+            raise ValueError(f"Unknown motion preset override {key!r}")
+        if isinstance(base.get(key), dict):
+            if not isinstance(value, dict):
+                raise ValueError(f"Expected a mapping for {key}")
+            _override(base[key], value, strict=strict)
+        else:
+            base[key] = value
+
+
 def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
-    """Expand a deployment selector, preserving already expanded legacy recipes."""
+    """Resolve one deployment and one preset. Complete recipes need no defaults."""
     selector = recipe.get("workflow", {})
     if "preset" not in selector:
-        return deepcopy(recipe)
+        return normalize_recipe(recipe)
     preset = selector["preset"]
-    if preset not in ("blinkmimic", "xmimic_v2"):
+    if preset not in PRESETS:
         raise ValueError("Unknown motion tracking preset")
-    data = load_config(f"{_ROOT}/agents/{preset}.yaml")
-    if (
-        recipe["policy"]["name"] != data["policy"]["name"]
-        or recipe["algorithm"]["name"] != data["algorithm"]["name"]
-    ):
-        raise ValueError("Tracking preset conflicts with policy or algorithm")
-    path = recipe["trainer"]["gym_config"]
+    presets = load_config(f"{_ROOT}/presets.yaml")
+    data = presets["defaults"]
+    _override(data, presets[preset], strict=False)
+    overrides = deepcopy(recipe)
+    trainer = overrides["trainer"]
+    path = trainer.pop("gym_config")
     if not path.startswith("embodichain/"):
         resolved = resolve_config_path(path, base_dir=directory).resolve()
         packaged = resolve_config_path(f"{_ROOT}/catalog.yaml").resolve().parent
-        # Keep official deployments portable across worktrees and machines.
         path = (
             f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
         )
@@ -61,89 +75,77 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
     layout = options.get(
         "state_layout", "packed" if gym["id"] == "DexForceH1MotionRL-v1" else "scene"
     )
-    flow = data.pop("workflow")
-    for name, value in selector.items():
-        if name == "preset":
-            continue
-        if name not in flow or name == "mimic":
-            raise ValueError(f"Unknown motion workflow override {name!r}")
-        flow[name] = value
-    count = flow.pop("collections")
-    every = flow.pop("snapshot_every")
-    rate = flow["updates_per_collect"]
-    if min(count, every) < 1 or not 0 < rate <= 1:
-        raise ValueError("Invalid physical collection schedule")
+    flow = data["workflow"]
+    custom = overrides["workflow"]
+    del custom["preset"]
+    # Earlier selectors accepted the physical batch in workflow.
+    for key, source, target in (
+        ("num_envs", custom, trainer),
+        ("seed", trainer, custom),
+    ):
+        if key in source:
+            if key in target:
+                raise ValueError(f"Specify {key} only once")
+            target[key] = source.pop(key)
+    if "mimic" in custom:
+        raise ValueError("Choose a preset instead of overriding its mimic block")
+    _override(data, overrides)
+    if (
+        data["policy"]["name"] != "motion_tracking"
+        or data["algorithm"]["name"] != "apg_actor_critic"
+    ):
+        raise ValueError("Tracking preset conflicts with policy or algorithm")
+    trainer = data["trainer"]
     if layout == "packed":
-        # The packed driver can checkpoint only after a committed policy update.
-        if any(abs(n * rate - round(n * rate)) > 1e-9 for n in (count, every)):
-            raise ValueError(
-                "Collection budget and snapshot interval must end on policy boundaries"
-            )
-        trainer = dict(
+        trainer.update(
             gym_config=path,
-            num_envs=flow.pop("num_envs"),
-            seed=flow.pop("seed"),
-            iterations=round(count * rate),
-            save_frequency_updates=round(5000 * rate),
-            workflow=flow,
+            save_frequency_updates=round(5000 * flow["updates_per_collect"]),
         )
         flow.update(
             method="rwm",
-            snapshot_updates=round(every * rate),
             external_eval=not flow["eval_every"],
             action_adjoint_max_norm=0.1,
         )
-        return dict(trainer=trainer, **data)
-    if layout != "scene":
-        raise ValueError(f"Unknown motion state layout {layout!r}")
-    # Untagged selector files refer to the historical managed deployment, whose
-    # actor options originally lived in each algorithm recipe.
-    source = options
-    if gym["id"] == "UnitreeG1MotionRL-v1":
-        source = load_config(f"{_ROOT}/env.g1.newton.yaml")["env"]["extensions"][
-            "motion_tracking"
-        ]
-    task_options = {
-        name: source[name]
-        for name in (
-            "reference_displacement",
-            "reference_orientation_history",
-            "full_reference_residual",
-            "xy_feedback",
-            "randomize_com_once",
-            "adaptive_sampling",
-            "reset_noise",
-            "domain_randomization",
+    elif layout == "scene":
+        if gym["id"] == "UnitreeG1MotionRL-v1":
+            defaults = load_config(f"{_ROOT}/env.g1.newton.yaml")["env"]["extensions"][
+                "motion_tracking"
+            ]
+            options = {**defaults, **options}
+        trainer.update(
+            learning_env=dict(
+                name="MotionTrackingModelRL", cfg=dict(horizon=flow.pop("horizon"))
+            ),
+            rollout_mode="complete",
+            deterministic_actions=True,
         )
-        if name in source
-    }
-    trainer = dict(
-        learning_env=dict(
-            name="MotionTrackingModelRL", cfg=dict(horizon=flow.pop("horizon"))
-        ),
-        num_envs=flow.pop("learning_batch"),
-        rollout_mode="complete",
-        deterministic_actions=True,
-    )
-    flow.update(
-        kind="convergence",
-        clips=None,
-        warmup_updates=0,
-        iterations=count,
-        save_every=every,
-        utd=flow.pop("updates_per_collect"),
-        lr=flow.pop("wm_learning_rate"),
-        lr_final_frac=flow.pop("lr_final_fraction"),
-        lr_decay_iters=flow.pop("lr_decay_steps"),
-        amp=data["policy"]["cfg"]["amp_bfloat16"],
-        tf32=False,
-        compile_mode="reduce-overhead",
-        episode_context_in_info=False,
-        collect_det_frac=flow.pop("deterministic_fraction"),
-        log_every=50,
-        task_options=task_options,
-        evaluate_final=False,
-        collection_env=path,
-        evaluation_env=path,
-    )
-    return dict(trainer=trainer, **data, workflow=flow)
+        flow.update(
+            kind="convergence",
+            clips=options.get("clips"),
+            warmup_updates=0,
+            amp=data["policy"]["cfg"]["amp_bfloat16"],
+            tf32=False,
+            compile_mode="reduce-overhead",
+            episode_context_in_info=False,
+            log_every=50,
+            task_options={
+                k: options[k]
+                for k in (
+                    "reference_displacement",
+                    "reference_orientation_history",
+                    "full_reference_residual",
+                    "xy_feedback",
+                    "randomize_com_once",
+                    "adaptive_sampling",
+                    "reset_noise",
+                    "domain_randomization",
+                )
+                if k in options
+            },
+            evaluate_final=False,
+            collection_env=path,
+            evaluation_env=path,
+        )
+    else:
+        raise ValueError(f"Unknown motion state layout {layout!r}")
+    return data

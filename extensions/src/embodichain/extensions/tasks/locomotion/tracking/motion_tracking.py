@@ -32,6 +32,19 @@ from ._task import MotionTrackingCfg, MotionTrackingTask
 __all__ = ["MotionTrackingEnv"]
 
 
+def _resolve_options(options: dict, default_profile: str | None = None) -> tuple:
+    """Resolve the profile and archive identically for simulation and clip discovery."""
+    options = options.copy()
+    key = options.pop("profile", default_profile)
+    if not key:
+        raise ValueError("Motion tracking requires a vendor/model profile")
+    profile = load_tracking_profile(key)
+    options.setdefault("motion_path", profile.motion_path)
+    if not options["motion_path"]:
+        raise ValueError("A reference motion archive is required")
+    return profile, options
+
+
 class _MeasuredStep(NamedTuple):
     """One owned transition before automatic reset, in model coordinates."""
 
@@ -88,13 +101,7 @@ class MotionTrackingEnv(BaseEnv):
             raise ValueError(
                 "Motion state layout conflicts with the registered environment"
             )
-        key = options.pop("profile", self.default_profile)
-        if not key:
-            raise ValueError("Motion tracking requires a vendor/model profile")
-        self.profile = load_tracking_profile(key)
-        options.setdefault("motion_path", self.profile.motion_path)
-        if not options["motion_path"]:
-            raise ValueError("A reference motion archive is required")
+        self.profile, options = _resolve_options(options, self.default_profile)
         self.motion_joint_names = self.names = self.profile.joint_names
         return options
 
@@ -149,6 +156,11 @@ class MotionTrackingEnv(BaseEnv):
     ) -> _MeasuredStep:
         """Adapt the physical driver's pre-reset successor to transition replay."""
         raise NotImplementedError
+
+    @property
+    def solver_steps(self) -> int:
+        """Newton solver integrations in one control period."""
+        return self.cfg.sim_steps_per_control * self.sim_cfg.physics_cfg.num_substeps
 
     @property
     def context_dim(self) -> int:

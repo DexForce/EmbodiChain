@@ -68,14 +68,16 @@ class TrackingProfile:
 
     def validate_model(self, model: Any) -> None:
         """Reject non-floating models and reordered or missing joints."""
+        if self.calibration:
+            # Calibration providers also validate the joint layout for retargeting.
+            import_module(self.calibration).validate_model(model)
+            return
         names = tuple(
             model.joint(i).name.removeprefix("arena_0_") for i in range(1, model.njnt)
         )
         n = len(self.joint_names)
         if (model.nq, model.nv) != (7 + n, 6 + n) or names != self.joint_names:
             raise ValueError("Unexpected floating model or tracking joint order")
-        if self.calibration:
-            import_module(self.calibration).validate_model(model)
 
     def reflection(self) -> tuple[list[int], list[float]]:
         """Validate an involution on the actual joint order before allocating a scene."""
@@ -109,6 +111,13 @@ class TrackingProfile:
         signs = [-1.0 if n in self.negated_joints else 1.0 for n in names]
         if any(signs[i] != signs[j] for i, j in enumerate(indices)):
             raise ValueError("Paired joint signs must define an involution")
+        for i, j in enumerate(indices):
+            if not math.isclose(self.scale[i], self.scale[j]) or not math.isclose(
+                self.rest[i], signs[i] * self.rest[j], abs_tol=1e-9
+            ):
+                raise ValueError(
+                    "Mirrored joints require symmetric rest positions and scales"
+                )
         return indices, signs
 
 

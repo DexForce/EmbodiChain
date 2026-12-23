@@ -43,8 +43,8 @@ from .._packed import (
 )
 
 from .drift import root_drift, summarize_drift
-from .evaluation import rollout, summary
-from .packed_runtime import anchors, identity, load_policy, make_env
+from .evaluation import evaluate as evaluate_checkpoint, rollout, summary
+from .packed_runtime import anchors, identity
 
 __all__: list[str] = []
 
@@ -270,7 +270,7 @@ def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
 @torch.no_grad()
 def evaluate(
     e: PackedTrackingEnv,
-    net: Any,
+    actor: Any,
     *,
     cap: int | None = None,
     record: Path | None = None,
@@ -278,9 +278,6 @@ def evaluate(
     """Score all selected clips from their first frame with unchanged denominators."""
     if cap is not None and cap < 2:
         raise ValueError("A frame cap needs at least two frames")
-    train, amp = net.training, net.actor.cfg.amp_bfloat16
-    net.eval()
-    net.actor.cfg.amp_bfloat16 = False
     original = MotionTrackingTask(
         e.kin,
         e.rest,
@@ -298,11 +295,14 @@ def evaluate(
         target = np.zeros_like(actual)
         active = np.zeros(dims, bool)
     rows = []
+    train, amp = actor.training, actor.cfg.amp_bfloat16
+    actor.eval()
+    actor.cfg.amp_bfloat16 = False
     try:
         for off in range(0, len(starts), e.num_envs):
             block = starts[off : off + e.num_envs]
             limits = [min(n, cap or n) for n in lengths[off : off + e.num_envs]]
-            valid, xs, acts = _roll(e, net.actor, block, limits, record=True)
+            valid, xs, acts = _roll(e, actor, block, limits, record=True)
             for j, n in enumerate(valid):
                 i = off + j
                 ref = e.reference[block[j] : block[j] + lengths[i]]
@@ -315,10 +315,10 @@ def evaluate(
                     actual[:n, i] = pack_robot_state(_state(x)).cpu().numpy()
                     target[:n, i] = pack_robot_state(_state(ref[:n])).cpu().numpy()
                     active[:n, i] = True
-        hits = _hard_cases(e, net.actor) if cap is None else []
+        hits = _hard_cases(e, actor) if cap is None else []
     finally:
-        net.actor.cfg.amp_bfloat16 = amp
-        net.train(train)
+        actor.cfg.amp_bfloat16 = amp
+        actor.train(train)
     if record:
         np.savez_compressed(
             record,
@@ -335,6 +335,14 @@ def evaluate(
         metrics=_summary(rows, hits, full=cap is None and bool(e.profile.head)),
         clips=rows,
         anchor_passes=hits,
+        anchors=(
+            [
+                dict(clip=e.motion.names[i], frame=f, passes=n, trials=9)
+                for (i, f), n in zip(anchors(e), hits, strict=True)
+            ]
+            if hits
+            else []
+        ),
         cap=cap,
         identity=identity(e),
     )
@@ -369,9 +377,9 @@ def main() -> None:
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         parser.error("Use a new or empty evaluation directory")
     out.mkdir(parents=True, exist_ok=True)
-    with args.checkpoint.open("rb") as stream:
-        sha = hashlib.file_digest(stream, "sha256").hexdigest()
     if args.runs > 1:
+        with args.checkpoint.open("rb") as stream:
+            sha = hashlib.file_digest(stream, "sha256").hexdigest()
         runs = []
         clips_by_run = []
         reference_id = None
@@ -429,40 +437,25 @@ def main() -> None:
         (out / "summary.json").write_text(json.dumps(result, indent=2, allow_nan=False))
         print(result)
         return
-    e = make_env(args.num_envs, motion=args.motion, clips=args.clips, evaluation=True)
-    try:
-        policy = load_policy(e, args.checkpoint)
-        report = evaluate(
-            e,
-            policy,
-            cap=args.cap,
-            record=out / "trajectory.npz" if args.trajectories else None,
-        )
-        report["checkpoint_sha256"] = sha
-        (out / "evaluation.json").write_text(
-            json.dumps(report, indent=2, allow_nan=False)
-        )
-        _csv(
-            out / "clips.csv",
-            [{k: v for k, v in r.items() if k != "turns"} for r in report["clips"]],
-        )
-        _csv(
-            out / "turns.csv",
-            [dict(clip=r["name"], **ev) for r in report["clips"] for ev in r["turns"]],
-        )
-        if report["anchor_passes"]:
-            _csv(
-                out / "anchors.csv",
-                [
-                    dict(clip=e.motion.names[i], frame=f, passes=n, trials=9)
-                    for (i, f), n in zip(
-                        anchors(e), report["anchor_passes"], strict=True
-                    )
-                ],
-            )
-        print(report["metrics"], flush=True)
-    finally:
-        e.close()
+    report = evaluate_checkpoint(
+        args.checkpoint,
+        out / "evaluation.json",
+        motion_path=args.motion,
+        clips=args.clips,
+        num_envs=args.num_envs,
+        max_steps=args.cap - 1 if args.cap else None,
+        trajectories=out / "trajectory.npz" if args.trajectories else None,
+    )
+    rows = report["clips"]
+    _csv(
+        out / "clips.csv", [{k: v for k, v in r.items() if k != "turns"} for r in rows]
+    )
+    _csv(
+        out / "turns.csv",
+        [dict(clip=r["name"], **ev) for r in rows for ev in r["turns"]],
+    )
+    _csv(out / "anchors.csv", report["anchors"])
+    print(report["metrics"], flush=True)
 
 
 if __name__ == "__main__":

@@ -37,10 +37,10 @@ from embodichain.extensions.tasks.locomotion.tracking import (
     g1_motion,
 )  # Register physical task.
 from .._scene import SceneOptions
+from ..motion_tracking import _resolve_options
 from .evaluation import rollout, summary
 from .drift import root_drift
 from .metadata import write_run_metadata
-from .config import normalize_recipe
 
 __all__: list[str] = []
 
@@ -50,9 +50,10 @@ def evaluate(
     checkpoint: Path,
     output: Path,
     *,
+    state: dict,
     trajectories: Path | None = None,
     motion_path: Path | None = None,
-    clips: str | None = None,
+    clips: list[str] | None = None,
     quaternion_order: str | None = None,
     seed: int = 10000,
     mode: str = "quality",
@@ -69,12 +70,8 @@ def evaluate(
         if mode == "physics-regression"
         else wp.DeterministicMode.NOT_GUARANTEED
     )
-    if max_steps is not None and max_steps < 1:
-        raise ValueError("--max-steps must be positive")
-    state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    training_config = normalize_recipe(state["config"])["workflow"]
+    training_config = state["config"].get("workflow", state["config"])
     gym = deepcopy(state.get("evaluation_gym_config", state["gym_config"]))
-    gym["num_envs"] = 1
     options = gym["env"]["extensions"]["motion_tracking"]
     saved = state["gym_config"]["env"]["extensions"]["motion_tracking"]
     options["reference_displacement"] = saved.get("reference_displacement", False)
@@ -85,7 +82,7 @@ def evaluate(
     if motion_path is not None:
         options["motion_path"] = str(motion_path)
     if clips is not None:
-        options["clips"] = clips.split(",")
+        options["clips"] = clips
     if quaternion_order is not None:
         options["quaternion_order"] = quaternion_order
     options["observation_noise"] = False
@@ -98,6 +95,18 @@ def evaluate(
     from embodichain.data import get_data_path
     from embodichain.data_pipeline.datasets.motion import MotionLibrary
 
+    _, resolved = _resolve_options(
+        options,
+        (
+            g1_motion.UnitreeG1MotionEnv.default_profile
+            if gym["id"] == "UnitreeG1MotionRL-v1"
+            else None
+        ),
+    )
+    source = SceneOptions._from_options(resolved)
+    options.update(
+        motion_path=source.motion_path, quaternion_order=source.quaternion_order
+    )
     joints = state["identity"]["wm"]["joint_names"]
     motion = MotionLibrary.from_npz(
         get_data_path(options["motion_path"]),
@@ -111,7 +120,6 @@ def evaluate(
     cfg.init_rollout_buffer = False
     env = build_env(gym["id"], base_env_cfg=cfg)
     try:
-        output.parent.mkdir(parents=True, exist_ok=True)
         metadata = write_run_metadata(
             output.parent,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),
@@ -283,10 +291,7 @@ def evaluate(
             invalid=sum("non_finite" in x["end_reasons"] for x in rows),
         )
         result["macro_normalized_return"] = result["metrics"]["reward"]
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(result, indent=2) + "\n")
         if trajectory_path:
-            trajectory_path.parent.mkdir(parents=True, exist_ok=True)
             np.savez_compressed(
                 trajectory_path,
                 format_version=1,

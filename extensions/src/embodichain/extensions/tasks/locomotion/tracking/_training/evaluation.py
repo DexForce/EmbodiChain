@@ -87,7 +87,7 @@ def evaluate(
     max_steps: int | None = None,
     trajectories: Path | None = None,
     motion_path: Path | None = None,
-    clips: str | None = None,
+    clips: str | list[str] | None = None,
     quaternion_order: str | None = None,
     seed: int = 10000,
     mode: str = "quality",
@@ -97,69 +97,73 @@ def evaluate(
     """Replay a policy or full checkpoint, with the horizon expressed in control steps."""
     if max_steps is not None and max_steps < 1:
         raise ValueError("--max-steps must be positive")
-    if trainer is None:
-        state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
-        trainer = state.get("recipe", {}).get("trainer", {})
-        if "h1" in state or "physics" in state or "world" in state.get("meta", {}):
-            from .packed_runtime import CONFIG
+    # A full checkpoint can contain several GiB of replay data. Inference
+    # needs only the policy and its physical deployment.
+    state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
+    trainer = {
+        **(trainer or {}),
+        **state.get("recipe", {}).get("trainer", {}),
+        **state.get("deployment", {}),
+    }
+    selected = clips.split(",") if isinstance(clips, str) else clips
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if trajectories:
+        trajectories.parent.mkdir(parents=True, exist_ok=True)
+    # A compact selector can name a Gym config for either layout. Prefer the
+    # embedded scene over a caller's selector, including for old G1 policies.
+    packed = "h1" in state or "physics" in state or "world" in state.get("meta", {})
+    if packed or ("gym_config" in trainer and "gym_config" not in state):
+        if quaternion_order not in (None, "xyzw") or mode != "quality":
+            raise ValueError(
+                "Packed evaluation expects XYZW references and quality mode"
+            )
+        from .packed_runtime import CONFIG, make_env, load_policy
+        from .packed_evaluation import evaluate as evaluate_packed
 
-            trainer = dict(state.get("deployment", trainer))
-            trainer.setdefault("gym_config", CONFIG + "/env.dexuni.yaml")
-        del state
-    if "gym_config" not in trainer:
+        env = make_env(
+            64 if num_envs is None else num_envs,
+            motion=motion_path
+            or (Path(trainer["motion"]) if trainer.get("motion") else None),
+            clips=selected or trainer.get("clips"),
+            gym_config=trainer.get("gym_config", CONFIG + "/env.dexuni.yaml"),
+            evaluation=True,
+            seed=seed,
+        )
+        try:
+            report = evaluate_packed(
+                env,
+                load_policy(env, state).actor,
+                cap=max_steps + 1 if max_steps is not None else None,
+                record=trajectories,
+            )
+        finally:
+            env.close()
+        with checkpoint.open("rb") as stream:
+            report["checkpoint_sha256"] = hashlib.file_digest(
+                stream, "sha256"
+            ).hexdigest()
+        report.update(checkpoint=str(checkpoint), full_horizon=max_steps is None)
+    else:
         if num_envs is not None:
             raise ValueError(
                 "Scene evaluation allocates one environment per reference clip"
             )
-        from .scene_evaluation import evaluate as scene
+        from .scene_evaluation import evaluate as evaluate_scene
 
-        return scene(
+        report = evaluate_scene(
             checkpoint,
             output,
+            state=state,
             trajectories=trajectories,
             motion_path=motion_path,
-            clips=clips,
+            clips=selected,
             quaternion_order=quaternion_order,
             seed=seed,
             mode=mode,
             max_steps=max_steps,
         )
-    if quaternion_order not in (None, "xyzw") or mode != "quality":
-        raise ValueError("Packed evaluation expects XYZW references and quality mode")
-    from .packed_runtime import make_env, load_policy
-    from .packed_evaluation import evaluate as packed
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if trajectories:
-        trajectories.parent.mkdir(parents=True, exist_ok=True)
-    e = make_env(
-        64 if num_envs is None else num_envs,
-        motion=motion_path
-        or (Path(trainer["motion"]) if trainer.get("motion") else None),
-        clips=clips.split(",") if clips else trainer.get("clips"),
-        gym_config=trainer["gym_config"],
-        evaluation=True,
-        seed=seed,
-    )
-    try:
-        options = dict(record=trajectories) if trajectories else {}
-        report = packed(
-            e,
-            load_policy(e, checkpoint),
-            cap=max_steps + 1 if max_steps is not None else None,
-            **options,
-        )
-        with checkpoint.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        report.update(
-            checkpoint=str(checkpoint),
-            checkpoint_sha256=digest,
-            full_horizon=max_steps is None,
-        )
-        output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
-        return report
-    finally:
-        e.close()
+    output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    return report
 
 
 def main() -> None:

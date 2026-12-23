@@ -19,9 +19,6 @@
 from __future__ import annotations
 
 from embodichain.extensions.tasks.locomotion.tracking._training.packed_evaluation import (
-    _summary,
-    _turn_scores,
-    evaluate,
     main,
 )
 

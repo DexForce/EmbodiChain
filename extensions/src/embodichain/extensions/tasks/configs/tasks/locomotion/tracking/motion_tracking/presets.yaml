@@ -1,0 +1,90 @@
+# Physical collection counts are independent of the policy update ratio.
+defaults:
+  policy:
+    name: motion_tracking
+    cfg:
+      latent_dim: 32
+      decoder_hidden: [2048, 1024, 512, 256]
+      critic_hidden: [256, 128]
+      amp_bfloat16: true
+  algorithm:
+    name: apg_actor_critic
+    cfg:
+      gamma: 0.99
+      gae_lambda: 0.95
+      max_grad_norm: 1.0
+      optimizer:
+        learning_rate: 0.0016
+        kwargs:
+          betas: [0.9, 0.95]
+          fused: true
+      critic_optimizer:
+        kwargs:
+          fused: true
+      critic_epochs: 5
+      critic_minibatches: 4
+      actor_grad_value_clip: 0.1
+      update_critic_normalization: true
+  trainer:
+    num_envs: 4096
+  workflow:
+    seed: 0
+    buffer_steps: 1000
+    prefill_steps: 64
+    wm_batches: 5
+    wm_batch: 2048
+    wm_horizon: 8
+    wm_hidden: [1024, 1024, 1024]
+    norm_update_every: 5
+    action_noise: 0.1
+    eval_every: 0
+    wm_cuda_graph: true
+    mimic_cuda_graph: true
+    collections: 60000
+    snapshot_every: 500
+    learning_batch: 2048
+    horizon: 32
+    lr_final_fraction: 0.03
+    lr_decay_steps: 250000
+    deterministic_fraction: 0.25
+
+blinkmimic:
+  policy:
+    cfg:
+      encoder_hidden: [2048, 1024, 512, 256]
+  algorithm:
+    cfg:
+      critic_optimizer:
+        learning_rate: 0.0004
+  workflow:
+    updates_per_collect: 0.4
+    wm_learning_rate: 0.0004
+    mimic:
+      name: blinkmimic
+      hidden_norm: layer
+      ema: 0.995
+      mirror_fraction: 0.5
+      actor_decay_start: 1400
+      actor_decay_length: 300
+      actor_final_fraction: 0.25
+
+xmimic_v2:
+  policy:
+    cfg:
+      encoder_hidden: [1024, 512, 256]
+  algorithm:
+    cfg:
+      critic_optimizer:
+        learning_rate: 0.0008
+  workflow:
+    updates_per_collect: 0.3
+    wm_learning_rate: 0.0008
+    mimic:
+      name: xmimic_v2
+      hidden_norm: rms
+      ema: 0.99
+      mirror_fraction: 0.5
+      actor_decay_start: 700
+      actor_decay_length: 200
+      actor_final_fraction: 0.25
+      hard_fraction: 0.25

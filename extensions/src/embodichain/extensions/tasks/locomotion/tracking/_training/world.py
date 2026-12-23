@@ -220,7 +220,7 @@ class OnlineWorld(ABC):
         mimic = config.get("mimic")
         self.ema = None
         self.tied = None
-        self._windows = None
+        self._windows = self.priority = None
         if mimic:
             from ._mimic import HiddenMuon, Mirror
 
@@ -233,7 +233,6 @@ class OnlineWorld(ABC):
             algorithm.optimizer = HiddenMuon(
                 [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
             )
-            self.priority = None
             if mimic["name"] == "xmimic_v2":
                 from ._symmetry import TiedActor, tilted_frames
 
@@ -265,13 +264,18 @@ class OnlineWorld(ABC):
             install(self.learner.optimizer)
             install(algorithm.optimizer)
 
+    def evaluation_actor(self) -> torch.nn.Module:
+        """Use the same actor and normalization buffers for ranking and snapshots."""
+        if self.ema is not None and self.trainer.num_updates:
+            return self.ema.module
+        return self.policy.actor
+
     def evaluation_weights(self) -> dict[str, Any]:
         """Export the averaged actor and buffers without mutating the live policy."""
         weights = self.policy.state_dict()
-        if self.ema is not None and self.trainer.num_updates:
-            weights.update(
-                {"actor." + k: v for k, v in self.ema.module.state_dict().items()}
-            )
+        actor = self.evaluation_actor()
+        if actor is not self.policy.actor:
+            weights.update({"actor." + k: v for k, v in actor.state_dict().items()})
         return weights
 
     def bind_imagination(
@@ -300,30 +304,19 @@ class OnlineWorld(ABC):
 
     def _fit_windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
         """Select intact rows before updating measured-data statistics."""
-        mimic = self.world_config.get("mimic")
+        if self._windows is not None:
+            return self._windows(batch, horizon)
+        mimic = self.world_config.get("mimic") or {}
+        windows = self.replay.sample_complete_windows(
+            batch,
+            horizon,
+            preferred_frames=self.priority,
+            preferred_count=round(batch * mimic.get("hard_fraction", 0.0)),
+            consecutive_frames="usable" not in self.replay.extra_fields,
+        )
         if mimic:
-            if self._windows is not None:
-                return self._windows(batch, horizon)
-            windows = self.replay.sample_complete_windows(
-                batch,
-                horizon,
-                preferred_frames=self.priority,
-                preferred_count=round(batch * mimic.get("hard_fraction", 0.0)),
-                consecutive_frames="usable" not in self.replay._data,
-            )
             self.mirror.augment(windows, round(batch * mimic["mirror_fraction"]))
-            return windows
-        for _ in range(4):
-            windows = self.replay.sample_windows(4 * batch, horizon)
-            valid = windows["valid"].all(1)
-            if "usable" in windows:
-                valid &= windows["usable"].all(1)
-            else:
-                valid &= (windows["frame"].diff(dim=1) == 1).all(1)
-            indices = torch.where(valid)[0][:batch]
-            if len(indices) == batch:
-                return {k: v[indices] for k, v in windows.items()}
-        raise RuntimeError("Insufficient intact model replay windows")
+        return windows
 
     def update_model(self) -> dict[str, float]:
         """Fit only intact replay windows. Never cross a clip or a reset."""

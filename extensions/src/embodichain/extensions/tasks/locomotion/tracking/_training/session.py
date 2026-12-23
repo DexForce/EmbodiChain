@@ -57,7 +57,7 @@ from embodichain.extensions.tasks.locomotion.tracking.motion_model import (
 )
 
 from .metadata import TrainingLog, write_run_metadata
-from .config import normalize_recipe, recipe_identity, validate_recipe
+from .config import recipe_identity, runtime_flow, policy_boundary
 
 __all__: list[str] = []
 
@@ -122,13 +122,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.sampled_peak_device_used_bytes = 0
         self.output = output
         self.learning_runtime = None
-        self.packed = "gym_config" in config.get("trainer", {})
+        self.config = config
+        self.workflow = runtime_flow(config)
+        self.packed = "gym_config" in config["trainer"]
         if self.packed:
-            self._init_packed(config, resume)
+            self._init_packed(resume)
             return
-        self.config = normalize_recipe(config)
-        validate_recipe(self.config)
-        config = self.workflow = self.config["workflow"]
+        config = self.workflow
         trainer_block = self.config["trainer"]
         if (
             config["kind"] not in ("test", "convergence")
@@ -143,8 +143,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 config.get("learning_mode") == "fixed_world_model"
                 and (config["wm_batches"] or config["warmup_updates"])
             )
-            or config["lr_decay_iters"] <= 0
-            or config["save_every"] < 0
+            or config["lr_decay_steps"] <= 0
+            or config["snapshot_every"] < 0
             or not config["buffer_steps"]
             >= config["prefill_steps"]
             >= max(10, config["wm_horizon"])
@@ -175,7 +175,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                     f"Scene tracking requires workflow.{name} to select "
                     f"a scene tracking deployment, got {environment.get('id')!r}."
                 )
-        gym["num_envs"] = config["num_envs"]
+        gym["num_envs"] = config.get("num_envs", trainer_block["num_envs"])
         gym["env"]["extensions"]["motion_tracking"]["clips"] = config.get("clips")
         gym["env"]["extensions"]["motion_tracking"].update(
             config.get("task_options", {})
@@ -217,25 +217,15 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.env.reset(seed=config["seed"])
         task = self.env.task
         device = self.env.device
-        self._build_world(
-            dict(
-                config,
-                wm_learning_rate=config["lr"],
-                updates_per_collect=config["utd"],
-                lr_final_fraction=config["lr_final_frac"],
-                lr_decay_steps=config["lr_decay_iters"],
-            ),
-            config["seed"],
-            config["amp"],
-            gym["physics_config"]["num_substeps"],
-        )
+        self._build_world(config, config["seed"], config["amp"], self.env.solver_steps)
         policy_block = deepcopy(self.config["policy"])
         self._bind_dimensions(policy_block)
         runtime_config = {"trainer": deepcopy(trainer_block), "policy": policy_block}
         runtime_config["trainer"]["learning_env"].setdefault("cfg", {}).setdefault(
             "compile_mode", config.get("compile_mode")
         )
-        learning_batch = int(trainer_block["num_envs"])
+        learning_batch = int(config["learning_batch"])
+        runtime_config["trainer"]["num_envs"] = learning_batch
         self.learning_runtime = build_learning_policy_runtime(
             runtime_config,
             num_envs=learning_batch,
@@ -306,14 +296,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                     f"Policy {name} differs from the motion task: {configured} != {value}"
                 )
 
-    def _init_packed(self, config: dict, resume: Path | None) -> None:
+    def _init_packed(self, resume: Path | None) -> None:
         from .packed_runtime import identity, make_env
         from .packed_rollout import _Imagined
 
-        self.config = config
+        config, flow = self.config, self.workflow
         trainer = config["trainer"]
-        flow = self.workflow = trainer["workflow"]
-        seed = trainer["seed"]
+        seed = flow["seed"]
         torch.manual_seed(seed)
         self.env = e = make_env(
             trainer["num_envs"],
@@ -340,10 +329,10 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 flow,
                 seed,
                 self.policy.actor.cfg.amp_bfloat16,
-                e.cfg.sim_steps_per_control,
+                e.solver_steps,
             )
             imagined = _Imagined(e, self.model, self.replay, flow["horizon"])
-            imagined.num_envs = min(flow.get("learning_batch", e.num_envs), e.num_envs)
+            imagined.num_envs = min(flow["learning_batch"], e.num_envs)
             imagined.graph_enabled = bool(
                 flow.get("mimic")
                 and flow.get("mimic_cuda_graph")
@@ -423,9 +412,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         mode = self.workflow.get("compile_mode")
         if mode is not None:
             self.policy.actor.compile(mode=mode, fullgraph=True)
-        self.deterministic_fraction = self.workflow.get(
-            "deterministic_fraction", self.workflow.get("collect_det_frac")
-        )
+        self.deterministic_fraction = self.workflow["deterministic_fraction"]
         self.bind_imagination(cfg, imagined, self.policy, self.algorithm)
 
     @torch.no_grad()
@@ -500,8 +487,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     def record_step(self, record: dict, stream: Any, *, final: bool) -> None:
         if self.packed:
             print(json.dumps(record, allow_nan=False), file=stream, flush=True)
-            interval = self.workflow.get("snapshot_updates")
-            if interval and (self.index % interval == 0 or final):
+            interval = self.workflow.get("snapshot_every")
+            if interval and (self.schedule.iterations % interval == 0 or final):
                 save_weights(
                     self.output / f"policy-{self.schedule.iterations:06d}.pt",
                     self.snapshot(),
@@ -518,8 +505,6 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.record("online", record)
 
     def update(self) -> dict:
-        if self.packed:
-            self.policy.train()
         stats = self.advance(policy_boundary=self.packed)
         if self.packed:
             self.latest_collection = dict(mean_reward=float(self.reward))
@@ -532,11 +517,11 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         )
 
     def evaluate(self, label: str, cap: int | None = None) -> dict:
-        """Evaluate frozen weights in an isolated physical process."""
+        """Score the exported actor with the physical deployment."""
         if self.packed:
             from .packed_evaluation import evaluate
 
-            return evaluate(self.env, self.policy, cap=cap)
+            return evaluate(self.env, self.evaluation_actor(), cap=cap)
         checkpoint = self.output / f"policy-{self.index:06d}.pt"
         # Online evaluations use the policy already saved at the update boundary.
         if self.index == 0 or not checkpoint.is_file():
@@ -606,20 +591,23 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.warmup_seconds = time.perf_counter() - warmup_started
         self.online_start = time.perf_counter()
 
-    def run(self, *, cap: int | None = None, target: int | None = None) -> dict:
+    def run(self, *, target: int, cap: int | None = None) -> dict:
         config = self.workflow
         trainer = self.config["trainer"]
+        eval_every = config["eval_every"]
         if self.packed:
+            if eval_every and config.get("mimic"):
+                eval_every = policy_boundary(eval_every, config["updates_per_collect"])
             options = dict(
-                target=target or trainer["iterations"],
                 save_every=trainer["save_frequency_updates"],
                 evaluate_final=not config.get("external_eval", False),
-                first_eval=None if config.get("external_eval") else 1000,
+                first_eval=(
+                    None if config.get("external_eval") or config.get("mimic") else 1000
+                ),
             )
         else:
             options = dict(
-                target=target or config["iterations"],
-                save_every=config["save_every"],
+                save_every=config["snapshot_every"],
                 evaluate_final=config.get("evaluate_final", bool(config["eval_every"])),
                 initial_eval=bool(config["eval_every"]),
                 prepare_online=self._prepare_online,
@@ -629,7 +617,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 self,
                 self.output,
                 self.config,
-                eval_every=config["eval_every"],
+                target=target,
+                eval_every=eval_every,
                 cap=cap,
                 **options,
             )

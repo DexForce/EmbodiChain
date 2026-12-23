@@ -170,8 +170,8 @@ class PackedTrackingEnv(MotionTrackingEnv):
         self._physics = ForwardDynamics(
             solver,
             self.device,
-            dt=self.physics_dt,
-            substeps=self.cfg.sim_steps_per_control,
+            dt=self.step_dt / self.solver_steps,
+            substeps=self.solver_steps,
         )
         self.path = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / self.options.motion_path
         if not self.path.is_file():

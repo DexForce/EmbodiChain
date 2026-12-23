@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from embodichain.lab.gym.utils.registration import register_env
-from ._packed import PackedTrackingEnv, _state, _pack, _Options
+from ._packed import PackedTrackingEnv
 
 __all__ = ["DexForceH1MotionEnv"]
 

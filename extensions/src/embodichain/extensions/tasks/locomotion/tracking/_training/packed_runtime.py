@@ -141,6 +141,8 @@ def identity(e: PackedTrackingEnv) -> dict:
         step_dt=e.step_dt,
     )
     # Preserve existing identities when the new switches are at their defaults.
+    if e.solver_steps != 4:
+        result["solver_steps"] = e.solver_steps
     if e.task.reference_displacement:
         result["actor_goal"] = _REFERENCE_GOAL
     if e.task.cfg.future_offsets != _DEFAULT_OFFSETS:
@@ -150,18 +152,16 @@ def identity(e: PackedTrackingEnv) -> dict:
     return result
 
 
-def load_policy(e: PackedTrackingEnv, path: Path) -> MotionTrackingPolicy:
+def load_policy(e: PackedTrackingEnv, path: Path | dict) -> MotionTrackingPolicy:
     """Accept a policy snapshot or a complete H1 training checkpoint."""
-    ck = torch.load(path, map_location="cpu", weights_only=True)
+    ck = (
+        path
+        if isinstance(path, dict)
+        else torch.load(path, map_location="cpu", weights_only=True)
+    )
     state = dict(ck["policy"])
     # Older stochastic snapshots still replay through the mean actor.
     state.pop("log_std", None)
-    net = MotionTrackingPolicy.from_config(
-        {"cfg": state["_extra_state"]},
-        obs_space=e.single_observation_space,
-        action_space=e.single_action_space,
-        device=e.device,
-    )
     saved = ck.get("h1", {})
     use_reference = reference_displacement(saved)
     offsets = tuple(saved.get("future_offsets", _DEFAULT_OFFSETS))
@@ -170,14 +170,15 @@ def load_policy(e: PackedTrackingEnv, path: Path) -> MotionTrackingPolicy:
     for field in ("actor_goal", "future_offsets", "align_body_velocity_heading"):
         current.pop(field, None)
     # Evaluation may intentionally select a subset or a new reference archive.
+    if saved.get("solver_steps", 4) != e.solver_steps:
+        raise ValueError("Checkpoint solver integration cadence differs")
     if "h1" in ck:
-        if any(ck["h1"][key] != v for key, v in current.items() if key != "motion"):
+        if any(saved.get(key) != v for key, v in current.items() if key != "motion"):
             raise ValueError("Checkpoint and H1 physical or control identities differ")
     else:
         legacy = ck.get("physics", ck.get("meta", {}).get("world", {}))
         if legacy.get("sha256") != current["physics"]:
             raise ValueError("Missing or incompatible H1 physical model identity")
-    net.load_state_dict(state, strict=True)
     if (
         e.task.reference_displacement,
         e.task.cfg.future_offsets,
@@ -196,5 +197,21 @@ def load_policy(e: PackedTrackingEnv, path: Path) -> MotionTrackingPolicy:
             cfg.future_offsets, dtype=torch.long, device=e.device
         )
         e.obs = e.observe(_state(e.x), e.frame, e.history)
+        # Gym caches spaces from the first observation. A saved preview can
+        # change the width, including when reusing a scene for a second policy.
+        e._init_raw_obs = e.obs
+        for key in (
+            "single_observation_space",
+            "observation_space",
+            "flattened_observation_space",
+        ):
+            e.__dict__.pop(key, None)
+    net = MotionTrackingPolicy.from_config(
+        {"cfg": state["_extra_state"]},
+        obs_space=e.single_observation_space,
+        action_space=e.single_action_space,
+        device=e.device,
+    )
+    net.load_state_dict(state, strict=True)
     net.actor.cfg.amp_bfloat16 = False
     return net.eval()

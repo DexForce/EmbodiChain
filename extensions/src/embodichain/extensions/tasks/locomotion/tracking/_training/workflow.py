@@ -30,7 +30,7 @@ import yaml
 
 from embodichain.learning.rl.policy_evaluation.report import write_evaluation_report
 from embodichain.utils.config_paths import resolve_config_path
-from .config import validate_recipe
+from .config import policy_boundary, runtime_flow, validate_recipe, validate_packed
 
 __all__: list[str] = []
 
@@ -44,7 +44,8 @@ def _prepare(
     eval_cap: int | None,
     resume: Path | None,
     wm_checkpoint: str | Path | None,
-) -> int | None:
+    collections: int | None = None,
+) -> int:
     """Resolve native budgets before allocating a replay buffer or creating a scene."""
     if updates is not None and updates < 1 or num_envs is not None and num_envs < 1:
         raise ValueError("Expected a positive update target and environment count")
@@ -65,17 +66,19 @@ def _prepare(
     trainer = recipe["trainer"]
     if ("gym_config" in trainer) == ("learning_env" in trainer):
         raise ValueError("Select exactly one environment for motion training")
-    if "learning_env" in trainer and "workflow" in trainer:
-        recipe["workflow"] = trainer.pop("workflow")
-    elif "gym_config" in trainer and "workflow" in recipe:
-        trainer["workflow"] = recipe.pop("workflow")
+    if collections is not None and updates is not None:
+        raise ValueError("Choose either collections or updates")
+    w = recipe.get("workflow", trainer.get("workflow"))
     if num_envs is not None:
         trainer["num_envs"] = num_envs
-    if "workflow" in recipe:
-        validate_recipe(recipe)
-        w = recipe["workflow"]
-        if num_envs is not None:
+        if w.get("mimic"):
+            w["learning_batch"] = min(num_envs, w["learning_batch"])
+        elif "learning_env" in trainer:
             w["num_envs"] = num_envs
+    if "learning_env" in trainer:
+        validate_recipe(recipe)
+        if collections is not None and not w.get("mimic"):
+            w["iterations"] = collections
         for key in ("collection_env", "evaluation_env"):
             w[key] = str(resolve_config_path(w[key], base_dir=directory).resolve())
         if wm_checkpoint is not None:
@@ -86,41 +89,53 @@ def _prepare(
             raise ValueError(
                 "Fixed-model training requires --wm-checkpoint or --resume"
             )
+        flow = runtime_flow(recipe)
+        rate = flow["updates_per_collect"]
+        limit = flow["collections"]
         if (
-            not math.isfinite(w["utd"])
-            or w["utd"] <= 0
-            or min(w["iterations"], w["num_envs"], trainer["num_envs"], w["log_every"])
+            not math.isfinite(rate)
+            or rate <= 0
+            or min(
+                limit,
+                flow.get("num_envs", trainer["num_envs"]),
+                trainer["num_envs"],
+                w["log_every"],
+            )
             < 1
         ):
             raise ValueError("Invalid collection schedule")
-        if updates is None:
-            return w["iterations"]
-        target = math.ceil(updates / w["utd"] - 1e-12)
-        if target > w["iterations"] or math.floor(target * w["utd"] + 1e-12) != updates:
+        target = limit if collections is None else collections
+        if updates is not None:
+            target = math.ceil(updates / rate - 1e-12)
+            if math.floor(target * rate + 1e-12) != updates:
+                raise ValueError("Requested update falls between collection boundaries")
+        if not 1 <= target <= limit:
             raise ValueError(
-                "Requested update is outside the physical collection budget or between collection boundaries"
+                "Requested update is outside the physical collection budget"
             )
         return target
 
-    from .config import validate_packed
-
     validate_packed(recipe)
     if wm_checkpoint is not None:
-        raise ValueError(
-            "Packed tracking expects a gym_config and does not support --wm-checkpoint"
-        )
-    if updates is not None and updates > trainer["iterations"]:
+        raise ValueError("Packed tracking does not support --wm-checkpoint")
+    rate = w["updates_per_collect"]
+    limit = (
+        policy_boundary(w["collections"], rate)
+        if w.get("mimic")
+        else trainer["iterations"]
+    )
+    if collections is not None:
+        updates = policy_boundary(collections, rate)
+    if updates is not None and updates > limit:
         raise ValueError("--updates exceeds the configured budget")
-    if eval_cap is not None:
-        trainer["eval_cap"] = eval_cap
-    trainer.setdefault("eval_cap", None)
+    trainer["eval_cap"] = eval_cap
     # Keep portable package references intact for old H1 checkpoint identities.
     gym = trainer["gym_config"]
     if not gym.startswith("embodichain/"):
         trainer["gym_config"] = str(
             resolve_config_path(gym, base_dir=directory).resolve()
         )
-    return updates
+    return updates or limit
 
 
 def train(
@@ -133,17 +148,51 @@ def train(
     num_envs: int | None = None,
     eval_cap: int | None = None,
     wm_checkpoint: str | Path | None = None,
+    collections: int | None = None,
+    seed: int | None = None,
+    motion: Path | None = None,
+    clips: list[str] | None = None,
+    quaternion_order: str | None = None,
+    evaluate_final: bool | None = None,
 ) -> dict[str, Any]:
     """Route a motion recipe and retain one writer for the lifetime of the run."""
     import fcntl
 
     from .presets import compose
 
-    recipe = compose(config, config_path.resolve().parent)
+    base = config_path.resolve().parent
+    recipe = compose(config, base)
+    trainer = recipe["trainer"]
+    flow = recipe.get("workflow", trainer)
+    if seed is not None:
+        flow["seed"] = seed
+    if "gym_config" in trainer:
+        if quaternion_order not in (None, "xyzw") or evaluate_final is not None:
+            raise ValueError(
+                "Packed tracking expects XYZW references and separate evaluation"
+            )
+        if motion:
+            trainer["motion"] = str(motion.expanduser().resolve())
+        if clips is not None:
+            trainer["clips"] = clips
+        if eval_cap is None:
+            eval_cap = trainer.get("eval_cap")
+    else:
+        if motion:
+            flow.setdefault("task_options", {})["motion_path"] = str(
+                motion.expanduser().resolve()
+            )
+        if quaternion_order:
+            flow.setdefault("task_options", {})["quaternion_order"] = quaternion_order
+        if clips is not None:
+            flow["clips"] = clips
+        if evaluate_final is not None:
+            flow["evaluate_final"] = evaluate_final
     target = _prepare(
         recipe,
-        config_path.resolve().parent,
+        base,
         updates=updates,
+        collections=collections,
         num_envs=num_envs,
         eval_cap=eval_cap,
         resume=resume,

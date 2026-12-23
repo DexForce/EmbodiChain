@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import time
 from copy import deepcopy
-from .config import recipe_identity
+from .config import recipe_identity, normalize_recipe
 from pathlib import Path
 import torch
 from .._packed import _state
@@ -88,13 +88,22 @@ class TrackingCheckpoints:
         if not use_reference:
             expected.pop("actor_goal", None)
         # Capture is an execution choice. Pre-graph checkpoints omit this key.
-        saved_recipe, current_recipe = deepcopy(data["recipe"]), deepcopy(self.config)
+        saved_recipe, current_recipe = map(
+            normalize_recipe, (data["recipe"], self.config)
+        )
         for recipe in (saved_recipe, current_recipe):
             trainer = recipe["trainer"]
+            trainer.setdefault("eval_cap", None)
             if trainer["gym_config"] == LEGACY_PACKED_CONFIG + "/env.dexuni.yaml":
                 trainer["gym_config"] = _ROOT + "/env.h1.dexuni.yaml"
+            flow = recipe.get("workflow", trainer.get("workflow"))
+            # Older short runs capped the batch only when constructing the rollout.
+            if "learning_batch" in flow:
+                flow["learning_batch"] = min(
+                    flow["learning_batch"], trainer["num_envs"]
+                )
             for flag in ("wm_cuda_graph", "mimic_cuda_graph"):
-                recipe["trainer"]["workflow"].pop(flag, None)
+                flow.pop(flag, None)
         if saved_recipe != current_recipe or data["h1"] != expected:
             raise ValueError(
                 "H1 recipe, training batch, motion or physical model mismatch"
