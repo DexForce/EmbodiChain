@@ -26,7 +26,6 @@ import numpy as np
 from dexsim.engine.newton_physics import FilmDragControl, RealtimeJointTargetControl
 
 from embodichain.data import get_data_path
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
     DeformableAttachmentCfg,
@@ -107,7 +106,7 @@ def main() -> None:
     parser.add_argument("--no-cuda-graph", action="store_true")
     add_viser_args_to_parser(parser)
     args = parser.parse_args()
-    sim = simulation(
+    with simulation(
         headless=args.headless,
         visualization=visualization_cfg_from_args(args),
         graph=not args.no_cuda_graph,
@@ -117,8 +116,7 @@ def main() -> None:
         radius=0.0012,
         margin=0.0025,
         buffer_size=8192,
-    )
-    try:
+    ) as sim:
         hanger = sim.add_articulation(
             ArticulationCfg(
                 uid="hanger",
@@ -254,9 +252,6 @@ def main() -> None:
             raise RuntimeError(
                 "The pocket failed to retain the free payload within the measured limits."
             )
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

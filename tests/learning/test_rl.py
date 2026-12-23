@@ -98,17 +98,14 @@ class TestRLTraining:
             os.remove(self.temp_gym_config_path)
             self.temp_gym_config_path = None
 
-        from embodichain.lab.sim import SimulationManager
-
-        sim = SimulationManager.get_instance()
-        sim.destroy()
-
     def test_training_pipeline(self):
         """Test RL training pipeline with multiple parallel environments."""
+        from embodichain.lab.sim import SimulationManager
         from embodichain.learning.rl.train import train_from_config
 
-        # This should run without errors
+        initial_managers = SimulationManager.get_instance_num()
         train_from_config(self.temp_train_config_path)
+        assert SimulationManager.get_instance_num() == initial_managers
 
 
 if __name__ == "__main__":

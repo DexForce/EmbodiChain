@@ -3,7 +3,9 @@
 RL orchestration lives in `embodichain/learning/rl/`; shared MLPs, normalization
 and layers live in `learning/models` and `learning/layers`. Package exports stay
 lazy; simulator imports stay in native Gym construction and lifecycle paths so
-lightweight learning environments remain independent.
+lightweight learning environments remain independent. Runtime teardown calls
+the outer environment's `close()`. Gym handles recorder and simulation teardown,
+including partial construction. Training and evaluation share that boundary.
 
 ## Entry Points
 

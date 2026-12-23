@@ -94,11 +94,17 @@ class NeuralModelSpec:
 
 @dataclass(frozen=True)
 class NeuralSceneBinding:
-    """Explicit scene names in model order; omitted fields use model names exactly."""
+    """Map one control part to the model's joint order and reference frame.
+
+    Omitted names use the model names. The optional fixed reference offset
+    follows the scene link pose and precedes the model's reference offset.
+    """
 
     joint_names: tuple[str, ...] | None = None
     reference_link: str | None = None
     tcp_link: str | None = None
+    reference_offset: tuple[float, ...] | None = None
+    """Local translation in metres and unit quaternion (xyz, xyzw). None means identity."""
 
     def __post_init__(self) -> None:
         if self.joint_names is not None:
@@ -114,6 +120,24 @@ class NeuralSceneBinding:
             value = getattr(self, field_name)
             if value is not None and (not isinstance(value, str) or not value):
                 raise ValueError(f"binding {field_name} must be a nonempty name")
+        if self.reference_offset is not None:
+            import math
+            from numbers import Real
+
+            offset = self.reference_offset
+            if (
+                not isinstance(offset, (tuple, list))
+                or len(offset) != 7
+                or not all(
+                    isinstance(v, Real) and not isinstance(v, bool) and math.isfinite(v)
+                    for v in offset
+                )
+                or not math.isclose(math.hypot(*offset[3:]), 1.0, abs_tol=1e-5)
+            ):
+                raise ValueError(
+                    "binding reference_offset must contain finite xyz and a unit xyzw quaternion"
+                )
+            object.__setattr__(self, "reference_offset", tuple(map(float, offset)))
 
 
 @dataclass(frozen=True)

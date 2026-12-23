@@ -28,7 +28,6 @@ Use the installed task package and its standard Gym Task Program executor:
 from embodichain.lab.gym.envs.demo import execute_demo_episode
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import make
-from embodichain.lab.sim import SimulationManager
 from embodichain.utils.utility import load_config
 from embodichain.extensions.tasks.configs import get_config_path
 
@@ -40,8 +39,7 @@ try:
     result = execute_demo_episode(env)
     print(result.completed, result.all_success)
 finally:
-    env.close(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
+    env.close()
 ```
 
 The deployment uses one CUDA arena at 60 Hz, ten substeps, `surface-fast` at

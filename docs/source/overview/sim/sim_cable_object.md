@@ -46,7 +46,7 @@ in environment zero for one outer update.
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import CableObjectCfg, NewtonPhysicsCfg, RenderCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
         num_envs=2,
@@ -58,8 +58,7 @@ sim = SimulationManager(
         ),
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     cable = sim.add_cable_object(
         CableObjectCfg(
             uid="wire",
@@ -73,9 +72,6 @@ try:
     cable.set_force([0.0, 0.1, 0.0], segment_index=-1, env_ids=[0])
     sim.update(step=1, render_final_step=False)
     sim.reset_objects_state(env_ids=[0])
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ## Segment state and loads

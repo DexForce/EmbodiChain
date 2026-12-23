@@ -80,7 +80,11 @@ def main(args: argparse.Namespace | None = None) -> None:
     )
 
     # Create simulation context
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # Add some objects to the scene for camera to observe
     for i in range(5):
@@ -254,14 +258,10 @@ def run_simulation(
     except KeyboardInterrupt:
         logger.log_info("\nStopping simulation...")
     finally:
-        # Clean up resources
         if show_camera_window:
             cv2.destroyAllWindows()
-        # Disable gizmo if it exists
         if sim.has_gizmo("gizmo_camera"):
             sim.disable_gizmo("gizmo_camera")
-        sim.destroy()
-        logger.log_info("Simulation terminated successfully")
 
 
 if __name__ == "__main__":

@@ -801,7 +801,7 @@ class MotionTraining(OnlineWorld):
 
     def close(self) -> None:
         self.learning_runtime.close()
-        self.env.close(exit_process=False)
+        self.env.close()
 
 
 def main() -> None:

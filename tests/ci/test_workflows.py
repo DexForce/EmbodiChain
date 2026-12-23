@@ -24,6 +24,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import tarfile
 from zipfile import ZipFile
 
 import pytest
@@ -77,6 +78,7 @@ def _eligible_jobs(
                     "packaging": "true" if packaging else "false",
                     "needs_tests": "true",
                     "needs_gpu": "true",
+                    "split_gpu": "true" if event_name != "pull_request" else "false",
                     "needs_docs": "true",
                 },
             }
@@ -115,7 +117,9 @@ def test_ready_pr_triggers_and_runs_ci(workflow_name: str) -> None:
     assert {"opened", "synchronize", "reopened", "ready_for_review"} <= set(
         workflow["on"]["pull_request"]["types"]
     )
-    assert _eligible_jobs(workflow_name, "pull_request") == set(workflow["jobs"])
+    assert _eligible_jobs(workflow_name, "pull_request") == set(workflow["jobs"]) - {
+        "test_gpu"
+    }
 
 
 def test_package_build_is_selective_and_only_tags_upload() -> None:
@@ -347,9 +351,9 @@ def test_test_job_restores_git_access_before_running_selected_tests(
     tests = next(step for step in steps if step.get("name") == "Run selected tests")
     assert tests["shell"] == "bash -l {0}"
     preparation = tests["run"].split("python scripts/ci/run_test_plan.py", 1)[0]
-    preparation = preparation.replace("source activate py311", ":").replace(
-        "node --version", ":"
-    )
+    preparation = preparation.replace(
+        'source activate "$EMBODICHAIN_ENV"', ":"
+    ).replace("node --version", ":")
     repository = tmp_path / "checkout with spaces"
     repository.mkdir()
     config = tmp_path / "gitconfig"
@@ -414,17 +418,58 @@ def test_gpu_test_job_prepares_headless_sdl_runtime() -> None:
         ("test_gpu", "Run GPU tests"),
     ):
         job = jobs[job_name]
+        activation = next(
+            step
+            for step in job["steps"]
+            if step.get("uses") == "./.github/actions/activate-conda"
+        )
+        assert activation["with"]["profile"] == "py312"
         assert job["env"]["SDL_VIDEODRIVER"] == "dummy"
         assert job["env"]["XDG_RUNTIME_DIR"] == "/tmp/embodichain-ci-runtime"
-        assert job["env"]["WARP_CACHE_PATH"] == "/cache/warp-py311-cu128"
+        assert job["env"]["WARP_CACHE_PATH"] == "/cache/warp-py312-cu128"
         assert job["env"]["CUDA_CACHE_PATH"] == "/cache/nv-compute-cu128"
-        assert job["env"]["TORCHINDUCTOR_CACHE_DIR"] == "/cache/torchinductor-py311"
+        assert job["env"]["TORCHINDUCTOR_CACHE_DIR"] == "/cache/torchinductor-py312"
         assert job["env"]["HF_HOME"] == "/cache/huggingface"
         selected = next(step for step in job["steps"] if step.get("name") == step_name)
         assert 'install -d -m 0700 "$XDG_RUNTIME_DIR"' in selected["run"]
 
 
-def test_accelerator_lane_runs_in_parallel_sharded_job() -> None:
+@pytest.mark.parametrize(
+    "event,mode,slow_only,split",
+    [
+        ("pull_request", "full-pr", False, False),
+        ("pull_request", "partial", True, False),
+        ("schedule", "full", False, True),
+        ("workflow_dispatch", "partial", False, False),
+    ],
+)
+def test_accelerator_job_selection(
+    tmp_path: Path, event: str, mode: str, slow_only: bool, split: bool
+) -> None:
+    jobs = _load_workflow("main.yml")["jobs"]
+    plan = next(step for step in jobs["test_plan"]["steps"] if step.get("id") == "plan")
+    script = (
+        plan["run"].split("python - <<'PY'")[1].split("\n", 1)[1].rsplit("\nPY", 1)[0]
+    )
+    lanes = (
+        {"slow_lanes": {"slow-gpu": ["tests/test_a.py"]}}
+        if slow_only
+        else {"lanes": {"gpu": ["tests"]}}
+    )
+    (tmp_path / "test-plan.json").write_text(json.dumps({"mode": mode, **lanes}))
+    lines = subprocess.check_output(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "EVENT_NAME": event},
+        text=True,
+    )
+    output = dict(line.split("=", 1) for line in lines.splitlines())
+    assert output["needs_gpu"] == "true"
+    assert output["split_gpu"] == str(split).lower()
+    assert json.loads(output["gpu_shards"]) == ([1, 2] if split else [1])
+
+
+def test_accelerator_lane_has_one_owner_and_required_coverage_evidence() -> None:
     jobs = _load_workflow("main.yml")["jobs"]
     test_run = next(
         step["run"]
@@ -436,7 +481,7 @@ def test_accelerator_lane_runs_in_parallel_sharded_job() -> None:
         for step in jobs["test_gpu"]["steps"]
         if step.get("name") == "Run GPU tests"
     )
-    assert "--lane gpu" not in test_run
+    assert "--lane gpu" in test_run and "SPLIT_GPU" in test_run
     assert "--lane fast" in test_run and "--lane sim" in test_run
     assert "--lane gpu" in gpu_run
     assert "--shard-index" in gpu_run and "--shard-total" in gpu_run
@@ -446,6 +491,22 @@ def test_accelerator_lane_runs_in_parallel_sharded_job() -> None:
     )
     assert "needs_gpu" in jobs["test_plan"]["outputs"]
     assert "gpu_shards" in jobs["test_plan"]["outputs"]
+    assert "split_gpu" in jobs["test_gpu"]["if"]
+    for job, run in (("test", test_run), ("test_gpu", gpu_run)):
+        proof = next(
+            step
+            for step in jobs[job]["steps"]
+            if step.get("name") == "Publish required test coverage"
+        )
+        assert "--coverage-output " + proof["with"]["path"] in run
+        assert proof["with"]["if-no-files-found"] == "error"
+        assert proof.get("continue-on-error", "false") == "false"
+    assert not any(
+        "cache/restore" in step.get("uses", "") for step in jobs["test_gpu"]["steps"]
+    )
+    assert any(
+        "coverage_audit.py" in s.get("run", "") for s in jobs["test_gate"]["steps"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -494,6 +555,7 @@ def test_metrics_upload_is_optional_but_required_checks_block(
     gate = jobs["test_gate"]["steps"][0]
     assert gate["env"]["TEST_RESULT"] == "${{ needs.test.result }}"
     assert gate["env"]["TEST_GPU_RESULT"] == "${{ needs.test_gpu.result }}"
+    assert gate["env"]["GPU_NEEDED"] == "${{ needs.test_plan.outputs.split_gpu }}"
     result = subprocess.run(
         ["bash", "-c", gate["run"]],
         env={
@@ -533,6 +595,9 @@ def test_metrics_upload_is_optional_but_required_checks_block(
         "bytecode",
         "extensions_in_core",
         "required_extensions",
+        "wrong_sdk_license",
+        "missing_extension_notice",
+        "stale_source_notice",
     ],
 )
 def test_release_guard_validates_core_and_extension_wheels(
@@ -639,13 +704,37 @@ def test_release_guard_validates_core_and_extension_wheels(
         core_members["embodichain/extensions/__init__.py"] = ""
     elif invalid_contents == "missing_task_mesh":
         del members[task_mesh]
+    notices = {
+        "LICENSE": "Apache text",
+        "NOTICE": "Attribution",
+        "licenses/model.txt": "Model terms",
+    }
+    for path, text in notices.items():
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text(text)
     dist = tmp_path / "dist"
     dist.mkdir()
     for name, files in (
         ("embodichain", core_members),
         ("embodichain_extensions", members),
     ):
-        (dist / f"{name}-{version}.tar.gz").write_bytes(b"source")
+        info = f"{name}-{version}.dist-info"
+        expression = (
+            "MIT"
+            if invalid_contents == "wrong_sdk_license" and info == core_info
+            else "Apache-2.0"
+        )
+        files[f"{info}/METADATA"] += f"License-Expression: {expression}\n"
+        with tarfile.open(dist / f"{name}-{version}.tar.gz", "w:gz") as archive:
+            for path, text in notices.items():
+                source_file = tmp_path / path
+                if invalid_contents == "stale_source_notice" and path == "NOTICE":
+                    source_file = tmp_path / "LICENSE"
+                archive.add(source_file, arcname=f"{name}-{version}/{path}")
+                files[f"{info}/METADATA"] += f"License-File: {path}\n"
+                files[f"{info}/licenses/{path}"] = text
+        if invalid_contents == "missing_extension_notice" and info == extension_info:
+            del files[f"{info}/licenses/NOTICE"]
         with ZipFile(dist / f"{name}-{version}-py3-none-any.whl", "w") as wheel:
             for path, data in files.items():
                 wheel.writestr(path, data)
@@ -662,4 +751,7 @@ def test_release_guard_validates_core_and_extension_wheels(
         assert result.returncode == 0, result.stdout + result.stderr
     else:
         assert result.returncode != 0
-        assert "Invalid wheel contents" in result.stderr
+        if invalid_contents == "stale_source_notice":
+            assert "Invalid source distribution contents" in result.stderr
+        else:
+            assert "Invalid wheel contents" in result.stderr

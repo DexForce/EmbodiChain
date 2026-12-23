@@ -55,6 +55,21 @@ _PART_FRAMES = {
 }
 
 
+def _arm_joint_names() -> dict[str, list[str]]:
+    return {
+        f"{side}_arm": [
+            f"SHOULDER_PITCH_{label}_J1",
+            f"SHOULDER_ROLL_{label}_J2",
+            f"ELBOW_PITCH_{label}_J3",
+            f"ELBOW_YAW_{label}_J4",
+            f"WRIST_PITCH_{label}_J5",
+            f"WRIST_YAW_{label}_J6",
+            f"WRIST_ROLL_{label}_J7",
+        ]
+        for side, label in (("left", "L"), ("right", "R"))
+    }
+
+
 # Source articulation order: L1, R1, ..., L7, R7. Keep the embodiment's
 # explicit ready-pose declaration aligned with this standalone default.
 _READY_ARM_QPOS = (
@@ -113,6 +128,32 @@ class TianjiMarvinCfg(RobotCfg):
 
     with_gripper: bool = True
     """Select ``robot_with_ee_acd.urdf``; False selects ``robot_acd.urdf``."""
+
+    @classmethod
+    def left_arm_policy_bindings(cls) -> dict[str, dict[str, object]]:
+        """Bind both stock Marvin arms to a left-arm policy trained in base_link.
+
+        The policy uses J1 through J7 in order and the left_ee frame. The
+        right shoulder mount differs by a half-turn about the base X axis
+        through Z = 1.121 m. Joint angles keep their signs and order.
+
+        Returns:
+            Fresh per-part bindings for the neural planner's provider config.
+        """
+        joints = _arm_joint_names()
+        return {
+            "left_arm": {
+                "joint_names": joints["left_arm"],
+                "reference_link": "base_link",
+                "tcp_link": "left_ee",
+            },
+            "right_arm": {
+                "joint_names": joints["right_arm"],
+                "reference_link": "base_link",
+                "reference_offset": (0.0, 0.0, 2.242, 1.0, 0.0, 0.0, 0.0),
+                "tcp_link": "right_ee",
+            },
+        }
 
     @classmethod
     def from_dict(cls, init_dict: dict[str, Any]) -> TianjiMarvinCfg:
@@ -175,18 +216,7 @@ class TianjiMarvinCfg(RobotCfg):
             if self.with_gripper
             else []
         )
-        self.control_parts = {
-            f"{side}_arm": [
-                f"SHOULDER_PITCH_{label}_J1",
-                f"SHOULDER_ROLL_{label}_J2",
-                f"ELBOW_PITCH_{label}_J3",
-                f"ELBOW_YAW_{label}_J4",
-                f"WRIST_PITCH_{label}_J5",
-                f"WRIST_YAW_{label}_J6",
-                f"WRIST_ROLL_{label}_J7",
-            ]
-            for side, label in (("left", "L"), ("right", "R"))
-        }
+        self.control_parts = _arm_joint_names()
         if self.with_gripper:
             self.control_parts.update(
                 left_eef=["LEFT_HAND_FINGER_1", "LEFT_HAND_FINGER_2"],

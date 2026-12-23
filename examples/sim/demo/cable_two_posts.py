@@ -388,11 +388,12 @@ def run(args: argparse.Namespace) -> None:
         (out / "manifest.json").write_text(json.dumps(metrics, indent=2) + "\n")
         print(json.dumps(metrics, indent=2), flush=True)
     finally:
-        if video is not None:
-            video.release()
-        cable = camera = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if video is not None:
+                video.release()
+            cable = camera = None
+        finally:
+            sim.close()
     if not args.no_video:
         subprocess.run(
             [

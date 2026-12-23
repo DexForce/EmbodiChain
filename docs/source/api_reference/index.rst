@@ -72,6 +72,7 @@ The core ``embodichain`` framework includes these top-level packages:
 .. toctree::
    :maxdepth: 2
 
+   policy_composition
    embodichain.mcp <embodichain/embodichain.mcp>
    embodichain/embodichain.gen_sim
 

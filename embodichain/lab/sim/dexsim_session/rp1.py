@@ -76,6 +76,7 @@ class RP1ClipAdapter:
         self.crate = str(request.config["crate"])
         self.platform = str(request.config["platform"])
         self.index = 0
+        self._terminated = False
 
     def setup(self, context: PolicyContext) -> None:
         """Resolve measured joint order and require the trained control period."""
@@ -157,6 +158,7 @@ class RP1ClipAdapter:
         ):
             raise ValueError("RP1 must start in its carrying stance")
         self.index = 0
+        self._terminated = False
         from embodichain.extensions.models.policy.partymimic import sparse5_window
 
         self.actor.reset(self._state(frame), sparse5_window(self.poses, 0))
@@ -164,6 +166,7 @@ class RP1ClipAdapter:
     def infer(self, frame: EvaluationFrame) -> PolicyOutput:
         """Produce the next named position target on the shared World clock."""
         if self.index >= len(self.poses) - 1:
+            self._terminated = True
             return PolicyOutput(None, termination_reason="reference complete")
         from embodichain.extensions.models.policy.partymimic import sparse5_window
 
@@ -174,6 +177,21 @@ class RP1ClipAdapter:
         return PolicyOutput(
             JointCommand(self.actor.joint_names, position=self.mirror.joints(target))
         )
+
+    def busy(self) -> bool:
+        """Return True until the reference clip has emitted its completion signal."""
+        return not getattr(self, "_terminated", False)
+
+    def report(self) -> dict[str, Any]:
+        """Report clip playback state and emitted command progress."""
+        done = bool(getattr(self, "_terminated", False))
+        total = max(0, len(self.poses) - 1) if hasattr(self, "poses") else 0
+        return {
+            "state": "done" if done else "running",
+            "commands": int(self.index),
+            "total_commands": int(total),
+            "outcome": self.metrics(),
+        }
 
     def metrics(self) -> dict[str, float]:
         """Report how many reference commands have been emitted."""

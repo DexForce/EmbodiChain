@@ -29,7 +29,11 @@ import numpy as np
 
 from embodichain.extensions.models.policy.partymimic import PartyMimicPolicy
 
-from ._reference import CONTROL_DT, make_reference, mirror_sparse_poses
+from embodichain.extensions.playground.scenarios.partymimic._reference import (
+    CONTROL_DT,
+    make_reference,
+    mirror_sparse_poses,
+)
 
 __all__ = ["export_step_up_clip", "main"]
 

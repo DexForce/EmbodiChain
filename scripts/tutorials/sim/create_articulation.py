@@ -273,9 +273,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         render_cfg=RenderCfg(renderer=args.renderer),
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(sim_cfg)
-
-    try:
+    with SimulationManager(sim_cfg) as sim:
         articulation = create_articulation(sim, asset=args.asset)
         print(f"[INFO]: Initial joint positions: {articulation.get_qpos()}", flush=True)
 
@@ -297,12 +295,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             velocity_gain=velocity_gain,
             open_at_lower_limit=args.asset == "usd",
         )
-    finally:
-        sim.destroy(exit_process=False)
 
 
 if __name__ == "__main__":
-    try:
-        main(_cli_args)
-    finally:
-        SimulationManager.flush_cleanup_queue()
+    main(_cli_args)

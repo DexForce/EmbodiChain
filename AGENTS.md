@@ -19,8 +19,8 @@ Canonical skills live under `.agents/skills/`. `.claude/skills/` and
 The distribution and primary import package are **`embodichain`**, lowercase
 and one word. The repository directory is `EmbodiChain`. The optional
 `embodichain-extensions` distribution ships the official `tasks`, `robots`,
-`models`, `solvers`, `sensors`, and `benchmarks` packages. Put their sources and
-resources in `extensions/src/embodichain/extensions/<name>/` and import them as
+`models`, `playground`, `solvers`, `sensors`, and `benchmarks` packages. Put their
+sources and resources in `extensions/src/embodichain/extensions/<name>/` and import them as
 `embodichain.extensions.<name>`. Declare their packaged resources and entry points
 in `extensions/pyproject.toml`. Install the paired workspace with
 `python -m pip install -e . -e ./extensions` or `uv sync --locked --all-packages`.
@@ -38,12 +38,14 @@ Keep the shared `VERSION`, plugin entry points, and installed data paths aligned
 | Simulation world, objects, sensors, solvers, planning | `embodichain/lab/sim/` |
 | Gym environments and manager functors | `embodichain/lab/gym/` |
 | Task Program language, semantics, compiler, runtime and integrations | `embodichain/lab/task_program/` |
-| Browser visualization | `embodichain/lab/visualization/` |
+| Robot-policy composition and Playground sessions | `embodichain/lab/policy/` |
+| Camera display and browser visualization | `embodichain/lab/visualization/` |
 | RL algorithms, policies, collectors and trainers | `embodichain/learning/rl/` |
 | Real-device controllers / standalone tools | `embodichain/lab/devices/`, `embodichain/toolkits/` |
 | Shared config and math utilities | `embodichain/utils/` |
 | Official task entry points / components / deployments | `extensions/src/embodichain/extensions/tasks/` |
 | Official model implementations and policy adapters | `extensions/src/embodichain/extensions/models/` |
+| Official Playground providers, scenarios and presentations | `extensions/src/embodichain/extensions/playground/` |
 | Official sensor presets | `extensions/src/embodichain/extensions/sensors/` |
 | Concrete robot configurations / model-owned asset definitions / calibrated defaults | `extensions/src/embodichain/extensions/robots/` |
 
@@ -120,9 +122,9 @@ not switch it. Use a separate environment config for each backend.
 - When a change affects both a tutorial and production code, test the underlying
   production contract instead. For tutorial-only changes, use existing
   syntax/import/static checks and do not add a new test file unless requested.
-- New source files use the Apache 2.0 copyright header from
-  [.agents/skills/pre-commit-check/SKILL.md](.agents/skills/pre-commit-check/SKILL.md),
-  with DexForce's 2021–2026 copyright. Preserve existing third-party licenses.
+- For new, original source files, default to `The EmbodiChain Project Developers`
+  and the creation year in the [Apache-2.0 header](CONTRIBUTING.md#licensing-contributions).
+  Leave existing headers unchanged and preserve third-party notices.
 - Add `from __future__ import annotations`; fully annotate public APIs, prefer
   `A | B`, and guard circular imports with `TYPE_CHECKING`.
 - Use `@configclass` for configuration objects. Annotated `MISSING` defaults

@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
     GraspGoal,
@@ -38,7 +39,7 @@ from .support import (
     create_antipodal_semantics,
     create_curobo_motion_generator,
     create_parallel_jaw_grasp_pose_generator,
-    create_tutorial_simulation,
+    sample_simulation,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
     prepare_tutorial_scene,
@@ -50,7 +51,11 @@ __all__: list[str] = []
 
 def run(args: argparse.Namespace) -> None:
     """Execute the fixed-scene PickUp and MoveHeldObject sample."""
-    sim = create_tutorial_simulation(args)
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     robot = add_tutorial_robot(sim, args.robot, tcp_point="grasp")
     obj = create_pick_object(sim)
     sim.prepare()

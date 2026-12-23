@@ -207,6 +207,7 @@ Discover installed robot families and their supported configurations:
 
 ```bash
 embodichain list-robot
+embodichain list-robot --with-policies
 python -m embodichain list-robot
 embodichain list-robot --help
 ```
@@ -221,6 +222,11 @@ configurations, initializing simulation, or downloading assets.
 | `Control DOF` | Unique independent joints in the default control parts; mimic followers are excluded and overlapping groups count once |
 | `Control Parts` | Default group names and joint counts; `eef (1+1m)` means one independent joint and one mimic follower |
 | `Mimic Joints` | Follower joint names from the default URDF, including passive followers outside the control parts |
+| `Class` | Explicit vendor, morphology, and arm count metadata |
+| `Policies` | Count of registered runnable policies for this robot (`*` marks that a default policy exists) |
+
+Pass `--with-policies` to filter the table to robots with at least one
+registered runnable policy.
 
 `-` means unavailable metadata. `None` in the mimic column means that the
 catalog declares no mimic joints. A count marked `total` includes all joints
@@ -233,7 +239,46 @@ the table width is bounded between 80 and 120 columns.
 `NO_COLOR=1 embodichain list-robot` disables terminal colors.
 
 See {doc}`robot_catalog` for variant selection, DOF examples, third-party
-catalog registration, and the current import paths.
+catalog registration, and the current import paths, and {doc}`policy_playground`
+to inspect or launch policies for a listed robot.
+
+---
+
+(cli-playground)=
+## Playground & Policy Catalog
+
+Discover, inspect, prepare, and run policies bound to integrated robots through
+the unified Playground CLI (`embodichain list-policy` is an alias for
+`embodichain playground list`):
+
+```bash
+# List all registered runnable policies or filter by robot / capability
+embodichain playground list
+embodichain list-policy --robot UnitreeG1
+embodichain playground list --session-ready --json
+
+# Inspect robot binding, timing, DexPilot capability schema, and cache status
+embodichain playground info g1-flat-ppo-newton
+
+# Pre-download and verify local weights
+embodichain playground prepare g1-flat-ppo-newton
+embodichain playground prepare --robot ANYmalC
+
+# Run in interactive viewer (default), WebRTC (--web), or --headless mode
+embodichain playground run g1-flat-ppo-newton
+embodichain playground run --robot ANYmalC
+embodichain playground run anymal-c-newton-velocity --headless --command 0.8 0.0 0.0 --control-steps 200
+embodichain playground run --config my_robot_policy.yaml
+
+# Load a specific carrying scene or the scene paired with a MicroDuck actor
+embodichain playground run rp1-partymimic-sparse5 --scenario step-up --headless
+embodichain playground run --robot MicroDuck --scenario roulade
+```
+
+Cold `playground list`, `list-policy`, and `playground info --no-cache-check`
+read pure catalog metadata without importing PyTorch, DexSim, or simulation
+modules. See {doc}`policy_playground` for complete workflow details, YAML
+schemas, and DexPilot MCP integration.
 
 ---
 
@@ -441,7 +486,7 @@ In environment code, set
 ``cfg.sim_cfg.profiler`` is configured directly). The profiler remains
 available as ``env._profiler``; call
 ``env._profiler.report()`` to print mid-run. The report is flushed in
-``close()`` **before** ``sim.destroy()`` (which exits the process).
+``env.close()`` before the environment releases its simulation and returns to Python.
 
 The profiler is owned by the simulation layer and can also be used without a
 Gym environment:

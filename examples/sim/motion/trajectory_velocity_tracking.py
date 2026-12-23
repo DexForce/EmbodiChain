@@ -383,7 +383,7 @@ def main(args: argparse.Namespace | None = None) -> None:
     """Run both tracking modes and write their measurements."""
     args = parse_args() if args is None else args
     _validate_args(args)
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=args.headless,
             physics_dt=args.physics_dt,
@@ -394,8 +394,7 @@ def main(args: argparse.Namespace | None = None) -> None:
             physics_cfg=physics_cfg_for_backend(args.physics),
             visualization=visualization_cfg_from_args(args),
         )
-    )
-    try:
+    ) as sim:
         robot: Robot = sim.add_robot(
             FrankaPandaCfg.from_dict({"uid": "tracking_franka"})
         )
@@ -441,8 +440,6 @@ def main(args: argparse.Namespace | None = None) -> None:
                 flush=True,
             )
         print(f"Artifacts: {args.output_dir.resolve()}", flush=True)
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

@@ -29,7 +29,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import traceback
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
@@ -278,23 +277,6 @@ def _run_simulation(
             log_warning(f"Preview cleanup failed after {original_error!r}: {error!r}")
 
 
-def _clear_failure_frames(error: BaseException) -> None:
-    """Release unwound native views in the primary error and chained causes."""
-    pending = [error]
-    seen: set[int] = set()
-    while pending:
-        current = pending.pop()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        traceback.clear_frames(current.__traceback__)
-        pending.extend(
-            chained
-            for chained in (current.__cause__, current.__context__)
-            if chained is not None
-        )
-
-
 def main(args: argparse.Namespace) -> None:
     """Load and preview a robot, releasing the owned simulation before returning.
 
@@ -304,6 +286,7 @@ def main(args: argparse.Namespace) -> None:
     Raises:
         Exception: The original configuration, loading, or runtime failure.
     """
+    from embodichain.lab.sim._lifecycle import _clear_failure_frames
     from embodichain.lab.scripts._preview import _build_sim_cfg
     from embodichain.lab.sim.objects import GizmoCfg
     from embodichain.lab.sim.sim_manager import SimulationManager

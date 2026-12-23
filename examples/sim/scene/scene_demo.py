@@ -106,9 +106,6 @@ def run_simulation(sim: SimulationManager):
             time.sleep(0.01)
     except KeyboardInterrupt:
         logger.log_info("\n Stopping simulation...")
-    finally:
-        sim.destroy()
-        logger.log_info("Simulation terminated successfully.")
 
 
 def main(args: argparse.Namespace | None = None) -> None:
@@ -138,7 +135,13 @@ def main(args: argparse.Namespace | None = None) -> None:
         arena_space=10.0,
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args, asset_path)
+
+
+def _simulate(
+    sim: SimulationManager, args: argparse.Namespace, asset_path: str
+) -> None:
 
     num_lights = 8
     radius = 5

@@ -106,7 +106,11 @@ def main() -> None:
         arena_space=2.0,
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim, device, num_envs)
+
+
+def _simulate(sim: SimulationManager, device: str, num_envs: int) -> None:
 
     checkpoint_path = download_neural_ik_checkpoint()
 

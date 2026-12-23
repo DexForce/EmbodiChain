@@ -41,7 +41,18 @@ from embodichain.cli import main as cli
 def catalogs(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Any]]:
     entries: list[Any] = []
     registry._robot_specs.cache_clear()
-    monkeypatch.setattr(registry.metadata, "entry_points", lambda **_: entries)
+
+    def fake_entry_points(*, group: str | None = None) -> list[Any]:
+        if group is None:
+            return list(entries)
+        return [
+            ep
+            for ep in entries
+            if (getattr(ep, "group", None) is None and group == "embodichain.robots")
+            or getattr(ep, "group", None) == group
+        ]
+
+    monkeypatch.setattr(registry.metadata, "entry_points", fake_entry_points)
     yield entries
     registry._robot_specs.cache_clear()
 
@@ -51,7 +62,7 @@ def _column_text(output: str, column: int) -> str:
     return "".join(
         cells[column].strip()
         for cells in (line.split("│") for line in output.splitlines())
-        if len(cells) == 8
+        if len(cells) == 9
     )
 
 
@@ -107,6 +118,7 @@ def test_list_robot_dispatch_reads_installed_catalogs(
     assert "Variants" in output
     assert "Mimic" in output and "Joints" in output
     assert "Control" in output and "DOF" in output and "Parts" in output
+    assert "Policies" in output
     expected_ids = {
         "AgibotG2",
         "AgibotG1",
@@ -258,18 +270,27 @@ class RejectRuntimeImports(importlib.abc.MetaPathFinder):
             or fullname.startswith("embodichain.lab")
             or fullname.startswith("embodichain.data")
             or (fullname.startswith("embodichain.extensions.robots.") and fullname != "embodichain.extensions.robots._catalog")
+            or (fullname.startswith("embodichain.extensions.models.policy.") and fullname != "embodichain.extensions.models.policy._catalog")
         ):
             raise AssertionError("Listing imported runtime module: " + fullname)
 
 sys.meta_path.insert(0, RejectRuntimeImports())
 from embodichain import robot_registry as registry
-registry.metadata.entry_points = lambda **_: [
+_EPS = [
     metadata.EntryPoint(
         name="embodichain.extensions.robots",
         value="embodichain.extensions.robots._catalog:ROBOT_CONFIGS",
         group="embodichain.robots",
-    )
+    ),
+    metadata.EntryPoint(
+        name="official",
+        value="embodichain.extensions.models.policy._catalog:POLICY_SPECS",
+        group="embodichain.policies",
+    ),
 ]
+registry.metadata.entry_points = lambda *, group=None: (
+    _EPS if group is None else [ep for ep in _EPS if ep.group == group]
+)
 from embodichain.cli.main import main
 main(["list-robot"])
 """
@@ -533,3 +554,55 @@ def test_list_robot_empty_catalog_has_clear_message(
     list_robot.main([])
 
     assert capsys.readouterr().out == "No registered robots found.\n"
+
+
+def test_list_robot_with_policies_filters_to_policy_enabled_robots(
+    catalogs: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """--with-policies filters to robots that have registered runnable policies."""
+    from embodichain import policy_registry
+
+    monkeypatch.setenv("COLUMNS", "120")
+    policy_registry.clear_policy_registry_cache()
+    catalogs.extend(
+        [
+            metadata.EntryPoint(
+                name="embodichain.extensions.robots",
+                value="embodichain.extensions.robots._catalog:ROBOT_CONFIGS",
+                group="embodichain.robots",
+            ),
+            metadata.EntryPoint(
+                name="official",
+                value="embodichain.extensions.models.policy._catalog:POLICY_SPECS",
+                group="embodichain.policies",
+            ),
+        ]
+    )
+    try:
+        list_robot.main(["--with-policies"])
+        output = capsys.readouterr().out
+        assert "UnitreeG1" in output
+        assert "ANYmalC" in output
+        assert "RoboPartyRP1" in output
+        assert "MicroDuck" in output
+        assert "SharpaWave" not in output
+        assert "1*" in _column_text(output, 7)
+    finally:
+        policy_registry.clear_policy_registry_cache()
+
+
+def test_list_robot_with_policies_empty_reports_clear_message(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """When no robot has registered policies, --with-policies prints a clear notice."""
+    monkeypatch.setattr(
+        list_robot, "_robot_specs", lambda: {"Alpha": {"class_path": "x:Y"}}
+    )
+    monkeypatch.setattr(list_robot, "robot_policy_index", lambda: {})
+
+    list_robot.main(["--with-policies"])
+
+    assert capsys.readouterr().out == "No robots with registered policies found.\n"
