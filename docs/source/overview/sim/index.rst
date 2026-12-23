@@ -158,8 +158,8 @@ mode disables the native window and permits offscreen cameras.
      - Support depends on the resolved solver, device, finalized scene, and
        requested operation. Composed DexUni supports :doc:`fixed constraints
        </tutorial/rigid_constraint>` within its dynamic MuJoCo partition.
-       Differentiable simulation supports ``semi_implicit`` kinematics,
-       CUDA DexUni ``pure_mujoco`` analytic adjoint dynamics,
+       Differentiable simulation supports solver-independent Newton FK
+       kinematics, CUDA DexUni ``pure_mujoco`` analytic adjoint dynamics,
        and functional neural dynamics providers.
    * - Default
      - ``DefaultPhysicsCfg``

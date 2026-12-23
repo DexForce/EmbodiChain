@@ -460,7 +460,7 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
         dynamics_metadata=lambda: {
             "world_count": 3,
             "particle_count": 0,
-            "solver_type": "semi_implicit",
+            "solver_type": "dexuni",
             "joint_world": torch.tensor([0, 1, 2]),
             "joint_q_start": torch.tensor([0, 1, 2, 3]),
             "joint_qd_start": torch.tensor([0, 1, 2, 3]),

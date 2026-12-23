@@ -12,7 +12,7 @@ set `env.differentiation.mode` in the deployment.
 
 | Mode | State transition | Check before running |
 | --- | --- | --- |
-| `kinematics` | Forward kinematics on owned tensors | Select the semi-implicit solver. |
+| `kinematics` | Forward kinematics on owned tensors | Use the default or any non-CHA Newton solver without an enabled DexUni adjoint; does not step dynamics. |
 | `dynamics` | Simulated dynamics with an adjoint | Enable the DexUni MuJoCo adjoint. |
 | `ndm` | Learned neural dynamics | Provide a compatible model, one solver substep and no collision pipeline. |
 

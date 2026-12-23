@@ -22,7 +22,7 @@ feature does not imply that every asset or operation exposes it here.
 | DexUni composed, CUDA | Supported, including interaction with deformables | Cloth, tetrahedral soft bodies, and material-point volumes | Scene-dependent | See {doc}`dexuni` for supported scene combinations and the contact requirements below. |
 | {ref}`DexUniCHA <dexunicha>`, CUDA | Supported | Panel cloth and tetrahedral soft bodies | Check capabilities at runtime | Use one Arena for mixed rigid and deformable scenes. Rigid-only scenes support selected-Arena reset. |
 | DexUni, CUDA, adjoint | Functional rigid dynamics (`env.differentiation.mode: dynamics`) | Unsupported | Differentiable contact forces (`DifferentiableContactView`) / `contact_impulse` (`num_substeps=1`) | CUDA dense `pure_mujoco` (`nv <= 60`, `newton` + `implicitfast` + `pyramidal`, `condim` in `{1, 3}`, 11 primitive + 6 convex mesh pairs); rejects fixed-root mocap bodies, equalities, tendons, frictionloss, springs, gravcomp, and external contacts. |
-| Semi-implicit, CUDA, gradients | Owned FK (`env.differentiation.mode: kinematics`) or legacy Warp callbacks | Unsupported | Unsupported | Kinematics-only; does not advance Newton dynamics or collisions. |
+| Newton (any non-CHA solver), CPU/CUDA, gradients | Owned FK (`env.differentiation.mode: kinematics`) or legacy Warp callbacks | Unsupported | Unsupported | Kinematics-only; evaluates `newton.eval_fk` without advancing Newton dynamics or collisions. |
 
 The matrix is an admission guide, not a substitute for a task-level rollout.
 Joint types, source assets, contact geometry, deformable topology, and runtime
@@ -110,14 +110,13 @@ Graph capture) supports three explicit differentiable paths through
 
 1. **Functional kinematics (`env.differentiation.mode: kinematics`)** or
    **legacy Warp callbacks** (omitting `env.differentiation`, e.g.,
-   `FrankaReachApgEnv`) with `solver_type: "semi_implicit"`:
+   `FrankaReachApgEnv`) with the default or any non-CHA Newton solver:
 
    ```python
    from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
    physics_cfg = NewtonPhysicsCfg(
        device="cuda:0",
-       solver_cfg={"solver_type": "semi_implicit"},
        requires_grad=True,
        use_cuda_graph=False,
    )

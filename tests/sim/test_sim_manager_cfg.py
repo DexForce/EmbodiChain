@@ -238,12 +238,18 @@ def test_registered_builtin_cannot_bypass_gradient_or_identity_guards(monkeypatc
         lambda name: name if name == "nerd" else normalize(name),
     )
 
-    with pytest.raises(RuntimeError, match="gradient mode"):
+    mjwarp_grad = NewtonPhysicsCfg(
+        requires_grad=True,
+        solver_cfg=RegisteredNewtonSolverCfg(
+            "mjwarp", options={"use_mujoco_cpu": True}
+        ),
+    ).to_dexsim_cfg(0)
+    assert mjwarp_grad.requires_grad is True
+    assert mjwarp_grad.use_cuda_graph is False
+    with pytest.raises(ValueError, match="requires_grad=False"):
         NewtonPhysicsCfg(
             requires_grad=True,
-            solver_cfg=RegisteredNewtonSolverCfg(
-                "mjwarp", options={"use_mujoco_cpu": True}
-            ),
+            solver_cfg=RegisteredNewtonSolverCfg("dexuni", options={"kernel": "cha"}),
         ).to_dexsim_cfg(0)
     with pytest.raises(ValueError, match="cannot override"):
         NewtonPhysicsCfg(
@@ -308,12 +314,16 @@ def test_newton_physics_cfg_requires_dexsim_dexuni_api(
 
 
 @pytest.mark.no_sim
-@pytest.mark.parametrize("solver_cfg", [None, {}])
-def test_newton_gradient_mode_rejects_default_solver(solver_cfg) -> None:
+@pytest.mark.parametrize(
+    "solver_cfg",
+    [None, {}, {"solver_type": "mujoco_warp"}, {"solver_type": "semi_implicit"}],
+)
+def test_newton_gradient_mode_allows_non_cha_solvers(solver_cfg) -> None:
     cfg = NewtonPhysicsCfg(solver_cfg=solver_cfg, requires_grad=True)
 
-    with pytest.raises(RuntimeError, match="explicit.*semi_implicit"):
-        cfg.to_dexsim_cfg(gpu_id=0)
+    native = cfg.to_dexsim_cfg(gpu_id=0)
+    assert native.requires_grad is True
+    assert native.use_cuda_graph is False
 
 
 def test_adjoint_requires_a_capable_sdk(monkeypatch) -> None:
@@ -371,10 +381,12 @@ def test_newton_dexuni_adjoint_requires_matching_gradient_mode() -> None:
         NewtonPhysicsCfg(
             device="cpu", requires_grad=True, solver_cfg={"adjoint": {}}
         ).to_dexsim_cfg(0)
-    with pytest.raises(RuntimeError, match="gradient mode"):
-        NewtonPhysicsCfg(
-            requires_grad=True, solver_cfg={"adjoint": {"enabled": False}}
-        ).to_dexsim_cfg(0)
+    disabled = NewtonPhysicsCfg(
+        requires_grad=True, solver_cfg={"adjoint": {"enabled": False}}
+    ).to_dexsim_cfg(0)
+    assert disabled.requires_grad is True
+    assert disabled.use_cuda_graph is False
+    assert disabled.solver_cfg.adjoint.enabled is False
 
 
 def test_newton_physics_cfg_passes_warp_log_suppression() -> None:

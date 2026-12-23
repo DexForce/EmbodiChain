@@ -161,6 +161,49 @@ def test_functional_environment_rejects_shared_collisions_before_world_creation(
         DifferentiableEnv(cfg)
 
 
+def test_functional_kinematics_does_not_require_semi_implicit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.lab.differentiation import DifferentiationCfg
+    from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
+
+    seen: list[str] = []
+    monkeypatch.setattr(
+        EmbodiedEnv, "_setup_scene", lambda self, **kwargs: seen.append("setup")
+    )
+
+    cfg = EmbodiedEnvCfg(
+        sim_cfg=SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(requires_grad=True, use_cuda_graph=False),
+            num_envs=2,
+            headless=True,
+        ),
+        differentiation=DifferentiationCfg(mode="kinematics"),
+    )
+    env = object.__new__(DifferentiableEnv)
+    env.cfg = cfg
+    env.sim = SimpleNamespace(has_native_renderer=False)
+    env._setup_scene()
+    assert seen == ["setup"]
+
+    cfg_dyn = EmbodiedEnvCfg(
+        sim_cfg=SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(
+                requires_grad=True,
+                solver_cfg={"adjoint": {"enabled": False}},
+                use_cuda_graph=False,
+            ),
+            num_envs=2,
+            headless=True,
+        ),
+        differentiation=DifferentiationCfg(mode="dynamics"),
+    )
+    env_dyn = object.__new__(DifferentiableEnv)
+    env_dyn.cfg = cfg_dyn
+    with pytest.raises(ValueError, match="enabled DexUni MuJoCo adjoint"):
+        env_dyn._setup_scene()
+
+
 def test_public_class_is_renamed_without_legacy_alias() -> None:
     """The public module exports only the concise environment name."""
     assert differentiable_env_module.__all__ == ["DifferentiableEnv"]

@@ -110,11 +110,6 @@ class DifferentiableEnv(EmbodiedEnv):
                 adjoint is not None and adjoint.enabled
             ):
                 raise ValueError("dynamics requires an enabled DexUni MuJoCo adjoint.")
-            if (
-                option.mode == "kinematics"
-                and native.solver_cfg.solver_type != "semi_implicit"
-            ):
-                raise ValueError("kinematics requires semi_implicit.")
             if option.mode == "ndm" and (
                 native.num_substeps != 1 or native.collision_pipeline_cfg is not None
             ):

@@ -42,7 +42,7 @@ upstream solver does not imply that every asset or operation exposes it here.
 | Manager rigid constraints | {doc}`Fixed welds </tutorial/rigid_constraint>` within composed DexUni's dynamic MuJoCo partition | Native fixed joints |
 | Camera and stereo camera | Supported | Supported |
 | `ContactSensor` | Solver/device dependent | Supported on CPU and GPU |
-| Differentiable simulation | CUDA DexUni `pure_mujoco` adjoint (`dynamics`), `semi_implicit` (`kinematics`), or functional `ndm` providers | Unsupported |
+| Differentiable simulation | Owned Newton FK (`kinematics`, any non-CHA solver), CUDA DexUni `pure_mujoco` adjoint (`dynamics`), or functional `ndm` providers | Unsupported |
 
 See {doc}`../../sensors/backend_support` for sensor-specific solver, device,
 and SDK requirements.

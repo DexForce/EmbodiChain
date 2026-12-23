@@ -10,7 +10,7 @@ flowchart LR
     Loss["Task loss / policy objective"]
     Loss --> Layers["Standalone layers<br/>FK · IK · TOPPRA<br/>(no simulator)"]
     Loss --> Env["DifferentiableEnv / learning_env<br/>DifferentiableTrainer · APG · SHAC · AHAC"]
-    Env --> Kin["mode: kinematics<br/>Newton semi_implicit FK"]
+    Env --> Kin["mode: kinematics<br/>Owned Newton FK"]
     Env --> Dyn["mode: dynamics<br/>CUDA DexUni MuJoCo adjoint<br/>+ Grad-AdvDR physics params"]
     Env --> NDM["mode: ndm<br/>Frozen learned dynamics<br/>(RWM · NeRD)"]
     Loss --> GS["Differentiable 3DGS capture<br/>bind_gaussian_capture()"]
@@ -31,7 +31,7 @@ Pick the entry point that matches where gradients must flow:
 | Goal | Path | Backend / hardware | Authoritative reference |
 | --- | --- | --- | --- |
 | Differentiate pose, IK, or path duration inside any Torch model | `DifferentiableFKLayer`, `DifferentiableIKLayer`, `DifferentiableRetimingLayer` | CPU or CUDA, no simulator | {doc}`/overview/learning/differentiable_kinematics` |
-| Prototype analytic policy gradients on kinematic rollouts | `DifferentiableEnv` (`mode: kinematics`) or legacy Warp callbacks | CUDA + `NewtonPhysicsCfg(requires_grad=True)` + `semi_implicit` | {doc}`/overview/gym/differentiable_env` |
+| Prototype analytic policy gradients on kinematic rollouts | `DifferentiableEnv` (`mode: kinematics`) or legacy Warp callbacks | CPU or CUDA + `NewtonPhysicsCfg(requires_grad=True)` (any non-CHA Newton solver) | {doc}`/overview/gym/differentiable_env` |
 | Backpropagate through joint drives, frictional contacts, and physics parameters | `DifferentiableEnv` (`mode: dynamics`) + `DifferentiableTrainer` (`APG` / `APGActorCritic`) | CUDA + DexUni `pure_mujoco` analytic adjoint | {doc}`/overview/rl/model_based` |
 | Optimize worst-case physical parameters alongside policy updates | `Grad-AdvDR` over bounded `env.differentiation.params` | CUDA + DexUni `pure_mujoco` analytic adjoint | {doc}`/overview/rl/adversarial_dr` |
 | Train with analytic gradients through a learned dynamics model | `DifferentiableEnv` (`mode: ndm`) or lightweight `learning_env` (`MotionModelEnv` / `NeRDTransition`) | PyTorch GPU/CPU with exported dynamics model | {doc}`/overview/rl/model_based` |

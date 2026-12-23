@@ -462,7 +462,7 @@ class MyDiffTaskEnv(DifferentiableEnv):
 
 Mode-specific input contracts:
 
-- **`kinematics`**: Requires `solver_type: semi_implicit`. `_map_action`
+- **`kinematics`**: Works with the default or any non-CHA Newton solver (without an enabled DexUni adjoint). `_map_action`
   returns flattened Newton `{"joint_q": ..., "joint_qd": ...}`; FK runs once
   per control via the owned Warp bridge without stepping dynamics.
 - **`dynamics`**: Requires CUDA DexUni with an enabled `adjoint`.

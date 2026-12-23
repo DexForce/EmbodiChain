@@ -17,7 +17,7 @@
 
 Built on :class:`DifferentiableEnv`. The Warp-tape bridge
 produces ``action.grad`` that flows back through a differentiable
-forward-kinematics path (``newton.eval_fk``). The configured semi-implicit
+forward-kinematics path (``newton.eval_fk``). The configured Newton
 solver is not advanced; the task runs FK directly, matching the reference APG
 implementation in
 ``/root/sources/analytic_policy_gradients/envs/franka_reach_env.py``.
@@ -114,7 +114,7 @@ class FrankaReachApgEnv(DifferentiableEnv):
         action -> new_joint_q (action kernel) -> eval_fk -> body_q
                 -> reward kernel -> reward_wp -> tape.backward -> action.grad
 
-    The configured semi-implicit solver is part of Newton scene setup but is
+    The configured Newton solver is part of Newton scene setup but is
     never advanced. This matches the current kinematics-only
     :class:`DifferentiableEnv` contract.
     """
@@ -148,7 +148,6 @@ class FrankaReachApgEnv(DifferentiableEnv):
                     physics_cfg=NewtonPhysicsCfg(
                         device=device,
                         requires_grad=True,
-                        solver_cfg={"solver_type": "semi_implicit"},
                         use_cuda_graph=False,
                     ),
                     num_envs=num_envs,

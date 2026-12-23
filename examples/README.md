@@ -274,8 +274,7 @@ python scripts/tutorials/sim/create_cable.py --headless --renderer no-render --n
 
 EmbodiChain defaults to DexUni when no solver is selected;
 legacy `auto`/`AutoSolverCfg` selections must migrate to `dexuni` or the concrete
-solver needed by the scene. Explicit `semi_implicit` remains required for
-Newton gradient mode.
+solver needed by the scene.
 
 The [cable Viser demo](sim/demo/cable_viser.py) displays replicated segment
 capsules in the browser:

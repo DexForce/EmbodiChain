@@ -58,12 +58,13 @@ fixed. EmbodiChain mapping configs recognize `dexuni`, `mujoco_warp`
 (or `mjwarp`), `xpbd`, `semi_implicit`, `featherstone`, and `vbd`. A DexSim
 `NewtonSolverCfg` object can also be assigned directly.
 
-DexUni's default dispatch does not enable gradients on its own. Setting
-`requires_grad=True` requires one of the supported differentiable configurations:
-CUDA DexUni's `composed` kernel with an enabled `solver_cfg.adjoint`
-({ref}`DexUni MuJoCo adjoint <dexuni-mujoco-adjoint>`), explicit
-`semi_implicit` for functional kinematics / legacy Warp callbacks, or a
-gradient-capable functional dynamics provider (such as NeRD). See
+Setting `requires_grad=True` enables Newton gradient mode across three
+differentiable paths: owned Newton FK (`mode: kinematics`) or legacy Warp
+callbacks with the default or any non-CHA Newton solver (without stepping
+dynamics), CUDA DexUni's `composed` kernel with an enabled
+`solver_cfg.adjoint` ({ref}`DexUni MuJoCo adjoint <dexuni-mujoco-adjoint>`) for
+rigid-body `mode: dynamics`, or a gradient-capable functional dynamics provider
+(such as NeRD) for `mode: ndm`. `DexUniCHA` rejects `requires_grad=True`. See
 {doc}`newton/runtime_qualification` before treating a successfully decoded
 configuration as a supported runtime path.
 
@@ -81,7 +82,7 @@ such as `gpu_memory`, `bounce_threshold`, and `enable_ccd` do not belong here.
 | `num_substeps` | `10` | Solver substeps per physics step; interval is `physics_dt / num_substeps`. |
 | `solver_cfg` | `None` | Preserve native DexUni defaults; mappings or native configs select a solver family and its options. |
 | `collision_cfg` | `NewtonCollisionPipelineCfg()` | External Newton collision pipeline. Keep it for DexUniCHA. Composed DexUni manages its own contacts and can use `None`. |
-| `requires_grad` | `False` | Enable differentiable execution; requires CUDA DexUni with `solver_cfg.adjoint` enabled, explicit `semi_implicit`, or a gradient-capable provider. Disables Newton step CUDA Graph capture (the MuJoCo adjoint manages its own forward graph). |
+| `requires_grad` | `False` | Enable differentiable execution for owned Newton FK / legacy Warp callbacks (default or any non-CHA solver), CUDA DexUni with `solver_cfg.adjoint` enabled (`dynamics`), or a gradient-capable provider (`ndm`). Rejected by `DexUniCHA`. Disables Newton step CUDA Graph capture (the MuJoCo adjoint manages its own forward graph). |
 | `use_cuda_graph` | `True` | Request graph capture when supported; unavailable on CPU and disabled in gradient mode. |
 | `sync_to_renderer` | `None` | Preserve DexSim's automatic render-sync policy; cameras still synchronize on demand. |
 | `debug_mode` | `False` | Enable additional runtime diagnostics. |
