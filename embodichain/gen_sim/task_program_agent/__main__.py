@@ -39,10 +39,16 @@ from ._evaluator import (
     DEFAULT_LOCK_PATH,
     SimBridge,
     evaluate_independent,
+    run_reset_sanity_probe,
     seed_validated_grasp_cache,
 )
 from ._isolate import DEFAULT_ADMIT_GIB, DEFAULT_STOP_GIB, check, child, sandbox
-from ._workspace import audit_submission, review_candidate, stage_workspace
+from ._workspace import (
+    VALID_RENDERERS,
+    audit_submission,
+    review_candidate,
+    stage_workspace,
+)
 
 __all__: list[str] = []
 
@@ -50,16 +56,31 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SKILL_DIR = REPO_ROOT / ".agents" / "skills" / SKILL
 DEFAULT_DATA_ROOT = Path.home() / ".cache" / "embodichain_data"
 DEFAULT_AUTH_PATH = Path.home() / ".codex" / "auth.json"
+DEFAULT_DEV_VERIFY_SEEDS = "101,202"
 
 
-def _parse_seeds(raw: str | None, dev_seed: int) -> tuple[int, ...]:
-    if raw is None:
-        sampled = SystemRandom().sample(range(2**31), 3)
-        return tuple(seed for seed in sampled if seed != dev_seed)[:2]
+def _parse_dev_verify_seeds(raw: str | None, dev_seed: int) -> tuple[int, ...]:
+    if raw is None or not raw.strip():
+        return ()
     seeds = tuple(int(item) for item in raw.split(",") if item.strip())
     if dev_seed in seeds or len(set(seeds)) != len(seeds):
         raise ValueError(
-            "Confirmation seeds must be distinct and exclude the development seed"
+            "Development verification seeds must be distinct and exclude the primary dev seed"
+        )
+    return seeds
+
+
+def _parse_seeds(
+    raw: str | None, dev_seed: int, *, exclude: tuple[int, ...] = ()
+) -> tuple[int, ...]:
+    forbidden = {dev_seed, *exclude}
+    if raw is None:
+        sampled = SystemRandom().sample(range(2**31), len(forbidden) + 2)
+        return tuple(seed for seed in sampled if seed not in forbidden)[:2]
+    seeds = tuple(int(item) for item in raw.split(",") if item.strip())
+    if len(set(seeds)) != len(seeds) or forbidden.intersection(seeds):
+        raise ValueError(
+            "Confirmation seeds must be distinct and exclude all development seeds"
         )
     return seeds
 
@@ -70,7 +91,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.fault_file
         else None
     )
-    confirm_seeds = _parse_seeds(args.confirm_seeds, args.seed)
+    dev_verify_seeds = _parse_dev_verify_seeds(args.dev_verify_seeds, args.seed)
+    confirm_seeds = _parse_seeds(
+        args.confirm_seeds, args.seed, exclude=dev_verify_seeds
+    )
     output_dir = Path(args.output).resolve()
     job = stage_workspace(
         Path(args.deployment),
@@ -78,14 +102,15 @@ def _cmd_run(args: argparse.Namespace) -> int:
         repo_root=REPO_ROOT,
         skill_dir=Path(args.skill_dir).resolve(),
         dev_seed=args.seed,
+        dev_verify_seeds=dev_verify_seeds,
         confirm_seeds=confirm_seeds,
         blind_mask=args.blind_mask,
         fault_spec=fault_spec,
+        renderer=args.renderer,
+        disable_sensor=not args.enable_sensor,
     )
 
-    binary = find_codex_binary(Path(args.codex_bin) if args.codex_bin else None)
-    auth = Path(args.auth_json).expanduser().resolve(strict=True)
-    service_tier = "priority" if args.fast else args.service_tier
+    data_root = Path(args.data_root).expanduser().resolve()
     cache_root = output_dir
     if args.cache_dir:
         parent = Path(args.cache_dir).resolve()
@@ -100,6 +125,63 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     seed_validated_grasp_cache(grasp_seed, sim_cache_dir)
     seed_validated_grasp_cache(grasp_seed, eval_cache_dir)
+
+    sanity_probe: dict | None = None
+    if not args.skip_sanity_probe:
+        sanity_probe = run_reset_sanity_probe(
+            job,
+            repo_root=REPO_ROOT,
+            data_root=data_root,
+            cache_dir=sim_cache_dir,
+            device=args.device,
+            renderer=job.renderer,
+            max_z_drop_m=args.sanity_max_z_drop,
+            timeout_s=args.sim_timeout,
+            lock_paths=(Path(args.lock_path),),
+            admit_gib=args.admit_gib,
+            stop_gib=args.stop_gib,
+            min_gpu_free_mib=args.min_gpu_mib,
+        )
+        if not sanity_probe["passed"]:
+            report = {
+                "schema": "task-program-agent-report/v3",
+                "status": "blocked_scene_sanity",
+                "deployment": str(job.selector_source),
+                "renderer": job.renderer,
+                "renderer_reason": job.renderer_reason,
+                "dev_seed": args.seed,
+                "dev_verify_seeds": list(dev_verify_seeds),
+                "blind_mask": args.blind_mask,
+                "fault_id": fault_spec.get("id") if fault_spec else None,
+                "sanity_probe": sanity_probe,
+                "agent_wall_s": 0.0,
+                "agent_error": None,
+                "agent_stats": {},
+                "submitted_stock_passed": False,
+                "submitted_dev_gate_passed": False,
+                "integrity": None,
+                "independent_eval": None,
+            }
+            report_path = output_dir / "report.json"
+            report_path.write_text(
+                json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            print(
+                json.dumps(
+                    {
+                        "status": "blocked_scene_sanity",
+                        "anomalies": sanity_probe["anomalies"],
+                        "report": str(report_path),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 1
+
+    binary = find_codex_binary(Path(args.codex_bin) if args.codex_bin else None)
+    auth = Path(args.auth_json).expanduser().resolve(strict=True)
+    service_tier = "priority" if args.fast else args.service_tier
     stats: dict = {}
     started = time.monotonic()
     deadline = started + args.wall_seconds
@@ -107,10 +189,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
     bridge = SimBridge(
         job,
         repo_root=REPO_ROOT,
-        data_root=Path(args.data_root).expanduser().resolve(),
+        data_root=data_root,
         cache_dir=sim_cache_dir,
         dev_seed=args.seed,
+        dev_verify_seeds=dev_verify_seeds,
         device=args.device,
+        renderer=job.renderer,
         disable_sensor=not args.enable_sensor,
         per_call_timeout_s=args.sim_timeout,
         lock_paths=(Path(args.lock_path),),
@@ -121,13 +205,26 @@ def _cmd_run(args: argparse.Namespace) -> int:
         deadline=deadline,
     )
 
+    if dev_verify_seeds:
+        gate_clause = (
+            "Iterate on the primary dev seed via sim_python(args=[]), then BEFORE "
+            "concluding run sim_python(args=['--verify-dev-seeds']) and verify ALL "
+            f"development seeds {list((args.seed, *dev_verify_seeds))} pass cleanly "
+            "on your final YAML (use sim_python(args=['--stock-seed', '<seed>']) to "
+            "debug any single failing dev seed)."
+        )
+    else:
+        gate_clause = (
+            "Verify your final YAML with sim_python(args=[]) so it passes the full "
+            "unmodified Task Program run cleanly with margin for unseen seeds."
+        )
+
     prompt = (
-        f"Use ${SKILL}. Read /job/TASK_BRIEF.md and debug /job/task.yaml so it passes "
-        f"the full unmodified Task Program run via sim_python(args=[]), with clean margin "
-        f"for unseen seeds. Edit only /job/editable/integration.yaml and/or "
+        f"Use ${SKILL}. Read /job/TASK_BRIEF.md and debug /job/task.yaml. "
+        f"{gate_clause} Edit only /job/editable/integration.yaml and/or "
         f"/job/editable/execution_policy.yaml. Keep all frozen contracts, validators, and "
         f"acceptance rules intact. Budget: {args.max_sim_calls} sim_python calls, "
-        f"{args.wall_seconds:g} seconds total. Reserve time for a final stock run."
+        f"{args.wall_seconds:g} seconds total. Reserve time and calls for final verification."
     )
 
     agent_error: str | None = None
@@ -163,6 +260,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
         and stats.get("best_stock_score", (False,))[0]
         and stats.get("best_stock_hashes") == integrity["submitted_hashes"]
     )
+    dev_gate_pass = bool(
+        agent_error is None
+        and stats.get("best_dev_gate_score", (False,))[0]
+        and stats.get("best_dev_gate_hashes") == integrity["submitted_hashes"]
+    )
+    required_dev_pass = dev_gate_pass if dev_verify_seeds else dev_pass
     if not integrity["passed"]:
         status = "rejected_integrity"
     elif agent_error is None and not args.skip_eval:
@@ -170,10 +273,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         independent = evaluate_independent(
             output_dir,
             repo_root=REPO_ROOT,
-            data_root=Path(args.data_root).expanduser().resolve(),
+            data_root=data_root,
             cache_dir=eval_cache_dir,
             seeds=eval_seeds,
             device=args.device,
+            renderer=job.renderer,
             disable_sensor=not args.enable_sensor,
             per_seed_timeout_s=args.sim_timeout,
             lock_paths=(Path(args.lock_path),),
@@ -181,23 +285,31 @@ def _cmd_run(args: argparse.Namespace) -> int:
             stop_gib=args.stop_gib,
             min_gpu_free_mib=args.min_gpu_mib,
         )
-        status = "verified" if dev_pass and independent["all_passed"] else "failed"
+        status = (
+            "verified" if required_dev_pass and independent["all_passed"] else "failed"
+        )
     elif agent_error is None:
         status = "completed_unverified"
 
     report = {
-        "schema": "task-program-agent-report/v2",
+        "schema": "task-program-agent-report/v3",
         "status": status,
         "deployment": str(job.selector_source),
+        "renderer": job.renderer,
+        "renderer_reason": job.renderer_reason,
+        "dev_seed": args.seed,
+        "dev_verify_seeds": list(dev_verify_seeds),
         "blind_mask": args.blind_mask,
         "fault_id": fault_spec.get("id") if fault_spec else None,
         "model": args.model,
         "effort": args.effort,
         "service_tier": stats.get("active_service_tier") or service_tier,
+        "sanity_probe": sanity_probe,
         "agent_wall_s": agent_wall_s,
         "agent_error": agent_error,
         "agent_stats": stats,
         "submitted_stock_passed": dev_pass,
+        "submitted_dev_gate_passed": dev_gate_pass,
         "integrity": {k: v for k, v in integrity.items() if k != "diffs"},
         "independent_eval": independent,
     }
@@ -322,8 +434,37 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--output", required=True, help="Fresh output directory")
     run_p.add_argument("--seed", type=int, default=0)
     run_p.add_argument(
+        "--dev-verify-seeds",
+        default=DEFAULT_DEV_VERIFY_SEEDS,
+        help=(
+            "Comma-separated extra development seeds for the pre-submission multi-seed "
+            "robustness gate (default: '101,202'; pass '' to disable). Strictly disjoint "
+            "from held-out --confirm-seeds."
+        ),
+    )
+    run_p.add_argument(
         "--confirm-seeds",
-        help="Comma-separated confirmation seeds (default: two private random seeds)",
+        help="Comma-separated held-out confirmation seeds (default: two private random seeds)",
+    )
+    run_p.add_argument(
+        "--renderer",
+        default="auto",
+        choices=sorted(VALID_RENDERERS),
+        help=(
+            "DexSim renderer mode (default: 'auto' selects 'hybrid' for standard Y-up "
+            ".glb collision meshes and 'no-render' for pre-baked *-zup.glb or non-GLB scenes)."
+        ),
+    )
+    run_p.add_argument(
+        "--skip-sanity-probe",
+        action="store_true",
+        help="Skip the pre-agent reset physics sanity probe.",
+    )
+    run_p.add_argument(
+        "--sanity-max-z-drop",
+        type=float,
+        default=0.25,
+        help="Maximum allowed dynamic object drop below init_pos.z during sanity probe (meters).",
     )
     run_p.add_argument(
         "--blind-mask", action="store_true", help="Mask target task dir under /src"

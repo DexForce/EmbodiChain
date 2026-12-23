@@ -39,6 +39,7 @@ Load this reference when tracing an unfamiliar Task Program error to `/src`, che
 | Command completes, lift/hold/validator fails | Measure object pose and gripper `qpos` at segment entry and exit; check whether the pad envelope reaches the object without colliding with its support. |
 | Multi-step handover or insertion fails intermittently | Inspect object-to-TCP relative pose drift after lift/transfer, joint proximity to limits, and corner containment margins. |
 | `evaluation` final rule fails after segments complete | Inspect the saved `traj_env0_*.pt` metadata (`demo_episodes[0]`) and check which named rule in `evaluation.yaml` failed and by what margin. |
+| Passes primary dev seed but fails another dev seed (`--verify-dev-seeds`) | Compare sampled grasp pose / object initial pose between passing and failing seeds; tighten grasp `approach_direction` / `approach_alignment_max_angle`, add lift/retreat/park clearance, and center placement targets for margin across seeds. |
 
 ## Compact probe template (`/job/scratch/probe.py`)
 
@@ -57,7 +58,7 @@ parser = argparse.ArgumentParser()
 add_env_launcher_args_to_parser(parser, require_gym_config=True)
 args = parser.parse_args([
     "--gym-config", "/job/task.yaml", "--seed", "0", "--device", "cpu",  # Match brief seed and backend.
-    "--headless", "--renderer", "no-render", "--disable-sensor", "--filter-dataset-saving",
+    "--headless", "--renderer", "no-render", "--disable-sensor", "--filter-dataset-saving",  # Match brief renderer!
 ])
 cfg, merged, kwargs = build_env_cfg_from_args(args)
 env = gym.make(merged["id"], cfg=cfg, **kwargs)

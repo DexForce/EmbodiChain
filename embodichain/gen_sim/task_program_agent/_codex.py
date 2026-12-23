@@ -51,9 +51,11 @@ _TOOL = {
     "name": "sim_python",
     "description": (
         "Run Python offline with GPU, simulator, assets, and the current workspace /job. "
-        "Pass an empty args list [] to run the exact stock Task Program CLI from reset on "
-        "/job/task.yaml. Otherwise pass Python arguments such as ['scratch/probe.py']. "
-        "Read full logs from the returned /runs/... path."
+        "Pass [] to run the exact stock Task Program CLI on the primary dev seed; "
+        "pass ['--verify-dev-seeds'] to verify the exact stock CLI across ALL declared "
+        "development verification seeds before concluding; pass ['--stock-seed', '<seed>'] "
+        "to run stock CLI on one specific allowed development seed; or pass Python script "
+        "arguments such as ['scratch/probe.py']. Read full logs from the returned /runs/... path."
     ),
     "inputSchema": {
         "type": "object",
@@ -396,6 +398,10 @@ def run_native(
                     "sim_seconds": stats.get("sim_wall_s", 0),
                     "api_equivalent_micro_usd": stats.get("api_equivalent_micro_usd"),
                     "best_stock_run": stats.get("best_stock_run"),
+                    "best_dev_gate_run": stats.get("best_dev_gate_run"),
+                    "dev_gate_passed": bool(
+                        (stats.get("best_dev_gate_score") or (False,))[0]
+                    ),
                 }
                 receipt = result.splitlines()[0] if result else ""
                 record(
