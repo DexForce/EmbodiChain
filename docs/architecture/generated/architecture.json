@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "fbe1cfbf05f9a9ec7bd2dbc8409698e35a4e3d0f",
+  "revision": "66b2316bb1f0b6c18052d6ad282a2165d95044e6",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -1763,12 +1763,7 @@
       "documentation": [
         {
           "docname": "guides/mcp",
-          "label": "Connect a stdio client",
-          "source_extension": ".rst"
-        },
-        {
-          "docname": "features/mcp/index",
-          "label": "EmbodiChain MCP tool contract",
+          "label": "Connect a stdio client & tool contract",
           "source_extension": ".rst"
         },
         {
