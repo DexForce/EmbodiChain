@@ -414,6 +414,9 @@ def test_position_only_dls_ignores_orientation_and_rejects_unreachable_position(
 def test_position_only_dls_updates_tcp_and_runtime_constraint_mode(
     planar_cfg: PytorchSolverCfg,
 ) -> None:
+    # Start with fresh compiled IK graphs. Reusing the previous CPU cases'
+    # specializations on Torch 2.11 can break subsequent NumPy/SciPy SVD calls.
+    torch.compiler.reset()
     solver = planar_cfg.init_solver(device="cpu")
     seed = torch.tensor([0.2, -0.4])
     goal = torch.tensor([[0.6, -0.7]])

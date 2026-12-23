@@ -39,13 +39,31 @@ Installing `embodichain[extensions]` registers official policies via the
 |---|---|---|---|---|---|---|---|
 | `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Viewer / Web / Headless | Yes |
 | `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Viewer / Headless | Yes |
-| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Custom scene (`run-example learning/partymimic`) | Via `rp1_loaded_step_up` |
+| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | Via `rp1_loaded_step_up` |
+| `microduck-walking`* and other `microduck-*` releases | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | No |
 
-`*` marks the default policy registered for its robot. Policies marked
-`custom_scene` (such as `rp1-partymimic-sparse5`, which requires a crate, step
-platform, wrist welds, and exported reference clip) reject bare standalone
-Playground launches and direct users to their dedicated example or DexPilot
-capability.
+`*` marks the default policy registered for its robot. For a `custom_scene`
+policy, the provider assembles the robot, fixtures and initial state. Check
+`supports_viewer`, `supports_headless` and `supports_web` for launch modes.
+Attachment to an existing DexPilot session is a separate capability.
+
+## Export launch commands and first-run requirements
+
+`embodichain playground list --json` includes a `playground` object on each
+record. To inspect one policy without probing the cache, run
+`embodichain playground info microduck-basketball --no-cache-check --json`.
+The same object is available from
+`embodichain.cli.playground_export.playground_launch(spec)`.
+
+Schema version 1 reports `sdk_version`, `auto_prepare`, `extras` and
+`requires_checkpoint`. Each entry in `launches` describes one supported
+scenario and mode. Use its `run` command directly, or choose `offline` or
+`cache` for a separate run. The ordered `prepare` commands populate the
+default cache, including presentation assets for the selected viewer.
+`downloads` and `dependencies` describe the expected resources and prerequisites
+on a fresh machine. A required checkpoint path is a placeholder for a local
+file. An empty launch list means standalone execution is unavailable.
+For a source build, record the Git commit alongside the SDK version.
 
 ## Prepare Artifacts and Launch in Playground
 
@@ -77,6 +95,62 @@ embodichain playground run --run outputs/my_rl_run --headless --episodes 1
 
 Use `--no-auto-prepare` or `--offline` to require locally cached artifacts
 without network access.
+
+### Run the carrying and MicroDuck scenes
+
+Install the `policy-deploy` extra. Select a policy by ID or use `--robot` and
+`--scenario` to select a matching policy. The desktop viewer uses the DexSim
+camera, materials and lighting from each example. RP1 uses FastRT and its
+converted USD scene. MicroDuck uses OfflineRT and follows the measured robot
+and props in the corresponding Motion Lab bay. Drag to orbit and scroll to
+zoom. The viewer requires a supported NVIDIA GPU and a desktop display.
+Use `--headless` to skip rendering and presentation assets. These scenes
+run one episode in one World and use CPU ONNX inference.
+They do not support WebRTC or external velocity commands.
+
+```bash
+embodichain playground run rp1-partymimic-sparse5 --scenario walk
+embodichain playground run --robot RoboPartyRP1 --scenario step-up --headless --output outputs/rp1
+embodichain playground list --robot MicroDuck
+embodichain playground run microduck-roulade
+embodichain playground run --robot MicroDuck --scenario basketball --headless --json
+```
+
+`embodichain playground prepare rp1-partymimic-sparse5` uses Git and `uv`
+to cache the robot description, USD converter and matching ONNX/YAML pair. `walk` carries a 2 kg crate on
+level ground. `step-up` carries a 1.5 kg crate onto a 48 cm platform. Both
+use the RP Hands and wrist welds. Use `--policy-params '{"unloaded":true}'`
+to remove the payload. CUDA selects Newton/DexUni. `--sim-device cpu`
+selects Newton's CPU MuJoCo path. With `--output`, the generated scene
+and JSON report are retained. Inspect `episodes[0].passed` after a complete
+reference. A shortened run leaves this result unset.
+
+MicroDuck policy IDs use the original release name after `microduck-`.
+Each selects its own reset pose, props, actuator model and optional fallback
+weights. For example, `kick-left` adds a free ball and `roller-crouch` uses
+the wheel scene. The simulation uses DexUni CPU physics. `--seed` selects
+the reset seed. Community scenarios such as basketball use the pinned
+mjlab environment only to export a reset. Set
+`MICRODUCK_SCENE_PREPARATION_PYTHON` and, when needed,
+`MICRODUCK_SCENE_PREPARATION_PYTHONPATH` as described in the
+[MicroDuck example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/microduck_policies).
+For the 318 Lab jump, supply `--checkpoint /path/to/jump.onnx`. Other
+MicroDuck releases also accept a local actor with the matching digest.
+An offline run uses that file directly and still checks the scene sources,
+any fallback weights and the fixture for the requested seed. Completion of a replay records the measured motion
+and does not certify success at climbing, jumping or other tasks.
+
+The first MicroDuck viewer launch downloads and checks the Motion Lab texture
+pack. Before using the viewer offline, launch once online or run
+`embodichain run-example learning/microduck_policies/motion_lab --prepare-assets`.
+With a custom policy cache, pass `--assets-cache <cache-dir>/microduck/motion-lab-v1`
+to the asset preparation command.
+
+Both providers reuse the original example caches by default when available.
+Use `--cache-dir` to isolate a deployment. `--control-steps` or `--duration`
+can shorten the release horizon. To generate a cinematic Motion Lab replay,
+use the example's trace and rendering workflow. Playground rejects
+`--record-video` for these scenes.
 
 ## Compose Robots and Policies in Python
 
@@ -111,6 +185,12 @@ Playground session, call `composed.attach(robot, sim=sim, device="cpu")` or
 `attach_policy_to_robot(sim, robot, policy_id)` to obtain a bound and reset
 `RobotPolicyController` (`reset`, `set_command`, `step`, `close`).
 
+For policies with dedicated scenes, `composed.prepare_playground(options)`
+resolves resources for the selected run. `composed.prepare()`
+resolves policy artifacts. When attaching RP1 to an existing scene, supply
+`reference_clip` and `reference_mjcf` in `policy_overrides`. This path uses
+the model pair and the supplied resources without invoking the USD converter.
+
 ## Declarative YAML Composition
 
 Standalone `RobotPolicyCfg` YAML files (`schema_version: 1`) capture a
@@ -142,6 +222,24 @@ embodichain playground run --config my_g1_playground.yaml
 from embodichain.lab.policy import compose_from_yaml
 
 composed, cfg = compose_from_yaml("my_g1_playground.yaml")
+```
+
+A scenario can select a unique policy for a robot. Save the following as
+`basketball.yaml` and run `embodichain playground run --config basketball.yaml`.
+An explicit `policy.id` restricts the choice to that policy's scenarios.
+For RP1, use `policy.id: rp1-partymimic-sparse5` with `policy.scenario: step-up`
+or `walk`. Place scene-specific parameters such as `unloaded` under
+`policy.overrides`.
+
+```yaml
+schema_version: 1
+robot:
+  class_type: MicroDuck
+policy:
+  scenario: basketball
+runtime:
+  headless: true
+  seed: 101
 ```
 
 ## DexPilot MCP Integration
@@ -334,6 +432,14 @@ reusing one of the two generic built-in providers:
       },
   },
   ```
+
+* **Standalone scenarios** can implement `PlaygroundArtifactProvider` alongside
+  `PolicyProvider`. The official providers in `embodichain.extensions.playground`
+  share the existing policy registry and use `ScenePlaygroundSession` for
+  bounded rollouts. Keep the physical setup in `scenarios/` and optional camera
+  and lighting presets in `presentations/`. For example, MicroDuck declares the
+  Motion Lab court as a `SceneFragment` before preparing its World. The ball
+  stays in the physical scene even when the viewer is disabled.
 
 * **Custom `PolicyProvider` (and optional `LocalRunResolver`)**: Implement
   `embodichain.lab.policy.PolicyProvider` only when introducing a new policy

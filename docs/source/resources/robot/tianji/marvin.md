@@ -66,6 +66,16 @@ cfg = TianjiMarvinCfg.from_dict({"with_gripper": False})
 robot = sim.add_robot(cfg=cfg)
 ```
 
+**Sharing a left-arm policy**
+
+`TianjiMarvinCfg.left_arm_policy_bindings()` returns per-arm bindings for a
+policy trained with `base_link` as its reference and `left_ee` as its TCP.
+The right mount rotates by 180 degrees about the X axis through Z = 1.121 m.
+Its local reference offset is `(0, 0, 2.242, 1, 0, 0, 0)` in xyz + xyzw
+order. Both arms keep J1–J7 in order with unchanged signs. These bindings
+assume the stock shoulder geometry. See the
+[dual-arm NMG example](../../resources/models/policy/nmg.md#share-a-tianji-marvin-left-arm-bundle).
+
 **Configuration Parameters**
 
 **Main Configuration Items**

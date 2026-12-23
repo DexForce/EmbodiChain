@@ -318,6 +318,10 @@ embodichain playground run g1-flat-ppo-newton
 embodichain playground run --robot ANYmalC
 embodichain playground run anymal-c-newton-velocity --headless --command 0.8 0.0 0.0 --control-steps 200
 embodichain playground run --config my_robot_policy.yaml
+
+# Load a specific carrying scene or the scene paired with a MicroDuck actor
+embodichain playground run rp1-partymimic-sparse5 --scenario step-up --headless
+embodichain playground run --robot MicroDuck --scenario roulade
 ```
 
 Cold `playground list`, `list-policy`, and `playground info --no-cache-check`

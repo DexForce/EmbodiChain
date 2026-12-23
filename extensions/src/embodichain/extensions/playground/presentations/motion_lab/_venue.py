@@ -28,6 +28,7 @@ from PIL import Image, ImageDraw, ImageFont
 from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.cfg import LightCfg, VisualObjectCfg
 from embodichain.lab.sim.material import VisualMaterialCfg
+from embodichain.lab.sim.scene import SceneFragment
 from embodichain.lab.sim.shapes import MeshCfg
 
 LAYOUT_PATH = Path(__file__).with_name("layout.json")
@@ -147,22 +148,17 @@ class Surface:
         for first, second in zip(points, points[1:]):
             self.line(first, second, width, z)
 
-    def bind(
-        self, scene: SimulationManager, name: str, material: VisualMaterialCfg
-    ) -> None:
-        if not self.faces:
-            return
-        scene.add_visual_object(
-            VisualObjectCfg(
-                uid=f"venue_{name}",
-                shape=MeshCfg(
-                    vertices=np.asarray(self.points, dtype=np.float32),
-                    triangles=np.asarray(self.faces, dtype=np.int32),
-                    normals=np.asarray(self.normals, dtype=np.float32),
-                    uv_coords=np.asarray(self.uv, dtype=np.float32),
-                    visual_material=material,
-                ),
-            )
+    def config(self, name: str, material: VisualMaterialCfg) -> VisualObjectCfg:
+        """Describe a nonempty render mesh without touching a World."""
+        return VisualObjectCfg(
+            uid=f"venue_{name}",
+            shape=MeshCfg(
+                vertices=np.asarray(self.points, dtype=np.float32),
+                triangles=np.asarray(self.faces, dtype=np.int32),
+                normals=np.asarray(self.normals, dtype=np.float32),
+                uv_coords=np.asarray(self.uv, dtype=np.float32),
+                visual_material=material,
+            ),
         )
 
 
@@ -246,14 +242,14 @@ def _paint_floor(zone: str, surface: dict[str, Surface], data: dict) -> None:
                 accents.line((x - 0.03, y), (x + 0.03, y + sign * 0.044), 0.008, 0.0014)
 
 
-def add_venue(
-    scene: SimulationManager,
+def venue_fragment(
     layout: dict,
     zone: str,
     textures: Path,
     scratch: Path,
-) -> None:
-    """Add the collision-free venue and the camera lighting to a render World."""
+    markings: VisualObjectCfg | None = None,
+) -> SceneFragment:
+    """Build the static court, signage and optional fixture markings."""
     data = layout["zones"][zone]
     materials = {
         "concourse": texture_material(textures, "concourse"),
@@ -338,10 +334,19 @@ def add_venue(
         ),
         ((0, 0), (1, 0), (1, 1), (0, 1)),
     )
-    for name, surface in s.items():
-        surface.bind(scene, name, materials[name])
-    sign.bind(scene, "wayfinding", material)
+    entities = [
+        surface.config(name, materials[name])
+        for name, surface in s.items()
+        if surface.faces
+    ]
+    entities.append(sign.config("wayfinding", material))
+    if markings is not None:
+        entities.append(markings)
+    return SceneFragment(entities)
 
+
+def add_lighting(scene: SimulationManager, zone: str) -> None:
+    """Light the selected court before the host prepares its World."""
     scene.set_emission_light((0.85, 0.91, 1.0), 3.6)
     if zone in {"air", "climb"}:
         # The wider camera frusta leave the front and side softboxes offscreen.

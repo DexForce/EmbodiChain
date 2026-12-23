@@ -30,6 +30,13 @@ wheel. Use the complete Python import path in configuration values that name a
 factory or class, such as
 `embodichain.extensions.models.dynamics.nerd.sl_recipe:build_supervised_trainer`.
 
+## Licensing
+
+The extension code uses the [Apache License 2.0](LICENSE) except where a component
+has its own terms. Preserve the applicable [attributions](NOTICE) and check the
+licenses for robot assets, models, and datasets separately. The matching SDK
+requires DexSim, a proprietary runtime licensed separately by DexForce.
+
 ## Develop from a checkout
 
 The SDK and the `extensions/` project are members of one uv workspace. From

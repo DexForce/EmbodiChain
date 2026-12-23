@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -38,7 +39,11 @@ from embodichain import robot_registry as rr
 from embodichain.cli import main as cli
 from embodichain.cli import playground as playground_cli
 from embodichain.lab.policy.playground import PlaygroundResult
-from embodichain.lab.policy.provider import ArtifactStatus, PreparedArtifacts
+from embodichain.lab.policy.provider import (
+    ArtifactStatus,
+    PlaygroundRunOptions,
+    PreparedArtifacts,
+)
 from embodichain.policy_registry import list_policy_specs
 
 pytestmark = pytest.mark.no_sim
@@ -161,6 +166,43 @@ def test_playground_list_json_filters_and_manifest(
     assert all(item["runtime"]["supports_session_attach"] for item in payload)
 
 
+def test_catalog_commands_match_cli_and_scene_preparation(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Export only runnable combinations and distinguish local, shared and viewer inputs."""
+    cli.main(["playground", "list", "--json"])
+    catalog = {
+        p["policy_id"]: p["playground"] for p in json.loads(capsys.readouterr().out)
+    }
+    parser = playground_cli.build_parser()
+    for plan in catalog.values():
+        for row in plan["launches"]:
+            for command in [row["run"], row["offline"], row["cache"], *row["prepare"]]:
+                words = shlex.split(command)
+                if words[1] == "playground":
+                    parser.parse_args(words[2:])
+    rp = catalog["rp1-partymimic-sparse5"]
+    assert {(row["scenario"], row["mode"]) for row in rp["launches"]} == {
+        (scene, mode)
+        for scene in ("walk", "step-up")
+        for mode in ("viewer", "headless")
+    }
+    assert all("--scenario " + row["scenario"] in row["run"] for row in rp["launches"])
+    cli.main(
+        ["playground", "info", "microduck-basketball", "--no-cache-check", "--json"]
+    )
+    ball = json.loads(capsys.readouterr().out)["playground"]
+    assert ball == catalog["microduck-basketball"]
+    modes = {r["mode"]: r for r in ball["launches"]}
+    assert "mjlab" in modes["headless"]["dependencies"]
+    assert "motion_lab" not in modes["headless"]["downloads"]
+    assert "motion_lab" in modes["viewer"]["downloads"]
+    assert modes["viewer"]["prepare"][-1].endswith("motion_lab --prepare-assets")
+    for row in catalog["microduck-jump"]["launches"]:
+        assert "--checkpoint" in row["run"]
+        assert "onnx" not in row["downloads"] and "fallback_onnx" in row["downloads"]
+
+
 def test_playground_list_ready_invokes_cache_probe(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -279,20 +321,17 @@ def test_playground_prepare_forwards_selection_and_requires_target(
             self.robot_id = robot_id
             self.policy_id = policy_id
 
-        def prepare(
-            self,
-            *,
-            cache_dir: Path | None = None,
-            revision: str | None = None,
-            offline: bool = False,
+        def prepare_playground(
+            self, options: PlaygroundRunOptions
         ) -> PreparedArtifacts:
+            cache_dir = options.cache_dir
             calls.append(
                 {
                     "robot_id": self.robot_id,
                     "policy_id": self.policy_id,
                     "cache_dir": cache_dir,
-                    "revision": revision,
-                    "offline": offline,
+                    "revision": options.revision,
+                    "offline": options.offline,
                 }
             )
             return PreparedArtifacts(
@@ -346,6 +385,7 @@ def test_playground_run_forwards_options_and_validates_conflicts(
     captured: dict[str, Any] = {}
 
     def fake_run_playground(**kwargs: Any) -> PlaygroundResult:
+        print("simulator startup")
         captured.update(kwargs)
         return PlaygroundResult(
             policy_id="g1-flat-ppo-newton",
@@ -448,6 +488,7 @@ class RejectRuntimeImports(importlib.abc.MetaPathFinder):
             fullname == "torch"
             or fullname.startswith("dexsim")
             or fullname.startswith("embodichain.lab")
+            or fullname.startswith("embodichain.extensions.playground")
             or fullname.startswith("embodichain.data")
             or (
                 fullname.startswith("embodichain.extensions.models.policy.")

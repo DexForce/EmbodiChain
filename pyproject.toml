@@ -1,6 +1,6 @@
 [build-system]
 # setup.py supplies SDK package discovery and resources.
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 
@@ -8,6 +8,8 @@ build-backend = "setuptools.build_meta"
 name = "embodichain"
 description = "Generative Simulation and Model Learning for Physical AI"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 authors = [ { name = "EmbodiChain Developers" } ]
 requires-python = ">=3.11"
 dynamic = ["version"]
@@ -83,6 +85,7 @@ rigidformer = [
   "trimesh>=4.9",
 ]
 policy-deploy = [
+  "colorama>=0.4.6",
   "embodichain-extensions",
   # ORT 1.27+ defaults to CUDA 13; EmbodiChain's supported stack uses CUDA 12.
   "onnxruntime-gpu>=1.20,<1.27",
@@ -140,7 +143,6 @@ version = { file = ["VERSION"] }
 
 [tool.setuptools]
 include-package-data = false
-license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 
 [tool.black]
 
