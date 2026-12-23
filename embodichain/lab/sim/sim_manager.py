@@ -2958,13 +2958,13 @@ class SimulationManager:
     ) -> Any:
         """Bind Gaussian visuals (or cameras only) for differentiable CUDA capture.
 
-        Wraps DexSim 0.7.0+'s ``Scene.bind_gaussian_capture()`` so callers can
+        Wraps DexSim's ``Scene.bind_gaussian_capture()`` so callers can
         pass EmbodiChain :class:`VisualObject` facades (or their UIDs) directly
         instead of looking up internal native handles. Synchronizes staged
         visual transforms before creating the binding.
 
         .. attention::
-            Differentiable capture requires DexSim 0.7.0+ with CUDA PyTorch and
+            Differentiable capture requires a supporting DexSim build with CUDA PyTorch and
             ``GaussianRenderCfg(enabled=True, approach="splatting")``. Pass
             ``targets=()`` for camera-only optimization.
 
@@ -3021,7 +3021,7 @@ class SimulationManager:
     ) -> Any:
         """Bind Gaussian-only visual roots for differentiable pose fitting.
 
-        Wraps DexSim 0.7.0+'s ``Scene.bind_gaussian_poses()``. Use the returned
+        Wraps DexSim's ``Scene.bind_gaussian_poses()``. Use the returned
         binding's ``capture(...)`` during optimization and
         ``apply_object_poses(...)`` to publish fitted detached transforms.
         For managed :class:`VisualObject` targets, ``apply_object_poses(...)``

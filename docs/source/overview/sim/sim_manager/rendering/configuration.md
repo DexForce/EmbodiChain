@@ -142,8 +142,8 @@ the window and `optix` for offscreen targets. For RTX approaches
 (`"hybrid_ray_tracing"` / `"ray_tracing"`), the preset selects FastRT with
 `off` window denoising and `dlss` offscreen Ray Reconstruction; RTX approaches
 require flat uncompressed `.ply` assets with `lod_mode="disabled"`, reject
-standalone NRD, and reject `optix` on Hybrid. On DexSim 0.7.0+, native USD
-Gaussian references work on Hybrid, FastRT, and OfflineRT with Default physics.
+standalone NRD, and reject `optix` on Hybrid. Native USD Gaussian
+references work on Hybrid, FastRT, and OfflineRT with Default physics.
 
 For display-referred captures such as SuperSplat or Inria PLYs, set
 `gaussian.apply_display_srgb: false` to avoid a second sRGB transfer. The

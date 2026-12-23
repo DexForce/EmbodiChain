@@ -573,7 +573,7 @@ python -m scripts.benchmark.rl.differentiable_rl \
 ```
 
 Reference measurements on an NVIDIA GeForce RTX 5090 (CUDA 13.0, PyTorch 2.11,
-DexSim `0.7.0`, `num_envs=64`, `249,856` environment steps, 32 deterministic
+`num_envs=64`, `249,856` environment steps, 32 deterministic
 evaluation episodes at `eval_seed=777`, `seed=0`):
 
 | Task | Algorithm | Wall (s) | SPS | CG Speedup | Nominal Return (`latest` / `best`) | Nominal Success (`latest` / `best`) | Peak VRAM (MB) |

@@ -146,8 +146,7 @@ Graph capture) supports three explicit differentiable paths through
 
 3. **Functional neural dynamics (`env.differentiation.mode: ndm`)** with a
    functional effort provider such as NeRD (`num_substeps=1`,
-   `collision_cfg=None`, `joint_f` inputs), supported on the pinned DexSim
-   `0.7.0` build.
+   `collision_cfg=None`, `joint_f` inputs).
 
 Managed functional training runs on headless `NoRender` isolated scenes
 (`arena_collision_policy="isolated"`, `Scene.functional_step(..., publish=False)`)

@@ -41,17 +41,17 @@ Enable Gaussian rendering before World creation with
 | Capability | Configuration | What it delivers |
 | --- | --- | --- |
 | Fast Gaussian + mesh rasterization | `approach="splatting"`, `shading_mode="captured_sh"` (default) | Hybrid + OptiX offscreen denoising; supports `.ply`, `.gsq`, optional `.dgslod`, and per-camera `"depth"` / `"radial"` sort modes. |
-| Ray-traced Gaussian–mesh relighting & reflections | `approach="hybrid_ray_tracing"` or `"ray_tracing"` with `shading_mode="approximate_lambert"` | FastRT + DLSS Ray Reconstruction, dynamic shadows, secondary reflections, and optional `indirect_lighting_enabled=True` (DexSim 0.7.0+). |
-| Multimodal sensor outputs | `CameraCfg` with `enable_rgb`, `enable_depth`, `enable_normal`, `enable_mask` | Pinhole RGB, cumulative-opacity view-Z depth (`depth_opacity_threshold`), world-space normals, and Entity ID masks matching `get_render_ids()` (DexSim 0.7.0+). |
+| Ray-traced Gaussian–mesh relighting & reflections | `approach="hybrid_ray_tracing"` or `"ray_tracing"` with `shading_mode="approximate_lambert"` | FastRT + DLSS Ray Reconstruction, dynamic shadows, secondary reflections, and optional `indirect_lighting_enabled=True`. |
+| Multimodal sensor outputs | `CameraCfg` with `enable_rgb`, `enable_depth`, `enable_normal`, `enable_mask` | Pinhole RGB, cumulative-opacity view-Z depth (`depth_opacity_threshold`), world-space normals, and Entity ID masks matching `get_render_ids()`. |
 | Per-environment appearance variation | `set_gaussian_visual_state()` or immutable `point_opacities` / `sh_coefficients` variants | Per-arena `color_gain`, `opacity_gain`, uniform `scale`, and `visible` toggles sharing source point buffers across environments. |
-| Differentiable CUDA capture | `sim.bind_gaussian_capture()` / `sim.bind_gaussian_poses()` | PyTorch autograd through `approach="splatting"` rendering on physics-free `VisualObject` targets (DexSim 0.7.0+). |
+| Differentiable CUDA capture | `sim.bind_gaussian_capture()` / `sim.bind_gaussian_poses()` | PyTorch autograd through `approach="splatting"` rendering on physics-free `VisualObject` targets. |
 
 ## Prerequisites and limitations
 
 - **Runtime & hardware**: Requires a qualified DexSim build with Gaussian
-  composition enabled (DexSim 0.7.0+ for RTX relighting, normals, Entity ID
-  masks, per-camera sort modes, and differentiable CUDA capture) and a
-  supported NVIDIA GPU. FFmpeg is needed for video export.
+  composition enabled (including RTX relighting, normals, Entity ID masks,
+  per-camera sort modes, and differentiable CUDA capture) and a supported
+  NVIDIA GPU. FFmpeg is needed for video export.
 - **Physics backend**: Use **Default physics** (`DefaultPhysicsCfg`) for
   USD-authored Gaussian references and for Gaussian replacements on physical
   objects. Render-only `VisualObjectCfg` with explicit `GaussianSplatCfg`
@@ -88,8 +88,7 @@ embodichain run-task \
 
 ### 2. Self-contained 4-panel rendering & differentiable capture showcase
 
-Generates procedural 3DGS assets (no external downloads required) on DexSim
-0.7.0+:
+Generates procedural 3DGS assets (no external downloads required):
 
 ```bash
 python examples/sim/gaussian_rendering_showcase.py --output outputs/gaussian_showcase

@@ -35,7 +35,7 @@ Pick the entry point that matches where gradients must flow:
 | Backpropagate through joint drives, frictional contacts, and physics parameters | `DifferentiableEnv` (`mode: dynamics`) + `DifferentiableTrainer` (`APG` / `APGActorCritic`) | CUDA + DexUni `pure_mujoco` analytic adjoint | {doc}`/overview/rl/model_based` |
 | Optimize worst-case physical parameters alongside policy updates | `Grad-AdvDR` over bounded `env.differentiation.params` | CUDA + DexUni `pure_mujoco` analytic adjoint | {doc}`/overview/rl/adversarial_dr` |
 | Train with analytic gradients through a learned dynamics model | `DifferentiableEnv` (`mode: ndm`) or lightweight `learning_env` (`MotionModelEnv` / `NeRDTransition`) | PyTorch GPU/CPU with exported dynamics model | {doc}`/overview/rl/model_based` |
-| Fit object pose or appearance gains from rendered images | `SimulationManager.bind_gaussian_capture()` / `bind_gaussian_poses()` | CUDA + DexSim 0.7.0+ (`approach="splatting"`) | {doc}`gaussian_splatting` |
+| Fit object pose or appearance gains from rendered images | `SimulationManager.bind_gaussian_capture()` / `bind_gaussian_poses()` | CUDA + DexSim (`approach="splatting"`) | {doc}`gaussian_splatting` |
 
 ## Prerequisites and limitations
 

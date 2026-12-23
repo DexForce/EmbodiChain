@@ -57,7 +57,7 @@ supports, and third-person/wrist RGB cameras.
 Use `embodichain run-example gym/gaussian_pick_place/run --scene office`.
 
 The [Gaussian rendering capability showcase](sim/gaussian_rendering_showcase.py)
-demonstrates DexSim 0.7.0+ 3DGS features through EmbodiChain's public APIs using
+demonstrates 3DGS features through EmbodiChain's public APIs using
 self-contained procedural 3DGS assets: `splatting` / `hybrid_ray_tracing` /
 `ray_tracing` approaches with `approximate_lambert` relighting and mirror
 reflections, world-space `normal` and Entity ID `mask` outputs,
