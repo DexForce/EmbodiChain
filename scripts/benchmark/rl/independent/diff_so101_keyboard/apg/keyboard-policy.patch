@@ -1,0 +1,344 @@
+--- /dev/null
++++ b/keyboard_features.py
+@@ -0,0 +1,137 @@
++# ----------------------------------------------------------------------------
++# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++# ----------------------------------------------------------------------------
++"""Provide actor and critic features derived solely from SO-101 policy inputs."""
++
++from __future__ import annotations
++
++from pathlib import Path
++from xml.etree import ElementTree
++
++import numpy as np
++import torch
++from torch import nn
++from torch.nn import functional as F
++
++__all__ = ["KeyFeatures"]
++_LINKS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll")
++_OBSERVATIONS = 10 * 108 + 18 + 108 * 3
++
++
++def _origins(path: Path) -> torch.Tensor:
++    joints = {j.get("name"): j for j in ElementTree.parse(path).getroot().iter("joint")}
++    transforms = []
++    for name in _LINKS:
++        joint = joints[name]
++        assert np.array_equal(
++            np.fromstring(joint.find("axis").attrib["xyz"], sep=" "), [0, 0, 1]
++        )
++        origin = joint.find("origin").attrib
++        roll, pitch, yaw = np.fromstring(origin["rpy"], sep=" ")
++        cr, cp, cy = np.cos([roll, pitch, yaw])
++        sr, sp, sy = np.sin([roll, pitch, yaw])
++        t = np.eye(4)
++        t[:3, :3] = [
++            [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
++            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
++            [-sp, cp * sr, cp * cr],
++        ]
++        t[:3, 3] = np.fromstring(origin["xyz"], sep=" ")
++        transforms.append(t)
++    return torch.as_tensor(np.stack(transforms), dtype=torch.float32)
++
++
++class KeyFeatures(nn.Module):
++    """Encode the next edit relative to the fixed tip using the public observation."""
++
++    size = 46
++
++    def __init__(self, assets: Path) -> None:
++        super().__init__()
++        self.register_buffer("origins", _origins(assets / "so101.urdf"))
++        self.register_buffer(
++            "fixed_tip", torch.tensor([-0.0079, -0.000218121, -0.0981274, 1.0])
++        )
++        with np.load(assets / "keyboards.npz") as db:
++            self.backspace = int(db["backspace"])
++
++    def _geometry(self, q: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
++        angles = q[:, :5]
++        c, s = angles.cos(), angles.sin()
++        z, o = torch.zeros_like(c), torch.ones_like(c)
++        rotations = torch.stack(
++            (c, -s, z, z, s, c, z, z, z, z, o, z, z, z, z, o), -1
++        ).view(-1, 5, 4, 4)
++        local = self.origins.unsqueeze(0) @ rotations
++        frames = [local[:, 0]]
++        for j in range(1, 5):
++            frames.append(frames[-1] @ local[:, j])
++        tip = (frames[-1] @ self.fixed_tip)[:, :3]
++        links = torch.stack(frames, 1)
++        jac = torch.linalg.cross(
++            links[:, :, :3, 2], tip[:, None] - links[:, :, :3, 3], dim=-1
++        )
++        return tip, jac
++
++    def _target(
++        self, x: torch.Tensor
++    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
++        words = x[:, :1080].reshape(-1, 10, 108)
++        wanted, typed = words[:, :5], words[:, 5:]
++        common = (wanted * typed).sum(-1).cumprod(-1).sum(-1, keepdim=True)
++        remove = typed.sum((1, 2))[:, None] - common
++        remaining = wanted.sum((1, 2))[:, None] - common
++        first = wanted.gather(
++            1, common.long().clamp_max(4)[..., None].expand(-1, 1, 108)
++        )[:, 0]
++        index = torch.where(remove > 0, self.backspace, first.argmax(-1, keepdim=True))
++        keys = x[:, 1098:].reshape(-1, 108, 3)
++        goal = keys.gather(1, index[..., None].expand(-1, 1, 3))[:, 0]
++        # Widely separated keys across the board provide a surface normal.
++        normal = F.normalize(
++            torch.linalg.cross(
++                keys[:, 61] - keys[:, 107], keys[:, 53] - keys[:, 107], dim=-1
++            ),
++            dim=-1,
++        )
++        return goal, normal, torch.cat((remove, remaining), 1)
++
++    def forward(self, obs: torch.Tensor) -> torch.Tensor:
++        """Extract geometry and text features without producing any action."""
++        x = obs.reshape(-1, _OBSERVATIONS)
++        action, q, velocity = x[:, 1080:1098].split(6, dim=1)
++        tip, jac = self._geometry(q)
++        goal, normal, edits = self._target(x)
++        delta = goal - tip
++        vertical = (normal * delta).sum(1, keepdim=True)
++        lateral = delta - vertical * normal
++        # Combine centimetre and millimetre scales to resolve key travel.
++        relative = torch.cat((delta, lateral), 1)
++        features = torch.cat(
++            (
++                action,
++                q,
++                velocity * 0.2,
++                normal,
++                edits * 0.2,
++                torch.tanh(25 * relative),
++                torch.tanh(125 * relative),
++                (jac * normal[:, None]).sum(-1) * 3.0,
++                (jac * torch.tanh(50 * delta)[:, None]).sum(-1) * 3.0,
++                torch.tanh(100 * vertical),
++            ),
++            1,
++        )
++        return features.reshape(*obs.shape[:-1], self.size)
+--- /dev/null
++++ b/keyboard_policy.py
+@@ -0,0 +1,201 @@
++# ----------------------------------------------------------------------------
++# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#     http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++# ----------------------------------------------------------------------------
++"""Register a task-specific encoder without modifying the training algorithm or task."""
++
++from __future__ import annotations
++import runpy, sys
++from pathlib import Path
++import numpy as np
++import torch
++from typing import Any
++from torch import nn
++from keyboard_features import KeyFeatures
++from embodichain.learning.models import build_mlp_from_cfg
++from embodichain.learning.rl.policies.actor_critic import ActorCritic
++from embodichain.learning.rl.policies.registry import register_policy
++
++__all__ = ["register"]
++_B = Path(__file__).resolve().parent
++
++_ASSETS = (
++    _B
++    / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/diff_so101_keyboard"
++)
++
++
++_NAME = "so101_contact_pose"
++
++
++def _project(j: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
++    """Map a learned Cartesian change to joint deltas. j has shape (B,5,3)."""
++    # Use double precision for the small solve near singular poses.
++    dtype = u.dtype
++    j, u = j.double(), u.double()
++    m = j.transpose(1, 2) @ j + (0.010**2) * torch.eye(
++        3, device=u.device, dtype=u.dtype
++    )
++    # Three-row cofactor solve keeps many small systems on the device.
++    a, b, c = m.unbind(1)
++    adj = torch.stack(
++        [torch.linalg.cross(b, c), torch.linalg.cross(c, a), torch.linalg.cross(a, b)],
++        1,
++    )
++    solution = (adj @ u[..., None]) / (a * adj[:, 0]).sum(-1)[:, None, None]
++    return (j @ solution).squeeze(-1).to(dtype)
++
++
++class _Actor(nn.Module):
++    def __init__(self, net: nn.Module) -> None:
++        super().__init__()
++        self.features = KeyFeatures(_ASSETS)
++        self.net = net
++        # Distances from the centroid identify the keyboard geometry without
++        # requiring a layout ID. Use the same public asset set as the task.
++        with np.load(_ASSETS / "keyboards.npz") as db:
++            boards = torch.as_tensor(db["keys"], dtype=torch.float32)
++        centers = boards[:, :, :3]
++        radial = torch.linalg.vector_norm(
++            centers - centers.mean(1, keepdim=True), dim=-1
++        )
++        self.register_buffer("profiles", radial)
++        self.register_buffer("tops", boards[:, 0, 9])
++        self.register_buffer("strokes", boards[:, 0, 11:13].mean(1))
++        # First row of exp(A*dt) with dt=40 ms and A containing the task
++        # drive damping, stiffness and rotor inertia. Linearize each drive
++        # separately. The actual simulator retains the full coupled dynamics.
++        self.register_buffer(
++            "gain", torch.tensor([0.30150, 0.46374, 0.26366, 0.27228, 0.39018])
++        )
++        self.register_buffer(
++            "drift", torch.tensor([0.01449, 0.00699, 0.03015, 0.00961, 0.01261])
++        )
++
++    def forward(self, obs: torch.Tensor) -> torch.Tensor:
++        """Predict travel, lift, cross-track correction, wrist and grip commands."""
++        x = obs.reshape(-1, 1422)
++        last, q, v = x[:, 1080:1098].split(6, 1)
++        tip, j = self.features._geometry(q)
++        goal, normal, edits = self.features._target(x)
++        delta = goal - tip
++        z = (delta * normal).sum(1, keepdim=True)
++        xy = delta - z * normal
++        r = (xy.square().sum(1, keepdim=True) + 0.004**2).sqrt()
++        direction = xy / r
++        side = torch.linalg.cross(normal, direction)
++        vel = (v[:, :5, None] * j).sum(1)
++        # Both inputs refer to the observed key tops. No key states or simulator
++        # contact events outside the public observation are supplied.
++        keys = x[:, 1098:].reshape(-1, 108, 3)
++        h = ((goal - keys.mean(1)) * normal).sum(1, keepdim=True)
++        f = torch.cat(
++            (
++                q,
++                0.2 * v,
++                0.3 * last,
++                normal,
++                edits * 0.2,
++                torch.tanh(80 * (z + 0.008)),
++                torch.tanh(25 * r),
++                torch.tanh(125 * r),
++                torch.tanh(350 * h),
++                torch.tanh(vel * 4),
++                5 * (vel * normal).sum(1, keepdim=True),
++                5 * (vel * direction).sum(1, keepdim=True),
++                2 * delta,
++                3 * (j * normal[:, None]).sum(-1),
++                3 * (j * direction[:, None]).sum(-1),
++            ),
++            1,
++        )
++        raw = self.net(f).tanh()
++        # Learn a height relative to the observed key plane instead of
++        # integrating an unbounded vertical velocity. Learn how much lateral
++        # error to close, with lower movement near the key axis.
++        # The neutral key centres are coplanar. Express vertical travel relative
++        # to that plane, so a key moving down cannot drag the height target down.
++        separation = xy.square().sum(1, keepdim=True)
++        radial = torch.linalg.vector_norm(keys - keys.mean(1, keepdim=True), dim=-1)
++        residual = radial[:, None] - self.profiles[None]
++        # Restrict the influence of an individual displaced key by capping
++        # its radial error before matching the 108 observed positions.
++        slot = residual.square().clamp_max(0.00015**2).sum(-1).argmin(1)
++        level = self.strokes[slot, None]
++        surface = self.tops[slot, None] + 0.005
++        far = separation.square() / (separation.square() + 0.012**4)
++        depression = torch.sigmoid(10000.0 * (level - h - 0.0001))
++        bump = far + (1.0 - far) * depression
++        height = (
++            surface
++            + level
++            - 0.00235
++            + 0.0036 * raw[:, 1:2]
++            + (0.014 + 0.006 * raw[:, 2:3]) * bump
++        )
++        deck = z - h
++        clear = torch.sigmoid(500 * (-deck - 0.013))
++        lateral = 0.017 * (1 + 0.53 * raw[:, 0:1]) * torch.tanh(31 * r)
++        motion = (
++            direction * lateral * (1.0 - 0.94 * far * (1.0 - clear))
++            + 0.010 * normal * torch.tanh((deck + height) / 0.021)
++            + 0.0009 * side * raw[:, 2:3]
++            - (j * (self.drift * v[:, :5])[..., None]).sum(1)
++        )
++        joint = _project(j * self.gain[None, :, None], motion) / 0.02
++        correction = torch.nn.functional.pad(0.17 * raw[:, 3:5], (3, 0))
++        return torch.cat(
++            [
++                (joint + correction)
++                / (1.0 + ((joint + correction) / 4).pow(6).sum(-1, keepdim=True)).pow(
++                    1 / 6
++                ),
++                # Minimize side contacts by keeping the moving jaw near the
++                # closed end of the URDF range. Learn the final gap.
++                2.0 * torch.tanh(24.0 * (-0.159 - q[:, 5:6]) + 0.32 * raw[:, 5:6]),
++            ],
++            1,
++        ).reshape(*obs.shape[:-1], 6)
++
++
++class _Arm(ActorCritic):
++    @classmethod
++    def from_config(
++        cls, c: dict[str, Any], obs_space: Any, action_space: Any, device: torch.device
++    ) -> ActorCritic:
++        assert obs_space.shape[-1] == 1422 and action_space.shape[-1] == 6
++        assert not c.get("actor_obs_normalization") and not c.get(
++            "critic_obs_normalization"
++        )
++        return cls(
++            obs_dim=1422,
++            action_dim=6,
++            device=device,
++            actor=_Actor(build_mlp_from_cfg(c["cfg"]["actor"], 45, 6)),
++            critic=nn.Sequential(
++                KeyFeatures(_ASSETS), build_mlp_from_cfg(c["cfg"]["critic"], 46, 1)
++            ),
++            initial_action_std=c["initial_action_std"],
++        )
++
++
++def register() -> None:
++    """Register the workspace policy."""
++    register_policy(_NAME, _Arm)
++
++
++if __name__ == "__main__":
++    register()
++    assert sys.argv[1] == "--config" and len(sys.argv) == 3
++    runpy.run_module("embodichain.learning.rl.train", run_name="__main__")
