@@ -253,9 +253,16 @@ motions and robot assets are acquired separately. First [prepare the local
 H1 library](#retarget-the-g1-library-to-dexforce-h1). Keep the same
 `EMBODICHAIN_DATA_ROOT` across commands.
 
-Use the published ONNX actor for a CPU inference check. Its PyTorch bundle
-lacks the deployment identity required by the training evaluator. For
-closed-loop evaluation, use a snapshot from [H1 training](#train-and-evaluate-dexforce-h1).
+Run the registered PyTorch policy in a closed loop on a GPU. The catalog
+selects the physical deployment and the actor's measured-position input.
+
+```bash
+embodichain eval-policy --pretrained dexforce-h1-motion-rwm-dexuni --control-steps 250
+```
+
+For checkpoints from [H1 training](#train-and-evaluate-dexforce-h1), use
+`evaluate_online.py` with the saved deployment. To check the published ONNX
+actor offline on a CPU, run the following commands.
 
 ```bash
 embodichain run-example learning/motion_tracking/download_pretrained.py \
@@ -297,7 +304,7 @@ training, rewards and evaluation continue to use the full state.
 The evaluator reads the observation mode saved during training. For compact
 runs, it selects the EMA actor from `latest.pt` after the first policy update.
 Numbered snapshots and `last.pt` store that actor directly. The published
-H1 ONNX policy requires robot position. Matching tensor sizes alone cannot
+G1 SuperMimic and H1 policies require robot position. Matching tensor sizes alone cannot
 identify the mode.
 
 Both robots accept `future_offsets` and `align_body_velocity_heading` in the
@@ -767,6 +774,8 @@ contains actor, critic and world-model weights, normalization statistics, portab
 configuration and evaluation results. The download record stores its immutable
 revision and checkpoint path. Checkpoint loading uses `weights_only=True`.
 
+To run the published actor with its registered deployment, use
+`embodichain playground run g1-supermimic --headless --control-steps 250`.
 Use the downloaded dynamics weights for the fixed-world-model workflow below.
 For policy evaluation and replay, use a self-contained snapshot from
 [the current training run](#evaluate-the-policy-in-simulation).

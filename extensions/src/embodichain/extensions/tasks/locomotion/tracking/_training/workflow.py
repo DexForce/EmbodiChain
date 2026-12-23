@@ -217,6 +217,11 @@ def evaluate_checkpoint(
             Path(tmp) / "evaluation.json",
             max_steps=steps,
             num_envs=args.num_envs,
+            reference_policy=(
+                pretrained["model_id"]
+                if pretrained
+                else getattr(args, "reference_policy", None)
+            ),
         )
         if pretrained is not None:
             report["pretrained"] = dict(pretrained)

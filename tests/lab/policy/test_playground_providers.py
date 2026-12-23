@@ -120,6 +120,7 @@ def test_all_official_providers_resolve_and_report_cold_status(
     """Every official catalog policy resolves its generic runtime provider cleanly."""
     expected_types = {
         "g1-flat-ppo-newton": RLBundleProvider,
+        "g1-supermimic": MotionPolicyProvider,
         "anymal-c-newton-velocity": MotionPolicyProvider,
         "rp1-partymimic-sparse5": MotionPolicyProvider,
         "microduck-roulade": MotionPolicyProvider,
@@ -239,6 +240,93 @@ def test_microduck_motion_lab_covers_releases_and_frames_the_prop() -> None:
     # The optical axis must stay below the robot's torso to frame its support.
     assert np.all((targets[:, 2] > 0.1) & (targets[:, 2] < root[:, 2]))
     assert np.all(eyes[:, 2] > targets[:, 2]) and focal > 0
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
+    official_registries: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    override: bool,
+) -> None:
+    """A step cap on motion evaluation must not select the velocity controller."""
+    from embodichain.learning.rl.policy_evaluation import cli as eval_cli
+
+    composed = _fake_composed("dexforce-h1-motion-rwm-dexuni", tmp_path)
+    clips = [{"name": "dance1_subject1", "alive_frames": 251}]
+
+    def evaluate(args: Any) -> Path:
+        assert args.control_steps == 250 and args.command is None
+        assert args.reference_policy == (
+            None if override else composed.policy_spec.policy_id
+        )
+        report = tmp_path / "evaluation.json"
+        report.write_text(json.dumps({"clips": clips, "metrics": {"coverage": 0.04}}))
+        return report
+
+    monkeypatch.setattr(eval_cli, "run", evaluate)
+    session = RLBundleProvider().create_playground_session(
+        composed,
+        artifacts=PreparedArtifacts(
+            cache_dir=tmp_path,
+            paths={"run_dir": tmp_path},
+            metadata={"model_id": composed.policy_spec.policy_id},
+        ),
+        options=PlaygroundRunOptions(
+            headless=True,
+            control_steps=250,
+            checkpoint_override=tmp_path / "local.pt" if override else None,
+        ),
+    )
+    with session:
+        result = session.run()
+    assert result.episodes == tuple(clips)
+    assert result.metrics["coverage"] == 0.04
+    assert result.control_steps is None
+
+
+def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The G1 export has no run manifest and must reach the per-clip evaluator."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+        runner,
+    )
+
+    composed = _fake_composed("g1-supermimic", tmp_path)
+    provider = resolve_policy_provider(composed.policy_spec)
+    weights = tmp_path / "weights.pt"
+    clips = [{"clip": "walk1_subject1", "steps": 250}]
+
+    def evaluate(
+        checkpoint: Path,
+        output: Path,
+        *,
+        max_steps: int,
+        num_envs: int | None,
+        reference_policy: str,
+    ) -> dict[str, Any]:
+        assert checkpoint == weights and max_steps == 250
+        assert num_envs is None and reference_policy == "g1-supermimic"
+        metadata = output.with_name("metadata.json")
+        metadata.write_text("{}")
+        return {
+            "clips": clips,
+            "environment_metadata": metadata.name,
+            "metrics": {"invalid": 0},
+        }
+
+    monkeypatch.setattr(runner, "evaluate", evaluate)
+    with provider.create_playground_session(
+        composed,
+        artifacts=PreparedArtifacts(cache_dir=tmp_path, paths={"checkpoint": weights}),
+        options=PlaygroundRunOptions(
+            headless=True, output_dir=tmp_path, control_steps=250
+        ),
+    ) as session:
+        result = session.run()
+    assert result.episodes == tuple(clips)
+    assert result.metrics["invalid"] == 0
 
 
 def test_rl_bundle_provider_capability_and_playground_session(

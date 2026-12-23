@@ -59,7 +59,6 @@ def evaluate(
         if mode == "physics-regression"
         else wp.DeterministicMode.NOT_GUARANTEED
     )
-    training_config = state["config"]["workflow"]
     gym = state["gym_config"]
     options = gym["env"]["extensions"]["motion_tracking"]
     if quaternion_order is not None:
@@ -74,12 +73,16 @@ def evaluate(
     from embodichain.data import get_data_path
     from embodichain.data_pipeline.datasets.motion import MotionLibrary
 
-    _, resolved = _resolve_options(options)
+    profile, resolved = _resolve_options(options)
     source = SceneOptions._from_options(resolved)
     options.update(
         motion_path=source.motion_path, quaternion_order=source.quaternion_order
     )
-    joints = state["identity"]["wm"]["joint_names"]
+    joints = profile.joint_names
+    if "reference_policy" not in state and tuple(
+        state["identity"]["wm"]["joint_names"]
+    ) != tuple(joints):
+        raise ValueError("Checkpoint and deployment joint orders differ")
     motion = MotionLibrary.from_npz(
         get_data_path(options["motion_path"]),
         joints,
@@ -179,13 +182,19 @@ def evaluate(
         counts = measured_steps.tolist()
         result = {
             "identity": {"motion": env.motion.content_digest},
-            "iteration": state["schedule"]["iterations"],
+            "iteration": (
+                None if "reference_policy" in state else state["schedule"]["iterations"]
+            ),
             "kind": "evaluation",
             "mode": mode,
             "environment_metadata": metadata.name,
             "full_horizon": horizon == full_steps,
             "max_steps": max_steps,
-            "training_kind": training_config["kind"],
+            "training_kind": (
+                "inference"
+                if "reference_policy" in state
+                else state["config"]["workflow"]["kind"]
+            ),
             "evaluation": "full-clip physical rollout; fixed reference starts; no observation/action noise",
             "seed": seed,
             "evaluation_dataset": {

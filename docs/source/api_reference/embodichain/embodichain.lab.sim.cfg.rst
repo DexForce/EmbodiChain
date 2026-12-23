@@ -83,6 +83,7 @@ UV seams and render detail.
    CablePhysicsCfg
    CableAttachmentCfg
    RigidObjectGroupCfg
+   BodyRefCfg
    RigidConstraintCfg
    URDFCfg
    ArticulationCfg
@@ -334,6 +335,28 @@ Constructors and ``from_dict()`` accept only the current fields. Surface-element
 properties are grouped under ``attrs.surface_props``. Volume elasticity uses
 ``youngs`` and ``poissons``. Configuration dictionaries serialize this same
 schema; no legacy aliases or field migration are provided.
+
+Fixed constraints
+-----------------
+
+Use :doc:`fixed constraints </tutorial/rigid_constraint>` to join two rigid
+bodies or a rigid object and a robot link. The manager captures the initial
+target and activation state when the scene is prepared.
+
+.. currentmodule:: embodichain.lab.sim.cfg.constraint
+
+.. autosummary::
+
+   BodyRefCfg
+   RigidConstraintCfg
+
+.. autoclass:: BodyRefCfg
+   :members:
+   :no-index:
+
+.. autoclass:: RigidConstraintCfg
+   :members:
+   :no-index:
 
 Cable authoring
 ---------------

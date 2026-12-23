@@ -767,11 +767,13 @@ can select another repository snapshot; named revisions resolve to one commit
 before the index and model are downloaded. That snapshot must use a supported
 model format and an installed task package.
 
-For {ref}`DexForce H1 motion tracking <robot-dexforce-h1>`, use the published
-ONNX actor for offline inference. Its accompanying PyTorch file lacks the
-physical deployment required by the current evaluator. For headless
-evaluation with a control-step cap, use a local run from the
-[motion tracking workflow](#motion-tracking-workflows).
+For {ref}`DexForce H1 motion tracking <robot-dexforce-h1>`, use
+`embodichain eval-policy --pretrained dexforce-h1-motion-rwm-dexuni --control-steps 250`.
+For the published G1 actor, use
+`embodichain playground run g1-supermimic --headless --control-steps 250`.
+Both use the physical deployment and measured-position input declared by the
+policy catalog. A local [motion tracking run](#motion-tracking-workflows)
+uses its own saved deployment and observation settings.
 
 The first run downloads only the selected model bundle, then resolves robot
 assets through the existing asset downloader. Later runs reuse downloaded

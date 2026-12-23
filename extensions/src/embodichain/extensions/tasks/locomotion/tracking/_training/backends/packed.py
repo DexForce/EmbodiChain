@@ -209,9 +209,13 @@ class PackedBackend:
         gym["num_envs"] = 64 if num_envs is None else num_envs
         env = make_env(gym, seed, evaluation=True)
         try:
-            if any(
+            current = identity(env)
+            if "reference_policy" in state:
+                if state["physics"] != current["physics"]:
+                    raise ValueError("Registered policy and deployment physics differ")
+            elif any(
                 state["identity"][k] != value
-                for k, value in identity(env).items()
+                for k, value in current.items()
                 if k != "motion"
             ):
                 raise ValueError("Checkpoint and deployment physics or controls differ")

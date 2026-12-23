@@ -52,6 +52,7 @@ from embodichain.lab.sim.cfg import (
     RobotCfg,
     RobotPresetCfg,
     RigidObjectCfg,
+    RigidConstraintCfg,
     VisualObjectCfg,
     RigidObjectGroupCfg,
     ArticulationCfg,
@@ -416,6 +417,8 @@ class EmbodiedEnvCfg(EnvCfg):
     """Fixed-count fluids owned by the physical environment component."""
     deformable_object: list[DeformableObjectCfg] = []
     """Volume and surface deformables declared before simulation preparation."""
+    rigid_constraint: list[RigidConstraintCfg] = []
+    """Fixed constraints reserved after endpoints and before scene preparation."""
     deformable_attachment: list[DeformableAttachmentCfg] = []
     """Creation-time body mounts and particle-pair seams between declared assets."""
 
@@ -2019,6 +2022,8 @@ class EmbodiedEnv(BaseEnv):
                     != self._usd_scene_inventory[field]
                 ):
                     raise ValueError(f"USD scene {field} changed since preflight.")
+        for constraint in self.cfg.rigid_constraint:
+            self.sim.add_rigid_constraint(constraint)
         for attachment in self.cfg.deformable_attachment:
             self.sim.add_deformable_attachment(attachment)
         for control in (

@@ -29,7 +29,7 @@ upstream solver does not imply that every asset or operation exposes it here.
 | Rigid objects and articulations | Supported | Supported |
 | Cloth and soft bodies | Unsupported | Supported on GPU |
 | Material-point volumes | Unsupported | {doc}`Supported on CUDA with DexUni <newton/material_points>` |
-| Manager rigid constraints | Supported | Unsupported |
+| Manager rigid constraints | Native fixed joints | {doc}`Fixed welds </tutorial/rigid_constraint>` within composed DexUni's dynamic MuJoCo partition |
 | Camera and stereo camera | Supported | Supported |
 | `ContactSensor` | Supported on CPU and GPU | Solver/device dependent |
 | Differentiable simulation | Unsupported | CUDA DexUni `pure_mujoco` adjoint (`dynamics`), `semi_implicit` (`kinematics`), or functional `ndm` providers |

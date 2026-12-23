@@ -184,3 +184,19 @@ def test_custom_mode_apply_invokes_functor_with_env_ids(monkeypatch):
 
     env.sim.create_rigid_constraint.assert_called_once()
     assert env.sim.create_rigid_constraint.call_args.kwargs["env_ids"] is env_ids
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_named_event_uses_declared_constraint(configured: bool) -> None:
+    """The same event can capture a fresh grasp or restore an authored joint."""
+    env, _, _ = _make_env()
+    weld = MagicMock()
+    weld.cfg.local_frame_b = np.eye(4) if configured else None
+    env.sim.rigid_constraints = {"weld": weld}
+    cfg = _AttachEventsCfg()
+    cfg.attach.params = {"name": "weld"}
+    manager = EventManager(cfg=cfg, env=env)
+    ids = torch.tensor([2, 0])
+    manager.apply(mode="attach", env_ids=ids)
+    (weld.enable if configured else weld.attach).assert_called_once_with(ids)
+    env.sim.create_rigid_constraint.assert_not_called()

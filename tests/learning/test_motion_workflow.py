@@ -388,9 +388,7 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
         rollout,
         runner,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
-        SCHEMA,
-    )
+    from embodichain.policy_registry import get_policy_spec
     from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
 
     model_id = "dexforce-h1-motion-rwm-dexuni"
@@ -401,22 +399,11 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     run.mkdir()
     checkpoint = run / "checkpoint.pt"
     recipe = load_config(f"{_ROOT}/motion_tracking/agents/model_based_full.h1.yaml")
-    torch.save(
-        dict(
-            schema=SCHEMA,
-            gym_config=load_config(recipe["trainer"]["gym_config"]),
-            purpose="evaluation",
-            config=recipe,
-            identity={"observation": {"reference_displacement": True}},
-            policy={},
-        ),
-        checkpoint,
-    )
-    monkeypatch.setattr(
-        packed_runtime,
-        "identity",
-        lambda env: {"observation": {"reference_displacement": True}},
-    )
+    # The registered export supplies only the actor and critic. The catalog owns
+    # the deployment and the physical calibration used to interpret these weights.
+    torch.save({"policy": {}}, checkpoint)
+    physics = get_policy_spec(model_id).provider_config["motion_inference"]["physics"]
+    monkeypatch.setattr(packed_runtime, "identity", lambda env: {"physics": physics})
     train = run / "train.json"
     train.write_text(json.dumps(recipe))
     write_run_manifest(run, train_config=train, latest_checkpoint=checkpoint)
@@ -426,9 +413,14 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
         return run, source
 
     monkeypatch.setattr(policy_assets, "download_pretrained_policy", download)
-    monkeypatch.setattr(
-        packed_runtime, "make_env", lambda *a, **kw: SimpleNamespace(close=lambda: None)
-    )
+
+    def make_env(gym, seed, *, evaluation):
+        options = gym["env"]["extensions"]["motion_tracking"]
+        assert evaluation and options["state_layout"] == "packed"
+        assert not options["reference_displacement"]
+        return SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(packed_runtime, "make_env", make_env)
     monkeypatch.setattr(
         rollout, "load_policy", lambda env, weights: SimpleNamespace(actor=weights)
     )
@@ -450,7 +442,12 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     result = json.loads(policy_cli.run(args).read_text())
     assert result["pretrained"] == source
     assert result["cap"] == 251 and not result["full_horizon"]
-    torch.save({"policy": {}}, checkpoint)
+    assert result["reference_policy"] == model_id
+    monkeypatch.setattr(
+        packed_runtime, "identity", lambda env: {"physics": "different"}
+    )
+    with pytest.raises(ValueError, match="physics differ"):
+        policy_cli.run(args)
     with pytest.raises(ValueError, match="self-contained"):
         runner.evaluate(checkpoint, tmp_path / "invalid.json")
 

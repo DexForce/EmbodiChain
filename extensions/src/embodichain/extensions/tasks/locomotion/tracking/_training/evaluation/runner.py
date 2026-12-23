@@ -62,6 +62,27 @@ def _load_evaluation_state(checkpoint: Path) -> dict:
     return state
 
 
+def _registered_actor(checkpoint: Path, policy_id: str) -> dict:
+    """Pair published actor weights with the deployment declared by their provider."""
+    from embodichain.policy_registry import get_policy_spec
+    from embodichain.utils.utility import load_config
+    from ..config import deployment
+
+    provider = get_policy_spec(policy_id).provider_config
+    inference = provider["motion_inference"]
+    gym = deployment(load_config(provider["train_config"]))
+    _deployment_options(gym)["reference_displacement"] = inference[
+        "reference_displacement"
+    ]
+    weights = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
+    return dict(
+        policy=weights["policy"],
+        gym_config=gym,
+        reference_policy=policy_id,
+        physics=inference.get("physics"),
+    )
+
+
 def evaluate(
     checkpoint: Path,
     output: Path,
@@ -74,11 +95,16 @@ def evaluate(
     seed: int = 10000,
     mode: str = "quality",
     num_envs: int | None = None,
+    reference_policy: str | None = None,
 ) -> dict[str, Any]:
     """Replay a policy or full checkpoint, with the horizon expressed in control steps."""
     if max_steps is not None and max_steps < 1:
         raise ValueError("--max-steps must be positive")
-    state = _load_evaluation_state(checkpoint)
+    state = (
+        _registered_actor(checkpoint, reference_policy)
+        if reference_policy is not None
+        else _load_evaluation_state(checkpoint)
+    )
     gym = state["gym_config"]
     options = _deployment_options(gym)
     if motion_path is not None:
@@ -99,6 +125,8 @@ def evaluate(
         max_steps=max_steps,
         num_envs=num_envs,
     )
+    if reference_policy is not None:
+        report["reference_policy"] = reference_policy
     report["checkpoint"] = str(checkpoint)
     with checkpoint.open("rb") as stream:
         report["checkpoint_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
