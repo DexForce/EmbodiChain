@@ -311,7 +311,7 @@ def resolve_sim_renderer(
         "declared_renderer": declared,
     }
 
-    if standard_glbs and zup_glbs:
+    if standard_glbs and zup_glbs and declared != "no-render":
         raise ValueError(
             "Environment mixes standard Y-up .glb and pre-baked *-zup.glb collision "
             f"meshes (standard={standard_glbs[:2]}, zup={zup_glbs[:2]}); DexSim cannot "
@@ -319,20 +319,22 @@ def resolve_sim_renderer(
         )
 
     if req != "auto":
-        if req == "no-render" and standard_glbs:
+        if req == "no-render" and standard_glbs and declared != "no-render":
             raise ValueError(
                 "Renderer 'no-render' is incompatible with standard Y-up .glb collision "
                 f"meshes ({standard_glbs[:2]}): DexSim's no-render path skips glTF "
                 "Y-up->Z-up conversion. Use --renderer hybrid or --renderer auto."
             )
-        if req in _NATIVE_RENDERERS and zup_glbs:
+        if req in _NATIVE_RENDERERS and (zup_glbs or declared == "no-render"):
             raise ValueError(
-                f"Renderer {req!r} is incompatible with pre-baked *-zup.glb collision "
-                f"meshes ({zup_glbs[:2]}): DexSim's native glTF importer double-rotates "
-                "them by R_x(+90 deg). Use --renderer no-render or --renderer auto."
+                f"Renderer {req!r} is incompatible with pre-baked Z-up .glb / "
+                "no-render-declared collision meshes: DexSim's native glTF importer "
+                "rotates .glb by R_x(+90 deg). Use --renderer no-render or --renderer auto."
             )
         return req, "cli_override", details
 
+    if declared == "no-render":
+        return "no-render", "env_declared_no_render", details
     if zup_glbs:
         return "no-render", "prebaked_zup_glb_collision", details
     if standard_glbs:
@@ -577,7 +579,14 @@ def stage_workspace(
     if blind_mask:
         try:
             rel_task_dir = selector_path.parent.relative_to(repo_root)
-            masked_paths.append(f"/src/{rel_task_dir.as_posix()}")
+            rel_mask = f"/src/{rel_task_dir.as_posix()}"
+            # Never overlay a nested path inside an already-masked read-only tmpfs parent
+            # (e.g. a selector staged under outputs/ when /src/outputs is already masked).
+            if not any(
+                rel_mask == existing or rel_mask.startswith(existing + "/")
+                for existing in masked_paths
+            ):
+                masked_paths.append(rel_mask)
         except ValueError:
             pass
 
