@@ -36,6 +36,10 @@ from embodichain.utils.config_paths import resolve_config_path
 __all__: list[str] = []
 
 HARNESS_REPO_RELPATH = "embodichain/gen_sim/task_program_agent"
+VALID_RENDERERS = frozenset({"auto", "no-render", "hybrid", "fast-rt", "rt"})
+_NATIVE_RENDERERS = frozenset({"hybrid", "fast-rt", "rt"})
+_GLB_SUFFIXES = (".glb", ".gltf")
+_ZUP_GLB_SUFFIXES = ("-zup.glb", "-zup.gltf")
 
 _IMMUTABLE_INTEGRATION_KEYS = (
     "integration_id",
@@ -78,6 +82,10 @@ class StagedJob:
     physics: str
     masked_paths: tuple[str, ...]
     has_evaluation: bool
+    dev_seed: int = 0
+    dev_verify_seeds: tuple[int, ...] = ()
+    renderer: str = "no-render"
+    renderer_reason: str = "headless_no_glb_collision"
 
 
 def sha256_file(path: Path) -> str:
@@ -206,23 +214,172 @@ def _detect_physics(selector_cfg: Mapping[str, Any], env_cfg: Mapping[str, Any])
     return str(physics)
 
 
+def _extract_declared_renderer(
+    selector_cfg: Mapping[str, Any], env_cfg: Mapping[str, Any]
+) -> str | None:
+    """Return an explicit ``render_cfg.renderer`` from selector/overrides or environment."""
+    candidates: list[Any] = []
+    env_ref = selector_cfg.get("environment")
+    if isinstance(env_ref, Mapping):
+        overrides = env_ref.get("overrides")
+        if isinstance(overrides, Mapping):
+            candidates.append(overrides.get("render_cfg"))
+    candidates.append(selector_cfg.get("render_cfg"))
+    candidates.append(env_cfg.get("render_cfg"))
+    for render_cfg in candidates:
+        if isinstance(render_cfg, Mapping):
+            value = render_cfg.get("renderer")
+            if isinstance(value, str) and value.strip():
+                return value.strip().lower()
+    return None
+
+
+def _collect_collision_glbs(env_cfg: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """Collect collision-bearing ``Mesh`` ``.glb/.gltf`` paths split into ``(standard, zup)``.
+
+    Visual-only meshes listed under ``visuals:`` do not define collision geometry
+    and are intentionally excluded (e.g., primitive collision with Y-up GLB visuals).
+    """
+    standard: list[str] = []
+    zup: list[str] = []
+    sim = env_cfg.get("simulation")
+    if not isinstance(sim, Mapping):
+        return standard, zup
+
+    def _inspect_shape(shape: Any) -> None:
+        if not isinstance(shape, Mapping):
+            return
+        shape_type = str(shape.get("shape_type") or "").strip().lower()
+        fpath = shape.get("fpath")
+        if shape_type == "mesh" and isinstance(fpath, str):
+            low = fpath.strip().lower()
+            if low.endswith(_ZUP_GLB_SUFFIXES):
+                zup.append(fpath)
+            elif low.endswith(_GLB_SUFFIXES):
+                standard.append(fpath)
+        parts = shape.get("parts")
+        if isinstance(parts, list):
+            for part in parts:
+                if isinstance(part, Mapping):
+                    _inspect_shape(part.get("shape"))
+
+    for key in ("background", "rigid_object", "rigid_object_group"):
+        entries = sim.get(key)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                continue
+            _inspect_shape(entry.get("shape"))
+            cfgs = entry.get("rigid_objects")
+            if isinstance(cfgs, Mapping):
+                for sub in cfgs.values():
+                    if isinstance(sub, Mapping):
+                        _inspect_shape(sub.get("shape"))
+    return standard, zup
+
+
+def resolve_sim_renderer(
+    selector_cfg: Mapping[str, Any],
+    env_cfg: Mapping[str, Any],
+    *,
+    override: str | None = "auto",
+    disable_sensor: bool = True,
+) -> tuple[str, str, dict[str, Any]]:
+    """Resolve a DexSim renderer that preserves ``.glb`` collision axis conventions.
+
+    DexSim routes ``.glb`` meshes through Assimp (no Y-up -> Z-up rotation) under
+    ``no-render``, and through its native Vulkan glTF importer (unconditional
+    ``R_x(+90 deg)`` Y-up -> Z-up rotation) under ``hybrid`` / ``fast-rt`` / ``rt``.
+    """
+    req = "auto" if override is None else str(override).strip().lower()
+    if req not in VALID_RENDERERS:
+        raise ValueError(
+            f"Unsupported renderer {override!r}; expected one of {sorted(VALID_RENDERERS)}"
+        )
+
+    effective_env = dict(env_cfg)
+    env_ref = selector_cfg.get("environment")
+    if isinstance(env_ref, Mapping) and isinstance(env_ref.get("overrides"), Mapping):
+        effective_env = _merge_mapping(effective_env, env_ref["overrides"])
+
+    standard_glbs, zup_glbs = _collect_collision_glbs(effective_env)
+    declared = _extract_declared_renderer(selector_cfg, effective_env)
+    details: dict[str, Any] = {
+        "standard_collision_glbs": standard_glbs,
+        "zup_collision_glbs": zup_glbs,
+        "declared_renderer": declared,
+    }
+
+    if standard_glbs and zup_glbs:
+        raise ValueError(
+            "Environment mixes standard Y-up .glb and pre-baked *-zup.glb collision "
+            f"meshes (standard={standard_glbs[:2]}, zup={zup_glbs[:2]}); DexSim cannot "
+            "load both upright under a single renderer."
+        )
+
+    if req != "auto":
+        if req == "no-render" and standard_glbs:
+            raise ValueError(
+                "Renderer 'no-render' is incompatible with standard Y-up .glb collision "
+                f"meshes ({standard_glbs[:2]}): DexSim's no-render path skips glTF "
+                "Y-up->Z-up conversion. Use --renderer hybrid or --renderer auto."
+            )
+        if req in _NATIVE_RENDERERS and zup_glbs:
+            raise ValueError(
+                f"Renderer {req!r} is incompatible with pre-baked *-zup.glb collision "
+                f"meshes ({zup_glbs[:2]}): DexSim's native glTF importer double-rotates "
+                "them by R_x(+90 deg). Use --renderer no-render or --renderer auto."
+            )
+        return req, "cli_override", details
+
+    if zup_glbs:
+        return "no-render", "prebaked_zup_glb_collision", details
+    if standard_glbs:
+        return "hybrid", "standard_yup_glb_collision", details
+    if not disable_sensor:
+        if declared in _NATIVE_RENDERERS:
+            return declared, "sensor_enabled_declared_renderer", details
+        return "hybrid", "sensor_enabled_default", details
+    return "no-render", "headless_no_glb_collision", details
+
+
 def _brief_text(
     *,
     task_id: str,
     physics: str,
+    renderer: str,
+    renderer_reason: str,
     dev_seed: int,
+    dev_verify_seeds: tuple[int, ...],
     policy: Mapping[str, Any],
     has_evaluation: bool,
 ) -> str:
     motion = policy.get("motion") or {}
     limits = {key: motion[key] for key in _LIMITS if motion.get(key) is not None}
+    dev_gate_seeds = (dev_seed, *dev_verify_seeds)
+    if dev_verify_seeds:
+        seed_lines = (
+            f"- Primary development seed (fast iteration via `sim_python(args=[])`): `{dev_seed}`\n"
+            f"- Development verification seeds (robustness gate): `{list(dev_gate_seeds)}`\n"
+            '- **Required before concluding**: run `sim_python(args=["--verify-dev-seeds"])` and '
+            "confirm ALL development verification seeds pass cleanly on your final YAML. "
+            "You may also debug a single allowed development seed via "
+            '`sim_python(args=["--stock-seed", "<seed>"])`.\n'
+            "- Use only the listed development seeds. Held-out confirmation evaluation is host-only.\n"
+        )
+    else:
+        seed_lines = (
+            f"- Development seed (used by `sim_python(args=[])`): `{dev_seed}`\n"
+            "- Use only the development seed. Independent evaluation is host-only.\n"
+        )
     return (
         f"# Task Program Debug Workspace\n\n"
         f"- Task ID: `{task_id}`\n"
         f"- Physics backend: `{physics}`\n"
+        f"- Renderer (use `--renderer {renderer}` in custom probes): `{renderer}` (`{renderer_reason}`)\n"
         f"- Selector: `/job/task.yaml`\n"
-        f"- Development seed (used by `sim_python(args=[])`): `{dev_seed}`\n"
-        "- Use only the development seed. Independent evaluation is host-only.\n"
+        f"{seed_lines}"
         f"- Positive motion caps (never increase, remove or clear): {limits}\n"
         f"- Preserve policy fields: {', '.join(_IMMUTABLE_POLICY_KEYS)}.\n"
         f"- Preserve integration fields: {', '.join(_IMMUTABLE_INTEGRATION_KEYS)}, "
@@ -246,11 +403,25 @@ def stage_workspace(
     repo_root: Path,
     skill_dir: Path,
     dev_seed: int = 0,
+    dev_verify_seeds: tuple[int, ...] = (),
     confirm_seeds: tuple[int, ...] = (1, 2),
     blind_mask: bool = False,
     fault_spec: Mapping[str, Any] | None = None,
+    renderer: str = "auto",
+    disable_sensor: bool = True,
 ) -> StagedJob:
     """Resolve a Task Program deployment and stage an isolated ``/job`` workspace."""
+    if dev_seed in dev_verify_seeds or len(set(dev_verify_seeds)) != len(
+        dev_verify_seeds
+    ):
+        raise ValueError(
+            "Development verification seeds must be distinct and exclude dev_seed"
+        )
+    overlap = set((dev_seed, *dev_verify_seeds)).intersection(confirm_seeds)
+    if overlap:
+        raise ValueError(
+            f"Confirmation seeds must not overlap development seeds: {sorted(overlap)}"
+        )
     selector_path = selector.resolve(strict=True)
     repo_root = repo_root.resolve(strict=True)
     output_dir = output_dir.resolve()
@@ -375,12 +546,18 @@ def stage_workspace(
     shutil.copytree(skill_dir, skill_dst)
 
     physics = _detect_physics(raw_selector, env_cfg)
+    resolved_renderer, renderer_reason, glb_audit = resolve_sim_renderer(
+        raw_selector, env_cfg, override=renderer, disable_sensor=disable_sensor
+    )
     task_id = str(raw_selector.get("id") or selector_path.stem)
     (work_dir / "TASK_BRIEF.md").write_text(
         _brief_text(
             task_id=task_id,
             physics=physics,
+            renderer=resolved_renderer,
+            renderer_reason=renderer_reason,
             dev_seed=dev_seed,
+            dev_verify_seeds=tuple(dev_verify_seeds),
             policy=editable_docs["execution_policy.yaml"],
             has_evaluation=has_evaluation,
         ),
@@ -415,12 +592,16 @@ def stage_workspace(
             frozen_hashes[path.relative_to(work_dir).as_posix()] = sha256_file(path)
 
     manifest = {
-        "schema": "task-program-agent-job/v1",
+        "schema": "task-program-agent-job/v2",
         "task_id": task_id,
         "selector_source": str(selector_path),
         "repo_root": str(repo_root),
         "physics": physics,
+        "renderer": resolved_renderer,
+        "renderer_reason": renderer_reason,
+        "glb_audit": glb_audit,
         "dev_seed": dev_seed,
+        "dev_verify_seeds": list(dev_verify_seeds),
         "confirm_seeds": list(confirm_seeds),
         "has_evaluation": has_evaluation,
         "blind_mask": blind_mask,
@@ -447,6 +628,10 @@ def stage_workspace(
         physics=physics,
         masked_paths=tuple(masked_paths),
         has_evaluation=has_evaluation,
+        dev_seed=dev_seed,
+        dev_verify_seeds=tuple(dev_verify_seeds),
+        renderer=resolved_renderer,
+        renderer_reason=renderer_reason,
     )
 
 

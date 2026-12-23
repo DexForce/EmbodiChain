@@ -116,13 +116,23 @@ def sandbox(
             str(python or Path(sys.prefix)),
             "/opt/py",
         ]
-        for node in ("nvidia0", "nvidiactl", "nvidia-uvm", "nvidia-uvm-tools"):
+        for node in (
+            "nvidia0",
+            "nvidiactl",
+            "nvidia-modeset",
+            "nvidia-uvm",
+            "nvidia-uvm-tools",
+            "nvidia-caps",
+            "dri",
+        ):
             if Path("/dev", node).exists():
                 argv += ["--dev-bind", "/dev/" + node, "/dev/" + node]
+        etc_paths += ["vulkan", "glvnd"]
         env.update(
             PATH="/opt/py/bin:/usr/bin:/bin",
             PYTHONPATH=(DEFAULT_GPU_PYTHONPATH if pythonpath is None else pythonpath),
             CUDA_VISIBLE_DEVICES="0",
+            SDL_VIDEODRIVER="dummy",
             OMP_NUM_THREADS="2",
             MKL_NUM_THREADS="2",
             OPENBLAS_NUM_THREADS="2",

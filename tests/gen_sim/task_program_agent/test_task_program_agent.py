@@ -42,6 +42,7 @@ from embodichain.gen_sim.task_program_agent._evaluator import (
     _extract_failed_trace_summary,
     _seed_passed,
     inspect_trajectory,
+    run_reset_sanity_probe,
 )
 from embodichain.gen_sim.task_program_agent._isolate import (
     DEFAULT_GPU_PYTHONPATH,
@@ -53,6 +54,7 @@ from embodichain.gen_sim.task_program_agent._isolate import (
 from embodichain.gen_sim.task_program_agent._workspace import (
     HARNESS_REPO_RELPATH,
     audit_submission,
+    resolve_sim_renderer,
     stage_workspace,
 )
 
@@ -120,10 +122,18 @@ def test_telemetry_cost_and_cli_defaults() -> None:
     assert args.stop_usd is None
     assert args.blind_mask is True
     assert args.service_tier == "priority"
-    seeds = cli._parse_seeds(args.confirm_seeds, args.seed)
-    assert len(set(seeds)) == 2 and args.seed not in seeds
+    assert args.renderer == "auto"
+    assert args.skip_sanity_probe is False
+    dev_verify = cli._parse_dev_verify_seeds(args.dev_verify_seeds, args.seed)
+    assert dev_verify == (101, 202)
+    assert cli._parse_dev_verify_seeds("", args.seed) == ()
+    seeds = cli._parse_seeds(args.confirm_seeds, args.seed, exclude=dev_verify)
+    assert len(set(seeds)) == 2
+    assert not {args.seed, *dev_verify}.intersection(seeds)
     with pytest.raises(ValueError, match="distinct"):
         cli._parse_seeds("1,1", args.seed)
+    with pytest.raises(ValueError, match="exclude all development seeds"):
+        cli._parse_seeds("101,5", args.seed, exclude=dev_verify)
 
 
 @pytest.mark.no_sim
@@ -150,6 +160,7 @@ def test_isolate_memory_lock_and_pythonpath(
     sim_argv = sandbox(work, gpu=True)
     eval_argv = sandbox(work, gpu=True, pythonpath=EVAL_GPU_PYTHONPATH)
     assert sim_argv[sim_argv.index("PYTHONPATH") + 1] == DEFAULT_GPU_PYTHONPATH
+    assert sim_argv[sim_argv.index("SDL_VIDEODRIVER") + 1] == "dummy"
     assert "/src/extensions/src" in DEFAULT_GPU_PYTHONPATH.split(":")
     eval_pp = eval_argv[eval_argv.index("PYTHONPATH") + 1].split(":")
     assert "/src" in eval_pp
@@ -669,3 +680,244 @@ def test_find_codex_binary_when_installed() -> None:
     binary = find_codex_binary()
     assert binary.is_file()
     assert binary.suffix != ".js"
+
+
+@pytest.mark.no_sim
+def test_resolve_sim_renderer_glb_guards() -> None:
+    yup_env = {
+        "simulation": {
+            "background": [
+                {"uid": "table", "shape": {"shape_type": "Mesh", "fpath": "table.glb"}}
+            ]
+        }
+    }
+    renderer, reason, details = resolve_sim_renderer({}, yup_env)
+    assert renderer == "hybrid"
+    assert reason == "standard_yup_glb_collision"
+    assert details["standard_collision_glbs"] == ["table.glb"]
+    with pytest.raises(ValueError, match="incompatible with standard Y-up .glb"):
+        resolve_sim_renderer({}, yup_env, override="no-render")
+
+    zup_env = {
+        "render_cfg": {"renderer": "no-render"},
+        "simulation": {
+            "background": [
+                {
+                    "uid": "table",
+                    "shape": {"shape_type": "Mesh", "fpath": "/data/m/0/t-zup.glb"},
+                }
+            ]
+        },
+    }
+    renderer_z, reason_z, _ = resolve_sim_renderer({}, zup_env)
+    assert renderer_z == "no-render"
+    assert reason_z == "prebaked_zup_glb_collision"
+    with pytest.raises(ValueError, match="incompatible with pre-baked"):
+        resolve_sim_renderer({}, zup_env, override="hybrid")
+
+    mixed_env = {
+        "simulation": {
+            "background": [
+                {"uid": "t", "shape": {"shape_type": "Mesh", "fpath": "t-zup.glb"}}
+            ],
+            "rigid_object": [
+                {"uid": "cup", "shape": {"shape_type": "Mesh", "fpath": "cup.glb"}}
+            ],
+        }
+    }
+    with pytest.raises(ValueError, match="mixes standard Y-up .glb and pre-baked"):
+        resolve_sim_renderer({}, mixed_env)
+
+    # Visual-only GLBs over primitive collision stay fast in no-render when sensors are disabled.
+    visual_only_env = {
+        "render_cfg": {"renderer": "hybrid"},
+        "simulation": {
+            "background": [
+                {
+                    "uid": "table",
+                    "shape": {"shape_type": "Cylinder", "radius": 0.5},
+                    "visuals": [
+                        {
+                            "id": "appearance",
+                            "representation": {
+                                "shape_type": "Mesh",
+                                "fpath": "table.glb",
+                            },
+                        }
+                    ],
+                }
+            ]
+        },
+    }
+    assert (
+        resolve_sim_renderer({}, visual_only_env, disable_sensor=True)[0] == "no-render"
+    )
+    assert (
+        resolve_sim_renderer({}, visual_only_env, disable_sensor=False)[0] == "hybrid"
+    )
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_dev_verify_seeds_isolation_and_simbridge_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.task_program_agent import _evaluator as evaluator
+
+    with pytest.raises(ValueError, match="must not overlap"):
+        stage_workspace(
+            TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+            tmp_path / "overlap",
+            repo_root=REPO_ROOT,
+            skill_dir=SKILL_DIR,
+            dev_seed=0,
+            dev_verify_seeds=(101, 202),
+            confirm_seeds=(202, 999),
+        )
+
+    job = stage_workspace(
+        TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+        tmp_path / "trial",
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+        dev_seed=0,
+        dev_verify_seeds=(101, 202),
+        confirm_seeds=(777, 888),
+        blind_mask=True,
+    )
+    brief = (job.work_dir / "TASK_BRIEF.md").read_text()
+    assert "--verify-dev-seeds" in brief
+    assert "[0, 101, 202]" in brief
+    assert "777" not in brief and "888" not in brief
+    assert job.renderer == "no-render"
+
+    data = tmp_path / "data"
+    data.mkdir()
+    stats: dict = {}
+    bridge = SimBridge(
+        job,
+        repo_root=REPO_ROOT,
+        cache_dir=tmp_path / "cache",
+        data_root=data,
+        lock_paths=(tmp_path / "lock",),
+        stats=stats,
+    )
+    monkeypatch.setattr(evaluator, "gpu_free_mib", lambda: None)
+
+    # Disallowed / held-out seed must be rejected before launching simulation.
+    with pytest.raises(ValueError, match="not in allowed development seeds"):
+        bridge(["--stock-seed", "777"])
+    with pytest.raises(ValueError, match="Invalid --verify-dev-seeds"):
+        bridge(["--verify-dev-seeds", "extra"])
+    assert not (job.output_dir / "runs").exists()
+
+    # Fake stock CLI that saves a synthetic trajectory whose pass/fail is controlled per seed.
+    fail_seeds: set[int] = {0}
+    seen_seeds: list[int] = []
+
+    def fake_stock_cli(
+        selector: str,
+        *,
+        seed: int,
+        device: str,
+        trajectory_dir: str,
+        renderer: str = "no-render",
+        disable_sensor: bool = True,
+    ) -> list[str]:
+        seen_seeds.append(seed)
+        ok = seed not in fail_seeds
+        code = (
+            "import pathlib, sys, torch; from tensordict import TensorDict; "
+            f"seed = {seed}; ok = {ok!r}; out = pathlib.Path({trajectory_dir!r}); "
+            "td = TensorDict({'pos': torch.tensor([[float(seed), float(seed) + 1.0]])}, batch_size=[1, 2]); "
+            "ep = {'completed': ok, 'success': ok, 'seed': seed, 'segments': [{'name': 's1', 'success': ok}]}; "
+            "torch.save({'states': td, 'actions': torch.zeros(1, 2, 1), 'terminal_states': td[:, -1], "
+            "'meta': {'demo_episodes': [ep]}}, out / 'traj_env0_000000.pt'); "
+            "sys.exit(0 if ok else 1)"
+        )
+        return ["/opt/py/bin/python", "-c", code]
+
+    monkeypatch.setattr(evaluator, "_stock_cli_args", fake_stock_cli)
+
+    # 1. Primary seed fails -> dev_gate short-circuits without running 101/202.
+    out_fail0 = bridge(["--verify-dev-seeds"])
+    assert "all_passed=False" in out_fail0
+    assert seen_seeds == [0]
+    assert stats["best_dev_gate_score"][0] is False
+
+    # 2. Primary passes, seed 101 fails -> runs all 3 seeds so failure is diagnosed.
+    seen_seeds.clear()
+    fail_seeds = {101}
+    out_partial = bridge(["--verify-dev-seeds"])
+    assert "dev_gate 2/3" in out_partial
+    assert seen_seeds == [0, 101, 202]
+    assert stats["best_dev_gate_score"] == (False, 2, 2)
+
+    # 3. Single allowed dev seed debugging via --stock-seed 101 works.
+    seen_seeds.clear()
+    fail_seeds = set()
+    out_single = bridge(["--stock-seed", "101"])
+    assert "stock_cli seed=101" in out_single and "exit=0" in out_single
+    assert seen_seeds == [101]
+
+    # 4. All 3 dev seeds pass -> best_dev_gate_score & hashes recorded + diversity computed.
+    seen_seeds.clear()
+    out_pass = bridge(["--verify-dev-seeds"])
+    assert "dev_gate 3/3" in out_pass and "all_passed=True" in out_pass
+    assert seen_seeds == [0, 101, 202]
+    assert stats["best_dev_gate_score"] == (True, 3, 3)
+    receipt = json.loads((job.output_dir / "runs/sim-04/dev_gate.json").read_text())
+    assert receipt["diversity"]["distinct_initial_states"] == 3
+    assert receipt["diversity"]["distinct_trajectories"] == 3
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_reset_sanity_probe_passes_and_blocks_collapse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.task_program_agent import _evaluator as evaluator
+
+    job = stage_workspace(
+        TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+        tmp_path / "trial",
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+    )
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(evaluator, "gpu_free_mib", lambda: None)
+
+    monkeypatch.setattr(
+        evaluator,
+        "_SANITY_PROBE_SCRIPT",
+        "import json, pathlib, sys; "
+        "pathlib.Path(sys.argv[8]).write_text(json.dumps({'passed': True, 'objects': [{'uid': 'cube', 'dz_from_init': -0.002}], 'anomalies': [], 'error': None})); "
+        "sys.exit(0)",
+    )
+    ok = run_reset_sanity_probe(
+        job,
+        repo_root=REPO_ROOT,
+        data_root=data,
+        cache_dir=tmp_path / "cache",
+        lock_paths=(tmp_path / "lock",),
+    )
+    assert ok["passed"] is True
+    assert (job.host_meta_dir / "sanity_probe.json").is_file()
+
+    monkeypatch.setattr(
+        evaluator,
+        "_SANITY_PROBE_SCRIPT",
+        "import json, pathlib, sys; "
+        "pathlib.Path(sys.argv[8]).write_text(json.dumps({'passed': False, 'objects': [{'uid': 'bottle', 'dz_from_init': -0.93}], 'anomalies': ['bottle: dropped 0.930m'], 'error': None})); "
+        "sys.exit(1)",
+    )
+    bad = run_reset_sanity_probe(
+        job,
+        repo_root=REPO_ROOT,
+        data_root=data,
+        cache_dir=tmp_path / "cache",
+        lock_paths=(tmp_path / "lock",),
+    )
+    assert bad["passed"] is False
+    assert any("dropped 0.930m" in a for a in bad["anomalies"])
