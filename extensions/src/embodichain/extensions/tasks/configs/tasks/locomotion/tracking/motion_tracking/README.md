@@ -9,12 +9,13 @@ The packed backend stores the forward simulator state in contiguous tensors.
 | `env.g1.newton.yaml` | Unitree G1 | scene | MuJoCo Warp | BlinkMimic, XMimic v2, SuperMimic and PPO |
 | `env.g1.dexuni.yaml` | Unitree G1 | scene | DexUni | Alternative physical scene for custom recipes |
 | `env.h1.dexuni.yaml` | DexForce H1 | packed | DexUni | BlinkMimic, XMimic v2 and the H1 RWM baseline |
+| `env.rp1.newton.yaml` | RoboParty RP1 (28 joints) | scene | MuJoCo Warp | BlinkMimic, XMimic v2 and SuperMimic |
 
 ## Train and evaluate
 
 Install the motion runtime and prepare the reference library using the
 [example guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md).
-Use `prepare_lafan1.py` for G1, then `retarget_h1.py` for H1. Keep the same
+Use `prepare_lafan1.py` for G1, then `retarget_h1.py` for H1 or `retarget_rp1.py` for RP1. Keep the same
 `EMBODICHAIN_DATA_ROOT` for training and evaluation. The full dataset has
 40 clips. From the repository root, run a short check on one GPU.
 
@@ -25,7 +26,7 @@ ex=examples/learning/motion_tracking
 run=outputs/g1-xmimic
 python "$ex/train.py" --config "$task/agents/xmimic_v2.g1.yaml" --iterations 100 --output "$run"
 python "$ex/train.py" --config "$run/configs/train.json" --iterations 200 --output "$run" --resume "$run/latest.pt"
-python "$ex/evaluate_online.py" "$run/last.pt" --output "$run/eval.json" --max-steps 150 --trajectories "$run/replay.npz"
+python "$ex/evaluate.py" "$run/last.pt" --output "$run/eval.json" --max-steps 150 --trajectories "$run/replay.npz"
 ```
 
 For H1 use `xmimic_v2.h1.yaml` and a fresh directory. Use `blinkmimic.g1.yaml`
@@ -46,7 +47,7 @@ and output dimensions to infer them from joint order, history and preview.
 For example, setting `future_offsets: [1, 2, 3, 4, 5]` under
 `env.extensions.motion_tracking` gives the 31-joint H1 a 385-value preview.
 
-Schema 4 snapshots store the resolved physical deployment and evaluation protocol.
+Schema 5 snapshots bind a run ID to the training method and store the resolved physical deployment and evaluation protocol.
 Both layouts reject a changed control calibration on resume and evaluation. Use `latest.pt` for recovery.
 Evaluation uses the same EMA actor in full and numbered compact checkpoints.
 The scene backend refills measured replay. Packed recovery restores the
@@ -55,7 +56,7 @@ producing revision.
 
 ## Baselines
 
-Use `model_based_full.g1.yaml` for SuperMimic and `model_based_full.h1.yaml`
+Use `model_based_full.g1.yaml` or `model_based_full.rp1.yaml` for SuperMimic and `model_based_full.h1.yaml`
 for the H1 RWM baseline. The G1 recipe uses a 128-dimensional latent,
 ten model updates per actor update and 4,096 imagined starts. G1 compact
 presets add relative reference orientation to the history, use residuals on
@@ -67,7 +68,7 @@ For the G1 PPO smoke test and standalone dynamics fitting, use the following com
 
 ```bash
 embodichain train-rl --config "$task/agents/ppo.g1.yaml"
-python "$ex/evaluate.py" "$(ls -dt outputs/motion_tracking_g1_ppo_* | head -n 1)"
+python "$ex/evaluate_ppo.py" "$(ls -dt outputs/motion_tracking_g1_ppo_* | head -n 1)"
 python "$ex/fit_world_model.py" --config "$task/env.g1.newton.yaml" --output outputs/g1-world
 ```
 

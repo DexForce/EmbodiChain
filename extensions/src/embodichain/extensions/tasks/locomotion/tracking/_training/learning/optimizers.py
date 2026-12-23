@@ -24,7 +24,7 @@ import torch
 from torch import nn
 
 from embodichain.utils.cuda_graph import CUDAGraphCallable
-from .world import _run_graph
+from .online import _run_graph
 
 __all__: list[str] = []
 
@@ -36,35 +36,41 @@ class HiddenMuon(torch.optim.Optimizer):
     learner owns clipping, nonfinite checks, counters and serialization.
     """
 
-    def __init__(
-        self, networks: Sequence[nn.Module], lr: float, betas: tuple[float, float]
-    ) -> None:
+    def __init__(self, networks: Sequence[nn.Module], adam: torch.optim.Adam) -> None:
+        if (
+            not isinstance(adam, torch.optim.Adam)
+            or len(adam.param_groups) != 1
+            or adam.state
+        ):
+            raise ValueError("Hidden Muon requires one fresh Adam parameter group")
+        group = adam.param_groups[0]
         hidden = []
         for net in networks:
             hidden.extend(
                 [m.weight for m in net.modules() if isinstance(m, nn.Linear)][1:-1]
             )
         matrices = set(hidden)
-        other = [p for net in networks for p in net.parameters() if p not in matrices]
-        if not matrices:
-            raise ValueError("Muon requires at least one interior matrix")
+        if not matrices or not matrices.issubset(group["params"]):
+            raise ValueError(
+                "Muon requires interior matrices in the Adam parameter group"
+            )
+        group["params"] = [p for p in group["params"] if p not in matrices]
         muon = torch.optim.Muon(
-            hidden, lr=lr, weight_decay=0.0, adjust_lr_fn="match_rms_adamw"
+            hidden, lr=group["lr"], weight_decay=0.0, adjust_lr_fn="match_rms_adamw"
         )
-        adam = torch.optim.Adam(other, lr=lr, betas=betas, fused=other[0].is_cuda)
         super().__init__(muon.param_groups + adam.param_groups, {})
         self._try_graph_step: Callable[[], bool] | None = None
-        self._bind()
+        self._bind(muon, adam)
 
-    def _bind(self) -> None:
-        muon, adam = self.param_groups
-        self._muon = torch.optim.Muon([muon])
-        self._adam = torch.optim.Adam([adam])
+    def _bind(self, muon: torch.optim.Muon, adam: torch.optim.Adam) -> None:
+        self._muon = muon
+        self._adam = adam
         self._muon.state = self._adam.state = self.state
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         super().__setstate__(state)
-        self._bind()
+        muon, adam = self.param_groups
+        self._bind(torch.optim.Muon([muon]), torch.optim.Adam([adam]))
 
     @torch.no_grad()
     def step(self, closure: Callable[[], float] | None = None) -> float | None:

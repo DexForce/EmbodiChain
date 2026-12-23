@@ -19,6 +19,8 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
+from typing import Any
 from pathlib import Path
 
 import torch
@@ -72,10 +74,35 @@ class SceneBackend:
         self.sampler = self.env.start_sampler
         self.motion_path = Path(get_data_path(self.env.motion_cfg.motion_path))
 
+    consecutive_frames = False
+
+    def evaluate(
+        self,
+        *,
+        actor: torch.nn.Module,
+        export: Callable[[], Path],
+        output: Path,
+        cap: int | None,
+    ) -> dict:
+        """Evaluate the current actor with this backend's simulator lifecycle."""
+        from ..evaluation.scene import evaluate_isolated
+
+        return evaluate_isolated(export(), output, cap)
+
+    @staticmethod
+    def evaluate_checkpoint(
+        checkpoint: Path, output: Path, *, num_envs: int | None, **kwargs: Any
+    ) -> dict:
+        from ..evaluation.scene import evaluate
+
+        if num_envs is not None:
+            raise ValueError(
+                "Scene evaluation allocates one environment per reference clip"
+            )
+        return evaluate(checkpoint, output, **kwargs)
+
     def replay_fields(self) -> dict:
-        return dict(
-            policy_action=(self.env.task.dof, torch.float32), usable=(None, torch.bool)
-        )
+        return dict(usable=(None, torch.bool))
 
     def imagination(
         self, model: KinematicWorldModel, replay: TransitionReplay

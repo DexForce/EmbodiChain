@@ -242,12 +242,15 @@ def test_microduck_motion_lab_covers_releases_and_frames_the_prop() -> None:
     assert np.all(eyes[:, 2] > targets[:, 2]) and focal > 0
 
 
-@pytest.mark.parametrize("override", [False, True])
+@pytest.mark.parametrize(
+    "override, cached", [(False, True), (False, False), (True, True)]
+)
 def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
     official_registries: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     override: bool,
+    cached: bool,
 ) -> None:
     """A step cap on motion evaluation must not select the velocity controller."""
     from embodichain.learning.rl.policy_evaluation import cli as eval_cli
@@ -257,6 +260,7 @@ def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
 
     def evaluate(args: Any) -> Path:
         assert args.control_steps == 250 and args.command is None
+        assert args.expected_robot == composed.robot_id
         assert args.reference_policy == (
             None if override else composed.policy_spec.policy_id
         )
@@ -270,7 +274,7 @@ def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
         artifacts=PreparedArtifacts(
             cache_dir=tmp_path,
             paths={"run_dir": tmp_path},
-            metadata={"model_id": composed.policy_spec.policy_id},
+            metadata={} if cached else {"model_id": composed.policy_spec.policy_id},
         ),
         options=PlaygroundRunOptions(
             headless=True,
@@ -305,7 +309,9 @@ def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
         max_steps: int,
         num_envs: int | None,
         reference_policy: str,
+        expected_robot: str,
     ) -> dict[str, Any]:
+        assert expected_robot == composed.robot_id
         assert checkpoint == weights and max_steps == 250
         assert num_envs is None and reference_policy == "g1-supermimic"
         metadata = output.with_name("metadata.json")

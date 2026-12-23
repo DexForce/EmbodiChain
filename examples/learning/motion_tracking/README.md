@@ -1,6 +1,6 @@
-# Motion tracking on Unitree G1 and DexForce H1
+# Motion tracking on Unitree G1, DexForce H1 and RoboParty RP1
 
-Train a 29-joint Unitree G1 or a 31-joint DexForce H1 to track 40 LAFAN1
+Train a 29-joint Unitree G1, a 31-joint DexForce H1 or a 28-joint RoboParty RP1 to track 40 LAFAN1
 clips at 50 Hz. The training loop fits a Robot World Model (RWM) to
 measured transitions and uses APG Actor-Critic to update a policy through
 differentiable model rollouts.
@@ -141,10 +141,45 @@ recomputed within each clip. Geometric acceptance does not guarantee dynamic
 balance. The H1 workflow uses the converted archive. G1 commands keep the
 original G1 library.
 
+## Train RoboParty RP1
+
+Use the standard 28-joint RP1 with the pinned `RoboPartyRP1/rp1.urdf`.
+After preparing LAFAN1G1, run these commands from the repository root.
+Use an empty output directory for each method. The three jobs run sequentially on one GPU.
+
+```bash
+export CUDA_VISIBLE_DEVICES=0 PYTORCH_ALLOC_CONF=expandable_segments:True,garbage_collection_threshold:0.65
+ex=examples/learning/motion_tracking
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+python "$ex/retarget_rp1.py"
+for recipe in xmimic_v2 blinkmimic model_based_full; do
+  out="outputs/rp1-$recipe"
+  python "$ex/train.py" --config "$task/agents/$recipe.rp1.yaml" --output "$out"
+  python "$ex/evaluate.py" "$out/last.pt" --output "$out/eval.json" --trajectories "$out/trajectory.npz"
+done
+```
+
+`retarget_rp1.py` creates `LAFAN1RP1/motion.npz` and refuses to overwrite it.
+The converter matches joint axes and limits, drops the unavailable waist pitch,
+fits ankle poses with damped inverse kinematics and limits adjacent joint
+increments to 99.9% of each URDF velocity bound at 50 Hz. It then sets root
+height from sole clearance and differentiates each clip separately.
+These are kinematic references derived from G1. The drive gains are simulation
+settings. The conversion does not validate hardware operation or self-contact.
+
+All three runs use the same scene, motion archive, seed 0, 4,096 worlds and
+60,000 physical collections following 64 prefill steps. `model_based_full`
+selects SuperMimic. Its 128-wide latent, mixed absolute/residual control and
+model update budget match G1. The two compact methods use the same presets
+as G1. The three actors use reference displacement and no measured XY feedback.
+For a short functional check, add `--iterations 30 --num-envs 128` to training
+and `--max-steps 150` to evaluation. Only an uncapped evaluation measures
+full-clip tracking. Each robot needs its own weights.
+
 ## Shared training and evaluation CLI
 
 For BlinkMimic and XMimic v2, choose the physical environment with
-`--env` and the algorithm with `--agent`. Both robots use the same scripts.
+`--env` and the algorithm with `--agent`. All deployments use the same scripts. Scene deployments also accept `--agent supermimic`.
 The [full comparison](#reproduce-the-g1-and-h1-comparison) lists the data,
 runtime versions, training budgets and scoring commands.
 
@@ -156,7 +191,7 @@ agent=xmimic_v2                       # or blinkmimic
 out=outputs/tracking-check
 python "$ex/train.py" --env "$deployment" --agent "$agent" --iterations 100 --output "$out"
 python "$ex/train.py" --env "$deployment" --agent "$agent" --iterations 200 --output "$out" --resume "$out/latest.pt"
-python "$ex/evaluate_online.py" "$out/last.pt" --output "$out/eval/evaluation.json" \
+python "$ex/evaluate.py" "$out/last.pt" --output "$out/eval/evaluation.json" \
   --max-steps 150 --trajectories "$out/eval/trajectory.npz"
 ```
 
@@ -169,7 +204,7 @@ Use the same deployment and algorithm when resuming a run.
 
 ### Select a preset or override its settings
 
-`embodichain show-task motion_tracking` lists the G1 and H1 deployments and their
+`embodichain show-task motion_tracking` lists the G1, H1 and RP1 deployments and their
 runnable recipes in `motion_tracking/agents/`. Each compact selector pairs a deployment
 with a method from `motion_tracking/presets.yaml`. For example, the following
 uses the same trainer as `--env env.g1.newton.yaml --agent xmimic_v2`.
@@ -215,13 +250,11 @@ explicit overrides. This bound is independent of optimizer gradient clipping.
 that end on whole policy updates. Nested `policy.cfg` and `algorithm.cfg`
 overrides preserve unspecified defaults. Unknown preset keys are rejected.
 Use `--clips name1 name2` for training and `--clips name1,name2` for
-`evaluate_online.py`. Omit the evaluation selection to use the saved clips.
+`evaluate.py`. Omit the evaluation selection to use the saved clips.
 
 ### Baseline recipes
 
-Use the same entry point for the G1 and H1 world models. The paths below
-resolve from the installed extensions. For G1, prepare
-the G1 data only. For H1, run the conversion above first.
+These commands use the installed extensions after preparing the corresponding motions.
 
 ```bash
 TRACK=embodichain/extensions/tasks/configs/tasks/locomotion/tracking
@@ -270,7 +303,7 @@ embodichain eval-policy --pretrained dexforce-h1-motion-rwm-dexuni --control-ste
 ```
 
 For checkpoints from [H1 training](#train-and-evaluate-dexforce-h1), use
-`evaluate_online.py` with the saved deployment. To check the published ONNX
+`evaluate.py` with the saved deployment. To check the published ONNX
 actor offline on a CPU, run the following commands.
 
 ```bash
@@ -290,7 +323,7 @@ current clip. The ONNX graph takes a `reference` tensor of shape
 feedforward and residual scaling and may exceed mechanical limits. Use them
 only in simulation.
 
-## Actor observations for G1 and H1
+## Actor observations for G1, H1 and RP1
 
 New runs set `env.extensions.motion_tracking.reference_displacement: true`.
 For each future frame the actor receives the displacement from the current
@@ -304,8 +337,10 @@ three displacement values.
 | G1 SuperMimic and PPO | 930 | 730 | 1,660 |
 | G1 BlinkMimic and XMimic v2 | 990 | 730 | 1,720 |
 | H1 RWM, BlinkMimic and XMimic v2 | 990 | 770 | 1,760 |
+| RP1 SuperMimic | 900 | 710 | 1,610 |
+| RP1 BlinkMimic and XMimic v2 | 960 | 710 | 1,670 |
 
-The extra 60 values in the compact G1 history describe relative reference
+The extra 60 values in the compact G1 and RP1 history describe relative reference
 orientation over ten frames.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
@@ -359,14 +394,8 @@ physical and imagined transitions, model updates, losses and timing to
 `metrics.jsonl`. Update timing excludes setup, prefill, evaluation and saves.
 The allocator high-water mark excludes non-PyTorch GPU allocations.
 
-Use the [shared training commands](#baseline-recipes) above. The
-following commands assume the run directory is `outputs/h1`. Keep the
-recipe, reference, batch size and evaluation cap fixed on resume.
-`--updates` sets an absolute target within the policy update budget.
-`latest.pt` holds optimizer and sampling state, episode cursors, RNGs and,
-for RWM, the model and transition replay. Reserve space for a multi-GB
-checkpoint and a second copy during atomic saves. `best.pt` and `last.pt`
-contain policy and critic snapshots.
+Use the [shared training commands](#baseline-recipes) with `outputs/h1`.
+Reserve space for the replay ring and a second copy during atomic saves.
 
 Adaptive start sampling uses 50% uniform, 40% current
 low-return and 10% historical low-return bins. The 51 bundled anchor offsets
@@ -374,7 +403,7 @@ are used only for evaluation and apply to matching clip names and lengths.
 Each anchor has nine local tests, with eight required to pass.
 
 ```bash
-embodichain run-example learning/motion_tracking/evaluate_online.py \
+embodichain run-example learning/motion_tracking/evaluate.py \
     outputs/h1/best.pt --output outputs/h1-eval/evaluation.json \
     --trajectories outputs/h1-eval/trajectory.npz
 embodichain run-example learning/motion_tracking/replay.py \
@@ -438,8 +467,7 @@ CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tr
 
 ### Compact G1 tracking
 
-The compact presets use the existing Newton environment and training workflow.
-Install the standard motion runtime above. The shared APG trainer optimizes a
+The shared APG trainer optimizes a
 32-dimensional goal encoder and a residual decoder. The task adds next-frame
 reference targets to **all** joints. The history stores the previous residual.
 For each of ten frames the default actor reads 93 proprioception and previous
@@ -458,12 +486,11 @@ pose corrections to four-substep drift. The critic and reward retain FK.
 The shared CUDA graph captures supervised loss and gradients. Native Torch
 Muon updates interior matrices and Adam updates the remaining weights.
 
-Use an empty output directory. Each recipe collects 64 prefill steps followed
-by 60,000 iterations of 4,096 environments and saves every 500 iterations.
-`latest.pt` resumes learning and refills replay. The numbered policies and
-`last.pt` use exponential moving average (EMA) actor weights and averaged
-normalization statistics. Use `evaluate_online.py` with a numbered snapshot. The native
-checkpoint format differs from upstream exports.
+The [comparison protocol](#reproduce-the-g1-and-h1-comparison) covers
+snapshot intervals, recovery and budgets. Actor optimizer settings apply to
+Adam on biases and input/output weights. The supported keyword arguments are
+`betas`, `eps`, `weight_decay` and `fused`. Interior matrices use Muon.
+Disabling fused Adam selects eager optimizer updates.
 
 #### BlinkMimic
 
@@ -617,7 +644,13 @@ library) and is rebuilt on resume. It never enters the checkpoint.
 
 #### Checkpoint requirements
 
-Use a schema 4 snapshot with the saved configuration, resolved physical deployment,
+Each schema 5 evaluation records the training run ID, method, seed and recipe
+digest. The scorer rejects mixed runs even when their physics and clips match.
+Resuming keeps the run ID and requires the same `eval_cap` so ranked scores
+retain their meaning. A full compact checkpoint with missing EMA parameters
+or normalization buffers fails evaluation.
+
+Use a snapshot with the saved configuration, resolved physical deployment,
 identity and policy. A local checkpoint binds both layouts to the actual
 drive settings, joint targets, scales and link conventions. Changing the
 calibration under an existing profile name invalidates that checkpoint. Evaluation can reopen a custom deployment after its original
@@ -750,7 +783,7 @@ assess how the policy tracked the motions.
 Re-evaluate the saved policy and record a trajectory archive for replay.
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate_online.py \
+CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate.py \
   outputs/full-seed0/policy-060000.pt \
   --output outputs/full-seed0/policy-evaluation.json \
   --trajectories outputs/full-seed0/trajectory.npz
@@ -933,7 +966,7 @@ provides the separate PPO task recipe.
 
 Control uses unclamped PD position targets with physical joint and effort limits.
 The legs use absolute setpoints and the upper body uses reference residuals.
-The actor uses the [shared reference preview](#actor-observations-for-g1-and-h1).
+The actor uses the [shared reference preview](#actor-observations-for-g1-h1-and-rp1).
 Adaptive sampling caps individual difficult-bin probabilities.
 
 ### Training configuration
@@ -996,8 +1029,8 @@ reset padding from history lost to ring overwrite. G1 start sampling accepts res
 padding and rejects overwritten or unusable history. Model fitting selects complete,
 usable windows before computing its loss.
 
-Replay `action` is the normalized joint setpoint after reference blending;
-`policy_action` is the executed policy control including collection noise. With
+Replay `action` is the normalized joint setpoint after reference blending.
+Only `evaluate_world_model.py` records `policy_action` for diagnostics. With
 resting position `q0`, action scale `s` and encoder bias `b`, the physical target is
 `q0 + s * action - b`. Context records friction, encoder bias and COM offset;
 frame and previous action retain reference progress and observation history.

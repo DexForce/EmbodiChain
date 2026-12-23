@@ -64,9 +64,7 @@ def main() -> None:
     gym = deepcopy(saved["gym_config"])
     options = gym["env"]["extensions"]["motion_tracking"]
     if options["state_layout"] != "scene":
-        parser.error(
-            "World-model diagnostics require a scene checkpoint with measured policy actions"
-        )
+        parser.error("World-model diagnostics require a scene checkpoint")
     args.output.mkdir(parents=True, exist_ok=False)
     if args.motion_path:
         options["motion_path"] = str(args.motion_path.resolve())
@@ -81,7 +79,7 @@ def main() -> None:
     )
     recipe["trainer"]["num_envs"] = args.num_envs
     gym["num_envs"] = args.num_envs
-    workflow = MotionTraining(recipe, gym, args.output)
+    workflow = MotionTraining(recipe, gym, args.output, record_policy_actions=True)
     try:
         model, policy, env = workflow.model, workflow.policy, workflow.env
         model.load_state_dict(saved["model"]["model"])

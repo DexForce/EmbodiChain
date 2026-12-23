@@ -70,6 +70,7 @@ def _comparison_key(report: dict[str, Any], step: int) -> tuple:
     if report.get("iteration") != step:
         raise ValueError(f"Expected collection {step}, got {report.get('iteration')}")
     return (
+        report["training"],
         report["identity"],
         report["protocol"],
         [(c["clip"], c["reference_steps"]) for c in report["clips"]],
@@ -93,7 +94,7 @@ def _replay(policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
                 subprocess.run(
                     [
                         sys.executable,
-                        str(Path(__file__).with_name("evaluate_online.py")),
+                        str(Path(__file__).with_name("evaluate.py")),
                         str(policy),
                         "--output",
                         str(staging / report.name),
@@ -195,7 +196,7 @@ def main() -> None:
                 expected = key
             elif key != expected:
                 raise ValueError(
-                    f"Physical model, motion or scoring protocol changed at collection {step}"
+                    f"Training run, physical model, motion or scoring protocol changed at collection {step}"
                 )
         rows.append(dict(step=step, elapsed_s=times.get(step), **_pool(batch)))
     if not args.final_only:

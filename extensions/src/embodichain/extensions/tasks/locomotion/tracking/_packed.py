@@ -214,6 +214,20 @@ class PackedTrackingEnv(MotionTrackingEnv):
         """Normalize the next reference exactly as in measured replay."""
         return (self.targets(frame) - self.rest) / self.scale + action.clamp(-16, 16)
 
+    def _observation_tensors(
+        self,
+        state: dict[str, Tensor],
+        reference: dict[str, Tensor],
+        f: Tensor,
+        history: Tensor,
+        features: Tensor,
+    ) -> tuple[Tensor, Tensor]:
+        future = self.motion.future(f, self.task.future_offsets)
+        goal, critic_goal = self.task.goals(state, reference, future)
+        return torch.cat((history.flatten(1), goal), -1), torch.cat(
+            (features, critic_goal), -1
+        )
+
     def observe(
         self,
         state: dict[str, Tensor],
@@ -226,21 +240,21 @@ class PackedTrackingEnv(MotionTrackingEnv):
         reference: dict[str, Tensor] | None = None,
     ) -> TensorDict | Tensor:
         """Build the same actor and privileged critic inputs in both rollout paths."""
-        future = self.motion.future(f, self.task.future_offsets)
         if reference is None:
             reference = self.motion.frame(f)
         if actor_only:
+            future = self.motion.future(f, self.task.future_offsets)
             goal = self.task.goal(
                 state,
                 future,
                 position_frame=reference if self.task.reference_displacement else None,
             )
             return torch.cat((history.flatten(1), goal), -1)
-        goal, critic_goal = self.task.goals(state, reference, future)
-        actor = torch.cat((history.flatten(1), goal), -1)
         if features is None:
             features = self.task.features(state, links)
-        critic = torch.cat((features, critic_goal), -1)
+        actor, critic = self._observation_tensors(
+            state, reference, f, history, features
+        )
         return TensorDict(
             dict(policy=actor, critic=critic), batch_size=[len(f)], device=self.device
         )
@@ -262,6 +276,7 @@ class PackedTrackingEnv(MotionTrackingEnv):
                 previous_action=start["previous_action"],
                 bias=start["bias"],
             ),
+            action,
         )
 
     def capture_transition_start(self) -> dict[str, Any]:

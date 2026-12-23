@@ -19,6 +19,9 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
+from typing import Any
+from pathlib import Path
 
 import torch
 
@@ -30,7 +33,7 @@ from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
 from ..._packed import PackedTrackingEnv, _state
 from . import control_identity
-from .rollout import _Imagined
+from .packed_imagination import _Imagined
 
 __all__: list[str] = []
 
@@ -103,6 +106,29 @@ class PackedBackend:
         self.graph_enabled = bool(
             flow.get("mimic_cuda_graph", False) and self.env.device.type == "cuda"
         )
+
+    consecutive_frames = True
+
+    def evaluate(
+        self,
+        *,
+        actor: torch.nn.Module,
+        export: Callable[[], Path],
+        output: Path,
+        cap: int | None,
+    ) -> dict:
+        """Evaluate the current actor with this backend's simulator lifecycle."""
+        from ..evaluation.packed import evaluate
+
+        return evaluate(self.env, actor, cap=cap)
+
+    @staticmethod
+    def evaluate_checkpoint(
+        checkpoint: Path, output: Path, *, num_envs: int | None, **kwargs: Any
+    ) -> dict:
+        from ..evaluation.packed import evaluate_checkpoint
+
+        return evaluate_checkpoint(num_envs=num_envs, **kwargs)
 
     def replay_fields(self) -> dict:
         return dict(bias=(self.env.task.dof, torch.float32))

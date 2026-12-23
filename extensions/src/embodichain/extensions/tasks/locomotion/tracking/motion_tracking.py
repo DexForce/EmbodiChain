@@ -67,6 +67,7 @@ class _MeasuredStep(NamedTuple):
     terminated: torch.Tensor
     truncated: torch.Tensor
     extras: dict[str, torch.Tensor]
+    policy_action: torch.Tensor
 
 
 @register_env(
@@ -156,6 +157,16 @@ class MotionTrackingEnv(BaseEnv):
                 options, "reference_orientation_history", False
             ),
             xy_feedback=getattr(options, "xy_feedback", False),
+        )
+
+    def _reference_action(self, frame: torch.Tensor) -> torch.Tensor:
+        """Convert the next reference to residual or absolute policy coordinates."""
+        task = self.task
+        target = self.motion.future(frame, task.future_offsets.new_ones(1))["q"][:, 0]
+        return (
+            (target - task.resting_position)
+            / task.action_scale
+            * (1 - task.reference_weight)
         )
 
     def _measured_step(

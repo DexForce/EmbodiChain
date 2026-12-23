@@ -217,6 +217,7 @@ def evaluate_checkpoint(
             Path(tmp) / "evaluation.json",
             max_steps=steps,
             num_envs=args.num_envs,
+            expected_robot=getattr(args, "expected_robot", None),
             reference_policy=(
                 pretrained["model_id"]
                 if pretrained

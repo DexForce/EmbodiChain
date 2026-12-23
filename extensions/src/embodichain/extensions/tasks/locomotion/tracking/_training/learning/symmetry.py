@@ -74,6 +74,12 @@ class TiedActor:
     """Project gradients onto W = P_out W P_in and keep the moments symmetric."""
 
     def __init__(self, actor: nn.Module, mirror: Mirror, task: Any) -> None:
+        weight = task.reference_weight
+        if not torch.equal(weight, weight.index_select(-1, mirror.index)):
+            raise ValueError(
+                "Tied actor requires matching control modes for mirrored joints"
+            )
+
         def diagonal(sign: torch.Tensor) -> Map:
             return torch.arange(sign.numel(), device=sign.device), sign
 

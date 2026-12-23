@@ -39,7 +39,7 @@ from embodichain.extensions.robots.dexforce.h1.retargeting._kinematics import (
     LEG,
     solve_limb,
 )
-from embodichain.extensions.robots.dexforce.h1.retargeting._trajectory import limit_rate
+from embodichain.extensions.robots._motion import limit_rate
 
 
 def test_leg_ik_respects_active_bounds() -> None:

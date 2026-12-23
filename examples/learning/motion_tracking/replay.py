@@ -16,7 +16,7 @@
 
 """Render saved motion-tracking evaluation states with FastRT.
 
-The input is the self-contained NPZ written by evaluate_online.py. Recorded
+The input is the self-contained NPZ written by evaluate.py. Recorded
 states and their corresponding reference states are replayed without
 advancing physics. Select several clips to produce a labelled video playlist.
 """
@@ -75,7 +75,7 @@ def _load(args: argparse.Namespace) -> dict:
         missing = required - set(data.files)
         if missing:
             raise ValueError(
-                f"Trajectory lacks {sorted(missing)}; record it with evaluate_online.py --trajectories."
+                f"Trajectory lacks {sorted(missing)}; record it with evaluate.py --trajectories."
             )
         from embodichain.extensions.robots._motion import load_tracking_profile
 

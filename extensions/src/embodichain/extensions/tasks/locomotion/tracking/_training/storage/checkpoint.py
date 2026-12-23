@@ -31,7 +31,7 @@ from embodichain.learning.rl.checkpoint import _capture_rng, _restore_rng
 
 __all__: list[str] = []
 
-SCHEMA = 4
+SCHEMA = 5
 
 
 def capture_training(session: Any, config: dict) -> dict:
@@ -41,6 +41,7 @@ def capture_training(session: Any, config: dict) -> dict:
         schema=SCHEMA,
         purpose="training",
         method=session.method,
+        run_id=session.run_id,
         identity=session.identity,
         config=config,
         num_updates=t.num_updates,
@@ -68,7 +69,11 @@ def validate_training(session: Any, state: dict) -> None:
     t = session.trainer
     saved = state["trainer"]
     count = saved["num_updates"]
-    if state["method"] != session.method or count != state["num_updates"]:
+    if (
+        not state.get("run_id")
+        or state["method"] != session.method
+        or count != state["num_updates"]
+    ):
         raise ValueError("Incompatible tracking checkpoint or update count")
     if state["schedule"]["policy_updates"] != count:
         raise ValueError("Checkpoint policy and world-model counters differ")
@@ -82,6 +87,7 @@ def restore_training(session: Any, state: dict) -> None:
     t.policy.load_state_dict(state["policy"])
     t.algorithm.load_state_dict(state["algorithm"])
     session.training_s = state["training_s"]
+    session.run_id = state["run_id"]
     session.best = state["best"]
     saved = state["trainer"]
     t.global_step = saved["global_step"]
@@ -105,6 +111,7 @@ class TrackingCheckpoints:
             schema=SCHEMA,
             purpose="evaluation",
             method=self.method,
+            run_id=self.run_id,
             num_updates=self.trainer.num_updates,
             identity=self.identity,
             config=self.config,

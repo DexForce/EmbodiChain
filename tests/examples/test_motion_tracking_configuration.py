@@ -37,10 +37,11 @@ from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoi
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
 
-def test_supermimic_retains_original_schedule_and_observations():
-    """Lock down the G1 baseline independently of compact scene defaults."""
+@pytest.mark.parametrize("robot", ["g1", "rp1"])
+def test_supermimic_retains_original_schedule_and_observations(robot):
+    """Lock down the scene baseline independently of compact method defaults."""
     config = compose(
-        load_config(f"{_ROOT}/agents/model_based_full.g1.yaml"), Path.cwd()
+        load_config(f"{_ROOT}/agents/model_based_full.{robot}.yaml"), Path.cwd()
     )
     validate_recipe(config, "scene")
     flow = config["workflow"]
@@ -101,6 +102,8 @@ def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner,
     original["workflow"]["collections"] = 20
     assert resumed == original
     assert recipe_identity(resumed) == saved_identity
+    resumed["workflow"]["eval_cap"] = 128
+    assert recipe_identity(resumed) != saved_identity
     assert saved_identity["algorithm"]["name"] == config["algorithm"]["name"]
 
 
@@ -212,6 +215,8 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
     state = dict(
         schema=SCHEMA,
         purpose="training",
+        method="blinkmimic",
+        run_id="a",
         num_updates=1,
         schedule={"iterations": 3},
         identity={},
@@ -219,6 +224,7 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         config={"workflow": {"mimic": {"name": "blinkmimic"}}},
         policy={
             "actor.weight": torch.zeros(1, 1),
+            "actor.bias": torch.zeros(1),
             "actor.count": torch.tensor(2),
             "critic.weight": torch.ones(1),
         },
@@ -232,6 +238,28 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
     torch.save({k: v for k, v in state.items() if k != "ema"}, path)
     with pytest.raises(ValueError, match="Averaged actor"):
         _load_evaluation_state(path)
+    for missing in ("module.bias", "module.count"):
+        torch.save(
+            dict(state, ema={k: v for k, v in state["ema"].items() if k != missing}),
+            path,
+        )
+        with pytest.raises(ValueError, match="Averaged actor"):
+            _load_evaluation_state(path)
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
+        evaluate,
+    )
+
+    state["gym_config"] = {
+        "id": "MotionTrackingRL-v1",
+        "env": {
+            "extensions": {
+                "motion_tracking": {"profile": "unitree/g1", "state_layout": "scene"}
+            }
+        },
+    }
+    torch.save(state, path)
+    with pytest.raises(ValueError, match="UnitreeG1.*DexforceH1"):
+        evaluate(path, tmp_path / "mismatch.json", expected_robot="DexforceH1")
     torch.save(dict(state, schema=SCHEMA - 1), path)
     with pytest.raises(ValueError, match="self-contained"):
         _load_evaluation_state(path)

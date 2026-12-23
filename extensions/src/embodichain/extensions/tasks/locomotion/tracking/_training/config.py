@@ -36,7 +36,7 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_t
 
 def preset_names() -> tuple[str, ...]:
     """Keep CLI selection and recipe validation on the same packaged method list."""
-    return tuple(load_config(f"{_ROOT}/presets.yaml")["methods"])
+    return ("supermimic", *load_config(f"{_ROOT}/presets.yaml")["methods"])
 
 
 _WORKFLOW_KEYS = frozenset(
@@ -134,13 +134,20 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         raise ValueError("Full recipes require policy and algorithm")
     if preset is not None:
         presets = load_config(f"{_ROOT}/presets.yaml")
-        if preset not in presets["methods"] or "mimic" in data["workflow"]:
-            raise ValueError("Choose a single known motion tracking preset")
         options = _deployment_options(load_config(path))
-        defaults = presets["defaults"]
-        defaults["workflow"].update(presets["layouts"][options["state_layout"]])
-        _override(defaults, presets["methods"][preset], strict=False)
-        defaults["workflow"]["mimic"]["name"] = preset
+        if "mimic" in data["workflow"]:
+            raise ValueError("Choose a single known motion tracking preset")
+        if preset == "supermimic" and options["state_layout"] == "scene":
+            defaults = presets[preset]
+        elif preset in presets["methods"]:
+            defaults = presets["defaults"]
+            defaults["workflow"].update(presets["layouts"][options["state_layout"]])
+            _override(defaults, presets["methods"][preset], strict=False)
+            defaults["workflow"]["mimic"]["name"] = preset
+        else:
+            raise ValueError(
+                "Choose a single known motion tracking preset for this deployment"
+            )
         # Optional workflow fields need not have defaults. Nested blocks still
         # reject misspelled settings against the selected preset.
         _override(defaults["workflow"], data.pop("workflow"), allowed=_WORKFLOW_KEYS)
@@ -225,6 +232,13 @@ def validate_mimic(
             or mimic.get("actor_decay_length", 0) <= 0
         ):
             raise ValueError(f"Invalid {layout} tracking preset")
+        optimizer = algorithm["cfg"].get("optimizer", {})
+        if str(optimizer.get("name", "adam")).lower() != "adam" or set(
+            optimizer.get("kwargs", {})
+        ) - {"betas", "eps", "weight_decay", "fused"}:
+            raise ValueError(
+                "Tracking actor requires Adam with betas, eps, weight_decay or fused"
+            )
         if algorithm["cfg"].get("lr_scheduler") is not None:
             raise ValueError(
                 "The tracking workflow schedules hidden Muon and Adam together"
@@ -313,7 +327,6 @@ def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
         "checkpoint_every",
         "eval_every",
         "first_eval",
-        "eval_cap",
         "evaluate_final",
         "log_every",
         "compile_mode",

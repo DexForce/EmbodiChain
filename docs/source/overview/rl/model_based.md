@@ -71,7 +71,7 @@ see {ref}`learning-dynamics-models`.
 
 The [training CLI](../../guides/cli.md#motion-tracking-workflows) resolves a
 tracking workflow before constructing a generic Gym or learning environment.
-G1 and H1 use the same `OnlineModelBasedSchedule`, measured transition replay,
+G1, H1 and RP1 use the same `OnlineModelBasedSchedule`, measured transition replay,
 supervised world-model fitting and `DifferentiableTrainer.update_once()`.
 The world model stays frozen while policy gradients pass through imagined states.
 H1 physical collection uses the CUDA MuJoCo Warp model built by DexUni.
@@ -120,7 +120,7 @@ deployment. Reward definitions and contact models differ across robots.
 (rl-motion-preview)=
 ### Reference preview and body velocity rewards
 
-For G1 and H1, edit a copy of the Gym YAML selected by the recipe. Set
+For G1, H1 and RP1, edit a copy of the Gym YAML selected by the recipe. Set
 these options under `env.extensions.motion_tracking`. Each is independent.
 The packaged defaults use offsets 1 through 10 (20–200 ms at 50 Hz) and
 `align_body_velocity_heading: false`. The following optional settings
@@ -189,7 +189,7 @@ window. Missing measurements are `null`. Each aggregate has a `_count` suffix
 on a companion field reporting its sample count. Always inspect the count
 and coverage, since early failure can hide late drift.
 `complete_under_50cm` counts complete clips with 3D root RMSE at most 0.50 m.
-For repeated evaluation, run `evaluate_online.py` in separate directories or
+For repeated evaluation, run `evaluate.py` in separate directories or
 use the example `score_checkpoints.py` for a full compact training run.
 
 ### CUDA Graph replay for online world-model fitting
@@ -216,14 +216,16 @@ normalization statistics and optimizer state. The next training process
 warms up and captures its own graph. When comparing throughput, exclude
 the initial warmup and capture after each launch or resume.
 
-G1 and H1 save `latest.pt` and the run manifest before evaluating an online
+G1, H1 and RP1 save `latest.pt` and the run manifest before evaluating an online
 update, even when periodic saves are disabled. If evaluation fails, the
 error propagates and the previous best policy stays available. To continue
 training, resume from `latest.pt` with a higher target. Recovery discards an
 incomplete final metrics record before appending new events.
 
-Training and evaluation use schema 4 checkpoints with a resolved physical
-deployment. Both layouts check the ordered joint targets, scales, drives
+Training and evaluation use schema 5 checkpoints with a resolved physical
+deployment. A curve must use one run ID, method, training seed and recipe digest.
+Resume keeps the run ID and evaluation cap. The evaluator rejects incomplete EMA state.
+Both layouts check the ordered joint targets, scales, drives
 and link calibration before restoring training or replaying local policies.
 Changing the robot profile under the same name can invalidate a checkpoint. Use `latest.pt` to resume, including the live actor, optimizers
 and sampler state. For compact methods the evaluator selects the EMA actor
@@ -700,6 +702,6 @@ targets remain relative to the robot in both paths. Set the option to
   evaluator.
 
 Use `evaluate_world_model.py` for G1 model prediction and
-`evaluate_online.py` for closed-loop evaluation on either robot. The
+`evaluate.py` for closed-loop evaluation on either robot. The
 [NeRD policy benchmark](https://github.com/DexForce/EmbodiChain/blob/main/scripts/benchmark/rl/nerd_policy.md)
 also evaluates trained policies against matched analytical physics.

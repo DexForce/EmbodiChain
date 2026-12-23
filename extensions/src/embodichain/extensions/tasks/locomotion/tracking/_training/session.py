@@ -24,6 +24,7 @@ from pathlib import Path
 import resource
 import time
 from typing import Any
+from uuid import uuid4
 
 import torch
 from embodichain.extensions.models.policy import motion_tracking  # Register the policy.
@@ -32,7 +33,7 @@ from embodichain.learning.rl.policies import build_policy
 
 from .backends import backend_type
 from .config import recipe_identity
-from .learning.world import OnlineWorld, build_algorithm
+from .learning.online import OnlineWorld, build_algorithm
 from .learning.method import TrackingMethod, build_model, model_error_weights
 from .loop import run_loop, save_json
 from .storage.checkpoint import TrackingCheckpoints
@@ -66,8 +67,6 @@ def _optimizer_steps(optimizer: torch.optim.Optimizer) -> dict[str, int]:
 class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     """One measured-model and policy training session for both state layouts."""
 
-    method = "rwm"
-
     def __init__(
         self,
         config: dict[str, Any],
@@ -75,6 +74,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         output: Path,
         *,
         resume: Path | None = None,
+        record_policy_actions: bool = False,
     ) -> None:
         self.invocation_started = time.perf_counter()
         self.invocation_started_at = datetime.now(timezone.utc).isoformat()
@@ -83,6 +83,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.output = output
         self.config = config
         self.workflow = config["workflow"]
+        self.method = self.workflow.get("mimic", {}).get("name", "rwm")
+        self.run_id = uuid4().hex
         self.gym_config = gym
         self.best = None
         self.training_s = 0.0
@@ -94,8 +96,10 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.output.mkdir(parents=True, exist_ok=True)
         self._stream = None
         torch.manual_seed(self.workflow["seed"])
-        self.layout = gym["env"]["extensions"]["motion_tracking"]["state_layout"]
-        self.backend = backend_type(self.layout)(gym, self.workflow)
+        self._saved_policy: Path | None = None
+        self.record_policy_actions = record_policy_actions
+        layout = gym["env"]["extensions"]["motion_tracking"]["state_layout"]
+        self.backend = backend_type(layout)(gym, self.workflow)
         self.env = self.backend.env
         try:
             self._setup_learning()
@@ -153,6 +157,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.algorithm,
             self.learner,
             self.replay,
+            consecutive_frames=self.backend.consecutive_frames,
         )
         flow = self.workflow
         mode = flow.get("compile_mode")
@@ -185,6 +190,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             previous_action=(dof, torch.float32),
             **self.backend.replay_fields(),
         )
+        if self.record_policy_actions:
+            extras["policy_action"] = (dof, torch.float32)
         self.setup_world(
             error_weights=weights,
             extras=extras,
@@ -214,20 +221,14 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             if self.learning.tied is not None:
                 self.learning.tied.normalize(self.policy.actor)
         if reference_control:
-            task = self.env.task
-            reference = self.env.motion.future(
-                before["frame"], task.future_offsets.new_ones(1)
-            )["q"][:, 0]
-            action = (
-                (reference - task.resting_position)
-                / task.action_scale
-                * (1 - task.reference_weight)
-            )
+            action = self.env._reference_action(before["frame"])
         else:
             action = self.policy.actor(obs)
         noise = torch.randn_like(action) * self.workflow["action_noise"]
         noise[: round(self.env.num_envs * self.deterministic_fraction)] = 0
         step = self.env._measured_step(before, action + noise)
+        if self.record_policy_actions:
+            step.extras["policy_action"] = step.policy_action
         self.replay.append(
             step.state,
             step.control,
@@ -266,7 +267,15 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
 
         interval = self.workflow["snapshot_every"]
         if final or (interval and self.index % interval == 0):
-            self.save_policy(self.output / f"policy-{self.index:06d}.pt")
+            self._export_policy()
+
+    def _export_policy(self) -> Path:
+        """Reuse a numbered snapshot only when this session wrote the current step."""
+        checkpoint = self.output / f"policy-{self.index:06d}.pt"
+        if self._saved_policy != checkpoint or not checkpoint.is_file():
+            self.save_policy(checkpoint)
+            self._saved_policy = checkpoint
+        return checkpoint
 
     def update(self) -> dict:
         stats = self.advance(policy_boundary=self.learning.group_by_policy_update)
@@ -281,19 +290,12 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     def evaluate(self, label: str, cap: int | None = None) -> dict:
         """Score the exported actor with the physical deployment."""
         started = time.perf_counter()
-        if self.layout == "scene":
-            from .evaluation.scene import evaluate_isolated
-
-            checkpoint = self.output / f"policy-{self.index:06d}.pt"
-            if self.index == 0 or not checkpoint.is_file():
-                self.save_policy(checkpoint)
-            evaluation = evaluate_isolated(
-                checkpoint, self.output / f"evaluation-{label}.json", cap
-            )
-        else:
-            from .evaluation.packed import evaluate
-
-            evaluation = evaluate(self.env, self.evaluation_actor(), cap=cap)
+        evaluation = self.backend.evaluate(
+            actor=self.evaluation_actor(),
+            export=self._export_policy,
+            output=self.output / f"evaluation-{label}.json",
+            cap=cap,
+        )
         elapsed = time.perf_counter() - started
         self.phase_times["evaluation"] += elapsed
         self.record(

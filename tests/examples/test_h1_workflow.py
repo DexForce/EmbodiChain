@@ -45,7 +45,6 @@ from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.proto
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     compose,
     deployment,
-    preset_names,
     validate_recipe,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
@@ -188,7 +187,7 @@ def test_timing_uses_recorded_physical_batch(tmp_path) -> None:
     assert stats["transitions_per_s"] == pytest.approx(800)
 
 
-@pytest.mark.parametrize("change", ["iteration", "identity", "protocol"])
+@pytest.mark.parametrize("change", ["iteration", "identity", "protocol", "training"])
 def test_curve_rejects_inconsistent_checkpoints(
     tmp_path, monkeypatch, change: str
 ) -> None:
@@ -200,6 +199,7 @@ def test_curve_rejects_inconsistent_checkpoints(
         report = dict(
             iteration=step,
             identity={"motion": "first"},
+            training={"method": "blinkmimic", "run_id": "a"},
             protocol={"protocol": "task"},
             metrics=dict(
                 reward=0.85,
@@ -216,6 +216,7 @@ def test_curve_rejects_inconsistent_checkpoints(
             report[change] = {
                 "iteration": 500,
                 "identity": {"motion": "second"},
+                "training": {"method": "xmimic_v2", "run_id": "b"},
                 "protocol": {"protocol": "contact"},
             }[change]
         return [report] * repeat
@@ -455,7 +456,7 @@ def _train_and_resume(directory: str) -> None:
     import math
 
     root = Path(directory)
-    for name in ("model_based_full", *preset_names()):
+    for name in ("model_based_full", "blinkmimic", "xmimic_v2"):
         path = f"{TRACK}/motion_tracking/agents/{name}.h1.yaml"
         cfg = compose(load_config(path), root)
         cfg["trainer"]["num_envs"] = 8
@@ -520,6 +521,10 @@ def _train_and_resume(directory: str) -> None:
                 1 / flow["updates_per_collect"]
             ) and torch.equal(cursor, e.frame)
             torch.testing.assert_close(saved, resumed.policy.actor.decoder[-1].weight)
+            assert (
+                resumed.run_id == run.run_id
+                and resumed.snapshot()["run_id"] == run.run_id
+            )
             assert resumed.schedule.policy_updates == 1
             assert resumed.replay.size == size
             assert resumed.learner.num_updates == 4

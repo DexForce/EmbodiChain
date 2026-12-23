@@ -90,10 +90,13 @@ class TrackingMethod:
         algorithm: Any,
         learner: SupervisedLearner,
         replay: TransitionReplay,
+        *,
+        consecutive_frames: bool,
     ) -> None:
         """Bind optimizers and sampling once both seeded networks exist."""
         config = self.workflow
         self.replay = replay
+        self.consecutive_frames = consecutive_frames
         device = env.device
         mimic = config.get("mimic")
         self.hard = (
@@ -108,12 +111,9 @@ class TrackingMethod:
             from .symmetry import Mirror
 
             self.mirror = Mirror(env.profile.reflection(), device)
-            learner.optimizer = HiddenMuon(
-                [learner.model.net], config["wm_learning_rate"], (0.9, 0.95)
-            )
-            actor_group = algorithm.optimizer.param_groups[0]
+            learner.optimizer = HiddenMuon([learner.model.net], learner.optimizer)
             algorithm.optimizer = HiddenMuon(
-                [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
+                [actor.encoder, actor.decoder], algorithm.optimizer
             )
             if self.hard:
                 from .sampling import tilted_frames
@@ -152,6 +152,7 @@ class TrackingMethod:
                 priority=self.priority,
                 hard=self.hard,
                 flip=self.flip,
+                consecutive_frames=self.consecutive_frames,
             )
             install(learner.optimizer)
             install(algorithm.optimizer)
@@ -165,7 +166,7 @@ class TrackingMethod:
             horizon,
             preferred_frames=self.priority,
             preferred_count=self.hard,
-            consecutive_frames="usable" not in self.replay.extra_fields,
+            consecutive_frames=self.consecutive_frames,
         )
         if self.flip:
             self.mirror.augment(windows, self.flip)

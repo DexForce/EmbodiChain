@@ -64,8 +64,7 @@ class SceneOptions:
 
     motion_path: str = ""
     quaternion_order: str = "xyzw"
-    # The packaged tracking deployments explicitly select reference displacements.
-    reference_displacement: bool = False
+    reference_displacement: bool = True
     clips: list[str] | None = None
     observation_noise: bool = True
     random_start: bool = True
@@ -277,9 +276,9 @@ class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
             dict(
                 frame=start["frame"],
                 previous_action=start["previous_action"],
-                policy_action=after["action"],
                 usable=after["usable"] & torch.isfinite(state).all(-1),
             ),
+            after["action"],
         )
 
     def capture_transition_start(self) -> dict[str, Any]:

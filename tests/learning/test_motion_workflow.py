@@ -38,7 +38,7 @@ from embodichain.utils.utility import load_config
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
 
 
-@pytest.mark.parametrize("robot", ["g1", "h1"])
+@pytest.mark.parametrize("robot", ["g1", "h1", "rp1"])
 @pytest.mark.parametrize(
     ("name", "updates"), [("blinkmimic", 24000), ("xmimic_v2", 18000)]
 )
@@ -62,14 +62,14 @@ def test_tracking_recipe_budget_and_observability(
     selector = load_config(f"{_ROOT}/motion_tracking/agents/{name}.{robot}.yaml")
     config = compose(selector, Path.cwd())
     trainer = config["trainer"]
-    layout = "scene" if robot == "g1" else "packed"
+    layout = "packed" if robot == "h1" else "scene"
     validate_recipe(config, layout)
     flow = config["workflow"]
     from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
         _deployment_options,
     )
 
-    scene = robot == "g1"
+    scene = layout == "scene"
     gym = deployment(config)
     options = _deployment_options(gym)
     assert options["state_layout"] == layout
@@ -106,6 +106,11 @@ def test_tracking_recipe_budget_and_observability(
         schedule.step(lambda: batch, dict, dict)
     assert schedule.policy_updates * 120 == updates
     assert schedule.model_updates == 5 * schedule.policy_updates
+    optimizer = config["algorithm"]["cfg"]["optimizer"]
+    optimizer["name"] = "sgd"
+    with pytest.raises(ValueError, match="Adam"):
+        validate_recipe(config, layout)
+    optimizer["name"] = "adam"
     flow["mimic"]["name"] = "blinkmimic" if name == "xmimic_v2" else "xmimic_v2"
     with pytest.raises(ValueError, match="tracking preset"):
         validate_recipe(config, layout)
@@ -519,7 +524,7 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
         KinematicWorldModelCfg,
         RobotWorldModelObjective,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.world import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
         _GraphWorldLearner,
     )
     from embodichain.learning.sl import SupervisedBatch, SupervisedLearner
@@ -600,8 +605,22 @@ def test_hidden_muon_matches_native_optimizers_across_resume() -> None:
         [p for p in expected.parameters() if p is not expected[1].weight],
         lr=0.001,
         betas=(0.9, 0.95),
+        eps=1e-4,
+        weight_decay=0.015,
+        fused=False,
     )
-    opt = HiddenMuon([net], 0.001, (0.9, 0.95))
+    opt = HiddenMuon(
+        [net],
+        torch.optim.Adam(
+            net.parameters(),
+            lr=0.001,
+            betas=(0.9, 0.95),
+            eps=1e-4,
+            weight_decay=0.015,
+            fused=False,
+        ),
+    )
+    assert opt.param_groups[1]["fused"] is False
     for _ in range(2):
         x = torch.randn(3, 4)
         for model in (net, expected):
@@ -613,7 +632,7 @@ def test_hidden_muon_matches_native_optimizers_across_resume() -> None:
         for a, b in zip(net.parameters(), expected.parameters(), strict=True):
             torch.testing.assert_close(a, b)
         state = deepcopy(opt.state_dict())
-        opt = HiddenMuon([net], 0.01, (0.9, 0.95))
+        opt = HiddenMuon([net], torch.optim.Adam(net.parameters(), lr=0.01))
         opt.load_state_dict(state)
 
 
@@ -668,6 +687,10 @@ def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
         xy_feedback=False,
         cfg=SimpleNamespace(history_steps=2, future_offsets=(1, 2)),
     )
+    task.reference_weight = torch.tensor([0.0, 1.0])
+    with pytest.raises(ValueError, match="control modes"):
+        TiedActor(actor, mirror, task)
+    task.reference_weight.zero_()
     tied = TiedActor(actor, mirror, task)
     sample = torch.randn(4, 74)
     history, goal = sample.split((36, 38), -1)
@@ -706,8 +729,16 @@ def test_hidden_muon_graph_preserves_projection_hooks() -> None:
         torch.nn.Linear(8, 16), torch.nn.Linear(16, 16), torch.nn.Linear(16, 4)
     ).cuda()
     reference = deepcopy(net)
-    opt = HiddenMuon([net], 0.001, (0.9, 0.95))
-    eager = HiddenMuon([reference], 0.001, (0.9, 0.95))
+    opt = HiddenMuon(
+        [net],
+        torch.optim.Adam(net.parameters(), lr=0.001, betas=(0.9, 0.95), fused=True),
+    )
+    eager = HiddenMuon(
+        [reference],
+        torch.optim.Adam(
+            reference.parameters(), lr=0.001, betas=(0.9, 0.95), fused=True
+        ),
+    )
     calls = []
 
     def before(*args: object) -> None:
@@ -777,6 +808,7 @@ def test_mimic_windows_keep_replay_order_and_generator(
         mirror=mirror,
         hard=round(32 * fraction),
         flip=16,
+        consecutive_frames=h1,
     )
     envs = torch.arange(4, device=device)
     for step in range(24):
@@ -831,8 +863,14 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(
     policy.critic = torch.nn.Linear(2, 1)
     ema = torch.optim.swa_utils.AveragedModel(policy.actor, use_buffers=True)
     world = object.__new__(MotionTraining)
-    world.layout = "packed"
-    world.env = None
+    from embodichain.extensions.tasks.locomotion.tracking._training.backends.packed import (
+        PackedBackend,
+    )
+
+    world.backend = object.__new__(PackedBackend)
+    world.backend.env = None
+    world.output = Path(".")
+    world.schedule = SimpleNamespace(iterations=0)
     world.phase_times = {"evaluation": 0.0}
     world.record = lambda *_: None
     monkeypatch.setattr(

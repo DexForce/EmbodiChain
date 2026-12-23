@@ -28,6 +28,7 @@ import torch
 
 from ...motion_tracking import _deployment_options
 from ..storage.checkpoint import SCHEMA
+from ..backends import backend_type
 
 __all__: list[str] = []
 
@@ -40,7 +41,8 @@ def _load_evaluation_state(checkpoint: Path) -> dict:
     if (
         state.get("schema") != SCHEMA
         or state.get("purpose") not in ("evaluation", "training")
-        or not {"config", "identity", "policy", "gym_config"} <= state.keys()
+        or not {"config", "identity", "policy", "gym_config", "method"} <= state.keys()
+        or not state.get("run_id")
         or type(state.get("schedule", {}).get("iterations")) is not int
     ):
         raise ValueError(
@@ -52,13 +54,25 @@ def _load_evaluation_state(checkpoint: Path) -> dict:
         if "ema" not in state:
             return state
         # AveragedModel owns the actor and its normalization buffers. Keep the live critic.
-        state["policy"].update(
-            {
-                "actor." + key.removeprefix("module."): tensor
-                for key, tensor in state["ema"].items()
-                if key.startswith("module.")
-            }
-        )
+        ema = state["ema"]
+        expected = {
+            "module." + k.removeprefix("actor."): k
+            for k in state["policy"]
+            if k.startswith("actor.")
+        }
+        if (
+            not expected
+            or ema.keys() != expected.keys() | {"n_averaged"}
+            or ema["n_averaged"].item() < 1
+        ):
+            raise ValueError("Averaged actor parameters or buffers are incomplete")
+        for key, live in expected.items():
+            if (
+                ema[key].shape != state["policy"][live].shape
+                or ema[key].dtype != state["policy"][live].dtype
+            ):
+                raise ValueError(f"Averaged actor tensor mismatch for {live}")
+            state["policy"][live] = ema[key]
     return state
 
 
@@ -66,11 +80,11 @@ def _registered_actor(checkpoint: Path, policy_id: str) -> dict:
     """Pair published actor weights with the deployment declared by their provider."""
     from embodichain.policy_registry import get_policy_spec
     from embodichain.utils.utility import load_config
-    from ..config import deployment
+    from ..config import compose, deployment
 
     provider = get_policy_spec(policy_id).provider_config
     inference = provider["motion_inference"]
-    gym = deployment(load_config(provider["train_config"]))
+    gym = deployment(compose(load_config(provider["train_config"]), Path.cwd()))
     _deployment_options(gym)["reference_displacement"] = inference[
         "reference_displacement"
     ]
@@ -96,6 +110,7 @@ def evaluate(
     mode: str = "quality",
     num_envs: int | None = None,
     reference_policy: str | None = None,
+    expected_robot: str | None = None,
 ) -> dict[str, Any]:
     """Replay a policy or full checkpoint, with the horizon expressed in control steps."""
     if max_steps is not None and max_steps < 1:
@@ -107,6 +122,14 @@ def evaluate(
     )
     gym = state["gym_config"]
     options = _deployment_options(gym)
+    if expected_robot is not None:
+        from embodichain.extensions.robots._motion import load_tracking_profile
+
+        robot = load_tracking_profile(options["profile"]).robot
+        if robot != expected_robot:
+            raise ValueError(
+                f"Checkpoint robot {robot} differs from selected robot {expected_robot}"
+            )
     if motion_path is not None:
         options["motion_path"] = str(motion_path.expanduser().resolve())
     if clips is not None:
@@ -122,20 +145,22 @@ def evaluate(
         mode=mode,
         max_steps=max_steps,
     )
-    if options["state_layout"] == "scene":
-        from .scene import evaluate as evaluate_scene
-
-        if num_envs is not None:
-            raise ValueError(
-                "Scene evaluation allocates one environment per reference clip"
-            )
-        report = evaluate_scene(checkpoint, output, **args)
-    else:
-        from .packed import evaluate_checkpoint
-
-        report = evaluate_checkpoint(num_envs=num_envs, **args)
+    report = backend_type(options["state_layout"]).evaluate_checkpoint(
+        checkpoint, output, num_envs=num_envs, **args
+    )
     if reference_policy is not None:
         report["reference_policy"] = reference_policy
+    else:
+        identity = state["identity"]
+        recipe = {k: identity[k] for k in ("training", "policy", "wm")}
+        report["training"] = dict(
+            method=state["method"],
+            run_id=state["run_id"],
+            seed=state["config"]["workflow"]["seed"],
+            recipe_sha256=hashlib.sha256(
+                json.dumps(recipe, sort_keys=True).encode()
+            ).hexdigest(),
+        )
     report["iteration"] = (
         None if reference_policy is not None else state["schedule"]["iterations"]
     )

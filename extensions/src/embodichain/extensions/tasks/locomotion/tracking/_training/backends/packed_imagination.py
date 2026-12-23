@@ -159,10 +159,7 @@ class _Imagined:
         # Keep the last reward but suppress the value beyond clip end or failure.
         continuation = continuation * (~fail & (frame < e.hi[frame])).float()
         features = e.task.features(state, links)
-        future = e.motion.future(frame, e.task.future_offsets)
-        goal, critic_goal = e.task.goals(state, target, future)
-        actor = torch.cat((history.flatten(1), goal), -1)
-        critic = torch.cat((features, critic_goal), -1)
+        actor, critic = e._observation_tensors(state, target, frame, history, features)
         return new, features, history, actor, critic, reward, continuation
 
     def _make_graphs(self, args: tuple[Tensor, ...]) -> tuple:

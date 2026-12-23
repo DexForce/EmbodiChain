@@ -83,7 +83,7 @@ def test_motion_tracking_displays_both_presets_per_deployment(
     locomotion_catalog: list,
 ) -> None:
     task = catalog._select_task(locomotion_catalog, "motion_tracking")
-    assert {dep.name for dep in task.deployments} == {"g1", "h1", "g1_dexuni"}
+    assert {dep.name for dep in task.deployments} == {"g1", "h1", "rp1", "g1_dexuni"}
     expected = {
         "g1": {
             "blinkmimic",
@@ -96,6 +96,7 @@ def test_motion_tracking_displays_both_presets_per_deployment(
         },
         "h1": {"blinkmimic", "xmimic_v2", "model_based_full"},
         "g1_dexuni": set(),
+        "rp1": {"blinkmimic", "xmimic_v2", "model_based_full"},
     }
     for dep in task.deployments:
         assert {Path(ref).name for ref in dep.agent_refs} == {

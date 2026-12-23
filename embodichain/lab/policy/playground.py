@@ -599,6 +599,7 @@ class NativeGymPlaygroundSession:
                     )
                 ),
                 config=self._train_config,
+                expected_robot=self._robot_id if self._reference_clip else None,
                 reference_policy=(
                     self._pretrained_source.get("model_id")
                     if self._reference_clip and self._pretrained_source

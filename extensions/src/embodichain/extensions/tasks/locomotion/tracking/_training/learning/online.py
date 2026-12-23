@@ -187,6 +187,7 @@ class OnlineWorld(ABC):
             torch.optim.Adam(
                 self.model.parameters(),
                 lr=flow["wm_learning_rate"],
+                betas=(0.9, 0.95) if flow.get("mimic") else (0.9, 0.999),
                 fused=device.type == "cuda",
             ),
             max_grad_norm=1.0,

@@ -35,7 +35,6 @@ from embodichain.extensions.models.dynamics.rwm import (
     RobotWorldModelObjective,
     replay_supervised_batch,
 )
-from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
     model_error_weights,
 )
@@ -147,14 +146,12 @@ def main() -> None:
             joint_names=env.names,
             resting_position=tuple(task.resting_position.cpu().tolist()),
             action_dim=task.dof,
-            context_dim=task.dof + 4,
+            context_dim=env.context_dim,
             hidden_dims=tuple(args.hidden_dims),
             step_dt=env.step_dt,
             amp_bfloat16=not args.fp32,
         )
-        model = KinematicWorldModel(Path(cfg.robot.fpath).read_text(), wm_cfg).to(
-            env.device
-        )
+        model = KinematicWorldModel(env.urdf, wm_cfg).to(env.device)
         joint_weights = env.profile.model_weights
         if args.weights is not None:
             table = yaml.safe_load(args.weights.read_text())
@@ -175,7 +172,6 @@ def main() -> None:
         )
         extras = {
             "frame": (None, torch.int64),
-            "policy_action": (task.dof, torch.float32),
             "previous_action": (task.dof, torch.float32),
             "usable": (None, torch.bool),
         }
@@ -217,47 +213,30 @@ def main() -> None:
         with torch.no_grad():
             for step in range(args.collect_steps):
                 before = env.capture_transition_start()
-                reference = env.motion.future(
-                    env.motion_frame, task.future_offsets.new_ones(1)
-                )["q"][:, 0]
-                action = (
-                    (reference - task.resting_position)
-                    / task.action_scale
-                    * (1 - task.reference_weight)
-                )
+                action = env._reference_action(before["frame"])
                 noise = torch.randn_like(action) * 0.1
                 noise[: round(args.num_envs * 0.25)] = 0
-                _, _, terminated, truncated, info = env.step(action + noise)
-                after = info["transition"]
-                state, successor = pack_robot_state(before["state"]), pack_robot_state(
-                    after["state"]
-                )
-                usable = after["usable"] & torch.isfinite(state).all(-1)
+                measured = env._measured_step(before, action + noise)
+                usable = measured.extras["usable"]
                 invalid += int((~usable).sum())
-                payload = {
-                    "frame": before["frame"],
-                    "previous_action": before["previous_action"],
-                    "policy_action": after["action"],
-                    "usable": usable,
-                }
                 for replay, rows in (
                     (train, slice(None, train_envs)),
                     (holdout, slice(train_envs, None)),
                 ):
                     replay.append(
-                        state[rows],
-                        after["setpoint_action"][rows],
-                        successor[rows],
+                        measured.state[rows],
+                        measured.control[rows],
+                        measured.successor[rows],
                         context=before["context"][rows],
-                        terminated=terminated[rows],
-                        truncated=truncated[rows],
-                        extras={k: v[rows] for k, v in payload.items()},
+                        terminated=measured.terminated[rows],
+                        truncated=measured.truncated[rows],
+                        extras={k: v[rows] for k, v in measured.extras.items()},
                     )
                 valid_train = usable[:train_envs]
                 model.update_normalization(
-                    state[:train_envs][valid_train],
-                    after["setpoint_action"][:train_envs][valid_train],
-                    successor[:train_envs][valid_train],
+                    measured.state[:train_envs][valid_train],
+                    measured.control[:train_envs][valid_train],
+                    measured.successor[:train_envs][valid_train],
                     before["context"][:train_envs][valid_train],
                 )
                 if (step + 1) % 64 == 0:

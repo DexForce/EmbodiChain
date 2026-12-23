@@ -83,7 +83,7 @@ restores the same reference window, history, noisy actor and critic inputs
 and private RNG. It never resamples Replay inside a reverse block.
 See [differentiable environments](../differentiable-env/differentiable-env.md).
 
-G1 and H1 use `MotionTrackingTask.goals` during collection and imagination.
+G1, H1 and RP1 use `MotionTrackingTask.goals` during collection and imagination.
 With `env.extensions.motion_tracking.reference_displacement` enabled (default),
 the actor sees future displacements in the current reference frame and
 orientations relative to the robot. Only the critic goal uses measured XYZ.
@@ -105,23 +105,27 @@ an absolute policy update request to a physical collection target.
 
 The recipe controls seeded network order, critic initialization and policy
 update grouping through `learning/method.py`. `session.py` binds the networks.
-Backends supply replay fields, imagination and simulation state. Packed
+Backends supply replay fields, frame continuity, imagination, evaluation
+dispatch and simulation state. The RP1 scene uses `roboparty/rp1/tracking.yaml`
+and the 28-joint library built by `retarget_rp1.py`. Scene selectors share
+the SuperMimic block in `presets.yaml`. The robot profile owns the default
+motion path. Diagnostic collection alone requests `policy_action`. Packed
 deployment resolution caps the saved learning batch at the physical count.
 `learning/method.py` applies the `presets.yaml` method's model, mirroring,
 optimizer, window selection and decay rules. Both layouts honor profile
 `absolute_joints` unless full reference residuals are enabled.
 Both backends bind controls to the resolved profile in `backends/__init__.py`.
 `storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
-loads current artifacts only. The rollout drivers keep their terminal frame
+loads schema 5 artifacts, checks the selected robot and emits the training identity for curve comparisons. The rollout drivers keep their terminal frame
 conventions. `evaluation/protocol.py` reads the optional contact score, library
 counts and anchor path from `env.extensions.motion_evaluation` independently
 of the robot profile. It validates clip-local windows and owns turn scoring
 and checkpoint ranking. The converter and evaluator share
 `embodichain.data_pipeline.datasets.motion.signed_turn_windows`.
-`learning/world.py` composes
+`learning/online.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
 `DifferentiableTrainer.update_once()`. For CUDA fitting, `wm_cuda_graph` selects
-`_GraphWorldLearner` in `learning/world.py`. It captures the complete-window loss
+`_GraphWorldLearner` in `learning/online.py`. It captures the complete-window loss
 and parameter gradients with `CUDAGraphCallable`. Capture uses its own cuBLAS
 workspace because compiled policy recording can release eager workspaces
 between model updates. The supervised learner
@@ -174,7 +178,7 @@ accumulation and normalization updates, before the next collection or Critic fit
 `episode_context_in_info` controls JSON provenance output independently of episode
 validity checks. Both options are runtime settings outside checkpoint identity.
 
-`evaluate_online.py` loads a checkpoint in a separate physical process and runs
+`evaluate.py` loads a checkpoint in a separate physical process and runs
 all selected clips from their first frame, with deterministic actions, no observation
 or reset noise and a full-clip horizon. Optional trajectories contain states and matching references, active masks,
 joint and link names, the robot profile and the first reference frame. Replay
@@ -202,13 +206,13 @@ The converter and tracking environment share the 50 Hz state layout, joint order
 and contact checks in the H1 robot package. `evaluation/packed.py` uses the
 same `signed_turn_windows` function as the conversion report.
 H1 uses forward-only MuJoCo Warp, packed state and same-step resets without
-randomized model context. Both layouts use `train.py` and `evaluate_online.py`.
+randomized model context. Both layouts use `train.py` and `evaluate.py`.
 Packed training commits
 at policy update boundaries. Compact online evaluations and numbered snapshots
-use the same EMA actor after the first update. `learning/world.py` shares the mirror,
+use the same EMA actor after the first update. `learning/method.py` shares the mirror,
 optimizers, EMA and complete-window selection. `mimic_cuda_graph` captures
 fixed-size gathers and optimizer work, plus the H1 model rollout in
-`backends/rollout.py`. For budgets, timing and snapshot selection see the
+`backends/packed_imagination.py`. For budgets, timing and snapshot selection see the
 [comparison guide](../../../examples/learning/motion_tracking/README.md#reproduce-the-g1-and-h1-comparison).
 See the [H1 workflow](../../../examples/learning/motion_tracking/README.md#train-and-evaluate-dexforce-h1).
 

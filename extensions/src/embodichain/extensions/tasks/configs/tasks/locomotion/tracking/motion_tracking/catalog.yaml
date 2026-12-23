@@ -11,3 +11,6 @@ deployments:
   h1:
     config: env.h1.dexuni.yaml
     note: Requires CUDA, MuJoCo Warp and prepared LAFAN1H1 motions.
+  rp1:
+    config: env.rp1.newton.yaml
+    note: Requires the 28-joint RoboParty RP1 and prepared LAFAN1RP1 motions.

@@ -24,6 +24,7 @@ from dataclasses import MISSING
 import math
 from typing import Any
 
+import numpy as np
 import yaml
 from embodichain.utils import configclass
 from .locomotion_profiles import load_locomotion_robot_profile
@@ -192,3 +193,19 @@ def load_tracking_profile(key: str) -> TrackingProfile:
     if profile.head and (len(profile.head_geometry) != 4 or not profile.feet):
         raise ValueError("Contact metrics require head geometry and feet")
     return profile
+
+
+def limit_rate(x: np.ndarray, limit: float | np.ndarray) -> np.ndarray:
+    """Bound adjacent joint increments by averaging both Lipschitz envelopes."""
+    if (abs(np.diff(x, axis=0)) <= limit).all():
+        return x
+    t = np.arange(len(x))[:, None] * limit
+    high = np.maximum(
+        np.maximum.accumulate(x + t, axis=0) - t,
+        np.maximum.accumulate((x - t)[::-1], axis=0)[::-1] + t,
+    )
+    low = np.minimum(
+        np.minimum.accumulate(x - t, axis=0) + t,
+        np.minimum.accumulate((x + t)[::-1], axis=0)[::-1] - t,
+    )
+    return (low + high) * 0.5

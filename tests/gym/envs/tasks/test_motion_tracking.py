@@ -210,8 +210,14 @@ def test_g1_robot_relative_goals_and_strided_preview() -> None:
     shifted = dict(state, pos=state["pos"] + 1)
     preview = {key: value[:, None] for key, value in state.items()}
     actor, critic = task.goals(shifted, state, preview)
-    torch.testing.assert_close(actor, critic)
-    torch.testing.assert_close(actor[:, :3], -torch.ones_like(state["pos"]))
+    torch.testing.assert_close(actor[:, :3], torch.zeros_like(state["pos"]))
+    torch.testing.assert_close(critic[:, :3], -torch.ones_like(state["pos"]))
+    torch.testing.assert_close(actor[:, 3:], critic[:, 3:])
+    task.reference_displacement = SceneOptions._from_options(
+        {"reference_displacement": False}
+    ).reference_displacement
+    explicit, _ = task.goals(shifted, state, preview)
+    torch.testing.assert_close(explicit, critic)
 
     offsets = list(range(0, 50, 5))
     cfg = SceneOptions._from_options(
