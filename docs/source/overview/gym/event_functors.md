@@ -45,6 +45,15 @@ Reproducing a sequence also requires the same event and reset schedule.
 Physics and rendering can vary across devices and software versions.
 See {doc}`/guides/custom_functors` for the `env, env_ids` interface.
 
+## Fixed constraints
+
+Use `create_rigid_constraint` with `params: {name: cube_weld}` to activate a
+declared pair in selected arenas. It captures the current offset when frame B
+is omitted and uses the configured target otherwise. The legacy form accepts
+both `obj_a_cfg` and `obj_b_cfg` for on-demand connections between rigid objects.
+`remove_rigid_constraint` releases the selected rows while retaining the pair.
+See the {doc}`fixed constraint example </tutorial/rigid_constraint>`.
+
 ## Physics Randomization
 
 ```{list-table} Physics Randomization Functors

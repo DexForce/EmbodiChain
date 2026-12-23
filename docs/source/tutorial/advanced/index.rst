@@ -20,8 +20,8 @@ directional cloth materials and full surface contact.
    Cloth and gel with DexUniCHA <multiphysics>
    Build a custom Newton solver <../simple_newton_solver>
 
-The rigid weld lesson uses the Default backend. The custom solver lesson
-defines its own Newton solver. For cables and fluids, run
+The rigid weld lesson runs on both Default and composed Newton/DexUni. The
+custom solver lesson defines its own Newton solver. For cables and fluids, run
 ``scripts/tutorials/sim/create_cable.py`` or
 ``scripts/tutorials/sim/create_fluid.py`` with
 ``--headless --renderer no-render`` on CUDA.

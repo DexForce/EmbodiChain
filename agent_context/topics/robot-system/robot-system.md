@@ -98,7 +98,7 @@ policies reuse the two generic extension providers without adding new provider
 classes: `RLBundleProvider` (pretrained or local `run_dir` RL bundles, also
 implementing `LocalRunResolver` for `--run`) and data-driven
 `MotionPolicyProvider` (`artifact_source.kind`: `hf_hub`/`git_sparse`/`none`,
-`session_backend`: `simulation`/`motion_policy`). `embodichain list-robot`
+`session_backend`: `simulation`/`motion_policy`/`native_gym`). `embodichain list-robot`
 joins `robot_policy_index()` at zero runtime cost to render the `Policies`
 column and support `--with-policies`.
 
@@ -114,6 +114,14 @@ the `list` alias). Both `list --json` and `info --json` use the metadata-only
 `embodichain/cli/playground_export.py` for mode-specific commands and first-use
 resources. Declare provider requirements in `provider_config.playground_setup`.
 Keep downloads separate from installed extras, local inputs and cache readiness.
+
+Distinguish `velocity_command` from `reference_clip`.
+The flat velocity adapter supports single-robot command rollouts and session
+attachment. G1 SuperMimic uses a standalone inference checkpoint and the
+packaged G1 recipe through `MotionPolicyProvider` (`native_gym`). DexForce H1
+uses a run manifest through `RLBundleProvider`. Both use the native headless
+motion workflow with per-clip step caps, a separate prepared motion library
+and per-clip metrics.
 
 For finite scenarios, `ScenePlaygroundSession` in
 `embodichain/lab/policy/playground.py` bounds one rollout and writes the

@@ -124,7 +124,23 @@ settings; see [articulation adapters](articulation-adapters.md).
 diagnostics (graph status, effective VBD options, contact capacity) are read
 from `sim.spawn_result.get_solver_diagnostics()` after `prepare()`.
 
-Default owns native rigid constraints, and Newton owns deformables. The manager
+`add_rigid_constraint()` returns a stable scene-owned batch. The shared
+`objects/constraint.py` facade owns activation masks, initial and live frames
+and selected reset. `attach()` captures `inv(T_B) @ T_A @ frame_A`, while
+`enable()` restores the declared target. Legacy create activates selected rows
+and preserves the first configuration's reset default. Only fully released
+on-demand pairs can reuse a name for different endpoints. `destroy()` unregisters
+through the manager. Both backends restore configured activation (default off)
+when either endpoint resets.
+`objects/backends/constraint/` owns native view writes. Default manages arena
+joints. Composed non-gradient DexUni requires both endpoints in the dynamic
+MuJoCo partition. `spawn/constraints.py` reserves template rows before
+replication, verifies the solver projection and coalesces notifications before
+stepping. A new pair after prepare requires a mutable model rebuild. Rebind
+replays live frames. A failed weld mapping invalidates the views until the
+next successful bind. Generic USD `ConstraintDesc` remains Default-only.
+
+The manager
 rechecks contact support after Newton solver resolution. DexUni requires
 per-row `ContactBuffer` quantity validity. DexUni MJMPM uses particle contact
 impulses as its contact interface. SDK builds with CPU MuJoCo contact reporting

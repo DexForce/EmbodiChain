@@ -641,6 +641,7 @@ def _register_configured_rl(
             "visual_object",
             "rigid_object",
             "rigid_object_group",
+            "rigid_constraint",
             "articulation",
             "physics_config",
         )
@@ -740,6 +741,7 @@ def config_to_cfg(
         ArticulationCfg,
         CableObjectCfg,
         DeformableAttachmentCfg,
+        RigidConstraintCfg,
         ParticleCurveDriveCfg,
         ParticleSeamReleaseCfg,
         LightCfg,
@@ -1089,6 +1091,11 @@ def config_to_cfg(
         resolve_shape_paths(getattr(model, "shape", None))
         resolve_shape_paths(getattr(model, "visual_shape", None))
         env_cfg.deformable_object.append(deformable)
+    env_cfg.rigid_constraint = [
+        RigidConstraintCfg(**item) for item in config.get("rigid_constraint", ())
+    ]
+    for constraint in env_cfg.rigid_constraint:
+        constraint.validate()
     env_cfg.deformable_attachment = [
         DeformableAttachmentCfg(**item)
         for item in config.get("deformable_attachment", ())

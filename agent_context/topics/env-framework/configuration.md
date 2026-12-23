@@ -210,6 +210,11 @@ for solver and reset behavior.
 An explicit `./` or `../` path in `source.file_path` resolves from the file
 that declares the deformable.
 
+Gym loads `rigid_constraint` alongside physical objects, including
+`simulation.rigid_constraint` in scene and environment components. Resolve
+endpoints after USD import, before preparation. Named events reuse the binding.
+See [constraint ownership](../simulation-system/physics-configuration.md).
+
 The physical environment may also declare `simulation.deformable_attachment`,
 `simulation.particle_seam_release` and `simulation.particle_curve_drive`.
 Gym declares these after all configured and imported endpoints are available

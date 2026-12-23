@@ -156,8 +156,9 @@ mode disables the native window and permits offscreen cameras.
      - Rigid robots on CPU or CUDA. DexUni also couples articulated robots
        to supported deformables on CUDA.
      - Support depends on the resolved solver, device, finalized scene, and
-       requested operation. Manager-owned rigid constraints are unsupported by
-       Newton; differentiable simulation supports ``semi_implicit`` kinematics,
+       requested operation. Composed DexUni supports :doc:`fixed constraints
+       </tutorial/rigid_constraint>` within its dynamic MuJoCo partition.
+       Differentiable simulation supports ``semi_implicit`` kinematics,
        CUDA DexUni ``pure_mujoco`` analytic adjoint dynamics,
        and functional neural dynamics providers.
    * - Default

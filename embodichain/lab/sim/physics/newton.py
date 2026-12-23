@@ -31,6 +31,9 @@ from embodichain.lab.sim.cfg.physics import _effective_newton_solver_type
 from .base import PhysicsBackend
 
 if TYPE_CHECKING:
+    from ..objects.backends.constraint.base import ConstraintView
+    from ..objects import Articulation, RigidObject
+    from ..cfg import RigidConstraintCfg
     import dexsim
     import torch
 
@@ -39,6 +42,7 @@ if TYPE_CHECKING:
     from embodichain.lab.sim._runtime_controls import _SceneInitialJointStates
     from embodichain.lab.sim.sensors.base_sensor import SensorCfg
     from ._joint_wrench import _JointWrenchSource
+    from ..spawn.constraints import _WeldAdapter
 
 __all__ = ["NewtonPhysicsBackend"]
 
@@ -75,6 +79,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
         self._fluid_render_clip_z: torch.Tensor | None = None
         self._fluid_render_dirty = False
         self._joint_defaults: _SceneInitialJointStates | None = None
+        self._welds: _WeldAdapter | None = None
 
     @property
     def solver_type(self) -> str | None:
@@ -150,6 +155,8 @@ class NewtonPhysicsBackend(PhysicsBackend):
 
     def prepare_spawn_runtime(self, result: "dexsim.scene.Scene") -> None:
         """Check the topology of rigid scenes with per-arena solver ownership."""
+        if self._welds is not None:
+            self._welds.bind(self._manager, result)
         sim_config = self._manager.sim_config
         joint_count = sim_config.physics_cfg.dexuni_mujoco_joints_per_arena
         if joint_count is None:
@@ -165,6 +172,42 @@ class NewtonPhysicsBackend(PhysicsBackend):
                 f"DexUni MuJoCo ownership expected {expected} joints in "
                 f"{sim_config.num_envs} arenas, but the finalized model has {actual}."
             )
+
+    @property
+    def supports_rigid_constraints(self) -> bool:
+        """Only composed, non-gradient DexUni with a live MuJoCo solve supports welds."""
+        solver_type = self.solver_type
+        if solver_type is None:
+            return True  # Family capability before a World selects a solver.
+        if solver_type != "dexuni":
+            return False
+        from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+
+        world = getattr(self._manager, "_world", None)
+        if world is None:
+            return True
+        backend = get_newton_backend(world)
+        return (
+            backend is not None
+            and not backend.cfg.requires_grad
+            and not backend.uses_mjmpm
+            and backend.cfg.solver_cfg.joint_mode == "dynamic"
+            and (backend.model is None or backend.mujoco_solver is not None)
+        )
+
+    def _create_constraint_view(
+        self,
+        cfg: RigidConstraintCfg,
+        first: RigidObject | Articulation,
+        second: RigidObject | Articulation,
+    ) -> ConstraintView:
+        from ..objects.backends.constraint.newton import NewtonConstraintView
+        from ..spawn.constraints import _WeldAdapter
+
+        if self._welds is None:
+            self._welds = _WeldAdapter()
+        self._welds.reserve(self._manager, cfg)
+        return NewtonConstraintView(self._welds, cfg, first, second)
 
     def _create_joint_wrench_reader(
         self,
@@ -618,6 +661,8 @@ class NewtonPhysicsBackend(PhysicsBackend):
 
     def _step(self, physics_dt: float) -> None:
         """Let the manager batch window and offscreen consumers after stepping."""
+        if self._welds is not None:
+            self._welds.flush()
         self._manager._world.update(physics_dt, sync_to_dexsim=False)
 
     @property
@@ -632,6 +677,9 @@ class NewtonPhysicsBackend(PhysicsBackend):
         self._fluid_render_clip_key = None
         self._fluid_render_clip_z = None
         self._fluid_render_dirty = False
+        if self._welds is not None:
+            self._welds.close()
+            self._welds = None
 
         world = getattr(self._manager, "_world", None)
         if world is None:

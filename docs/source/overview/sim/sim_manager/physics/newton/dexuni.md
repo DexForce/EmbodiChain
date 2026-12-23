@@ -96,6 +96,7 @@ scene combinations are summarized at the end of this page.
 | :--- | :--- | :--- |
 | Articulated robots | Supported | Joint-driven robot motion and prescribed trajectory replay |
 | Rigid objects | Supported | Dynamic objects, collision, and interaction with deformables |
+| {doc}`Fixed constraints </tutorial/rigid_constraint>` | Dynamic MuJoCo partition, gradients off | Attach two rigid objects or a link and a rigid object. Activate, release and reset selected environments independently. |
 | Cloth and thin membranes | Supported | Stretching, shearing, bending, and cloth self-collision |
 | Tetrahedral soft bodies | Supported | Elastic deformation and contact with robots and rigid objects |
 | Material-point volumes | Supported on CUDA | Granular, deformable, and liquid materials that interact with rigid tools and articulated robots. See {doc}`material_points`. |

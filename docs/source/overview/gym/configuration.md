@@ -104,8 +104,11 @@ maps the root and `env` sections to those objects.
   retains declarations and skips acquisition. `light` and `background`
   configure illumination and scene assets.
 - `rigid_object`, `rigid_object_group`, `articulation` and `visual_object`
-  describe scene entities. `usd_scene` imports an authored scene. After
-  preparation, look up its source keys through `env.unwrapped.usd_scene_import`.
+  describe scene entities. `rigid_constraint` (list of `RigidConstraintCfg`)
+  declares fixed pairs after object and USD setup; see the
+  {doc}`constraint tutorial </tutorial/rigid_constraint>` for activation and
+  reset. `usd_scene` imports an authored scene. After preparation, look up its
+  source keys through `env.unwrapped.usd_scene_import`.
 - `cable_object`, `fluid_object`, `deformable_object` and
   `deformable_attachment` carry solver-specific scene declarations. Check the
   {doc}`simulation capabilities </overview/sim/index>` before choosing physics.

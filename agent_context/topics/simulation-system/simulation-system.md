@@ -95,7 +95,8 @@ NoRender imports that omit native Gaussian resources.
 Recommend Newton with DexUni for new scenes, including rigid CPU starters.
 `NewtonPhysicsCfg` uses DexUni by default. `SimulationManagerCfg()` without
 `physics_cfg` retains Default physics. Keep explicit backend requirements
-for native rigid constraints, recordings and qualified solver-specific paths.
+for rigid constraints (Default joints or composed DexUni dynamic MuJoCo welds),
+recordings and qualified solver-specific paths.
 
 ```text
 construct → declare source/assets/controls → prepare and bind

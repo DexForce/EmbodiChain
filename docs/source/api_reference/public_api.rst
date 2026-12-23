@@ -4171,6 +4171,7 @@ embodichain.lab.sim.objects.constraint
 .. autosummary::
 
    RigidConstraint
+   RigidConstraintData
 
 embodichain.lab.sim.objects.gizmo
 ---------------------------------

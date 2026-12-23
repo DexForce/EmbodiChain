@@ -263,8 +263,9 @@ unchanged.
 Start with {doc}`Newton and DexUni <sim_manager/physics/newton>` for rigid
 robots, contact and deformable coupling. See the
 {doc}`capability matrix <sim_manager/physics/index>` for solver and device
-requirements. For manager-owned rigid constraints, use the
-{doc}`Default backend <sim_manager/physics/default>`.
+requirements. Manager-owned {doc}`rigid constraints </tutorial/rigid_constraint>`
+work on both {doc}`Default <sim_manager/physics/default>` (native fixed joints)
+and composed DexUni's dynamic MuJoCo partition.
 
 ### Material reuse
 

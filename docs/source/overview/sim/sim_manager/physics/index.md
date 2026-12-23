@@ -24,7 +24,7 @@ clear.
 | Backend | Python configuration | When to choose it |
 | --- | --- | --- |
 | {doc}`Newton <newton>` | `NewtonPhysicsCfg` | Start with {doc}`DexUni <newton/dexuni>` for rigid bodies, articulated robots and coupled deformables. |
-| {doc}`Default <default>` | `DefaultPhysicsCfg` | Use native rigid constraints or reproduce a Constraint Dynamics baseline. |
+| {doc}`Default <default>` | `DefaultPhysicsCfg` | Reproduce a Constraint Dynamics baseline or use Default-only features such as generic USD constraints. |
 
 Rendering is configured separately through `render_cfg`. A headless run can
 still render offscreen camera images.
@@ -39,7 +39,7 @@ upstream solver does not imply that every asset or operation exposes it here.
 | Rigid objects and articulations | Supported | Supported |
 | Cloth and soft bodies | Supported on GPU | Unsupported |
 | Material-point volumes | {doc}`Supported on CUDA with DexUni <newton/material_points>` | Unsupported |
-| Manager rigid constraints | Unsupported | Supported |
+| Manager rigid constraints | {doc}`Fixed welds </tutorial/rigid_constraint>` within composed DexUni's dynamic MuJoCo partition | Native fixed joints |
 | Camera and stereo camera | Supported | Supported |
 | `ContactSensor` | Solver/device dependent | Supported on CPU and GPU |
 | Differentiable simulation | CUDA DexUni `pure_mujoco` adjoint (`dynamics`), `semi_implicit` (`kinematics`), or functional `ndm` providers | Unsupported |
