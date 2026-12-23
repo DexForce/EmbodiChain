@@ -453,6 +453,20 @@ class P0Nut(PerturbedAssembly):
         obs = super()._features(phys_state, previous, clock)
         if not self.persistence:
             return obs
+        if self.study_control is not None:
+            # In this experiment the hard consecutive-seat count belongs only
+            # to evaluation. A one-step change would otherwise move the policy
+            # input discontinuously, with zero backward signal. Keep the CAD
+            # layout and both sensed-force fields intact. Use physical scales
+            # shared by the controllers, independent of reward smoothing.
+            height = phys_state[:, self.j + 2] - self.goal[2]
+            depth = height / 0.00035
+            rotation_error = (self.turn - 2 * pi) / (0.2 * pi)
+            proximity = (1 + depth.square() + rotation_error.square()).reciprocal()
+            index = obs.shape[1] - (3 if self.sensed else 1)
+            obs = torch.cat(
+                (obs[:, :index], proximity[:, None], obs[:, index + 1 :]), 1
+            )
         rel, slip, yaw, dz, rotation = self._motion.split((3, 1, 1, 1, 1), 1)
         spindle = self.command[:, 1:2] - phys_state[:, self.arm_dof : self.arm_dof + 1]
         return torch.cat(

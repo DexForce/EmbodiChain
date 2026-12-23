@@ -173,3 +173,29 @@ def test_braking_detects_advance_before_crossing_and_hidden_pressure() -> None:
     assert cost[0] < cost[1] and df[1] < 0
     assert cost[2] > cost[0] and da[2] > 0 and da[0] == 0
     assert cost[3] < cost[4] and dt[4] < 0
+
+
+@pytest.mark.parametrize("control", ["c0", "c1", None])
+def test_study_does_not_feed_hard_seat_events_back_into_actions(arm, control) -> None:
+    env = arm(study_control=control)
+    env.sensed = True
+    env.features = torch.zeros(3, 4)
+    env.held = torch.tensor([0, 7, 8])
+    env.load = torch.full((3,), 1.5, requires_grad=True)
+    env.limit = torch.full((3,), 4.0)
+    env.turn = torch.full((3,), 2 * pi - 0.1, requires_grad=True)
+    state = env._phys_state.clone().requires_grad_()
+    args = (state, torch.zeros(3, 5), env._step_count)
+    v = env._features(*args)
+    torch.testing.assert_close(v[:, 55:57], torch.tensor([[0.15, 0.4]]).expand(3, 2))
+    assert v.shape == (3, 66)
+    assert env.held.tolist() == [0, 7, 8]
+    if control is None:
+        torch.testing.assert_close(v[:, 54], torch.tensor([0.0, 0.875, 1.0]))
+        return
+    assert torch.equal(v, v[:1].expand_as(v))
+    dz, da, df = torch.autograd.grad(v[:, 54:56].sum(), (state, env.turn, env.load))
+    assert (dz[:, 12] > 0).all() and (da > 0).all()
+    torch.testing.assert_close(df, torch.full((3,), 0.1))
+    env.held.zero_()
+    assert torch.equal(v, env._features(*args))
