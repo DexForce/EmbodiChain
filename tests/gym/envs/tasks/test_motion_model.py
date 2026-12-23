@@ -658,14 +658,17 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
         assert metrics["skipped_update"] == 0 and trainer.global_step == 6
         if mode == "complete":
             path = trainer.save_checkpoint(tmp_path / "motion.pt")
+            trainer.global_step = 0
+            trainer.load_checkpoint(path)
+            assert trainer.global_step == 6
             payload = torch.load(path, weights_only=True)
             del payload["metadata"]["trainer_config"]["differentiation"]
             del payload["bptt_state"], payload["num_skipped_updates"]
             torch.save(payload, path)
             trainer.global_step = 0
-            with pytest.warns(UserWarning, match="legacy v2 differentiation"):
+            with pytest.raises(ValueError, match="differentiation"):
                 trainer.load_checkpoint(path)
-            assert trainer.global_step == 6
+            assert trainer.global_step == 0
         return metrics, obs, following, tuple(policy.parameters()), policy
 
     full = update("complete")

@@ -13,7 +13,6 @@ head_geometry:
 - 0.0563
 - 0.08
 - 0.006
-anchors: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/anchors.h1.json
 mirror_pairs:
 - - l_shoulder_y_joint
   - r_shoulder_y_joint

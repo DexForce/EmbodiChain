@@ -27,10 +27,7 @@ from torch import Tensor
 
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from embodichain.extensions.robots._motion import signed_turn_windows
-from embodichain.extensions.tasks.locomotion.tracking._task import (
-    MotionTrackingCfg,
-    MotionTrackingTask,
-)
+from ..._task import MotionTrackingTask
 from ..._packed import (
     PackedTrackingEnv,
     _state,
@@ -38,7 +35,13 @@ from ..._packed import (
 
 from .drift import root_drift
 from .rollout import record_trajectory, rollout, summary
-from ..backends.packed import anchors, identity
+from ..backends import packed as backend
+from .protocol import (
+    ContactProtocol,
+    contact_protocol,
+    contact_reference_task,
+    contact_score,
+)
 
 __all__: list[str] = []
 
@@ -106,10 +109,12 @@ def _roll(
     return valid[:count].tolist(), xs if record else None, actions if record else None
 
 
-def _hard_cases(e: PackedTrackingEnv, actor: Any) -> list[int]:
+def _hard_cases(
+    e: PackedTrackingEnv, actor: Any, anchors: list[tuple[int, int]]
+) -> list[int]:
     jobs = [
         (s + f + d, 101 - d)
-        for i, f in anchors(e)
+        for i, f in anchors
         for s in [int(e.motion.starts[i])]
         for d in (-95, -90, -85, -60, -55, -50, -35, -30, -25)
     ]
@@ -171,13 +176,15 @@ def _turn_scores(actual: np.ndarray, reference: np.ndarray) -> list[dict]:
 
 def _metrics(
     e: PackedTrackingEnv,
-    original: MotionTrackingTask,
+    original: MotionTrackingTask | None,
     x: Tensor,
     ref: Tensor,
     a: Tensor,
 ) -> dict:
     s, r = _state(x), _state(ref[: len(x)])
-    gap, slip = _contact_metrics(e, e.task.links(s)) if e.profile.head else (None, None)
+    gap, slip = (
+        _contact_metrics(e, e.task.links(s)) if original is not None else (None, None)
+    )
     rot = e.task._angle_squared(s["rot"].transpose(-1, -2) @ r["rot"])
     score = task_return = 0.0
     if len(x) > 1:
@@ -185,19 +192,8 @@ def _metrics(
         prev = torch.cat((torch.zeros_like(a[:1]), a[:-1]))
         official, _ = e.task.reward(post, expected, a, prev)
         task_return = float(official.sum() / ((len(ref) - 1) * e.task.max_step_reward))
-        if gap is not None:
-            base, _ = original.reward(post, expected, a, prev)
-            av = (post["w"] - expected["w"]).square().sum(-1)
-            je = (post["q"] - expected["q"]).square().mean(-1)
-            total = base + e.step_dt * (
-                0.65 * torch.exp(-av / 6)
-                + 0.35 * torch.exp(-je / 0.06)
-                - 2 * torch.relu((0.04 - gap[1:]) / 0.04).square()
-                - 0.001 * a.square().mean(-1)
-            )
-            score = float(
-                total.sum() / ((len(ref) - 1) * (original.max_step_reward + e.step_dt))
-            )
+        if original is not None:
+            score = contact_score(original, post, expected, a, prev, gap, len(ref) - 1)
     actual, expected = x.cpu().numpy(), ref.cpu().numpy()
     return dict(
         reference_steps=len(ref) - 1,
@@ -218,9 +214,11 @@ def _metrics(
     )
 
 
-def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
+def _summary(
+    rows: list[dict], hits: list[int], *, full: bool, protocol: ContactProtocol | None
+) -> dict:
     events = [ev for r in rows for ev in r["turns"]]
-    contacts = rows[0]["head_contact_frames"] is not None
+    contacts = protocol is not None
     avg = lambda k: float(np.mean([r[k] for r in rows]))
     s = dict(
         **summary(
@@ -244,20 +242,8 @@ def _summary(rows: list[dict], hits: list[int], *, full: bool) -> dict:
         slip=avg("slip_mps") if contacts else None,
         task_return=avg("task_return"),
     )
-    if not contacts:
-        return s
-    s["qualified"] = bool(
-        full
-        and s["complete"] == s["clips"] == 40
-        and s["turns"] == s["passed"] == 95
-        and s["head"] == 0
-        and s["reward"] >= 0.75
-        and s["joint"] <= 0.15
-        and s["root"] <= 0.2
-        and s["worst_root"] <= 0.5
-        and s["rotation"] <= 10
-        and s["slip"] <= 0.12
-    )
+    if protocol is not None:
+        s["qualified"] = full and protocol.qualified(s)
     return s
 
 
@@ -272,15 +258,9 @@ def evaluate(
     """Score all selected clips from their first frame with unchanged denominators."""
     if cap is not None and cap < 2:
         raise ValueError("A frame cap needs at least two frames")
-    original = MotionTrackingTask(
-        e.kin,
-        e.rest,
-        e.scale,
-        e.kin.position_limits,
-        torch.ones_like(e.rest),
-        e.profile.tracked_links,
-        MotionTrackingCfg(reward_weights=(1.0, 1.0, 1.0, 1.0, 0.5, 0.65, -0.002, -1.5)),
-    )
+    protocol = contact_protocol(e.cfg.extensions)
+    original = contact_reference_task(e) if protocol else None
+    anchors = protocol.starts(e.motion) if protocol and cap is None else []
     starts = e.motion.starts.tolist()
     lengths = e.motion.lengths.tolist()
     if record:
@@ -309,24 +289,63 @@ def evaluate(
                     actual[:n, i] = pack_robot_state(_state(x)).cpu().numpy()
                     target[:n, i] = pack_robot_state(_state(ref[:n])).cpu().numpy()
                     active[:n, i] = True
-        hits = _hard_cases(e, actor) if cap is None else []
+        hits = _hard_cases(e, actor, anchors) if anchors else []
     finally:
         actor.cfg.amp_bfloat16 = amp
         actor.train(train)
     if record:
         record_trajectory(record, e, actual, target, active, first_frame=0)
     return dict(
-        metrics=_summary(rows, hits, full=cap is None and bool(e.profile.head)),
+        protocol=protocol.to_dict() if protocol else {"protocol": "task"},
+        metrics=_summary(rows, hits, full=cap is None, protocol=protocol),
         clips=rows,
         anchor_passes=hits,
-        anchors=(
-            [
-                dict(clip=e.motion.names[i], frame=f, passes=n, trials=9)
-                for (i, f), n in zip(anchors(e), hits, strict=True)
-            ]
-            if hits
-            else []
-        ),
+        anchors=[
+            dict(clip=e.motion.names[i], frame=f, passes=n, trials=9)
+            for (i, f), n in zip(anchors, hits, strict=True)
+        ],
         cap=cap,
-        identity=identity(e),
+        identity=backend.identity(e),
     )
+
+
+def evaluate_checkpoint(
+    *,
+    state: dict,
+    trajectories: Path | None,
+    max_steps: int | None,
+    seed: int,
+    mode: str,
+    num_envs: int | None,
+    quaternion_order: str | None,
+) -> dict:
+    """Verify the saved calibration before rolling out an independent actor."""
+
+    from .rollout import load_policy
+
+    if quaternion_order not in (None, "xyzw") or mode != "quality":
+        raise ValueError("Packed evaluation expects XYZW references and quality mode")
+    gym = state["gym_config"]
+    gym["num_envs"] = 64 if num_envs is None else num_envs
+    env = backend.make_env(gym, seed, evaluation=True)
+    try:
+        current = backend.identity(env)
+        if "reference_policy" in state:
+            if state["physics"] != current["physics"]:
+                raise ValueError("Registered policy and deployment physics differ")
+        elif any(
+            state["identity"][k] != value
+            for k, value in current.items()
+            if k != "motion"
+        ):
+            raise ValueError("Checkpoint and deployment physics or controls differ")
+        report = evaluate(
+            env,
+            load_policy(env, state["policy"]).actor,
+            cap=max_steps + 1 if max_steps is not None else None,
+            record=trajectories,
+        )
+    finally:
+        env.close()
+    report["full_horizon"] = max_steps is None
+    return report

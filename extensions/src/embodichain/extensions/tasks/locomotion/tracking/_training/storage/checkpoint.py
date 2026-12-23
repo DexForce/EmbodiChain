@@ -31,7 +31,7 @@ from embodichain.learning.rl.checkpoint import _capture_rng, _restore_rng
 
 __all__: list[str] = []
 
-SCHEMA = 2
+SCHEMA = 3
 
 
 def capture_training(session: Any, config: dict) -> dict:
@@ -126,11 +126,11 @@ class TrackingCheckpoints:
             model=self.learner.state_dict(),
             schedule=self.schedule.state_dict(),
             sampler=self.backend.sampler.state_dict(),
-            simulation=self.backend.capture(self),
+            simulation=self.backend.capture(self.replay),
             invalid_transitions=self.invalid_transitions,
         )
-        if self.ema is not None:
-            state["ema"] = self.ema.state_dict()
+        if self.learning.ema is not None:
+            state["ema"] = self.learning.ema.state_dict()
         save_weights(path, state)
         self.phase_times["checkpoint"] += time.perf_counter() - started
 
@@ -148,13 +148,13 @@ class TrackingCheckpoints:
         validate_training(self, state)
         for module, key in ((self.policy, "policy"), (self.learner, "model")):
             deepcopy(module).load_state_dict(state[key])
-        if self.ema is not None:
-            self.ema.load_state_dict(state["ema"])
+        if self.learning.ema is not None:
+            self.learning.ema.load_state_dict(state["ema"])
         self.learner.load_state_dict(state["model"])
         restore_training(self, state)
         self.schedule.load_state_dict(state["schedule"])
         sampler.load_state_dict(state["sampler"])
         self.invalid_transitions = state["invalid_transitions"]
-        self.backend.restore(self, state["simulation"])
+        self.backend.restore(self.replay, state["simulation"])
         self.restore_seconds = time.perf_counter() - started
         self.resume_checkpoint = path.resolve()

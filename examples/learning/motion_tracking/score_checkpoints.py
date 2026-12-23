@@ -100,7 +100,10 @@ def _replay(policy: Path, root: Path, repeat: int) -> list[dict[str, Any]]:
             not result["full_horizon"]
             or result["checkpoint_sha256"] != digest
             or frames != 441_140
-            or ("qualified" in result["metrics"] and result["metrics"]["turns"] != 95)
+            or (
+                "qualified" in result["metrics"]
+                and result["metrics"]["turns"] != result["protocol"]["turns"]
+            )
             or len(names) != 40
             or len(set(names)) != 40
             or result["metrics"]["invalid"]

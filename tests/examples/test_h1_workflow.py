@@ -35,13 +35,14 @@ from examples.learning.motion_tracking import (
     h1_onnx,
     replay,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.backends.packed import (
-    anchors,
+from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+    contact_protocol,
+    contact_score,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     compose,
     deployment,
-    PRESETS,
+    preset_names,
     validate_recipe,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
@@ -215,12 +216,11 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
         names=("dance1_subject1", "fallAndGetUp1_subject1"),
         lengths=torch.tensor([6574, 8411]),
     )
-    from embodichain.extensions.robots._motion import load_tracking_profile
-
-    e = SimpleNamespace(motion=motion, profile=load_tracking_profile("dexforce/h1"))
-    assert len(anchors(e)) == 14
+    gym = load_config(f"{TRACK}/motion_tracking/env.h1.dexuni.yaml")
+    protocol = contact_protocol(gym["env"]["extensions"])
+    assert len(protocol.starts(motion)) == 14
     motion.lengths[1] -= 1
-    assert anchors(e) == [(0, 5360), (0, 5806)]
+    assert protocol.starts(motion) == [(0, 5360), (0, 5806)]
 
 
 def test_drift_uses_vector_differences_and_reached_frames() -> None:
@@ -249,6 +249,20 @@ def test_drift_uses_vector_differences_and_reached_frames() -> None:
     assert root_drift(opposite, 0.02)["xy_disp_rmse_500ms_m"] == 2.0
 
 
+def test_contact_return_includes_unfinished_suffix() -> None:
+    """One perfect step out of two earns exactly half of the reference maximum."""
+    original = SimpleNamespace(
+        cfg=SimpleNamespace(control_dt=0.02),
+        max_step_reward=1.0,
+        reward=lambda *_: (torch.ones(1), None),
+    )
+    state = {"q": torch.zeros(1, 2), "w": torch.zeros(1, 3)}
+    action = torch.zeros(1, 2)
+    assert contact_score(
+        original, state, state, action, action, torch.ones(2), 2
+    ) == pytest.approx(0.5)
+
+
 def test_signed_turn_and_strict_gate() -> None:
     x = np.zeros((111, 75))
     x[:, 3:7] = Rotation.from_euler(
@@ -272,14 +286,27 @@ def test_signed_turn_and_strict_gate() -> None:
     )
     rows = [dict(row) for _ in range(40)]
     rows[0]["turns"] = [dict(actual=-360.0, passed=True)] * 95
-    assert packed_evaluation._summary(rows, [8] * 51, full=True)["qualified"]
-    assert not packed_evaluation._summary(rows, [8] * 51, full=False)["qualified"]
+    gym = load_config(f"{TRACK}/motion_tracking/env.h1.dexuni.yaml")
+    extensions = gym["env"]["extensions"]
+    protocol = contact_protocol(extensions)
+    assert protocol.to_dict() == extensions["motion_evaluation"]
+
+    def summary(clips, *, full=True):
+        return packed_evaluation._summary(clips, [8] * 51, full=full, protocol=protocol)
+
+    assert summary(rows)["qualified"]
+    assert not summary(rows, full=False)["qualified"]
     extra = dict(row, complete=False, coverage=0.01, normalized_return=0.0)
-    assert not packed_evaluation._summary(rows + [extra], [8] * 51, full=True)[
-        "qualified"
-    ]
+    assert not summary(rows + [extra])["qualified"]
     rows[0]["head_contact_frames"] = 1
-    assert not packed_evaluation._summary(rows, [8] * 51, full=True)["qualified"]
+    assert not summary(rows)["qualified"]
+    # A smaller dataset can declare its own counts. Geometry never enables a gate.
+    extensions["motion_evaluation"].update(clips=1, turns=0)
+    protocol = contact_protocol(extensions)
+    assert summary([row])["qualified"]
+    extensions.pop("motion_evaluation")
+    protocol = contact_protocol(extensions)
+    assert "qualified" not in summary(rows)
 
 
 @pytest.mark.parametrize("h1", [True, False])
@@ -348,7 +375,7 @@ def _train_and_resume(directory: str) -> None:
     import math
 
     root = Path(directory)
-    for name in ("model_based_full", *PRESETS):
+    for name in ("model_based_full", *preset_names()):
         path = f"{TRACK}/motion_tracking/agents/{name}.h1.yaml"
         cfg = compose(load_config(path), root)
         cfg["trainer"]["num_envs"] = 8
@@ -378,6 +405,8 @@ def _train_and_resume(directory: str) -> None:
         cfg["trainer"]["gym_config"] = str(path)
         flow["motion_path"] = str(root / "motion.npz")
         run = MotionTraining(cfg, deployment(cfg), root)
+        assert run.config["workflow"]["learning_batch"] == run.imagined.num_envs == 8
+        assert run.trainer.cfg.action_adjoint_max_norm == 0.1
         run.initialize_world()
         e = run.env
         try:
@@ -422,6 +451,16 @@ def _train_and_resume(directory: str) -> None:
             )
             actor = load_policy(e, snapshot["policy"]).actor
             assert actor(e.obs["policy"]).shape == e.prev.shape
+            if name == "model_based_full":
+                contact = packed_evaluation.evaluate(e, actor, cap=4)
+                assert contact["protocol"]["protocol"] == "contact"
+                assert not contact["metrics"]["qualified"]
+                e.cfg.extensions.pop("motion_evaluation")
+                task = packed_evaluation.evaluate(e, actor, cap=4)
+                assert "qualified" not in task["metrics"]
+                assert task["metrics"]["reward"] == pytest.approx(
+                    task["metrics"]["task_return"]
+                )
             state = torch.load(
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )

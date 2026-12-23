@@ -28,7 +28,6 @@ import torch
 
 from ...motion_tracking import _deployment_options
 from ..storage.checkpoint import SCHEMA
-from ..backends import backend_type
 
 __all__: list[str] = []
 
@@ -46,11 +45,11 @@ def _load_evaluation_state(checkpoint: Path) -> dict:
         raise ValueError(
             "Expected a self-contained motion checkpoint with config, identity and policy"
         )
-    if (
-        state["purpose"] == "training"
-        and state["config"]["workflow"].get("mimic")
-        and state["num_updates"]
-    ):
+    if state["purpose"] == "training" and state["num_updates"]:
+        if bool(state["config"]["workflow"].get("mimic")) != ("ema" in state):
+            raise ValueError("Averaged actor state differs from the training recipe")
+        if "ema" not in state:
+            return state
         # AveragedModel owns the actor and its normalization buffers. Keep the live critic.
         state["policy"].update(
             {
@@ -114,17 +113,26 @@ def evaluate(
     output.parent.mkdir(parents=True, exist_ok=True)
     if trajectories:
         trajectories.parent.mkdir(parents=True, exist_ok=True)
-    report = backend_type(options["state_layout"]).evaluate_checkpoint(
-        checkpoint=checkpoint,
-        output=output,
+    args = dict(
         state=state,
         trajectories=trajectories,
         quaternion_order=quaternion_order,
         seed=seed,
         mode=mode,
         max_steps=max_steps,
-        num_envs=num_envs,
     )
+    if options["state_layout"] == "scene":
+        from .scene import evaluate as evaluate_scene
+
+        if num_envs is not None:
+            raise ValueError(
+                "Scene evaluation allocates one environment per reference clip"
+            )
+        report = evaluate_scene(checkpoint, output, **args)
+    else:
+        from .packed import evaluate_checkpoint
+
+        report = evaluate_checkpoint(num_envs=num_envs, **args)
     if reference_policy is not None:
         report["reference_policy"] = reference_policy
     report["checkpoint"] = str(checkpoint)

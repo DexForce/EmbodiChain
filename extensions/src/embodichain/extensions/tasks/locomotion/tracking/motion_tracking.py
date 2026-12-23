@@ -117,7 +117,6 @@ class MotionTrackingEnv(BaseEnv):
         urdf: str,
         options: Any,
         task: MotionTrackingCfg,
-        weights: list[float],
     ) -> None:
         """Bind the ordered dataset, kinematics and observation layout once per scene."""
         self.urdf = urdf
@@ -147,7 +146,9 @@ class MotionTrackingEnv(BaseEnv):
             self.rest,
             self.scale,
             torch.stack((mid - half, mid + half), -1),
-            self.rest.new_tensor(weights),
+            self.rest.new_tensor(
+                self.profile.reference_weights(options.full_reference_residual)
+            ),
             self.profile.tracked_links,
             task,
             reference_displacement=options.reference_displacement,

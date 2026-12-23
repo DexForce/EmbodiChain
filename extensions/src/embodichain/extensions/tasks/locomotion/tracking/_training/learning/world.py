@@ -21,7 +21,6 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from copy import deepcopy
-import math
 import time
 from typing import Any
 
@@ -210,61 +209,10 @@ class OnlineWorld(ABC):
             )
         )
 
-    def _configure_mimic(self, policy: Any, algorithm: Any) -> None:
-        """Install the compact preset before the trainer records optimizer rates."""
-        config = self.workflow
-        device = self.env.device
-        mimic = config.get("mimic")
-        self.ema = None
-        self.tied = None
-        self._windows = self.priority = None
-        if mimic:
-            from .mimic import HiddenMuon, Mirror
-
-            self.mirror = Mirror(self.env.profile.reflection(), device)
-            self.learner.optimizer = HiddenMuon(
-                [self.model.net], config["wm_learning_rate"], (0.9, 0.95)
-            )
-            actor = policy.actor
-            actor_group = algorithm.optimizer.param_groups[0]
-            algorithm.optimizer = HiddenMuon(
-                [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
-            )
-            if mimic["name"] == "xmimic_v2":
-                from .symmetry import TiedActor, tilted_frames
-
-                self.priority = tilted_frames(self.env.motion)
-                self.tied = TiedActor(actor, self.mirror, self.env.task)
-                algorithm.optimizer.register_step_pre_hook(
-                    lambda *_: self.tied.project(gradients=True)
-                )
-                algorithm.optimizer.register_step_post_hook(
-                    lambda *_: self.tied.project()
-                )
-            self.ema = torch.optim.swa_utils.AveragedModel(
-                actor,
-                use_buffers=True,
-                multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(mimic["ema"]),
-            )
-        # Reuse only fixed-shape indexing and optimizer launches. Keep the native
-        # model loss, rollout, actor gradients and critic reduction order.
-        if (
-            mimic is not None
-            and device.type == "cuda"
-            and config.get("mimic_cuda_graph", False)
-            and config.get("wm_cuda_graph", False)
-        ):
-            from .windows import WindowGraph
-            from .updater import install
-
-            self._windows = WindowGraph(self, config["wm_batch"], config["wm_horizon"])
-            install(self.learner.optimizer)
-            install(algorithm.optimizer)
-
     def evaluation_actor(self) -> torch.nn.Module:
         """Use the same actor and normalization buffers for ranking and snapshots."""
-        if self.ema is not None and self.trainer.num_updates:
-            return self.ema.module
+        if self.learning.ema is not None and self.trainer.num_updates:
+            return self.learning.ema.module
         return self.policy.actor
 
     def evaluation_weights(self) -> dict[str, Any]:
@@ -275,17 +223,15 @@ class OnlineWorld(ABC):
             weights.update({"actor." + k: v for k, v in actor.state_dict().items()})
         return weights
 
-    def bind_imagination(
-        self, cfg: DifferentiableTrainerCfg, imagined: Any, policy: Any, algorithm: Any
-    ) -> None:
-        self.imagined, self.policy, self.algorithm = imagined, policy, algorithm
-        self.trainer = DifferentiableTrainer(cfg, imagined, policy, algorithm)
+    def bind_imagination(self, cfg: DifferentiableTrainerCfg, imagined: Any) -> None:
+        self.imagined = imagined
+        self.trainer = DifferentiableTrainer(cfg, imagined, self.policy, self.algorithm)
         self._rates = [
             (opt, [group["lr"] for group in opt.param_groups])
             for opt in (
                 self.learner.optimizer,
-                algorithm.optimizer,
-                algorithm.critic_optimizer,
+                self.algorithm.optimizer,
+                self.algorithm.critic_optimizer,
             )
         ]
 
@@ -299,22 +245,6 @@ class OnlineWorld(ABC):
         while self.replay.size < self.workflow["prefill_steps"]:
             self.schedule.collect(self.collect, prefill=True)
 
-    def _fit_windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
-        """Select intact rows before updating measured-data statistics."""
-        if self._windows is not None:
-            return self._windows(batch, horizon)
-        mimic = self.workflow.get("mimic") or {}
-        windows = self.replay.sample_complete_windows(
-            batch,
-            horizon,
-            preferred_frames=self.priority,
-            preferred_count=round(batch * mimic.get("hard_fraction", 0.0)),
-            consecutive_frames="usable" not in self.replay.extra_fields,
-        )
-        if mimic:
-            self.mirror.augment(windows, round(batch * mimic["mirror_fraction"]))
-        return windows
-
     def update_model(self) -> dict[str, float]:
         """Fit only intact replay windows. Never cross a clip or a reset."""
         start = time.perf_counter()
@@ -322,7 +252,7 @@ class OnlineWorld(ABC):
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
         batch = cfg["wm_batch"]
-        windows = self._fit_windows(batch, cfg["wm_horizon"])
+        windows = self.learning.windows(batch, cfg["wm_horizon"])
         warmup = self.schedule.cfg.warmup_updates
         if self.schedule.warmup_updates < warmup:
             refresh = self.learner.num_updates % cfg["norm_update_every"] == 0
@@ -349,8 +279,8 @@ class OnlineWorld(ABC):
             torch.compiler.cudagraph_mark_step_begin()
         with frozen_world_model(self.model):
             metrics = self.trainer.update_once()
-        if self.ema is not None and not metrics.get("skipped_update", 0):
-            self.ema.update_parameters(self.policy.actor)
+        if self.learning.ema is not None and not metrics.get("skipped_update", 0):
+            self.learning.ema.update_parameters(self.policy.actor)
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("apg", elapsed)
         self.phase_times["apg"] += elapsed
@@ -360,23 +290,7 @@ class OnlineWorld(ABC):
 
     def advance(self, *, policy_boundary: bool) -> dict:
         """Run one collection step or advance to the next policy update."""
-        cfg = self.workflow
-        frac = cfg["lr_final_fraction"]
-        mimic = cfg.get("mimic")
-        index = self.schedule.policy_updates if mimic else self.schedule.iterations
-        ratio = min(1.0, index / cfg["lr_decay_steps"])
-        scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
-        for optimizer, rates in self._rates:
-            multiplier = scale
-            if mimic and optimizer is self.algorithm.optimizer:
-                progress = (index - mimic["actor_decay_start"]) / mimic[
-                    "actor_decay_length"
-                ]
-                multiplier *= 1.0 - (1.0 - mimic["actor_final_fraction"]) * min(
-                    max(progress, 0.0), 1.0
-                )
-            for group, lr in zip(optimizer.param_groups, rates, strict=True):
-                group["lr"] = lr * multiplier
+        self.learning.update_rates(self.schedule, self._rates, self.algorithm.optimizer)
         previous = self.schedule.policy_updates
         while True:
             result = self.schedule.step(

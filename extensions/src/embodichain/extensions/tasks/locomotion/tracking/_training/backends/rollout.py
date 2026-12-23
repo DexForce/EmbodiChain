@@ -18,11 +18,11 @@
 
 from __future__ import annotations
 
-
 import torch
 from tensordict import TensorDict
 from torch import Tensor
 
+from embodichain.compute.kinematics import LinkKinematics
 from embodichain.extensions.models.dynamics.rwm import (
     KinematicWorldModel,
     TransitionReplay,
@@ -49,6 +49,7 @@ class _Imagined:
         self.graph_enabled = False
         self._index = 0
         self._graphs = None
+        self._reference_links: tuple[Tensor, ...] | None = None
         self.env, self.model, self.replay, self.horizon = env, model, replay, horizon
         self.num_envs, self.device = env.num_envs, env.device
         self.single_action_space = env.single_action_space
@@ -98,6 +99,34 @@ class _Imagined:
         self.obs = e.observe(state, self.frame, self.history, features=self.features)
         return self.obs, {}
 
+    @torch.no_grad()
+    def _cache_reference_links(self) -> None:
+        """Reuse immutable reference kinematics across captured transitions."""
+        motion = self.env.motion
+        n, batch = motion.num_frames, self.num_envs
+        # Bound storage and initialization work relative to the rollout size.
+        # For large libraries or tiny batches, compute links in the step graph.
+        if n > 8 * batch * self.horizon:
+            return
+        # Match the transition batch shape, including the last partial block.
+        # Changing the batch axes can change FP32 rotation rounding.
+        offsets = torch.arange(batch, device=self.device)
+        for start in range(0, n, batch):
+            frame = (offsets + start).clamp_max(n - 1)
+            links = self.env.task.links(motion.frame(frame))
+            values = (
+                links.position,
+                links.rotation,
+                links.linear_velocity,
+                links.angular_velocity,
+            )
+            if self._reference_links is None:
+                self._reference_links = tuple(
+                    x.new_empty((n, *x.shape[1:])) for x in values
+                )
+            for dest, src in zip(self._reference_links, values, strict=True):
+                dest[start : start + batch].copy_(src[: n - start])
+
     def _transition(
         self,
         old: Tensor,
@@ -116,7 +145,12 @@ class _Imagined:
         state = unpack_robot_state(new)
         target = e.motion.frame(frame)
         links = e.task.links(state)
-        reward, _ = e.task.reward(state, target, action, previous, links)
+        reference = None
+        if self._reference_links is not None:
+            reference = LinkKinematics(
+                *(x.index_select(0, frame) for x in self._reference_links)
+            )
+        reward, _ = e.task.reward(state, target, action, previous, links, reference)
         fail, continuation = e.task.termination(state, target)
         obs = e.task.observation(state, action, bias)
         if e.options.observation_noise:
@@ -132,6 +166,7 @@ class _Imagined:
         return new, features, history, actor, critic, reward, continuation
 
     def _make_graphs(self, args: tuple[Tensor, ...]) -> tuple:
+        self._cache_reference_links()
         # The first transition starts from detached replay data. The following
         # transitions also need derivatives through the preceding state/action.
         samples = tuple(

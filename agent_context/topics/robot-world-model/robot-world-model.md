@@ -103,12 +103,17 @@ the deployment. `trainer.num_envs` counts physical worlds and
 `checkpoint_every` and `eval_every` all count collections. `workflow.py` maps
 an absolute policy update request to a physical collection target.
 
-`session.py` and `loop.py` share collection, learning and reporting.
-`backends/scene.py` injects model and replay resources into `MotionTrackingModelRL`.
-`backends/packed.py` owns the forward simulation cursors and packed imagination.
-`storage/checkpoint.py` stores a single schema including the resolved deployment.
-`evaluation/runner.py` owns strict loading, clip masks, recording and metric
-reduction. The two rollout drivers keep their own terminal frame conventions.
+`session.py` builds policy, algorithm and trainer in the seeded layout order.
+Backends supply replay fields, imagination and simulation state. Packed
+deployment resolution caps the saved learning batch at the physical count.
+`learning/method.py` applies the `presets.yaml` method's model, mirroring,
+optimizer, window selection and decay rules. Both layouts honor profile
+`absolute_joints` unless full reference residuals are enabled.
+`storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
+loads current artifacts only. The rollout drivers keep their terminal frame
+conventions. `evaluation/protocol.py` reads the optional contact score, library
+counts and anchor path from `env.extensions.motion_evaluation` independently
+of the robot profile.
 `learning/world.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
 `DifferentiableTrainer.update_once()`. For CUDA fitting, `wm_cuda_graph` selects

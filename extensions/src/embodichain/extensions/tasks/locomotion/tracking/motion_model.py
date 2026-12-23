@@ -137,16 +137,6 @@ class MotionModelEnv:
     until all dependent backward work finishes.
     """
 
-    # Identity recoverable from a pre-strategy schema-v2 trainer checkpoint.
-    _legacy_v2_differentiation = {
-        "mode": "ndm",
-        "lifecycle": "fixed_horizon",
-        "recurrent_grad": True,
-        "terminal_batch": False,
-        "physics_params": False,
-        "signals": ["continuation", "hard_failure", "next_valid", "valid"],
-    }
-
     def __init__(
         self,
         num_envs: int,

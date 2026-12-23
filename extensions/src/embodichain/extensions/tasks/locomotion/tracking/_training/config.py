@@ -26,17 +26,18 @@ from typing import Any
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 from ..motion_tracking import _deployment_options
+from .evaluation.protocol import contact_protocol
 
 __all__: list[str] = []
-
-
-MIMIC_NORMALIZATION = {"blinkmimic": "layer", "xmimic_v2": "rms"}
 
 
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
 
-PRESETS = tuple(MIMIC_NORMALIZATION)
+def preset_names() -> tuple[str, ...]:
+    """Keep CLI selection and recipe validation on the same packaged method list."""
+    return tuple(load_config(f"{_ROOT}/presets.yaml")["methods"])
+
 
 _WORKFLOW_KEYS = frozenset(
     {
@@ -123,13 +124,14 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         )
     preset = data["workflow"].pop("preset", None)
     if preset is not None:
-        if preset not in PRESETS or "mimic" in data["workflow"]:
+        presets = load_config(f"{_ROOT}/presets.yaml")
+        if preset not in presets["methods"] or "mimic" in data["workflow"]:
             raise ValueError("Choose a single known motion tracking preset")
         options = _deployment_options(load_config(path))
-        presets = load_config(f"{_ROOT}/presets.yaml")
         defaults = presets["defaults"]
         defaults["workflow"].update(presets["layouts"][options["state_layout"]])
-        _override(defaults, presets[preset], strict=False)
+        _override(defaults, presets["methods"][preset], strict=False)
+        defaults["workflow"]["mimic"]["name"] = preset
         # Optional workflow fields need not have defaults. Nested blocks still
         # reject misspelled settings against the selected preset.
         _override(defaults["workflow"], data.pop("workflow"), allowed=_WORKFLOW_KEYS)
@@ -140,11 +142,12 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
 
 
 def deployment(recipe: dict) -> dict:
-    """Resolve the exact physical deployment shared by collection and evaluation."""
+    """Resolve the deployment and record the effective batch before saving the recipe."""
     trainer = recipe["trainer"]
     gym = load_config(trainer["gym_config"])
     gym["num_envs"] = trainer["num_envs"]
     options = _deployment_options(gym)
+    contact_protocol(gym["env"]["extensions"])
     flow = recipe["workflow"]
     for key, value in flow.get("task_options", {}).items():
         if key in ("profile", "state_layout"):
@@ -155,11 +158,12 @@ def deployment(recipe: dict) -> dict:
     for key in ("clips", "motion_path", "quaternion_order"):
         if flow.get(key) is not None:
             options[key] = flow[key]
-    if (
-        options["state_layout"] == "packed"
-        and options.get("quaternion_order") == "xyzw"
-    ):
-        del options["quaternion_order"]
+    if options["state_layout"] == "packed":
+        # Preserve the packed rollout budget even when a YAML override shrinks the scene.
+        options["gamma"] = recipe["algorithm"]["cfg"]["gamma"]
+        flow["learning_batch"] = min(flow["learning_batch"], gym["num_envs"])
+        if options.get("quaternion_order") == "xyzw":
+            del options["quaternion_order"]
     return gym
 
 
@@ -189,14 +193,18 @@ def validate_mimic(
     """Check both tracking presets before building a simulator."""
     mimic = workflow.get("mimic")
     if mimic is not None:
+        methods = load_config(f"{_ROOT}/presets.yaml")["methods"]
+        name = mimic.get("name") if isinstance(mimic, dict) else None
+        if not isinstance(name, str) or name not in methods:
+            raise ValueError(f"Invalid {layout} tracking preset")
+        spec = methods[name]["workflow"]["mimic"]
         if (
-            not isinstance(mimic, dict)
-            or mimic.get("name") not in MIMIC_NORMALIZATION
-            or mimic.get("hidden_norm") != MIMIC_NORMALIZATION[mimic["name"]]
+            set(mimic) - {"name"} != set(spec)
+            or mimic.get("hidden_norm") != spec["hidden_norm"]
+            or mimic.get("tie_actor") is not spec["tie_actor"]
             or not 0 <= mimic.get("ema", -1) < 1
             or not 0 <= mimic.get("mirror_fraction", -1) <= 1
             or not 0 <= mimic.get("hard_fraction", 0.0) <= 1
-            or (mimic.get("hard_fraction", 0.0) and mimic["name"] == "blinkmimic")
             or not 0 < mimic.get("actor_final_fraction", -1) <= 1
             or mimic.get("actor_decay_start", -1) < 0
             or mimic.get("actor_decay_length", 0) <= 0
@@ -225,6 +233,9 @@ def validate_recipe(config: dict, layout: str) -> None:
         raise ValueError(f"Unknown workflow options: {sorted(unknown)}")
     validate_wm_cuda_graph(w)
     validate_mimic(w, config["algorithm"], layout)
+    clip = w.get("action_adjoint_max_norm", 0.0)
+    if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
+        raise ValueError("action_adjoint_max_norm must be finite and nonnegative")
     fixed = w.get("learning_mode") == "fixed_world_model"
     if (
         w["kind"] not in ("test", "convergence")

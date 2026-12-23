@@ -92,7 +92,14 @@ the forward simulation rows and the differentiable rollout. Both run
 | G1 or H1 XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
 
 `trainer.num_envs` sets the number of physical worlds. `workflow.learning_batch`
-sets the imagined starts. `workflow.updates_per_collect` controls the fractional
+sets the imagined starts. Packed runs cap this at the number of physical
+worlds before writing `configs/train.json`. Scene replay can supply more
+starts than physical worlds. An explicit `--num-envs` caps both layouts.
+Both pass `workflow.action_adjoint_max_norm` to APG. Set it to zero to
+disable this per-environment action gradient bound. The packed presets use
+0.1 and the scene presets use zero.
+
+`workflow.updates_per_collect` controls the fractional
 policy update rate. Read `iteration` for physical collections and `update` for
 policy updates in the `online` rows of `metrics.jsonl`. A packed row can
 cover multiple collections, recorded in `collections_this_step`.
@@ -131,6 +138,22 @@ unchanged. The H1 benchmark return keeps its original world-space velocity
 terms for comparability. The task return (`task_return`) follows the
 configured reward. Evaluation restores the checkpoint's preview and reward
 frame. Keep these settings unchanged when resuming training. The packaged PPO recipe uses reference displacements.
+
+(tracking-control-score)=
+### Selecting the control targets and score
+
+In both layouts, the actor adds a scaled action to the next reference angle.
+Joints in the robot profile's `absolute_joints` start from their rest angle
+instead. Set `env.extensions.motion_tracking.full_reference_residual` to
+`true` for all-reference control. Resets and rewards use the unmodified motion.
+
+The deployment selects scoring independently of robot geometry. Omit
+`env.extensions.motion_evaluation` or set it to `{protocol: task}` to use
+task return. The packed H1 example uses `protocol: contact`, with calibrated
+head and foot geometry. Its YAML specifies the expected clips and turns,
+the minimum return, error limits and optional anchor file. Adapt these
+to the reference library before training. Checkpoints retain the chosen
+protocol. A capped rollout cannot qualify.
 
 ### Measuring drift
 
@@ -180,7 +203,7 @@ error propagates and the previous best policy stays available. To continue
 training, resume from `latest.pt` with a higher target. Recovery discards an
 incomplete final metrics record before appending new events.
 
-Training and evaluation use schema 2 checkpoints with a resolved physical
+Training and evaluation use schema 3 checkpoints with a resolved physical
 deployment. Use `latest.pt` to resume, including the live actor, optimizers
 and sampler state. For compact methods the evaluator selects the EMA actor
 after the first policy update. Numbered snapshots and `last.pt` contain the

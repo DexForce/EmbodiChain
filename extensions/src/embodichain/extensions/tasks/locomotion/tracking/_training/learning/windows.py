@@ -16,11 +16,11 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import torch
 
+from embodichain.extensions.models.dynamics.rwm import TransitionReplay
 from embodichain.utils.cuda_graph import CUDAGraphCallable
+from .mimic import Mirror
 
 __all__: list[str] = []
 
@@ -28,15 +28,24 @@ __all__: list[str] = []
 class WindowGraph:
     """Capture fixed-size filtering and reflection without changing the replay draws."""
 
-    def __init__(self, session: Any, batch: int, horizon: int) -> None:
-        self.buf = r = session.replay
+    def __init__(
+        self,
+        replay: TransitionReplay,
+        batch: int,
+        horizon: int,
+        *,
+        mirror: Mirror,
+        priority: torch.Tensor | None,
+        hard: int,
+        flip: int,
+    ) -> None:
+        self.buf = r = replay
         self.batch = batch
         self.steps = torch.arange(horizon, device=r.device)
-        cfg = session.workflow["mimic"]
-        self.hard = round(batch * cfg.get("hard_fraction", 0))
-        self.priority = session.priority
-        self.flip = round(batch * cfg["mirror_fraction"])
-        self.mirror = session.mirror
+        self.hard = hard
+        self.priority = priority
+        self.flip = flip
+        self.mirror = mirror
         self.horizon = horizon
         self.count = batch * (8 if self.hard else 4)
         self.filter = CUDAGraphCallable(

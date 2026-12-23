@@ -18,7 +18,10 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+import subprocess
+import sys
 import time
 import numpy as np
 import torch
@@ -34,6 +37,23 @@ from .drift import root_drift
 from ..storage.metadata import write_run_metadata
 
 __all__: list[str] = []
+
+
+def evaluate_isolated(checkpoint: Path, output: Path, cap: int | None) -> dict:
+    """Start an independent simulator without disturbing the active scene."""
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            __package__ + ".runner",
+            str(checkpoint),
+            "--output",
+            str(output),
+            *(["--max-steps", str(cap - 1)] if cap is not None else []),
+        ],
+        check=True,
+    )
+    return json.loads(output.read_text())
 
 
 @torch.no_grad()

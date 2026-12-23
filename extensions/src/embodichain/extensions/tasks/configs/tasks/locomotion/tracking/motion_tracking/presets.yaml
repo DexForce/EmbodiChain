@@ -69,43 +69,44 @@ defaults:
     lr_decay_steps: 250000
     deterministic_fraction: 0.25
 
-blinkmimic:
-  policy:
-    cfg:
-      encoder_hidden: [2048, 1024, 512, 256]
-  algorithm:
-    cfg:
-      critic_optimizer:
-        learning_rate: 0.0004
-  workflow:
-    updates_per_collect: 0.4
-    wm_learning_rate: 0.0004
-    mimic:
-      name: blinkmimic
-      hidden_norm: layer
-      ema: 0.995
-      mirror_fraction: 0.5
-      actor_decay_start: 1400
-      actor_decay_length: 300
-      actor_final_fraction: 0.25
+methods:
+  blinkmimic:
+    policy:
+      cfg:
+        encoder_hidden: [2048, 1024, 512, 256]
+    algorithm:
+      cfg:
+        critic_optimizer:
+          learning_rate: 0.0004
+    workflow:
+      updates_per_collect: 0.4
+      wm_learning_rate: 0.0004
+      mimic:
+        tie_actor: false
+        hidden_norm: layer
+        ema: 0.995
+        mirror_fraction: 0.5
+        actor_decay_start: 1400
+        actor_decay_length: 300
+        actor_final_fraction: 0.25
 
-xmimic_v2:
-  policy:
-    cfg:
-      encoder_hidden: [1024, 512, 256]
-  algorithm:
-    cfg:
-      critic_optimizer:
-        learning_rate: 0.0008
-  workflow:
-    updates_per_collect: 0.3
-    wm_learning_rate: 0.0008
-    mimic:
-      name: xmimic_v2
-      hidden_norm: rms
-      ema: 0.99
-      mirror_fraction: 0.5
-      actor_decay_start: 700
-      actor_decay_length: 200
-      actor_final_fraction: 0.25
-      hard_fraction: 0.25
+  xmimic_v2:
+    policy:
+      cfg:
+        encoder_hidden: [1024, 512, 256]
+    algorithm:
+      cfg:
+        critic_optimizer:
+          learning_rate: 0.0008
+    workflow:
+      updates_per_collect: 0.3
+      wm_learning_rate: 0.0008
+      mimic:
+        tie_actor: true
+        hidden_norm: rms
+        ema: 0.99
+        mirror_fraction: 0.5
+        actor_decay_start: 700
+        actor_decay_length: 200
+        actor_final_fraction: 0.25
+        hard_fraction: 0.25

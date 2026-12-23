@@ -26,20 +26,29 @@ import time
 from typing import Any
 
 import torch
-from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainerCfg
-from embodichain.extensions.models.dynamics.rwm import (
-    KinematicWorldModel,
-    KinematicWorldModelCfg,
-)
 from embodichain.extensions.models.policy import motion_tracking  # Register the policy.
+from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainerCfg
+from embodichain.learning.rl.policies import build_policy
+
 from .backends import backend_type
 from .config import recipe_identity
-from .learning.world import OnlineWorld
+from .learning.world import OnlineWorld, build_algorithm
+from .learning.method import TrackingMethod, build_model
 from .loop import run_loop, save_json
 from .storage.checkpoint import TrackingCheckpoints
 from .storage.metadata import TrainingLog, write_run_metadata
 
 __all__: list[str] = []
+
+
+def trainer_config(flow: dict) -> DifferentiableTrainerCfg:
+    """Use the same complete-horizon APG settings for both imagination layouts."""
+    return DifferentiableTrainerCfg(
+        rollout_mode="complete",
+        segment_length=flow["horizon"],
+        deterministic_actions=True,
+        action_adjoint_max_norm=flow.get("action_adjoint_max_norm", 0.0),
+    )
 
 
 def _optimizer_steps(optimizer: torch.optim.Optimizer) -> dict[str, int]:
@@ -85,13 +94,11 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.output.mkdir(parents=True, exist_ok=True)
         self._stream = None
         torch.manual_seed(self.workflow["seed"])
-        layout = gym["env"]["extensions"]["motion_tracking"]["state_layout"]
-        self.backend = backend_type(layout)(gym, self.workflow)
+        self.layout = gym["env"]["extensions"]["motion_tracking"]["state_layout"]
+        self.backend = backend_type(self.layout)(gym, self.workflow)
         self.env = self.backend.env
         try:
-            policy = deepcopy(config["policy"])
-            self._bind_dimensions(policy)
-            self.backend.setup(self, policy)
+            self._setup_learning()
             self.identity = self._identity()
             self.construction_seconds = time.perf_counter() - self.invocation_started
             if resume is not None:
@@ -127,37 +134,49 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                     f"Policy {name} differs from the motion task: {configured} != {value}"
                 )
 
-    def build_world(self, **extra_fields: tuple) -> None:
-        """Bind calibration, replay and learning dimensions from the measured world."""
+    def _setup_learning(self) -> None:
+        """Retain each layout's seeded initialization order without handing it the session."""
+        block = deepcopy(self.config["policy"])
+        self._bind_dimensions(block)
+        if self.backend.policy_first:
+            self._build_policy(block, self.env)
+        self._build_world()
+        imagined = self.backend.imagination(self.model, self.replay)
+        if not self.backend.policy_first:
+            self._build_policy(block, imagined)
+        self.learning = TrackingMethod(
+            self.workflow,
+            self.env,
+            self.policy.actor,
+            self.algorithm,
+            self.learner,
+            self.replay,
+        )
         flow = self.workflow
-        amp = self.config["policy"]["cfg"]["amp_bfloat16"]
-        e = self.env
-        model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
-        options = {}
-        if flow.get("mimic"):
-            from embodichain.extensions.models.dynamics.rwm._structured import (
-                StructuredCfg,
-                StructuredModel,
-            )
+        mode = flow.get("compile_mode")
+        if mode is not None:
+            self.policy.actor.compile(mode=mode, fullgraph=True)
+        self.deterministic_fraction = flow["deterministic_fraction"]
+        self.bind_imagination(trainer_config(flow), imagined)
+        self.policy.train()
 
-            model_type, config_type = StructuredModel, StructuredCfg
-            options.update(
-                hidden_norm=flow["mimic"]["hidden_norm"], substeps=e.solver_steps
-            )
-        options["step_dt"] = e.step_dt
+    def _build_policy(self, block: dict, env: Any) -> None:
+        self.policy = build_policy(
+            block, env.single_observation_space, env.single_action_space, env.device
+        )
+        if self.backend.zero_critic_output:
+            torch.nn.init.zeros_(self.policy.critic[-1].weight)
+        self.algorithm = build_algorithm(
+            self.config["algorithm"], self.policy, env.device
+        )
+
+    def _build_world(self) -> None:
+        """Bind calibration, replay and learning dimensions from the measured world."""
+        e = self.env
         dof = e.task.dof
-        self.model = model_type(
-            e.urdf,
-            config_type(
-                **options,
-                joint_names=e.names,
-                resting_position=tuple(e.rest.tolist()),
-                action_dim=dof,
-                context_dim=e.context_dim,
-                hidden_dims=tuple(flow["wm_hidden"]),
-                amp_bfloat16=amp,
-            ),
-        ).to(e.device)
+        self.model = build_model(
+            e, self.workflow, self.config["policy"]["cfg"]["amp_bfloat16"]
+        )
         weights = None
         if e.profile.model_weights:
             w = torch.tensor(e.profile.model_weights, device=e.device).clamp(0.25, 4)
@@ -166,20 +185,12 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         extras = dict(
             frame=(None, torch.int64),
             previous_action=(dof, torch.float32),
-            **extra_fields,
+            **self.backend.replay_fields(),
         )
         self.setup_world(
             error_weights=weights,
             extras=extras,
         )
-
-    def bind(self, imagined: Any, cfg: DifferentiableTrainerCfg) -> None:
-        self._configure_mimic(self.policy, self.algorithm)
-        mode = self.workflow.get("compile_mode")
-        if mode is not None:
-            self.policy.actor.compile(mode=mode, fullgraph=True)
-        self.deterministic_fraction = self.workflow["deterministic_fraction"]
-        self.bind_imagination(cfg, imagined, self.policy, self.algorithm)
 
     @torch.no_grad()
     def collect(
@@ -202,8 +213,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         obs = self.env.get_obs()["policy"]
         if update_normalization:
             self.policy.update_actor_normalization(obs)
-            if self.tied is not None:
-                self.tied.normalize(self.policy.actor)
+            if self.learning.tied is not None:
+                self.learning.tied.normalize(self.policy.actor)
         if reference_control:
             task = self.env.task
             reference = self.env.motion.future(
@@ -272,7 +283,19 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     def evaluate(self, label: str, cap: int | None = None) -> dict:
         """Score the exported actor with the physical deployment."""
         started = time.perf_counter()
-        evaluation = self.backend.evaluate(self, label, cap)
+        if self.layout == "scene":
+            from .evaluation.scene import evaluate_isolated
+
+            checkpoint = self.output / f"policy-{self.index:06d}.pt"
+            if self.index == 0 or not checkpoint.is_file():
+                self.save_policy(checkpoint)
+            evaluation = evaluate_isolated(
+                checkpoint, self.output / f"evaluation-{label}.json", cap
+            )
+        else:
+            from .evaluation.packed import evaluate
+
+            evaluation = evaluate(self.env, self.evaluation_actor(), cap=cap)
         elapsed = time.perf_counter() - started
         self.phase_times["evaluation"] += elapsed
         self.record(

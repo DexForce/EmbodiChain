@@ -199,7 +199,16 @@ workflow:
 ```
 
 `trainer.num_envs` counts physical worlds. `workflow.learning_batch` counts
-imagined rollout starts. `--num-envs` also caps the latter for small tests.
+imagined rollout starts. The packed layout caps starts at the number of physical
+worlds. A YAML selector with 128 worlds and the default 2,048 starts therefore
+records 128 in `configs/train.json`. The scene layout can draw a larger batch
+from replay. For small tests, `--num-envs` caps the batch in either layout.
+
+Set `workflow.action_adjoint_max_norm` to a finite nonnegative value to limit
+the L2 norm of each environment's action gradient. Zero disables this limit.
+The packaged scene recipes use zero and packed recipes use 0.1. Both accept
+explicit overrides. This bound is independent of optimizer gradient clipping.
+
 `collections` and `snapshot_every` count physical control steps per world.
 `--iterations` sets an absolute collection target within that budget.
 `train-rl --updates` counts policy updates. For packed deployments, choose collection and snapshot intervals
@@ -384,7 +393,16 @@ accounts for angular velocity, joint tracking, head clearance and action
 magnitude. The G1-style score uses the task's six tracking terms and two
 regularizers. Scores refer to H1 dynamics even when using G1-style weights.
 
-Full qualification requires completing all clips in a 40-clip library and
+The deployment selects the score under `env.extensions.motion_evaluation`.
+Omit the block or use `{protocol: task}` to report task reward without a
+qualification gate. The packed H1 deployment selects `protocol: contact`
+and supplies its dataset counts, thresholds and optional challenge anchors.
+This requires calibrated head geometry and feet. The evaluator reads the
+protocol from the saved deployment. To score a different library, adjust
+`clips` and `turns` in a copy of the deployment before training and remove
+any unrelated anchor list. The robot profile alone never selects a score.
+
+The packaged H1 protocol requires completing all clips in a 40-clip library and
 passing all 95 turn windows (signed yaw error below 90 degrees), finite transitions, zero head penetration frames,
 H1 return at least 0.75, mean joint RMSE at most 0.15 rad, root position
 RMSE at most 0.20 m on average and 0.50 m per clip, mean root rotation RMSE
@@ -572,9 +590,17 @@ sampler, optimizer steps and packed rollout. `wm_cuda_graph` controls the
 world-model loss and backward graph separately. Pass a complete recipe with
 `--config` in place of the pair of selectors.
 
+When capturing a packed rollout, the learner caches reference link states if
+the library fits within `8 × learning_batch × horizon` frames. This bounds both
+setup work and storage for small runs. Larger libraries use per-step forward
+kinematics. The cache uses the same batch shape as a single transition,
+including the last partial block, to preserve FP32 rotation rounding.
+It stores 18 float32 values per frame and link (about 1 GiB for the full H1
+library) and is rebuilt on resume. It never enters the checkpoint.
+
 #### Checkpoint requirements
 
-Use a schema 2 snapshot with the saved configuration, resolved physical deployment,
+Use a schema 3 snapshot with the saved configuration, resolved physical deployment,
 identity and policy. Evaluation can reopen a custom deployment after its original
 YAML file is removed. The motion library and referenced robot files must still be available. Both layouts validate the actor, critic and action dimensions
 against the constructed environment. Training also checks the schedule and
@@ -591,7 +617,11 @@ older training state. Use the producing revision for those artifacts.
    joints whose signs change under reflection. Set `replay_asset` to the URDF asset ID
    used to render this profile, or pass `--asset` when replaying. Unpaired joints keep their index.
    Both members of a pair need the same sign and scale. Their rest angles
-   must agree after applying that sign.
+   must agree after applying that sign. In either layout, list the joints whose
+   controls start at the rest angle in `absolute_joints`. Other joints start
+   at the next reference angle. Setting `full_reference_residual: true` under
+   `env.extensions.motion_tracking` uses the reference for every joint.
+   These control settings preserve the original motion targets for scoring.
 2. Use the existing locomotion profile for joint order and drives, as in
    `unitree/g1`. Alternatively supply ordered `joint_names`, `rest` and `scale`
    arrays and per-joint drive maps directly. The H1 profile reuses its existing
@@ -901,7 +931,11 @@ and critic widths derive from the constructed task. Any explicit widths must mat
 | `workflow.eval_every` and `workflow.evaluate_final` | Periodic scoring interval in collections and final scoring switch |
 | `policy.name` and `algorithm.name` | `motion_tracking` and `apg_actor_critic` |
 
-The trainer expands compact selectors in `configs/train.json`. Deployment options
+The trainer expands compact selectors in `configs/train.json`. The `methods`
+section of `presets.yaml` defines the compact methods offered by `--agent`.
+Each entry specifies its networks, normalization, optimizer settings, actor
+symmetry, window sampling and learning schedule. The baseline recipes specify
+their own settings. Deployment options
 take precedence over the layout defaults in `presets.yaml`. A command-line motion
 archive or clip selection takes precedence over the deployment. The
 `environment-*.json` records contain the resolved scene and execution settings.

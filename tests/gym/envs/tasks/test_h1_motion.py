@@ -137,6 +137,7 @@ def _exercise(motion: str) -> None:
         )
         from embodichain.extensions.models.dynamics.rwm.robot_state import (
             pack_robot_state,
+            unpack_robot_state,
         )
 
         def predict(state, control, *, features):
@@ -156,7 +157,8 @@ def _exercise(motion: str) -> None:
             return state + torch.nn.functional.pad(0.001 * control, (18, 31))
 
         def rollout(model, value):
-            model.frame = torch.tensor([5, 8], device=e.device)
+            frames = [5, 8] if value > 0 else [9, 4]
+            model.frame = torch.tensor(frames, device=e.device)
             model.state = pack_robot_state(_state(e.x))
             model.features = e.task.features(_state(e.x), e.task.links(_state(e.x)))
             model.history, model.prev, model.bias = e.history, e.prev, e.bias
@@ -165,6 +167,16 @@ def _exercise(motion: str) -> None:
             o, r, _, _, _ = model.step(first)
             u = 0.2 * o["policy"][:, :31] + 0.03
             last, next_r, _, _, info = model.step(u)
+            # Compare against the original single-step reference calculation,
+            # including after replaying the graph at different start frames.
+            with torch.no_grad():
+                expected, _ = e.task.reward(
+                    unpack_robot_state(model.state),
+                    e.motion.frame(model.frame),
+                    u,
+                    first,
+                )
+                torch.testing.assert_close(next_r, expected, rtol=0, atol=0)
             loss = (r + next_r + last["critic"].square().mean(-1) * 0.001).sum()
             (grad,) = torch.autograd.grad(loss, first)
             return tuple(
@@ -187,6 +199,7 @@ def _exercise(motion: str) -> None:
             torch.testing.assert_close(
                 rollout(graph, value), expected, rtol=1e-5, atol=1e-6
             )
+        assert graph._reference_links is not None
         a = torch.zeros((2, 31), device=e.device, requires_grad=True)
         obs, r, term, timeout, info = e.step(a)
         assert term.tolist() == [True, False] and not timeout.any()

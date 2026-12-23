@@ -19,22 +19,17 @@
 from __future__ import annotations
 
 import hashlib
-import json
-from pathlib import Path
-from typing import TYPE_CHECKING
+
 import torch
 
-from embodichain.extensions.models.policy.motion_tracking import MotionTrackingPolicy
+from embodichain.extensions.models.dynamics.rwm import (
+    KinematicWorldModel,
+    TransitionReplay,
+)
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
-from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainerCfg
-from embodichain.utils.config_paths import resolve_config_path
 from ..._packed import PackedTrackingEnv, _state
-from ..learning.world import build_algorithm
 from .rollout import _Imagined
-
-if TYPE_CHECKING:
-    from ..session import MotionTraining
 
 __all__: list[str] = []
 
@@ -52,21 +47,6 @@ def make_env(gym: dict, seed: int, *, evaluation: bool = False) -> PackedTrackin
     cfg = config_to_cfg(gym)
     cfg.seed = seed
     return build_env(gym["id"], base_env_cfg=cfg)
-
-
-def anchors(e: PackedTrackingEnv) -> list[tuple[int, int]]:
-    """Return applicable hard starts in local frame numbers for this clip layout."""
-    if not e.profile.anchors:
-        return []
-    bank = json.loads(resolve_config_path(e.profile.anchors).read_text())
-    return [
-        (i, f)
-        for i, (key, n) in enumerate(
-            zip(e.motion.names, e.motion.lengths.tolist(), strict=True)
-        )
-        if key in bank and n == bank[key]["length"]
-        for f in bank[key]["frames"]
-    ]
 
 
 def identity(e: PackedTrackingEnv) -> dict:
@@ -109,6 +89,7 @@ def identity(e: PackedTrackingEnv) -> dict:
         joints=e.names,
         rest=e.rest.tolist(),
         scale=e.scale.tolist(),
+        reference_weight=e.task.reference_weight.tolist(),
         step_dt=e.step_dt,
         solver_steps=e.solver_steps,
         observation=dict(
@@ -123,112 +104,51 @@ class PackedBackend:
     """Use the packed simulator for both learning and in-process rollouts."""
 
     policy_boundary = True
+    policy_first = True
+    zero_critic_output = True
 
     def __init__(self, gym: dict, flow: dict) -> None:
         self.env = make_env(gym, flow["seed"])
         self.sampler = self.env.sampler
         self.motion_path = self.env.path
-
-    def setup(self, run: MotionTraining, policy: dict) -> None:
-        """Initialize the actor before dynamics to preserve the seeded weights."""
-        e, flow = self.env, run.workflow
-        e.discount = run.config["algorithm"]["cfg"]["gamma"]
-        run.policy = MotionTrackingPolicy.from_config(
-            policy,
-            obs_space=e.single_observation_space,
-            action_space=e.single_action_space,
-            device=e.device,
-        )
-        torch.nn.init.zeros_(run.policy.critic[-1].weight)
-        run.algorithm = build_algorithm(run.config["algorithm"], run.policy, e.device)
-        run.build_world(bias=(e.task.dof, torch.float32))
-        imagined = _Imagined(e, run.model, run.replay, flow["horizon"])
-        imagined.num_envs = min(flow["learning_batch"], e.num_envs)
-        imagined.graph_enabled = bool(
+        self.batch = flow["learning_batch"]
+        self.horizon = flow["horizon"]
+        self.graph_enabled = bool(
             flow.get("mimic")
             and flow.get("mimic_cuda_graph")
-            and e.device.type == "cuda"
+            and self.env.device.type == "cuda"
         )
-        run.bind(
-            imagined,
-            DifferentiableTrainerCfg(
-                rollout_mode="complete",
-                segment_length=flow["horizon"],
-                deterministic_actions=True,
-                action_adjoint_max_norm=flow["action_adjoint_max_norm"],
-            ),
-        )
-        run.policy.train()
+
+    def replay_fields(self) -> dict:
+        return dict(bias=(self.env.task.dof, torch.float32))
+
+    def imagination(
+        self, model: KinematicWorldModel, replay: TransitionReplay
+    ) -> _Imagined:
+        """Keep fixed-size rollout buffers local to the packed environment."""
+        imagined = _Imagined(self.env, model, replay, self.horizon)
+        imagined.num_envs = self.batch
+        imagined.graph_enabled = self.graph_enabled
+        return imagined
 
     def identity(self) -> dict:
         return identity(self.env)
 
-    def capture(self, run: MotionTraining) -> dict:
+    def capture(self, replay: TransitionReplay) -> dict:
         e = self.env
         return dict(
-            replay=run.replay.state_dict(),
+            replay=replay.state_dict(),
             env_rng=e.rng.get_state(),
             rows={name: getattr(e, name).detach() for name in _CURSORS},
         )
 
-    def restore(self, run: MotionTraining, state: dict) -> None:
+    def restore(self, replay: TransitionReplay, state: dict) -> None:
         e = self.env
-        run.replay.load_state_dict(state["replay"])
+        replay.load_state_dict(state["replay"])
         for name in _CURSORS:
             setattr(e, name, state["rows"][name].to(e.device))
         e.rng.set_state(state["env_rng"])
         e.obs = e.observe(_state(e.x), e.frame, e.history)
-
-    def evaluate(self, run: MotionTraining, label: str, cap: int | None) -> dict:
-        from ..evaluation.packed import evaluate
-
-        return evaluate(self.env, run.evaluation_actor(), cap=cap)
-
-    @staticmethod
-    def evaluate_checkpoint(
-        *,
-        state: dict,
-        trajectories: Path | None,
-        max_steps: int | None,
-        seed: int,
-        mode: str,
-        num_envs: int | None,
-        quaternion_order: str | None,
-        checkpoint: Path,
-        output: Path,
-    ) -> dict:
-        """Verify the saved calibration before rolling out an independent actor."""
-        from ..evaluation.rollout import load_policy
-        from ..evaluation.packed import evaluate
-
-        if quaternion_order not in (None, "xyzw") or mode != "quality":
-            raise ValueError(
-                "Packed evaluation expects XYZW references and quality mode"
-            )
-        gym = state["gym_config"]
-        gym["num_envs"] = 64 if num_envs is None else num_envs
-        env = make_env(gym, seed, evaluation=True)
-        try:
-            current = identity(env)
-            if "reference_policy" in state:
-                if state["physics"] != current["physics"]:
-                    raise ValueError("Registered policy and deployment physics differ")
-            elif any(
-                state["identity"][k] != value
-                for k, value in current.items()
-                if k != "motion"
-            ):
-                raise ValueError("Checkpoint and deployment physics or controls differ")
-            report = evaluate(
-                env,
-                load_policy(env, state["policy"]).actor,
-                cap=max_steps + 1 if max_steps is not None else None,
-                record=trajectories,
-            )
-        finally:
-            env.close()
-        report["full_horizon"] = max_steps is None
-        return report
 
     def close(self) -> None:
         self.env.close()

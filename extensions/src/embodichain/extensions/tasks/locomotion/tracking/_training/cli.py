@@ -22,7 +22,7 @@ import argparse
 from pathlib import Path
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
-from .config import PRESETS
+from .config import preset_names
 from .workflow import train
 
 __all__: list[str] = []
@@ -34,7 +34,7 @@ def main() -> None:
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--config", type=Path)
     inputs.add_argument("--env", type=Path)
-    parser.add_argument("--agent", choices=PRESETS)
+    parser.add_argument("--agent", choices=preset_names())
     parser.add_argument("--resume", type=Path)
     parser.add_argument(
         "--iterations", type=int, help="Absolute physical collection target"

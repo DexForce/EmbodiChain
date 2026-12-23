@@ -52,6 +52,8 @@ class _Options:
     observation_noise: bool = True
     reset_noise: bool = True
     reference_displacement: bool = True
+    full_reference_residual: bool = False
+    gamma: float = 0.99
     future_offsets: tuple[int, ...] = MotionTrackingCfg().future_offsets
     align_body_velocity_heading: bool = False
 
@@ -181,7 +183,6 @@ class PackedTrackingEnv(MotionTrackingEnv):
             self.urdf,
             self.options,
             self._tracking_cfg,
-            [1.0] * len(self.names),
         )
         self.sampler = MotionStartSampler(self.motion)
         self.ids = torch.arange(self.num_envs, device=self.device)
@@ -190,15 +191,23 @@ class PackedTrackingEnv(MotionTrackingEnv):
         self.lo = self.motion.starts[self.clip_ids]
         self.hi = self.motion.ends[self.clip_ids] - 1
         self.reference = _pack(self.motion.frame(frames))
+        self._control_q = self._control_references()
         self.reset_scale = self.rest.new_tensor(
             [0.05, 0.05, 0.01, 0.1, 0.1, 0.2, 0.5, 0.5, 0.2, 0.52, 0.52, 0.78]
         )
-        self.discount = 0.99
+        self.discount = self.options.gamma
         self.reset(seed=self.cfg.seed)
+
+    def _control_references(self) -> Tensor:
+        """Keep raw motion intact for goals, resets and rewards. Mask controls once."""
+        q = self.reference[:, 7 : self.nq]
+        if self.options.full_reference_residual or not self.profile.absolute_joints:
+            return q
+        return torch.where(self.task.reference_weight.bool(), q, self.rest)
 
     def targets(self, f: Tensor) -> Tensor:
         """Return next-frame reference angles without crossing clip boundaries."""
-        return self.reference[torch.minimum(f + 1, self.hi[f]), 7 : self.nq]
+        return self._control_q[torch.minimum(f + 1, self.hi[f])]
 
     def observe(
         self,

@@ -46,7 +46,8 @@ uses the full 60,000-collection budget for these two methods. Omitting
 The G1 SuperMimic recipe is ``agents/model_based_full.g1.yaml``.
 The G1 PPO smoke test uses ``agents/ppo.g1.yaml`` with ``embodichain train-rl``.
 
-Use a current schema 2 checkpoint with its saved physical deployment.
+Use a schema 3 checkpoint with its saved physical deployment and scoring
+protocol. See :ref:`the control and scoring settings <tracking-control-score>`.
 Older checkpoints must be opened with their producing revision. A new
 robot with an existing layout needs a robot profile, a physical YAML and
 a catalog entry. Add agent selectors under ``agents/`` to list runnable

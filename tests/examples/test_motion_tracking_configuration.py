@@ -30,6 +30,10 @@ from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     validate_recipe,
 )
 
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+    SCHEMA,
+)
+
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
 
@@ -138,7 +142,7 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
     saved_motion = {} if saved_digest is None else {"content_digest": saved_digest}
     path = tmp_path / "checkpoint.pt"
     torch.save(
-        {"schema": 2, "config": config, "identity": {"motion": saved_motion}}, path
+        {"schema": SCHEMA, "config": config, "identity": {"motion": saved_motion}}, path
     )
     with pytest.raises(ValueError, match="task identity differs"):
         workflow.restore(path)
@@ -157,9 +161,6 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
     import torch
     from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
         _load_evaluation_state,
-    )
-    from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
-        SCHEMA,
     )
 
     path = tmp_path / "latest.pt"
@@ -186,6 +187,9 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
     torch.testing.assert_close(policy["actor.weight"], actor.weight)
     assert policy["actor.count"] == 8 and policy["critic.weight"] == 1
     assert torch.load(path, weights_only=True)["policy"]["actor.count"] == 2
+    torch.save({k: v for k, v in state.items() if k != "ema"}, path)
+    with pytest.raises(ValueError, match="Averaged actor"):
+        _load_evaluation_state(path)
     torch.save(dict(state, schema=SCHEMA - 1), path)
     with pytest.raises(ValueError, match="self-contained"):
         _load_evaluation_state(path)

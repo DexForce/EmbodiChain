@@ -54,7 +54,13 @@ class TrackingProfile:
     head: str | None = None
     feet: tuple[str, ...] = ()
     head_geometry: tuple[float, ...] = ()
-    anchors: str | None = None
+
+    def reference_weights(self, full_residual: bool) -> list[float]:
+        """Return one for reference-relative joints and zero for rest-relative joints."""
+        return [
+            float(full_residual or name not in self.absolute_joints)
+            for name in self.joint_names
+        ]
 
     def prepare_robot(self, robot: Any) -> Any:
         """Prepare geometry before compiling a forward-only articulation."""

@@ -124,13 +124,6 @@ class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
             }
         self._resting = list(self.profile.rest)
         self._scales = list(self.profile.scale)
-        self._reference_weights = [
-            float(
-                self.motion_cfg.full_reference_residual
-                or n not in self.profile.absolute_joints
-            )
-            for n in self.names
-        ]
         robot = cfg.robot
         self._urdf = Path(robot.fpath).expanduser().read_text()
         robot.init_qpos = self._resting
@@ -181,9 +174,7 @@ class SceneTrackingEnv(EmbodiedEnv, MotionTrackingEnv):
             raise ValueError(
                 "Motion task control interval differs from simulation timing"
             )
-        self._init_tracking(
-            get_data_path(c.motion_path), self._urdf, c, c.task, self._reference_weights
-        )
+        self._init_tracking(get_data_path(c.motion_path), self._urdf, c, c.task)
         if c.fixed_clip_assignment and (
             self.num_envs != self.motion.num_clips
             or c.random_start

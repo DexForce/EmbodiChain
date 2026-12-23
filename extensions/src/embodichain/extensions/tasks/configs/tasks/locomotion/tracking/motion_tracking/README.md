@@ -35,7 +35,12 @@ The CLI accepts a physical collection target. `embodichain train-rl --updates`
 accepts an absolute policy update count. For 100 collections the presets
 perform 30 XMimic v2 or 40 BlinkMimic policy updates.
 
-Snapshots store the resolved physical deployment. Use `latest.pt` for recovery.
+The resolved `configs/train.json` records the effective `workflow.learning_batch`.
+Packed runs cap this value at `trainer.num_envs`. Both layouts pass
+`workflow.action_adjoint_max_norm` to APG. Use zero to disable action gradient
+clipping or a positive bound per environment.
+
+Snapshots store the resolved physical deployment and evaluation protocol. Use `latest.pt` for recovery.
 Evaluation uses the same EMA actor in full and numbered compact checkpoints.
 The scene backend refills measured replay. Packed recovery restores the
 replay ring and physical cursors. Earlier checkpoint schemas require their
@@ -67,3 +72,10 @@ reference data, links and symmetry. Add an environment YAML with
 directory. List it in `catalog.yaml` and point an agent selector at it via
 `trainer.gym_config`. Robots with an existing state layout reuse the same
 task registration, trainer and evaluator.
+
+List rest-relative joints in `absolute_joints` in the robot profile. The other
+joints track the next reference angle. Use `full_reference_residual: true`
+in the deployment to track reference angles on all joints. The optional
+`env.extensions.motion_evaluation` block belongs to the dataset. Omit it for
+the task return, or see `env.h1.dexuni.yaml` for a packed contact protocol
+with explicit thresholds and challenge frames.

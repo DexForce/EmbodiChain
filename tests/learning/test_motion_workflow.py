@@ -105,6 +105,40 @@ def test_tracking_recipe_budget_and_observability(
         validate_recipe(config, layout)
 
 
+@pytest.mark.parametrize(
+    ("robot", "batch", "default_clip"), [("g1", 2048, 0.0), ("h1", 128, 0.1)]
+)
+def test_effective_rollout_config(
+    robot: str, batch: int, default_clip: float, tmp_path: Path
+) -> None:
+    """A YAML-only override must reach the actual APG configuration and saved recipe."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+        compose,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        trainer_config,
+    )
+
+    selector = load_config(f"{_ROOT}/motion_tracking/agents/blinkmimic.{robot}.yaml")
+    selector["trainer"]["num_envs"] = 128
+    for clip in (None, 0.25, 0.0, -1.0):
+        if clip is not None:
+            selector["workflow"]["action_adjoint_max_norm"] = clip
+        config = compose(selector, tmp_path)
+        args = dict(
+            updates=None, num_envs=None, eval_cap=None, resume=None, wm_checkpoint=None
+        )
+        if clip == -1.0:
+            with pytest.raises(ValueError, match="action_adjoint_max_norm"):
+                workflow._prepare(config, **args)
+            continue
+        _, gym = workflow._prepare(config, **args)
+        assert gym["num_envs"] == 128
+        assert config["workflow"]["learning_batch"] == batch
+        cfg = trainer_config(config["workflow"])
+        assert cfg.action_adjoint_max_norm == (default_clip if clip is None else clip)
+
+
 def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -> None:
     """A custom deployment and nested learner overrides must retain their settings."""
     from embodichain.extensions.tasks.locomotion.tracking._training.config import (
@@ -718,13 +752,15 @@ def test_mimic_windows_keep_replay_order_and_generator(
     )
     mirror = Mirror(([1, 0], [-1.0, -1.0]), device)
     priority = torch.arange(64, device=device) % 3 == 0 if fraction else None
-    session = SimpleNamespace(
-        replay=replay,
+    graph = WindowGraph(
+        replay,
+        32,
+        3,
         priority=priority,
         mirror=mirror,
-        workflow={"mimic": {"hard_fraction": fraction, "mirror_fraction": 0.5}},
+        hard=round(32 * fraction),
+        flip=16,
     )
-    graph = WindowGraph(session, 32, 3)
     envs = torch.arange(4, device=device)
     for step in range(24):
         state = (envs.float() + 4 * step)[:, None].expand(-1, 22).clone()
@@ -768,9 +804,6 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(
     from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
         packed as packed_evaluation,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.backends.packed import (
-        PackedBackend,
-    )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (
         MotionTraining,
     )
@@ -781,18 +814,26 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(
     policy.critic = torch.nn.Linear(2, 1)
     ema = torch.optim.swa_utils.AveragedModel(policy.actor, use_buffers=True)
     world = object.__new__(MotionTraining)
-    world.backend = object.__new__(PackedBackend)
-    world.backend.env = None
-    monkeypatch.setattr(packed_evaluation, "evaluate", lambda env, actor, *, cap: actor)
-    world.policy, world.trainer, world.ema = policy, SimpleNamespace(num_updates=0), ema
+    world.layout = "packed"
+    world.env = None
+    world.phase_times = {"evaluation": 0.0}
+    world.record = lambda *_: None
+    monkeypatch.setattr(
+        packed_evaluation,
+        "evaluate",
+        lambda env, actor, *, cap: {"actor": actor, "metrics": {}},
+    )
+    world.policy = policy
+    world.trainer = SimpleNamespace(num_updates=0)
+    world.learning = SimpleNamespace(ema=ema)
     with torch.no_grad():
         policy.actor.weight.add_(1.0)
         policy.actor.scale.add_(2.0)
     live = {k: t.clone() for k, t in policy.state_dict().items()}
-    assert world.backend.evaluate(world, "start", None) is policy.actor
+    assert world.evaluate("start")["actor"] is policy.actor
     torch.testing.assert_close(world.evaluation_weights(), live)
     world.trainer.num_updates = 1
-    assert world.backend.evaluate(world, "update", None) is ema.module
+    assert world.evaluate("update")["actor"] is ema.module
     snapshot = world.evaluation_weights()
     torch.testing.assert_close(snapshot["actor.weight"], ema.module.weight)
     torch.testing.assert_close(snapshot["actor.scale"], ema.module.scale)
@@ -814,7 +855,7 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
         "robot: Rig\nroot: base\ntorso: trunk\ntracked_links: [base, tip]\n"
         "joint_names: [a, mid, b]\nrest: [0, 0, 0]\nscale: [1, 2, 1]\n"
         "drives: {stiffness: {a: 2, mid: 3, b: 2}}\n"
-        "mirror_pairs: [[a,b]]\nnegated_joints: [a,b]\n"
+        "mirror_pairs: [[a,b]]\nnegated_joints: [a,b]\nabsolute_joints: [mid]\n"
     )
     monkeypatch.setattr(_motion, "files", lambda _: tmp_path)
     profile = _motion.load_tracking_profile("vendor/test_rig")
@@ -824,6 +865,8 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
     assert state["q"].tolist() == [7, 8, 9]
     assert state["qd"].tolist() == [16, 17, 18]
     assert mirror.joints(state["q"]).tolist() == [-9, 8, -7]
+    assert profile.reference_weights(False) == [1.0, 0.0, 1.0]
+    assert profile.reference_weights(True) == [1.0, 1.0, 1.0]
     for field in ("rest", "scale"):
         original = getattr(profile, field)
         setattr(profile, field, (0.5, *original[1:]))
@@ -836,6 +879,45 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
     profile.mirror_pairs.append(["mid", "b"])
     with pytest.raises(ValueError, match="disjoint"):
         profile.reflection()
+
+
+@pytest.mark.parametrize("full_residual", [False, True])
+def test_mixed_joint_controls_match_scene(full_residual: bool) -> None:
+    """Use the same mixed targets in physics and imagination without changing reference goals."""
+    from embodichain.extensions.tasks.locomotion.tracking._packed import (
+        PackedTrackingEnv,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._task import (
+        MotionTrackingTask,
+    )
+
+    env = object.__new__(PackedTrackingEnv)
+    env.options = SimpleNamespace(full_reference_residual=full_residual)
+    env.profile = SimpleNamespace(absolute_joints=("mid",))
+    env.nq = 9
+    env.rest = torch.tensor([0.1, -0.2])
+    env.scale = torch.tensor([0.5, 0.25])
+    env.task = SimpleNamespace(
+        resting_position=env.rest,
+        action_scale=env.scale,
+        reference_weight=torch.tensor([1.0, float(full_residual)]),
+    )
+    env.reference = torch.zeros((2, 17))
+    env.reference[1, 7:9] = torch.tensor([0.8, 1.2])
+    env.hi = torch.tensor([1, 1])
+    env._control_q = env._control_references()
+    env._physics = lambda _, target: target
+    frame = torch.tensor([0, 1])
+    action = torch.tensor([[0.0, 0.0], [0.25, -0.5]])
+    reference = torch.tensor([[0.8, 1.2], [0.8, 1.2]])
+    control, goal = MotionTrackingTask.control(
+        env.task, action, reference, torch.zeros_like(action)
+    )
+    torch.testing.assert_close(env.advance(env.reference, frame, action), goal)
+    torch.testing.assert_close(
+        (env.targets(frame) - env.rest) / env.scale + action, control
+    )
+    torch.testing.assert_close(env.reference[1, 7:9], reference[1])
 
 
 @pytest.mark.parametrize("poll", [1, 64])
