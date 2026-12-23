@@ -1,0 +1,225 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Measure a verified Task Program with one final rigid-object position target."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import replace
+import hashlib
+from importlib.metadata import version
+import json
+from pathlib import Path
+from time import perf_counter
+from typing import Any
+from unittest.mock import patch
+
+from inspect_task import _inspect
+from run_trials import _solver_path, _validated_grasp, _write
+
+
+def _check_planning(episode: dict[str, Any]) -> None:
+    # A failed plan can still send a final stop command through env.step().
+    for segment in episode["segments"]:
+        runtime = segment["metadata"].get("runtime") or {}
+        if not segment["success"] and any(
+            event.get("failure_code") == "planning_failed"
+            for event in runtime.get("events", ())
+        ):
+            raise RuntimeError(
+                f"Planning failed in {segment['name']}. Check episode.json."
+            )
+
+
+def _record_grasps(selected: list[dict], branch: int, seed: int):
+    """Observe the final label choice, changing only grasp sampling for holdouts."""
+    from embodichain.lab.sim.affordance.sampling import AffordanceSamplingContext
+    from embodichain.lab.sim.atomic_skills.engine import AtomicSkillEngine
+    from embodichain.lab.sim.atomic_skills._grasp_selection import (
+        SAMPLED_GRASP_SKILLS,
+        _grasp_label_inputs,
+    )
+    from examples.sim.atomic_skill.host import _row_sample
+
+    original = AtomicSkillEngine._plan_request
+
+    def plan(engine, request, context=None, **kwargs):
+        if request.skill_id not in SAMPLED_GRASP_SKILLS:
+            return original(engine, request, context, **kwargs)
+        current = context if context is not None else engine.initial_context()
+        sampled = any(
+            _grasp_label_inputs(
+                request,
+                engine.grasp_pose_generators,
+                current,
+                require_all_hands=False,
+                handover_from_held=False,
+            )
+        )
+        if not sampled:
+            return original(engine, request, context, **kwargs)
+        if branch:
+            stream = current.affordance_sampling or AffordanceSamplingContext(seed=seed)
+            current = replace(
+                current,
+                affordance_sampling=replace(
+                    stream, count=3, branch_override=branch, branch_overrides=None
+                ),
+            )
+        result = original(engine, request, current, **kwargs)
+        before = len(selected)
+        samples = result.diagnostics.metadata.get("affordance_sample", {})
+        for name, sample in samples.items():
+            if isinstance(sample, dict) and "label_keys" in sample:
+                item = _validated_grasp(_row_sample(sample, 0, 1))
+                selected.append(dict(skill=request.skill_id, endpoint=name, **item))
+        if len(selected) == before:
+            raise ValueError(f"Missing physical grasp selection for {request.skill_id}")
+        return result
+
+    return patch.object(AtomicSkillEngine, "_plan_request", plan)
+
+
+def _trial(directory: Path) -> dict[str, Any] | None:
+    import torch
+
+    from embodichain.lab.gym.envs.demo import execute_demo_episode
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _prepare_program_grasps,
+    )
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+    from embodichain.lab.gym.utils.registration import make
+    from embodichain.lab.task_program.compiler.program import (
+        CompiledObjectNearTargetValidator,
+    )
+    from embodichain.lab.task_program.semantics.calls import SemanticPose
+    from embodichain.utils.utility import load_config
+
+    request = json.loads((directory / "request.json").read_text())
+    info = _inspect(request["case"])
+    _write(directory / "task.json", info)
+    if info["execution"] != "expert" or info["effect_assurance"] != "verified":
+        raise ValueError("This adapter requires verified expert execution.")
+    path = Path(info["components"]["deployment"])
+    data = load_config(path)
+    data.update(headless=True, renderer="no-render")
+    cfg = config_to_cfg(data, source_path=path)
+    if cfg.num_envs != 1:
+        raise ValueError("Use a single-environment deployment.")
+    cfg.dataset = None
+    cfg.filter_dataset_saving = True
+    cfg.record_trajectory = cfg.init_rollout_buffer = False
+    if cfg.seed is None:
+        cfg.seed = 7
+    physics = cfg.sim_cfg.physics_cfg
+    changes = request["overrides"]
+    steps = changes.get("num_substeps", physics.num_substeps)
+    if set(changes) - {"num_substeps"} or type(steps) is not int or steps <= 0:
+        raise ValueError("Only a positive integer num_substeps is supported.")
+    physics.num_substeps = steps
+    env = make(info["environment_id"], cfg=cfg)
+    try:
+        env.reset(seed=cfg.seed, options={"save_data": False})
+        _solver_path(env.sim.spawn_result.get_solver_diagnostics(include_options=True))
+        if request.get("preflight"):
+            from collision_check import _inspect_scene
+
+            _inspect_scene(env.sim, directory, list(info["components"].values()))
+            return None
+        adapter = env.task_program_adapter
+        program = adapter.compile(cfg.task_program)
+        goals = [
+            check
+            for check in tuple(program.iter_segments())[-1].validators
+            if isinstance(check, CompiledObjectNearTargetValidator)
+        ]
+        if len(goals) != 1 or not isinstance(goals[0].target_pose, SemanticPose):
+            raise ValueError(
+                "Need exactly one world-frame object_near_target final validator."
+            )
+        goal = goals[0]
+        uid = info["rigid_bindings"][goal.object.entity_id]
+        obj = env.sim.get_rigid_object(uid)
+        digest = hashlib.sha256(f"{cfg.seed}:{info['program_fingerprint']}".encode())
+        for owner in info["components"].values():
+            digest.update(Path(owner).read_bytes())
+        prepared = False
+        for _, _, label in _prepare_program_grasps(
+            adapter.assemble_runtime(program.integration), program
+        ):
+            prepared = True
+            digest.update(label.read_bytes())
+        positions = [obj.get_local_pose()[0, :3].clone()]
+
+        def observe(*_: object) -> None:
+            positions.append(obj.get_local_pose()[0, :3].clone())
+
+        start = perf_counter()
+        selected = []
+        branch = request.get("affordance_branch", 0)
+        with _record_grasps(selected, branch, cfg.seed):
+            episode = execute_demo_episode(env, step_observer=observe)
+        trace = torch.stack(positions).cpu()
+        duration = perf_counter() - start
+        metadata = episode.to_metadata()
+        _write(directory / "episode.json", metadata)
+        diagnostics = env.sim.spawn_result.get_solver_diagnostics(include_options=True)
+        _write(directory / "solver_diagnostics.json", diagnostics)
+        _check_planning(metadata)
+        if (prepared or branch) and not selected:
+            raise ValueError("Missing selected grasp evidence for this program")
+        identity = None
+        if selected:
+            identity = json.dumps(
+                [(g["skill"], g["endpoint"], g["label"]) for g in selected]
+            )
+            digest.update(identity.encode())
+        if len(trace) < 2 or not torch.isfinite(trace).all():
+            raise RuntimeError("No finite physical trajectory. Check episode.json.")
+        if not diagnostics or diagnostics["num_substeps"] != steps:
+            raise RuntimeError("DexUni did not confirm the requested substeps.")
+        error = float(
+            torch.linalg.vector_norm(trace[-1] - goal.target_pose.position.cpu())
+        )
+        return {
+            "dexsim": version("dexsim-engine"),
+            "solver_diagnostics": diagnostics,
+            "parameters": {"num_substeps": diagnostics["num_substeps"]},
+            "fingerprint": digest.hexdigest(),
+            "grasp": identity,
+            "program_grasps": selected,
+            "metrics": {
+                "success": episode.completed and episode.all_success,
+                "loss": error,
+                "seed": cfg.seed,
+                "delivery_error_m": error,
+                "peak_lift_m": float(trace[:, 2].max() - trace[0, 2]),
+                "control_steps": len(trace) - 1,
+                "episode_s": duration,
+            },
+        }
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    directory = parser.parse_args().directory
+    result = _trial(directory)
+    if result is not None:
+        _write(directory / "result.json", result)

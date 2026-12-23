@@ -237,7 +237,13 @@ class TestRevo1Simulation:
     @pytest.mark.parametrize("selection", ("left", "right", "w1"))
     def test_standalone_and_mounted_hand_control(self, selection: str) -> None:
         if selection == "w1":
-            cfg = resolve_robot_cfg("DexforceW1", variant="v021/BrainCo")
+            # Match the standalone Revo1 position iterations so the low-inertia
+            # PIP joints on both hands can converge to their mimic targets.
+            cfg = resolve_robot_cfg(
+                "DexforceW1",
+                variant="v021/BrainCo",
+                overrides={"root_props": {"min_position_iters": 64}},
+            )
             part = "right_eef"
         else:
             cfg = resolve_robot_cfg("BrainCoRevo1", variant=selection)
