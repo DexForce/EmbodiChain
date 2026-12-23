@@ -90,7 +90,11 @@ their replays and any future training runs in separate output directories.
   additionally restricts feed below −0.272 mm, blocking it at −0.312 mm.
   Neither option initiates motion. `--nut-brake relief` can command
   withdrawal below −0.312 mm, capped at 0.7 action units for the added
-  correction. This is active controller assistance. Report it separately.
+  correction. The `damped` mode includes relief and, from step 301,
+  filters the commanded XY offset toward `u / sqrt(1 + 4 ||u||²)` with
+  a per-step gain of 0.2. The filtered state starts at the previous XY
+  command. It is reset per episode and included in rollout checkpoints.
+  Both relief modes are active controller assistance. Report them separately.
   All use the same unmodified pose, load, deadline and hold checks.
 * With coordinated pin PPO, `--pin-drift-recovery` also enables the
   projection when an observed regression triggers a rollback to a

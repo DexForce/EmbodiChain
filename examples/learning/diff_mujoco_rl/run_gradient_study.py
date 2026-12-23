@@ -938,9 +938,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--nut-brake",
-        choices=("off", "rates", "stop", "relief"),
+        choices=("off", "rates", "stop", "relief", "damped"),
         default="off",
-        help="Late nut rate limits. Relief may actively retract the spindle at excessive depth.",
+        help="Late nut rate limits. Relief and damped modes allow active axial withdrawal.",
     )
     parser.add_argument(
         "--pin-drift-recovery",

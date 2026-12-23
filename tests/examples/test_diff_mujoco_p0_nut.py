@@ -492,3 +492,44 @@ def test_late_brake_separates_passive_stops_and_active_relief() -> None:
     assert slow[1] < 0 and stop[1] == stop[2] == 0
     assert relief[1] > 0 and relief[2] > 0 and relief[3] == stop[3] > 0
     assert base[4] > slow[4] > 0
+
+
+def test_damped_xy_respects_row_clocks_and_checkpoint_history(monkeypatch) -> None:
+    from examples.learning.diff_mujoco_rl.tasks.perturbed_assembly import (
+        PerturbedAssembly,
+    )
+
+    env = _nut(3)
+    env.nut_brake = "damped"
+    env.timed = env.persistence = True
+    env._deadline = torch.zeros(3, 2)
+    env._motion = torch.zeros(3, 7)
+    env._filtered_xy = torch.zeros(3, 2)
+    env._step_count = torch.tensor([0, 299, 300])
+    u = torch.ones(3, 2, requires_grad=True)
+    y = env._damp_lateral(u)
+    assert torch.equal(y[:2], u[:2])
+    torch.testing.assert_close(y[2], torch.full((2,), 0.2 / 3))
+    monkeypatch.setattr(PerturbedAssembly, "_extra_checkpoint_tensors", lambda self: ())
+    monkeypatch.setattr(
+        PerturbedAssembly,
+        "_restore_extra_checkpoint_tensors",
+        lambda self, values: None,
+    )
+    saved = env._extra_checkpoint_tensors()
+    env._step_count += 1
+    advanced = env._damp_lateral(-u)
+    env._restore_extra_checkpoint_tensors(saved)
+    assert torch.equal(advanced, env._damp_lateral(-u))
+    assert torch.autograd.grad(advanced.sum(), u)[0].isfinite().all()
+    monkeypatch.setattr(
+        PerturbedAssembly, "detach_state", lambda self: self._filtered_xy
+    )
+    assert env.detach_state().grad_fn is None
+    monkeypatch.setattr(
+        PerturbedAssembly, "_reset_task_buffers", lambda self, mask: None
+    )
+    env.persistence = False
+    env._reset_task_buffers(torch.tensor([True, False, False]))
+    assert not env._filtered_xy[0].any()
+    assert torch.equal(env._filtered_xy[1:], advanced[1:])

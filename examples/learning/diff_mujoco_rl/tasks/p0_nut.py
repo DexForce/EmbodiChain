@@ -273,7 +273,7 @@ class P0Nut(PerturbedAssembly):
     these deadlines and both controls, with a pitch-dependent downward
     rate limit and measured spindle progress through free approach.
     Optional late braking caps reverse and withdrawal rates and can
-    block further feed at depth. Only the explicit relief mode can initiate
+    block further feed at depth. The relief and damped modes can initiate
     a corrective withdrawal on its own.
     """
 
@@ -305,7 +305,7 @@ class P0Nut(PerturbedAssembly):
             raise ValueError("Timed assembly requires persistence=True")
         if coordinated and not timed:
             raise ValueError("Coordinated feed requires timed=True")
-        if nut_brake not in ("off", "rates", "stop", "relief"):
+        if nut_brake not in ("off", "rates", "stop", "relief", "damped"):
             raise ValueError("Unknown nut brake mode")
         if nut_brake != "off" and not coordinated:
             raise ValueError("Nut brake requires coordinated feed")
@@ -328,6 +328,8 @@ class P0Nut(PerturbedAssembly):
             self._motion = self._phys_state.new_zeros((num_envs, 7))
             if timed:
                 self._deadline = self._phys_state.new_zeros((num_envs, 2))
+                if self.nut_brake == "damped":
+                    self._filtered_xy = torch.zeros_like(self._deadline)
 
     def _control_timing(self) -> tuple[float, int]:
         if self.timed:
@@ -404,6 +406,12 @@ class P0Nut(PerturbedAssembly):
 
     def _reset_task_buffers(self, reset_mask):
         super()._reset_task_buffers(reset_mask)
+        if self.nut_brake == "damped":
+            self._filtered_xy = (
+                torch.zeros_like(self._filtered_xy)
+                if reset_mask is None
+                else torch.where(reset_mask[:, None], 0.0, self._filtered_xy)
+            )
         if self.persistence:
             # During autoreset _phys_state still contains the outgoing state.
             if reset_mask is None:
@@ -430,6 +438,8 @@ class P0Nut(PerturbedAssembly):
 
     def _extra_checkpoint_tensors(self):
         extra = super()._extra_checkpoint_tensors()
+        if self.nut_brake == "damped":
+            extra = (*extra, self._filtered_xy)
         if self.timed:
             extra = (*extra, self._deadline)
         return (*extra, self._motion) if self.persistence else extra
@@ -439,6 +449,8 @@ class P0Nut(PerturbedAssembly):
             extra, self._motion = extra[:-1], extra[-1]
         if self.timed:
             extra, self._deadline = extra[:-1], extra[-1]
+        if self.nut_brake == "damped":
+            extra, self._filtered_xy = extra[:-1], extra[-1]
         super()._restore_extra_checkpoint_tensors(extra)
 
     def detach_state(self) -> torch.Tensor:
@@ -447,6 +459,8 @@ class P0Nut(PerturbedAssembly):
             self._deadline = self._deadline.detach()
         if self.persistence:
             self._motion = self._motion.detach()
+        if self.nut_brake == "damped":
+            self._filtered_xy = self._filtered_xy.detach()
         return super().detach_state()
 
     def _applied_pulse(self) -> torch.Tensor:
@@ -455,6 +469,16 @@ class P0Nut(PerturbedAssembly):
         # _step_wrench has already logged this substep. Keep the old 80 ms
         # impulse by weighting the final partially covered physics step.
         return self._pulse * self._pulse_weights[len(self.loads) - 1]
+
+    def _damp_lateral(self, xy: torch.Tensor) -> torch.Tensor:
+        """Limit radial excursion and alternating lateral requests after 20 s."""
+        limited = xy / (1 + 4 * xy.square().sum(dim=1, keepdim=True)).sqrt()
+        self._filtered_xy = torch.where(
+            (self._step_count >= 300)[:, None],
+            torch.lerp(self._filtered_xy, limited, 0.2),
+            xy,
+        )
+        return self._filtered_xy
 
     def _action_to_ctrl(self, action):
         if self.timed:
@@ -491,7 +515,7 @@ class P0Nut(PerturbedAssembly):
                 # _retention_rates. Relief is an active intervention.
                 self._brake_request = action[:, 2:4]
                 if self.nut_brake != "rates":
-                    floor = -0.7 if self.nut_brake == "relief" else 0.0
+                    floor = -0.7 if self.nut_brake in ("relief", "damped") else 0.0
                     cap = ((height + 0.000312) / 0.000040).clamp_min(floor)
                     feed = torch.where(
                         self._step_count >= 300, torch.minimum(feed, cap), feed
@@ -501,7 +525,11 @@ class P0Nut(PerturbedAssembly):
             )
         drive = torch.cat(
             (
-                action[:, :2],
+                (
+                    self._damp_lateral(action[:, :2])
+                    if self.nut_brake == "damped"
+                    else action[:, :2]
+                ),
                 feed[:, None],
                 action[:, 3:4] * gain[:, None],
                 action[:, 4:],
