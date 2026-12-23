@@ -49,13 +49,22 @@ incomplete batch disqualifies the setting for the entire search. If the
 baseline always succeeds, the candidate's worst loss must beat the baseline's
 best by more than the tolerance. Among eligible candidates prefer the lowest
 worst loss.
-The baseline wins ties. With `--holdout`, evaluate the selected setting
+The baseline wins ties. For sampled grasps the driver automatically requests
+new poses **after** the search, using the selected settings for PickUp planning.
+Manually supplied holdouts are additional checks. With `--holdout`, evaluate the selected setting
 against the held-out case's baseline. Repeated command digests, repeated grasp
 labels and unchanged settings cannot qualify. A successful baseline must
 remain successful with worst loss within tolerance. Require success even if that
 baseline failed. Check that each holdout represents different physical input,
 and that a shared override makes sense in both cases. Do not use holdout
 results to pick another candidate.
+
+For a new adapter, inspect the resolved source of the grip. With physical
+sampling, capture the executed label and side, object-relative transform,
+closure command and input fingerprint. Run the same checks on fresh poses
+after selection. If the adapter cannot freeze or resample, stop at diagnostics
+and report what is missing. Never infer sampling from a filename, a generic
+`grasp` field or the presence of an end effector.
 
 ## Outputs
 

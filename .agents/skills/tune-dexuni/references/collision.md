@@ -15,7 +15,7 @@ python "$S/run_trials.py" --preflight-only --adapter "$S/revo1_trial.py" \
     --case examples/sim/atomic_skill/assets/grasp134.npz --output "$D/hand"
 ```
 
-For PickUp, use a saved case or `--case pickup:so101` / `--case pickup:default`
+For PickUp, use a saved case or `--case pickup:so101`, `pickup:default` or `pickup:ur10`
 with `--preflight-only` before recording. For a Task Program use
 `--adapter "$S/task_trial.py" --case DEPLOYMENT`. A nonzero exit requires
 inspection of `preflight.md`, `preflight-*/collision.json` and `run.log`.

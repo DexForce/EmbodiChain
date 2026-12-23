@@ -36,7 +36,14 @@ one world-frame `object_near_target` validator in the final segment. It uses the
 deployment seed or 7 if absent, runs headless and keeps dataset recording off.
 The built-in grasp preparation may populate the label cache on the first run.
 The input fingerprint covers the seed, program, selected component files and
-prepared labels. The expert can respond to measured state, so inspect retries
+prepared labels and actual selected grasp identities. The adapter inspects the
+final plan's physical grasp metadata. It rejects a changed label, object-relative
+pose, endpoint, order or closing target. After selection it requests two new
+affordance branches with the deployment seed unchanged. Each branch must
+produce distinct grasp geometry and pass its own paired checks. If a program
+prepares labels but supplies no selected grasp evidence, inspect the call
+bindings before continuing. Explicit targets without sampling need no branches.
+The expert can respond to measured state, so inspect retries
 and segment boundaries before attributing a change to contacts alone.
 
 Only `num_substeps` changes in the in-memory task physics config. The outer

@@ -2,8 +2,8 @@
 
 Use the checkout and the interpreter the user selected. The runnable example
 is `examples/sim/atomic_skill/pickup.py`. Its selector is `pickup`, the invocation
-is `pick_up`. The adapter supports UR5 with the PGI (`default`) or SO101 jaw.
-The two fixtures have different cube sizes, masses, drives and closing profiles.
+is `pick_up`. The adapter supports UR5 with PGI (`default`) or SO101 and UR10 with
+Robotiq (`--robot ur10 --gripper default`). Their geometry and drives differ.
 Keep the requested fixture throughout a comparison.
 
 ## Check the model first
@@ -53,52 +53,51 @@ certify identical internal dispatch for different scene contents. The
 validator still runs the physical lift, disturbance and retention checks.
 Avoid editing or deleting the shared grasp cache.
 
-## Compare frozen commands
+For a top-down task with too few approach-compatible labels, a separate
+`--top-only` diagnostic restricts physical validation to the example's downward
+approach and narrow angular spread. It preserves the lift and retention tests.
+Both options use an isolated label directory. Record the sampling restriction
+in the result. Never silently substitute a fixture or sampling policy.
 
-Use the same validator policy in the held-out run. The example can generate
-an independent grasp with built-in affordance expansion. Check both selected
-poses and candidate IDs. A different seed alone can repeat the nominal grasp.
-
-```bash
-python "$S/prepare_pickup.py" --gripper so101 --match-validator --variants 2 --output "$D/branches"
-```
-
-The SO101 launcher raises when any row fails retention. If that happens,
-inspect `expansion_manifest.json` before proceeding. A failed host check
-after playback is a useful failure case only when `replays[0].status` is
-`executed`, the matching trajectory file includes executed commands, the
-grasp and terminal holds are recorded and no solver overflow occurred.
-Keep the original failure. Do not reuse a partial, crashed or unplanned replay.
+## Freeze the search grasp and resample after selection
 
 ```bash
-python "$S/run_trials.py" --case "$D/matched" --holdout "$D/branches#1" \
-    --output "$D/tuning" --repeats 2 --tolerance 0.00015 \
-    --candidate '{"num_substeps":24}' \
-    --candidate '{"mujoco_options.iterations":32}' \
-    --candidate '{"eef.stiffness":18}' \
-    --candidate '{"eef.damping":1.2}'
+python "$S/run_trials.py" --case "$D/matched" --output "$D/tuning" \
+    --repeats 2 --tolerance 0.00015 --candidate '{"num_substeps":24}' \
+    --candidate '{"mujoco_options.iterations":32}'
 ```
 
-These exploratory values apply to the SO101 fixture. For an original reference
-use `"$D/original"` and omit `--match-validator` from the branch command.
-`#1` selects the second row, with its batch timing and hold durations. Replay
-uses one arena. The adapter verifies the saved positions, velocities and
-arrival intervals against the playback result and fingerprints the command
-stream. Keep the source directory with its manifest and trajectory file.
+For a separate UR10 + Robotiq diagnostic, run the following in a fresh directory.
+
+```bash
+python "$S/prepare_pickup.py" --robot ur10 --match-validator --top-only --output "$D/top"
+python "$S/run_trials.py" --case "$D/top" --output "$D/check" \
+    --repeats 2 --tolerance 0.00015 --candidate '{"num_substeps":32}'
+```
+
+Keep the recording, manifest and validation settings together. The adapter reads
+`affordance_samples.grasp` from the selected `pick_up` row, reconstructs the
+object-relative TCP pose and verifies the label, jaw side and closing target.
+It checks the replayed positions, velocities and intervals against the recording
+and hashes the command stream independently. A case ending in `#1` selects
+the second row with its recorded batch clock. Use a complete executed row only.
+A failed SO101 retention check can provide a diagnostic baseline if the
+trajectory, grasp and terminal holds are complete and the solver did not overflow.
+
+Once a candidate qualifies, the driver starts a new Atomic run with the
+selected settings, a new seed and affordance-only expansion. It preserves the
+robot, validator policy, planner, symmetry and closure options. It checks
+**every** fresh pose, requiring at least two distinct from the search and
+any manual holdout. Each gets its own paired baseline and candidate replays.
+No manual branch preparation is required. Inspect `resample.log`,
+`resampled/fresh_grasps.json` and `regression.csv`. Missing evidence,
+reused grasps, planning failure, failed retention or worse loss beyond the
+declared tolerance block promotion. Keep diagnostic results separate from
+the original task until its normal entry point passes.
+
 Review `physical.json` for settled pose, joint order, drive readback, link mass
 and inertia, and cube parameters. Subdivision can affect settling. Check that
 differences in initial state are small relative to the observed effect.
-
-For the default PGI fixture, record both inputs with `--gripper default`.
-For example, compare convergence on the same nominal and held-out grasps.
-
-```bash
-python "$S/prepare_pickup.py" --gripper default --match-validator --output "$D/pgi"
-python "$S/prepare_pickup.py" --gripper default --match-validator --variants 2 --output "$D/pgi-branches"
-python "$S/run_trials.py" --case "$D/pgi" --holdout "$D/pgi-branches#1" \
-    --output "$D/pgi-tuning" --repeats 2 --tolerance 0.00015 \
-    --candidate '{"num_substeps":24}' --candidate '{"mujoco_options.iterations":32}'
-```
 
 The supported keys are listed in `effective_parameters.json`. These include
 `num_substeps`, confirmed native MuJoCo options and uniform `arm` or `eef`
@@ -110,8 +109,8 @@ In `trace.npz`, `close` indexes the end of the last gripper transition hold.
 Loss is peak cube displacement in the moving wrist frame from that point
 through the terminal hold, in metres. Read `height_pass` for the SO101 example's
 strict final lift above 0.1 m. The tuning verdict also requires final
-robot–cube contact. PGI has no host lift verdict, so this is a diagnostic
-criterion on PGI. Report peak lift, final lift and rotation separately.
+robot–cube contact. For PGI and Robotiq these are diagnostic criteria because
+the host has no lift verdict. Report peak lift, final lift and rotation separately.
 The solver report samples only the final native substep per update. Missing
 contact impulses are NaN in the trace and null in summary metrics. Compare
 normal load estimates across subdivisions only after dividing valid normal
@@ -127,7 +126,8 @@ applying any change. This diagnostic cutoff is specific to these examples.
 
 ## Revo1 cylinder transport
 
-Use the saved arm and finger targets directly. The standalone example already
+Use the saved arm and finger targets directly. Skip affordance validation and
+resampling even when the file contains a grasp ID. The standalone example already
 contains a validated grasp trajectory and a cylinder mesh. Keep the gripper,
 table, hand mounting, effort limit, friction, 100 Hz clock and all commands
 fixed. Run from the checkout with a fresh output directory.

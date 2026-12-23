@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Replay one immutable UR5 PickUp command stream with measured cube retention."""
+"""Replay one immutable PickUp command stream with measured cube retention."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from run_trials import _solver_path, _write
+from run_trials import _solver_path, _validated_grasp, _write
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import RenderCfg, RobotCfg
 from embodichain.lab.sim.objects import Robot, RigidObject
@@ -45,8 +45,7 @@ _DRIVES = ("stiffness", "damping", "max_effort", "armature")
 _OPTIONS = ("iterations", "ls_iterations", "impratio")
 
 
-def _simulation(so101: bool, overrides: dict) -> SimulationManager:
-    physics = support._tutorial_physics_cfg("newton")
+def _apply_physics(physics, so101: bool, overrides: dict) -> None:
     if physics.solver_cfg["solver_type"] != "dexuni":
         raise ValueError("The example must select DexUni")
     physics.num_substeps = overrides.get(
@@ -57,6 +56,11 @@ def _simulation(so101: bool, overrides: dict) -> SimulationManager:
             physics.solver_cfg["mujoco_options"][key] = overrides[
                 f"mujoco_options.{key}"
             ]
+
+
+def _simulation(so101: bool, overrides: dict) -> SimulationManager:
+    physics = support._tutorial_physics_cfg("newton")
+    _apply_physics(physics, so101, overrides)
     return SimulationManager(
         SimulationManagerCfg(
             headless=True,
@@ -69,38 +73,50 @@ def _simulation(so101: bool, overrides: dict) -> SimulationManager:
     )
 
 
-def _scene(sim: SimulationManager, so101: bool, overrides: dict, *, inspect_only=False):
+def _apply_drives(cfg: RobotCfg, fixture: str, overrides: dict) -> None:
+    for part in ("arm", "eef"):
+        for key in _DRIVES:
+            if f"{part}.{key}" not in overrides:
+                continue
+            drives = cfg.joint_drive_props
+            values = dict(getattr(drives, key) or {})
+            selector = part
+            if part == "eef" and fixture != "so101":
+                selector = cfg.control_parts[part][0]
+            values[selector] = overrides[f"{part}.{key}"]
+            setattr(drives, key, values)
+
+
+def _scene(
+    sim: SimulationManager, fixture: str, overrides: dict, *, inspect_only=False
+):
     if not sim.is_newton_backend or sim.physics.solver_type != "dexuni":
         raise ValueError("Requires composed DexUni")
+    so101 = fixture == "so101"
+    arm = "ur10" if fixture == "ur10" else "ur5"
     spawn = sim.add_robot
 
     def add_robot(*, cfg: RobotCfg) -> Robot:
-        for part in ("arm", "eef"):
-            for key in _DRIVES:
-                if f"{part}.{key}" in overrides:
-                    drives = cfg.joint_drive_props
-                    values = dict(getattr(drives, key) or {})
-                    selector = (
-                        "gripper_finger1_joint_1"
-                        if part == "eef" and not so101
-                        else part
-                    )
-                    values[selector] = overrides[f"{part}.{key}"]
-                    setattr(drives, key, values)
+        _apply_drives(cfg, fixture, overrides)
         return spawn(cfg=cfg)
 
     with patch.object(sim, "add_robot", add_robot):
         if so101:
             robot, opened, _, _ = pickup._so101_fixture(sim)
         else:
-            robot = pickup.add_tutorial_robot(sim, "ur5", tcp_point="grasp")
+            robot = pickup.add_tutorial_robot(sim, arm, tcp_point="grasp")
     cube = pickup.create_pick_object(sim, so101=so101)
     if inspect_only:
         sim.prepare()
         return robot, cube
     if not so101:
         opened, _ = pickup.get_hand_open_close_qpos(
-            robot, close_qpos=pickup.DEXUNI_CUBE_CLOSE_QPOS
+            robot,
+            close_qpos=(
+                pickup.DEXUNI_CUBE_CLOSE_QPOS
+                if arm == "ur5"
+                else pickup.DEFAULT_GRIPPER_CLOSE_QPOS
+            ),
         )
     pickup.initialize_pre_pick_robot_pose(robot, cube, opened)
     return robot, cube
@@ -346,17 +362,24 @@ def _measure(
 def _recording(root: Path, row: int) -> dict:
     manifest = json.loads((root / "expansion_manifest.json").read_text())
     cfg = manifest["config"]
-    if (cfg["skill"], cfg["physics"], cfg["robot"]) != (
-        "pickup",
-        "newton",
-        "ur5",
-    ) or cfg["gripper"] not in ("default", "so101"):
-        raise ValueError("Supply a UR5 pickup --physics newton example directory")
+    if (cfg["skill"], cfg["physics"]) != ("pickup", "newton") or (
+        cfg["robot"],
+        cfg["gripper"],
+    ) not in {("ur5", "default"), ("ur5", "so101"), ("ur10", "default")}:
+        raise ValueError("Supply a supported PickUp --physics newton recording")
     if not 0 <= row < cfg["variants"] or (
         cfg["variants"] > 1 and cfg["expansion"] != "affordance"
     ):
         raise ValueError("Select an existing nominal or affordance-only row")
     return manifest
+
+
+def _grasp(record: dict, row: int) -> dict:
+    """Extract the validated, object-relative grasp from the actual planned row."""
+    (stage,) = record["stages"]
+    if record["status"] != "executed" or stage["skill_id"] != "pick_up":
+        raise ValueError("Expected an executed PickUp trajectory")
+    return _validated_grasp(stage["rows"][row]["affordance_samples"]["grasp"])
 
 
 def _trial(directory: Path) -> None:
@@ -367,25 +390,20 @@ def _trial(directory: Path) -> None:
     if request.get("preflight"):
         from collision_check import _inspect_scene
 
-        if case in ("pickup:so101", "pickup:default"):
-            gripper = case.partition(":")[2]
+        if case in ("pickup:so101", "pickup:default", "pickup:ur10"):
+            fixture = case.partition(":")[2]
         else:
             cfg = _recording(root, row)["config"]
-            gripper = cfg["gripper"]
+            fixture = "ur10" if cfg["robot"] == "ur10" else cfg["gripper"]
             set_seed(cfg["seed"])
-        so101 = gripper == "so101"
-        with _simulation(so101, {}) as sim:
-            _scene(sim, so101, {}, inspect_only=True)
+        with _simulation(fixture == "so101", {}) as sim:
+            _scene(sim, fixture, {}, inspect_only=True)
             _inspect_scene(sim, directory, [str(Path(pickup.__file__).resolve())])
         return
     manifest = _recording(root, row)
     cfg = manifest["config"]
     (record,) = manifest["replays"]
-    if record["status"] != "executed":
-        raise ValueError("Need a completed physical replay")
-    grasp = record["stages"][0]["rows"][row]["affordance_samples"]["grasp"]
-    if not grasp["success"] or grasp["reused"]:
-        raise ValueError("Expected an independently planned, validated grasp")
+    grasp = _grasp(record, row)
     source = root / Path(record["trajectory_path"]).name
     payload = torch.load(source, map_location="cpu", weights_only=True)
     # Source intervals share one clock, even if an individual row was padded.
@@ -399,17 +417,21 @@ def _trial(directory: Path) -> None:
         ):
             raise ValueError(f"Invalid override {key}={v}")
     set_seed(cfg["seed"])
-    so101 = cfg["gripper"] == "so101"
-    with _simulation(so101, changes) as sim:
-        robot, cube = _scene(sim, so101, changes)
+    fixture = "ur10" if cfg["robot"] == "ur10" else cfg["gripper"]
+    with _simulation(fixture == "so101", changes) as sim:
+        robot, cube = _scene(sim, fixture, changes)
         result = _capture(sim, robot, cube, directory, payload)
     digest = hashlib.sha256()
     for key in ("positions", "velocities", "dt"):
         digest.update(payload[key].contiguous().numpy().tobytes())
     result.update(
         row=row,
-        grasp=f"{grasp['label_keys']}:{grasp['label_ids']}:{grasp['candidate_sides']}",
-        grasp_pose=grasp["selected_poses"],
+        grasp=grasp["label"],
+        grasp_pose=record["stages"][0]["rows"][row]["affordance_samples"]["grasp"][
+            "selected_poses"
+        ],
+        affordance=grasp,
+        robot=cfg["robot"],
         gripper=cfg["gripper"],
         fingerprint=digest.hexdigest(),
         dexsim=version("dexsim-engine"),
