@@ -31,12 +31,6 @@ scene_binding:
             -0.10072612979037522, -0.9931663660516687, 0.05894757095229256, 0.011126895373721078, -0.3318082311849963, 0.08939040476674232,
             0.9391020462407278, -0.0025739465850406437, -0.9379539138440314, 0.07503282534571824, -0.3385447247045841,
             -0.0034404258033445133, 0.0, 0.0, 0.0, 1.0]
-        - kind: antipodal_grasp
-          entity_id: right_toy_food_left_regrasp
-          pick_object_to_eef: [
-            -0.7957354631688189, -0.6013105719615593, 0.07232336208147128, 0.011271542097884016, -0.3992851702787393, 0.610642241548445,
-            0.6838767473983662, -0.0012061930902439247, -0.4553860180670719, 0.5153073343975931, -0.7260040810250747, -0.0048924339653946824,
-            0.0, 0.0, 0.0, 1.0]
     - entity_id: left_green_pepper
       simulation_uid: cat1_0
       dynamics: dynamic
@@ -73,12 +67,6 @@ scene_binding:
             0.3053262853511005, 0.45893139902641816, 0.8343607316151406, 0.0003414965071853451, 0.5056839430573558, -0.8205881916741302,
             0.2663057817978154, -0.0022039506196472472, 0.8068826489692681, 0.3406126695715167, -0.48262138381934716, -0.00892064215096452,
             0.0, 0.0, 0.0, 1.0]
-        - kind: antipodal_grasp
-          entity_id: staged_left_ring_opposed_rim
-          pick_object_to_eef: [
-            -0.43896057717936576, 0.7263393018360592, 0.5289090945433476, -0.012234842198428242, 0.8710374083152902, 0.4884418026877107,
-            0.0521386488371314, -0.0031227288586866304, -0.22047096180164003, 0.4835864183323236, -0.8470753986551457, 0.003506868006185604,
-            0.0, 0.0, 0.0, 1.0]
       default_grasp_affordance: left_ring_grasp
     - entity_id: middle_ring
       simulation_uid: cat2_1
@@ -106,9 +94,7 @@ scene_binding:
         - kind: container
           native_name: white_basket_right_toy_food_drop
           entity_id: white_basket_right_toy_food_drop
-          object_target_pose: [
-            -0.9945524776816722, -0.06646256956763383, -0.08030003725848694, 0.036, 0.09709709281956998, -0.3104925955404882,
-            -0.9456037767905323, -0.024, 0.037914689807972524, -0.9482494792832727, 0.3152545024829418, 0.094, 0.0, 0.0, 0.0, 1.0]
+          object_target_pose: [-0.3761398222, -0.8800399322, -0.2899112815, 0.064, 0.1573189068, 0.2476887374, -0.9559817207, -0.035, 0.913109849, -0.4051913199, 0.0452813228, 0.094, 0, 0, 0, 1]
           object_target_frame: parent
     - entity_id: blue_basket
       simulation_uid: basket1
@@ -160,32 +146,13 @@ scene_binding:
         - kind: container
           native_name: red_basket_left_ring_drop
           entity_id: red_basket_left_ring_drop
-          object_target_pose: [
-            0.28513525271951795, 0.8784443081771927, 0.3834494557144002, -0.06, -0.3632149749717671, 0.46924774554580967, -0.804910824412514,
-            -0.021, -0.8870021249201351, 0.09023386687529408, 0.45286320192293883, 0.094, 0.0, 0.0, 0.0, 1.0]
+          object_target_pose: [0.6680860887, 0.7245287538, 0.1694669978, -0.064, 0.2362895152, 0.0093836635, -0.9716373873, -0.035, -0.7055694461, 0.6891806967, -0.1649294533, 0.094, 0, 0, 0, 1]
           object_target_frame: parent
     - entity_id: tabletop
       simulation_uid: table
       dynamics: static
       semantic_type: object
       collision_role: none
-      affordances:
-        - kind: support_surface
-          native_name: stage_right_toy_food
-          entity_id: stage_right_toy_food
-          object_target_pose: [
-            -0.9934680004539859, -0.015021941127312194, -0.11311796214008953, 0.074, 0.08826473458404306, -0.7294428940311904,
-            -0.6783232275075134, -0.15999999999999998, -0.07232336208147128, -0.6838767473983662, 0.7260040810250751, 0.094, 0.0, 0.0, 0.0,
-            1.0]
-          object_target_frame: parent
-        - kind: support_surface
-          native_name: stage_left_ring
-          entity_id: stage_left_ring
-          object_target_pose: [
-            -0.3144282828869078, 0.9490726711140791, -0.019897735177087848, 0.051, -0.4527438839558607, -0.1683517018786598,
-            -0.8756030379202216, -0.134, -0.8343607316151406, -0.2663057817978154, 0.48262138381934716, 0.05092892274054316, 0.0, 0.0, 0.0,
-            1.0]
-          object_target_frame: parent
     - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none, affordances: []}
     - entity_id: yellow_pepper
       simulation_uid: cat1_2
@@ -226,7 +193,7 @@ profile:
     pick:
       kind: pick_up
       pre_grasp_distance: 0.051
-      lift_height: 0.1
+      lift_height: 0.18
       grasp_settle_steps: 7
       hand_interp_steps: 8
       cartesian_lift: true
@@ -237,7 +204,7 @@ profile:
       cartesian_approach: false
       preserve_current_object_orientation: false
       max_approach_retract_z: 1.07
-      approach_lift_height: 0.012
+      approach_lift_height: 0.034
       hand_interp_steps: 5
     simulation.park: {kind: move_joints}
     simulation.place_relative:
@@ -258,12 +225,4 @@ runtime_services:
           reference_entity_id: white_basket
           relation: above
           world_displacement: [0.031, -0.018, 0.098]
-  settle_presets:
-    rigid_object:
-      linear_velocity_threshold: 0.03
-      angular_velocity_threshold: 0.2
-      min_steps: 4
-      max_steps: 65
-      check_interval_steps: 2
-      required_stable_checks: 2
   grasp_pose_generator_overrides: {left_eef: {max_candidates: 8, sample_count: 4500}}

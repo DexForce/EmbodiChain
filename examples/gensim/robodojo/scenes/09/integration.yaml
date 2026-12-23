@@ -34,7 +34,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: second_smallest_doll_grasp
-          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.03, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [-0.309016994, -0.815214547, 0.489830317, 0, -0.951056516, 0.264879263, -0.159155518, 0, 0, -0.515038075, -0.857167301, 0.03, 0, 0, 0, 1]
     - entity_id: medium_doll
       simulation_uid: doll_004
       dynamics: dynamic
@@ -52,7 +52,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: smallest_doll_grasp
-          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.03, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [-0.970295726, -0.205161403, -0.128199073, 0, -0.241921896, 0.822857443, 0.514178397, 0, 0, 0.529919264, -0.848048096, 0.03, 0, 0, 0, 1]
     - entity_id: table
       simulation_uid: table
       dynamics: static
@@ -60,19 +60,14 @@ scene_binding:
       collision_role: none
       affordances:
         - kind: support_surface
-          entity_id: relay_tabletop
-          native_name: relay_tabletop
-          object_target_pose: [1, 0, 0, 0.023, 0, 1, 0, -0.12699999999999997, 0, 0, 1, 0.031000000000000028, 0, 0, 0, 1]
-          object_target_frame: parent
-        - kind: support_surface
           entity_id: first_row_position
           native_name: first_row_position
-          object_target_pose: [1, 0, 0, -0.186, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.031000000000000028, 0, 0, 0, 1]
+          object_target_pose: [0.788010754, -0.615661475, 0, -0.186, 0.615661475, 0.788010754, 0, -0.029, 0, 0, 1, 0.031, 0, 0, 0, 1]
           object_target_frame: parent
         - kind: support_surface
           entity_id: second_row_position
           native_name: second_row_position
-          object_target_pose: [1, 0, 0, -0.082, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.031000000000000028, 0, 0, 0, 1]
+          object_target_pose: [-0.920504853, -0.390731128, 0, -0.082, 0.390731128, -0.920504853, 0, -0.029, 0, 0, 1, 0.031, 0, 0, 0, 1]
           object_target_frame: parent
         - kind: support_surface
           entity_id: third_row_position
@@ -82,7 +77,7 @@ scene_binding:
         - kind: support_surface
           entity_id: fourth_row_position
           native_name: fourth_row_position
-          object_target_pose: [1, 0, 0, 0.136, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.031000000000000028, 0, 0, 0, 1]
+          object_target_pose: [0.913545458, 0.406736643, 0, 0.132, -0.406736643, 0.913545458, 0, -0.029, 0, 0, 1, 0.031, 0, 0, 0, 1]
           object_target_frame: parent
         - kind: support_surface
           entity_id: fifth_row_position
@@ -117,11 +112,3 @@ profile:
     simulation.park: {kind: move_joints}
 runtime_services:
   registered_semantic_lowerers: [{kind: park}]
-  settle_presets:
-    rigid_object:
-      linear_velocity_threshold: 0.027
-      angular_velocity_threshold: 0.19
-      min_steps: 2
-      max_steps: 60
-      check_interval_steps: 2
-      required_stable_checks: 2
