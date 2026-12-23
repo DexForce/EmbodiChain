@@ -120,6 +120,7 @@ def test_all_official_providers_resolve_and_report_cold_status(
     """Every official catalog policy resolves its generic runtime provider cleanly."""
     expected_types = {
         "g1-flat-ppo-newton": RLBundleProvider,
+        "g1-supermimic": MotionPolicyProvider,
         "anymal-c-newton-velocity": MotionPolicyProvider,
         "rp1-partymimic-sparse5": MotionPolicyProvider,
         "microduck-roulade": MotionPolicyProvider,
@@ -267,6 +268,40 @@ def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
     assert result.episodes == tuple(clips)
     assert result.metrics["coverage"] == 0.04
     assert result.control_steps is None
+
+
+def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The G1 export has no run manifest and must reach the per-clip evaluator."""
+    from embodichain.extensions.tasks.locomotion.tracking._training import evaluate_g1
+
+    composed = _fake_composed("g1-supermimic", tmp_path)
+    provider = resolve_policy_provider(composed.policy_spec)
+    weights = tmp_path / "weights.pt"
+    clips = [{"clip": "walk1_subject1", "steps": 250}]
+
+    def evaluate(checkpoint: Path, output: Path, *, max_steps: int) -> dict[str, Any]:
+        assert checkpoint == weights and max_steps == 250
+        metadata = output.with_name("metadata.json")
+        metadata.write_text("{}")
+        return {
+            "clips": clips,
+            "environment_metadata": metadata.name,
+            "metrics": {"invalid": 0},
+        }
+
+    monkeypatch.setattr(evaluate_g1, "evaluate", evaluate)
+    with provider.create_playground_session(
+        composed,
+        artifacts=PreparedArtifacts(cache_dir=tmp_path, paths={"checkpoint": weights}),
+        options=PlaygroundRunOptions(
+            headless=True, output_dir=tmp_path, control_steps=250
+        ),
+    ) as session:
+        result = session.run()
+    assert result.episodes == tuple(clips)
+    assert result.metrics["invalid"] == 0
 
 
 def test_rl_bundle_provider_capability_and_playground_session(

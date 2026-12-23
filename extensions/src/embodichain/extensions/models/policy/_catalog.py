@@ -179,7 +179,79 @@ def _flat_velocity_spec(
 
 
 _H1_MOTION = "dexforce-h1-motion-rwm-dexuni"
+_G1_MOTION = "g1-supermimic"
+_G1_SOURCE = {
+    "repo_id": "DexForceAI/embodichain_model",
+    "revision": "91fc38ab46030238eeb8762d38b3f3aac618ae18",
+    "subpath": "neural_dynamics/motion_tracking/g1/v1",
+}
 POLICY_SPECS: dict[str, dict[str, Any]] = {
+    _G1_MOTION: {
+        "policy_id": _G1_MOTION,
+        "title": "Unitree G1 SuperMimic",
+        "description": "Track 40 LAFAN1 whole-body motions with the 29-joint G1 SuperMimic policy.",
+        "family": "motion_tracking",
+        "provider_path": _MOTION_POLICY_PROVIDER,
+        "robot": {"robot_id": "UnitreeG1", "required_dof": 29},
+        "runtime": {
+            "physics_backends": ("newton",),
+            "default_physics_backend": "newton",
+            "physics_dt": 0.02,
+            "sim_steps_per_control": 1,
+            "supports_viewer": False,
+            "supports_headless": True,
+            "scene_mode": "task_env",
+            "default_task_id": "UnitreeG1MotionRL-v1",
+        },
+        "interface": {
+            "kind": "reference_clip",
+            "execution_mode": "episodic",
+            "supports_outcome": True,
+        },
+        "artifacts": {
+            "requires_prepare": True,
+            "cache_subdir": "g1-supermimic/v1",
+            "provenance": {**_G1_SOURCE, "format": "embodichain-motion-inference-v1"},
+        },
+        "tags": ("locomotion", "humanoid", "motion_tracking", "supermimic", "rwm"),
+        "source": "official",
+        "provider_config": {
+            "session_backend": "native_gym",
+            # The inference export predates run-manifest.json. The registered
+            # workflow restores the actual scene and policy from weights.pt.
+            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents/model_based_full.yaml",
+            "playground_setup": {
+                "downloads": ("motion_inference",),
+                "dependencies": (
+                    "NVIDIA GPU",
+                    "LAFAN1G1/motion.npz",
+                    "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf",
+                ),
+            },
+            "artifact_source": {
+                "kind": "hf_hub",
+                **_G1_SOURCE,
+                "files": {
+                    "checkpoint": {
+                        "file": "weights.pt",
+                        "sha256": "75a9cb9dc4f909f92dddfe8294a0dd6acf3af833d88c1f3ab5f8e840ececb92b",
+                    },
+                    "manifest": {
+                        "file": "manifest.json",
+                        "sha256": "6ff67ec0b9590f58b55a75f9af32fece58a62215a134867df0d0daf85f37a175",
+                    },
+                    "notice": {
+                        "file": "NOTICE",
+                        "sha256": "09a51343e68f378fafdfc33fe6c2559711796f169b5ba217cf7892672d02d608",
+                    },
+                    "robot_license": {
+                        "file": "robot-LICENSE.txt",
+                        "sha256": "b7301c8023df98434b61ae4c6730ffc0a13c9b7764ed166dbcfad0131177ba71",
+                    },
+                },
+            },
+        },
+    },
     _H1_MOTION: {
         "policy_id": _H1_MOTION,
         "title": "DexForce H1 Motion Tracking (RWM / DexUni)",

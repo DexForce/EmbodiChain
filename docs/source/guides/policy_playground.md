@@ -38,6 +38,7 @@ Installing `embodichain[extensions]` registers official policies via the
 | Policy ID | Robot ID | Family | Execution Mode | Physics | Control Hz | Playground | DexPilot Session |
 |---|---|---|---|---|---|---|---|
 | Flat velocity PPO (see below) | Six presets | `rl_bundle` | `continuous` | `default` or `newton` | 50 Hz | Viewer / Web / Headless | Yes |
+| `g1-supermimic` | `UnitreeG1` | `motion_tracking` | `episodic` | `newton` | 50 Hz | Headless | No |
 | `dexforce-h1-motion-rwm-dexuni`* | `DexforceH1` | `rl_bundle` | `episodic` | `newton` | 50 Hz | Headless | No |
 | `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Viewer / Headless | Yes |
 | `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | Via `rp1_loaded_step_up` |
@@ -68,10 +69,6 @@ The ANYmal-C default-backend checkpoint and both MicroDuck PPO checkpoints
 are experimental. Sampled-command episodes can terminate early. A fixed
 step budget alone does not check posture or velocity tracking.
 
-For G1 whole-body motion tracking, use the separate
-[SuperMimic example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking).
-The two G1 policies above track velocity commands.
-
 Use a single environment for a fixed command. The three values specify
 forward and lateral velocity in m/s and yaw rate in rad/s. At 50 Hz,
 250 control steps cover five seconds. For a native Gym evaluation with the
@@ -82,6 +79,40 @@ embodichain playground run go2-flat-ppo-newton --headless \
   --command 0.3 0 0 --control-steps 250 --sim-device gpu --renderer no-render
 embodichain playground run h1-2-flat-ppo-default --headless --num-envs 1 --episodes 1
 ```
+
+### Unitree G1 SuperMimic
+
+Select `g1-supermimic` explicitly to track whole-body reference motions.
+Running with `--robot UnitreeG1` alone still selects the Newton velocity policy.
+SuperMimic uses a CUDA GPU and the Newton backend with MuJoCo Warp at 50 Hz.
+
+Prepare the G1 motion library and robot once. Keep `EMBODICHAIN_DATA_ROOT`
+set to the same directory for all commands. Skip the first command if that
+directory already contains `LAFAN1G1/motion.npz` and the matching
+`LAFAN1G1/robot/` assets. See the
+[motion data guide](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking#prepare-the-motion-data)
+for sources, notices and offline preparation.
+
+```bash
+embodichain run-example learning/motion_tracking/prepare_lafan1.py
+embodichain playground prepare g1-supermimic
+
+# Check the first five seconds of each clip.
+embodichain playground run g1-supermimic --headless --offline --control-steps 250
+
+# Evaluate the full library from the first frame of each reference.
+embodichain playground run g1-supermimic --headless --offline --output outputs/g1-supermimic --json
+```
+
+Playground verifies the [published inference weights](https://huggingface.co/DexForceAI/embodichain_model/tree/91fc38ab46030238eeb8762d38b3f3aac618ae18/neural_dynamics/motion_tracking/g1/v1)
+and notices in the policy cache. The evaluator restores the saved scene
+and assigns one environment to each of the 40 clips. Omit `--num-envs`,
+`--episodes` and velocity commands. The evaluator supports headless runs only.
+
+For a complete run, check `full_horizon`, `failures`, `metrics.complete` and
+`metrics.coverage` in the evaluation file at `report_path`. The `clips` array
+lists the number of steps, end reasons and tracking errors for each motion.
+A capped run stops at `evaluation_limit` and does not measure full coverage.
 
 ### DexForce H1 reference motion
 
@@ -457,7 +488,7 @@ reusing one of the two generic built-in providers:
   `embodichain playground run --run <dir>` even without registration.
 * **`MotionPolicyProvider`**
   (`embodichain.extensions.models.policy._providers.motion_policy:MotionPolicyProvider`):
-  Data-driven provider for TorchScript, ONNX, and custom
+  Data-driven provider for standalone motion checkpoints, TorchScript, ONNX, and custom
   `dexsim.kit.motion_policy` Python adapters (`setup` / `reset` / `infer` /
   `close`). Configure three blocks in `provider_config`:
   * `artifact_source.kind`: `"hf_hub"` (`repo_id`, `revision`, `subpath`,
@@ -465,8 +496,10 @@ reusing one of the two generic built-in providers:
     `includes`, `verify`, `paths`), or `"none"` (local model supplied via
     `adapter_config.checkpoint` or CLI `--checkpoint`).
   * `session_backend`: `"simulation"` (uses `adapter_entrypoint` inside
-    `SimulationPlaygroundSession`) or `"motion_policy"` (renders
-    `policy_spec_template` for `MotionPolicyPlaygroundSession`).
+    `SimulationPlaygroundSession`), `"motion_policy"` (renders
+    `policy_spec_template` for `MotionPolicyPlaygroundSession`), or
+    `"native_gym"` (pairs a standalone checkpoint with a packaged
+    `train_config` to select the registered motion evaluation workflow).
   * Optional `adapter_config`, `required_resources`, and `session_capability`
     (`model_keys`, `config`) for DexPilot / `ControlHub` export.
 

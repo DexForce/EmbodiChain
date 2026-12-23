@@ -343,6 +343,9 @@ class NativeGymPlaygroundSession:
     With ``reference_clip=True``, the control step cap applies to each reference
     clip. The result exposes per-clip records in ``episodes`` and leaves aggregate
     step and time counters unset. The report retains the full tracking metrics.
+
+    Supply either a training run directory or an explicit checkpoint and
+    training configuration for a standalone inference export.
     """
 
     def __init__(
@@ -352,7 +355,8 @@ class NativeGymPlaygroundSession:
         robot_id: str,
         variant: str | None,
         physics_backend: str,
-        run_dir: Path,
+        run_dir: Path | None = None,
+        train_config: str | None = None,
         options: PlaygroundRunOptions,
         reference_clip: bool = False,
         checkpoint: str | Path | None = None,
@@ -365,7 +369,14 @@ class NativeGymPlaygroundSession:
         self._robot_id = robot_id
         self._variant = variant
         self._physics_backend = physics_backend
-        self._run_dir = Path(run_dir).expanduser().resolve()
+        if (run_dir is None) == (train_config is None):
+            raise ValueError("Specify exactly one of run_dir and train_config.")
+        if train_config is not None and checkpoint is None:
+            raise ValueError("An explicit train_config requires a checkpoint.")
+        self._run_dir = (
+            Path(run_dir).expanduser().resolve() if run_dir is not None else None
+        )
+        self._train_config = train_config
         self._reference_clip = reference_clip
         self._options = options
         self._checkpoint = checkpoint
@@ -405,6 +416,16 @@ class NativeGymPlaygroundSession:
         )
 
     def _prepare_gym_config_override(self, temp_dir: Path) -> str | None:
+        if self._run_dir is None:
+            if (
+                self._has_custom_robot_cfg
+                or self._robot_overrides
+                or self._physics_config
+            ):
+                raise ValueError(
+                    "Standalone inference uses the checkpoint's robot and physics."
+                )
+            return None
         if self._has_custom_robot_cfg:
             raise ValueError(
                 "NativeGymPlaygroundSession cannot accept an already-constructed "
@@ -564,7 +585,7 @@ class NativeGymPlaygroundSession:
         with tempfile.TemporaryDirectory(prefix="embodichain_playground_") as tmp_dir:
             gym_config_override = self._prepare_gym_config_override(Path(tmp_dir))
             eval_args = argparse.Namespace(
-                run=str(self._run_dir),
+                run=str(self._run_dir) if self._run_dir is not None else None,
                 profile=None,
                 pretrained=None,
                 revision=None,
@@ -577,7 +598,7 @@ class NativeGymPlaygroundSession:
                         else "latest"
                     )
                 ),
-                config=None,
+                config=self._train_config,
                 gym_config=gym_config_override,
                 resource_root=None,
                 episodes=effective_episodes,

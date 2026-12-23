@@ -131,7 +131,10 @@ def test_find_policies_for_robot_and_index(
     assert anymal[0].default_for_robot is True
 
     g1 = pr.find_policies_for_robot("UnitreeG1", physics_backend="newton")
-    assert [s.policy_id for s in g1] == ["g1-flat-ppo-newton"]
+    assert [s.policy_id for s in g1] == ["g1-flat-ppo-newton", "g1-supermimic"]
+    assert g1[1].interface.kind == "reference_clip"
+    assert g1[1].runtime.control_frequency_hz == 50
+    assert not g1[1].runtime.supports_session_attach
     default_backend = pr.find_policies_for_robot("UnitreeG1", physics_backend="default")
     assert [s.policy_id for s in default_backend] == ["g1-flat-ppo-default"]
 
@@ -348,7 +351,7 @@ def eps(*, group=None):
 rr.metadata.entry_points = eps
 pr.metadata.entry_points = eps
 specs = pr.find_policies_for_robot("UnitreeG1")
-assert [s.policy_id for s in specs] == ["g1-flat-ppo-newton", "g1-flat-ppo-default"]
+assert [s.policy_id for s in specs] == ["g1-flat-ppo-newton", "g1-flat-ppo-default", "g1-supermimic"]
 compat = pr.check_robot_policy_compatibility("UnitreeG1", "g1-flat-ppo-newton")
 assert compat.compatible
 index = pr.robot_policy_index()
