@@ -61,7 +61,6 @@ ground_plane_visible: false
 id: gensim_1766b316f9858829-v1
 embodiment:
   component: ../../components/dual_arx5.yaml
-  variant: independent_arms
 task_program:
   program: program.json
   integration: integration.yaml

@@ -73,7 +73,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: hammer_grasp
-          pick_object_to_eef: [-0.087155743, 0.996194698, 0, -0.001, 0.996194698, 0.087155743, 0, 0.057, 0, 0, -1, 0.014, 0, 0, 0, 1]
+          pick_object_to_eef: [0.996194698, 0.087155743, 0, -0.001, 0.087155743, -0.996194698, 0, 0.057, 0, 0, -1.0, 0.014, 0, 0, 0, 1]
     - entity_id: table
       simulation_uid: table
       dynamics: static
@@ -83,7 +83,7 @@ scene_binding:
         - kind: support_surface
           entity_id: center_tabletop
           native_name: center_tabletop
-          object_target_pose: [-0.121869343, -0.992546152, 0, -0.006, 0.992546152, -0.121869343, 0, -0.1, 0, 0, 1, 0.031, 0, 0, 0, 1]
+          object_target_pose: [0.052335956, -0.998629535, 0, 0.004, 0.998629535, 0.052335956, 0, -0.115, 0, 0, 1, 0.031, 0, 0, 0, 1]
           object_target_frame: world_axes
     - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
 profile:
@@ -98,7 +98,7 @@ profile:
     simulation.move_held_object: {kind: move_held_object}
     pick:
       kind: pick_up
-      pre_grasp_distance: 0.045
+      pre_grasp_distance: 0.15
       lift_height: 0.144
       hand_interp_steps: 10
       grasp_settle_steps: 7
@@ -137,7 +137,7 @@ runtime_services:
         - object_id: sneaker
           reference_entity_id: open_carton
           relation: above
-          world_displacement: [0.035, -0.002, 0.16]
+          world_displacement: [0.022, 0.007, 0.16]
   settle_presets:
     rigid_object:
       linear_velocity_threshold: 0.028

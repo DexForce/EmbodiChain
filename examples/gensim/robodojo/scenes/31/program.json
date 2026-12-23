@@ -5,10 +5,9 @@
   "program": {"kind": "sequence", "items": [
     {"kind": "segment", "name": "left_pick_player_piece0", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "player_piece0", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_player_piece0", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "player_piece0", "on": "cell_7", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "player_piece0"}]},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_pick_player_piece1", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "player_piece1", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "support_pick_opponent_piece0", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "opponent_piece0", "resources": {"primary": "support"}}}},
     {"kind": "segment", "name": "support_place_opponent_piece0", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "opponent_piece0", "on": "cell_5", "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "opponent_piece0"}]},
-    {"kind": "segment", "name": "left_pick_player_piece1", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "player_piece1", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_player_piece1", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "player_piece1", "on": "cell_1", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "player_piece1"}]},
     {"kind": "segment", "name": "support_pick_opponent_piece1", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "opponent_piece1", "resources": {"primary": "support"}}}},
     {"kind": "segment", "name": "support_place_opponent_piece1", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "opponent_piece1", "on": "cell_6", "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "opponent_piece1"}]},
@@ -19,10 +18,9 @@
     {"kind": "segment", "name": "support_place_opponent_piece2", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "opponent_piece2", "on": "cell_2", "resources": {"primary": "support"}}}},
     {"kind": "segment", "name": "right_pick_player_piece3", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "player_piece3", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_player_piece3", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "player_piece3", "on": "cell_0", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "player_piece3"}]},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_pick_player_piece4", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "player_piece4", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "support_pick_opponent_piece3", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "opponent_piece3", "resources": {"primary": "support"}}}},
     {"kind": "segment", "name": "support_place_opponent_piece3", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "opponent_piece3", "on": "cell_3", "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "opponent_piece3"}]},
-    {"kind": "segment", "name": "right_pick_player_piece4", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "player_piece4", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_player_piece4", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "player_piece4", "on": "cell_4", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "player_piece4"}]},
     {"kind": "segment", "name": "right_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "support_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "support"}}}}

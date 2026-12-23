@@ -22,9 +22,8 @@
     {"kind": "segment", "name": "right_place_relative_inner_purple_star", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "inner_purple_star", "reference": "stack_base", "relation": "on"}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_pick_outer_purple_star", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "outer_purple_star", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_relative_outer_purple_star", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "outer_purple_star", "reference": "stack_base", "relation": "on"}, "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_park_after_stars", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "left_pick_blue_piece", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "blue_piece", "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "left_place_relative_blue_piece", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "blue_piece", "reference": "stack_base", "relation": "on"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_pick_blue_piece", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "blue_piece", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_relative_blue_piece", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "blue_piece", "reference": "stack_base", "relation": "on"}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

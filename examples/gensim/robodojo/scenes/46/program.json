@@ -7,9 +7,8 @@
     {"kind": "segment", "name": "right_place_red", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "red", "on": "center_tabletop", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "red"}]},
     {"kind": "segment", "name": "right_pick_cream", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "cream", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_cream", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "cream", "on": "on_red", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "cream"}]},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_pick_amber", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "amber", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_amber", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "amber", "on": "on_cream", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "amber"}]},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

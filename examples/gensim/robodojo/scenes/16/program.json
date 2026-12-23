@@ -10,8 +10,7 @@
     {"kind": "segment", "name": "left_pick_digit_0", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "digit_0", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_digit_2", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "digit_2", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_digit_2", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "digit_2", "on": "third_pad", "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_place_digit_0", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "digit_0", "on": "fourth_pad", "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

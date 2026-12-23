@@ -5,11 +5,10 @@
   "program": {"kind": "sequence", "items": [
     {"kind": "segment", "name": "right_pick_purple_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "purple_block", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_purple_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "purple_block", "on": "center_tabletop", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "purple_block"}]},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_pick_pale_yellow_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "pale_yellow_block", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_pale_yellow_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "pale_yellow_block", "on": "purple_block_top", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "pale_yellow_block"}]},
     {"kind": "segment", "name": "left_pick_wood_grain_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "wood_grain_block", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_wood_grain_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "wood_grain_block", "on": "pale_yellow_block_top", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "wood_grain_block"}]},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

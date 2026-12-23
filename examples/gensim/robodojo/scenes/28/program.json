@@ -9,7 +9,6 @@
     {"kind": "segment", "name": "right_place_cyan_marker", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "cyan_marker", "resources": {"primary": "right"}, "inside": "cyan_marker_opening"}}},
     {"kind": "segment", "name": "right_pick_purple_marker", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "purple_marker", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_purple_marker", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "purple_marker", "resources": {"primary": "right"}, "inside": "purple_marker_opening"}}},
-    {"kind": "segment", "name": "right_clear_markers", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_pick_green_pen", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "green_pen", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_green_pen", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "green_pen", "resources": {"primary": "right"}, "inside": "green_pen_opening"}}},
     {"kind": "segment", "name": "right_pick_black_pen", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "black_pen", "resources": {"primary": "right"}}}},

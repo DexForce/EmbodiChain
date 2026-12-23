@@ -9,13 +9,13 @@ scene_binding:
       simulation_uid: block_001
       dynamics: dynamic
       semantic_type: block
-      affordances: [{kind: antipodal_grasp, entity_id: red_t_block_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: red_t_block_grasp, pick_object_to_eef: [0.927183855, -0.090625537, 0.363479177, 0, 0, -0.970295726, -0.241921896, 0.002, 0.374606593, 0.224306076, -0.899642532, 0.02, 0, 0, 0, 1]}]
       collision_role: none
     - entity_id: blue_t_block
       simulation_uid: block_002
       dynamics: dynamic
       semantic_type: block
-      affordances: [{kind: antipodal_grasp, entity_id: blue_t_block_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: blue_t_block_grasp, pick_object_to_eef: [0.965925826, 0, 0.258819045, 0, 0, -1.0, 0, 0.002, 0.258819045, 0, -0.965925826, 0.02, 0, 0, 0, 1]}]
       collision_role: none
     - entity_id: evidence_003
       simulation_uid: table
@@ -59,10 +59,11 @@ profile:
       cartesian_lift: true
       lift_retract_fraction: 0.44
     place:
+      retract_along_grasp_axis: true
       kind: place
       release_settle_duration: 0.17
-      lift_height: 0.043
-      max_approach_retract_z: 0.964
+      lift_height: 0.139
+      max_approach_retract_z: 1.075
       cartesian_approach: false
       cartesian_waypoint_count: 2
       approach_lift_height: 0.045

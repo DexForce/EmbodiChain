@@ -12,7 +12,7 @@ scene_binding:
       semantic_type: block
       collision_role: none
       affordances:
-        - {kind: antipodal_grasp, entity_id: pale_yellow_block_grasp}
+        - {kind: antipodal_grasp, entity_id: pale_yellow_block_grasp, pick_object_to_eef: [1.0, -0.0, 0.0, 0, -0.0, -0.920504853, 0.390731128, 0, 0, -0.390731128, -0.920504853, 0.023, 0, 0, 0, 1]}
         - kind: support_surface
           entity_id: pale_yellow_block_top
           native_name: pale_yellow_block_top
@@ -24,18 +24,18 @@ scene_binding:
       semantic_type: block
       collision_role: none
       affordances:
-        - {kind: antipodal_grasp, entity_id: purple_block_grasp}
+        - {kind: antipodal_grasp, entity_id: purple_block_grasp, pick_object_to_eef: [-1.0, 0.0, 0.0, 0, 0.0, 0.913545458, 0.406736643, 0, 0, 0.406736643, -0.913545458, 0.024, 0, 0, 0, 1]}
         - kind: support_surface
           entity_id: purple_block_top
           native_name: purple_block_top
-          object_target_pose: [1, 0, 0, 0.0, 0, 1, 0, 0.0, 0, 0, 1, 0.0340028524, 0, 0, 0, 1]
+          object_target_pose: [-1.0, -0.0, 0, 0, 0.0, -1.0, 0, 0, 0, 0, 1, 0.0340028524, 0, 0, 0, 1]
           object_target_frame: parent
     - entity_id: wood_grain_block
       simulation_uid: block_003
       dynamics: dynamic
       semantic_type: block
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: wood_grain_block_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: wood_grain_block_grasp, pick_object_to_eef: [1.0, -0.0, 0.0, 0, -0.0, -0.920504853, 0.390731128, 0, 0, -0.390731128, -0.920504853, 0.023, 0, 0, 0, 1]}]
     - entity_id: tabletop
       simulation_uid: table
       dynamics: static
@@ -64,7 +64,7 @@ profile:
       fixed_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.024, 0.0, 0.0, 0.0, 1.0]
       approach_along_grasp_axis: true
       prefer_least_joint_motion: true
-    place: {kind: place, release_settle_duration: 0.14, lift_height: 0.052, cartesian_approach: true}
+    place: {approach_lift_height: 0.054, retract_along_grasp_axis: true, kind: place, release_settle_duration: 0.14, lift_height: 0.085, cartesian_approach: true}
     simulation.park: {kind: move_joints}
 runtime_services:
   registered_semantic_lowerers: [{kind: park}]

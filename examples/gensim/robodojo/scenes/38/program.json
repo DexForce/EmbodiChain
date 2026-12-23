@@ -5,11 +5,10 @@
   "program": {"kind": "sequence", "items": [
     {"kind": "segment", "name": "left_pick_green_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "green_block", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_green_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "green_block", "on": "center_front_tabletop", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "green_block"}]},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "right_pick_cyan_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "cyan_block", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_cyan_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "cyan_block", "on": "green_block_top", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "cyan_block"}]},
     {"kind": "segment", "name": "right_pick_blue_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "blue_block", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_blue_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "blue_block", "on": "cyan_block_top", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "blue_block"}]},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

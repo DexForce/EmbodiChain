@@ -23,7 +23,7 @@ scene_binding:
       dynamics: dynamic
       semantic_type: digit_tile
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: digit_2_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: digit_2_grasp, pick_object_to_eef: [-0.0, -0.788010754, -0.615661475, 0, -1.0, 0.0, 0.0, 0, 0, 0.615661475, -0.788010754, 0.017, 0, 0, 0, 1]}]
     - entity_id: digit_0
       simulation_uid: digit_0
       dynamics: dynamic
@@ -104,9 +104,10 @@ profile:
       hand_interp_steps: 6
       prefer_least_joint_motion: true
     place:
+      retract_along_grasp_axis: true
       kind: place
       release_settle_duration: 0.24
-      lift_height: 0.052
+      lift_height: 0.117
       cartesian_approach: true
       approach_lift_height: 0.045
       hand_interp_steps: 12

@@ -10,7 +10,7 @@ scene_binding:
       dynamics: dynamic
       semantic_type: block
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: amber_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: amber_grasp, pick_object_to_eef: [0.0, -0.920504853, 0.390731128, 0, -1.0, -0.0, 0.0, 0, 0, -0.390731128, -0.920504853, 0.007, 0, 0, 0, 1]}]
     - entity_id: red
       simulation_uid: red
       dynamics: dynamic
@@ -29,7 +29,7 @@ scene_binding:
       semantic_type: block
       collision_role: none
       affordances:
-        - {kind: antipodal_grasp, entity_id: cream_grasp}
+        - {kind: antipodal_grasp, entity_id: cream_grasp, pick_object_to_eef: [-0.0, -0.913545458, -0.406736643, 0, -1.0, 0.0, 0.0, 0, 0, 0.406736643, -0.913545458, 0.006, 0, 0, 0, 1]}
         - kind: support_surface
           entity_id: on_cream
           native_name: on_cream
@@ -66,9 +66,10 @@ profile:
       grasp_settle_steps: 5
       prefer_least_joint_motion: true
     place:
+      retract_along_grasp_axis: true
       kind: place
       release_settle_duration: 0.14
-      lift_height: 0.058
+      lift_height: 0.085
       cartesian_approach: false
       approach_lift_height: 0.036
     simulation.park: {kind: move_joints}

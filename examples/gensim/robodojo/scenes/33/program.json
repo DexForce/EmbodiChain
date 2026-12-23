@@ -10,8 +10,7 @@
     {"kind": "segment", "name": "right_pick_mouse", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "mouse", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "right_place_mouse", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "mouse", "on": "mouse_pad", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "mouse"}]},
     {"kind": "segment", "name": "right_push_object_keyboard", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "keyboard", "target": "keyboard_forward_outer_target"}, "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_push_object_keyboard", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "keyboard", "target": "keyboard_frame"}, "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }

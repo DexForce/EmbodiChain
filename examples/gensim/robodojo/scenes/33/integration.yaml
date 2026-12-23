@@ -132,7 +132,7 @@ profile:
       preserve_current_object_orientation: false
     simulation.push_object:
       kind: push_object
-      retract_height: 0.042
+      retract_height: 0.118
       approach_height: 0.06
       contact_distance: 0.023
       hand_interp_steps: 2

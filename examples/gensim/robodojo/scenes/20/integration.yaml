@@ -10,7 +10,7 @@ scene_binding:
       dynamics: dynamic
       semantic_type: block
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: center_start_block_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: center_start_block_grasp, pick_object_to_eef: [0.0, 0.898794046, -0.438371147, 0, 1.0, -0.0, 0.0, 0, 0, -0.438371147, -0.898794046, 0.009, 0, 0, 0, 1]}]
     - entity_id: right_start_block
       simulation_uid: target1
       dynamics: dynamic

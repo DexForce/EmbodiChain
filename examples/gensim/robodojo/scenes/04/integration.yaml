@@ -35,9 +35,7 @@ scene_binding:
       affordances:
         - kind: antipodal_grasp
           entity_id: bowl_right_grasp
-          pick_object_to_eef: [
-            -0.5019033651955749, 0.864923702996604, 0.0, 0.04110114055047352, 0.864923702996604, 0.5019033651955749, 0.0,
-            -0.07082907417535858, 0.0, 0.0, -1.0, 0.058113298812804845, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [-0.463591927, 0.866025404, -0.187303297, 0.0411, 0.802964772, 0.5, 0.324418826, -0.07083, 0.374606593, 0, -0.927183855, 0.046, 0, 0, 0, 1]
         - kind: container
           entity_id: inside_bowl_right
           native_name: inside_bowl_right
@@ -73,9 +71,10 @@ profile:
       pick_object_part: top
       cartesian_lift: true
     place:
+      retract_along_grasp_axis: true
       kind: place
       release_settle_duration: 0.31
-      lift_height: 0.047
+      lift_height: 0.117
       preserve_current_object_orientation: true
       approach_lift_height: 0.045
       cartesian_approach: false

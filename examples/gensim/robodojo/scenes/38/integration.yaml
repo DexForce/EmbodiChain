@@ -11,7 +11,7 @@ scene_binding:
       semantic_type: block
       collision_role: none
       affordances:
-        - {kind: antipodal_grasp, entity_id: green_block_grasp}
+        - {kind: antipodal_grasp, entity_id: green_block_grasp, pick_object_to_eef: [-0.0, 0.913545458, 0.406736643, 0, 1.0, 0.0, 0.0, 0, 0, 0.406736643, -0.913545458, 0.006, 0, 0, 0, 1]}
         - kind: support_surface
           entity_id: green_block_top
           native_name: green_block_top
@@ -23,7 +23,7 @@ scene_binding:
       semantic_type: block
       collision_role: none
       affordances:
-        - {kind: antipodal_grasp, entity_id: cyan_block_grasp}
+        - {kind: antipodal_grasp, entity_id: cyan_block_grasp, pick_object_to_eef: [0.0, 0.920504853, -0.390731128, 0, 1.0, -0.0, 0.0, 0, 0, -0.390731128, -0.920504853, 0.007, 0, 0, 0, 1]}
         - kind: support_surface
           entity_id: cyan_block_top
           native_name: cyan_block_top
@@ -34,7 +34,7 @@ scene_binding:
       dynamics: dynamic
       semantic_type: block
       collision_role: none
-      affordances: [{kind: antipodal_grasp, entity_id: blue_block_grasp}]
+      affordances: [{kind: antipodal_grasp, entity_id: blue_block_grasp, pick_object_to_eef: [0.0, 0.920504853, -0.390731128, 0, 1.0, -0.0, 0.0, 0, 0, -0.390731128, -0.920504853, 0.007, 0, 0, 0, 1]}]
     - entity_id: tabletop
       simulation_uid: table
       dynamics: static
@@ -63,7 +63,7 @@ profile:
       hand_interp_steps: 8
       grasp_settle_steps: 5
       prefer_least_joint_motion: true
-    place: {kind: place, release_settle_duration: 0.14, lift_height: 0.058, cartesian_approach: true}
+    place: {approach_lift_height: 0.054, retract_along_grasp_axis: true, kind: place, release_settle_duration: 0.14, lift_height: 0.085, cartesian_approach: true}
     simulation.park: {kind: move_joints}
 runtime_services:
   registered_semantic_lowerers: [{kind: park}]

@@ -14,9 +14,7 @@ scene_binding:
         - entity_id: original_support_red_bottle
           kind: support_surface
           native_name: original_support_red_bottle
-          object_target_pose: [
-            0.4665998001648777, -0.8844685559623341, 0.0, 0.24008143919310646, 0.8844685559623341, 0.46659980016487757, 0.0,
-            0.023163778743334567, 0.0, 0.0, 1.0, 0.0958, 0.0, 0.0, 0.0, 1.0]
+          object_target_pose: [0.99756405, -0.069756474, 0, 0.224, 0.069756474, 0.99756405, 0, 0.023, 0, 0, 1, 0.0958, 0, 0, 0, 1]
           object_target_frame: parent
         - entity_id: original_support_turquoise_bottle
           kind: support_surface
@@ -87,7 +85,7 @@ profile:
     pick:
       kind: pick_up
       lift_height: 0.101
-      pre_grasp_distance: 0.059
+      pre_grasp_distance: 0.078
       approach_along_grasp_axis: true
       hand_interp_steps: 4
       grasp_settle_steps: 3
@@ -95,9 +93,10 @@ profile:
       initial_lift_height: 0.045
       cartesian_lift: true
     place:
+      retract_along_grasp_axis: true
       kind: place
       release_settle_duration: 0.16
-      lift_height: 0.075
+      lift_height: 0.122
       hand_interp_steps: 6
       approach_lift_height: 0.035
       cartesian_approach: false

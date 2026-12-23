@@ -7,16 +7,13 @@
     {"kind": "segment", "name": "right_hold_sneaker_clear_of_carton", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "sneaker", "target": "clear_of_carton", "reference": "table"}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_pick_open_carton", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "open_carton", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_open_carton", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "open_carton", "on": "center_tabletop", "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}},
-    {"kind": "segment", "name": "right_place_relative_sneaker", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "sneaker", "reference": "open_carton", "relation": "above"}, "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "sneaker", "preset": "shoe_stable_in_carton_after_release"}]},
-    {"kind": "segment", "name": "right_park_after_sneaker", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_pick_hammer", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "hammer", "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_place_hammer_in_carton", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "hammer", "inside": "hammer_carton_drop", "resources": {"primary": "right"}}}},
-    {"kind": "segment", "name": "right_park_after_hammer", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_pick_blue_remote", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "blue_remote", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_place_relative_sneaker", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "sneaker", "reference": "open_carton", "relation": "above"}, "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "sneaker", "preset": "shoe_stable_in_carton_after_release"}]},
+    {"kind": "segment", "name": "right_pick_hammer", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "hammer", "resources": {"primary": "right"}}}},
     {"kind": "segment", "name": "left_place_blue_remote", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "blue_remote", "inside": "blue_remote_carton_drop", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "blue_remote", "preset": "remote_pose_stable_in_carton"}]},
     {"kind": "segment", "name": "left_pick_yellow_car", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "yellow_car", "resources": {"primary": "left"}}}},
     {"kind": "segment", "name": "left_place_yellow_car", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "yellow_car", "resources": {"primary": "left"}, "inside": "yellow_car_carton_drop"}}},
-    {"kind": "segment", "name": "left_park_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+    {"kind": "segment", "name": "right_place_hammer_in_carton", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "hammer", "inside": "hammer_carton_drop", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
   ]}
 }
