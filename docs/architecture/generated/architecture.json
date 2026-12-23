@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "7a810a09a2a9440add1e78dc2bf7f5f00fb55b99",
+  "revision": "69029dfb7408a6a29ab8327224773f9bde0da805",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -210,6 +210,11 @@
       ],
       "documentation": [
         {
+          "docname": "overview/gym/recording",
+          "label": "Recording & Replay",
+          "source_extension": ".md"
+        },
+        {
           "docname": "overview/gym/dataset_functors",
           "label": "Async recording documentation",
           "source_extension": ".md"
@@ -336,7 +341,7 @@
       ],
       "documentation": [
         {
-          "docname": "overview/gym/env",
+          "docname": "overview/gym/base_env",
           "label": "BaseEnv documentation",
           "source_extension": ".md"
         }
@@ -1078,6 +1083,11 @@
       ],
       "documentation": [
         {
+          "docname": "overview/gym/differentiable_env",
+          "label": "DifferentiableEnv overview",
+          "source_extension": ".md"
+        },
+        {
           "docname": "overview/rl/model_based",
           "label": "Differentiable and model-based RL guide",
           "source_extension": ".md"
@@ -1704,9 +1714,14 @@
       ],
       "documentation": [
         {
-          "docname": "overview/gym/index",
-          "label": "Gym managers and environment lifecycle",
-          "source_extension": ".rst"
+          "docname": "overview/gym/managers",
+          "label": "Managers & Functors",
+          "source_extension": ".md"
+        },
+        {
+          "docname": "overview/gym/runtime",
+          "label": "Runtime & Lifecycle",
+          "source_extension": ".md"
         }
       ],
       "details": "Managers organize task behavior around observations, actions, rewards, events, and dataset recording. Each manager invokes functors with its own contract, letting tasks compose behavior while sharing the environment reset and step lifecycle."
@@ -2384,6 +2399,11 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/gym/recording",
+          "label": "Recording & Replay",
+          "source_extension": ".md"
+        },
         {
           "docname": "overview/gym/dataset_functors",
           "label": "LeRobot recording documentation",
