@@ -246,6 +246,36 @@ An optional `expected_manifest_sha256` pins an independently trusted manifest
 digest. `provider_config.bindings` maps model names to scene joints/reference/TCP
 links for assembled or dual-arm robots.
 
+### Share a Tianji Marvin left-arm bundle
+
+For a local bundle trained on `base_link` and `left_ee` in J1–J7 order,
+use the stock Marvin URDF and supply both bindings to the same planner.
+
+```python
+from embodichain.extensions.robots import TianjiMarvinCfg
+from embodichain.lab.sim.motion.planners import NeuralPlanner, NeuralPlannerCfg
+
+planner = NeuralPlanner(NeuralPlannerCfg(
+    robot_uid=robot.uid,
+    sim_instance_id=sim.instance_id,
+    provider="nmg",
+    provider_config={
+        "bundle_path": "/path/to/tianji_left",
+        "format": "onnx",  # or "pt2"
+        "bindings": TianjiMarvinCfg.left_arm_policy_bindings(),
+    },
+))
+plans = planner.plan_multi_part(
+    {"left_arm": left_targets, "right_arm": right_targets},
+    synchronize_waypoints=True,
+)
+```
+
+Pass equally long lists of world-frame TCP targets. The planner applies
+the right mount offset to both targets and FK observations. For direct
+`provider.step()` calls, use `planner.scene_transforms(part)` to convert
+both poses into the policy frame.
+
 ## Retiming and joint limits
 
 Offline NMG plans use arrival-preserving retiming by default. The policy sees

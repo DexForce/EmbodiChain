@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+import json
+from importlib.resources import files
 from typing import Any
 
 _MOTION_POLICY_PROVIDER = (
@@ -26,6 +28,7 @@ _MOTION_POLICY_PROVIDER = (
 _RL_BUNDLE_PROVIDER = (
     "embodichain.extensions.models.policy._providers.rl_bundle:RLBundleProvider"
 )
+_SCENE_PROVIDERS = "embodichain.extensions.playground.providers"
 
 _ANYMAL_C_JOINTS = (
     "LF_HAA",
@@ -307,7 +310,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "(walking and carrying a crate onto a step)."
         ),
         "family": "onnx_controller",
-        "provider_path": _MOTION_POLICY_PROVIDER,
+        "provider_path": f"{_SCENE_PROVIDERS}:PartyMimicProvider",
         "robot": {
             "robot_id": "RoboPartyRP1",
             "variants": ("28dof", "hand", "hand_fixed"),
@@ -320,9 +323,9 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "default_physics_backend": "newton",
             "physics_dt": 0.005,
             "sim_steps_per_control": 4,
-            "supports_viewer": False,
+            "supports_viewer": True,
             "supports_web": False,
-            "supports_headless": False,
+            "supports_headless": True,
             "supports_session_attach": False,
             "apply_drive_control": False,
             "scene_mode": "custom_scene",
@@ -359,6 +362,11 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "status": "verified",
         "default_for_robot": True,
         "provider_config": {
+            "playground_setup": {
+                "downloads": ("onnx_yaml", "rp1_assets", "usd_converter"),
+                "dependencies": ("Git", "uv"),
+                "viewer": {"dependencies": ("NVIDIA GPU", "display")},
+            },
             "session_backend": "custom_scene",
             "adapter_entrypoint": (
                 "embodichain.lab.sim.dexsim_session.rp1:RP1ClipAdapter"
@@ -367,13 +375,6 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "missing_resource_hint": (
                 "Supply them via policy_overrides or prepare the "
                 "'rp1_loaded_step_up' capability."
-            ),
-            "standalone_playground_hint": (
-                "Policy 'rp1-partymimic-sparse5' requires a populated carrying "
-                "scene (crate, static step platform, wrist welds, and exported "
-                "reference clip). Run it via 'embodichain run-example "
-                "learning/partymimic' or the DexPilot 'rp1_loaded_step_up' "
-                "capability instead of standalone Playground."
             ),
             "session_capability": {
                 "model_keys": ("actor",),
@@ -398,5 +399,86 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         },
     },
 }
+
+
+def _microduck_spec(name: str, replay: dict[str, Any]) -> dict[str, Any]:
+    """Bind each actor to the scene, clock and reset used by the release."""
+    downloads = ["scene_source", "bam"]
+    dependencies = ["Git"]
+    if replay["group"] != "318":
+        downloads.append("onnx")
+    if replay.get("fallback"):
+        downloads.append("fallback_onnx")
+    if replay["group"] == "community":
+        dependencies.append("mjlab")
+    return {
+        "policy_id": f"microduck-{name}",
+        "title": f"MicroDuck · {name}",
+        "description": f"Replay {name} in its matching MicroDuck scene with DexUni.",
+        "family": "onnx_controller",
+        "provider_path": f"{_SCENE_PROVIDERS}:MicroDuckProvider",
+        "robot": {
+            "robot_id": "MicroDuck",
+            "control_parts": ("locomotion",),
+            "required_dof": 14,
+        },
+        "runtime": {
+            "physics_backends": ("newton",),
+            "default_physics_backend": "newton",
+            "physics_dt": 0.005 / replay["substeps"],
+            "sim_steps_per_control": 4 * replay["substeps"],
+            "supports_viewer": True,
+            "supports_headless": True,
+            "supports_web": False,
+            "supports_session_attach": False,
+            "apply_drive_control": False,
+            "scene_mode": "custom_scene",
+        },
+        "interface": {
+            "kind": "autonomous_skill",
+            "execution_mode": "episodic",
+            "default_duration_s": replay["seconds"],
+            "scenarios": (name,),
+            "default_scenario": name,
+        },
+        "artifacts": {
+            "requires_prepare": True,
+            "cache_subdir": "microduck",
+            "optional_extras": ("policy-deploy",),
+            "license": "Apache-2.0" if replay["group"] == "official" else None,
+            "provenance": {
+                "url": replay["url"],
+                "sha256": replay["sha256"],
+                "group": replay["group"],
+            },
+        },
+        "tags": ("locomotion", "microduck", "onnx", replay["motion"]),
+        "source": "official" if replay["group"] == "official" else "community",
+        "status": "experimental" if replay["group"] == "community" else "example",
+        "default_for_robot": name == "walking",
+        "provider_config": {
+            "playground_setup": {
+                "downloads": downloads,
+                "dependencies": dependencies,
+                "viewer": {
+                    "downloads": ("motion_lab",),
+                    "dependencies": ("NVIDIA GPU", "display"),
+                    "prepare_example": "learning/microduck_policies/motion_lab",
+                },
+            },
+            "replay_id": name,
+            "requires_checkpoint": replay["group"] == "318",
+        },
+    }
+
+
+# Read the same release manifest as the scene runtime without importing it.
+_MICRODUCK_RELEASES = files("embodichain.extensions").joinpath(
+    "playground", "scenarios", "microduck", "replays.json"
+)
+for _name, _replay in json.loads(
+    _MICRODUCK_RELEASES.read_text(encoding="utf-8")
+).items():
+    POLICY_SPECS[f"microduck-{_name}"] = _microduck_spec(_name, _replay)
 
 __all__ = ["POLICY_SPECS"]

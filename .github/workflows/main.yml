@@ -71,6 +71,9 @@ jobs:
         with:
           filters: |
             packaging:
+              - 'LICENSE'
+              - 'NOTICE'
+              - 'licenses/**'
               - 'pyproject.toml'
               - 'setup.py'
               - 'MANIFEST.in'
@@ -872,6 +875,7 @@ jobs:
           python - <<'PY'
           from configparser import ConfigParser
           from email.parser import Parser
+          import tarfile
           from pathlib import Path
           from zipfile import ZipFile
 
@@ -917,8 +921,25 @@ jobs:
               "embodichain/extensions/robots/franka/assets.py",
               "embodichain/extensions/robots/dexforce/w1/assets.py",
           }
+          license_paths = [Path("LICENSE"), Path("NOTICE"), *Path("licenses").glob("*.txt")]
+          notices = {path.as_posix(): path.read_bytes() for path in license_paths}
+          for sdist in dist.glob("*.tar.gz"):
+              with tarfile.open(sdist) as archive:
+                  for name, content in notices.items():
+                      member = f"{sdist.name.removesuffix('.tar.gz')}/{name}"
+                      if member not in archive.getnames() or archive.extractfile(member).read() != content:
+                          raise SystemExit(f"Invalid source distribution contents in {sdist.name}: {name}")
+
           def read_metadata(wheel, info):
-              return Parser().parsestr(wheel.read(f"{info}METADATA").decode())
+              metadata = Parser().parsestr(wheel.read(f"{info}METADATA").decode())
+              if metadata.get_all("License-Expression") != ["Apache-2.0"]:
+                  raise SystemExit(f"Invalid wheel contents in {info}: License-Expression")
+              declared = metadata.get_all("License-File", [])
+              for name, content in notices.items():
+                  member = f"{info}licenses/{name}"
+                  if name not in declared or member not in wheel.namelist() or wheel.read(member) != content:
+                      raise SystemExit(f"Invalid wheel contents in {info}: {name}")
+              return metadata
 
           def read_entry_points(wheel, info):
               config = ConfigParser()

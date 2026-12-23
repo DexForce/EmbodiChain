@@ -15,7 +15,7 @@ simulation, reusable task execution, and Real2Sim/Gen2Sim workflows so you can
 build interactive worlds, scale robot experience, and learn both policies and
 dynamics models in simulation.
 
-**DexSim** is EmbodiChain's GPU-accelerated simulation engine. It provides
+**DexSim** is the required GPU-accelerated simulation runtime from DexForce. It provides
 multiphysics and batched sensor rendering for parallel robot environments.
 See the [EmbodiChain Technical Report (PDF)](https://dexforce.github.io/embodichain-site/downloads/2026-12-11/EmbodiChain-Technical-Report.pdf).
 
@@ -121,6 +121,17 @@ guide for model weights, datasets, and optional runtime dependencies.
 
 See the [extension development guide](extensions/README.md) for
 installation from a checkout and package layout.
+
+## Licensing
+
+The EmbodiChain framework and official extensions use the [Apache License 2.0](LICENSE)
+except where separately indicated. See [NOTICE](NOTICE) and the license files
+included with individual components and assets.
+
+DexSim is a proprietary dependency with separate terms. Both the default and
+Newton physics backends use it. Before installing, obtain the terms for your
+DexSim version from DexForce or your distributor. Check redistribution rights
+before sharing a [container image](docker/LICENSING.md) that includes the runtime.
 
 ## Contribution Guide
 

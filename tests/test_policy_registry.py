@@ -124,6 +124,14 @@ def test_find_policies_for_robot_and_index(
     rp1_28 = pr.find_policies_for_robot("RoboPartyRP1", variant="28dof")
     assert [s.policy_id for s in rp1_28] == ["rp1-partymimic-sparse5"]
 
+    duck = pr.find_policies_for_robot("MicroDuck")
+    assert [p.policy_id for p in duck if p.default_for_robot] == ["microduck-walking"]
+    assert {"microduck-roulade", "microduck-basketball", "microduck-jump"} <= {
+        p.policy_id for p in duck
+    }
+    assert all(p.runtime.control_frequency_hz == 50 for p in duck)
+    assert pr.get_policy_spec("microduck-basketball").runtime.sim_steps_per_control == 8
+
     index = pr.robot_policy_index(session_attachable=True)
     assert set(index) == {"ANYmalC", "UnitreeG1"}
 
