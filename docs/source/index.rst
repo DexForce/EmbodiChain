@@ -43,7 +43,6 @@
    :glob:
 
    features/differentiable_simulation.md
-   features/domain_randomization.md
    features/policy_playground.md
    features/gaussian_splatting.md
    features/online_data.md

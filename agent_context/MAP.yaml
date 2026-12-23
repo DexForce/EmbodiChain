@@ -624,7 +624,6 @@ topics:
   - embodichain/lab/gym/envs/embodied_env.py
   watch_paths: [tests/gym/envs/managers/, tests/gym/envs/test_env_seed.py]
   user_docs:
-  - docs/source/features/domain_randomization.md
   - docs/source/overview/gym/event_functors.md
   related_topics: [manager-functor, env-framework, robot-workspace]
   status: active
