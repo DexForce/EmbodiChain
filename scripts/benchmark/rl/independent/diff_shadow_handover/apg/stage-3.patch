@@ -1,0 +1,63 @@
+--- a/extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_shadow_handover.py
++++ b/extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_shadow_handover.py
+@@ -160,6 +160,25 @@
+         moved = (progress < self._HOLD_STEPS) != (advanced < self._HOLD_STEPS)
+         # Twice the single-hand term, one share for each hand of the policy.
+         reward = 4.0 * torch.exp(-20.0 * distance)
++        # Extend the short-horizon position reward with a 100 ms lookahead.
++        # Slow the ball as it reaches the receiving hand, not during release.
++        full = self.dynamics_view.mujoco_state(successor)
++        speed_at = self._nq + self._object_v
++        velocity = full[:, speed_at : speed_at + 3]
++        offset = position - self._target_position(progress)
++        near_weight = torch.exp(-90.0 * distance.square())
++        future = offset + 0.1 * velocity
++        reward = (
++            reward + 2.0 * torch.exp(-45.0 * future.square().sum(dim=1))
++            + 2.0 * near_weight / (1.0 + velocity.square().sum(dim=1))
++            - 8.0 * (0.49 - position[:, 2]).relu().square()
++        )
++        # Reward stopping the first pass in the receiving palm. Predict
++        # horizontal drift over 75 ms and allow a small dip on arrival.
++        landing = offset[:, :2] + 0.075 * velocity[:, :2]
++        error = landing.square().sum(dim=1) + 0.5 * (offset[:, 2] + 0.025).square()
++        reception = torch.exp(-190.0 * error - 35.0 * distance.square())
++        reward = reward + 6.0 * reception * (task["passes"] == 0)
+         terminated = (position[:, 2] <= self._DROPPED_HEIGHT).detach()
+
+         passes = task["passes"] + moved.long()
+--- a/embodichain/learning/rl/differentiable_trainer.py
++++ b/embodichain/learning/rl/differentiable_trainer.py
+@@ -232,6 +232,7 @@
+
+         self.cfg = cfg
+         self.bptt_strategy = strategy
++        self._freeze_handover_stats = False
+         self.update_horizon = update_horizon
+         self.env = env
+         self.policy = policy
+@@ -454,7 +455,7 @@
+         self,
+         rollout: DifferentiableRollout,
+     ) -> None:
+-        if self.observation_normalizer is None:
++        if self.observation_normalizer is None or self._freeze_handover_stats:
+             return
+         observations = rollout.observations
+         alive_observations = observations[rollout.alive_mask]
+@@ -507,6 +508,15 @@
+         )
+         self.start_time = time.time()
+         self._start_step = self.global_step
++        # Fine-tune a previously trained handover actor with less action
++        # noise. Keep the observation transform from the same APG run.
++        if (
++            self.cfg.experiment_name == "diff_shadow_handover_apg"
++            and resume_scheduler == "restart"
++        ):
++            self._freeze_handover_stats = True
++            with torch.no_grad():
++                self.policy.log_std.clamp_(max=math.log(0.045))
+
+     def get_summary(self) -> dict[str, Any]:
+         """Return the current in-memory training summary."""
