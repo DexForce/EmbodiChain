@@ -223,6 +223,20 @@ def test_optional_tip_stays_open_without_preload(
     assert (targets[:, 0] < rows.qpos[:, 0]).all()
 
 
+def test_revo1_thumb_sweep_with_registered_collision_meshes() -> None:
+    from embodichain.extensions.robots.brainco.revo1.grasp import revo1_right_hand_cfg
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    robot = resolve_robot_cfg("BrainCoRevo1", variant="right")
+    generator = DexterousGraspPoseGenerator(
+        hand_urdf=robot.fpath, hand_cfg=revo1_right_hand_cfg(open_preshapes=2)
+    )
+    # The palm and thumb hulls overlap at the pivot throughout the quarter turn.
+    # Both limits must remain usable. The URDF rounds pi/2 to 1.5708 radians.
+    angles = {p.pregrasp_qpos["RIGHT_HAND_THUMB2"] for p in generator.preshapes}
+    assert sorted(angles) == pytest.approx([0.0, np.pi / 2], abs=1e-5)
+
+
 def test_sample_joint_opens_by_sign_and_stays_fixed(
     sliders: tuple[Path, DexterousHandCfg],
 ) -> None:

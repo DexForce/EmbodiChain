@@ -287,6 +287,12 @@ Set ``approach_distance_m`` to check a straight pregrasp approach and
 ``support_plane`` to check a world-space plane. Assembly-specific self
 collision exclusions do not affect object contacts.
 
+The registered Revo1 hand has one convex collision mesh per physical
+link. The palm and distal thumb hulls overlap at the thumb pivot across
+the opposition range. The preset excludes this pair from self-collision
+checks only. After changing the hand model, regenerate the grasp archive.
+The mounted example checks the hand URDF against the validation record.
+
 Use ``additional_contacts`` to record simultaneous contact with other
 links, such as the palm. The ``--mu`` option sets the friction of the hand
 and object during simulation. It does not affect geometric sampling.

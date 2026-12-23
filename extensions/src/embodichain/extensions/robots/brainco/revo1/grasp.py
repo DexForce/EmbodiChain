@@ -74,13 +74,6 @@ def revo1_right_hand_cfg(*, open_preshapes: int = 8) -> DexterousHandCfg:
         sample_joint=joints[1],
         sample_count=open_preshapes,
     )
-    # Four authored housing hull pairs overlap at the thumb pivot. Never
-    # suppress their contacts with the target, the ground or another finger.
-    ignored = tuple(
-        (spec.base_link_name, i, "right_thumb_dist", j)
-        for i in (9, 27)
-        for j in (7, 20)
-    )
     return DexterousHandCfg(
         palm_link=spec.base_link_name,
         joint_names=joints,
@@ -98,7 +91,9 @@ def revo1_right_hand_cfg(*, open_preshapes: int = 8) -> DexterousHandCfg:
         offset_jitter_m=(0.0, 0.003, 0.0025),
         rotation_min_rad=(0.18, 0.14, -0.25),
         rotation_max_rad=(0.27, 0.25, -0.16),
-        ignored_pairs=ignored,
+        # The single hulls overlap at the thumb pivot throughout opposition.
+        # Exclude only this self-contact, keeping object and table checks.
+        ignored_pairs=((spec.base_link_name, 0, "right_thumb_dist", 0),),
         contact_groups=(
             fingers[0].links,
             tuple(link for f in fingers[1:] for link in f.links),
