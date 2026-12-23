@@ -190,6 +190,43 @@ def _coordination_cost(
     )
 
 
+def _pin_feed_reward(
+    depth_mm: torch.Tensor,
+    slip_z_mm: torch.Tensor,
+    previous_slip_z_mm: torch.Tensor,
+    tilt_mm: torch.Tensor,
+) -> torch.Tensor:
+    """Value actual peg travel while retaining the physical grip.
+
+    At most 0.6 mm of the 26.6 mm stroke is available for losses after the
+    2 mm approach and 24 mm insertion. Use half that budget as a soft
+    scale. Penalize increasing slip towards the palm, allowing recovery.
+    The tilt lever is the transverse displacement from center to tip.
+    """
+    approach = torch.sigmoid((depth_mm + 1.2) / 0.6)
+    # Keep a slope through mid-stroke without encouraging extra bottom pressure.
+    deficit = 0.2 * torch.nn.functional.softplus((24.1 - depth_mm) / 0.2)
+    stroke = 1 - deficit / 26.1
+    slip = slip_z_mm.square()
+    lost = (slip_z_mm - previous_slip_z_mm).relu().square()
+    tilt = tilt_mm.square().sum(1)
+    return (
+        0.65 * approach
+        + 0.90 * stroke
+        - 0.20 * slip / (0.30**2 + slip)
+        - 0.15 * lost / (0.03**2 + lost)
+        - 0.12 * tilt / (0.08**2 + tilt)
+    )
+
+
+def _pin_wall_load(force: torch.Tensor, geom_ids: torch.Tensor) -> torch.Tensor:
+    """Sum shaft-to-socket normal loads, excluding fingers, palm and table."""
+    a, b = geom_ids.unbind(-1)
+    wall = torch.minimum(a, b)
+    match = (wall >= 1) & (wall <= 32) & (torch.maximum(a, b) == 36)
+    return torch.where(match, force.clamp_min(0), 0.0).sum(-1)
+
+
 class _FactoryScene(DiffMuJoCoBaseEnv):
     """Adapt the scene before solver construction and friction replication."""
 
@@ -233,12 +270,20 @@ class P0Pin(StudyPin, _FactoryScene):
     spread. The reset pose is never used to direct or bias the policy action.
     The additional slip and alignment costs retain gradients at large errors.
 
+    Set study_control="c0" to fix the lateral filter at 0.2 and use linear
+    0.6 mm travel, or "c1" to keep the coordinated control. Both keep the
+    same signed stroke, physical drives and feed reward. For training only,
+    stratified=True balances XY cells within each friction group and adds
+    symmetric corner samples. Leave it off for the ordinary evaluation reset.
+
     The isaac_valid info entry is the instantaneous Isaac Lab v3.0.0 PegInsert
     criterion. The isaac_success entry scores it at timeout and success keeps the
     original eight-tick strict criterion. The isaac_reward entry excludes the
     optional tip alignment term. Friction factors cycle by world index.
     """
 
+    study_control: str | None = None
+    stratified = False
     coordinated = False
     timed = False
     clearance = False
@@ -258,7 +303,17 @@ class P0Pin(StudyPin, _FactoryScene):
         curriculum_steps: int = 0,
         timed: bool = False,
         coordinated: bool = False,
+        study_control: str | None = None,
+        stratified: bool = False,
     ) -> None:
+        if study_control is not None and (
+            study_control not in ("c0", "c1") or not coordinated
+        ):
+            raise ValueError("Pin control study requires c0 or c1 and coordinated=True")
+        if stratified and study_control is None:
+            raise ValueError("Stratified pin resets require the control study")
+        self.study_control = study_control
+        self.stratified = stratified
         if coordinated and not timed:
             raise ValueError("Coordinated insertion requires timed=True")
         self.coordinated = coordinated
@@ -336,7 +391,26 @@ class P0Pin(StudyPin, _FactoryScene):
         return 2.04 * (1 - self.interactions / self.curriculum_steps)
 
     def _sample_initial_state(self, count, generator=None):
-        state = super()._sample_initial_state(count, generator)
+        if self.stratified:
+            # In a 512-world batch the 4 interleaved friction groups each
+            # cover one 8x8 jittered grid and four 4x4 outer quadrants.
+            # Shift the grid on reset so worlds do not own a permanent cell.
+            rng = generator or self._reset_rng
+            shift = torch.randint(128, (1,), device=self.device, generator=rng)
+            row = torch.arange(count, device=self.device) // len(self.friction_scales)
+            cell = (37 * row + shift) % 128
+            xy = torch.stack((cell % 8, (cell // 8) % 8), 1)
+            jitter = torch.rand(count, 2, device=self.device, generator=rng)
+            unit = (xy + jitter) * 0.25 - 1
+            corner = 0.5 * (unit + torch.where(xy < 4, -1.0, 1.0))
+            offset = torch.where((cell < 64)[:, None], unit, corner)
+            state = self.initial.repeat(count, 1)
+            state[:, 9] += offset[:, 0] * 0.0003
+            y = offset[:, 1] * 0.0002
+            state[:, 10] += y
+            state[:, :7] += y[:, None] * self.lateral[1]
+        else:
+            state = super()._sample_initial_state(count, generator)
         feed = self._start_feed_mm()
         if not feed:
             return state
@@ -398,7 +472,7 @@ class P0Pin(StudyPin, _FactoryScene):
 
     def _action_to_ctrl(self, action):
         filtered = torch.lerp(self.filtered, action.clamp(-1, 1), 0.2)
-        if self.coordinated:
+        if self.coordinated and self.study_control != "c0":
             # Preserve entry response. At 5 mm of commanded feed the
             # lateral filter gain is 0.04, with yaw and feed unchanged.
             t = ((self.feed - 1.5) / 3.5).clamp(0, 1)
@@ -442,7 +516,7 @@ class P0Pin(StudyPin, _FactoryScene):
             1,
         )
         hits = overlap.any(-1).T
-        return dict(
+        metrics = dict(
             pad_wall=hits.any(1),
             pad_wall_substeps=hits,
             pad_wall_loaded=(overlap & (force > 0.01)).any((0, 2)),
@@ -456,10 +530,19 @@ class P0Pin(StudyPin, _FactoryScene):
             pad_grip_n=grip,
         )
 
+        if self.study_control is not None:
+            metrics["pin_wall_n"] = _pin_wall_load(force, samples[..., 3:5]).amax(0)
+        return metrics
+
     def _control_reward(self, x, st, a, prev, contacts):
         valid, reward = _factory_score(st, self.target)
         self._isaac_valid = valid
         self._isaac_reward = reward.detach()
+        if self.study_control is not None:
+            # Read forces before the terminal state and contacts are reset.
+            # The peak over all substeps is a separate diagnostic.
+            wall = _pin_wall_load(contacts[:, :, 16], self.adjoint.last_contact_geoms)
+            reward = reward - 0.06 * wall / (4.0 + wall)
         if self.align_tip:
             # Resolve the 57 um clearance plus the 200 um lead-in. Factory's
             # keypoint distance alone is dominated by Z before the peg enters.
@@ -483,13 +566,16 @@ class P0Pin(StudyPin, _FactoryScene):
     def step(self, action: torch.Tensor) -> tuple:
         """Report both pre-reset verdicts and the unshaped Factory score."""
         previous = self.filtered
+        if self.study_control is not None:
+            before, _ = self._grip_geometry(self._phys_state)
+            previous_z = before[:, 2] - self._grip_origin[:, 2]
         obs, reward, term, tr, info = super().step(action)
         if self.timed:
             # Use pre-reset fields even on a timeout. Packed contact diagnostics
             # are detached; the FK margin and slip keep their physical gradients.
             final = info["terminal_observation"]
             slip, gap = final[:, -5:-2], final[:, -2:]
-            if self.coordinated:
+            if self.coordinated and self.study_control != "c0":
                 slew = _lateral_mm(final[:, 46:48]) - _lateral_mm(previous)
             else:
                 slew = 0.6 * (final[:, 46:48] - previous[:, :2])
@@ -509,6 +595,12 @@ class P0Pin(StudyPin, _FactoryScene):
                 extra = _coordination_cost(slip, center, tip, depth)
                 info["coordination_cost"] = extra.detach()
                 cost = cost + extra
+                if self.study_control is not None:
+                    advance = _pin_feed_reward(
+                        depth, slip[:, 2], previous_z, center - tip
+                    )
+                    info["feed_reward"] = advance.detach()
+                    reward = reward + advance
             reward = reward - cost
             info.update(
                 grip_slip_mm=slip.detach(),

@@ -166,6 +166,46 @@ def _spindle_cost(request: torch.Tensor) -> torch.Tensor:
     return 0.01 * (low + high)
 
 
+# Common, signed travel per unit action at 15 Hz, independent of thread state.
+# 443 samples allow 7.09 mm and 10.63 rad, exceeding the furthest reset's
+# 4 mm axial excursion and the single-turn target, before travel stops.
+_AXIAL_STEP = 0.000016
+_SPIN_STEP = 0.024
+
+
+def _approach_cost(
+    forecast: torch.Tensor,
+    height: torch.Tensor,
+    travel: torch.Tensor,
+    pitch: torch.Tensor,
+    turn: torch.Tensor,
+    spindle: torch.Tensor,
+    feed: torch.Tensor,
+) -> torch.Tensor:
+    """Price predicted overrun and excess pitch lead in both controller arms.
+
+    Use measured motion for braking. Also check the unmodified axial request
+    over eight samples at the common reference rate so a controller reversal
+    cannot conceal continued pressure. No term sets the actuator command.
+    """
+
+    def excess(distance: torch.Tensor, scale: float) -> torch.Tensor:
+        return torch.hypot(torch.ones_like(distance), distance.relu() / scale) - 1
+
+    # Leave 20 um deadband around the overlap centre for static holding.
+    brake = excess(-forecast - 0.000020, 0.000080)
+    pressure = excess(8 * _AXIAL_STEP * feed - height - 0.000350, 0.000100)
+    # Before entry, spinning the spindle without advancing the thread changes
+    # the phase at engagement. Once engaged, one turn advances one pitch.
+    # Allow seating clearance to grow towards the final turn.
+    free = torch.sigmoid((height - travel - 0.0001) / 0.000040)
+    free_spin = excess((spindle - turn).abs() - 0.45, 0.35)
+    lead = travel - height - pitch * (turn / (2 * pi))
+    clearance = 0.00018 + 0.00022 * torch.sigmoid((turn - 5) / 0.3)
+    mismatch = excess(lead.abs() - clearance, 0.000180)
+    return 0.12 * brake + 0.05 * pressure + 0.04 * torch.lerp(mismatch, free_spin, free)
+
+
 def _timed_objective(
     step: torch.Tensor,
     state: torch.Tensor,
@@ -179,6 +219,7 @@ def _timed_objective(
     drift: torch.Tensor,
     lateral: torch.Tensor,
     spindle: torch.Tensor | None = None,
+    seat_width_um: float | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pay for Factory success at 30 s, bounding optional retention credit.
 
@@ -190,15 +231,16 @@ def _timed_objective(
     previous, eligibility = state.unbind(1)
     radial = base[:, :2].norm(dim=1)
     upper = 0.375 * pitch - base[:, 2]
+    width = 0.000007 if seat_width_um is None else seat_width_um * 1e-6
     gate = (
-        torch.sigmoid(upper / 0.000007)
+        torch.sigmoid(upper / width)
         * torch.sigmoid((0.0025 - radial) / 0.00015)
         * torch.sigmoid(-yaw.sin() / 0.06)
     )
     # The two height margins have their common centre at error zero.
     # Use the measured drift to predict slip 8 samples ahead, or 24
     # samples for coordinated feed. Limit isolated impulse responses.
-    lookahead = 8 if spindle is None else 24
+    lookahead = 8 if spindle is None or seat_width_um is not None else 24
     forecast = error + 0.00015 * torch.tanh(drift * lookahead / 0.00015)
     aligned = 1 / (1 + lateral + ((turn - 2 * pi) / (0.2 * pi)).square())
 
@@ -223,18 +265,32 @@ def _timed_objective(
         # Include the opposite depth margin in the smooth deadline score.
         # The actual Factory test and signed yaw condition are unchanged.
         lower = 2 * error + upper
-        gate = gate * torch.sigmoid(lower / 0.000007)
+        gate = gate * torch.sigmoid(lower / width)
         # A physical approach score gives dense feedback before the narrow
         # overlap becomes reachable. Preserve rotation and centering until
         # the deadline even if every terminal sigmoid is still saturated.
         center = torch.log1p(lateral)
         phase_score = shaft + 0.15 * rotation - 0.12 * depth - 0.05 * center
         stable = aligned * (0.5 * seat(error) + 0.5 * seat(forecast))
-        value = phase_score + 0.5 * stable + ramp * gate
+        if seat_width_um is None:
+            value = phase_score + 0.5 * stable + ramp * gate
+        else:
+            # Avoid paying the sharp gate twice at the end of a short graph.
+            # Keep a broad progress gradient before the measured handover.
+            value = phase_score + 0.25 * stable + 0.20 * ramp * gate
     passed = valid.float()
-    eligibility = torch.where(step == 450, 0.5 * (gate + passed), eligibility)
-    # Cover both the upstream timeout frame and the historical deadline.
-    progress = value - previous + (step == 450) * passed + (step == 449) * gate
+    if seat_width_um is None:
+        eligibility = torch.where(step == 450, 0.5 * (gate + passed), eligibility)
+        progress = value - previous + (step == 450) * passed + (step == 449) * gate
+    else:
+        # Local continuous retention starts at 443. Give every one of the
+        # eight samples credit, including those preceding a BPTT boundary.
+        handover = ((step >= 443) & (step <= 450)) * (0.65 * gate + 0.35 * stable) / 8
+        # Keep one hard bonus in total. Prioritize the upstream timeout at
+        # 449 and retain the extra nominal 450 sample for the joint metric.
+        milestones = 0.75 * (step == 449) + 0.25 * (step == 450)
+        progress = value - previous + handover + milestones * passed
+        eligibility = torch.where(step == 449, 0.5 * (gate + passed), eligibility)
     # The 150 post-deadline rewards total at most 1/4 of one hard
     # success. A late arrival cannot replace the deadline observation.
     hold = eligibility * stable * (0.25 / 150)
@@ -275,6 +331,12 @@ class P0Nut(PerturbedAssembly):
     Optional late braking caps reverse and withdrawal rates and can
     block further feed at depth. The relief and damped modes can initiate
     a corrective withdrawal on its own.
+
+    The optional factorial study uses a common measured braking objective
+    and identical evaluation in both arms. C0 uses an initial-pose XY
+    reference with fixed, symmetric axial and spindle increments. C1
+    reproduces damped control. The training-only height smoothing width
+    is measured in micrometres. Omit study_control to replay legacy runs.
     """
 
     refinement = False
@@ -282,6 +344,7 @@ class P0Nut(PerturbedAssembly):
     timed = False
     coordinated = False
     nut_brake = "off"
+    study_control: str | None = None
 
     def __init__(
         self,
@@ -295,6 +358,8 @@ class P0Nut(PerturbedAssembly):
         timed: bool = False,
         coordinated: bool = False,
         nut_brake: str = "off",
+        study_control: str | None = None,
+        seat_width_um: float = 25.0,
         **kwargs: Any,
     ) -> None:
         if task not in ("nut", "forge_nut"):
@@ -309,6 +374,17 @@ class P0Nut(PerturbedAssembly):
             raise ValueError("Unknown nut brake mode")
         if nut_brake != "off" and not coordinated:
             raise ValueError("Nut brake requires coordinated feed")
+        if study_control is not None:
+            if study_control not in ("c0", "c1") or not coordinated:
+                raise ValueError("Nut study requires c0 or c1 and coordinated=True")
+            if seat_width_um not in (7.0, 25.0, 50.0):
+                raise ValueError("Nut study seat width must be 7, 25 or 50 um")
+            expected = "damped" if study_control == "c1" else "off"
+            if nut_brake not in ("off", expected):
+                raise ValueError("Conflicting nut brake and study controller")
+            nut_brake = expected
+        self.study_control = study_control
+        self.seat_width_um = seat_width_um
         self.nut_brake = nut_brake
         self.coordinated = coordinated
         self.timed = timed
@@ -330,6 +406,8 @@ class P0Nut(PerturbedAssembly):
                 self._deadline = self._phys_state.new_zeros((num_envs, 2))
                 if self.nut_brake == "damped":
                     self._filtered_xy = torch.zeros_like(self._deadline)
+                if self.study_control == "c0":
+                    self._lateral_origin = torch.zeros_like(self._deadline)
 
     def _control_timing(self) -> tuple[float, int]:
         if self.timed:
@@ -342,6 +420,10 @@ class P0Nut(PerturbedAssembly):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         if not self.timed:
             return super()._retention_rates(height, axial_rate)
+        if self.study_control == "c0":
+            return torch.full_like(height, _AXIAL_STEP), torch.full_like(
+                height, _SPIN_STEP
+            )
         # Passive slip can exceed 2 um per policy sample. Leave enough
         # authority to move in either direction near the seat. No motion
         # is requested unless the policy supplies a nonzero action.
@@ -420,6 +502,15 @@ class P0Nut(PerturbedAssembly):
             elif getattr(self, "_live_plan", None) is not None:
                 self.plan = torch.where(reset_mask[:, None], self.plan, self._live_plan)
             state = self._spawn
+            if self.study_control == "c0":
+                # Zero XY must preserve the reset offset even on selective
+                # autoresets. Use the same spawned pose as the motion history.
+                origin = state[:, self.j : self.j + 2] - self.goal[:2]
+                self._lateral_origin = (
+                    origin
+                    if reset_mask is None
+                    else torch.where(reset_mask[:, None], origin, self._lateral_origin)
+                )
             pos, mat = self.fk.forward(state[:, : self.nq])
             rel, yaw = self._relative_pose(state, pos, mat)
             zeros = torch.zeros_like(yaw[:, None])
@@ -438,6 +529,8 @@ class P0Nut(PerturbedAssembly):
 
     def _extra_checkpoint_tensors(self):
         extra = super()._extra_checkpoint_tensors()
+        if self.study_control == "c0":
+            extra = (*extra, self._lateral_origin)
         if self.nut_brake == "damped":
             extra = (*extra, self._filtered_xy)
         if self.timed:
@@ -451,6 +544,8 @@ class P0Nut(PerturbedAssembly):
             extra, self._deadline = extra[:-1], extra[-1]
         if self.nut_brake == "damped":
             extra, self._filtered_xy = extra[:-1], extra[-1]
+        if self.study_control == "c0":
+            extra, self._lateral_origin = extra[:-1], extra[-1]
         super()._restore_extra_checkpoint_tensors(extra)
 
     def detach_state(self) -> torch.Tensor:
@@ -480,6 +575,11 @@ class P0Nut(PerturbedAssembly):
         )
         return self._filtered_xy
 
+    def _joint_targets(self, action, z, angle, origin=None):
+        if self.study_control == "c0":
+            origin = self._lateral_origin
+        return super()._joint_targets(action, z, angle, origin)
+
     def _action_to_ctrl(self, action):
         if self.timed:
             age = self._step_count + 1 - self.plan[:, 1]
@@ -488,6 +588,14 @@ class P0Nut(PerturbedAssembly):
             self._pulse_weights = (
                 remaining[None, :, None] - ticks[:, None, None]
             ).clamp(0, 1)
+
+        if self.study_control == "c0":
+            # Keep physical limits, the servo and exogenous pulses. The
+            # spindle, axial and lateral requests are independent here.
+            start = self.command[:, 1]
+            ctrl = super()._action_to_ctrl(action)
+            self._spindle_request = start + self._drive_angle
+            return ctrl
 
         # Compare the measured spindle angle to the turn accumulated inside
         # the thread. Above the entrance, a large phase lead can put the nut
@@ -619,10 +727,13 @@ class P0Nut(PerturbedAssembly):
         measured_cost = torch.zeros_like(factory_score)
         if self.sensed:
             load = torch.stack(self.loads).amax(0)
+            lateral_target = 0.0012 * action[:, :2]
+            if self.study_control == "c0":
+                lateral_target = lateral_target + self._lateral_origin
+            elif self.study_control == "c1":
+                lateral_target = 0.0012 * self._filtered_xy
             pos_error = (
-                torch.cat((0.0012 * action[:, :2], self.command[:, :1]), 1)
-                + self.goal
-                - tcp
+                torch.cat((lateral_target, self.command[:, :1]), 1) + self.goal - tcp
             )
             tracking = pos_error.norm(dim=1) / 0.02 + spindle_error.abs() / 0.097
             # The instantiated v3 ForgeNutThread task inherits the zero
@@ -667,6 +778,7 @@ class P0Nut(PerturbedAssembly):
                 self._motion[:, 5],
                 (info["error_mm"] / 0.65).square(),
                 next_state[:, self.arm_dof] if self.coordinated else None,
+                self.seat_width_um if self.study_control is not None else None,
             )
             # Charge tracking, overload and peak penetration
             # regardless of eligibility. Never gate these costs on success.
@@ -675,6 +787,18 @@ class P0Nut(PerturbedAssembly):
             cost = measured_cost + 0.05 * risk + 0.06 * (self.peak >= 0.0008)
             if self.coordinated:
                 cost = cost + _spindle_cost(self._spindle_request)
+            if self.study_control is not None:
+                approach = _approach_cost(
+                    forecast,
+                    height,
+                    self.parts.travel,
+                    pitch,
+                    self.turn,
+                    next_state[:, self.arm_dof],
+                    action[:, 2],
+                )
+                cost = cost + approach
+                info["approach_cost"] = approach.detach()
             info.update(
                 seating_error_m=error.detach(),
                 forecast_error_m=forecast.detach(),

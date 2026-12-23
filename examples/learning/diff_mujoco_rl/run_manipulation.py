@@ -159,7 +159,7 @@ def _evaluate(
         load_samples = []
         assembly_samples = []
         reference_samples = []
-        contacts, seated = [], []
+        contacts, seated, pin_forces = [], [], []
         paired_qpos, paired_actions = [], []
         rotation_deltas = []
         opposed_terminal = None
@@ -190,6 +190,8 @@ def _evaluate(
                         dim=-1,
                     )
                 )
+            if "pin_wall_n" in i and getattr(ev, "study_control", None):
+                pin_forces.append(i["pin_wall_n"].detach().clone())
             if "isaac_valid" in i:
                 if path.stem == "test":
                     # Before automatic reset, both assembly and peg observations
@@ -390,6 +392,8 @@ def _evaluate(
                 pad_wall_n=flags[..., 3],
                 pin_wall_um=flags[..., 4],
             )
+        if pin_forces:
+            extra["pin_wall_n"] = torch.stack(pin_forces).cpu().numpy()
         if seated:
             extra["seat_valid"] = torch.stack(seated).cpu().numpy()
         res.update(_guarded_metrics(a, extra["isaac_valid"], extra))

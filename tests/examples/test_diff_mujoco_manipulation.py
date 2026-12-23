@@ -1689,3 +1689,56 @@ def test_lateral_recovery_allows_a_clean_best_below_the_initial_trigger() -> Non
             assert anchor is not None and anchor.index == 5
         else:
             assert anchor is None
+
+
+@pytest.mark.no_sim
+def test_control_study_preserves_method_and_window_pairing() -> None:
+    """A controller switch must not mix in a second brake or partial graph."""
+    from examples.learning.diff_mujoco_rl.run_gradient_study import _parse_args
+
+    flags = ["--task", "forge_nut", "--variant", "coordinated_assembly", "--out", "out"]
+    for mode in ("c0", "c1"):
+        apg = _parse_args(
+            [*flags, "--study-control", mode, "--method", "apg", "--study-bptt", "32"]
+        )
+        assert apg.study_control == mode and apg.seat_width_um == 25.0
+        ppo = _parse_args([*flags, "--study-control", mode, "--method", "ppo"])
+        assert ppo.study_bptt is None and ppo.study_control == mode
+    for invalid in (
+        ["--study-control", "c0", "--nut-brake", "damped", "--method", "apg"],
+        ["--study-control", "c1", "--method", "ppo", "--study-bptt", "16"],
+        ["--method", "apg", "--study-bptt", "32"],
+    ):
+        with pytest.raises(SystemExit):
+            _parse_args([*flags, *invalid])
+
+
+@pytest.mark.no_sim
+def test_apg_rollback_keeps_lr_and_does_not_mutate_optimizer_anchor() -> None:
+    """Restoring a second time must recover the same moments and input scale."""
+    import copy
+    from examples.learning.diff_mujoco_rl.run_gradient_study import _restore_apg_anchor
+
+    policy = torch.nn.Linear(1, 1, bias=False)
+    normalizer = torch.nn.Linear(1, 1, bias=False)
+    optimizer = torch.optim.Adam(policy.parameters(), lr=0.01)
+    trainer = SimpleNamespace(
+        policy=policy,
+        observation_normalizer=normalizer,
+        algorithm=SimpleNamespace(optimizer=optimizer),
+    )
+    policy.weight.grad = torch.ones_like(policy.weight)
+    optimizer.step()
+    anchor = copy.deepcopy(
+        (policy.state_dict(), optimizer.state_dict(), normalizer.state_dict())
+    )
+    optimizer.param_groups[0]["lr"] = 0.001
+    for _ in range(2):
+        optimizer.step()
+        with torch.no_grad():
+            normalizer.weight.add_(2)
+        _restore_apg_anchor(trainer, anchor)
+        assert optimizer.param_groups[0]["lr"] == 0.001
+        assert optimizer.state[policy.weight]["step"].item() == 1
+        assert torch.equal(policy.weight, anchor[0]["weight"])
+        assert torch.equal(normalizer.weight, anchor[2]["weight"])

@@ -204,6 +204,21 @@ def _fingerprint(module: torch.nn.Module) -> str:
     return h.hexdigest()
 
 
+def _restore_apg_anchor(trainer, anchor: tuple[dict, dict, dict]) -> None:
+    """Restore the actor, its input scale and Adam moments at a batch boundary.
+
+    Keep the current schedule and physical state. Only subsequent batches can
+    use a nominal validation checkpoint. The final checkpoint is never swapped.
+    """
+    optimizer = trainer.algorithm.optimizer
+    rates = [group["lr"] for group in optimizer.param_groups]
+    trainer.policy.load_state_dict(anchor[0])
+    trainer.observation_normalizer.load_state_dict(anchor[2])
+    optimizer.load_state_dict(copy.deepcopy(anchor[1]))
+    for group, rate in zip(optimizer.param_groups, rates, strict=True):
+        group["lr"] = rate
+
+
 def _run(args, train, ev, folder):
     method = args.method
     holdout = (
@@ -225,6 +240,9 @@ def _run(args, train, ev, folder):
         }[args.variant]
     if args.gear_impulse:
         holdout = 1400121
+    factorial = args.study_control is not None
+    if factorial:
+        holdout = 2600122
     revised = args.variant != "original"
     horizon = _study_horizon(args)
     if args.gear_credit:
@@ -241,7 +259,7 @@ def _run(args, train, ev, folder):
     if timed and method == "apg":
         # Retain the update batch. Limit the graph spanning fine contact
         # substeps, with a frozen normalizer across the accumulated segments.
-        segment = 16
+        segment = args.study_bptt or 16
     cfg = runner.BenchConfig(
         task_name=args.task,
         algo="apg" if method in ("apg", *ABLATIONS) else "ppo",
@@ -296,6 +314,10 @@ def _run(args, train, ev, folder):
         # Keep the per-row guard for runaway contact adjoints. Ordinary
         # contributions are summed before the actor-wide norm clip at 1.
         cfg.action_adjoint_max_norm = 128.0
+    if factorial and cfg.algo == "apg" and _threaded(args):
+        # A small physical perturbation can switch the active contact set.
+        # Restrict the optimizer step independently of the actuator limits.
+        cfg.actor_lr = 0.00030
     helper = (
         PhysicalUpdate(train, folder, force_grad=method == "force")
         if method in ("state", "force")
@@ -308,6 +330,9 @@ def _run(args, train, ev, folder):
         seed=args.seed,
         worlds=args.num_envs,
         holdout=holdout,
+        study_control=args.study_control,
+        stratified=bool(factorial and args.task == "pin"),
+        seat_width_um=args.seat_width_um if factorial and _threaded(args) else None,
         gear_brake=args.gear_brake,
         gear_impulse=args.gear_impulse,
         gear_credit=args.gear_credit,
@@ -640,7 +665,34 @@ def _run(args, train, ev, folder):
             print(json.dumps(dict(steps=completed, **metrics)), file=stream)
 
     def before_update(index, trainer):
-        if index not in (1, 32, 64, 96, 128, 192, 240):
+        nonlocal anchor
+        if factorial:
+            completed = (index - 1) * cfg.horizon * args.num_envs
+            interval, remainder = divmod(completed, cfg.eval_interval_steps)
+            if interval and remainder == 0:
+                pause()
+                if meta["selected_validation"] == interval:
+                    anchor = copy.deepcopy(
+                        (
+                            trainer.policy.state_dict(),
+                            trainer.algorithm.optimizer.state_dict(),
+                            trainer.observation_normalizer.state_dict(),
+                        )
+                    )
+                elif anchor is not None and completed >= args.steps // 2:
+                    best = rows[meta["selected_validation"]]
+                    if _regressed(rows[interval], best, args.eval_envs):
+                        _restore_apg_anchor(trainer, anchor)
+                        meta["rollbacks"].append(
+                            dict(after=interval, to=meta["selected_validation"])
+                        )
+                        _put(folder / "rollbacks.json", dict(events=meta["rollbacks"]))
+                resume()
+            # Record an actual update and its optimizer state in each eighth.
+            # Never load evaluation scenarios into the training environment.
+            if remainder or interval >= args.intervals:
+                return
+        elif index not in (1, 32, 64, 96, 128, 192, 240):
             return
         pause()
         # Save exactly the state before collecting this batch. The observation
@@ -732,7 +784,8 @@ def _run(args, train, ev, folder):
         gradient_callback=record_gradients if revised else None,
         before_update=(
             before_update
-            if args.variant == "r13" and method == "apg" and _threaded(args)
+            if method == "apg"
+            and (factorial or (args.variant == "r13" and _threaded(args)))
             else None
         ),
         stop_at_steps=args.steps // 4 if args.screen else None,
@@ -800,8 +853,14 @@ def _paired_assembly(
     timed: bool = False,
     coordinated: bool = False,
     nut_brake: str = "off",
+    study_control: str | None = None,
+    seat_width_um: float = 25.0,
 ) -> CADAssembly | PandaPin:
     """Build the same physical model for all methods, with held-out nominal evaluation."""
+    if study_control is not None and (
+        not coordinated or task not in ("pin", "forge_nut") or nut_brake != "off"
+    ):
+        raise ValueError("Choose one coordinated controller without a brake override")
     if coordinated and not timed:
         raise ValueError("Coordinated tasks require the timed protocol")
     if timed and not guarded:
@@ -818,6 +877,8 @@ def _paired_assembly(
             clearance=guarded,
             timed=timed,
             coordinated=coordinated,
+            study_control=study_control,
+            stratified=bool(study_control and steps),
             curriculum_steps=steps // 2 if guarded else 0,
             friction_scales=(1.0, 0.8, 0.9, 1.1) if steps else (1.0,),
         )
@@ -833,6 +894,8 @@ def _paired_assembly(
             timed=timed,
             coordinated=coordinated,
             nut_brake=nut_brake,
+            study_control=study_control,
+            seat_width_um=seat_width_um,
             condition="mixed" if steps else "plain",
             curriculum_steps=steps,
         )
@@ -947,7 +1010,35 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Also anchor lateral drift after restoring a clean pin PPO validation best.",
     )
+    parser.add_argument(
+        "--study-control",
+        choices=("c0", "c1"),
+        help="Paired control study. C0 uses a basic servo and C1 freezes the enhanced controller.",
+    )
+    parser.add_argument(
+        "--seat-width-um", type=float, choices=(7.0, 25.0, 50.0), default=25.0
+    )
+    parser.add_argument("--study-bptt", type=int, choices=(16, 32, 64))
     args = parser.parse_args(argv)
+    if args.study_control and (
+        args.variant != "coordinated_assembly"
+        or args.task not in ("forge_nut", "pin")
+        or args.nut_brake != "off"
+        or args.method not in ("apg", "ppo")
+    ):
+        parser.error(
+            "--study-control requires coordinated_assembly without a brake override"
+        )
+    if args.study_bptt and (
+        not args.study_control
+        or args.method != "apg"
+        or _study_horizon(args) % args.study_bptt
+    ):
+        parser.error("--study-bptt must divide the APG control study update horizon")
+    if args.seat_width_um != 25.0 and (
+        not args.study_control or args.task != "forge_nut"
+    ):
+        parser.error("--seat-width-um applies only to the paired FORGE nut study")
     if args.nut_brake != "off" and (
         args.variant != "coordinated_assembly" or args.task != "forge_nut"
     ):
@@ -1138,6 +1229,8 @@ def main() -> None:
             timed=args.variant in ("timed_assembly", "coordinated_assembly"),
             coordinated=args.variant == "coordinated_assembly",
             nut_brake=args.nut_brake,
+            study_control=args.study_control,
+            seat_width_um=args.seat_width_um,
         )
         ev = _paired_assembly(
             args.task,
@@ -1149,6 +1242,8 @@ def main() -> None:
             timed=args.variant in ("timed_assembly", "coordinated_assembly"),
             coordinated=args.variant == "coordinated_assembly",
             nut_brake=args.nut_brake,
+            study_control=args.study_control,
+            seat_width_um=args.seat_width_um,
         )
     elif args.variant == "r14":
         from .tasks.precision_assembly import precision_pair
