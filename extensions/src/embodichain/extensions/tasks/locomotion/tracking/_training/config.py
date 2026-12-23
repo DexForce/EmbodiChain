@@ -88,10 +88,13 @@ def validate_wm_cuda_graph(workflow: dict[str, Any]) -> None:
         raise ValueError("wm_cuda_graph must be a boolean")
 
 
-def validate_recipe(config: dict[str, Any]) -> None:
-    """Check the G1/SuperMimic composition before allocating its environment."""
-    validate_wm_cuda_graph(config["workflow"])
-    mimic = config["workflow"].get("mimic")
+def validate_mimic(
+    workflow: dict[str, Any], algorithm: dict[str, Any], robot: str
+) -> None:
+    """Check both tracking presets before building a simulator."""
+    if not isinstance(workflow.get("mimic_cuda_graph", False), bool):
+        raise ValueError("mimic_cuda_graph must be a boolean")
+    mimic = workflow.get("mimic")
     if mimic is not None:
         presets = {"blinkmimic": "layer", "xmimic_v2": "rms"}
         if (
@@ -106,11 +109,17 @@ def validate_recipe(config: dict[str, Any]) -> None:
             or mimic.get("actor_decay_start", -1) < 0
             or mimic.get("actor_decay_length", 0) <= 0
         ):
-            raise ValueError("Invalid G1 tracking preset")
-        if config["algorithm"]["cfg"].get("lr_scheduler") is not None:
+            raise ValueError(f"Invalid {robot} tracking preset")
+        if algorithm["cfg"].get("lr_scheduler") is not None:
             raise ValueError(
                 "The tracking workflow schedules hidden Muon and Adam together"
             )
+
+
+def validate_recipe(config: dict[str, Any]) -> None:
+    """Check the G1/SuperMimic composition before allocating its environment."""
+    validate_wm_cuda_graph(config["workflow"])
+    validate_mimic(config["workflow"], config["algorithm"], "G1")
 
     for path, block, expected in (
         (
@@ -140,6 +149,7 @@ def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
         "log_every",
         "compile_mode",
         "wm_cuda_graph",
+        "mimic_cuda_graph",
         "episode_context_in_info",
         "wm_checkpoint",
         "collection_env",

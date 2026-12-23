@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 import math
 import time
@@ -58,6 +58,19 @@ def build_algorithm(block: dict, policy: Any, device: torch.device) -> Any:
         if device.type != "cuda":
             kwargs.pop("fused", None)
     return build_algo(block["name"], cfg, policy, device)
+
+
+def _run_graph(graph: CUDAGraphCallable, device: torch.device, *inputs: Any) -> Any:
+    # Inductor can clear cuBLAS workspaces between recordings. Use fresh
+    # workspaces owned by the captured pool, never the warmup allocation.
+    if not graph.is_captured and graph.call_count == graph.warmup_steps:
+        torch.cuda.synchronize(device)
+        torch._C._cuda_clearCublasWorkspaces()
+        try:
+            return graph(*inputs)
+        finally:
+            torch._C._cuda_clearCublasWorkspaces()
+    return graph(*inputs)
 
 
 class _GraphWorldLearner(SupervisedLearner):
@@ -117,21 +130,14 @@ class _GraphWorldLearner(SupervisedLearner):
             return super()._loss_and_backward(batch)
         if self._graph is None:
             self._graph = self._make_graph(state.device)
-        graph = self._graph
-        inputs = state, batch.inputs["actions"], batch.inputs["contexts"], batch.targets
-        if not graph.is_captured and graph.call_count == graph.warmup_steps:
-            # Inductor clears cuBLAS workspaces when it records the policy.
-            # Capture with a fresh workspace in the model graph's own pool,
-            # so releasing the warmup allocation cannot invalidate replay.
-            torch.cuda.synchronize(state.device)
-            torch._C._cuda_clearCublasWorkspaces()
-            try:
-                outputs = graph(*inputs)
-            finally:
-                torch._C._cuda_clearCublasWorkspaces()
-        else:
-            outputs = graph(*inputs)
-        loss, first, last, position, grads = outputs
+        loss, first, last, position, grads = _run_graph(
+            self._graph,
+            state.device,
+            state,
+            batch.inputs["actions"],
+            batch.inputs["contexts"],
+            batch.targets,
+        )
         for parameter, grad in zip(self.model.parameters(), grads, strict=True):
             parameter.grad = grad
         return LossResult(
@@ -207,6 +213,69 @@ class OnlineWorld(ABC):
             )
         )
 
+    def _configure_mimic(
+        self, joint_names: Sequence[str], policy: Any, algorithm: Any
+    ) -> None:
+        """Install the compact preset before the trainer records optimizer rates."""
+        config = self.world_config
+        device = self.env.device
+        mimic = config.get("mimic")
+        self.ema = None
+        self.tied = None
+        self._windows = None
+        if mimic:
+            from ._mimic import HiddenMuon, Mirror
+
+            self.mirror = Mirror(joint_names, device)
+            self.learner.optimizer = HiddenMuon(
+                [self.model.net], config["wm_learning_rate"], (0.9, 0.95)
+            )
+            actor = policy.actor
+            actor_group = algorithm.optimizer.param_groups[0]
+            algorithm.optimizer = HiddenMuon(
+                [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
+            )
+            self.priority = None
+            if mimic["name"] == "xmimic_v2":
+                from ._symmetry import TiedActor, tilted_frames
+
+                self.priority = tilted_frames(self.env.motion)
+                self.tied = TiedActor(actor, self.mirror, self.env.task)
+                algorithm.optimizer.register_step_pre_hook(
+                    lambda *_: self.tied.project(gradients=True)
+                )
+                algorithm.optimizer.register_step_post_hook(
+                    lambda *_: self.tied.project()
+                )
+            self.ema = torch.optim.swa_utils.AveragedModel(
+                actor,
+                use_buffers=True,
+                multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(mimic["ema"]),
+            )
+        # Reuse only fixed-shape indexing and optimizer launches. Keep the native
+        # model loss, rollout, actor gradients and critic reduction order.
+        if (
+            mimic is not None
+            and device.type == "cuda"
+            and config.get("mimic_cuda_graph", False)
+            and config.get("wm_cuda_graph", False)
+        ):
+            from ._windows import WindowGraph
+            from ._updater import install
+
+            self._windows = WindowGraph(self, config["wm_batch"], config["wm_horizon"])
+            install(self.learner.optimizer)
+            install(algorithm.optimizer)
+
+    def evaluation_weights(self) -> dict[str, Any]:
+        """Export the averaged actor and buffers without mutating the live policy."""
+        weights = self.policy.state_dict()
+        if self.ema is not None and self.trainer.num_updates:
+            weights.update(
+                {"actor." + k: v for k, v in self.ema.module.state_dict().items()}
+            )
+        return weights
+
     def bind_imagination(
         self, cfg: DifferentiableTrainerCfg, imagined: Any, policy: Any, algorithm: Any
     ) -> None:
@@ -233,6 +302,19 @@ class OnlineWorld(ABC):
 
     def _fit_windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
         """Select intact rows before updating measured-data statistics."""
+        mimic = self.world_config.get("mimic")
+        if mimic:
+            if self._windows is not None:
+                return self._windows(batch, horizon)
+            windows = self.replay.sample_complete_windows(
+                batch,
+                horizon,
+                preferred_frames=self.priority,
+                preferred_count=round(batch * mimic.get("hard_fraction", 0.0)),
+                consecutive_frames="usable" not in self.replay._data,
+            )
+            self.mirror.augment(windows, round(batch * mimic["mirror_fraction"]))
+            return windows
         for _ in range(4):
             windows = self.replay.sample_windows(4 * batch, horizon)
             valid = windows["valid"].all(1)
@@ -279,6 +361,8 @@ class OnlineWorld(ABC):
             torch.compiler.cudagraph_mark_step_begin()
         with frozen_world_model(self.model):
             metrics = self.trainer.update_once()
+        if self.ema is not None and not metrics.get("skipped_update", 0):
+            self.ema.update_parameters(self.policy.actor)
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("apg", elapsed)
         self.phase_times["apg"] += elapsed

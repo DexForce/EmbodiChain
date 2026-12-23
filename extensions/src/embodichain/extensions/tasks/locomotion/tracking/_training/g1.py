@@ -302,37 +302,7 @@ class MotionTraining(OnlineWorld):
             self.learning_runtime.policy,
         )
         self.algorithm = build_algorithm(self.config["algorithm"], self.policy, device)
-        self.ema = None
-        if mimic:
-            from ._mimic import HiddenMuon, Mirror
-
-            self.mirror = Mirror(self.env.motion_joint_names, device)
-            self.learner.optimizer = HiddenMuon(
-                [self.model.net], config["lr"], (0.9, 0.95)
-            )
-            actor = self.policy.actor
-            actor_group = self.algorithm.optimizer.param_groups[0]
-            self.algorithm.optimizer = HiddenMuon(
-                [actor.encoder, actor.decoder], actor_group["lr"], actor_group["betas"]
-            )
-            self.priority = None
-            self.tied = None
-            if mimic["name"] == "xmimic_v2":
-                from ._symmetry import TiedActor, tilted_frames
-
-                self.priority = tilted_frames(self.env.motion)
-                self.tied = TiedActor(actor, self.mirror, task)
-                self.algorithm.optimizer.register_step_pre_hook(
-                    lambda *_: self.tied.project(gradients=True)
-                )
-                self.algorithm.optimizer.register_step_post_hook(
-                    lambda *_: self.tied.project()
-                )
-            self.ema = torch.optim.swa_utils.AveragedModel(
-                actor,
-                use_buffers=True,
-                multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(mimic["ema"]),
-            )
+        self._configure_mimic(self.env.motion_joint_names, self.policy, self.algorithm)
         if config.get("compile_mode") is not None:
             self.policy.actor.compile(mode=config["compile_mode"], fullgraph=True)
         diff_cfg = {
@@ -383,26 +353,6 @@ class MotionTraining(OnlineWorld):
                 self.close()
                 raise
 
-    def _fit_windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
-        mimic = self.workflow.get("mimic")
-        if not mimic:
-            return super()._fit_windows(batch, horizon)
-        windows = self.replay.sample_complete_windows(
-            batch,
-            horizon,
-            preferred_frames=self.priority,
-            preferred_count=round(batch * mimic.get("hard_fraction", 0.0)),
-        )
-        self.mirror.augment(windows, round(batch * mimic["mirror_fraction"]))
-        return windows
-
-    def update_policy(self) -> dict[str, float]:
-        """Update EMA once per committed policy step, never per collection."""
-        metrics = super().update_policy()
-        if self.ema is not None and not metrics.get("skipped_update", 0):
-            self.ema.update_parameters(self.policy.actor)
-        return metrics
-
     @torch.no_grad()
     def collect(
         self, *, update_normalization: bool = True, reference_control: bool = False
@@ -424,7 +374,7 @@ class MotionTraining(OnlineWorld):
         obs = self.env.get_obs()["policy"]
         if update_normalization:
             self.policy.update_actor_normalization(obs)
-            if self.ema is not None and self.tied is not None:
+            if self.tied is not None:
                 self.tied.normalize(self.policy.actor)
         if reference_control:
             task = self.env.task
@@ -565,11 +515,7 @@ class MotionTraining(OnlineWorld):
         return self.schedule.iterations
 
     def snapshot(self) -> dict:
-        weights = self.policy.state_dict()
-        if self.ema is not None and self.trainer.num_updates:
-            weights.update(
-                {"actor." + k: v for k, v in self.ema.module.state_dict().items()}
-            )
+        weights = self.evaluation_weights()
         return {
             "method": self.method,
             "num_updates": self.trainer.num_updates,

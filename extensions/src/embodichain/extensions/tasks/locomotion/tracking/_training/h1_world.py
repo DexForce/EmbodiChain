@@ -54,6 +54,8 @@ class _Imagined:
         replay: TransitionReplay,
         horizon: int,
     ) -> None:
+        self.graph_enabled = False
+        self._graphs = None
         self.env, self.model, self.replay, self.horizon = env, model, replay, horizon
         self.num_envs, self.device = env.num_envs, env.device
         self.single_action_space = env.single_action_space
@@ -107,9 +109,96 @@ class _Imagined:
         if e.options.observation_noise:
             self.history += (2 * torch.rand_like(self.history) - 1) * e.task.noise_scale
         state = unpack_robot_state(self.state)
+        self._index = 0
         return self._observe(state, e.task.links(state)), {}
 
+    def _transition(
+        self,
+        old: Tensor,
+        features: Tensor,
+        history: Tensor,
+        previous: Tensor,
+        action: Tensor,
+        bias: Tensor,
+        frame: Tensor,
+        noise: Tensor,
+    ) -> tuple[Tensor, ...]:
+        e = self.env
+        control = (e.targets(frame) - e.rest) / e.scale + action.clamp(-16, 16)
+        new = self.model(old, control, features=features)
+        frame = frame + 1
+        state = unpack_robot_state(new)
+        target = e.motion.frame(frame)
+        links = e.task.links(state)
+        reward, _ = e.task.reward(state, target, action, previous, links)
+        fail, continuation = e.task.termination(state, target)
+        obs = e.task.observation(state, action, bias)
+        if e.options.observation_noise:
+            obs = obs + noise
+        history = torch.cat((history[:, 1:], obs[:, None]), 1)
+        continuation = continuation * (~fail & (frame < e.hi[frame])).float()
+        features = e.task.features(state, links)
+        future = e.motion.future(frame, e.task.future_offsets)
+        goal, critic_goal = e.task.goals(state, target, future)
+        actor = torch.cat((history.flatten(1), goal), -1)
+        critic = torch.cat((features, critic_goal), -1)
+        return new, features, history, actor, critic, reward, continuation
+
+    def _make_graphs(self, args: tuple[Tensor, ...]) -> tuple:
+        # The first transition starts from detached replay data. The following
+        # transitions also need derivatives through the preceding state/action.
+        samples = tuple(
+            tuple(
+                x.detach().clone().requires_grad_(k == 4 or (i > 0 and k < 4))
+                for k, x in enumerate(args)
+            )
+            for i in range(self.horizon)
+        )
+        return torch.cuda.make_graphed_callables(
+            (self._transition,) * self.horizon,
+            samples,
+            num_warmup_iters=1,
+            allow_unused_input=True,
+        )
+
+    def _graph_step(self, action: Tensor) -> tuple:
+        e = self.env
+        shape = (self.num_envs, e.task.observation_dim)
+        noise = (
+            (2 * torch.rand(shape, device=self.device) - 1) * e.task.noise_scale
+            if e.options.observation_noise
+            else torch.zeros(shape, device=self.device)
+        )
+        inputs = (
+            self.state,
+            self.features,
+            self.history,
+            self.prev,
+            action,
+            self.bias,
+            self.frame,
+            noise,
+        )
+        if self._graphs is None:
+            self._graphs = self._make_graphs(inputs)
+        fn = self._graphs[self._index]
+        self.state, self.features, self.history, actor, critic, reward, cont = fn(
+            *inputs
+        )
+        self.prev = action
+        self.frame = self.frame + 1
+        self._index += 1
+        self.obs = TensorDict(
+            dict(policy=actor, critic=critic),
+            batch_size=[self.num_envs],
+            device=self.device,
+        )
+        done = torch.zeros_like(self.frame, dtype=torch.bool)
+        return self.obs, reward, done, done, dict(continuation=cont)
+
     def step(self, action: Tensor) -> tuple:
+        if self.graph_enabled:
+            return self._graph_step(action)
         e = self.env
         control = (e.targets(self.frame) - e.rest) / e.scale + action.clamp(-16, 16)
         self.state = self.model(self.state, control, features=self.features)
@@ -155,9 +244,21 @@ class WorldTraining(OnlineWorld):
     ) -> None:
         self.env, self.net, self.cfg = e, net, cfg
         action_dim = e.single_action_space.shape[0]
-        self.model = KinematicWorldModel(
+        mimic = cfg.get("mimic")
+        model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
+        options = {}
+        if mimic:
+            from embodichain.extensions.models.dynamics.rwm._structured import (
+                StructuredModel,
+                StructuredCfg,
+            )
+
+            model_type, config_type = StructuredModel, StructuredCfg
+            options = dict(hidden_norm=mimic["hidden_norm"], substeps=4)
+        self.model = model_type(
             e.urdf,
-            KinematicWorldModelCfg(
+            config_type(
+                **options,
                 joint_names=e.names,
                 resting_position=tuple(e.rest.tolist()),
                 action_dim=action_dim,
@@ -177,7 +278,13 @@ class WorldTraining(OnlineWorld):
                 "previous_action": (action_dim, torch.float32),
             },
         )
+        self._configure_mimic(e.names, net, algorithm)
         imagined = _Imagined(e, self.model, self.replay, cfg["horizon"])
+        if mimic:
+            imagined.num_envs = min(cfg["learning_batch"], e.num_envs)
+        imagined.graph_enabled = bool(
+            mimic and cfg.get("mimic_cuda_graph") and e.device.type == "cuda"
+        )
         self.bind_imagination(
             DifferentiableTrainerCfg(
                 rollout_mode="complete",
@@ -197,6 +304,8 @@ class WorldTraining(OnlineWorld):
         x, f, a0, bias = e.x, e.frame, e.prev, e.bias
         obs = e.obs["policy"]
         self.net.update_actor_normalization(obs)
+        if self.tied is not None:
+            self.tied.normalize(self.net.actor)
         action = self.net.actor(obs)
         noise = torch.randn_like(action) * self.cfg["action_noise"]
         noise[: round(e.num_envs * self.cfg["deterministic_fraction"])] = 0
@@ -228,13 +337,19 @@ class WorldTraining(OnlineWorld):
         )
 
     def state_dict(self) -> dict:
-        return dict(
+        state = dict(
             learner=self.learner.state_dict(),
             replay=self.replay.state_dict(),
             schedule=self.schedule.state_dict(),
         )
 
+        if self.ema is not None:
+            state["ema"] = self.ema.state_dict()
+        return state
+
     def load_state_dict(self, state: dict) -> None:
+        if self.ema is not None:
+            self.ema.load_state_dict(state["ema"])
         self.learner.load_state_dict(state["learner"])
         self.replay.load_state_dict(state["replay"])
         self.schedule.load_state_dict(state["schedule"])

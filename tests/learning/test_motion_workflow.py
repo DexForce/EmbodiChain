@@ -38,27 +38,98 @@ from embodichain.utils.utility import load_config
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
 
 
-@pytest.mark.parametrize("name", ["blinkmimic", "xmimic_v2"])
-def test_g1_mimic_recipe_preserves_observability_and_rejects_mixed_presets(
-    name: str,
+@pytest.mark.parametrize("robot", ["g1", "h1"])
+@pytest.mark.parametrize(
+    ("name", "updates"), [("blinkmimic", 24000), ("xmimic_v2", 18000)]
+)
+def test_tracking_recipe_budget_and_observability(
+    robot: str, name: str, updates: int
 ) -> None:
+    """Both iteration units must produce a snapshot every 500 collection steps."""
     from embodichain.extensions.tasks.locomotion.tracking._training.config import (
         validate_recipe,
     )
-
-    config = load_config(f"{_ROOT}/g1_motion/agents/{name}.yaml")
-    validate_recipe(config)
-    workflow = config["workflow"]
-    options = workflow["task_options"]
-    assert (
-        options["reference_displacement"] and options["reference_orientation_history"]
+    from embodichain.extensions.tasks.locomotion.tracking._training.h1 import (
+        _validate as validate_h1,
     )
-    assert options["full_reference_residual"] and not options["xy_feedback"]
-    assert options["randomize_com_once"]
-    assert workflow["mimic"]["name"] == name
-    workflow["mimic"]["name"] = "blinkmimic" if name == "xmimic_v2" else "xmimic_v2"
-    with pytest.raises(ValueError, match="Invalid G1 tracking preset"):
-        validate_recipe(config)
+    from embodichain.learning.dynamics import (
+        OnlineModelBasedSchedule,
+        OnlineModelBasedScheduleCfg,
+    )
+
+    config = load_config(f"{_ROOT}/{robot}_motion/agents/{name}.yaml")
+    trainer = config["trainer"]
+    validate = validate_recipe if robot == "g1" else validate_h1
+    validate(config)
+    if robot == "g1":
+        flow = config["workflow"]
+        options = flow["task_options"]
+        assert (
+            options["reference_displacement"]
+            and options["reference_orientation_history"]
+        )
+        assert options["full_reference_residual"] and not options["xy_feedback"]
+        assert options["randomize_com_once"]
+        assert flow["iterations"] == 60000 and flow["save_every"] == 500
+        ratio = flow["utd"]
+        batch = flow["num_envs"]
+    else:
+        flow = trainer["workflow"]
+        assert trainer["iterations"] == updates and flow["external_eval"]
+        assert config["policy"]["cfg"]["action_dim"] == 31
+        ratio = flow["updates_per_collect"]
+        batch = trainer["num_envs"]
+    assert flow["wm_cuda_graph"] and flow["mimic_cuda_graph"]
+    assert flow["mimic"]["name"] == name
+    assert batch == 4096 and flow["prefill_steps"] == 64
+    schedule = OnlineModelBasedSchedule(
+        OnlineModelBasedScheduleCfg(
+            warmup_updates=flow.get("warmup_updates", 0),
+            updates_per_collect=ratio,
+            model_updates_per_cycle=flow["wm_batches"],
+        )
+    )
+    for _ in range(500):
+        schedule.step(lambda: batch, dict, dict)
+    assert schedule.policy_updates * 120 == updates
+    assert schedule.model_updates == 5 * schedule.policy_updates
+    if robot == "h1":
+        assert schedule.policy_updates == flow["snapshot_updates"]
+    flow["mimic"]["name"] = "blinkmimic" if name == "xmimic_v2" else "xmimic_v2"
+    with pytest.raises(ValueError, match="tracking preset"):
+        validate(config)
+
+
+def test_h1_mirror_without_randomization_context() -> None:
+    """Check calibrated H1 left/right axes, midline joints and a zero-width context."""
+    from embodichain.extensions.robots.dexforce.h1 import _tracking as profile
+    from embodichain.extensions.tasks.locomotion.tracking._training._mimic import Mirror
+
+    mirror = Mirror(profile.JOINTS, torch.device("cpu"))
+    rest = torch.tensor(profile.REST)
+    torch.testing.assert_close(mirror.joints(rest), rest)
+    scales = torch.tensor(profile.SCALES)
+    torch.testing.assert_close(scales[mirror.index], scales)
+    q = torch.arange(1.0, 32.0).reshape(1, 1, 31)
+    state = torch.cat((torch.ones(1, 1, 18), q, 2 * q), -1)
+    data = dict(
+        state=state,
+        next_state=state.clone(),
+        action=q.clone(),
+        context=torch.empty(1, 1, 0),
+    )
+    mirror.augment(data, 1)
+    for dst, src, sign in [
+        ("head_z_joint", "head_z_joint", -1),
+        ("l_hip_x_joint", "r_hip_x_joint", -1),
+        ("r_knee_y_joint", "l_knee_y_joint", 1),
+    ]:
+        i, j = profile.JOINTS.index(dst), profile.JOINTS.index(src)
+        assert data["action"][0, 0, i] == sign * q[0, 0, j]
+        assert data["next_state"][0, 0, 49 + i] == sign * 2 * q[0, 0, j]
+    mirror.augment(data, 1)
+    torch.testing.assert_close(data["action"], q)
+    torch.testing.assert_close(data["state"][..., 18:49], q)
 
 
 @pytest.mark.parametrize(
@@ -506,3 +577,153 @@ def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
     torch.testing.assert_close(
         actor(flipped), -actor(sample).flip(-1), atol=1e-6, rtol=1e-5
     )
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or not hasattr(torch.optim, "Muon"),
+    reason="Requires CUDA and Muon",
+)
+def test_hidden_muon_graph_preserves_projection_hooks() -> None:
+    """The accelerated second update and later replays must retain both projections."""
+    from copy import deepcopy
+    from embodichain.extensions.tasks.locomotion.tracking._training._mimic import (
+        HiddenMuon,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training._updater import (
+        install,
+    )
+
+    net = torch.nn.Sequential(
+        torch.nn.Linear(8, 16), torch.nn.Linear(16, 16), torch.nn.Linear(16, 4)
+    ).cuda()
+    reference = deepcopy(net)
+    opt = HiddenMuon([net], 0.001, (0.9, 0.95))
+    eager = HiddenMuon([reference], 0.001, (0.9, 0.95))
+    calls = []
+
+    def before(*args: object) -> None:
+        calls.append("pre")
+        net[1].weight.grad[0].zero_()
+
+    def after(*args: object) -> None:
+        calls.append("post")
+        net[2].bias.detach()[0].zero_()
+
+    opt.register_step_pre_hook(before)
+    opt.register_step_post_hook(after)
+    install(opt)
+    for i in range(8):
+        if i == 5:
+            opt.load_state_dict(deepcopy(opt.state_dict()))
+        for p, q in zip(net.parameters(), reference.parameters(), strict=True):
+            p.grad = torch.randn_like(p)
+            q.grad = p.grad.clone()
+        reference[1].weight.grad[0].zero_()
+        eager.step()
+        reference[2].bias.detach()[0].zero_()
+        opt.step()
+        assert calls == ["pre", "post"] * (i + 1)
+        for p, q in zip(net.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(p, q, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="Requires CUDA")
+@pytest.mark.parametrize(
+    ("fraction", "h1"), [(0.0, False), (0.25, False), (0.0, True), (0.25, True)]
+)
+def test_mimic_windows_keep_replay_order_and_generator(
+    fraction: float, h1: bool
+) -> None:
+    """Match the native sampler across ring wrap, rejected starts and graph reuse."""
+    from embodichain.extensions.models.dynamics.rwm.replay import TransitionReplay
+    from embodichain.extensions.tasks.locomotion.tracking._training._mimic import Mirror
+    from embodichain.extensions.tasks.locomotion.tracking._training._windows import (
+        WindowGraph,
+    )
+
+    device = torch.device("cuda:0")
+    fields = {"frame": (None, torch.long)}
+    if not h1:
+        fields["usable"] = (None, torch.bool)
+    replay = TransitionReplay(
+        16,
+        4,
+        22,
+        2,
+        device=device,
+        context_dim=0 if h1 else 6,
+        seed=39,
+        extra_fields=fields,
+    )
+    mirror = Mirror(("left_hip_roll_joint", "right_hip_roll_joint"), device)
+    priority = torch.arange(64, device=device) % 3 == 0 if fraction else None
+    session = SimpleNamespace(
+        replay=replay,
+        priority=priority,
+        mirror=mirror,
+        world_config={"mimic": {"hard_fraction": fraction, "mirror_fraction": 0.5}},
+    )
+    graph = WindowGraph(session, 32, 3)
+    envs = torch.arange(4, device=device)
+    for step in range(24):
+        state = (envs.float() + 4 * step)[:, None].expand(-1, 22).clone()
+        extras = {"frame": envs + step}
+        if h1:
+            if step == 13:
+                extras["frame"][1] += 2
+        else:
+            extras["usable"] = (envs != 1) | (step != 13)
+        replay.append(
+            state,
+            state[:, :2],
+            state + 4,
+            context=state[:, :0] if h1 else state[:, :6],
+            terminated=(envs == 0) & (step == 14),
+            extras=extras,
+        )
+        if step < 16:
+            continue
+        seed = replay.generator.get_state()
+        expected = replay.sample_complete_windows(
+            32,
+            3,
+            preferred_frames=priority,
+            preferred_count=round(32 * fraction),
+            consecutive_frames=h1,
+        )
+        mirror.augment(expected, 16)
+        after = replay.generator.get_state()
+        replay.generator.set_state(seed)
+        actual = graph(32, 3)
+        assert torch.equal(replay.generator.get_state(), after)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    assert graph.filter.is_captured and graph.fetch.is_captured
+
+
+def test_evaluation_uses_averaged_actor_and_buffers_only_after_update() -> None:
+    """An evaluation snapshot must leave the live actor and critic intact."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.world import (
+        OnlineWorld,
+    )
+
+    policy = torch.nn.Module()
+    policy.actor = torch.nn.Linear(2, 1)
+    policy.actor.register_buffer("scale", torch.tensor([3.0]))
+    policy.critic = torch.nn.Linear(2, 1)
+    ema = torch.optim.swa_utils.AveragedModel(policy.actor, use_buffers=True)
+    world = SimpleNamespace(
+        policy=policy, trainer=SimpleNamespace(num_updates=0), ema=ema
+    )
+    with torch.no_grad():
+        policy.actor.weight.add_(1.0)
+        policy.actor.scale.add_(2.0)
+    live = {k: t.clone() for k, t in policy.state_dict().items()}
+    torch.testing.assert_close(OnlineWorld.evaluation_weights(world), live)
+    world.trainer.num_updates = 1
+    snapshot = OnlineWorld.evaluation_weights(world)
+    torch.testing.assert_close(snapshot["actor.weight"], ema.module.weight)
+    torch.testing.assert_close(snapshot["actor.scale"], ema.module.scale)
+    torch.testing.assert_close(snapshot["critic.weight"], live["critic.weight"])
+    torch.testing.assert_close(policy.state_dict(), live)

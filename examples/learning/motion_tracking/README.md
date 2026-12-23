@@ -5,6 +5,7 @@ Warp (`env.newton.yaml`). The training loop fits a Robot World Model (RWM) to
 measured transitions and uses APG Actor-Critic to update a policy through
 differentiable model rollouts.
 
+See [the G1 and H1 comparison](#reproduce-the-g1-and-h1-comparison) for the four compact presets.
 Start with runtime installation and motion preparation below. Then
 [train from scratch](#train-from-scratch) or
 evaluate a pretrained [G1](#download-and-evaluate-the-pretrained-model) or
@@ -24,7 +25,7 @@ uv pip install --python .venv-g1/bin/python --torch-backend cu128 \
   'torch>=2.10,<2.11' 'torchvision>=0.25,<0.26'
 uv pip install --python .venv-g1/bin/python \
   --index http://pyp.open3dv.site:2345/simple/ \
-  --index-strategy unsafe-best-match --allow-insecure-host pyp.open3dv.site .
+  --index-strategy unsafe-best-match --allow-insecure-host pyp.open3dv.site '.[learning]' ./extensions
 uv pip check --python .venv-g1/bin/python
 source .venv-g1/bin/activate
 embodichain run-example learning/motion_tracking/train.py --help
@@ -280,7 +281,8 @@ The simulator runs forward only. Gradients pass through the learned model.
 |---|---|---|
 | `model_based_full` | Ten eight-step RWM fits, then a 32-step policy rollout through the frozen model | 64 vector steps of prefill, then 0.4 policy updates per collection step |
 
-The `model_based_full` recipe uses one GPU, 4,096
+The compact [H1 presets](#reproduce-the-g1-and-h1-comparison) use separate
+training and scoring passes. The `model_based_full` recipe uses one GPU, 4,096
 parallel environments, seed 0 and a budget of 10,000 policy updates. The RWM
 baseline collects 25,000 vector steps plus 64 prefill steps and performs 100,000
 world-model updates. Use separate
@@ -419,6 +421,139 @@ The actor normalizers pool mirrored moments. A quarter of the dynamics batch
 prefers windows with a tilted reference within the next second, bounded by
 clip ends. It schedules 18,000 policy updates and 90,000 world-model updates.
 Adaptive physical resets follow the EC sampler. See [license](xmimic-v2.LICENSE).
+
+### Reproduce the G1 and H1 comparison
+
+Run from the repository root. Install both editable packages so the H1 robot
+and the task entry points are registered. The reference runs used Linux,
+Python 3.12, PyTorch 2.11.0+cu128, TorchVision 0.26.0, DexSim 0.7.0, Newton 1.8.0,
+Warp 1.17.0 and MuJoCo Warp 3.17.0. Use the same package index as above.
+The four presets share the native PyTorch workflow. No additional training
+repository is required.
+
+```bash
+uv venv --python 3.12 .venv-tracking
+source .venv-tracking/bin/activate
+uv pip install --torch-backend cu128 torch==2.11.0 torchvision==0.26.0
+uv pip install --index http://pyp.open3dv.site:2345/simple/ \
+  --index-strategy unsafe-best-match --allow-insecure-host pyp.open3dv.site \
+  -e '.[learning]' -e ./extensions
+uv pip check
+```
+
+Prepare both libraries with `prepare_lafan1.py` and `retarget_h1.py` as
+described above. Keep the same `EMBODICHAIN_DATA_ROOT` for training and evaluation.
+Each archive should contain the same 40 clip names and 441,140 frames at 50 Hz.
+H1 also needs the calibrated `DexforceH1/h1.urdf` with its adjacent `glb/`
+directory. Check the motion, joint order and asset versions before comparing
+different machines.
+
+The following SHA-256 digests identify the exact reference files. Repackaging
+an archive or changing mesh paths in a URDF can change the digest. For rebuilt
+assets, also compare the frame counts, joint order and calibration.
+
+| File under `EMBODICHAIN_DATA_ROOT` | Reference SHA-256 |
+|---|---|
+| `LAFAN1G1/motion.npz` | `26055b807f131f947ed96a1c71e224b3f4c82d4cd866462d0e499d11634fb15e` |
+| `LAFAN1G1/robot/g1_29dof_rev_1_0.urdf` | `824ce02c2c1e489aa8dece47a10fe02d1872289c0e6d01ba51abd291e66b7b2c` |
+| `LAFAN1H1/motion.npz` | `8b427eb2a36d0cc0739761f51cdc100b7342ab7a0397469893afd7ff271d7810` |
+| `DexforceH1/h1.urdf` | `d0a4aaa543806b2d2dc9a0000d8302ae73faea7f5c93c554d4a788b39aea3e0a` |
+
+| Preset | Policy updates per collection | Policy updates | Model updates | H1 policy updates per snapshot | Actor EMA |
+|---|---:|---:|---:|---:|---:|
+| XMimic v2 | 0.3 | 18,000 | 90,000 | 150 | 0.990 |
+| BlinkMimic | 0.4 | 24,000 | 120,000 | 200 | 0.995 |
+
+The budget is **60,000 physical collection steps** per run, with seed 0,
+4,096 environments and a separate 64-step prefill. Including prefill, the
+physical counter ends at 246,022,144 transitions. G1 counts collections in
+`workflow.iterations`. H1 counts policy updates in `trainer.iterations`.
+Leave the presets' iteration limits intact. Both use a 2,048-start, 32-step
+imagination batch, BF16 network arithmetic and FP32 physical state.
+
+On G1, Newton uses MuJoCo Warp. On H1, the calibrated DexUni environment
+uses forward-only MuJoCo Warp. The H1 model receives no randomization
+context. H1 mirrors the 31 mapped joints and uses 1,760 input channels,
+including the reference-relative preview. Both robots use the next-frame
+joint reference plus a residual, without measured root position or XY error
+in the actor. Only G1 randomizes the torso COM at initialization.
+
+The following commands run one job at a time on an idle GPU. Use a new output
+directory for each run. The two ISO timestamps include process startup,
+compilation, prefill and checkpoint writes.
+
+```bash
+set -eu
+export CUDA_VISIBLE_DEVICES=0 MUJOCO_GL=disable
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4
+export PYTORCH_ALLOC_CONF=expandable_segments:True TORCHINDUCTOR_COMPILE_THREADS=6
+examples=examples/learning/motion_tracking
+configs=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking
+mkdir -p outputs
+for robot in g1 h1; do
+  script=train.py
+  if [ "$robot" = h1 ]; then script=train_h1.py; fi
+  for method in xmimic_v2 blinkmimic; do
+    run=outputs/$robot-$method
+    test ! -e "$run"
+    date -Is > "$run.time"
+    python "$examples/$script" --config "$configs/${robot}_motion/agents/$method.yaml" --output "$run"
+    date -Is >> "$run.time"
+  done
+done
+```
+
+Training saves a numbered policy every 500 collections. Use `policy-060000.pt` or
+`last.pt` for final evaluation. These snapshots include the averaged actor
+and normalization buffers. `latest.pt` holds live training state and EMA for
+resume. Pass `--resume "$run/latest.pt"` to the G1 training command or
+`--resume` to H1 with the original output directory. H1 restores the replay
+ring, while G1 refills it. Use uninterrupted runs for timing. Disable
+`mimic_cuda_graph` in a recipe copy to isolate the captured window sampler,
+optimizer steps and H1 differentiable rollout. `wm_cuda_graph` controls the
+world-model loss and backward graph separately.
+
+#### Score the checkpoints
+
+Run the following block after training. Append `--final-only` to the Python
+command to replay just the final policy. You can omit `--timing` when evaluating
+copied weights that have lost their original modification times.
+
+```bash
+for robot in g1 h1; do
+  for method in xmimic_v2 blinkmimic; do
+    run=outputs/$robot-$method
+    python examples/learning/motion_tracking/score_checkpoints.py "$robot" "$run" \
+      --timing "$run.time" --output "$run-eval"
+  done
+done
+```
+
+The full pass writes `curve.csv` and `curve.json`. It samples every 500
+steps through 15,000, every 1,000 through 30,000 and every 2,500 through
+60,000. The first 19 points use eight runs per clip, the remaining 38 use
+four. Full evaluation is expensive. Completed reports are cached by snapshot
+digest. Start a new evaluation directory after changing the evaluator,
+physics runtime or library.
+
+- Each clip starts at frame zero. Untracked frames contribute zero to the
+  full-clip return. Average per-clip RMSE across all clips and repetitions.
+  Root position uses world coordinates. G1 body positions are aligned in XY
+  and heading. H1 also reports joint and root rotation errors, foot slip,
+  turn success over 95 signed turns per run and head contact frame counts.
+- The first sampled mean return at or above 0.82 determines time to threshold.
+  Use unrounded returns and the original checkpoint write times. Steady-state
+  throughput divides 59,500 × 4,096 by elapsed seconds between the 500 and
+  60,000 snapshots. Scoring time is excluded.
+- The original G1 comparison used a separate batched MuJoCo Warp evaluator
+  with seed 10000, FP32 inference, 19 checkpoints per batch and four replicas
+  of each clip. An additional batch covered the first 19 points. H1 used
+  batched scoring for the intermediate points and four fresh physical scenes
+  for the final checkpoint.
+  This example uses the bundled G1 and H1 evaluators in isolated processes.
+  Record the backend, runtime versions and batch layout with results. Independent
+  training runs and different simulator batch layouts can change numerical
+  trajectories, particularly accumulated root drift. Compare within each robot.
 
 ### Run the two-clip check
 

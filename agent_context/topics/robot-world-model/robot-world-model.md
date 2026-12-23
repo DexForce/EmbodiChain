@@ -140,7 +140,7 @@ Physical collection starts its own CUDA graph step before copying measured data
 into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
-G1 recipes with `workflow.mimic` keep this training loop. The structured
+The compact G1 and H1 presets use `workflow.mimic` and `trainer.workflow.mimic`, respectively. The structured
 model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
 the root/joint feature prefix. Its loss uses full increment statistics.
 `_training/_mimic.py` owns whole-window reflection and hidden-matrix Muon.
@@ -180,10 +180,16 @@ The DexForce H1 example `retarget_h1.py` delegates to
 The converter and tracking environment share the 50 Hz state layout, joint order
 and contact checks in the H1 robot package. `evaluate_h1.py` uses the same
 `signed_turn_windows` function as the conversion report.
-H1 uses the `model_based_full` RWM recipe
+H1 supports `model_based_full`, `blinkmimic` and `xmimic_v2` recipes
 under `locomotion/tracking/h1_motion/agents/`. The task owns the packed
 state and same-step resets. Physical collection uses forward-only MuJoCo Warp. H1 uses no randomized model context. `evaluate_h1.py` scores the
 deterministic RWM actor in independent physical runs.
+H1 counts policy updates. Its compact presets save EMA policies by physical
+collection step and score them outside training. `world.py` shares the mirror,
+optimizers, EMA and complete-window selection. `mimic_cuda_graph` captures
+fixed-size gathers and optimizer work, plus the H1 model rollout in
+`h1_world.py`. For budgets, timing and snapshot selection see the
+[comparison guide](../../../examples/learning/motion_tracking/README.md#reproduce-the-g1-and-h1-comparison).
 See the [H1 workflow](../../../examples/learning/motion_tracking/README.md#train-and-evaluate-dexforce-h1).
 
 The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting

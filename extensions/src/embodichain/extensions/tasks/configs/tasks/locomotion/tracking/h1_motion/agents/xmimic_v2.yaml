@@ -1,0 +1,83 @@
+trainer:
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/h1_motion/env.dexuni.yaml
+  num_envs: 4096
+  seed: 0
+  iterations: 18000
+  save_frequency_updates: 1500
+  workflow:
+    method: rwm
+    horizon: 32
+    eval_every: 0
+    action_noise: 0.1
+    deterministic_fraction: 0.25
+    action_adjoint_max_norm: 0.1
+    lr_decay_steps: 250000
+    lr_final_fraction: 0.03
+    buffer_steps: 1000
+    prefill_steps: 64
+    updates_per_collect: 0.3
+    wm_cuda_graph: true
+    wm_batches: 5
+    wm_horizon: 8
+    wm_batch: 2048
+    wm_hidden:
+    - 1024
+    - 1024
+    - 1024
+    wm_learning_rate: 0.0008
+    norm_update_every: 5
+    learning_batch: 2048
+    snapshot_updates: 150
+    external_eval: true
+    mimic:
+      name: xmimic_v2
+      hidden_norm: rms
+      ema: 0.99
+      mirror_fraction: 0.5
+      actor_decay_start: 700
+      actor_decay_length: 200
+      actor_final_fraction: 0.25
+      hard_fraction: 0.25
+    mimic_cuda_graph: true
+policy:
+  name: motion_tracking
+  cfg:
+    history_dim: 990
+    goal_dim: 770
+    critic_dim: 1031
+    action_dim: 31
+    latent_dim: 32
+    encoder_hidden:
+    - 1024
+    - 512
+    - 256
+    decoder_hidden:
+    - 2048
+    - 1024
+    - 512
+    - 256
+    critic_hidden:
+    - 256
+    - 128
+    amp_bfloat16: true
+algorithm:
+  name: apg_actor_critic
+  cfg:
+    gamma: 0.99
+    gae_lambda: 0.95
+    max_grad_norm: 1.0
+    optimizer:
+      learning_rate: 0.0016
+      kwargs:
+        betas:
+        - 0.9
+        - 0.95
+        fused: true
+    critic_optimizer:
+      learning_rate: 0.0008
+      kwargs:
+        fused: true
+    critic_epochs: 5
+    critic_minibatches: 4
+    actor_grad_value_clip: 0.1
+    update_critic_normalization: true

@@ -136,6 +136,44 @@ def _exercise(motion: str) -> None:
         _, reward, _, _, signals = sim.step(torch.zeros_like(e.prev))
         assert reward[0] > 0
         assert signals["continuation"][0] == 0 and signals["continuation"][1] > 0
+
+        # Compare a full differentiable rollout and its replay against eager
+        # execution, including gradients through the previous action/history.
+        def dynamics(state, control, *, features):
+            return state + torch.nn.functional.pad(0.001 * control, (18, 31))
+
+        def rollout(model, value):
+            model.frame = torch.tensor([5, 8], device=e.device)
+            model.state = pack_robot_state(_state(e.x))
+            model.features = e.task.features(_state(e.x), e.task.links(_state(e.x)))
+            model.history, model.prev, model.bias = e.history, e.prev, e.bias
+            model._index = 0
+            first = torch.full_like(e.prev, value, requires_grad=True)
+            o, r, _, _, _ = model.step(first)
+            u = 0.2 * o["policy"][:, :31] + 0.03
+            last, next_r, _, _, info = model.step(u)
+            loss = (r + next_r + last["critic"].square().mean(-1) * 0.001).sum()
+            (grad,) = torch.autograd.grad(loss, first)
+            return tuple(
+                x.detach().clone()
+                for x in (
+                    grad,
+                    last["policy"],
+                    last["critic"],
+                    next_r,
+                    info["continuation"],
+                )
+            )
+
+        eager = _Imagined(e, dynamics, None, 2)
+        graph = _Imagined(e, dynamics, None, 2)
+        graph.graph_enabled = True
+        for value in (0.02, -0.03):
+            expected = rollout(eager, value)
+            assert expected[0].abs().max() > 0
+            torch.testing.assert_close(
+                rollout(graph, value), expected, rtol=1e-5, atol=1e-6
+            )
         a = torch.zeros((2, 31), device=e.device, requires_grad=True)
         obs, r, term, timeout, info = e.step(a)
         assert term.tolist() == [True, False] and not timeout.any()

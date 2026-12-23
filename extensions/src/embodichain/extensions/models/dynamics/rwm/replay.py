@@ -221,6 +221,7 @@ class TransitionReplay:
         *,
         preferred_frames: torch.Tensor | None = None,
         preferred_count: int = 0,
+        consecutive_frames: bool = False,
     ) -> dict[str, torch.Tensor]:
         """Gather only intact supervised windows, respecting ring and reset boundaries.
 
@@ -229,6 +230,7 @@ class TransitionReplay:
             horizon: Number of consecutive transitions.
             preferred_frames: Optional Boolean lookup by recorded frame index.
             preferred_count: Slots reserved for preferred starts when available.
+            consecutive_frames: Reject jumps in the recorded reference frame.
 
         Returns:
             Owned state, successor, action, context and validity tensors. The
@@ -237,6 +239,8 @@ class TransitionReplay:
         """
         if not 1 <= horizon <= self.size or batch_size < 1:
             raise ValueError("Expected positive batch and retained window length")
+        if consecutive_frames and "frame" not in self._data:
+            raise ValueError("Consecutive windows require recorded frames")
         if not 0 <= preferred_count <= batch_size or (
             preferred_count
             and (
@@ -257,6 +261,9 @@ class TransitionReplay:
             intact = (episodes == episodes[:, :1]).all(1)
             if "usable" in self._data:
                 intact &= self._data["usable"][rows, envs[:, None]].all(1)
+            if consecutive_frames:
+                frames = self._data["frame"][rows, envs[:, None]]
+                intact &= (frames.diff(dim=1) == 1).all(1)
             selected = torch.where(intact)[0]
             if selected.numel() < batch_size:
                 continue

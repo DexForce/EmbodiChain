@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""G1 sagittal augmentation and native Torch optimization for tracking."""
+"""G1 and H1 sagittal augmentation and native Torch optimization for tracking."""
 
 from __future__ import annotations
 
@@ -30,17 +30,22 @@ class Mirror:
     """Signed permutation for canonical states, setpoints and physical context."""
 
     def __init__(self, names: Sequence[str], device: torch.device) -> None:
-        partners = [
-            (
-                n.replace("left_", "right_")
-                if n.startswith("left_")
-                else n.replace("right_", "left_")
-            )
-            for n in names
-        ]
+        # G1 uses long side names and roll/yaw, H1 uses l/r and axis suffixes.
+        sides = {"left": "right", "right": "left", "l": "r", "r": "l"}
+        partners = []
+        for name in names:
+            side, sep, rest = name.partition("_")
+            partners.append(sides.get(side, side) + sep + rest)
         self.index = torch.tensor([names.index(n) for n in partners], device=device)
         self.sign = torch.tensor(
-            [-1.0 if "_roll_" in n or "_yaw_" in n else 1.0 for n in names],
+            [
+                (
+                    -1.0
+                    if n.endswith(("_roll_joint", "_yaw_joint", "_x_joint", "_z_joint"))
+                    else 1.0
+                )
+                for n in names
+            ],
             device=device,
         )
         self.vector = self.sign.new_tensor([1, -1, 1])
@@ -62,6 +67,8 @@ class Mirror:
         actions = windows["action"][:count]
         actions.copy_(self.joints(actions))
         context = windows["context"][:count]
+        if context.shape[-1] == 0:
+            return
         context[..., 1:-3].copy_(self.joints(context[..., 1:-3]))
         context[..., -3:].mul_(self.vector)
 
@@ -90,6 +97,7 @@ class HiddenMuon(torch.optim.Optimizer):
         )
         adam = torch.optim.Adam(other, lr=lr, betas=betas, fused=other[0].is_cuda)
         super().__init__(muon.param_groups + adam.param_groups, {})
+        self._try_graph_step: Callable[[], bool] | None = None
         self._bind()
 
     def _bind(self) -> None:
@@ -109,6 +117,14 @@ class HiddenMuon(torch.optim.Optimizer):
         if closure is not None:
             with torch.enable_grad():
                 loss = closure()
+        # Keep the public step wrapper so PyTorch runs TiedActor's gradient
+        # and weight projections on eager, warmup, capture and replay steps.
+        if (
+            closure is None
+            and self._try_graph_step is not None
+            and self._try_graph_step()
+        ):
+            return None
         self._muon.step()
         self._adam.step()
         return loss

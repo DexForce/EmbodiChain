@@ -72,6 +72,7 @@ workflow:
   save_every: 500
   log_every: 50
   wm_cuda_graph: true
+  mimic_cuda_graph: true
   mimic:
     name: xmimic_v2
     hidden_norm: rms

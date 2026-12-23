@@ -32,7 +32,7 @@ from embodichain.extensions.tasks.locomotion.tracking.h1_motion import (
     DexForceH1MotionEnv,
     _state,
 )
-from .config import validate_wm_cuda_graph
+from .config import validate_mimic, validate_wm_cuda_graph
 from .world import build_algorithm
 from .loop import run_loop, save_weights, save_json
 from .checkpoint import capture_training, restore_training, validate_training
@@ -44,7 +44,7 @@ from .evaluate_h1 import evaluate
 
 __all__: list[str] = []
 
-_RECIPES = ("model_based_full",)
+_RECIPES = ("model_based_full", "blinkmimic", "xmimic_v2")
 _CURSORS = ("x", "frame", "prev", "history", "bias", "first", "gain", "_elapsed_steps")
 
 
@@ -86,7 +86,7 @@ class _Run:
             schema=1,
             purpose="evaluation",
             num_updates=self.index,
-            policy=self.net.state_dict(),
+            policy=self.world.evaluation_weights(),
             h1=self.identity,
             method=self.method,
         )
@@ -120,7 +120,8 @@ class _Run:
         # Capture is an execution choice. Pre-graph checkpoints omit this key.
         saved_recipe, current_recipe = deepcopy(data["recipe"]), deepcopy(self.recipe)
         for recipe in (saved_recipe, current_recipe):
-            recipe["trainer"]["workflow"].pop("wm_cuda_graph", None)
+            for flag in ("wm_cuda_graph", "mimic_cuda_graph"):
+                recipe["trainer"]["workflow"].pop(flag, None)
         if saved_recipe != current_recipe or data["h1"] != expected:
             raise ValueError(
                 "H1 recipe, training batch, motion or physical model mismatch"
@@ -140,6 +141,13 @@ class _Run:
 
     def record_step(self, record: dict, stream: Any, *, final: bool) -> None:
         print(json.dumps(record, allow_nan=False), file=stream, flush=True)
+        # Filename identifies the physical collection step, not the policy update.
+        interval = self.cfg.get("snapshot_updates")
+        if interval and (self.index % interval == 0 or final):
+            n = self.world.schedule.iterations
+            save_weights(
+                Path(stream.name).parent / f"policy-{n:06d}.pt", self.snapshot()
+            )
         if self.index == 1 or self.index % 50 == 0 or final:
             print("Update", record, flush=True)
 
@@ -179,8 +187,8 @@ def train(
             target=updates or trainer["iterations"],
             save_every=trainer["save_frequency_updates"],
             eval_every=session.cfg["eval_every"],
-            evaluate_final=True,
-            first_eval=1000,
+            evaluate_final=not session.cfg.get("external_eval", False),
+            first_eval=None if session.cfg.get("external_eval") else 1000,
             cap=trainer.get("eval_cap"),
         )
         save_json(output / "result.json", result)
@@ -194,6 +202,15 @@ def _validate(cfg: dict) -> None:
     trainer = cfg["trainer"]
     w = trainer["workflow"]
     validate_wm_cuda_graph(w)
+    validate_mimic(w, cfg["algorithm"], "H1")
+    if w.get("mimic") and w.get("learning_batch", 0) < 1:
+        raise ValueError("H1 tracking requires a positive learning_batch")
+    if "snapshot_updates" in w and w["snapshot_updates"] < 1:
+        raise ValueError("snapshot_updates must be positive")
+    if not isinstance(w.get("external_eval", False), bool) or (
+        w.get("external_eval") and w["eval_every"]
+    ):
+        raise ValueError("External H1 evaluation requires eval_every=0")
     if "recovery" in w:
         raise ValueError(
             "H1 recovery curricula are no longer supported. Use the RWM baseline for a new run."
