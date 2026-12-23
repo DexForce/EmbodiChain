@@ -14,9 +14,9 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Showcase DexSim 0.7.0 3D Gaussian Splatting capabilities through EmbodiChain.
+"""Showcase 3D Gaussian Splatting capabilities through EmbodiChain.
 
-Run from the repository root with DexSim 0.7.0+::
+Run from the repository root with a Gaussian-capable DexSim build::
 
     python examples/sim/gaussian_rendering_showcase.py
     python examples/sim/gaussian_rendering_showcase.py --output outputs/gaussian_showcase
@@ -1293,7 +1293,7 @@ def _compose_panel_1(results: list[dict[str, Any]], out_dir: Path) -> Path:
     panel = _compose_grid(
         cards,
         cols=2,
-        banner_title="Panel 1: DexSim 0.7.0 3DGS Approaches, Relighting & Mirror Reflections",
+        banner_title="Panel 1: 3DGS Approaches, Relighting & Mirror Reflections",
         banner_subtitle="EmbodiChain RenderCfg.for_gaussian() + GaussianRenderCfg(approach=..., shading_mode=..., indirect_lighting_enabled=...)",
         footer="Dual-tone lights (warm left key + cool right fill) | Chrome mirror wall behind sculpture | Note reflections & shadows in RTX modes",
     )
@@ -1395,7 +1395,7 @@ def _compose_overview(panel_paths: list[Path], out_dir: Path) -> Path:
 
 
 def main() -> None:
-    """Run the DexSim 0.7.0 3DGS capability showcase and write annotated previews."""
+    """Run the 3DGS capability showcase and write annotated previews."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output",
