@@ -2877,7 +2877,10 @@ def _decode_sharing(value: object, path: str) -> _LoadSharing:
         location = f"{path}.carriers[{i}]"
         fields = ("contact_position_m", "stiffness_n_m", "max_normal_n", "weight")
         carrier = _mapping(
-            entry, path=location, required=frozenset(("object_to_eef", *fields))
+            entry,
+            path=location,
+            required=frozenset(("object_to_eef", *fields)),
+            optional=frozenset({"patch_half_extents_m"}),
         )
         pose = _pose_matrix(carrier["object_to_eef"], path=f"{location}.object_to_eef")
         matrix = np.array(pose).reshape(4, 4)
@@ -2899,7 +2902,20 @@ def _decode_sharing(value: object, path: str) -> _LoadSharing:
         }
         if params["max_normal_n"] < preload:
             raise ValueError(f"{location} cannot supply preload")
-        carriers.append(_Carrier(pose, **params))
+        patch = None
+        if "patch_half_extents_m" in carrier:
+            patch = _finite_tuple(
+                carrier["patch_half_extents_m"],
+                path=f"{location}.patch_half_extents_m",
+                expected_length=3,
+            )
+            if min(patch) <= 0:
+                raise ValueError(f"{location} requires positive patch half extents")
+        carriers.append(_Carrier(pose, patch_half_extents_m=patch, **params))
+    if len({c.patch_half_extents_m is None for c in carriers}) > 1:
+        raise ValueError(
+            "Every carrier must declare patch_half_extents_m for six-axis transport"
+        )
     if len(carriers) < 3:
         raise ValueError("load_sharing requires at least three carriers")
     return _LoadSharing(

@@ -354,7 +354,15 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
                 move=segments["move"],
                 height=request.skill_options.lift_height,
                 offset=segments["approach"] + segments["close"],
-                force_check=None if grip is None else partial(grip.supports_path, i),
+                force_check=(
+                    None
+                    if grip is None
+                    else partial(
+                        grip.supports_path,
+                        i,
+                        start=segments["approach"] + segments["close"],
+                    )
+                ),
             )
             if path is None:
                 success[i] = False
@@ -416,6 +424,7 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
                 active,
                 poses,
                 actual,
+                index=index,
                 at_lift=phase.name == "lift" and index == phase.start,
             )
             frames = (grip.adjust(frames[0]), *frames[1:])

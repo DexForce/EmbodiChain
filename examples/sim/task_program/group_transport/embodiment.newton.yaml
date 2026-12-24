@@ -1,0 +1,179 @@
+embodiment_id: triple_fr3
+simulation:
+  uid: Trio
+  urdf_cfg:
+    fname: fr3_group_beam
+    components:
+      - component_type: right_arm
+        urdf_path: Franka/Panda/Panda.urdf
+        transform:
+          - [1.0, 0.0, 0.0, 0.0]
+          - [0.0, 1.0, 0.0, -0.4]
+          - [0.0, 0.0, 1.0, 0.0]
+          - [0.0, 0.0, 0.0, 1.0]
+      - component_type: arm
+        urdf_path: Franka/Panda/Panda.urdf
+        transform:
+          - [1.0, 0.0, 0.0, 0.0]
+          - [0.0, 1.0, 0.0, 0.0]
+          - [0.0, 0.0, 1.0, 0.0]
+          - [0.0, 0.0, 0.0, 1.0]
+      - component_type: left_arm
+        urdf_path: Franka/Panda/Panda.urdf
+        transform:
+          - [1.0, 0.0, 0.0, 0.0]
+          - [0.0, 1.0, 0.0, 0.4]
+          - [0.0, 0.0, 1.0, 0.0]
+          - [0.0, 0.0, 0.0, 1.0]
+    component_prefix:
+      arm: center_
+      hand: center_
+  control_parts:
+    station0_arm: ['right_fr3_joint[1-7]']
+    station1_arm: ['center_fr3_joint[1-7]']
+    station2_arm: ['left_fr3_joint[1-7]']
+  root_props:
+    fixed_base: true
+    min_position_iters: 32
+    min_velocity_iters: 8
+    newton_mimic_stabilizer: true
+    newton_mimic_solref: [0.004, 1.0]
+    newton_mimic_solimp: [0.97, 0.99, 0.001, 0.5, 2.0]
+    newton_gravity_compensation: 1.0
+  link_attrs:
+    pads:
+      link_names_expr: ['.*fr3_.*finger']
+      attrs:
+        material_props:
+          dynamic_friction: 1.0
+          static_friction: 1.0
+          solref: [0.008, 1.0]
+          solimp: [0.9, 0.95, 0.001, 0.5, 2.0]
+  joint_drive_props:
+    stiffness:
+      station0_arm: 500.0
+      station0_eef: 1000.0
+      station1_arm: 500.0
+      station1_eef: 1000.0
+      station2_arm: 500.0
+      station2_eef: 1000.0
+    damping:
+      station0_arm: 40.0
+      station0_eef: 100.0
+      station1_arm: 40.0
+      station1_eef: 100.0
+      station2_arm: 40.0
+      station2_eef: 100.0
+    max_effort:
+      station0_arm: 100000.0
+      station0_eef: 10000.0
+      station1_arm: 100000.0
+      station1_eef: 10000.0
+      station2_arm: 100000.0
+      station2_eef: 10000.0
+  solver_cfg:
+    station0_arm:
+      class_type: FEPSolver
+      root_link_name: right_base
+      end_link_name: right_fr3_link8
+      redundancy_search: true
+    station1_arm:
+      class_type: FEPSolver
+      root_link_name: center_base
+      end_link_name: center_fr3_link8
+      redundancy_search: true
+    station2_arm:
+      class_type: FEPSolver
+      root_link_name: left_base
+      end_link_name: left_fr3_link8
+      redundancy_search: true
+  init_qpos: [0.0, 0.0, 0.0, -0.114, -0.114, -0.114, 0.0, 0.0, 0.0, -2.79, -2.79, -2.79,
+    0.0, 0.0, 0.0, 2.69, 2.69, 2.69, -0.78539816, -0.78539816, -0.78539816, 0.034, 0.034, 0.034, 0.034, 0.034, 0.034]
+sensor: []
+skill_profile:
+  contract_id: triple_fr3
+  profile_id: group_fr3
+  resources:
+    - resource_id: station0
+      endpoints:
+        - endpoint_id: motion
+          control_part: station0_arm
+          capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse]
+        - endpoint_id: grasp
+          control_part: station0_eef
+          capabilities: [interaction.grasp]
+          command_preset: station0_commands
+          gripper: station0_eef
+    - resource_id: station1
+      endpoints:
+        - endpoint_id: motion
+          control_part: station1_arm
+          capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse]
+        - endpoint_id: grasp
+          control_part: station1_eef
+          capabilities: [interaction.grasp]
+          command_preset: station1_commands
+          gripper: station1_eef
+    - resource_id: station2
+      endpoints:
+        - endpoint_id: motion
+          control_part: station2_arm
+          capabilities: [kinematics.batch_inverse, motion.cartesian_pose, kinematics.forward, kinematics.inverse]
+        - endpoint_id: grasp
+          control_part: station2_eef
+          capabilities: [interaction.grasp]
+          command_preset: station2_commands
+          gripper: station2_eef
+  command_presets: []
+grippers:
+  station0_eef:
+    class_type: FrankaPandaHand
+    mode: mounted
+    motion_part: station0_arm
+    control_part: station0_eef
+    component_type: right_hand
+    transform:
+      - [0.7071067811865476, 0.7071067811865475, 0.0, 0.0]
+      - [-0.7071067811865475, 0.7071067811865476, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [0.0, 0.0, 0.0, 1.0]
+    commands:
+      open: {fr3_finger_joint1: 0.034, fr3_finger_joint2: 0.034}
+      grasp:
+        fr3_finger_joint1: 0.003
+        fr3_finger_joint2: 0.003
+    control_joint_names: [fr3_finger_joint1]
+  station1_eef:
+    class_type: FrankaPandaHand
+    mode: mounted
+    motion_part: station1_arm
+    control_part: station1_eef
+    component_type: hand
+    transform:
+      - [0.7071067811865476, 0.7071067811865475, 0.0, 0.0]
+      - [-0.7071067811865475, 0.7071067811865476, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [0.0, 0.0, 0.0, 1.0]
+    commands:
+      open: {fr3_finger_joint1: 0.034, fr3_finger_joint2: 0.034}
+      grasp:
+        fr3_finger_joint1: 0.003
+        fr3_finger_joint2: 0.003
+    control_joint_names: [fr3_finger_joint1]
+  station2_eef:
+    class_type: FrankaPandaHand
+    mode: mounted
+    motion_part: station2_arm
+    control_part: station2_eef
+    component_type: left_hand
+    transform:
+      - [0.7071067811865476, 0.7071067811865475, 0.0, 0.0]
+      - [-0.7071067811865475, 0.7071067811865476, 0.0, 0.0]
+      - [0.0, 0.0, 1.0, 0.0]
+      - [0.0, 0.0, 0.0, 1.0]
+    commands:
+      open: {fr3_finger_joint1: 0.034, fr3_finger_joint2: 0.034}
+      grasp:
+        fr3_finger_joint1: 0.003
+        fr3_finger_joint2: 0.003
+    control_joint_names: [fr3_finger_joint1]

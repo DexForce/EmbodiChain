@@ -228,6 +228,11 @@ quota; native actor ordering does not determine environment assignment.
 render user IDs are not interchangeable. Consumers must honor `is_valid` and
 per-environment counts because unused fixed-buffer values are unspecified.
 
+For cooperative grasp measurements, `contact/_pad_resultants.py` preserves
+each point's signed force and moment on the payload. Friction is on actor
+zero and the normal points toward actor one. Check both quantity masks
+before reduction and use the reported impulse duration.
+
 For substep histories and control-interval accumulation, read
 [contact history](contact-history.md).
 

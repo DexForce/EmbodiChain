@@ -27,7 +27,10 @@ import torch
 from embodichain.lab.sim.atomic_skills import JointPositionTarget, JointPositionPayload
 from embodichain.lab.task_program.runtime.parallel_executor import ParallelSafetyError
 
+from ._wrench_control import _WrenchControl
+
 if TYPE_CHECKING:
+    from tensordict import TensorDict
     from embodichain.lab.sim.atomic_skills import (
         PlanningContext,
         ResolvedSkillRequest,
@@ -207,23 +210,46 @@ class _GripControl:
         coeffs = np.array([c.stiffness_n_m for c in load.carriers])
         contacts = np.array([c.contact_position_m for c in load.carriers])
         limits = (contacts - stroke.detach().cpu().numpy()) * coeffs
-        keys = [(m, tuple(row)) for m, row in zip(mass, limits, strict=True)]
-        solutions = {
-            k: _allocate(load, -gravity[2] * k[0], np.asarray(k[1])) for k in set(keys)
-        }
         ref = context.last_qpos
-        self.valid = torch.tensor(
-            [solutions[k] is not None for k in keys], device=ref.device
-        )
-        share = np.stack(
-            [
-                solutions[k] if solutions[k] is not None else np.zeros(len(specs))
-                for k in keys
-            ]
-        )
-        self.support = ref.new_tensor(share)
-        self.support_kg = share / (-gravity[2])
-        self.nominal_n = load.preload_n + load.reserve * share / (2 * load.friction)
+        self.wrench = None
+        if load.carriers[0].patch_half_extents_m is not None:
+            if (
+                not sensor.normal_impulse_available
+                or not sensor.contact_capabilities.friction
+            ):
+                raise ParallelSafetyError(
+                    "Patch transport requires native normal and tangential impulses"
+                )
+            self.wrench = _WrenchControl(
+                load,
+                world.bodies[body],
+                self.rows,
+                mass,
+                limits,
+                gravity,
+                self.control_dt,
+            )
+            self.nominal_n = self.wrench.squeeze
+            self.support = ref.new_tensor(self.wrench.support)
+            self.valid = torch.as_tensor(self.wrench.valid, device=ref.device)
+        else:
+            keys = [(m, tuple(row)) for m, row in zip(mass, limits, strict=True)]
+            solutions = {
+                k: _allocate(load, -gravity[2] * k[0], np.asarray(k[1]))
+                for k in set(keys)
+            }
+            self.valid = torch.tensor(
+                [solutions[k] is not None for k in keys], device=ref.device
+            )
+            share = np.stack(
+                [
+                    solutions[k] if solutions[k] is not None else np.zeros(len(specs))
+                    for k in keys
+                ]
+            )
+            self.support = ref.new_tensor(share)
+            self.support_kg = share / (-gravity[2])
+            self.nominal_n = load.preload_n + load.reserve * share / (2 * load.friction)
         self.maximum_n = np.array([c.max_normal_n for c in load.carriers])
         self.desired = ref.new_tensor(self.nominal_n)
         self.limit = ref.new_tensor(self.maximum_n)
@@ -241,6 +267,9 @@ class _GripControl:
         self.bias.clear()
         active &= self.valid & ~self.lost
         return self.contact - self.desired / self.stiffness, {
+            **(
+                {"wrench": self.wrench.begin(active)} if self.wrench is not None else {}
+            ),
             "support_n": self.support.tolist(),
             "normal_target_n": self.desired.tolist(),
             "feasible": self.valid.tolist(),
@@ -248,14 +277,20 @@ class _GripControl:
             "admittance_m_ns": self.load.admittance_m_ns,
             "grip_lost": self.lost.tolist(),
             "measurement": (
-                "normal"
-                if self.sensor.normal_impulse_available
-                else "total_impulse_magnitude"
+                "normal_and_friction"
+                if self.wrench is not None
+                else (
+                    "normal"
+                    if self.sensor.normal_impulse_available
+                    else "total_impulse_magnitude"
+                )
             ),
         }
 
-    def supports_path(self, i: int, poses: np.ndarray) -> bool:
-        """Check translational inertia against both pad limits at each tick."""
+    def supports_path(self, i: int, poses: np.ndarray, *, start: int) -> bool:
+        """Reject infeasible sampled load paths before dispatch."""
+        if self.wrench is not None:
+            return self.wrench.plan(i, poses, start)
         rotation = poses[:, :3, :3]
         com = poses[:, :3, 3] + rotation @ np.asarray(self.load.com_m)
         acceleration = (
@@ -291,10 +326,51 @@ class _GripControl:
         actual: np.ndarray,
         *,
         at_lift: bool,
+        index: int,
     ) -> None:
         """Sum pad/body impulses from the latest physics interval in batch."""
         self.sensor.update()
         data = self.sensor.get_data()
+        if self.wrench is not None:
+            self.measured, invalid, sliding, twists = self.wrench.observe(
+                data,
+                self.rows,
+                self.body_ids,
+                self.pad_ids,
+                self.dt,
+                poses[:, self.body_index],
+                index,
+                active,
+            )
+            self.lost |= active & invalid
+            self._apply_bias(poses, actual, twists)
+        else:
+            self._observe_axial(active, poses, actual, data)
+        # A jaw pair gets one symmetric correction. Differential commands would
+        # translate the payload and fight the other wrists.
+        self.filtered.lerp_(self.measured.mean(-1), 0.25)
+        self.trim = torch.clamp(0.4 * (self.desired - self.filtered), min=-1.0, max=1.0)
+        # Each opposing pad must retain its unreserved static friction share.
+        required = (self.support / (2 * self.load.friction)).clamp_min(0.05)
+        missing = (self.measured < required[..., None]).any(dim=(1, 2))
+        overload = (self.measured.amax(-1) > self.limit).any(dim=1)
+        fault = missing | overload
+        if self.wrench is not None:
+            fault |= sliding
+        self.faults = torch.where(active & fault, self.faults + 1, 0)
+        self.lost |= active & (
+            (self.faults >= 3)
+            | (missing & at_lift)
+            | self.sensor.get_latest_contact_loss_mask()[self.rows]
+        )
+
+    def _observe_axial(
+        self,
+        active: torch.Tensor,
+        poses: np.ndarray,
+        actual: np.ndarray,
+        data: TensorDict,
+    ) -> None:
         a, b = data["user_ids"][self.rows].unbind(-1)
         other = torch.where(
             a == self.body_ids, b, torch.where(b == self.body_ids, a, -1)
@@ -310,20 +386,6 @@ class _GripControl:
             ..., None
         ].clamp_min(1e-8)
         self._balance(centers, poses, actual, active)
-        # A jaw pair gets one symmetric correction. Differential commands would
-        # translate the payload and fight the other wrists.
-        self.filtered.lerp_(self.measured.mean(-1), 0.25)
-        self.trim = torch.clamp(0.4 * (self.desired - self.filtered), min=-1.0, max=1.0)
-        # Each opposing pad must retain its unreserved static friction share.
-        required = (self.support / (2 * self.load.friction)).clamp_min(0.05)
-        missing = (self.measured < required[..., None]).any(dim=(1, 2))
-        overload = (self.measured.amax(-1) > self.limit).any(dim=1)
-        self.faults = torch.where(active & (missing | overload), self.faults + 1, 0)
-        self.lost |= active & (
-            (self.faults >= 3)
-            | (missing & at_lift)
-            | self.sensor.get_latest_contact_loss_mask()[self.rows]
-        )
 
     def _balance(
         self,
@@ -338,8 +400,6 @@ class _GripControl:
         A small integrated compliance moves each carrier along its jaw axis.
         Bound the entire correction together to preserve the projection.
         """
-        import pinocchio as pin
-
         axes = self.axes @ poses[:, self.body_index, :3, :3].transpose(0, 2, 1)
         gap = centers[:, :, 1] - centers[:, :, 0]
         signed = (gap * gap.new_tensor(axes)).sum(-1).sign()
@@ -351,22 +411,42 @@ class _GripControl:
         self.offsets /= np.maximum(
             1.0, np.max(np.abs(self.offsets), axis=1, keepdims=True) / 0.001
         )
-        # Keep the nominal orientation. The live transition gate checks the
-        # corrected frame against all robot, closure and scene constraints.
+        twists = np.zeros((*self.offsets.shape, 6))
+        twists[..., :3] = self.offsets[..., None] * self.axes
+        self._apply_bias(poses, actual, twists)
+
+    def _apply_bias(
+        self, poses: np.ndarray, actual: np.ndarray, twists: np.ndarray
+    ) -> None:
+        """Convert object-axis corrections at the TCP to root-frame link twists."""
+        import pinocchio as pin
+
+        body = poses[:, self.body_index]
         for j, (part, owner, chain, frame, local) in enumerate(self.wrists):
             delta = np.zeros((len(actual), len(local)))
             for i, q in enumerate(actual):
-                if not self.offsets[i, j]:
+                if not twists[i, j].any():
                     continue
                 pin.computeJointJacobians(chain.model, chain.data, q[chain.columns])
                 jac = pin.getFrameJacobian(
                     chain.model, chain.data, frame, pin.LOCAL_WORLD_ALIGNED
                 )[:, local]
-                direction = poses[i, owner, :3, :3].T @ axes[i, j]
-                update = np.linalg.solve(
-                    jac.T @ jac + 1.0e-5 * np.eye(len(local)), jac[:3].T @ direction
+                root = poses[i, owner]
+                rotation = root[:3, :3].T @ body[i, :3, :3]
+                velocity, omega = twists[i, j].reshape(2, 3) @ rotation.T
+                if self.wrench is not None:
+                    point = self.wrench.model.tcp[j] + self.wrench.model.com
+                    tcp = rotation @ point + root[:3, :3].T @ (
+                        body[i, :3, 3] - root[:3, 3]
+                    )
+                    link = pin.updateFramePlacement(
+                        chain.model, chain.data, frame
+                    ).translation
+                    velocity += np.cross(omega, link - tcp)
+                delta[i] = np.linalg.solve(
+                    jac.T @ jac + 1e-5 * np.eye(len(local)),
+                    jac.T @ np.r_[velocity, omega],
                 )
-                delta[i] = update * self.offsets[i, j]
             self.bias[part] = self.desired.new_tensor(np.clip(delta, -0.006, 0.006))
 
     def adjust(self, frame: RuntimeCommandFrame) -> RuntimeCommandFrame:

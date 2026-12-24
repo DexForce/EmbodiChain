@@ -216,7 +216,13 @@ groups and inconsistent endpoints fail. A configured `coordinated_transport`
 lowerer with `load_sharing` specializes the registered descriptor and engine
 to the same numbered slots. See [group transport](../../../examples/sim/task_program/group_transport/README.md).
 `simulation/_grip_control.py` allocates support, checks pad capacity and
-uses contact impulses to trim jaw and wrist commands. Preserve the final
+uses contact impulses to trim jaw and wrist commands. When every carrier
+declares `patch_half_extents_m`, `simulation/_wrench_control.py` uses the
+physical mass frame and the six-axis allocator in
+`compute/geometry/_grasp_wrench.py`. Require measured normal and shear
+impulses. A self-relative group target is resolved once, before motion,
+so a replan cannot compound the requested translation or rotation.
+Preserve the final
 physical gate after feedback. Release restores the free body.
 The same scene forecasts dynamic twists and consistent kinematic movement
 through `prediction_horizon_s`, including delayed starts. Each live tick

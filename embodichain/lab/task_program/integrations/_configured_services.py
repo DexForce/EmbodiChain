@@ -1389,6 +1389,17 @@ class _CoordinatedTransportLowerer(RegisteredSemanticLowerer):
                     dtype=torch.float32,
                 ).reshape(4, 4),
             )
+            # A transform relative to the transported object is a one-shot
+            # displacement. Freeze it before the object itself starts moving.
+            if (
+                len(self.slots) >= 3
+                and route_cfg.reference_entity_id == route_cfg.object_id
+            ):
+                from embodichain.lab.sim.atomic_skills.goals import resolve_pose_goal
+
+                object_target_pose = resolve_pose_goal(
+                    object_target_pose, context, name="object_target_pose"
+                ).clone()
         return SemanticLowering(
             goal=CoordinatedPickGoal(
                 semantics=semantics,

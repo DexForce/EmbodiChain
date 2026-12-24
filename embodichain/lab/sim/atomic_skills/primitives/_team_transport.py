@@ -52,6 +52,7 @@ class _Carrier:
     stiffness_n_m: float
     max_normal_n: float
     weight: float
+    patch_half_extents_m: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -181,3 +181,101 @@ def test_bounded_gravity_sharing_and_internal_wrench() -> None:
     np.testing.assert_allclose(projector @ [1.0, 1.0, 1.0], 0.0, atol=1e-12)
     np.testing.assert_allclose(projector @ [-1.0, 0.0, 1.0], 0.0, atol=1e-12)
     np.testing.assert_allclose(projector @ [1.0, -2.0, 1.0], [1.0, -2.0, 1.0])
+
+
+def test_rotating_payload_inertia_and_bounded_patch_allocation() -> None:
+    """An asymmetric load needs gyroscopic torque even at constant speed."""
+    from scipy.spatial.transform import Rotation
+    from embodichain.compute.geometry._grasp_wrench import _PatchGrasp, _demand
+
+    dt = 0.05
+    poses = np.tile(np.eye(4), (3, 1, 1))
+    omega = np.array([1.0, 2.0, 0.0])
+    alpha = 0.4 * omega
+    t = np.array([-dt, 0.0, dt])[:, None]
+    poses[:, :3, :3] = Rotation.from_rotvec(t * omega + 0.5 * t**2 * alpha).as_matrix()
+    poses[:, 0, 3] = t.ravel() ** 2
+    inertia = np.diag([0.02, 0.03, 0.04])
+    required = _demand(
+        poses, dt, 0.5, np.zeros(3), inertia, np.array([0.0, 0.0, -10.0])
+    )
+    np.testing.assert_allclose(
+        required[1], [1.0, 0.0, 5.0, 0.008, 0.024, 0.02], atol=1e-10
+    )
+    frames = np.tile(np.eye(4), (3, 1, 1))
+    frames[:, 0, 3] = [-0.4, 0, 0.4]
+    model = _PatchGrasp(
+        frames,
+        np.tile([0.002, 0.025, 0.002], (3, 1)),
+        np.array([1.0, 2.0, 1.0]),
+        np.zeros(3),
+        0.5,
+        1.0,
+        1.0,
+    )
+    gravity = np.array([[0.0, 0.0, 8.0, 0.0, 0.0, 0.0]])
+    weak = model.allocate(gravity, np.array([8.0, 2.0, 8.0]))
+    np.testing.assert_allclose(weak[0, :, :, 2].sum(1), [3.5, 1.0, 3.5], atol=1e-6)
+    # Independent wrench sum at the COM, including each finite pad moment.
+    caps = np.full(3, 8.0)
+    applied = model.allocate(required[1:2], caps, np.full(3, 5.0))[0]
+    f, m = applied[..., :3], applied[..., 3:]
+    np.testing.assert_allclose(f.sum((0, 1)), required[1, :3], atol=1e-8)
+    total_m = (m + np.cross(model.centers, f)).sum((0, 1))
+    np.testing.assert_allclose(total_m, required[1, 3:], atol=1e-8)
+    assert np.any(np.abs(m) > 1e-8)
+    assert np.all(
+        np.linalg.norm(f[..., [0, 2]], axis=-1) <= 0.5 * np.abs(f[..., 1]) + 1e-7
+    )
+    impossible = gravity.copy()
+    impossible[0, 3] = 12.0
+    assert model.allocate(impossible, caps, np.full(3, 5.0)) is None
+    error = np.arange(18, dtype=float).reshape(1, 3, 6) / 10.0
+    internal = model.internal(error)[0]
+    np.testing.assert_allclose(internal[:, :3].sum(0), 0.0, atol=1e-10)
+    np.testing.assert_allclose(
+        (internal[:, 3:] + np.cross(frames[:, :3, 3], internal[:, :3])).sum(0),
+        0.0,
+        atol=1e-10,
+    )
+    np.testing.assert_allclose(model.internal(internal), internal, atol=1e-10)
+
+
+def test_pad_friction_pair_moment_and_missing_measurement() -> None:
+    """An opposing shear couple vanishes if contacts are reduced too early."""
+    from tensordict import TensorDict
+    from embodichain.lab.sim.sensors.contact._pad_resultants import _pad_resultants
+
+    data = TensorDict(
+        {
+            "user_ids": torch.tensor([[[8, 2], [2, 8], [8, 7]]] * 2),
+            "position": torch.tensor(
+                [[[3.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 0.0]]] * 2
+            ),
+            "normal": torch.tensor(
+                [[[0.0, 0.0, -1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]]] * 2
+            ),
+            "friction": torch.tensor(
+                [[[0.0, 0.02, 0.0], [0.0, 0.02, 0.0], [float("nan"), 0.0, 0.0]]] * 2
+            ),
+            "impulse": torch.tensor([[0.04, 0.04, 0.0]] * 2),
+            "is_valid": torch.ones((2, 3), dtype=torch.bool),
+            "impulse_valid": torch.ones((2, 3), dtype=torch.bool),
+            "friction_valid": torch.tensor([[True, False, False], [True, True, False]]),
+        },
+        batch_size=[2, 3],
+    )
+    result, lost = _pad_resultants(
+        data,
+        torch.tensor([1, 0]),
+        torch.tensor([[8], [8]]),
+        torch.tensor([[[2, 3]], [[2, 3]]]),
+        torch.tensor([[2.0, 0.0, 0.0]] * 2),
+        0.01,
+    )
+    assert lost.tolist() == [False, True]
+    torch.testing.assert_close(
+        result[0, 0, 0],
+        torch.tensor([8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 8.0, 0.0, 0.0, 4.0]),
+    )
+    assert not result[:, :, 1].any()

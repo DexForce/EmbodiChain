@@ -412,3 +412,67 @@ def test_cooperative_transport_replans_with_closed_grippers(deployment: str) -> 
     finally:
         env.close()
         SimulationManager.flush_cleanup_queue()
+
+
+def test_group_wrenches_turn_during_recovery() -> None:
+    """Lift against gravity using measured shear and turn once across recovery."""
+    pytest.importorskip("mujoco")
+    pytest.importorskip("newton")
+    discover_task_packages()
+    source = _EXAMPLE.parent / "group_transport" / "task.wrench.yaml"
+    payload = load_config(source)
+    payload.pop("renderer", None)
+    cfg = config_to_cfg(payload, source_path=source)
+    cfg.init_rollout_buffer = False
+    env = make(payload["id"], cfg=cfg)
+    try:
+        env.reset(seed=42, options={"save_data": False})
+        beam = env.sim.get_rigid_object("beam")
+        post = env.sim.get_rigid_object("post")
+        obstacle = post.get_local_pose().clone()
+        parked = obstacle.clone()
+        parked[:, 0] = 1.5
+        post.set_local_pose(parked)
+        samples = []
+
+        def observe(*args: object) -> None:
+            samples.append(beam.get_local_pose(True)[0].clone())
+            if len(samples) == 144:
+                sensor = env.sim.get_sensor("team_grip_beam")
+                sensor.update()
+                rows = sensor.get_data()
+                valid = rows["is_valid"][0]
+                assert valid.any() and rows["friction_valid"][0, valid].all()
+                on_body = (
+                    rows["user_ids"][0, valid, 0] == sensor.get_actor_ids("beam")[0, 0]
+                )
+                vertical = rows["friction"][0, valid, 2]
+                dt = sensor.get_impulse_duration(env.sim.sim_config.physics_dt)
+                support = torch.where(on_body, vertical, -vertical).sum() / dt
+                assert support.item() == pytest.approx(0.36 * 9.81, abs=0.25)
+            if len(samples) == 146:
+                post.set_local_pose(obstacle)
+
+        result = execute_demo_episode(env, step_observer=observe)
+        assert result.completed and result.all_success
+        attempts = result.to_metadata()["segments"][0]["metadata"]["runtime"]["calls"][
+            0
+        ]["plan_attempts"]
+        assert attempts[-1]["recovery_counters"]["replans"] == [1]
+        for attempt in attempts:
+            diag = attempt["planner_diagnostics"]["metadata"]["load_sharing"]
+            assert diag["measurement"] == "normal_and_friction"
+            assert diag["wrench"]["peak_required_moment_nm"][0] > 1e-3
+        poses = torch.stack(samples)
+        crossing = poses[(poses[:, 0, 3] - 0.48).abs() < 0.03]
+        assert len(crossing) and crossing[:, 2, 3].amin() > 0.145
+        assert poses[-1, 0, 3].item() == pytest.approx(0.58, abs=0.004)
+        assert poses[-1, 2, 3].item() == pytest.approx(0.026, abs=0.001)
+        yaw = torch.atan2(poses[-1, 1, 0], poses[-1, 0, 0]).rad2deg()
+        assert yaw.item() == pytest.approx(3.0, abs=0.2)
+        sensor = env.sim.get_sensor("team_grip_beam")
+        sensor.update()
+        assert not sensor.get_data()["is_valid"].any()
+    finally:
+        env.close()
+        SimulationManager.flush_cleanup_queue()
