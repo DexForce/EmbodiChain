@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "9529a18cf5b94c73935e0d83ea803ca5cb2ae13b",
+  "revision": "5491d400908fd159ec52d5d524a6e835a2e78354",
   "source_ref": "HEAD",
   "package_version": "0.3.3",
   "topic_index": "agent_context/MAP.yaml",
@@ -3321,8 +3321,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager",
-          "start_line": 743,
-          "end_line": 743,
+          "start_line": 596,
+          "end_line": 596,
           "excerpt": "class SimulationManager:"
         }
       ],
@@ -6161,15 +6161,15 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_robot",
-          "start_line": 5480,
-          "end_line": 5481,
+          "start_line": 5337,
+          "end_line": 5338,
           "excerpt": "        robot = self._declare_spawn_articulation(cfg, Robot)\n        self._robots[uid] = robot"
         },
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._declare_spawn_articulation",
-          "start_line": 5539,
-          "end_line": 5542,
+          "start_line": 5396,
+          "end_line": 5399,
           "excerpt": "        facade = facade_type(\n            cfg=cfg,\n            device=self.device,\n        )"
         }
       ]
@@ -6186,8 +6186,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.start_visualization",
-          "start_line": 1462,
-          "end_line": 1467,
+          "start_line": 1315,
+          "end_line": 1320,
           "excerpt": "        runtime = VisualizationRuntime(\n            SceneExporter(self, visualization_cfg),\n            visualization_cfg,\n        )\n        self._visualization_runtime = runtime\n        runtime.start()"
         }
       ]
@@ -6204,8 +6204,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_robot",
-          "start_line": 5481,
-          "end_line": 5486,
+          "start_line": 5338,
+          "end_line": 5343,
           "excerpt": "        self._robots[uid] = robot\n        if was_materialized:\n            self.prepare()\n        for sensor_cfg in mounted_sensors:\n            self.add_sensor(sensor_cfg)\n        return robot"
         }
       ]
@@ -6222,8 +6222,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.enable_gizmo",
-          "start_line": 5699,
-          "end_line": 5699,
+          "start_line": 5556,
+          "end_line": 5556,
           "excerpt": "            gizmo = Gizmo(target, gizmo_cfg, control_part)"
         }
       ]
@@ -6240,8 +6240,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._register_rigid_constraint",
-          "start_line": 5040,
-          "end_line": 5040,
+          "start_line": 4897,
+          "end_line": 4897,
           "excerpt": "        constraint = RigidConstraint("
         }
       ]
@@ -6258,8 +6258,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_rigid_object_group",
-          "start_line": 5290,
-          "end_line": 5290,
+          "start_line": 5147,
+          "end_line": 5147,
           "excerpt": "        group = RigidObjectGroup("
         }
       ]
@@ -6276,8 +6276,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._declare_rigid_objects",
-          "start_line": 4404,
-          "end_line": 4404,
+          "start_line": 4261,
+          "end_line": 4261,
           "excerpt": "            rigid_obj = RigidObject(cfg=cfg, device=self.device)"
         }
       ]
@@ -6294,8 +6294,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_articulation",
-          "start_line": 5391,
-          "end_line": 5391,
+          "start_line": 5248,
+          "end_line": 5248,
           "excerpt": "        self._articulations[uid] = articulation"
         }
       ]
@@ -6312,8 +6312,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_deformable_object",
-          "start_line": 4909,
-          "end_line": 4909,
+          "start_line": 4766,
+          "end_line": 4766,
           "excerpt": "        self._deformable_objects[uid] = deformable"
         }
       ]
@@ -6330,8 +6330,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_light",
-          "start_line": 3855,
-          "end_line": 3855,
+          "start_line": 3712,
+          "end_line": 3712,
           "excerpt": "        self._lights[uid] = batch_lights"
         }
       ]
