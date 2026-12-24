@@ -1444,9 +1444,20 @@ class ExecutionSession:
     ) -> None:
         """Plan the current invocation from the latest observation."""
         request = self._requests[self._invocation_index]
+        planning = self._pending
+        generator = self._engine.motion_generator
+        if (
+            event_kind is ExecutionEventKind.REPLANNED
+            and isinstance(generator, _CooperativePlanner)
+            and generator._resume_qpos is not None
+        ):
+            # Pending includes retryable rows that never reached the grasp.
+            # A carry-only recovery cannot acquire a missing load.
+            assert self._plan is not None
+            planning = planning & self._plan.plan_success
         plan = self._engine._plan_request(
             request,
-            replace(context, planning_mask=self._pending),
+            replace(context, planning_mask=planning),
             plan_transform=self._plan_transform,
             nominal_source=self._nominal_source,
         )

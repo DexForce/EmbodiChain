@@ -2188,8 +2188,20 @@ def test_post_policy_and_validator_ports_stay_at_demo_boundary(mode) -> None:
 @pytest.mark.parametrize("reject_tick", [0, 2])
 @pytest.mark.parametrize("process", [False, True])
 def test_row_rejection_holds_commands_without_disrupting_policy_clock(
-    mode, reject_tick, process
+    mode, reject_tick, process, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The active row keeps advancing even when an obstacle blocks a retired
+    # row's previous target and the physical gate brakes that row in place.
+    if process and reject_tick == 0:
+
+        def park(
+            self: _QposProvider, rows: torch.Tensor, positions: torch.Tensor
+        ) -> torch.Tensor:
+            assert rows.tolist() == [7]
+            return torch.zeros_like(positions)
+
+        monkeypatch.setattr(_QposProvider, "parked_hold", park, raising=False)
+
     class ExactClockPolicy(_PostPolicyPort):
         def actions(self, policy, *, segment, active_mask):
             self.active_masks.append(active_mask.clone())
@@ -2213,7 +2225,8 @@ def test_row_rejection_holds_commands_without_disrupting_policy_clock(
     for action in segment.actions:
         positions = action.value if mode == "position" else action.value["qpos"]
         if stopped:
-            torch.testing.assert_close(positions[0], torch.full((ROBOT_DOF,), 9.0))
+            expected = 0.0 if process and reject_tick == 0 else 9.0
+            torch.testing.assert_close(positions[0], torch.full((ROBOT_DOF,), expected))
             if mode == "position_velocity":
                 assert not action.value["qvel"][0].any()
         if action.metadata.get("rejected_env_ids"):

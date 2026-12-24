@@ -224,7 +224,9 @@ physical mass frame and the six-axis allocator in
 impulses. A self-relative group target is resolved once, before motion,
 so a replan cannot compound the requested translation or rotation.
 Check the physical transition after feedback and on ordinary waits and
-post-policy holds. During cooperative transfer, permit shallow settling
+post-policy holds. A rejected row brakes at its measured joints if its hold
+becomes unsafe. Recovery can only resume rows that successfully planned
+the original grasp. During cooperative transfer, permit shallow settling
 only near the original pickup or placement. Release restores the free body.
 The same scene forecasts dynamic twists and consistent kinematic movement
 through `prediction_horizon_s`, including delayed starts. Each live tick

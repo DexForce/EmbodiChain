@@ -58,7 +58,7 @@ exercises this path with permuted joint order.
 ## Reproduce online recovery
 
 ```bash
-python -m pytest --run-gpu -q \
+python -m pytest -q -o addopts= --run-gpu \
   tests/gym/envs/task_program/test_obstacle_avoidance.py \
   -k cooperative_transport
 ```

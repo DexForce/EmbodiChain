@@ -89,7 +89,7 @@ last retreat check requires all assigned pads to have separated.
 Reproduce the live obstruction with the following test.
 
 ```bash
-python -m pytest -q --run-gpu \
+python -m pytest -q -o addopts= --run-gpu \
   tests/gym/envs/task_program/test_obstacle_avoidance.py -k group_transport
 ```
 

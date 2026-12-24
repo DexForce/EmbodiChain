@@ -135,18 +135,44 @@ class _CommandGate:
 
     def check(self, rows: torch.Tensor, positions: torch.Tensor) -> None:
         """Check actual positions through the complete physical command."""
+        self._checked_positions(rows, positions, parked=False)
+
+    def parked_hold(self, rows: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
+        """Stop only a retired row whose previous target has become unsafe."""
+        session = getattr(self.world.robot, "session", None)
+        physical = (
+            session._physical_target(positions, rows)
+            if session is not None
+            else positions
+        )
+        safe = self._checked_positions(rows, physical, parked=True)
+        if safe is physical:
+            return positions
+        return session.to_encoder(safe, env_ids=rows) if session is not None else safe
+
+    def _checked_positions(
+        self, rows: torch.Tensor, positions: torch.Tensor, *, parked: bool
+    ) -> torch.Tensor:
         poses, actual = self.world.snapshot(rows)
         target = actual.copy()
         target[:, self.world.columns] = _numpy(positions)
+        safe = positions
         for i, row in enumerate(rows.tolist()):
             self.world.select(row, poses[i])
             self.world.expand(target[i])
             if not np.isfinite(target[i]).all() or not self.world.edge(
                 actual[i], target[i], self.resolution, 0.0, self.generator.control_dt
             ):
-                raise ParallelSafetyError(
-                    f"Unsafe joint transition in environment {row}"
-                )
+                if not parked:
+                    raise ParallelSafetyError(
+                        f"Unsafe joint transition in environment {row}"
+                    )
+                # A rejected world cannot replan. Brake at measured positions
+                # instead of driving it along the newly blocked edge.
+                if safe is positions:
+                    safe = positions.clone()
+                safe[i] = positions.new_tensor(actual[i, self.world.columns])
+        return safe
 
     def validate(
         self,

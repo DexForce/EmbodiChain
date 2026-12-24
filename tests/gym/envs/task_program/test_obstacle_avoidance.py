@@ -144,6 +144,10 @@ def test_parallel_transit(
         assert not assembly.command_sink.pending_count
 
         if not crossing:
+            # Only the rejected row should brake when its old drive target is
+            # blocked. An eligible command to that target still fails above.
+            stopped = assembly.observation_provider.parked_hold(rows[:1], goal[:1])
+            torch.testing.assert_close(stopped, start[:1])
             # Reuse one live planner with a blocked goal in physical row 1
             # and an unobstructed direct path in row 0.
             post = env.sim.get_rigid_object("west_post")

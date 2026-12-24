@@ -800,6 +800,15 @@ class RuntimeCommandFrameEncoder:
         if rows.numel():
             check(rows, position)
 
+    def _park_rejected(
+        self, rows: torch.Tensor, action: EnvAction, mask: torch.Tensor
+    ) -> None:
+        """Keep retired worlds at a safe drive target independently of active ones."""
+        park = getattr(self._qpos_provider, "parked_hold", None)
+        if park is not None:
+            positions = action if isinstance(action, torch.Tensor) else action["qpos"]
+            positions[mask] = park(rows[mask], positions[mask])
+
     def _restore_joint_targets(
         self,
         qpos: torch.Tensor,
@@ -1987,9 +1996,7 @@ class TaskProgramDemoBridge:
             )
         if self._row_hold is not None:
             mask, hold = self._row_hold
-            self._sink._encoder._check_transition(
-                self.env_ids, hold.value, mask, controller_hold=True
-            )
+            self._sink._encoder._park_rejected(self.env_ids, hold.value, mask)
             value = action.value.clone()
             value[mask] = hold.value[mask]
             metadata = dict(action.metadata)

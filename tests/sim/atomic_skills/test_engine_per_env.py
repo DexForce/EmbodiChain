@@ -1741,6 +1741,53 @@ def test_scene_motion_replans_late_bound_goal() -> None:
     assert tick.command is not None
 
 
+def test_cooperative_replan_excludes_rows_that_never_grasped() -> None:
+    from embodichain.lab.sim.atomic_skills.runtime import _CooperativePlanner
+
+    class Transport(DynamicAction):
+        skill_id = "coordinated_pickment"
+        binding_contract = DynamicAction.binding_contract
+
+        def _plan(
+            self, request: ResolvedSkillRequest, context: PlanningContext
+        ) -> SkillPlan:
+            plan = super()._plan(request, context)
+            success = (
+                torch.tensor([True, False])
+                if self.plan_count == 1
+                else context.planning_mask
+            )
+            return self.build_plan(
+                request,
+                context,
+                success=success,
+                trajectory=plan.joint_trajectory,
+                segment_lengths={"move": 2},
+            )
+
+    engine, _ = _engine(batch_size=2)
+    action = Transport()
+    engine.register(action)
+    generator = engine.motion_generator
+    generator.__class__ = _CooperativePlanner
+    generator._resume_qpos = None
+    generator._resume_carry.side_effect = (
+        lambda plan, index: _CooperativePlanner._resume_carry(generator, plan, index)
+    )
+    generator._trajectory_conflicts.side_effect = [
+        (torch.tensor([False, False]), True),
+        (torch.tensor([True, False]), True),
+    ]
+    generator._grip_frame.side_effect = lambda plan, index, frame: frame
+    initial = _context(0.0, (0.0, 0.0), (0.1, 0.2), 0)
+    session = engine.start((_invocation(engine, skill_id=action.skill_id),), initial)
+    session.tick(initial)
+    tick = session.tick(_context(0.1, (0.0, 0.0), (0.1, 0.2), 0))
+    assert action.plan_count == 2
+    assert tick.command.active_mask.tolist() == [True, False]
+    assert session.active_plan.plan_success.tolist() == [True, False]
+
+
 def test_cooperative_tracking_follows_correction_and_cannot_repeat_release() -> None:
     """A perfect response to feedback must not trigger a second pickup."""
     from embodichain.lab.sim.atomic_skills.runtime import _CooperativePlanner
