@@ -21,6 +21,11 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        package: [sdk, extensions]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -169,14 +174,8 @@ jobs:
               with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                   print(f"{key}={str(any(dest.iterdir())).lower()}", file=output)
 
-      - name: Publish SDK to PyPI
-        if: steps.stage.outputs.sdk == 'true'
+      - name: Publish ${{ matrix.package }} to PyPI
+        if: steps.stage.outputs[matrix.package] == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: publish/sdk/
-
-      - name: Publish official extensions to PyPI
-        if: steps.stage.outputs.extensions == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: publish/extensions/
+          packages-dir: publish/${{ matrix.package }}/

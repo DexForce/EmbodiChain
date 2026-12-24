@@ -174,6 +174,18 @@ def test_publisher_requires_complete_matching_pair(tmp_path: Path) -> None:
     assert check() != 0
 
 
+def test_publisher_runs_projects_independently() -> None:
+    job = _load_workflow("release-publish.yml")["jobs"]["publish"]
+    assert job["strategy"]["fail-fast"] == "false"
+    assert set(job["strategy"]["matrix"]["package"]) == {"sdk", "extensions"}
+    (upload,) = [
+        step
+        for step in job["steps"]
+        if "gh-action-pypi-publish" in step.get("uses", "")
+    ]
+    assert upload["with"]["packages-dir"] == "publish/${{ matrix.package }}/"
+
+
 def test_publisher_resume_requires_main() -> None:
     assert _eligible_jobs("release-publish.yml", "workflow_dispatch") == {"publish"}
     assert not _eligible_jobs(
