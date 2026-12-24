@@ -6,10 +6,10 @@ package supplies official tasks, robot presets, models, solver adapters, sensor
 presets, and benchmarks. Both packages use the same release version.
 
 > [!NOTE]
-> The split applies to this checkout and releases that publish both packages.
-> Version 0.3.3 still bundles the official features. Until the first paired
-> release, use the [source instructions](#install-from-source) for the new CLI
-> and package layout.
+> Starting with 0.4.0, `pip install embodichain` installs the SDK alone.
+> To keep the official features bundled in 0.3.3, upgrade with
+> `embodichain[extensions]`. See the [installation options](#local-installation)
+> for package indexes and commands.
 
 ## Licensing before installation
 
@@ -70,7 +70,7 @@ Python version. The core SDK installs Torch and torchvision independently.
 
 | Python | LeRobot | Hugging Face Hub | Torch / torchvision / TorchCodec | TensorDict |
 | --- | --- | --- | --- | --- |
-| 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.7.x / 0.22.x / 0.10.x | >=0.13, <0.15 |
+| 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.10.x / 0.25.x / 0.10.x | >=0.13, <0.15 |
 | 3.12 | 0.7.1, including training/dataset dependencies | >=1.6, <2 | 2.11.x / 0.26.x / >=0.11.1, <0.12 | >=0.15.3, <0.16 |
 
 TorchCodec must match the Torch binary interface. LeRobot's wider
