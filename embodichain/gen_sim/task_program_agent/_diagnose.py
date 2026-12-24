@@ -1020,7 +1020,7 @@ def run_diagnosis_sandboxed(
     stats: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], int, float]:
     """Run ``run_diagnosis_in_process`` inside an offline GPU bubblewrap sandbox."""
-    from ._evaluator import _sim_rw_binds
+    from ._evaluator import _sim_data_overlay_args, _sim_rw_binds
     from ._workspace import HARNESS_REPO_RELPATH
 
     effective_masked = tuple(
@@ -1043,35 +1043,38 @@ def run_diagnosis_sandboxed(
         "sys.exit(0 if rep.get('success') else 2)"
     )
 
-    cmd = sandbox(
-        work_dir,
-        gpu=True,
-        python=python_env,
-        pythonpath=EVAL_GPU_PYTHONPATH,
-        ro_binds=(
-            (repo_root.resolve(), "/src"),
-            (data_root.resolve(), "/data"),
-            *extra_ro_binds,
-        ),
-        rw_binds=_sim_rw_binds(
-            cache_dir,
-            data_root,
-            extra=((out_json_host.parent, out_mount), *extra_rw_binds),
-        ),
-        masked_paths=effective_masked,
-    ) + [
-        "--",
-        "/opt/py/bin/python",
-        "-B",
-        "-c",
-        inner_script,
-        selector_in_sandbox,
-        str(seed),
-        device,
-        renderer,
-        "1" if disable_sensor else "0",
-        f"{out_mount}/{out_json_host.name}",
-    ]
+    cmd = (
+        sandbox(
+            work_dir,
+            gpu=True,
+            python=python_env,
+            pythonpath=EVAL_GPU_PYTHONPATH,
+            ro_binds=(
+                (repo_root.resolve(), "/src"),
+                *extra_ro_binds,
+            ),
+            rw_binds=_sim_rw_binds(
+                cache_dir,
+                data_root,
+                extra=((out_json_host.parent, out_mount), *extra_rw_binds),
+            ),
+            masked_paths=effective_masked,
+        )
+        + _sim_data_overlay_args(data_root, cache_dir)
+        + [
+            "--",
+            "/opt/py/bin/python",
+            "-B",
+            "-c",
+            inner_script,
+            selector_in_sandbox,
+            str(seed),
+            device,
+            renderer,
+            "1" if disable_sensor else "0",
+            f"{out_mount}/{out_json_host.name}",
+        ]
+    )
 
     shared_stats = stats if stats is not None else {}
 
