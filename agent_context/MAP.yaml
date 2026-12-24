@@ -465,26 +465,30 @@ topics:
   status: active
 - id: neural-dynamics
   title: Neural Dynamics Models and Training
-  aliases: [neural dynamics, neural robot dynamics, NeRD, RigidFormer, WorldParticle, 神经动力学, 动力学模型训练, NeRD 示例, RigidFormer 示例]
+  aliases: [neural dynamics, neural robot dynamics, NeRD, Newton Neural, RigidFormer, WorldParticle, 神经动力学, 动力学模型训练, NeRD 示例, RigidFormer 示例]
   keywords: [NeRDStateCodec, NeRDModel, NeRDGeometry, NeRDState, NeRDTransition, NeRDModelEnv, DynamicsGenerationCfg,
     DynamicsShardWriter, DynamicsWindowDataset, DynamicsTrainer, embodichain.extensions.models,
-    learning/nerd, nerd reference assets, RigidFormerModel, MOViSequenceSource, build_rigidformer_trainer,
+    learning/nerd, nerd reference assets, NewtonNeuralProvider, newton_neural, learning/newton_neural, ContactInputProbes, ContactInputSet,
+    RigidFormerModel, MOViSequenceSource, build_rigidformer_trainer,
     WorldParticleModel, WorldParticleProvider, learning/worldparticle, 官方训练精度对比]
   paths: [topics/neural-dynamics/neural-dynamics.md]
   source_of_truth:
   - extensions/src/embodichain/extensions/models/dynamics/nerd/
   - extensions/src/embodichain/extensions/solvers/physics/nerd/
+  - extensions/src/embodichain/extensions/solvers/physics/newton_neural/
   - examples/learning/nerd/__main__.py
   - examples/learning/nerd/_resources.py
   - examples/learning/nerd/_support/
   - examples/learning/nerd/configs/
+  - examples/learning/newton_neural/
   - extensions/src/embodichain/extensions/models/dynamics/rigidformer/
   - examples/learning/rigidformer/
   - extensions/src/embodichain/extensions/models/dynamics/worldparticle/
   - extensions/src/embodichain/extensions/solvers/physics/worldparticle/
   - examples/learning/worldparticle/
-  watch_paths: [extensions/src/embodichain/extensions/models/, examples/learning/nerd/, docs/source/api_reference/model_catalogs.rst,
-    docs/source/api_reference/model_rigidformer.rst]
+  watch_paths: [extensions/src/embodichain/extensions/models/, examples/learning/nerd/, examples/learning/newton_neural/,
+    tests/sim/test_newton_neural.py, scripts/benchmark/rl/locomotion_ppo.py,
+    docs/source/api_reference/model_catalogs.rst, docs/source/api_reference/model_rigidformer.rst]
   user_docs:
   - docs/source/resources/models/neural_dynamics/
   - docs/source/guides/neural_dynamics.md

@@ -10,6 +10,7 @@ simulator. Its example handles the required data, assets and weights.
 | Model | Inputs | Prediction | Example |
 | --- | --- | --- | --- |
 | [NeRD](nerd.md) | History of robot states, joint efforts and contacts when present | State change decoded into the next articulated state | [Cartpole and Ant](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/nerd) |
+| [Newton Neural](newton_neural.md) | Upstream `newton-neural` state-increment checkpoints (`FlashNeRD` with `ContactInputProbes` or `ContactInputSet`) | Next articulated state via native `SolverNeRD` inside DexSim | [Reference domains and ANYmal-C PPO benchmark](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/newton_neural) |
 | [RWM](rwm.md) | Current robot state, control and optional physical context | Next robot state at a fixed control period | [Controlled fitting and replay](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/rwm) |
 | [LeWM](lewm.md) | RGB history and actions grouped into model steps | Future visual embeddings for image-goal planning | [OGBench Cube](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/lewm/cube) |
 | [RigidFormer](rigidformer.md) | Point-cloud history, reference geometry, anchors, physical properties and step size | Future geometry of interacting rigid objects in free rollout | [MOVi rigid bodies](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/rigidformer) |
@@ -19,6 +20,7 @@ simulator. Its example handles the required data, assets and weights.
 :hidden:
 
 nerd
+newton_neural
 rwm
 lewm
 rigidformer
@@ -30,6 +32,7 @@ worldparticle
 | Model | Architecture and gradients | Runtime |
 | --- | --- | --- |
 | NeRD | Causal Transformer over history. The network and physical codec retain input gradients. | PyTorch on CPU or CUDA. Reference online forward kinematics uses Newton/Warp. |
+| Newton Neural | Upstream `newton-neural` `FlashNeRD` (`PredictionStateIncrement` + `SystemArticulation`) wrapped by `NewtonNeuralProvider`. | Optional `newton-neural` package (Python 3.12+, `torch>=2.11`), `fp32`/`tf32`/`fp16`/`bf16`, `torch.compile`, and DexSim outer CUDA Graph capture. |
 | RWM | MLP with frame-local state integration. State and action gradients propagate through multiple steps. | PyTorch on CPU or CUDA. |
 | LeWM | Vision Transformer and action-conditioned latent predictor. The rollout is differentiable and the CEM planner samples actions. | PyTorch on CPU or CUDA. The Cube example uses DexUni and native RGB. |
 | RigidFormer | Object-level attention and anchor acceleration prediction. `forward()` trains parameters and `rollout()` runs inference without autograd. | Geometry prediction needs CUDA and the `rigidformer` extra. |
@@ -47,7 +50,7 @@ NeRD, RWM, LeWM and RigidFormer provide installable factories for the common
 | LeWM | `embodichain.extensions.models.dynamics.lewm.sl_recipe:build_lewm_trainer` |
 | RigidFormer | `embodichain.extensions.models.dynamics.rigidformer.sl_recipe:build_rigidformer_trainer` |
 
-WorldParticle currently has no shared-SL recipe, learning-env or APG entry point.
+WorldParticle and Newton Neural currently have no shared-SL recipe; Newton Neural uses upstream `newton-neural` recording and `LossOneStep` training directly in its example.
 
 After following a model guide to prepare its data and recipe, use the same
 entry point for training and recovery:

@@ -22,6 +22,8 @@ World-model naming does not introduce a parallel `world_models` domain.
 | Online canonical state/history, injected FK/contact geometry and prediction | Model package `transition.py`, `geometry.py` |
 | Lightweight Cartpole/Ant learning factories | Example `_support/{_cartpole_env,_ant_env,_model_env,_model_factory}.py` |
 | Optional native Provider, indices and physics admission | `extensions/src/embodichain/extensions/solvers/physics/nerd/` |
+| Optional upstream `newton-neural` native Provider (`newton_neural` entry point) | `extensions/src/embodichain/extensions/solvers/physics/newton_neural/provider.py` |
+| Upstream `newton-neural` record/train/audit and ANYmal-C PPO benchmark example | `examples/learning/newton_neural/`; `embodichain run-example learning/newton_neural` |
 | Committed HDF5 shards and bounded windows | Model package `data.py`, private `_resident.py` |
 | Encoding, frozen moments and offline errors | Model package `integration.py` |
 | Objective and common trainer factory | Model package `supervised.py`, `sl_recipe.py` |
@@ -118,6 +120,37 @@ coupling, native contact reports or CUDA Graph capture. Keep its learning-env
 adapter deferred until an actual differentiable training contract is qualified.
 Preparation and four forward demonstrations belong to
 `examples/learning/worldparticle`; weights, data and native wheels stay external.
+
+## Upstream Newton Neural native solver
+
+`extensions/src/embodichain/extensions/solvers/physics/newton_neural/provider.py`
+registers the optional `newton_neural` entry point under `dexsim.newton_solvers`
+in `extensions/pyproject.toml`. `NewtonNeuralProvider` imports `newton_neural`
+lazily during `register_custom_attributes()` so core SDK installs and solver
+discovery never require `newton-neural` (which needs Python 3.12+ and
+`torch>=2.11`).
+
+The provider admits upstream `PredictionStateIncrement` + `SystemArticulation`
+checkpoints (`FlashNeRD`) in inference-only rigid scenes where all dynamic
+bodies belong to the bound articulation. It declares the checkpoint's exact
+`supported_control_fields`, supports contact-free and `ContactInputProbes`
+checkpoints with `collision_cfg=None`, and enforces an active unreduced
+external Newton collision pipeline (`contacts.rigid_contact_max > 0` and not
+`rigid_contact_body_pair_reduced`) when `contact_input.reads_contacts`
+(`ContactInputSet`). It declares `cuda_graph=True` and supplies DexSim's
+`preserve_state` callback via `solver.stepper.export_history()` / in-place
+`import_history()` so outer `NewtonPhysicsCfg.use_cuda_graph=True` capture
+works without corrupting recurrent history; `close()` deterministically clears
+`SolverNeRD._work` CUDA graph caches on teardown.
+
+`examples/learning/newton_neural/` owns reference Cartpole/Ant recording,
+training (`LossOneStep` + `CosineAnnealingLR`), auditing, and the isolated
+`ANYmalCFlatNeuralBench-v1` throughput benchmark (using an analytic plane
+ground-contact kernel without modifying `ANYmalCFlatRL-v1`). The
+[Newton Neural guide](../../../docs/source/resources/models/neural_dynamics/newton_neural.md)
+and [benchmark results](../../../examples/learning/newton_neural/RESULTS.md)
+record verified RTX 5090 throughput, VRAM, contact parity, and the remaining
+Phase 3 policy-transfer boundary.
 
 ## Resource and physical identity
 

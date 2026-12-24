@@ -423,6 +423,30 @@ establish a learning-env or functional-gradient contract.
 .. autoclass:: embodichain.extensions.solvers.physics.worldparticle.provider.WorldParticleProvider
 
 
+Optional native Newton Neural deployment
+----------------------------------------
+
+The :doc:`Newton Neural guide </resources/models/neural_dynamics/newton_neural>`
+documents optional upstream ``newton-neural`` state-increment checkpoints,
+``ContactInputProbes`` and ``ContactInputSet`` admission, DexSim outer CUDA
+Graph capture, and the ANYmal-C locomotion throughput benchmark.
+
+The Provider adapts upstream ``SolverNeRD`` into DexSim's Newton solver
+extension lifecycle without adding ``newton-neural`` to core SDK dependencies.
+It loads checkpoints lazily, declares the checkpoint's exact control channels,
+preserves recurrent history in place during outer CUDA Graph warmup, and
+releases cached CUDA graphs deterministically on teardown.
+
+.. currentmodule:: embodichain.extensions.solvers.physics.newton_neural.provider
+
+.. autosummary::
+
+   NewtonNeuralProvider
+
+.. autoclass:: NewtonNeuralProvider
+   :members: register_custom_attributes, create
+
+
 LeWM visual dynamics
 --------------------
 

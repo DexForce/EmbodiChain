@@ -1,0 +1,116 @@
+# Newton Neural Solver Integration (`newton_neural`)
+
+This example integrates the optional upstream [`newton-physics/newton-neural`](https://github.com/newton-physics/newton-neural) package into EmbodiChain's Newton backend through the `dexsim.newton_solvers` entry point `newton_neural` (`NewtonNeuralProvider`).
+
+Core `embodichain` and `embodichain-extensions` do **not** require `newton-neural` at install or solver-discovery time.
+
+## Prerequisites
+
+Upstream `newton-neural` (`0.1.0+`) requires **Python 3.12+** and **`torch >= 2.11`**.
+
+```bash
+python -m pip install -e . -e ./extensions
+python -m pip install --no-deps newton-neural
+```
+
+*(Install `--no-deps` when you already run EmbodiChain's pinned `dexsim-engine` / `newton` / `warp-lang` / `torch` stack, or `pip install newton-neural` in a clean Python 3.12 CUDA environment.)*
+
+## Native Solver Configuration
+
+Select `solver_type: newton_neural` in `NewtonPhysicsCfg.solver_cfg`.
+
+### Recommended Flat-Ground Configuration (`ContactInputProbes` + `fp16` + Outer CUDA Graph)
+
+`ContactInputProbes` computes analytic foot-to-ground probe features directly inside `SolverNeRD` without an external Newton collision pipeline (`collision_cfg: null`) and runs cleanly inside DexSim's outer CUDA Graph (`use_cuda_graph: true`):
+
+```yaml
+physics: newton
+physics_config:
+  physics_dt: 0.02
+  num_substeps: 1
+  use_cuda_graph: true
+  collision_cfg: null
+  solver_cfg:
+    solver_type: newton_neural
+    options:
+      checkpoint: /path/to/anymal_c_probes.pt
+      precision: fp16      # fp32 | tf32 | fp16 | bf16
+      compile: true
+      use_cuda_graph: false # let DexSim own the outer CUDA Graph
+```
+
+### General Contact-Set Configuration (`ContactInputSet`)
+
+Checkpoints built with `ContactInputSet` read Newton's rigid contact buffers and require an active external collision pipeline without body-pair contact reduction (`reduce_contacts: false`):
+
+```yaml
+physics: newton
+physics_config:
+  physics_dt: 0.02
+  num_substeps: 1
+  use_cuda_graph: false
+  collision_cfg:
+    broad_phase: explicit
+    reduce_contacts: false
+  solver_cfg:
+    solver_type: newton_neural
+    options:
+      checkpoint: /path/to/model.pt
+      precision: tf32
+      compile: true
+      use_cuda_graph: true
+```
+
+`NewtonNeuralProvider` validates at scene creation that:
+- `checkpoint` is a `PredictionStateIncrement` + `SystemArticulation` model;
+- the scene is rigid and in inference mode (`requires_grad=False`, `particle_count=0`);
+- `frame_dt` matches the Newton solver substep `dt`;
+- all dynamic bodies in the scene belong to the bound articulation;
+- any `embodichain_physics_sha256` stored in checkpoint metadata matches the finalized scene;
+- `ContactInputSet` checkpoints receive an active unreduced collision pipeline (`rigid_contact_max > 0` and `rigid_contact_body_pair_reduced == False`).
+
+## Workflows
+
+### 1. Reference Domains (Cartpole / Ant)
+
+Record trajectories from Newton Featherstone, train an upstream `FlashNeRD` checkpoint (`LossOneStep(noise=0.1)` + `CosineAnnealingLR`), and audit open-loop and live native stepping (including `fp16`, `torch.compile`, and DexSim outer CUDA Graph capture):
+
+```bash
+embodichain run-example learning/newton_neural record \
+  --robot cartpole --worlds 64 --frames 256 --output outputs/newton_neural/cartpole
+
+embodichain run-example learning/newton_neural train \
+  --updates 2000 --batch-size 256 --output outputs/newton_neural/cartpole
+
+embodichain run-example learning/newton_neural audit \
+  --worlds 16 --precision fp16 --compile --outer-cuda-graph \
+  --output outputs/newton_neural/cartpole
+```
+
+Pass `--robot ant` for free-base Ant with `ContactInputSet` and `--legacy-checkpoint /path/to/nerd/export` to compare against EmbodiChain's legacy `nerd` provider when physics signatures match.
+
+### 2. ANYmal-C Flat-Ground PPO Throughput Benchmark
+
+Compare official DexUni (`ANYmalCFlatRL-v1`, 4 × 5 ms substeps) against the isolated example-local neural benchmark environment (`ANYmalCFlatNeuralBench-v1`, 1 × 20 ms `SolverNeRD` step + exact Warp analytic plane contact kernel) using alternating multi-repeat PPO updates:
+
+```bash
+# Reset-matched early-training regime (lightweight 300-update ContactInputProbes checkpoint):
+embodichain run-example learning/newton_neural anymal-bench \
+  --envs 4096 --steps 24 --warmup 3 --updates 50 --repeats 3 \
+  --contact-mode probes --precision fp16 --train-updates 300 \
+  --output outputs/newton_neural/anymal_bench_matched
+
+# Low-reset steady-state throughput envelope (normalized architecture checkpoint):
+embodichain run-example learning/newton_neural anymal-bench \
+  --envs 4096 --steps 24 --warmup 3 --updates 50 --repeats 3 \
+  --contact-mode probes --precision fp16 \
+  --output outputs/newton_neural/anymal_bench_steady
+
+# ContactInputSet + tf32 + inner CUDA Graph comparison:
+embodichain run-example learning/newton_neural anymal-bench \
+  --envs 4096 --steps 24 --warmup 3 --updates 30 --repeats 1 \
+  --contact-mode set --precision tf32 --inner-cuda-graph \
+  --output outputs/newton_neural/anymal_bench_set
+```
+
+See [RESULTS.md](RESULTS.md) for verified RTX 5090 measurements, profiler breakdowns, analytic contact parity, and the Phase 3 policy-transfer roadmap.
