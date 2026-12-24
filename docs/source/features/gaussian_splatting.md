@@ -186,16 +186,19 @@ For inverse graphics, camera calibration, or appearance/pose alignment directly
 from rendered pixels, bind physics-free `VisualObject` Gaussian targets (or
 pass `targets=()` for camera-only optimization) under `approach="splatting"`:
 
-- `SimulationManager.bind_gaussian_capture(targets, ...)`: returns a CUDA
-  autograd binding supporting gradients through camera intrinsics (`K`),
-  extrinsics (`world_to_optical`), 6-DoF object poses (`object_to_world`),
+- `SimulationManager.bind_gaussian_capture(targets, ...)`: returns a managed
+  `GaussianCaptureBinding` supporting CUDA autograd through camera intrinsics
+  (`K`), extrinsics (`world_to_optical`), 6-DoF object poses (`object_to_world`),
   local transforms (`visual_to_object`), `object_scale`, `color_gain`,
   `opacity_gain`, `sh`, and `opacities` (with optional
-  `capture_memory_limit_bytes` budgeting).
-- `SimulationManager.bind_gaussian_poses(targets, ...)`: convenience pose-fitting
-  binding whose `apply_object_poses(...)` writes fitted detached transforms back
-  to the managed `VisualObject` and synchronizes native render state for
-  subsequent frames.
+  `capture_memory_limit_bytes` budgeting). Accepts EmbodiChain `VisualObject`
+  instances/UIDs and `GaussianCameras` (constructed via
+  `GaussianCameras.from_look_at(...)` or directly from a prepared `Camera`
+  sensor via `GaussianCameras.from_camera(cam)`).
+- `SimulationManager.bind_gaussian_poses(targets, ...)`: returns a managed
+  `GaussianPoseBinding` whose `apply_object_poses(...)` writes fitted detached
+  transforms back to the owning `VisualObject` and synchronizes native render
+  state for subsequent frames.
 
 ![Differentiable CUDA 3DGS joint 6-DoF pose and RGB color-gain fitting convergence](../_static/gaussian_splatting/panel_differentiable_fitting.webp)
 
@@ -206,30 +209,35 @@ rotation error from `31.6°` to `0.00°` while recovering the true RGB color gai
 
 ```python
 import torch
-from dexsim.render.gaussian import (
+from embodichain.lab.sim.diff import (
     GaussianAttributeOverride,
     GaussianCameras,
-    GaussianCaptureInputs,
     se3_exp,
 )
 
 binding = sim.bind_gaussian_capture([visual_obj])
-target_path = binding.layout.paths[0]
+cameras = GaussianCameras.from_look_at(
+    K=intrinsics,
+    eye=[(0.0, -1.25, 0.65), (0.95, -0.85, 0.95)],
+    target=[(0.0, 0.0, 0.55), (0.0, 0.0, 0.55)],
+    width=320,
+    height=240,
+)  # or GaussianCameras.from_camera(camera_sensor)
 base_pose = binding.initial_object_to_world(device="cuda").detach().clone()
 
 twist = torch.zeros((1, 6), device="cuda", requires_grad=True)
-color_gain = torch.tensor([[0.6, 1.3, 0.7]], device="cuda", requires_grad=True)
+color_gain = torch.tensor([0.6, 1.3, 0.7], device="cuda", requires_grad=True)
 optimizer = torch.optim.Adam([twist, color_gain], lr=0.05)
 
 for _ in range(120):
     optimizer.zero_grad()
     pose = se3_exp(twist) @ base_pose
     cap = binding.capture(
-        GaussianCaptureInputs(
-            cameras=cameras,  # calibrated GaussianCameras(K, world_to_optical, ...)
-            object_to_world=pose,
-            overrides={target_path: GaussianAttributeOverride(color_gain=color_gain)},
-        )
+        cameras=cameras,
+        object_to_world=pose,
+        attributes=(
+            GaussianAttributeOverride(target=visual_obj, color_gain=color_gain),
+        ),
     )
     loss = (cap.rgb - target_rgb).abs().mean()
     loss.backward()
@@ -377,4 +385,5 @@ python examples/sim/gaussian_scenes.py --scene garden
   kinematics and dynamics, and {doc}`/tutorial/data/camera` for RGB-D camera
   setup.
 - **API Reference**: {doc}`/api_reference/embodichain/embodichain.lab.sim.cfg`
-  (`GaussianRenderCfg`, `GaussianSplatCfg`, `VisualElementCfg`, `RenderCfg`).
+  (`GaussianRenderCfg`, `GaussianSplatCfg`, `VisualElementCfg`, `RenderCfg`) and
+  {doc}`/api_reference/public_api` (`embodichain.lab.sim.diff.gaussian_capture`).

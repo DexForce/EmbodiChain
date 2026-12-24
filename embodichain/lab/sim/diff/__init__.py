@@ -13,11 +13,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-"""Differentiable Newton kinematics for EmbodiChain.
+"""Differentiable simulation interfaces for EmbodiChain.
 
-Bridges task-defined Warp kinematics into PyTorch autograd and exposes a
-:class:`tape_context` manager for advanced users composing their own kernels.
-The package does not advance the Newton dynamics solver.
+Exposes task-defined Newton kinematics Warp bridges (:class:`NewtonStepFunc`,
+:class:`tape_context`), the read-only :class:`DifferentiableDynamicsView` for
+DexUni rigid-body dynamics, and the managed differentiable CUDA 3D Gaussian
+Splatting capture API (:class:`GaussianCameras`, :class:`GaussianCaptureInputs`,
+:class:`GaussianAttributeOverride`, :class:`GaussianCaptureBinding`,
+:class:`GaussianPoseBinding`, :func:`se3_exp`).
 """
 
 from __future__ import annotations
@@ -27,9 +30,23 @@ from .bridge import (
     tape_context,
 )
 from .dynamics_view import DifferentiableDynamicsView
+from .gaussian_capture import (
+    GaussianAttributeOverride,
+    GaussianCameras,
+    GaussianCaptureBinding,
+    GaussianCaptureInputs,
+    GaussianPoseBinding,
+    se3_exp,
+)
 
 __all__ = [
     "DifferentiableDynamicsView",
+    "GaussianAttributeOverride",
+    "GaussianCameras",
+    "GaussianCaptureBinding",
+    "GaussianCaptureInputs",
+    "GaussianPoseBinding",
     "NewtonStepFunc",
+    "se3_exp",
     "tape_context",
 ]

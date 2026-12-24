@@ -242,158 +242,11 @@ def _initialize_warp_runtime(physics_cfg: PhysicsBackendCfg) -> None:
         wp.init()
 
 
-def _invert_rigid_transform(matrix: np.ndarray) -> np.ndarray:
-    """Return the exact float64 SE(3) inverse of a 4x4 rigid transform."""
-    mat = np.asarray(matrix, dtype=np.float64)
-    rot_t = mat[:3, :3].T
-    inv = np.eye(4, dtype=np.float64)
-    inv[:3, :3] = rot_t
-    inv[:3, 3] = -(rot_t @ mat[:3, 3])
-    return inv
-
-
-def _orthonormalize_rigid(matrix: np.ndarray) -> np.ndarray:
-    """Project a 4x4 rigid transform onto SO(3) x R^3 to avoid float32 drift."""
-    mat = np.asarray(matrix, dtype=np.float64)
-    u, _, vt = np.linalg.svd(mat[:3, :3])
-    rot = u @ vt
-    if np.linalg.det(rot) < 0.0:
-        u[:, -1] *= -1.0
-        rot = u @ vt
-    out = np.eye(4, dtype=np.float64)
-    out[:3, :3] = rot
-    out[:3, 3] = mat[:3, 3]
-    return out
-
-
-@dataclass(frozen=True)
-class _GaussianTargetRecord:
-    """Resolved native Gaussian capture handle paired with its managed owner."""
-
-    handle: Any
-    visual: VisualObject | None = None
-    env_id: int | None = None
-    element_index: int | None = None
-
-
-class _ManagedGaussianPoseBinding:
-    """Wrap DexSim's GaussianPoseBinding so fitted poses persist in EmbodiChain.
-
-    Delegates differentiable capture, layout, capability, and snapshot APIs to
-    the underlying native binding, while ``apply_object_poses(...)`` updates
-    the owning :class:`VisualObject` (or per-element transform on multi-element
-    visual objects) and synchronizes render state so subsequent renders do not
-    overwrite fitted transforms.
-    """
-
-    def __init__(
-        self,
-        sim: SimulationManager,
-        binding: Any,
-        records: tuple[_GaussianTargetRecord, ...],
-    ) -> None:
-        self._sim = sim
-        self._binding = binding
-        self._records = records
-
-    @property
-    def native_binding(self) -> Any:
-        """Return the underlying DexSim ``GaussianPoseBinding`` instance."""
-        return self._binding
-
-    def apply_object_poses(self, world_poses: Any) -> Any:
-        """Publish detached fitted world poses and sync managed EmbodiChain owners."""
-        receipt = self._binding.apply_object_poses(world_poses)
-        raw_poses = getattr(receipt, "world_poses", None)
-        if raw_poses is None:
-            if hasattr(world_poses, "detach"):
-                raw_poses = world_poses.detach().cpu().numpy()
-            else:
-                raw_poses = world_poses
-        matrices = np.asarray(raw_poses, dtype=np.float64)
-        if matrices.ndim == 2:
-            matrices = matrices[None, :, :]
-
-        scene = self._sim._spawn_scene.builder.result
-        arena_names = getattr(self._sim._spawn_scene, "arena_names", ())
-        owner_updates: dict[int, tuple[VisualObject, list[tuple[int, np.ndarray]]]] = {}
-        updated_managed = False
-
-        def _queue_owner_update(
-            visual: VisualObject, env_id: int, matrix: np.ndarray
-        ) -> None:
-            key = id(visual)
-            if key not in owner_updates:
-                owner_updates[key] = (visual, [])
-            owner_updates[key][1].append((env_id, matrix))
-
-        for idx, rec in enumerate(self._records):
-            if rec.visual is None or rec.env_id is None:
-                continue
-            updated_managed = True
-            if scene is not None and rec.env_id < len(arena_names):
-                arena_root = np.asarray(
-                    scene.get_arena(arena_names[rec.env_id])
-                    .get_root_node()
-                    .get_world_pose(),
-                    dtype=np.float64,
-                )
-            else:
-                arena_root = np.eye(4, dtype=np.float64)
-            arena_local = _invert_rigid_transform(arena_root) @ matrices[idx]
-            if rec.element_index is None:
-                _queue_owner_update(
-                    rec.visual, rec.env_id, _orthonormalize_rigid(arena_local)
-                )
-                continue
-            visual_binding = getattr(rec.visual, "_visual_binding", None)
-            if visual_binding is None:
-                _queue_owner_update(
-                    rec.visual, rec.env_id, _orthonormalize_rigid(arena_local)
-                )
-                continue
-            if len(visual_binding.elements) == 1:
-                elem_local = visual_binding.get_gaussian_local_pose(
-                    rec.element_index, rec.env_id
-                ).astype(np.float64)
-                owner_local = arena_local @ _invert_rigid_transform(elem_local)
-                _queue_owner_update(
-                    rec.visual, rec.env_id, _orthonormalize_rigid(owner_local)
-                )
-            else:
-                owner_local = (
-                    rec.visual.get_local_pose(to_matrix=True, env_ids=[rec.env_id])[0]
-                    .detach()
-                    .cpu()
-                    .numpy()
-                    .astype(np.float64)
-                )
-                elem_local = _orthonormalize_rigid(
-                    _invert_rigid_transform(owner_local) @ arena_local
-                )
-                visual_binding.set_gaussian_local_pose(
-                    rec.element_index, rec.env_id, elem_local
-                )
-
-        for visual, entries in owner_updates.values():
-            env_ids = [env for env, _ in entries]
-            pose_tensor = torch.as_tensor(
-                np.stack([mat for _, mat in entries], axis=0),
-                dtype=torch.float32,
-                device=visual.device,
-            )
-            visual.set_local_pose(pose_tensor, env_ids=env_ids)
-
-        if updated_managed:
-            self._sim.sync_render_state()
-        return receipt
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._binding, name)
-
-    def __repr__(self) -> str:
-        return f"_ManagedGaussianPoseBinding({self._binding!r})"
-
+from embodichain.lab.sim.diff.gaussian_capture import (
+    GaussianCaptureBinding,
+    GaussianPoseBinding,
+    _GaussianTargetRecord,
+)
 
 # Deformable objects are Newton particle sets. The Default implementation is
 # deliberately absent so stale soft/cloth configurations fail at declaration.
@@ -2955,13 +2808,15 @@ class SimulationManager:
         *,
         env_ids: Sequence[int] | None = None,
         element_id: str | None = None,
-    ) -> Any:
+    ) -> GaussianCaptureBinding:
         """Bind Gaussian visuals (or cameras only) for differentiable CUDA capture.
 
-        Wraps DexSim's ``Scene.bind_gaussian_capture()`` so callers can
-        pass EmbodiChain :class:`VisualObject` facades (or their UIDs) directly
-        instead of looking up internal native handles. Synchronizes staged
-        visual transforms before creating the binding.
+        Returns a managed :class:`~embodichain.lab.sim.diff.GaussianCaptureBinding`
+        so callers can pass EmbodiChain :class:`VisualObject` facades (or UIDs),
+        :class:`~embodichain.lab.sim.diff.GaussianCameras` / :class:`Camera`
+        sensors, and :class:`~embodichain.lab.sim.diff.GaussianAttributeOverride`
+        entries without importing DexSim internals. Synchronizes staged visual
+        transforms before creating the binding.
 
         .. attention::
             Differentiable capture requires a supporting DexSim build with CUDA PyTorch and
@@ -2978,9 +2833,9 @@ class SimulationManager:
                 owns multiple Gaussian elements.
 
         Returns:
-            DexSim ``GaussianCaptureBinding`` supporting ``capture(...)``,
-            ``snapshot()``, ``layout``, ``capabilities``, and
-            ``initial_object_to_world(...)``.
+            Managed :class:`~embodichain.lab.sim.diff.GaussianCaptureBinding`
+            supporting ``capture(...)``, ``snapshot()``, ``layout``,
+            ``capabilities``, and ``initial_object_to_world(...)``.
 
         Raises:
             RuntimeError: If the scene is unprepared or Gaussian rendering is disabled.
@@ -3007,10 +2862,11 @@ class SimulationManager:
                 "Differentiable Gaussian capture currently requires approach='splatting'."
             )
         self.sync_render_state()
-        resolved = self._resolve_gaussian_capture_targets(
+        records = self._resolve_gaussian_capture_records(
             targets, env_ids=env_ids, element_id=element_id
         )
-        return binder(resolved)
+        native_binding = binder(tuple(rec.handle for rec in records))
+        return GaussianCaptureBinding(self, native_binding, records)
 
     def bind_gaussian_poses(
         self,
@@ -3018,7 +2874,7 @@ class SimulationManager:
         *,
         env_ids: Sequence[int] | None = None,
         element_id: str | None = None,
-    ) -> Any:
+    ) -> GaussianPoseBinding:
         """Bind Gaussian-only visual roots for differentiable pose fitting.
 
         Wraps DexSim's ``Scene.bind_gaussian_poses()``. Use the returned
@@ -3039,7 +2895,8 @@ class SimulationManager:
                 owns multiple Gaussian elements.
 
         Returns:
-            Managed wrapper around DexSim's ``GaussianPoseBinding`` instance.
+            Managed :class:`~embodichain.lab.sim.diff.GaussianPoseBinding`
+            instance.
 
         Raises:
             RuntimeError: If the scene is unprepared or Gaussian rendering is disabled.
@@ -3072,7 +2929,7 @@ class SimulationManager:
         if not records:
             raise ValueError("bind_gaussian_poses() requires at least one target.")
         native_binding = binder(tuple(rec.handle for rec in records))
-        return _ManagedGaussianPoseBinding(self, native_binding, records)
+        return GaussianPoseBinding(self, native_binding, records)
 
     def update(
         self,

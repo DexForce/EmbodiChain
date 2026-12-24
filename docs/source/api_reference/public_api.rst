@@ -4051,16 +4051,23 @@ embodichain.lab.sim.atomic_skills.transports
 embodichain.lab.sim.diff
 ------------------------
 
-Public bridge from task-defined Newton kinematics and Warp tapes into PyTorch
-autograd, plus the read-only :class:`DifferentiableDynamicsView` handle for
-indexing and reading DexUni differentiable rigid-body state.
+Public differentiable simulation interfaces: Newton kinematics Warp bridges,
+the read-only :class:`DifferentiableDynamicsView` handle for DexUni rigid-body
+dynamics, and the managed CUDA 3D Gaussian Splatting differentiable capture
+API.
 
 .. currentmodule:: embodichain.lab.sim.diff
 
 .. autosummary::
 
    DifferentiableDynamicsView
+   GaussianAttributeOverride
+   GaussianCameras
+   GaussianCaptureBinding
+   GaussianCaptureInputs
+   GaussianPoseBinding
    NewtonStepFunc
+   se3_exp
    tape_context
 
 embodichain.lab.sim.diff.bridge
@@ -4088,6 +4095,43 @@ and CUDA-Graph compatibility.
 
 .. autoclass:: DifferentiableDynamicsView
    :members:
+
+embodichain.lab.sim.diff.gaussian_capture
+-----------------------------------------
+
+Public EmbodiChain wrappers for differentiable CUDA 3D Gaussian Splatting
+capture and pose/appearance fitting. Accepts EmbodiChain
+:class:`~embodichain.lab.sim.sensors.Camera` sensors, environment indices, and
+:class:`~embodichain.lab.sim.objects.VisualObject` targets without exposing
+internal DexSim capture types or private scene arena names.
+
+.. currentmodule:: embodichain.lab.sim.diff.gaussian_capture
+
+.. autosummary::
+
+   GaussianAttributeOverride
+   GaussianCameras
+   GaussianCaptureBinding
+   GaussianCaptureInputs
+   GaussianPoseBinding
+   se3_exp
+
+.. autoclass:: GaussianCameras
+   :members:
+
+.. autoclass:: GaussianAttributeOverride
+   :members:
+
+.. autoclass:: GaussianCaptureInputs
+   :members:
+
+.. autoclass:: GaussianCaptureBinding
+   :members:
+
+.. autoclass:: GaussianPoseBinding
+   :members:
+
+.. autofunction:: se3_exp
 
 embodichain.lab.sim.cfg.source
 -------------------------------

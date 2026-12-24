@@ -1475,7 +1475,8 @@ def test_bind_gaussian_capture_resolves_visual_object_and_rejects_invalid_target
     )
     sim.sync_render_state = MagicMock()
 
-    assert sim.bind_gaussian_capture(["scan"]) == "capture-binding"
+    capture_binding = sim.bind_gaussian_capture(["scan"])
+    assert capture_binding.native_binding == "capture-binding"
     scene.bind_gaussian_capture.assert_called_once_with((sentinel_handle,))
     pose_binding = sim.bind_gaussian_poses([visual])
     assert pose_binding.native_binding == "pose-binding"
@@ -1830,3 +1831,163 @@ def test_file_appearance_camera_mask_matches_logical_foreground(tmp_path):
         torch.testing.assert_close(owner.get_user_ids(), physical_ids)
     finally:
         sim.close()
+
+
+def test_managed_gaussian_capture_public_api_resolves_cameras_and_targets():
+    from embodichain.lab.sim import SimulationManager
+    from embodichain.lab.sim.cfg import GaussianRenderCfg, RenderCfg
+    from embodichain.lab.sim.diff import (
+        GaussianAttributeOverride,
+        GaussianCameras,
+        GaussianCaptureInputs,
+        se3_exp,
+    )
+    from embodichain.lab.sim.objects import VisualObject
+    from embodichain.lab.sim.sensors import Camera
+
+    # 1. se3_exp returns identity at zero twist with finite gradients.
+    twist = torch.zeros((2, 6), dtype=torch.float32, requires_grad=True)
+    mats = se3_exp(twist)
+    assert mats.shape == (2, 4, 4)
+    torch.testing.assert_close(mats.detach(), torch.eye(4).unsqueeze(0).expand(2, 4, 4))
+    mats.sum().backward()
+    assert twist.grad is not None and torch.isfinite(twist.grad).all()
+    assert float(twist.grad.abs().sum().item()) > 0.0
+    with pytest.raises(ValueError, match="final dimension 6"):
+        se3_exp(torch.zeros((2, 3)))
+
+    # 2. GaussianCameras.from_look_at matches OpenCV world_to_optical convention.
+    K = torch.tensor(
+        [[64.0, 0.0, 32.0], [0.0, 64.0, 32.0], [0.0, 0.0, 1.0]], dtype=torch.float32
+    )
+    cams = GaussianCameras.from_look_at(
+        K=K,
+        eye=[(0.0, -1.5, 1.0), (0.0, -2.0, 1.0)],
+        target=(0.0, 0.0, 1.0),
+        width=64,
+        height=64,
+        env_ids=[0],
+        device="cpu",
+    )
+    assert cams.K.shape == (2, 3, 3)
+    assert cams.world_to_optical.shape == (2, 4, 4)
+    expected_w2o = torch.tensor(
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, 1.0],
+            [0.0, 1.0, 0.0, 1.5],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=torch.float32,
+    )
+    torch.testing.assert_close(
+        cams.world_to_optical[0], expected_w2o, atol=1e-5, rtol=0
+    )
+
+    # 3. GaussianCameras.from_camera converts OpenGL camera pose to world_to_optical.
+    gl_c2w = np.array(
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0, -1.5],
+            [0.0, 1.0, 0.0, 1.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+        dtype=np.float32,
+    )
+    fake_cam = object.__new__(Camera)
+    fake_cam._entities = [SimpleNamespace(get_world_pose=lambda: gl_c2w)]
+    fake_cam.num_instances = 1
+    fake_cam.cfg = SimpleNamespace(width=64, height=64, near=0.05, far=50.0)
+    fake_cam.get_intrinsics = lambda: K.unsqueeze(0)
+    sensor_cams = GaussianCameras.from_camera(fake_cam, device="cpu")
+    assert sensor_cams.env_ids == (0,)
+    assert sensor_cams.near == pytest.approx(0.05)
+    assert sensor_cams.far == pytest.approx(50.0)
+    torch.testing.assert_close(
+        sensor_cams.world_to_optical[0], expected_w2o, atol=1e-5, rtol=0
+    )
+
+    # 4. Managed GaussianCaptureBinding translates cameras, arenas, and target overrides.
+    h0 = SimpleNamespace(path="arena_0/scan__visual_0_appearance")
+    h1 = SimpleNamespace(path="arena_1/scan__visual_0_appearance")
+    captured_calls = []
+
+    native_binding = SimpleNamespace(
+        layout=SimpleNamespace(paths=(h0.path, h1.path)),
+        capture=lambda native_in: captured_calls.append(native_in) or "images",
+    )
+    scene = SimpleNamespace(
+        handles={h0.path: h0, h1.path: h1},
+        bind_gaussian_capture=MagicMock(return_value=native_binding),
+    )
+    visual = object.__new__(VisualObject)
+    visual.uid = "scan"
+    visual._declared_num_instances = 2
+    visual._entities = [object(), object()]
+    visual._spawn_result = scene
+    visual._visual_binding = SimpleNamespace(
+        elements=[
+            SimpleNamespace(gaussian=True, config=SimpleNamespace(id="appearance"))
+        ],
+        handles=[(h0, h1)],
+    )
+    sim = object.__new__(SimulationManager)
+    sim._spawn_scene = SimpleNamespace(
+        builder=SimpleNamespace(result=scene),
+        arena_names=("arena_0", "arena_1"),
+    )
+    sim._visual_objects = {"scan": visual}
+    sim._rigid_objects = {}
+    sim._articulations = {}
+    sim._robots = {}
+    sim.sim_config = SimpleNamespace(
+        render_cfg=RenderCfg(gaussian=GaussianRenderCfg(enabled=True))
+    )
+    sim.sync_render_state = MagicMock()
+
+    binding = sim.bind_gaussian_capture([visual])
+    gain = torch.tensor([1.0, 0.8, 0.9])
+    # Multiple bound envs for the same VisualObject require env_id disambiguation.
+    with pytest.raises(ValueError, match="matched 2 bound entries"):
+        binding.capture(
+            cameras=cams,
+            attributes=(GaussianAttributeOverride(target=visual, color_gain=gain),),
+        )
+
+    assert (
+        binding.capture(
+            cameras=cams,
+            attributes=(
+                GaussianAttributeOverride(target=visual, env_id=1, color_gain=gain),
+            ),
+        )
+        == "images"
+    )
+    native_call = captured_calls[-1]
+    assert native_call.cameras.arenas == ("arena_0", "arena_0")
+    assert len(native_call.attributes) == 1
+    assert native_call.attributes[0].target == h1.path
+    torch.testing.assert_close(native_call.attributes[0].color_gain, gain)
+
+    # Also supports GaussianCaptureInputs with a Camera sensor and integer/UID targets.
+    assert (
+        binding.capture(
+            GaussianCaptureInputs(
+                cameras=fake_cam,
+                attributes=(
+                    GaussianAttributeOverride(target="scan", env_id=0, color_gain=gain),
+                    GaussianAttributeOverride(target=1, color_gain=gain),
+                ),
+            )
+        )
+        == "images"
+    )
+    native_call2 = captured_calls[-1]
+    assert native_call2.cameras.arenas == ("arena_0",)
+    assert native_call2.attributes[0].target == h0.path
+    assert native_call2.attributes[1].target == h1.path
+
+    # Native DexSim inputs pass through untouched.
+    sentinel_native = object()
+    assert binding.capture(sentinel_native) == "images"
+    assert captured_calls[-1] is sentinel_native

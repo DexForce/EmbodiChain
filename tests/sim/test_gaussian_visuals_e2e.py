@@ -916,7 +916,7 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
 
     if not hasattr(dexsim, "GaussianSortMode"):
         pytest.skip("requires DexSim 0.7.0+")
-    from dexsim.render.gaussian import GaussianCameras, GaussianCaptureInputs
+    from embodichain.lab.sim.diff import GaussianCameras
 
     splat = tmp_path / "normal_splat.ply"
     _write_splat_with_normal(splat, (0.0, -1.0, 0.0))
@@ -993,38 +993,13 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
 
         if torch.cuda.is_available():
             binding = sim.bind_gaussian_capture([visual])
-            world_to_optical = torch.tensor(
-                [
-                    [
-                        [1.0, 0.0, 0.0, 0.0],
-                        [0.0, 0.0, -1.0, 1.0],
-                        [0.0, 1.0, 0.0, 1.5],
-                        [0.0, 0.0, 0.0, 1.0],
-                    ]
-                ],
-                dtype=torch.float32,
-                device="cuda",
-            )
-            intrinsics = torch.tensor(
-                [[[64.0, 0.0, 32.0], [0.0, 64.0, 32.0], [0.0, 0.0, 1.0]]],
-                dtype=torch.float32,
-                device="cuda",
-            )
-            cameras = GaussianCameras(
-                K=intrinsics,
-                world_to_optical=world_to_optical,
-                width=64,
-                height=64,
-                arenas=(sim._spawn_scene.arena_names[0],),
-            )
+            cameras = GaussianCameras.from_camera(camera, device="cuda")
             pose = (
                 binding.initial_object_to_world(device="cuda")
                 .clone()
                 .requires_grad_(True)
             )
-            result = binding.capture(
-                GaussianCaptureInputs(cameras=cameras, object_to_world=pose)
-            )
+            result = binding.capture(cameras=cameras, object_to_world=pose)
             loss = result.rgb.pow(2).mean()
             loss.backward()
             assert pose.grad is not None and torch.isfinite(pose.grad).all()
