@@ -63,8 +63,8 @@ See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_
 `extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py`,
 `extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py`,
 and `extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py`
-and their task-local agents. The CUDA DexUni `pure_mujoco` adjoint currently
-requires dense models (`nv <= 60`), native MuJoCo contacts
+and their task-local agents. On DexSim `0.7.0`, the CUDA DexUni `pure_mujoco`
+adjoint requires dense models (`nv <= 60`), native MuJoCo contacts
 (`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
 `condim` in `{1, 3}`; convex mesh contacts are differentiated by default
 (`mesh_contact_mode="manifold"`; enable `mujoco_options.enable_multiccd=True`
@@ -73,11 +73,17 @@ substep-aggregated `adjoint_valid` and `adjoint_invalid_reason` (zero-seed
 safe). Floating-base scenes (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`) qualify
 the adjoint on DexSim `0.7.0`, while fixed-root mocap tasks
 (`DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`,
-`DiffCartPole-v1`, `DiffOpenArmDrawer-v1`) rely on
-per-world static mocap root and static body/geom pose support in updated DexSim
-adjoint builds (`dexsim 0.7.0` rejects `nmocap > 0`). Equalities (including
-mimic constraints), tendons, `dof_frictionloss`, passive springs, `gravcomp`,
-elliptic cones, and `condim=4/6` scenes remain rejected. See the
+`DiffCartPole-v1`, `DiffOpenArmDrawer-v1`) rely on per-world static mocap root
+and static body/geom pose support in post-`0.7.0` DexSim adjoint builds
+(`dexsim 0.7.0` rejects `nmocap > 0`). Post-`0.7.0` DexSim builds also expand
+adjoint coverage to sparse constraints (`nv > 60`), all 33 rigid collider pairs
+(including `hfield-*`), `condim` in `{1, 3, 4, 6}`, elliptic cones,
+`mjEQ_JOINT` equalities (including mimic constraints), fixed tendons
+(`mjWRAP_JOINT`), `dof_frictionloss`, `gravcomp`, default-on bitwise
+determinism (`deterministic=True`), and DexSim `"gravity"` parameter gradients;
+non-`mjEQ_JOINT` equalities (`connect`/`weld`/`tendon`/`distance`), spatial
+tendons, passive springs, `na > 0`, contact adhesion/surface velocity, and
+external contacts remain rejected. See the
 [DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
 for the complete parameter and coverage boundary.
 
