@@ -147,5 +147,8 @@ task_program:
   execution_policy:
     component: ../../components/policy_tower.yaml
     overrides:
-      motion: {sample_count: 67}
+      timing:
+        by_call:
+          simulation.coordinated_transport: {sample_count: 67, velocity_limit: 3.04, acceleration_limit: 18.6, interpolation_mode: adaptive}
+      motion: {sample_count: 49}
 collection: {max_attempts: 1}

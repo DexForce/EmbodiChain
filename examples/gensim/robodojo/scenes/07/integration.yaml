@@ -56,8 +56,8 @@ profile:
       kind: pick_up
       pre_grasp_distance: 0.039
       lift_height: 0.057
-      hand_interp_steps: 17
-      grasp_settle_steps: 14
+      hand_interp_steps: 10
+      grasp_settle_steps: 9
       approach_along_grasp_axis: true
       fixed_object_to_eef: [
         0.8612812260087741, 0.3609413873532812, 0.3576534141040896, 0.0, 0.49726094768413653, -0.4539194127061115, -0.7393840116453784, 0.0,
@@ -69,9 +69,9 @@ profile:
       receive_pick_object_part: bottom
       retreat_distance: 0.023
       pre_grasp_distance: 0.032
-      hold_steps: 12
-      hand_interp_steps: 12
-      retreat_steps: 11
+      hold_steps: 9
+      hand_interp_steps: 10
+      retreat_steps: 7
       grasp_retract_distance: 0.001
       receive_approach_tolerance_deg: 98.0
       receive_prefer_least_joint_motion: true
@@ -80,8 +80,8 @@ profile:
       use_target_as_exchange: true
     simulation.pour:
       kind: pour
-      rotation_duration: 1.12
-      dwell_duration: 0.8
+      rotation_duration: 1.02
+      dwell_duration: 0.57
       rotate_angle: 1.55
       approach_distance: 0.014
       mouth_height: 0.08
@@ -91,7 +91,7 @@ profile:
       stream_offset: 0.003
     place:
       kind: place
-      release_settle_duration: 0.43
+      release_settle_duration: 0.26
       cartesian_approach: true
       lift_height: 0.11
       cartesian_waypoint_count: 4

@@ -67,7 +67,9 @@ task_program:
   execution_policy:
     component: ../../components/policy_workflow.yaml
     overrides:
-      motion: {sample_count: 26, velocity_limit: 2.4, acceleration_limit: 14.0}
+      motion: {sample_count: 21, velocity_limit: 2.8, acceleration_limit: 17}
+      timing:
+        by_call: {simulation.park: {sample_count: 20, velocity_limit: 2.6, acceleration_limit: 18.0, interpolation_mode: trapezoidal}}
       tracking: {in_flight_max_abs_error: 0.18}
 collection: {max_attempts: 1}
 evaluation: {component: evaluation.yaml}

@@ -106,10 +106,8 @@ scene_binding:
         - kind: antipodal_grasp
           entity_id: t3_pinch
           internal_axis: [-0.0012701451778411863, -0.9961671233177184, 0.0874606966972351]
-          pick_object_to_eef: [
-            -0.991238104141483, -0.00547410647532287, -0.13197401381670562, 0.00022488109569763988, -0.1320734585713445, 0.02655614988860007,
-            0.9908841071181878, -0.004732956978681936, -0.001919533481655697, 0.9996323291380609, -0.027046455889096776,
-            -0.012348294314196546, 0.0, 0.0, 0.0, 1.0]
+          receive_object_to_eef: [1.0, 0, 0, 0, 0, 0.438371147, 0.898794046, -0.006, 0, -0.898794046, 0.438371147, -0.032, 0, 0, 0, 1]
+          pick_object_to_eef: [-1.0, 0, 0, 0, 0, 0.629320391, 0.777145961, -0.005, 0, 0.777145961, -0.629320391, 0.031, 0, 0, 0, 1]
     - entity_id: t4
       simulation_uid: t4
       dynamics: dynamic
@@ -204,14 +202,6 @@ scene_binding:
       collision_role: none
       affordances:
         - kind: support_surface
-          entity_id: t3_table_relay
-          native_name: t3_table_relay
-          object_target_pose: [
-            0.607573064109699, -0.06363948488464888, -0.7917101664952702, 0.014020993715083334, 0.7942275943177611, 0.058195254057407886,
-            0.604827116479921, -0.1142335906535928, 0.007582888141975219, -0.9962747253487918, 0.0859021038078579, 0.06758580136137204, 0.0,
-            0.0, 0.0, 1.0]
-          object_target_frame: parent
-        - kind: support_surface
           entity_id: t1_table_relay
           native_name: t1_table_relay
           object_target_pose: [1.0, 0.0, 0.0, -0.035, 0.0, 1.0, 0.0, -0.165, 0.0, 0.0, 1.0, 0.05799247646331783, 0.0, 0.0, 0.0, 1.0]
@@ -238,8 +228,8 @@ profile:
       receive_pick_object_part: center
       pre_grasp_distance: 0.045
       retreat_distance: 0.11
-      hand_interp_steps: 8
-      hold_steps: 8
+      hand_interp_steps: 6
+      hold_steps: 6
       retreat_steps: 10
       lift_height: 0.0
       receive_prefer_least_joint_motion: true

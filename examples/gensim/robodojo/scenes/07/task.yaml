@@ -126,7 +126,7 @@ task_program:
   execution_policy:
     component: ../../components/policy_standard.yaml
     overrides:
-      motion: {sample_count: 64, acceleration_limit: 5.2}
+      motion: {sample_count: 48, acceleration_limit: 10, velocity_limit: 2.1}
       tracking: {in_flight_max_abs_error: 0.1808769941329956}
       recovery: {max_replans: 2, max_skill_retries: 0, skill_timeout: 9.4}
 collection: {max_attempts: 1}
