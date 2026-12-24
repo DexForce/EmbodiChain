@@ -1,25 +1,26 @@
 # Independent reinforcement learning runs
 
-**28 of 57 pairs pass with 4,096 parallel training environments** as of
+**29 of 57 pairs pass with 4,096 parallel training environments** as of
 25 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
 The original-reward PPO column is a separate reference. The same 256-world
 evaluation applies at every training size.
 
 | Training environments | State | Vision | Total |
 | --- | ---: | ---: | ---: |
-| 4,096 | 27/42 | 1/15 | 28/57 |
+| 4,096 | 27/42 | 2/15 | 29/57 |
 | All recorded sizes | 27/42 | 4/15 | 31/57 |
 
 [Camera CartPole PPO](diff_cartpole_camera/README.md) now passes at 4,096.
 Its validation and benchmark scores are 218/256 and 220/256 at 1,638,400
 transitions. This replaces the 512-environment result in the count.
-Three visual results still need confirmation at 4,096.
+[Navigation PPO](#navigation-ppo-with-direct-rotor-commands) passed 220/256
+at the same training size. Only two of the smaller visual passes still need
+confirmation at 4,096.
 
 | Task | Method | Training environments | Transitions | Successful first episodes |
 | --- | --- | ---: | ---: | ---: |
 | Camera CartPole | APG | 256 | 3,276,800 | 243/256 |
 | Camera CartPole | SHAC (eager) | 256 | 2,621,440 | 239/256 |
-| [Navigation](#navigation-ppo-with-direct-rotor-commands) | PPO | 1,024 | 17,203,200 | 212/256 |
 
 The [OpenArm APG transfer](diff_openarm_drawer/apg/README.md) is separate.
 The original policy trained in the example suite and transferred to the EC
@@ -31,6 +32,32 @@ or a training objective that prescribes the actor's actions disqualifies a run.
 Each run starts from random weights or continues its own task and algorithm.
 
 ## Navigation PPO with direct rotor commands
+
+### 4,096 environments
+
+[Training config](diff_arl_nav/ppo/train-4096.yaml) · seed 14261 ·
+24 control steps per update · 16 mini-batches of 6,144 transitions.
+Set `RECIPE` to the absolute directory containing the linked YAML.
+Run from a clean checkout of `f46109adb`. The actor uses the depth image
+and vehicle state and outputs four rotor commands. Training starts from
+random weights and keeps the task's 0.50 m clearance penalty margin and
+0.20 m collision radius throughout. Evaluation uses the same deployment.
+
+```bash
+python -m embodichain.learning.rl.train --config "$RECIPE/train-4096.yaml"
+```
+
+Save every 25 updates. On validation seed 2731 the first eleven checkpoints
+scored 0, 0, 36, 95, 138, 150, 180, 188, 192, 202 and **209** successes out
+of 256. The first eligible checkpoint at update 275 (27,033,600 transitions)
+scored **220/256** on benchmark seed 777. Both evaluations use deterministic
+actions and each world's first episode. The checkpoint was written 32 min 5 s
+after launch, including startup on a shared GPU.
+
+Checkpoint SHA-256
+`a22d029e34f476ccd6e5bab74ce35392bb2ae821315d32a059d41e051f132766`.
+
+### Earlier run with 1,024 environments
 
 [Training config](diff_arl_nav/ppo/train.yaml) · seed 14261 · 1,024 environments
 · 24 steps per update. A fresh actor outputs all four rotor commands. It uses
@@ -120,8 +147,8 @@ during exploration. Keep the relative directory layout. For scoring, use the
 original keyboard `env.yaml` and reject a replay with a solver overflow.
 
 Set `CONFIG` to the absolute path of the selected training YAML. The four original
-replacement runs with seeds 14261–14264 used `6280a9103`. Use this checkout
-for the new navigation PPO recipe above. The first four runs (14240–14243) used
+replacement runs with seeds 14261–14264 used `6280a9103`. Use the matching checkout
+for each navigation PPO recipe above. The first four runs (14240–14243) used
 the runtime at `7cbec28286d1503009f9f6445e93f0e537da020b` with these config
 files. With matching simulation dependencies and the extension package, run
 

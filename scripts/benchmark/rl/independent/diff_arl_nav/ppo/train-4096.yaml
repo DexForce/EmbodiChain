@@ -1,0 +1,58 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/classic_control/diff_arl_nav/env.yaml
+  exp_name: v4096_nav_ppo
+  seed: 14261
+  device: cuda:0
+  num_envs: 4096
+  iterations: 1500
+  total_timesteps: 147456000
+  buffer_size: 24
+  enable_eval: false
+  eval_freq: 0
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 777
+  save_freq: 0
+  save_frequency_updates: 25
+policy:
+  name: actor_critic
+  actor_obs_normalization: true
+  critic_obs_normalization: true
+  initial_action_std: 0.2
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      - 64
+      activation: elu
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      - 64
+      activation: elu
+algorithm:
+  name: ppo
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0004
+    batch_size: 6144
+    num_mini_batches: 16
+    n_epochs: 4
+    gamma: 0.98
+    gae_lambda: 0.95
+    clip_coef: 0.2
+    ent_coef: 0.0
+    vf_coef: 1.0
+    max_grad_norm: 1.0
+    use_clipped_value_loss: true
+    schedule: adaptive
+    desired_kl: 0.01
+    minimum_learning_rate: 1.0e-05
+    maximum_learning_rate: 0.001
