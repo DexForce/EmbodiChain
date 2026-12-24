@@ -896,7 +896,6 @@ def _creator_death_simulation_worker(args, directory: str, mode: str) -> None:
     import psutil
 
     root = Path(directory)
-    os.environ.pop("EMBODICHAIN_SIM_EXIT_PROCESS", None)
 
     class Environment:
         def get_wrapper_attr(self, name):
@@ -2674,7 +2673,6 @@ def test_worker_lifecycle_publication_and_eviction_use_distinct_episode_ids(
         "embodichain.lab.gym.envs.demo",
         SimpleNamespace(execute_demo_episode=execute),
     )
-    monkeypatch.delenv("EMBODICHAIN_SIM_EXIT_PROCESS", raising=False)
     engine_module._run_sim_worker(
         OnlineDataEngineCfg(gym_config={"id": "Fake-v1", "num_envs": 1}),
         buffer,

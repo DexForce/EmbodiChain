@@ -158,10 +158,6 @@ def test_distributed_training_via_torchrun():
     config_path = _create_minimal_distributed_config()
     nproc = 2 if torch.cuda.device_count() >= 2 else 1
     child_env = os.environ.copy()
-    # conftest disables process exit so in-process simulation tests can defer
-    # DexSim cleanup to the top-level pytest fixture. This child is a standalone
-    # training process and must use the normal runtime shutdown path instead.
-    child_env["EMBODICHAIN_SIM_EXIT_PROCESS"] = "1"
     try:
         result = _run_training_command(
             [

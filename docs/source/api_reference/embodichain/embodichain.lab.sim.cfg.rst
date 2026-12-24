@@ -94,6 +94,12 @@ UV seams and render detail.
 Gaussian visual composition
 ---------------------------
 
+.. seealso::
+
+   For a capability overview, rendering mode comparison, and runnable 3DGS
+   workflows, see :doc:`/features/gaussian_splatting` and
+   :doc:`/overview/sim/sim_manager/rendering/configuration`.
+
 ``VisualObjectCfg.visuals`` and ``RigidObjectCfg.visuals`` replace the owner's
 appearance. ``ArticulationCfg.link_visuals`` (also available on ``RobotCfg``)
 replaces only the named links. ``None`` preserves existing appearance; an empty
@@ -191,13 +197,13 @@ cumulative-opacity view-Z selected by ``depth_opacity_threshold`` (default
 ``0.5``) with mesh fallback and invalid background. Display alpha is not
 Gaussian coverage. Capture errors propagate before returning observations.
 With ``shading_mode="captured_sh"``, SH radiance is not relit by scene lights;
-on DexSim 0.7.0+, set ``approach="hybrid_ray_tracing"`` or ``"ray_tracing"``
+set ``approach="hybrid_ray_tracing"`` or ``"ray_tracing"``
 with ``shading_mode="approximate_lambert"`` (and optionally
 ``indirect_lighting_enabled=True``) for dynamic scene relighting, shadows and
 secondary ray reflections. The existing native postprocess is the sole final
 exposure/tone-mapping owner.
 
-On DexSim 0.7.0+, Gaussian cameras also support world-space ``normal`` and
+Gaussian cameras also support world-space ``normal`` and
 Entity ID ``mask`` outputs matching ``VisualObject.get_render_ids()`` and
 ``RigidObject.get_render_ids()`` (including composed companions and USD-native
 Gaussian visuals), per-camera ``depth``/``radial`` sorting via
@@ -218,8 +224,8 @@ use individual objects or selected ``UsdSourceCfg`` robot declarations.
 
 For USD-authored Gaussian references, use ``sim.add_usd()`` or select
 one object with ``UsdSourceCfg``. Native display requires Default physics
-and a supported ray-tracing renderer (Hybrid, FastRT, or OfflineRT on
-DexSim 0.7.0+; Hybrid only on older builds) with Gaussian composition enabled
+and a supported ray-tracing renderer (Hybrid, FastRT, or OfflineRT)
+with Gaussian composition enabled
 before World creation. NoRender keeps the authored physics and omits the
 Gaussian render resources. See :doc:`/overview/sim/sim_visual_object` for
 appearance restrictions.

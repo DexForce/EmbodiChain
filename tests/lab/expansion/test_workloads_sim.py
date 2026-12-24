@@ -361,8 +361,7 @@ def _probe(output: str) -> None:
         (Path(output) / "workload-result.json").write_text(json.dumps(result, indent=2))
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 def _facade_probe(output: str) -> None:

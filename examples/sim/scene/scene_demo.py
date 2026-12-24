@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Choose which scene to load",
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     return parser
 
 
@@ -177,7 +178,8 @@ def _simulate(
                 shape=MeshCfg(fpath=asset_path),
                 body_type="static",
                 init_pos=[0.0, 0.0, 0.1],
-                init_rot=[90, 180, 0],
+                # The imported kitchen is already in the renderer's Z-up frame.
+                init_rot=[0, 0, 0] if args.scene == "kitchen" else [90, 180, 0],
                 attrs=physics_attrs,
             )
         )

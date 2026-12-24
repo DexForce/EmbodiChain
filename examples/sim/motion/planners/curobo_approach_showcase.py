@@ -61,7 +61,7 @@ def _scene(sim: Any) -> tuple[Any, list[Any]]:
     from embodichain.lab.sim.cfg import RigidBodyPhysicsCfg, RigidObjectCfg
     from embodichain.lab.sim.material import VisualMaterialCfg
     from embodichain.lab.sim.shapes import CubeCfg
-    from embodichain_benchmarks.motion_generation._atomic_fixtures import (
+    from embodichain.extensions.benchmarks.motion_generation._atomic_fixtures import (
         _create_franka_native_hand_cfg,
     )
 
@@ -544,7 +544,7 @@ def main() -> None:
     args = parser.parse_args()
     import torch
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-    from embodichain.lab.sim.cfg import RenderCfg
+    from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
     from embodichain.lab.visualization import VisualizationCfg
     from embodichain.utils import logger
 
@@ -553,6 +553,7 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     with SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=True,
             visualization=VisualizationCfg(backend="none"),
             sim_device="cuda",

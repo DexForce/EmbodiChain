@@ -115,8 +115,7 @@ def _run_hands() -> None:
             )
         Path(sys.argv[1]).write_text(json.dumps(results))
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.requires_sim

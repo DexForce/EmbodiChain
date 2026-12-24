@@ -113,8 +113,8 @@ the same ``MotionGenerator`` entry point::
         ),
     )
 
-The complete batched simulation tutorial is
-``scripts/tutorials/sim/planner/trapezoidal_planner.py``.
+The complete batched simulation example is
+``embodichain run-example sim/motion/planners/trapezoidal_planner``.
 Pass ``--backend torch`` or ``--backend warp`` to compare implementations.
 For repeatable timing and memory measurements, run
 ``scripts/benchmark/motion_generation/trapezoidal_planner.py``.

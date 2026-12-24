@@ -23,9 +23,7 @@ __all__ = []
 
 def _main() -> None:
     """Render one full-body image to the caller-selected output path."""
-    import os
 
-    os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     from pathlib import Path
     import argparse
     import hashlib
@@ -134,8 +132,7 @@ def _main() -> None:
         )
         print(args.output, flush=True)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

@@ -244,6 +244,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     integration = load_config(path.parent / task["integration"])
     (slide,) = integration["runtime_services"]["registered_semantic_lowerers"]
     slide["target_pose_mode"] = "live"
+    # Rest the detached handle on its back during labeling. The fingers need
+    # clearance on the pull side, as in the standalone Slide example.
+    grip = integration["runtime_services"]["grasp_pose_generator_overrides"]["eef"]
+    grip.update(
+        validation_support_up_axis=[0.0, -1.0, 0.0],
+        validation_approach_directions=[[0.0, 0.0, -1.0]],
+    )
     task["integration"] = {"inline": integration}
     selection = task["execution_policy"]
     policy = load_config(path.parent / selection["component"])

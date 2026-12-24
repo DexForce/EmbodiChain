@@ -58,8 +58,7 @@ class TestTianjiMarvinSensors:
         )
 
     def teardown_method(self) -> None:
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
 
     def test_mount_motion_and_asymmetric_rgbd_projection(self, tmp_path: Path) -> None:
         cameras = [self.sim.get_sensor(cfg.uid) for cfg in self.cfg.sensors]

@@ -228,8 +228,7 @@ def test_suite_pan_frame_matches_actual_native_glb_loading(suite_name, backend):
             rtol=0,
         )
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
         if backend == "newton":
             from dexsim.engine.newton_physics import teardown_newton_physics
 

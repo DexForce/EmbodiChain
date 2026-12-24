@@ -14,6 +14,8 @@ The graph describes selected static relationships. It is not a runtime trace,
 an execution sequence, or a complete dependency inventory. Reviewed semantic
 relationships and extracted import declarations are labeled separately.
 
+For the Asset, Scene and Task engines and how their outputs reach a robot,
+see [Generative Simulation](../generative_sim/index.rst).
 For scene composition, layout generation, and physical preparation, read
 [Scene Services](../sim/scene/index.md). Its
 [integration map](../sim/scene/integrations.md) connects the shared services to

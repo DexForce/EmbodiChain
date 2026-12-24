@@ -117,8 +117,6 @@ def main(args: argparse.Namespace | None = None) -> None:
             )
         )
         sim.prepare()
-        if sim.is_use_gpu_physics:
-            sim.init_gpu_physics()
         if not args.headless:
             sim.open_window()
 

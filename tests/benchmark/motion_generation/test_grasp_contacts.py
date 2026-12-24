@@ -296,8 +296,7 @@ def test_newton_finger_contact_scoring_is_target_and_environment_specific():
         assert (sample[0] < 0.005).all(), sample
         assert torch.isposinf(sample[1]).all(), sample
     finally:
-        simulation.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        simulation.close()
         from dexsim.engine.newton_physics import teardown_newton_physics
 
         teardown_newton_physics()

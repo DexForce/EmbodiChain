@@ -710,7 +710,6 @@ def _run_train_worker(spec_path: Path) -> None:
         discover_task_packages,
         execute_init_hooks,
     )
-    from embodichain.lab.sim.sim_manager import SimulationManager
     from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
     from embodichain.learning.rl.train import train_from_config
     from embodichain.utils.config_paths import resolve_config_path
@@ -774,7 +773,6 @@ def _run_train_worker(spec_path: Path) -> None:
             if device.type == "cuda" and torch.cuda.is_available()
             else None
         )
-        SimulationManager.flush_cleanup_queue()
         os.chdir(prev_cwd)
 
     manifest_run_dir = _find_latest_run_dir(run_dir)
@@ -838,7 +836,6 @@ def _run_eval_worker(spec_path: Path) -> None:
         discover_task_packages,
         execute_init_hooks,
     )
-    from embodichain.lab.sim.sim_manager import SimulationManager
     from embodichain.learning.rl.evaluation import evaluate_episodes
     from embodichain.learning.rl.normalization import RunningObservationNormalizer
     from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
@@ -954,7 +951,6 @@ def _run_eval_worker(spec_path: Path) -> None:
                 ood_summary = summarize_ood_regimes(ood_regimes)
     finally:
         runtime.close()
-        SimulationManager.flush_cleanup_queue()
 
     eval_result = {
         "checkpoint": str(ckpt_path),

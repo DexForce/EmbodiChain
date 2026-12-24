@@ -279,12 +279,10 @@ def run_trial(args: argparse.Namespace) -> dict[str, Any]:
                 row["cleanup_error"] = str(error)
         if env is not None:
             try:
-                env.close(exit_process=False)
+                env.close()
             except Exception as error:
                 row["cleanup_error"] = str(error)
-        from embodichain.lab.sim import SimulationManager
 
-        SimulationManager.flush_cleanup_queue()
         row["seconds"] = time.monotonic() - start
         row["max_rss_mb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     return row

@@ -13,9 +13,11 @@ settings are recorded in the [render manifest](../../_static/robots/flexiv_rizon
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import FlexivRizon4SCfg
 
-with SimulationManager(SimulationManagerCfg(headless=True)) as sim:
+config = SimulationManagerCfg(headless=True, physics_cfg=NewtonPhysicsCfg(device="cpu"))
+with SimulationManager(config) as sim:
     cfg = FlexivRizon4SCfg.from_dict({})
     robot = sim.add_robot(cfg=cfg)
     sim.prepare()

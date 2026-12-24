@@ -4,6 +4,13 @@
 **Franka 纸盒搬运的真实示范驱动专家轨迹**。两者都通过 Task Program、Atomic Skills
 和 Expansion Engine 执行、验收及提交；Real2Sim 不是第二套任务执行系统。
 
+从源码仓库根目录先为 UR5 准备当前夹爪与立方体的抓取缓存。首次准备可能需要数分钟。
+采集时使用相同的资产缓存和运行环境。
+
+```bash
+embodichain affordance precompute-grasp-cache --gym-config examples/expansion/engine/task.default.yaml
+```
+
 ```bash
 embodichain run-example expansion/engine/showcase -- \
   --output outputs/expansion_showcase --open
@@ -14,7 +21,24 @@ embodichain run-example expansion/engine/showcase -- \
 在已安装兼容 DexSim、Newton、LeRobot、Panda/Pink、imageio/ffmpeg 等现有依赖的机器上运行。
 无需新增服务或前端依赖。实际耗时由规划、原生渲染、验证和存储速度决定。
 
+## 展示模式
+
+从空目录开始，使用上述缓存运行四个演示案例。
+
+```bash
+embodichain run-example expansion/engine/showcase --demo --output outputs/expansion_demo --open
+```
+
+`--demo` 仅在四个选定作业通过、各自有有效回放且没有其他必验项失败时返回 0。
+它与 `--mode`、`--case`、`--resume`、`--reuse` 互斥。全量验收结果仍由
+`acceptance.json` 独立报告。下面的 quick 和 full 命令保持原有退出规则。
+
 ## 运行与恢复
+
+Quick 模式保留全量检查，因此整体验收退出码为 2。打开 `acceptance.json`，
+单独检查 `ur5-baseline`、`carton-baseline`、`default-combined` 和
+`carton-combined` 是否均为 `passed`。如果出现 `failed` 或 `not_qualified`，
+请检查对应作业日志和已确认轨迹数。
 
 ```bash
 # 少量样本，未执行能力仍明确标记

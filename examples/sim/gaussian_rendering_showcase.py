@@ -14,9 +14,9 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Showcase DexSim 0.7.0 3D Gaussian Splatting capabilities through EmbodiChain.
+"""Showcase 3D Gaussian Splatting capabilities through EmbodiChain.
 
-Run from the repository root with DexSim 0.7.0+::
+Run from the repository root with a Gaussian-capable DexSim build::
 
     python examples/sim/gaussian_rendering_showcase.py
     python examples/sim/gaussian_rendering_showcase.py --output outputs/gaussian_showcase
@@ -1026,10 +1026,9 @@ def _run_sort_stage(sort_ply: Path, out_dir: Path) -> dict[str, Any]:
 
 def _run_differentiable_stage(sculpture_ply: Path, out_dir: Path) -> dict[str, Any]:
     """Fit a perturbed 6-DoF SE(3) pose and RGB color gain via bind_gaussian_capture()."""
-    from dexsim.render.gaussian import (
+    from embodichain.lab.sim.diff import (
         GaussianAttributeOverride,
         GaussianCameras,
-        GaussianCaptureInputs,
         se3_exp,
     )
 
@@ -1066,8 +1065,6 @@ def _run_differentiable_stage(sculpture_ply: Path, out_dir: Path) -> dict[str, A
         )
         sim.prepare()
         binding = sim.bind_gaussian_capture([sculpture])
-        target_path = binding.layout.paths[0]
-        arena = sim._spawn_scene.arena_names[0]
 
         # Build two calibrated pinhole views (front + elevated 3/4 view) for well-conditioned 6-DoF fitting.
         w, h = 320, 240
@@ -1078,45 +1075,18 @@ def _run_differentiable_stage(sculpture_ply: Path, out_dir: Path) -> dict[str, A
             dtype=torch.float32,
             device="cuda",
         )
-
-        def _look_at_world_to_optical(
-            eye: tuple[float, float, float], center: tuple[float, float, float]
-        ) -> torch.Tensor:
-            e = np.asarray(eye, dtype=np.float64)
-            c = np.asarray(center, dtype=np.float64)
-            z_opt = c - e
-            z_opt /= np.linalg.norm(z_opt)
-            up = np.array([0.0, 0.0, 1.0])
-            x_opt = np.cross(z_opt, up)
-            x_opt /= np.linalg.norm(x_opt)
-            y_opt = np.cross(z_opt, x_opt)
-            R_w2o = np.vstack((x_opt, y_opt, z_opt))
-            t_w2o = -R_w2o @ e
-            mat = np.eye(4, dtype=np.float32)
-            mat[:3, :3] = R_w2o
-            mat[:3, 3] = t_w2o
-            return torch.tensor(mat, dtype=torch.float32, device="cuda")
-
-        world_to_optical = torch.stack(
-            [
-                _look_at_world_to_optical((0.0, -1.25, 0.65), (0.0, 0.0, 0.55)),
-                _look_at_world_to_optical((0.95, -0.85, 0.95), (0.0, 0.0, 0.55)),
-            ],
-            dim=0,
-        )
-        cameras = GaussianCameras(
-            K=K_single.unsqueeze(0).repeat(2, 1, 1),
-            world_to_optical=world_to_optical,
+        cameras = GaussianCameras.from_look_at(
+            K=K_single,
+            eye=[(0.0, -1.25, 0.65), (0.95, -0.85, 0.95)],
+            target=[(0.0, 0.0, 0.55), (0.0, 0.0, 0.55)],
             width=w,
             height=h,
-            arenas=(arena, arena),
+            device="cuda",
         )
 
         gt_pose = binding.initial_object_to_world(device="cuda").detach().clone()
         with torch.no_grad():
-            gt_capture = binding.capture(
-                GaussianCaptureInputs(cameras=cameras, object_to_world=gt_pose)
-            )
+            gt_capture = binding.capture(cameras=cameras, object_to_world=gt_pose)
             gt_rgb = gt_capture.rgb.detach().clone()
 
         # Perturb both 6-DoF SE(3) pose (translation + ~24 deg rotation) and RGB gain.
@@ -1182,13 +1152,11 @@ def _run_differentiable_stage(sculpture_ply: Path, out_dir: Path) -> dict[str, A
             pred_pose[:, :3, :3] = delta[:, :3, :3] @ base_pose[:, :3, :3]
             pred_pose[:, :3, 3:4] = center + delta[:, :3, 3:4]
             gain = torch.exp(log_gain)
-            override = GaussianAttributeOverride(target=target_path, color_gain=gain)
+            override = GaussianAttributeOverride(target=sculpture, color_gain=gain)
             out = binding.capture(
-                GaussianCaptureInputs(
-                    cameras=cameras,
-                    object_to_world=pred_pose,
-                    attributes=(override,),
-                )
+                cameras=cameras,
+                object_to_world=pred_pose,
+                attributes=(override,),
             )
             l1 = (out.rgb - gt_rgb).abs().mean()
             loss = l1 + 0.5 * (out.rgb - gt_rgb).pow(2).mean()
@@ -1293,7 +1261,7 @@ def _compose_panel_1(results: list[dict[str, Any]], out_dir: Path) -> Path:
     panel = _compose_grid(
         cards,
         cols=2,
-        banner_title="Panel 1: DexSim 0.7.0 3DGS Approaches, Relighting & Mirror Reflections",
+        banner_title="Panel 1: 3DGS Approaches, Relighting & Mirror Reflections",
         banner_subtitle="EmbodiChain RenderCfg.for_gaussian() + GaussianRenderCfg(approach=..., shading_mode=..., indirect_lighting_enabled=...)",
         footer="Dual-tone lights (warm left key + cool right fill) | Chrome mirror wall behind sculpture | Note reflections & shadows in RTX modes",
     )
@@ -1395,7 +1363,7 @@ def _compose_overview(panel_paths: list[Path], out_dir: Path) -> Path:
 
 
 def main() -> None:
-    """Run the DexSim 0.7.0 3DGS capability showcase and write annotated previews."""
+    """Run the 3DGS capability showcase and write annotated previews."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--output",

@@ -24,7 +24,6 @@ import faulthandler
 import gc
 import importlib
 import json
-import os
 import subprocess
 import sys
 import time
@@ -219,7 +218,6 @@ def _run_native_no_render_batch(
             str(report_path),
         ],
         cwd=Path(__file__).resolve().parents[4],
-        env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         text=True,
         capture_output=True,
         timeout=_NO_RENDER_TIMEOUT_SECONDS * len(tasks),
@@ -365,7 +363,6 @@ def test_no_render_batch_results_fail_closed_per_deployment(
     def run_worker(args: list[str], **kwargs) -> subprocess.CompletedProcess:
         assert json.loads(args[-2]) == list(tasks)
         assert kwargs["timeout"] == 2 * _NO_RENDER_TIMEOUT_SECONDS
-        assert kwargs["env"]["EMBODICHAIN_SIM_EXIT_PROCESS"] == "0"
         Path(args[-1]).write_text(
             json.dumps(
                 {
@@ -476,14 +473,13 @@ def _verify_native_no_render(task: str, backend: str) -> dict[str, object]:
     finally:
         try:
             if env is not None:
-                env.close(exit_process=False)
+                env.close()
         except Exception:
             cleanup_passed = False
             errors.append(traceback.format_exc())
         runtime = env = sim = observation = None
         gc.collect()
         try:
-            SimulationManager.flush_cleanup_queue()
             assert (
                 not SimulationManager._instances
             ), "SimulationManager instances remain."

@@ -6,13 +6,18 @@ configuration. The default frontend is the native simulation window.
 
 ## Catalog selection
 
+Start with `--physics newton` to preview compatible robots with DexUni.
+Use the Default backend when a preset requires native constraints, such as the
+AgiBot G1 gripper closures. The physics solver and robot IK solver are
+configured separately.
+
 ```bash
 embodichain list-robot
-embodichain preview-robot --robot FrankaPanda
-embodichain preview-robot --robot URRobot --variant ur5e
-embodichain preview-robot --robot DualArmRobot --variant ur5 --viser
-embodichain preview-robot --robot DexforceW1 --variant v025/DH_PGC --viser
-embodichain preview-robot --robot DexforceW1 --variant v030/bare --viser
+embodichain preview-robot --robot FrankaPanda --physics newton
+embodichain preview-robot --robot URRobot --physics newton --variant ur5e
+embodichain preview-robot --robot DualArmRobot --physics newton --variant ur5 --viser
+embodichain preview-robot --robot DexforceW1 --physics newton --variant v025/DH_PGC --viser
+embodichain preview-robot --robot DexforceW1 --physics newton --variant v030/bare --viser
 ```
 
 IDs are exact catalog names, including installed third-party providers.
@@ -26,7 +31,7 @@ TCPs and optional attachments.
 `--robot-params` accepts a JSON object of robot configuration overrides:
 
 ```bash
-embodichain preview-robot --robot DexforceW1 --variant v025/BrainCo \
+embodichain preview-robot --robot DexforceW1 --physics newton --variant v025/BrainCo \
     --robot-params '{"uid":"inspection_robot"}' --viser
 ```
 

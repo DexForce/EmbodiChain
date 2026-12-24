@@ -337,7 +337,7 @@ def _dexuni_solver_path(sim: SimulationManager) -> tuple[str, int]:
 
 @contextmanager
 def _replay_stage(source: Path) -> Iterator[Path]:
-    from pxr import Usd
+    from pxr import Sdf, Usd, UsdPhysics
 
     stage = Usd.Stage.Open(str(source))
     root = stage.GetDefaultPrim()
@@ -347,14 +347,30 @@ def _replay_stage(source: Path) -> Iterator[Path]:
     # CUDA solver requires it. Author the compatibility override in a session
     # layer and export a temporary composed stage with the original assets.
     disable_midphase = 1 << 14
-    if not (flags & disable_midphase):
+    # The converter reuses the same leaf name for fixed joints on different
+    # child links. DexSim resolves joint descriptors by name within a tree.
+    # Disambiguate those auto-generated names only in the replay copy.
+    fixed = [
+        prim.GetPath()
+        for prim in stage.Traverse()
+        if prim.IsA(UsdPhysics.FixedJoint) and prim.GetName() == "PhysicsFixedJoint"
+    ]
+    if not (flags & disable_midphase) and len(fixed) < 2:
         yield source
         return
-    with Usd.EditContext(stage, stage.GetSessionLayer()):
-        root.SetCustomDataByKey(key, flags & ~disable_midphase)
+    if flags & disable_midphase:
+        with Usd.EditContext(stage, stage.GetSessionLayer()):
+            root.SetCustomDataByKey(key, flags & ~disable_midphase)
+    layer = stage.Flatten()
+    if len(fixed) > 1:
+        edits = Sdf.BatchNamespaceEdit()
+        for index, joint in enumerate(fixed):
+            edits.Add(joint, joint.ReplaceName(f"PhysicsFixedJoint_{index}"))
+        if not layer.Apply(edits):
+            raise RuntimeError("Could not disambiguate converted fixed joints.")
     with TemporaryDirectory(prefix="robocasa365-stage-") as directory:
         path = Path(directory) / source.name
-        if not stage.Flatten().Export(str(path)):
+        if not layer.Export(str(path)):
             raise RuntimeError(
                 f"Could not export the CUDA-compatible USD stage {path}."
             )

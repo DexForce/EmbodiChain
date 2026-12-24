@@ -510,7 +510,7 @@
       ],
       "documentation": [
         {
-          "docname": "overview/gym/env",
+          "docname": "overview/gym/base_env",
           "label": "BaseEnv documentation"
         }
       ],
@@ -609,11 +609,7 @@
       "documentation": [
         {
           "docname": "guides/mcp",
-          "label": "Connect a stdio client"
-        },
-        {
-          "docname": "features/mcp/index",
-          "label": "EmbodiChain MCP tool contract"
+          "label": "Connect a stdio client & tool contract"
         },
         {
           "docname": "api_reference/embodichain/embodichain.mcp",
@@ -700,8 +696,12 @@
       ],
       "documentation": [
         {
-          "docname": "overview/gym/index",
-          "label": "Gym managers and environment lifecycle"
+          "docname": "overview/gym/managers",
+          "label": "Managers & Functors"
+        },
+        {
+          "docname": "overview/gym/runtime",
+          "label": "Runtime & Lifecycle"
         }
       ],
       "details": "Managers organize task behavior around observations, actions, rewards, events, and dataset recording. Each manager invokes functors with its own contract, letting tasks compose behavior while sharing the environment reset and step lifecycle."
@@ -980,7 +980,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ],
@@ -1304,6 +1304,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/generative_sim/expansion_engine",
+          "label": "Expansion Engine"
+        },
+        {
           "docname": "api_reference/embodichain/embodichain.lab.sim.motion.expansion",
           "label": "Trajectory augmentation documentation"
         }
@@ -1395,6 +1399,10 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/gym/differentiable_env",
+          "label": "DifferentiableEnv overview"
+        },
         {
           "docname": "overview/rl/model_based",
           "label": "Differentiable and model-based RL guide"
@@ -1707,6 +1715,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/gym/recording",
+          "label": "Recording & Replay"
+        },
+        {
           "docname": "overview/gym/dataset_functors",
           "label": "LeRobot recording documentation"
         }
@@ -1734,6 +1746,10 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/gym/recording",
+          "label": "Recording & Replay"
+        },
         {
           "docname": "overview/gym/dataset_functors",
           "label": "Async recording documentation"
@@ -2084,7 +2100,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/asset_engine",
+          "docname": "overview/generative_sim/asset_engine",
           "label": "Asset Engine guide"
         }
       ]
@@ -2112,7 +2128,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene editing documentation"
         }
       ]
@@ -2140,7 +2156,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene export documentation"
         }
       ]
@@ -2726,7 +2742,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2754,7 +2770,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2782,7 +2798,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2810,7 +2826,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene editing documentation"
         }
       ]
@@ -2838,7 +2854,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene export documentation"
         }
       ]
@@ -2866,7 +2882,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/asset_engine",
+          "docname": "overview/generative_sim/asset_engine",
           "label": "Asset Engine guide"
         }
       ]
@@ -2894,7 +2910,11 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/index",
+          "label": "Generative Simulation overview"
+        },
+        {
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -3663,6 +3683,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/generative_sim/task_spec",
+          "label": "Task Specification"
+        },
+        {
           "docname": "api_reference/public_api",
           "label": "TaskSpec protocol API"
         }
@@ -3714,7 +3738,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/task_engine",
+          "docname": "overview/generative_sim/task_engine",
           "label": "Task Engine workflow and artifact guide"
         },
         {
@@ -5383,8 +5407,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._register_rigid_constraint",
-          "start_line": 5066,
-          "end_line": 5066,
+          "start_line": 5040,
+          "end_line": 5040,
           "excerpt": "        constraint = RigidConstraint("
         }
       ]

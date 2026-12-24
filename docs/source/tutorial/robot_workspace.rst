@@ -20,7 +20,7 @@ The looping GIF shows the complete recorded sequence at 960 x 540 and 8 fps.
 :download:`Download the original 1280 x 720, 25 fps MP4 <../_static/tutorials/robot_workspace/round_table.mp4>`
 for full-resolution playback.
 
-Before starting, it helps to be familiar with :doc:`robot`,
+Before starting, it helps to be familiar with :doc:`robotics/reach`,
 :doc:`point_cloud_visualization`, and :doc:`task_program_python`.
 
 The demo entry point and its private helpers live in
@@ -106,9 +106,11 @@ Run the showcase
 ----------------
 
 Run from a repository checkout with EmbodiChain, a working native DexSim runtime,
-and the UR5/DH PGI assets installed. The demo uses one environment, Default
-physics, and CPU physics simulation. Native windows require a working display
-server; offscreen rendering requires the graphics runtime.
+and the UR5/DH PGI assets installed. The demo uses one environment with Newton
+and the DexUni solver on CPU. In task mode the gripper and the cube share
+DexUni's MuJoCo solver so the arm feels the contact forces during the lift.
+Native windows require a working display server. Offscreen rendering requires
+the graphics runtime.
 
 .. code-block:: bash
 
@@ -167,7 +169,7 @@ The included seed-7 recording produced:
    * - First recorded cube pose and scene-restoration comparisons
      - Passed for all three trials
 
-These measurements describe the included recording. Inspect ``report.json`` for
+These measurements describe the included Default backend recording. Inspect ``report.json`` for
 the results of each new run, including failed stages and their reasons.
 
 Saved evidence

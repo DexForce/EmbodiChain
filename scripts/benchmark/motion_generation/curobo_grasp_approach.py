@@ -32,7 +32,6 @@ import importlib.metadata
 import importlib.util
 import json
 import math
-import os
 from pathlib import Path
 import statistics
 import time
@@ -246,9 +245,7 @@ def run_all_benchmarks(args: argparse.Namespace) -> Path | None:
     if not torch.cuda.is_available() or importlib.util.find_spec("curobo") is None:
         print("Skipped: this comparison requires CUDA and cuRobo V2-Fast.")
         return None
-    os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
     import dexsim
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.motion.motion_generator import (
         MotionGenCfg,
         MotionGenOptions,
@@ -429,8 +426,7 @@ def run_all_benchmarks(args: argparse.Namespace) -> Path | None:
     finally:
         if generator is not None:
             generator.planner.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def main() -> None:

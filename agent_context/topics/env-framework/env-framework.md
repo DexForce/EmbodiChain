@@ -48,6 +48,13 @@ Reference-motion task state/snapshots live under
 `extensions/src/embodichain/extensions/tasks/locomotion/tracking/`, with model rollout boundaries in
 [robot world model](../robot-world-model/robot-world-model.md).
 
+## Example discovery
+
+`run-example --list` scans paths without importing scripts. Only
+`--list --featured` reads the ordered `examples/featured.yaml` subset.
+The selection never controls which scripts can launch. Tutorial scripts
+require a checkout, so installed examples must not import them.
+
 ## Launcher argument ownership
 
 `run-task` loads existing deployments; `gensim run` creates/binds a deployment
@@ -150,8 +157,8 @@ shutdown, including constructor rollback after World creation. Its
 EmbodiedEnv discards uncommitted recordings, finalizes writers, and releases
 measurement and Task Program resources. The profiler reports before
 [simulator close](../simulation-system/lifecycle.md). Keep cleanup failures
-observable and preserve a primary body or constructor error. Only an explicit
-`exit_process=True` on successful shutdown requests legacy process exit.
+observable and preserve a primary body or constructor error. The caller owns
+process termination.
 
 ## Change sites and focused validation
 

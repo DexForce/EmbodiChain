@@ -1,12 +1,35 @@
-# Action Functors
+(action-functors)=
+# Actions
 
 ```{currentmodule} embodichain.lab.gym.envs.managers
 ```
 
-Action terms define an ordered flat policy interface. `ActionManager` validates
-the complete `(num_envs, action_dim)` floating tensor, slices it in configuration
-order, calls each term's `process_actions()`, and later calls `apply_actions()`
-once before physics. Each term writes only its selected non-mimic joints.
+`ActionManager` binds a flat policy action to robot commands. Each
+`ActionTermCfg` owns an ordered slice of a floating tensor with shape
+`(num_envs, action_dim)`. The manager calls `process_actions()` on each
+slice, then `apply_actions()` before physics. A term can opt into refresh
+during the control interval.
+
+## From six numbers to six joint targets
+
+The only action term in the PushCube deployment controls the arm.
+
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.configured_rl.yaml
+:language: yaml
+:start-at: delta_qpos:
+:end-before: extensions:
+:dedent: 4
+```
+
+This relative term adds `0.1 × action` to the measured arm positions.
+A value of `0.5` on the first axis requests a change of `0.05` rad.
+The arm has six controlled joints even though the robot state includes
+the gripper. Use `env.action_space.shape` to size the policy output.
+
+A `ControllerAction` normally takes the direct controller route. With
+`expert_trajectory.use_action_manager=True`, a position-only expert can
+instead use compatible terms through `process_joint_targets()`. A policy
+Task Program requires policy-owned commands. See {doc}`execution`.
 
 ## Quick Reference
 
@@ -18,13 +41,8 @@ once before physics. Each term writes only its selected non-mimic joints.
 - The config attribute name becomes the stable term name and descriptor name.
 - The policy width is the sum of term `action_dim` values in config order.
 - Terms writing the same command type cannot own overlapping joint IDs.
-- `ControllerAction` is a separate controller-ready path and bypasses the
-  Action Manager.
-
-````{tip}
-**Using an AI coding agent?** Use the **`/add-functor`** skill to scaffold a new
-action term with the project protocol and tests.
-````
+- A custom term implements the {ref}`action term contract <gym-action-term-contract>`.
+  See also {doc}`/guides/custom_functors`.
 
 ## Built-in Actions
 
@@ -86,6 +104,7 @@ The second configuration has seven policy dimensions: the six-dimensional arm
 slice followed by the one-dimensional gripper slice. A joint-position arm with
 seven independent joints plus the same gripper term has eight dimensions.
 
+(gym-action-term-contract)=
 ## Action Term Contract
 
 Every action term exposes:

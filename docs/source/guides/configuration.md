@@ -34,7 +34,7 @@ EmbodiChain configs form a nested hierarchy:
 EmbodiedEnvCfg
 ├── sim_cfg: SimulationManagerCfg
 │   ├── render_cfg: RenderCfg
-│   ├── physics_cfg: DefaultPhysicsCfg | NewtonPhysicsCfg
+│   ├── physics_cfg: NewtonPhysicsCfg | DefaultPhysicsCfg
 │   │   └── gpu_memory: GPUMemoryCfg  # Default backend only
 │   └── visualization: VisualizationCfg
 ├── robot: RobotCfg
@@ -42,15 +42,20 @@ EmbodiedEnvCfg
 │   ├── joint_drive_props: JointDrivePropertiesCfg
 │   └── solver_cfg: Dict[str, SolverCfg]
 ├── sensor: List[SensorCfg]
-├── events: EventCfg
-├── observations: ObservationCfg
-├── rewards: RewardCfg
-├── actions: ActionTermCfg
-├── dataset: DatasetFunctorCfg
+├── events: named EventCfg terms
+├── observations: named ObservationCfg terms
+├── rewards: named RewardCfg terms
+├── actions: named ActionTermCfg terms
+├── rl_task: RLTaskCfg
+│   ├── success: named ConditionCfg terms
+│   ├── failure: named ConditionCfg terms
+│   └── truncation: named ConditionCfg terms
+├── dataset: named DatasetFunctorCfg terms
 └── extensions: Dict[str, Any]
 ```
 
-Each sub-config can be set independently, allowing fine-grained control over the environment.
+See {doc}`/overview/gym/configuration` for component ownership and
+{doc}`/overview/gym/managers` for how these terms participate in a control step.
 
 ---
 
@@ -70,11 +75,12 @@ class FunctorCfg:
 
 | Config Class | Extra Fields | Used By |
 |---|---|---|
-| `ObservationCfg` | `mode`, `name` | ObservationManager |
+| `ObservationCfg` | `mode`, `name`, `consumers` | ObservationManager |
 | `EventCfg` | `mode`, `interval_step`, `is_global` | EventManager |
 | `RewardCfg` | `weight`, `mode` | RewardManager |
-| `ActionTermCfg` | *(no extra fields)* | ActionManager |
-| `DatasetFunctorCfg` | `mode` | DatasetManager |
+| `ActionTermCfg` | `contract` | ActionManager |
+| `ConditionCfg` | Grouped by `RLTaskCfg` | TerminationManager |
+| `DatasetFunctorCfg` | `mode`, `save_failed_episodes` | DatasetManager |
 
 ### Python Config Example
 
@@ -252,12 +258,12 @@ When a training config references a gym config (via `trainer.gym_config`), the n
 }
 ```
 
-Every runnable Gym configuration explicitly owns one `physics` backend:
-`"default"` or `"newton"`. Its optional flat `physics_config` mapping is
-decoded strictly against that backend, so Default-only fields cannot silently
-leak into a Newton configuration (and vice versa). The launcher cannot switch a
-file-owned backend with `--physics`; select a different runnable configuration
-when the backend should change.
+For a new scene, choose **Newton with DexUni**. A runnable inline Gym
+configuration or its environment component declares one `physics` value,
+`newton` or `default`. Fields in `physics_config` must match that backend.
+When a deployment provides both environment variants, `--physics newton`
+selects its Newton file. A single-backend deployment only accepts its declared
+backend.
 
 `device` is optional. If omitted, the backend config keeps its own default
 (`cpu` for Default and `cuda:0` for Newton). An explicitly configured device,
@@ -273,19 +279,7 @@ its required `id`, `env`, robot/embodiment, and scene declarations. Retune any
 backend-specific asset fields and validate the final configuration on its
 selected backend.
 
-Default fragment:
-
-```yaml
-physics: default
-device: cuda:0
-physics_config:
-  physics_dt: 0.01
-  gravity: [0.0, 0.0, -9.81]
-  bounce_threshold: 2.0
-  enable_ccd: false
-```
-
-Newton fragment for a rigid articulated scene:
+Start with this Newton configuration for a rigid articulated scene.
 
 ```yaml
 physics: newton
@@ -300,8 +294,23 @@ physics_config:
   use_cuda_graph: true
 ```
 
-Omit `solver_cfg` to retain the same DexUni defaults: scene-based ownership
-selection at `prepare()` and `contact_mode="auto"`. For componentized tasks,
+Omit `solver_cfg` to use the same DexUni defaults. Ownership is resolved
+during `prepare()` and contact selection uses `contact_mode="auto"`.
+
+Choose this Default configuration when reproducing an existing Constraint
+Dynamics run or using Default-only features such as generic USD constraints.
+
+```yaml
+physics: default
+device: cuda:0
+physics_config:
+  physics_dt: 0.01
+  gravity: [0.0, 0.0, -9.81]
+  bounce_threshold: 2.0
+  enable_ccd: false
+```
+
+For componentized tasks,
 place these backend declarations in
 `envs/default.yaml` and `envs/newton.yaml`, then point the
 deployment's `environment.default` and `environment.newton` entries at those
@@ -310,7 +319,7 @@ control period equal when comparing the two backends.
 
 | Entry point | Backend selection | Backend parameters |
 | :--- | :--- | :--- |
-| Python `SimulationManagerCfg` | Concrete `physics_cfg` type | Fields of `DefaultPhysicsCfg` or `NewtonPhysicsCfg`. |
+| Python `SimulationManagerCfg` | Concrete `physics_cfg` type | Fields of `NewtonPhysicsCfg` or `DefaultPhysicsCfg`. |
 | Inline runnable Gym file | Required `physics` | Flat `physics_config`, decoded against that backend. |
 | Componentized deployment | Selected environment component's `physics` | The same environment component owns `physics_config`. |
 | Launcher `--physics` | Selects a declared variant or confirms a single component | Cannot synthesize a backend that has no file. |
@@ -359,7 +368,10 @@ runnable `id`, robot, sensor, or Task Program selection:
 
 ```yaml
 environment_id: repeated_pick_place
-physics: default
+physics: newton
+physics_config:
+  solver_cfg:
+    solver_type: dexuni
 max_episode_steps: 1200
 simulation:
   rigid_object:
@@ -648,7 +660,7 @@ This is automatically converted to a `SceneEntityCfg` object at runtime.
 ## See Also
 
 - [Custom Functors Guide](custom_functors.md) — How to write observation, reward, event, and action functors
-- [Embodied Environments](../overview/gym/env.md) — Full environment configuration reference
+- {doc}`/overview/gym/configuration` — Environment fields and deployment ownership
 - [Browser Visualization](../overview/sim/visualization/viser.md) — Viser configuration and runtime behavior
 - [Tutorial: Modular Environment](../tutorial/modular_env.rst) — Complete example using config-driven setup
 - [Tutorial: RL Training](../tutorial/rl.rst) — RL training configuration walkthrough

@@ -57,11 +57,18 @@ topics:
   - docs/source/overview/sim/sim_articulation.md
   - docs/source/overview/sim/sim_light.md
   - docs/source/overview/sim/sim_visual_object.md
+  - docs/source/features/gaussian_splatting.md
   - docs/source/overview/sim/sim_fluid_object.md
   - docs/source/overview/sim/sim_cable_object.md
   - docs/source/overview/sim/sim_surface_deformable_object.md
   - docs/source/overview/sim/sim_volume_deformable_object.md
   - docs/source/guides/preview_material.md
+  - docs/source/tutorial/basics/
+  - docs/source/tutorial/articulation.rst
+  - docs/source/tutorial/rigid_constraint.rst
+  - docs/source/tutorial/create_cloth.rst
+  - docs/source/tutorial/create_softbody.rst
+  - docs/source/tutorial/advanced/multiphysics.rst
   - docs/source/tutorial/simple_newton_solver.rst
   - docs/source/tutorial/rigid_constraint.rst
   related_topics: [env-framework, robot-system, sensor-system, sim-visualization, ik-solvers, motion-planning,
@@ -89,6 +96,7 @@ topics:
   - embodichain/cli/run_example.py
   - embodichain/cli/_example_runner.py
   - examples/README.md
+  - examples/featured.yaml
   - embodichain/lab/gym/envs/objectives/
   - embodichain/lab/evaluation/
   - embodichain/lab/scripts/evaluate_task_objective.py
@@ -110,9 +118,17 @@ topics:
   watch_paths: [embodichain/lab/gym/utils/, embodichain/lab/gym/envs/task_program/, embodichain/cli/, extensions/src/embodichain/extensions/tasks/,
     tests/gym/envs/, embodichain/lab/evaluation/, tests/lab/evaluation/, tests/lab/scripts/test_evaluate_task_objective.py]
   user_docs:
+  - docs/source/overview/gym/index.rst
+  - docs/source/overview/gym/environments.md
+  - docs/source/overview/gym/base_env.md
   - docs/source/overview/gym/env.md
+  - docs/source/overview/gym/configuration.md
+  - docs/source/overview/gym/runtime.md
+  - docs/source/overview/gym/execution.md
+  - docs/source/overview/gym/recording.md
   - docs/source/guides/configuration.md
   - docs/source/guides/cli.md
+  - docs/source/tutorial/index.rst
   - docs/source/guides/run_task.md
   - docs/source/guides/task_catalog.md
   - docs/source/guides/tasks_and_environments.rst
@@ -120,7 +136,7 @@ topics:
   - docs/source/resources/task/
   - docs/source/tutorial/basic_env.rst
   - docs/source/tutorial/modular_env.rst
-  - docs/source/tutorial/data_expansion.rst
+  - docs/source/guides/data_expansion.rst
   related_topics: [simulation-system, manager-functor, sim-visualization, task-programs, data-pipeline]
   status: active
 - id: manager-functor
@@ -148,9 +164,11 @@ topics:
   - embodichain/lab/gym/envs/managers/dataset_manager.py
   watch_paths: [embodichain/lab/gym/envs/managers/, tests/gym/envs/managers/]
   user_docs:
+  - docs/source/overview/gym/managers.md
   - docs/source/overview/gym/action_functors.md
   - docs/source/overview/gym/observation_functors.md
   - docs/source/overview/gym/reward_functors.md
+  - docs/source/overview/gym/termination_functors.md
   - docs/source/overview/gym/event_functors.md
   - docs/source/overview/gym/dataset_functors.md
   - docs/source/guides/custom_functors.md
@@ -230,12 +248,13 @@ topics:
   - docs/source/guides/parallel_jaw_grippers.md
   - docs/source/guides/add_robot.rst
   - docs/source/guides/robot_catalog.md
+  - docs/source/features/policy_playground.md
   - docs/source/guides/policy_playground.md
   - docs/source/guides/preview_robot.md
   - docs/source/guides/dexsim_session_controllers.md
   - docs/source/guides/mcp.rst
-  - docs/source/features/mcp/
   - docs/source/tutorial/robot.rst
+  - docs/source/tutorial/robotics/
   related_topics: [simulation-system, ik-solvers, motion-planning, sensor-system, sim-visualization, robot-workspace]
   status: active
 - id: sensor-system
@@ -265,6 +284,7 @@ topics:
   user_docs:
   - docs/source/overview/sim/sensors/
   - docs/source/tutorial/sensor.rst
+  - docs/source/tutorial/data/camera.rst
   related_topics: [simulation-system, robot-system, env-framework, sim-visualization]
   status: active
 - id: sim-visualization
@@ -291,6 +311,7 @@ topics:
   user_docs:
   - docs/source/overview/sim/visualization/
   - docs/source/guides/preview_asset.md
+  - docs/source/tutorial/data/video.rst
   - docs/source/tutorial/gizmo.rst
   - docs/source/tutorial/point_cloud_visualization.rst
   related_topics: [simulation-system, env-framework, sensor-system, robot-system, configclass-pattern]
@@ -306,6 +327,10 @@ topics:
   - embodichain/data_pipeline/recording/media.py
   watch_paths: [tests/lab/expansion/, tests/data_pipeline/test_media_spool.py, examples/expansion/engine/,
     scripts/benchmark/expansion/]
+  user_docs:
+  - docs/source/overview/generative_sim/expansion_engine.rst
+  - docs/source/overview/generative_sim/expansion/
+  - docs/source/tutorial/data/expansion.rst
   related_topics: [motion-planning, scene-expansion, scene-services, task-programs, data-pipeline]
   status: active
 - id: motion-planning
@@ -405,7 +430,8 @@ topics:
   watch_paths: [tests/sim/scene/, tests/compute/geometry/]
   user_docs:
   - docs/source/overview/sim/scene/
-  - docs/source/tutorial/create_scene.rst
+  - docs/source/tutorial/environments/tabletop_layout.rst
+  - docs/source/tutorial/rigid_object_group.rst
   related_topics: [simulation-system, scene-expansion, gen-sim, task-programs]
   status: active
 - id: scene-expansion
@@ -564,7 +590,9 @@ topics:
   - extensions/src/embodichain/extensions/tasks/special/franka_reach_apg.py
   watch_paths: [tests/gym/envs/test_differentiable_gym.py, tests/gym/envs/test_differentiable_embodied_env.py]
   user_docs:
+  - docs/source/features/differentiable_simulation.md
   - docs/source/overview/rl/model_based.md
+  - docs/source/overview/gym/differentiable_env.md
   - docs/source/overview/sim/sim_manager/physics/newton/runtime_qualification.md
   related_topics: [env-framework, rl-learning]
   status: active
@@ -623,6 +651,7 @@ topics:
   user_docs:
   - docs/source/overview/sim/atomic_skills/
   - docs/source/tutorial/atomic_skills.rst
+  - docs/source/guides/atomic_skill_recipes.rst
   related_topics: [simulation-system, motion-planning, robot-system, ik-solvers, task-programs]
   status: active
 - id: task-programs
@@ -663,7 +692,7 @@ topics:
   - docs/source/overview/task_program/
   - docs/source/tutorial/task_program.rst
   - docs/source/tutorial/task_program_python.rst
-  - docs/source/tutorial/data_expansion.rst
+  - docs/source/guides/data_expansion.rst
   related_topics: [atomic-actions, env-framework, simulation-system, motion-planning, sensor-system, data-pipeline]
   status: active
 - id: task-engine
@@ -691,7 +720,7 @@ topics:
   - embodichain/gen_sim/task_engine/orchestration/contracts.py
   watch_paths: [embodichain/gen_sim/task_engine/, tests/gen_sim/task_engine/, web/task-engine/, web/graph-ui/]
   user_docs:
-  - docs/source/features/generative_sim/task_engine.md
+  - docs/source/overview/generative_sim/task_engine.md
   related_topics: [task-spec, task-programs, gen-sim]
   status: active
 - id: task-spec
@@ -716,6 +745,7 @@ topics:
   - embodichain/gen_sim/task_spec/canonicalization.py
   - embodichain/data/_json_contract.py
   watch_paths: [embodichain/gen_sim/task_spec/, tests/gen_sim/task_spec/]
+  user_docs: [docs/source/overview/generative_sim/task_spec.md]
   related_topics: [gen-sim, task-programs, task-engine]
   status: active
 - id: gen-sim
@@ -752,10 +782,14 @@ topics:
   watch_paths: [embodichain/gen_sim/, embodichain/cli/main.py, embodichain/cli/gensim.py, tests/gen_sim/, tests/cli/test_gensim.py,
     examples/gensim/]
   user_docs:
-  - docs/source/features/generative_sim/scene_engine.md
-  - docs/source/features/generative_sim/asset_engine.md
-  - docs/source/features/generative_sim/model_services.md
-  - docs/source/features/generative_sim/scene_providers.md
+  - docs/source/overview/generative_sim/index.rst
+  - docs/source/overview/generative_sim/scene_engine.md
+  - docs/source/overview/generative_sim/asset_engine.md
+  - docs/source/overview/generative_sim/model_services.md
+  - docs/source/guides/scene_providers.md
+  - docs/source/guides/gensim_model_services.md
+  - docs/source/guides/gensim_scripted_deployment.rst
+  - docs/source/tutorial/generative_sim.rst
   related_topics: [simulation-system, data-assets, env-framework, task-engine, assembly-assets]
   status: active
 - id: assembly-assets
@@ -859,6 +893,8 @@ topics:
   watch_paths: [embodichain/data_pipeline/, embodichain/lab/gym/envs/embodied_env.py, tests/data_pipeline/]
   user_docs:
   - docs/source/features/online_data.md
+  - docs/source/tutorial/advanced/ods.rst
+  - docs/source/tutorial/data/record.rst
   - docs/source/features/ods/
   - docs/source/guides/offline_expert_datasets.md
   - docs/source/guides/lerobot.md
@@ -924,6 +960,9 @@ topics:
   watch_paths: [tests/learning/il/, tests/learning/sl/, tests/models/policy/]
   user_docs:
   - docs/source/overview/learning/supervised_learning.md
+  - docs/source/tutorial/learning/supervised.rst
+  - docs/source/tutorial/learning/act.rst
+  - docs/source/tutorial/advanced/
   - docs/source/resources/models/policy/act.md
   - docs/source/guides/lerobot.md
   - docs/source/guides/data_and_training.rst

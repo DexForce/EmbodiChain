@@ -61,11 +61,13 @@ constructing the simulation:
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.lab.visualization import VisualizationCfg, ViserServerCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         visualization=VisualizationCfg(
             backend="viser",
             scene_fps=15.0,
@@ -78,7 +80,9 @@ sim = SimulationManager(
             ),
         ),
     )
-)
+) as sim:
+    print(sim.visualization_health.endpoint)
+    input("Press Enter to close the viewer.")
 ```
 
 {class}`~embodichain.lab.sim.SimulationManager` starts the configured Viser
@@ -305,7 +309,7 @@ Viser port behind an authenticated gateway.
 | Newly added asset is absent | Step the simulation once or call `refresh_visualization()`. |
 | Soft body looks simplified | This is the collision-vertex convex-hull preview described above. |
 | Browser motion is expensive | Lower scene, image, or soft-body FPS and publish fewer environments. |
-| Server port remains occupied | Call `stop_visualization()` or destroy the simulation cleanly. |
+| Server port remains occupied | Call `sim.stop_visualization()` or close the owning simulation. |
 
 ## Related pages
 
@@ -314,5 +318,5 @@ Viser port behind an authenticated gateway.
 - {doc}`../sensors/index`
 - {doc}`gizmo`
 - {doc}`/guides/preview_asset`
-- {doc}`/tutorial/create_scene`
+- {doc}`/tutorial/data/video`
 - {doc}`/tutorial/sensor`

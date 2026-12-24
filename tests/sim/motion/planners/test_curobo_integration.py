@@ -248,9 +248,8 @@ class TestCuroboSharedFreeWorldConstraints:
         finally:
             mg.planner.close()
             mg = robot = None
-            sim.destroy()
+            sim.close()
             sim = None
-            SimulationManager.flush_cleanup_queue()
 
     @pytest.mark.parametrize(
         ("frame", "kind"),
@@ -308,8 +307,7 @@ def test_curobo_pose_path_checks_geometry_and_restores_cached_planner(
     finally:
         if mg is not None:
             mg.planner.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 class TestCuroboStaticObstacleWorld:
@@ -333,9 +331,8 @@ class TestCuroboStaticObstacleWorld:
         finally:
             mg.planner.close()
             mg = robot = block = None
-            sim.destroy()
+            sim.close()
             sim = None
-            SimulationManager.flush_cleanup_queue()
 
     def test_curobo_v2_plans_around_a_static_cuboid_obstacle(self, _static_scene):
         _sim, robot, _block, mg = _static_scene
@@ -485,8 +482,7 @@ def test_curobo_v2_plans_a_joint_space_move_zero_gravity():
     finally:
         if mg is not None:
             mg.planner.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.slow
@@ -563,8 +559,7 @@ def test_curobo_v2_plans_batched_joint_space_moves_direct_first(monkeypatch):
         _, positions, _, _, _ = planner._extract_segment(native, backend)
         assert torch.allclose(positions[:, -1], target_qpos, atol=1e-3)
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.slow
@@ -614,8 +609,7 @@ def test_curobo_v2_multi_env_worlds_are_independent():
     finally:
         if planner is not None:
             planner.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def test_observed_payload_buffers_and_query_lifetimes(
@@ -774,8 +768,7 @@ def test_observed_payload_buffers_and_query_lifetimes(
         if original_gc_enabled:
             gc.enable()
         gc.collect()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("batch_size", [2, pytest.param(4, marks=pytest.mark.slow)])
@@ -926,5 +919,4 @@ def test_observed_shared_world_native_batch(batch_size: int, monkeypatch) -> Non
         torch.testing.assert_close(robot.get_qpos(), full, atol=0, rtol=0)
     finally:
         gc.collect()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

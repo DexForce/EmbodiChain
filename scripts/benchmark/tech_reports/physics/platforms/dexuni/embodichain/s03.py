@@ -1060,7 +1060,7 @@ def run(args):
         (out / "run.log").write_text("\n".join(log_lines) + "\n")
         print(f"run directory: {out}", flush=True)
         if sim is not None:
-            sim.destroy(exit_process=False)
+            sim.close()
 
 
 def main() -> None:

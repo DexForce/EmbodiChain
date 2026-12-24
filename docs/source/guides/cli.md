@@ -7,6 +7,28 @@ Run ``embodichain --help`` to list commands or
 
 ---
 
+## Run an example
+
+Browse the [examples index](https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md) for setup notes and runnable scripts.
+
+```bash
+embodichain run-example --list --featured
+embodichain run-example --list
+embodichain run-example sim/task_program/recovery push --help
+```
+
+`--featured` requires `--list` and prints the curated paths in `examples/featured.yaml` order,
+starting with the four core workflows including `learning/dagger/streaming`
+({doc}`/tutorial/advanced/streaming`). To compare locally,
+run `embodichain run-example learning/dagger/streaming --output panda-run --open`.
+The dashboard remains readable after the processes exit.
+
+Plain `--list` scans all public script paths, including supporting modules.
+Neither option imports example code. Select a path with or without `.py`, or a
+directory containing `__main__.py`. Options after the path belong to that example.
+Relative inputs and outputs use your current directory. Some examples require
+the official extensions, additional assets or a rendering GPU.
+
 ## Installation diagnostics
 
 Run `embodichain doctor` to see the active SDK and extension paths and versions.
@@ -65,7 +87,7 @@ embodichain data download --all
 ## Asset Engine
 
 Prepare one existing mesh directory with the
-[Asset Engine](../features/generative_sim/asset_engine.md).
+[Asset Engine](../overview/generative_sim/asset_engine.md).
 
 ```bash
 # Run the full SimReady pipeline on a single asset directory
@@ -95,7 +117,7 @@ Each run creates a UUID directory under ``--output_root`` and an entry in
 ``asset_source/``, final GLB/OBJ files under ``asset_simready/``, and a USD package
 under ``asset_usd/``. With the default format configuration, a top-level ``.urdf``
 or ``.usd`` selects direct-copy mode and returns before these processing stages.
-See the [pipeline guide](../features/generative_sim/asset_engine.md) for model
+See the [pipeline guide](../overview/generative_sim/asset_engine.md) for model
 settings, format selection, metadata, and preview commands.
 
 ---
@@ -125,8 +147,38 @@ Configure the shared GenSim model settings before running. The result includes
 candidates, TaskSpec, image evidence, a call-catalog snapshot, the semantic graph,
 validation and pending bindings, a run manifest, and `semantic_task_graph.html`.
 Its execution status is `not_run`; scene/robot binding and physical acceptance
-belong to a later integration. See [Task Engine](../features/generative_sim/task_engine.md)
+belong to a later integration. See [Task Engine](../overview/generative_sim/task_engine.md)
 for configuration, artifact meanings, Python use, and the execution handoff.
+
+---
+
+(cli-expansion)=
+## Expansion Engine
+
+Use `embodichain expansion` to [collect and verify offline demonstrations](../overview/generative_sim/expansion_engine.rst).
+The job specifies a deployment, a sampling strategy and a collection budget.
+Run these commands from a checkout. Use an unused output directory for a new run.
+
+```bash
+JOB=examples/expansion/engine/job.default.yaml
+embodichain expansion preflight --job "$JOB"
+embodichain expansion run --job "$JOB"
+embodichain expansion inspect --output /tmp/embodichain-expansion/default
+```
+
+| Command | Purpose |
+| --- | --- |
+| `preflight --job FILE` | Resolve capacity, backend, quota and resume support before opening a World. |
+| `run --job FILE` | Start a new cohort or rolling collection. |
+| `inspect --output DIR` | Verify a cohort output directory or a rolling operator's `dataset/<operator>` directory. |
+| `preview --input DIR --open` | Replay existing results. Use `--job FILE --plan-only` to prepare a preview plan instead. |
+| `resume --job FILE` | Reconcile a cohort job and continue collection. |
+| `resume --output DIR --stage export` | Retry export from confirmed cohort artifacts without running physics again. |
+
+A bounded collection that misses its target exits with status 2. Check
+[execution and validation](../overview/generative_sim/expansion/execution.md)
+for the difference between collection and export status. For a deployment
+with its own `expansion` block, use `embodichain run-task --gym-config TASK`.
 
 ---
 
@@ -239,8 +291,9 @@ the table width is bounded between 80 and 120 columns.
 `NO_COLOR=1 embodichain list-robot` disables terminal colors.
 
 See {doc}`robot_catalog` for variant selection, DOF examples, third-party
-catalog registration, and the current import paths, and {doc}`policy_playground`
-to inspect or launch policies for a listed robot.
+catalog registration, and the current import paths, and
+{doc}`/features/policy_playground` to inspect or launch policies for a listed
+robot.
 
 ---
 
@@ -277,8 +330,9 @@ embodichain playground run --robot MicroDuck --scenario roulade
 
 Cold `playground list`, `list-policy`, and `playground info --no-cache-check`
 read pure catalog metadata without importing PyTorch, DexSim, or simulation
-modules. See {doc}`policy_playground` for complete workflow details, YAML
-schemas, and DexPilot MCP integration.
+modules. See {doc}`/features/policy_playground` for built-in policies and CLI
+launch options, and {doc}`policy_playground` for Python/YAML composition,
+registration, and DexPilot MCP integration.
 
 ---
 
@@ -493,15 +547,18 @@ Gym environment:
 
 ```python
 from embodichain.lab.sim import ProfilerCfg, SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         profiler=ProfilerCfg(enable_time=True, warmup_steps=0),
     )
-)
-sim.update(step=10)
-sim.profiler.report()
+) as sim:
+    sim.prepare()
+    sim.update(step=10)
+    sim.profiler.report()
 ```
 
 Standalone updates are reported below ``sim_update``. When an environment owns

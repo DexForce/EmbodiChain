@@ -25,7 +25,7 @@ ARX5 使用调整后的展开腕部轨迹。
 [Tianji Marvin](../../../docs/source/_static/atomic_actions/embodiment_switching/tianji_auto.mp4)、
 [W1 + Pika](../../../docs/source/_static/atomic_actions/embodiment_switching/w1_030_pika.mp4)、
 [W1 + DH_AG95](../../../docs/source/_static/atomic_actions/embodiment_switching/w1_030_dh_ag95.mp4)。
-Sphinx 的 [Atomic Skills tutorial](../../../docs/source/tutorial/atomic_skills.rst)
+Sphinx 的 [Atomic Skill recipes](https://dexforce.github.io/EmbodiChain/main/guides/atomic_skill_recipes.html)
 嵌入全部八段可播放录像。
 
 ## 先运行一个组合
@@ -37,6 +37,9 @@ python scripts/tutorials/atomic_skill/embodiment_switching.py
 ```
 
 默认使用 UR5 + PikaGripper，将小方块从起点搬到目标承载面。
+UR5 + Pika 和 Franka 针对边长 40 mm 的方块标定了抓取深度与朝向。
+这两组直接使用物体坐标系中的抓取位姿，无需首次生成抓取标签。
+其他组合按抓取模型采样。所有组合都会检查回放中的实际物体状态。
 省略 `--headless` 可以查看原生窗口，并在规划前暂停检查场景。
 使用 `--headless --renderer no-render` 可执行无窗口、无录像的物理验证。
 
@@ -82,7 +85,7 @@ python scripts/tutorials/atomic_skill/embodiment_switching.py --task handover --
    源手撤离，再由接收手执行 Place。`arm_selection="bound"` 使角色绑定明确。
 4. **执行并观察。** 宿主回放轨迹，读取物体实际位姿和夹指状态，检查任务结果。
 
-[embodiments.py](../../../examples/sim/atomic_skill/embodiments.py) 集中管理物理差异：
+[embodiments.py](../../../extensions/src/embodichain/extensions/robots/_manipulation/embodiments.py) 集中管理物理差异：
 机器人预设、初始姿态、任务坐标系、夹具资产与安装位姿、完整 TCP、开闭命令、
 抓取几何和驱动参数。Franka、CobotMagic、Tianji 使用已有的夹具抓取模型；
 Tianji 复用官方 embodiment 中显式声明的仿真标定。

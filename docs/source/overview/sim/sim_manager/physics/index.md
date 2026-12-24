@@ -5,52 +5,52 @@
 
 ## Backend selection
 
-EmbodiChain exposes two physics backends, selected by the configuration type:
+For new scenes, choose **Newton** with **DexUni**. Newton is the backend
+and DexUni is its default solver. You can use one configuration for a
+rigid robot and later add supported deformables on CUDA.
 
-| Backend | Python configuration | Execution and solver model | Start here |
-| :--- | :--- | :--- | :--- |
-| `default` | `DefaultPhysicsCfg` | CPU or GPU execution; Constraint Dynamics is the default solver. | {doc}`default` |
-| `newton` | `NewtonPhysicsCfg` | Newton through DexSim; DexUni is the coupled articulation/deformable path. | {doc}`newton` |
+```python
+from embodichain.lab.sim import SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
-Both are integrated through DexSim's runtime and Spawn SDK. `default` and
-`newton` are the only public backend identifiers. The renderer is selected
-separately by `render_cfg`; native-window and browser visualization settings
-control how the scene is displayed. Selecting Newton does not select a different
-camera renderer. `headless=True` closes the native window while permitting
-configured offscreen camera rendering.
+cfg = SimulationManagerCfg(physics_cfg=NewtonPhysicsCfg(device="cpu"))
+```
+
+In a Gym environment file, set `physics: newton`. The Python constructor
+`SimulationManagerCfg()` without a physics configuration retains the
+Default backend. Choose a backend explicitly to make the intended physics
+clear.
+
+| Backend | Python configuration | When to choose it |
+| --- | --- | --- |
+| {doc}`Newton <newton>` | `NewtonPhysicsCfg` | Start with {doc}`DexUni <newton/dexuni>` for rigid bodies, articulated robots and coupled deformables. |
+| {doc}`Default <default>` | `DefaultPhysicsCfg` | Reproduce a Constraint Dynamics baseline or use Default-only features such as generic USD constraints. |
+
+Rendering is configured separately through `render_cfg`. A headless run can
+still render offscreen camera images.
 
 ## Supported capabilities
 
 This table describes the current EmbodiChain integration. A feature in an
 upstream solver does not imply that every asset or operation exposes it here.
 
-| Capability | Default | Newton |
+| Capability | Newton | Default |
 | :--- | :--- | :--- |
 | Rigid objects and articulations | Supported | Supported |
-| Cloth and soft bodies | Unsupported | Supported on GPU |
-| Material-point volumes | Unsupported | {doc}`Supported on CUDA with DexUni <newton/material_points>` |
-| Manager rigid constraints | Native fixed joints | {doc}`Fixed welds </tutorial/rigid_constraint>` within composed DexUni's dynamic MuJoCo partition |
+| Cloth and soft bodies | Supported on GPU | Unsupported |
+| Material-point volumes | {doc}`Supported on CUDA with DexUni <newton/material_points>` | Unsupported |
+| Manager rigid constraints | {doc}`Fixed welds </tutorial/rigid_constraint>` within composed DexUni's dynamic MuJoCo partition | Native fixed joints |
 | Camera and stereo camera | Supported | Supported |
-| `ContactSensor` | Supported on CPU and GPU | Solver/device dependent |
-| Differentiable simulation | Unsupported | CUDA DexUni `pure_mujoco` adjoint (`dynamics`), `semi_implicit` (`kinematics`), or functional `ndm` providers |
+| `ContactSensor` | Solver/device dependent | Supported on CPU and GPU |
+| Differentiable simulation | Owned Newton FK (`kinematics`, any non-CHA solver), CUDA DexUni `pure_mujoco` adjoint (`dynamics`), or functional `ndm` providers | Unsupported |
 
 See {doc}`../../sensors/backend_support` for sensor-specific solver, device,
 and SDK requirements.
 
-Use Default for workflows needing its native rigid constraints or established
-Constraint Dynamics behavior. Use Newton for DexUni robot/deformable coupling,
-particle-based cloth or soft bodies, solver-specific experiments, or the
-supported differentiable path. For rigid robot tasks that can run on either
-backend, validate the target task with each configuration; shared APIs do not
-guarantee identical trajectories or contact responses.
-
-See {doc}`newton/dexuni` for mixed articulation/deformable scenes and
-{doc}`newton/runtime_qualification` for the detailed Newton support matrix.
-
-`physics: newton` identifies the backend, not a fully qualified runtime. The
-resolved solver, device, scene contents, and requested operation determine the
-actual support boundary. See {doc}`newton/runtime_qualification` for the
-solver/device matrix and the checks to perform after `prepare()`.
+After `prepare()`, check `sim.physics.solver_type` and the capabilities
+of your sensors. The {doc}`Newton runtime matrix <newton/runtime_qualification>`
+covers the solver, device and scene combinations. Validate trajectories and
+contact responses again when changing physics backends.
 
 ## Common configuration and devices
 
@@ -59,7 +59,7 @@ All backends inherit these parameters from {class}`~cfg.PhysicsBackendCfg`:
 | Parameter | Default | Meaning |
 | :--- | :--- | :--- |
 | `physics_dt` | `0.01` | Duration of one EmbodiChain physics step, in seconds. |
-| `device` | `"cpu"` for Default; `"cuda:0"` for Newton | Compute device for physics and environment tensors. Solver/device restrictions still apply. |
+| `device` | `"cuda:0"` for Newton, `"cpu"` for Default | Compute device for physics and environment tensors. Solver/device restrictions still apply. |
 | `gravity` | `[0.0, 0.0, -9.81]` | World-frame acceleration in m/s². |
 
 `physics_cfg.device` owns the backend default. An explicit
@@ -72,9 +72,9 @@ to Newton, subject to the selected solver and asset restrictions.
 
 Python chooses a backend through `physics_cfg`. Gym files declare `physics`
 and a matching `physics_config`; an environment component owns both fields and
-its deployment cannot override either. `--physics` can confirm the file's
-backend but cannot switch it. See {doc}`/guides/configuration` for paired
-configuration examples.
+its deployment cannot override either. Use `--physics newton` to select the Newton variant of a deployment
+that declares both backends. For a single environment file, the flag can only
+confirm its own choice. See {doc}`/guides/configuration` for paired examples.
 
 ## Physics, control, and solver time
 
@@ -93,6 +93,6 @@ publication have their own cadence and do not define the control frequency.
 ```{toctree}
 :maxdepth: 1
 
-default
 newton
+default
 ```

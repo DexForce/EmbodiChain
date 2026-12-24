@@ -5,6 +5,9 @@ annotated waypoints. Unlike [affordance sampling](../atomic_skills/affordance_sa
 which changes where contact happens, trajectory expansion varies the motion
 between fixed contacts.
 
+For a collection job that executes candidate motions and saves measured
+results, see [Trajectory Expansion](../../generative_sim/expansion/trajectory.md).
+
 ## Interactive laboratory
 
 <a href="../../../trajectory-augmentation/">Open the trajectory augmentation laboratory</a>

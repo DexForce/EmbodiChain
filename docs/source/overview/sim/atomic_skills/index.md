@@ -927,8 +927,9 @@ A new primitive should:
 7. add registration coverage, contract tests, execution/recovery tests, a
    runnable example, and documentation.
 
-See {doc}`builtin_skills` for the shipped skill catalog and visual demos, and
-{doc}`/tutorial/atomic_skills` for complete usage patterns and runnable scripts.
+See {doc}`builtin_skills` for the shipped skill catalog and visual demos,
+{doc}`/tutorial/atomic_skills` for the single-arm introduction, and
+{doc}`/guides/atomic_skill_recipes` for complete usage patterns and runnable scripts.
 
 ## Further reading
 
@@ -940,7 +941,8 @@ See {doc}`builtin_skills` for the shipped skill catalog and visual demos, and
 - {doc}`../../task_program/index` — semantic task compilation and execution
 - {doc}`../motion/motion_generator` — the motion generator owned by the engine
 - {doc}`../sim_robot` — robot control parts and kinematic configuration
-- {doc}`/tutorial/atomic_skills` — static, closed-loop, and recovery examples
+- {doc}`/tutorial/atomic_skills` — single-arm PickUp → Place introduction
+- {doc}`/guides/atomic_skill_recipes` — dual-arm, embodiment switching, static, closed-loop, and recovery recipes
 - `examples/sim/atomic_skill/moving_target_recovery.py` — runnable runner
   example that visibly moves a late-bound target, replans, and picks up the cube
 - `examples/sim/atomic_skill/dynamic_obstacle_recovery.py` — cuRobo

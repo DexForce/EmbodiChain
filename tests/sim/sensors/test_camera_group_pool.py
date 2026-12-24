@@ -98,8 +98,7 @@ def test_compatible_startup_cameras_share_slots_and_survive_removal() -> None:
         readded = sim.add_sensor(CameraCfg(uid="first", width=32, height=32))
         assert readded.group_ids != second.group_ids
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -129,8 +128,7 @@ def test_stereo_and_mono_share_one_compatible_target() -> None:
         assert stereo.get_data()["color"].shape == (2, 32, 32, 4)
         assert stereo.get_data()["color_right"].shape == (2, 32, 32, 4)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -181,8 +179,7 @@ def test_shared_target_keeps_per_camera_ground_visibility() -> None:
             hidden.get_data()["depth"][:, 16, 16] > shown.get_data()["depth"][:, 16, 16]
         ).all()
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -217,5 +214,4 @@ def test_hybrid_packs_across_sensor_boundary() -> None:
         assert first.get_capture_metadata() is not None
         assert second.get_data()["color"].shape == (17, 32, 32, 4)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

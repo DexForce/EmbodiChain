@@ -1381,8 +1381,7 @@ def test_tianji_marvin_grippers_follow_position_targets():
                     robot.get_qpos(name=part), target, atol=1e-3, rtol=0
                 )
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def test_cobotmagic_from_dict_and_roundtrip():

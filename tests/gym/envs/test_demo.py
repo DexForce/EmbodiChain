@@ -2267,8 +2267,8 @@ def test_close_incomplete_execution_cleans_runtime_before_sim_without_stepping()
     env.step = lambda *args: pytest.fail(
         "close must not step physics or issue commands"
     )
-    EmbodiedEnv.close(env, exit_process=False)
-    EmbodiedEnv.close(env, exit_process=False)
+    EmbodiedEnv.close(env)
+    EmbodiedEnv.close(env)
     assert order == ["discard", "finalize", "runtime", "report", "sim close"]
     assert env._active_task_program_bridge.is_complete is False
 

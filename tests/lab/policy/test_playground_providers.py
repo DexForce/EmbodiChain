@@ -828,8 +828,8 @@ def test_simulation_playground_webrtc_builds_valid_visualization_cfg(
         def open_viewer(self) -> None:
             return None
 
-        def destroy(self, *, exit_process: bool = False) -> None:
-            del exit_process
+        def close(self) -> None:
+            pass
 
     class _FakeController:
         def bind(self, robot: Any, *, sim: Any = None, env: Any = None) -> None:

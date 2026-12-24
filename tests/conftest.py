@@ -16,19 +16,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 
 import hashlib
 import inspect
 import json
-import os
 import re
 from pathlib import Path
 import sys
 import pytest
-
-os.environ.setdefault("EMBODICHAIN_SIM_EXIT_PROCESS", "0")
 
 
 @pytest.fixture
@@ -376,26 +373,14 @@ def _clear_test_exception() -> None:
         sys.last_exc = None
 
 
-@pytest.hookimpl(tryfirst=True)
-def pytest_runtest_teardown(item: pytest.Item) -> None:
-    """Do not let a prior failure pin native owners through user cleanup."""
-    if _requires_real_sim(item) or item.get_closest_marker("gpu") is not None:
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    """Release traceback references before and after test-owned finalizers."""
+    native = _requires_real_sim(item) or item.get_closest_marker("gpu") is not None
+    if native:
         _clear_test_exception()
-
-
-@pytest.fixture(autouse=True, scope="function")
-def wait_scene_destruction_after_test(request):
-    """Ensure C++ engine scenes are fully destructed globally after each test exits."""
-    if not _requires_real_sim(request.node):
+    try:
         yield
-        return
-
-    yield
-
-    # Also release exceptions recorded by an earlier teardown callback.
-    _clear_test_exception()
-
-    # [Core fix]: drain the cleanup queue to consume SimManager and related objects
-    from embodichain.lab.sim.sim_manager import SimulationManager
-
-    SimulationManager.flush_cleanup_queue()
+    finally:
+        if native:
+            _clear_test_exception()

@@ -33,7 +33,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import DefaultPhysicsCfg, RigidObjectCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RigidObjectCfg
 from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.sensors import BaseSensor, SensorCfg
 from embodichain.lab.sim.shapes import CubeCfg
@@ -508,7 +508,7 @@ def main() -> None:
             enable_entity_gizmo=False,
             width=720,
             height=540,
-            physics_cfg=DefaultPhysicsCfg(device="cpu"),
+            physics_cfg=NewtonPhysicsCfg(device="cpu"),
         )
     ) as sim:
         if args.mode == "terrain":

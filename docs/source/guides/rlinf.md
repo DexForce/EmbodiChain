@@ -1,4 +1,5 @@
-# Using EmbodiChain with RLinf
+(using-embodichain-with-rlinf)=
+# RLinf
 
 RLinf is an optional external training backend for EmbodiChain environments.
 This page explains the boundary between the two stacks and the EmbodiChain

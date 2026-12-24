@@ -141,5 +141,4 @@ def _run_motor_reset_case(tmp_path: Path) -> None:
         assert torch.isfinite(wp.to_torch(motor.effort)).all()
     finally:
         art = motor = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
