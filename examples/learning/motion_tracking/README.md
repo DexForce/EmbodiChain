@@ -5,7 +5,7 @@ clips at 50 Hz. The training loop fits a Robot World Model (RWM) to
 measured transitions and uses APG Actor-Critic to update a policy through
 differentiable model rollouts.
 
-See [the comparison procedure](#reproduce-the-g1-and-h1-comparison) for paired timing and scoring.
+See [the comparison procedure](#compare-g1-h1-and-rp1) for paired timing and scoring.
 Start with runtime installation and motion preparation below. Then
 [train from scratch](#train-from-scratch) or
 try the published [G1 world model](#download-and-evaluate-the-pretrained-model) or
@@ -356,16 +356,16 @@ prefers windows with a tilted reference within the next second, bounded by
 clip ends. It schedules 18,000 policy updates and 90,000 world-model updates.
 Adaptive physical resets follow the EC sampler. See [license](xmimic-v2.LICENSE).
 
-### Reproduce the G1 and H1 comparison
+### Compare G1, H1 and RP1
 
-Choose one solver suffix for all runs. Add `rp1` after retargeting, or use
-`dexuni` in place of `newton` for the second solver. Save start and end timestamps
+Use the same solver suffix for each run in a comparison. Replace `newton`
+with `dexuni` to test the second solver. Save start and end timestamps
 outside the output directory. Warmup and compilation are part of wall time.
 
 ```bash
 set -eu
 mkdir -p outputs
-for robot in g1 h1; do
+for robot in g1 h1 rp1; do
   for method in xmimic_v2 blinkmimic supermimic; do
     run=outputs/$robot-$method
     test ! -e "$run"
@@ -376,6 +376,36 @@ for robot in g1 h1; do
   done
 done
 ```
+
+#### Check training throughput
+
+For a short comparison, add `--iterations 700` to the training command above
+and leave the two batch sizes and model horizon unchanged. The first 100
+collections include compilation and CUDA Graph warmup. Use the online
+records from one invocation for a steady-state estimate. A 100-collection
+window includes a whole number of scheduled policy and model updates for
+all three presets.
+
+```bash
+python - "$run/metrics.jsonl" <<'PYTHON'
+import json, statistics, sys
+
+with open(sys.argv[1]) as log:
+    rows = [json.loads(line) for line in log]
+online = {r["iteration"]: r for r in rows if r["phase"] == "online"}
+windows = [online[i] for i in range(100, 701, 100)]
+assert len({r["invocation_started_at"] for r in windows}) == 1
+ms = [10 * (b["training_s"] - a["training_s"]) for a, b in zip(windows, windows[1:])]
+print("median ms/collection", statistics.median(ms))
+print("invalid transitions", windows[-1]["invalid_transitions"])
+PYTHON
+```
+
+Record elapsed wall time separately, including initialization, compilation
+and file writes. Use the same GPU, solver, motion library, randomization
+and update schedule across revisions. Check `result.json` for optimizer
+step counts and peak allocated PyTorch memory. A short run only checks
+execution and throughput. Use the full schedule to compare convergence.
 
 #### Checkpoint requirements
 
@@ -399,7 +429,7 @@ command to replay just the final policy. You can omit `--timing` when evaluating
 copied weights that have lost their original modification times.
 
 ```bash
-for robot in g1 h1; do
+for robot in g1 h1 rp1; do
   for method in xmimic_v2 blinkmimic; do
     run=outputs/$robot-$method
     python examples/learning/motion_tracking/score_checkpoints.py "$robot" "$run" \

@@ -198,7 +198,7 @@ The DexForce H1 example `retarget_h1.py` delegates to
 H1 retargeting and tracking share joint calibration and spherical contact
 geometry. `evaluation/protocol.py` uses the same `signed_turn_windows`
 function as the conversion report. See the
-[comparison guide](../../../examples/learning/motion_tracking/README.md#reproduce-the-g1-and-h1-comparison).
+[comparison guide](../../../examples/learning/motion_tracking/README.md#compare-g1-h1-and-rp1).
 
 The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting
 source and preserves original-data, retargeting-project and download-mirror

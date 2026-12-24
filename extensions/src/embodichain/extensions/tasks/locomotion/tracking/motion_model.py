@@ -288,16 +288,13 @@ class MotionModelEnv:
             ).clamp(0, 100).float() / 100
             ref = {k: v[:, : self.cfg.horizon + 1] for k, v in self._reference.items()}
             links = self._reference_links_fn(ref)
-            if self.cfg.compile_mode is not None:
-                # Clone compiled CUDA-graph outputs so block-level graph steps
-                # (e.g. CheckpointedBPTTStrategy) cannot overwrite them in place.
-                links = LinkKinematics(
-                    position=links.position.clone(),
-                    rotation=links.rotation.clone(),
-                    linear_velocity=links.linear_velocity.clone(),
-                    angular_velocity=links.angular_velocity.clone(),
-                )
-            self._reference_links = links
+            # Own the compiled FK outputs across graph steps. Time-major storage
+            # keeps each captured frame dense, so CUDA Graph input buffers don't
+            # span the entire horizon for each of the backward pass's live steps.
+            self._reference_links = {
+                name: value.transpose(0, 1).clone(memory_format=torch.contiguous_format)
+                for name, value in vars(links).items()
+            }
         return self._refresh(), {}
 
     def _observation_noise(self, shape: torch.Size | tuple[int, ...]) -> torch.Tensor:
@@ -372,15 +369,7 @@ class MotionModelEnv:
         )
         future = {k: v[:, preview] for k, v in self._reference.items()}
         ref_links = LinkKinematics(
-            **{
-                name: getattr(self._reference_links, name)[:, index + 1]
-                for name in (
-                    "position",
-                    "rotation",
-                    "linear_velocity",
-                    "angular_velocity",
-                )
-            }
+            **{name: value[index + 1] for name, value in self._reference_links.items()}
         )
         previous_action = action if self.cfg.clean_previous_action else executed
         noise = self._observation_noise((self.num_envs, self.task.observation_dim))

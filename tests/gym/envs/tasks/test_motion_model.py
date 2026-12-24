@@ -155,7 +155,14 @@ def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
     with frozen_world_model(wm):
         rewards = []
         valid = []
-        for action in actions:
+        for index, action in enumerate(actions, start=1):
+            # Each captured FK input must be dense, including clip-end holds.
+            reference = env.motion.future(env._start.frame, torch.tensor([index]))
+            expected = env.task.links({k: v[:, 0] for k, v in reference.items()})
+            for key, value in vars(expected).items():
+                frame = env._reference_links[key][index]
+                assert frame.is_contiguous()
+                torch.testing.assert_close(frame, value)
             _, reward, terminated, truncated, info = env.step(action)
             rewards.append(reward)
             valid.append(info["next_valid"])
