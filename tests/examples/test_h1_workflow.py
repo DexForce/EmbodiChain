@@ -299,6 +299,7 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     settings = gym["env"]["extensions"]
     (directory / "score.json").write_text(json.dumps(settings["motion_evaluation"]))
     settings["motion_evaluation"] = "score.json"
+    gym["robot"] = {"uid": "robot"}  # Exporting score metadata needs no robot assets.
     env = SimpleNamespace(cfg=config_to_cfg(gym, source_path=path))
     snapshot = export_evaluation(env, gym, tmp_path)
     (directory / "score.json").unlink()
