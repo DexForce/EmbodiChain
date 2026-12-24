@@ -1,9 +1,28 @@
 # Independent reinforcement learning runs
 
-The benchmark counts **31 of 57** task and method pairs, with 27 of 42 state
-results and 4 of 15 visual results. The new navigation PPO result and
-30 retained historical results count towards this total.
-The separate original-reward PPO column is for reference only.
+**27 of 57 pairs pass with 4,096 parallel training environments** as of
+24 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
+The original-reward PPO column is a separate reference. The same 256-world
+evaluation applies at every training size.
+
+| Training environments | State | Vision | Total |
+| --- | ---: | ---: | ---: |
+| 4,096 | 27/42 | 0/15 | 27/57 |
+| All recorded sizes | 27/42 | 4/15 | 31/57 |
+
+Four results need confirmation at 4,096. The numbers below refer to the
+first passing checkpoints of the smaller runs.
+
+| Task | Method | Training environments | Transitions | Successful first episodes |
+| --- | --- | ---: | ---: | ---: |
+| Camera CartPole | PPO | 512 | 1,638,400 | 253/256 |
+| Camera CartPole | APG | 256 | 3,276,800 | 243/256 |
+| Camera CartPole | SHAC (eager) | 256 | 2,621,440 | 239/256 |
+| [Navigation](#navigation-ppo-with-direct-rotor-commands) | PPO | 1,024 | 17,203,200 | 212/256 |
+
+The [OpenArm APG transfer](diff_openarm_drawer/apg/README.md) is separate.
+The original policy trained in the example suite and transferred to the EC
+task. A fresh 4,096-environment run has yet to pass.
 
 A baseline actor predicts the environment action directly from its observations.
 The environment retains its native actuators. A task-specific feedback controller
@@ -61,7 +80,7 @@ depth input and collision checks but have no visible meshes.
 Checkpoint SHA-256
 `bf29a69eb3ed2091fd597a36dfac45ba48d393e48b10056b23984260ce0d905a`
 
-## Replacement runs awaiting a qualifying result
+## Earlier replacement runs at smaller training sizes
 
 | Task | Algorithm | Training config | Seed | Environments | Steps per update per environment |
 | --- | --- | --- | ---: | ---: | ---: |
@@ -109,7 +128,7 @@ files. With matching simulation dependencies and the extension package, run
 python -m embodichain.learning.rl.train --config "$CONFIG"
 ```
 
-Save a checkpoint every 100 updates. Select a checkpoint on a separate
+For these earlier replacements, save a checkpoint every 100 updates. Select a checkpoint on a separate
 validation seed (2731). For the benchmark, load that checkpoint with
 its observation statistics. For the keyboard, set `trainer.gym_config` to
 `embodichain/extensions/tasks/configs/tasks/manipulation/diff_so101_keyboard/env.yaml`.
