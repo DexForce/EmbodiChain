@@ -1381,7 +1381,23 @@ class SimBridge:
             err_msg = reply.get("error") or "resume_segment failed"
             if err_type == "ValueError":
                 raise ValueError(str(err_msg))
-            raise RuntimeError(f"Resident resume_segment error ({err_type}): {err_msg}")
+            log_path = run_dir / "sim.log"
+            raw_tail = (
+                log_path.read_bytes()[-2400:].decode(errors="replace")
+                if log_path.is_file()
+                else ""
+            )
+            return "\n".join(
+                [
+                    f"sim_python {call_name} (resume_segment seed={seed} ERROR) "
+                    f"exit=2 wall={wall:.2f}s log=/runs/{call_name}/sim.log",
+                    f"resume_error: {err_type}: {err_msg}",
+                    "hint: The candidate YAML raised an execution error during resumed "
+                    "segment execution. Inspect the log tail or run sim_python(args=['--diagnose']) "
+                    "from segment 0.",
+                    "--- log tail ---\n" + raw_tail,
+                ]
+            )
         rc = int(reply.get("returncode", 2))
         report = json.loads(diag_path.read_text(encoding="utf-8"))
         resumed_seg = report.get("resumed_from_segment")

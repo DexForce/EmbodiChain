@@ -1472,6 +1472,9 @@ def test_simbridge_diagnose_resident_worker_resume_and_fallback(
         "        out_j.write_text(json.dumps(rep))\n"
         "        emit({'id': req['id'], 'ok': True, 'op': op, 'returncode': 2, 'wall_s': 0.02, 'resumable_segments': [1]})\n"
         "    elif op == 'resume_segment':\n"
+        "        if (runs_host / 'RESUME_ERR').exists():\n"
+        "            emit({'id': req['id'], 'ok': False, 'op': op, 'error_type': 'RuntimeError', 'error': 'inner safe-stop error', 'wall_s': 0.01})\n"
+        "            continue\n"
         "        out_j = map_run(req['out_json_path'])\n"
         "        rep = {\n"
         "            'schema': 'task-program-diagnosis/v1', 'seed': req['seed'],\n"
@@ -1548,7 +1551,14 @@ def test_simbridge_diagnose_resident_worker_resume_and_fallback(
         assert stats["resident_boots"] == 1
         assert stats["resident_calls"] == 5
 
-        # 4. Unexpected worker crash triggers graceful cold fallback instead of killing session.
+        # 4. Inner execution error during resume_segment returns diagnostic text (non-fatal)
+        # instead of aborting the Codex session.
+        (runs_dir / "RESUME_ERR").write_text("boom")
+        out_res_err = bridge(["--resume-from-segment", "auto"])
+        assert "resume_error: RuntimeError: inner safe-stop error" in out_res_err
+        assert stats.get("resident_fallbacks", 0) == 0
+
+        # 5. Unexpected worker crash triggers graceful cold fallback instead of killing session.
         (runs_dir / "CRASH_NOW").write_text("boom")
         monkeypatch.setattr(
             evaluator,
