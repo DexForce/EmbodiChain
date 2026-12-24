@@ -105,7 +105,25 @@ class PlaceGoal:
     x/y while preserving TCP z and translation.
     """
 
+    approach_axis_in_tcp: torch.Tensor | None = field(default=None, kw_only=True)
+    """Optional outward direction in the verified TCP frame, shaped (batch, 3)."""
+
     def __post_init__(self) -> None:
+        axis = self.approach_axis_in_tcp
+        if axis is not None:
+            if (
+                not isinstance(axis, torch.Tensor)
+                or axis.ndim != 2
+                or axis.shape[1] != 3
+                or not axis.is_floating_point()
+            ):
+                raise ValueError(
+                    "approach_axis_in_tcp must have shape (batch, 3) and floating dtype."
+                )
+            if self.tcp_symmetry != "none":
+                raise ValueError(
+                    "A measured approach axis requires a fixed TCP orientation."
+                )
         validate_pose_goal(self.xpos, "xpos", allow_waypoints=True)
         if self.tcp_symmetry not in ("none", "z_roll_180"):
             raise ValueError(
@@ -158,6 +176,9 @@ class PlaceOptions(SkillOptions):
     lift_height: float = 0.1
     """Height (m) to retract the end-effector after opening the gripper."""
 
+    retract_along_grasp_axis: bool = field(default=False, kw_only=True)
+    """Retract by lift_height along negative tool Z after a side-on release."""
+
     approach_lift_height: float | None = field(default=None, kw_only=True)
     """Height (m) above the first place pose during approach. Defaults to lift_height."""
 
@@ -184,6 +205,8 @@ class PlaceOptions(SkillOptions):
             or self.release_settle_duration < 0
         ):
             raise ValueError("release_settle_duration must be finite and nonnegative.")
+        if type(self.retract_along_grasp_axis) is not bool:
+            raise TypeError("retract_along_grasp_axis must be boolean.")
         if type(self.cartesian_approach) is not bool:
             raise TypeError("cartesian_approach must be boolean.")
         if self.hand_interp_steps < 1:
@@ -342,9 +365,14 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
         )
 
         approach_xpos = self._lifted_pose(
-            place_xpos[:, 0], options, height=options.approach_lift_height
+            place_xpos[:, 0],
+            options,
+            height=options.approach_lift_height,
+            approach_axis_in_tcp=(
+                target.approach_axis_in_tcp if isinstance(target, PlaceGoal) else None
+            ),
         )
-        retract_xpos = self._lifted_pose(place_xpos[:, -1], options)
+        retract_xpos = self._lifted_pose(place_xpos[:, -1], options, retract=True)
 
         start_xpos = self.robot.compute_fk(
             qpos=start_arm_qpos,
@@ -384,7 +412,7 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             from embodichain.lab.sim.motion.ik import sample_cartesian_targets
 
             required = build_pose_plan_states(down_xpos)
-            if request.motion_policy.interpolation_mode == "adaptive":
+            if request.motion_policy.interpolation_mode != "fixed_grid":
                 n_down = max(n_down, len(required) + 1)
             if n_down - 1 < len(required):
                 raise ValueError(
@@ -634,7 +662,20 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
             raise ValueError("external Place retract FK is unavailable")
         # The prototype retains its lateral/orientation retreat relation, but
         # must meet the same requested vertical clearance as native placement.
-        minimum_z = self._lifted_pose(place_xpos, request.skill_options)[:, 2, 3]
+        retreat = self._lifted_pose(place_xpos, request.skill_options, retract=True)
+        if request.skill_options.retract_along_grasp_axis:
+            if bool(
+                (
+                    torch.linalg.vector_norm(
+                        final_tcp[:, :3, 3] - retreat[:, :3, 3], dim=-1
+                    )
+                    > 0.002
+                ).any()
+            ):
+                raise ValueError(
+                    "external Place does not satisfy the requested axial retreat"
+                )
+        minimum_z = retreat[:, 2, 3]
         maximum_z = (
             torch.full_like(minimum_z, float("inf"))
             if request.skill_options.max_approach_retract_z is None
@@ -844,16 +885,43 @@ class Place(AtomicSkill[PlaceGoal | AssembleGoal | ContactPlaceGoal, PlaceOption
         )
         return torch.bmm(sample.poses, object_to_eef), sample
 
+    @staticmethod
     def _lifted_pose(
-        self,
         release_xpos: torch.Tensor,
         options: PlaceOptions,
         *,
         height: float | None = None,
+        retract: bool = False,
+        approach_axis_in_tcp: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Build an above-release pose while respecting the optional TCP z cap."""
+        """Respect the height cap without bending a requested axial retreat."""
         lifted_xpos = release_xpos.clone()
         lift = options.lift_height if height is None else height
+        if approach_axis_in_tcp is not None or (
+            retract and options.retract_along_grasp_axis
+        ):
+            if approach_axis_in_tcp is not None:
+                if approach_axis_in_tcp.shape[0] != release_xpos.shape[0]:
+                    raise ValueError("Approach axes must match the placement batch.")
+                axis = torch.bmm(
+                    release_xpos[:, :3, :3],
+                    approach_axis_in_tcp.to(release_xpos).unsqueeze(-1),
+                ).squeeze(-1)
+                delta = torch.nn.functional.normalize(axis, dim=-1) * lift
+            else:
+                delta = -release_xpos[:, :3, 2] * lift
+            if options.max_approach_retract_z is not None:
+                headroom = (
+                    options.max_approach_retract_z - release_xpos[:, 2, 3]
+                ).clamp_min(0.0)
+                dz = delta[:, 2]
+                limited = dz > headroom
+                denominator = torch.where(limited, dz, torch.ones_like(dz))
+                delta = (
+                    delta * torch.where(limited, headroom / denominator, 1.0)[:, None]
+                )
+            lifted_xpos[:, :3, 3] += delta
+            return lifted_xpos
         lifted_z = release_xpos[:, 2, 3] + lift
         if options.max_approach_retract_z is not None:
             max_z = torch.as_tensor(

@@ -3522,6 +3522,47 @@ def test_config_to_cfg_resolves_usd_source_files(monkeypatch, tmp_path):
         assert asset.source.source_prim_path == "/World/Asset"
 
 
+def test_named_embodiment_selection_precedes_installation_overrides(
+    tmp_path: Path,
+) -> None:
+    """Only declared sections change, including in a component snapshot."""
+    selector = {"component": "arm.yaml"}
+    component = {
+        "embodiment_id": "arm",
+        "simulation": {"uid": "standard", "control_parts": {"arm": ["a"]}},
+        "sensor": [{"uid": "head"}],
+        "skill_profile": {"profile_id": "standard"},
+        "variants": {
+            "padded": {
+                "simulation": {"uid": "padded", "control_parts": {"arm": ["b"]}},
+                "skill_profile": {"profile_id": "padded"},
+            }
+        },
+    }
+
+    def resolve(**changes):
+        return resolve_gym_components(
+            {"embodiment": {**selector, **changes}},
+            base_dir=tmp_path,
+            component_sources={"arm.yaml": component},
+        )
+
+    chosen = resolve(variant="padded", overrides={"uid": "deployed"})
+    assert chosen.config["robot"] == {
+        "uid": "deployed",
+        "control_parts": {"arm": ["b"]},
+    }
+    assert chosen.config["sensor"] == [{"uid": "head"}]
+    assert chosen.embodiment_skill_profile == {"profile_id": "padded"}
+    assert resolve().config["robot"]["uid"] == "standard"
+    assert resolve(variant="padded").config["robot"]["uid"] == "padded"
+    with pytest.raises(ValueError, match="Unknown embodiment variant"):
+        resolve(variant="undeclared")
+    component["variants"]["padded"]["sensor"] = []
+    with pytest.raises(ValueError, match="unsupported fields"):
+        resolve(variant="padded")
+
+
 def test_checkpoint_resource_paths_resolve_from_config_owner(tmp_path, monkeypatch):
     """Prepared robot and manifest paths survive a change of working directory."""
     from embodichain.lab.gym.utils._component_composition import _resolve_gym_components

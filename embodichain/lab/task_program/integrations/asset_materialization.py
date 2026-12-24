@@ -590,10 +590,17 @@ def materialize_asset_deployment(
                 if kind not in descriptor.capabilities:
                     raise ValueError(f"Role {name} lacks scene capability {kind}")
                 if kind == "antipodal_grasp":
-                    if "relative_pose" in affordance:
-                        raise ValueError(
-                            "Asset replacement cannot inherit a calibrated grasp relative_pose"
-                        )
+                    calibration_fields = (
+                        "relative_pose",
+                        "pick_object_to_eef",
+                        "pick_open_fraction",
+                        "receive_object_to_eef",
+                    )
+                    for field in calibration_fields:
+                        if field in affordance:
+                            raise ValueError(
+                                f"Asset replacement cannot inherit calibrated grasp {field} for role {name!r}"
+                            )
                     affordance["revision"] = asset.content_sha256
         adapted_affordances = {}
         adapted_pairs = set()

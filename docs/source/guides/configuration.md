@@ -664,3 +664,29 @@ This is automatically converted to a `SceneEntityCfg` object at runtime.
 - [Browser Visualization](../overview/sim/visualization/viser.md) — Viser configuration and runtime behavior
 - [Tutorial: Modular Environment](../tutorial/modular_env.rst) — Complete example using config-driven setup
 - [Tutorial: RL Training](../tutorial/rl.rst) — RL training configuration walkthrough
+
+## Select a robot configuration from a shared component
+
+When several tasks use the same robot and sensors, put their common settings
+in one embodiment component. Define a named entry under `variants` for each
+alternative `simulation` or `skill_profile` section. A deployment can then
+choose the component and set its task-specific starting position.
+
+```yaml
+embodiment:
+  component: ../components/dual_arm.yaml
+  variant: precision_gripper
+  overrides:
+    init_pos: [0.0, -0.05, 0.0]
+```
+
+The component must define `variants.precision_gripper` in this example.
+Each variant supplies one or both sections as nonempty mappings. A supplied
+section replaces the **whole section**. Include every required field in it,
+even when only one value differs. An omitted section keeps the component
+default. Omitting `variant` uses both defaults.
+
+Selection happens before the deployment applies supported `overrides` and
+`camera_overrides`. All variants share the component's sensor list. Unknown
+variant names, empty sections and extra keys such as `sensor` inside a variant
+fail during configuration loading.

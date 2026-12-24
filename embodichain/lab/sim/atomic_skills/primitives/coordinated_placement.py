@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
 import torch
@@ -72,19 +72,41 @@ from embodichain.lab.sim.atomic_skills.primitives._helpers import (
     resolve_batched_pose,
     resolve_object_target,
 )
+from embodichain.lab.sim.atomic_skills.primitives.contact import ContactPhase
 from embodichain.lab.sim.atomic_skills.primitives._binding_contracts import (
     make_manipulation_slot,
 )
+
+
+def _stretch_contact_path(path: torch.Tensor, count: int) -> torch.Tensor:
+    """Share the longer carry's duration while preserving both endpoint poses."""
+    if path.shape[1] == count:
+        return path
+    # Both planners have already sampled at the same control interval. Keep
+    # their timing profiles on a common phase grid, including any dwell time.
+    return torch.nn.functional.interpolate(
+        path.transpose(1, 2), size=count, mode="linear", align_corners=True
+    ).transpose(1, 2)
+
+
+@dataclass(frozen=True, slots=True)
+class _CoordinatedContactGoal:
+    """Move two pinched regions of a single deformable in synchrony."""
+
+    source: str
+    placing: str
+    support: str
+    goal_kind: ClassVar[str] = "coordinated_contact"
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class CoordinatedPlacementGoal:
     """Object-centric target for dual-arm coordinated placement."""
 
-    placing_object_target_pose: PoseGoalValue
+    placing_object_target_pose: PoseGoalValue | None
     """Target pose for the object released by the placing arm."""
 
-    support_object_target_pose: PoseGoalValue
+    support_object_target_pose: PoseGoalValue | None
     """Target pose for the object held by the support arm."""
 
     placing_height_offset: float | None = None
@@ -96,7 +118,27 @@ class CoordinatedPlacementGoal:
     release: bool | None = None
     """Whether the placing hand releases. ``None`` uses invocation options."""
 
+    contact: _CoordinatedContactGoal | None = field(default=None, kw_only=True)
+    """Optional pair of observed material contacts in place of rigid object poses."""
+
     def __post_init__(self) -> None:
+        if self.contact is not None:
+            if type(self.contact) is not _CoordinatedContactGoal:
+                raise TypeError("contact must be a coordinated contact pair.")
+            if any(
+                value is not None
+                for value in (
+                    self.placing_object_target_pose,
+                    self.support_object_target_pose,
+                    self.placing_height_offset,
+                    self.support_height_offset,
+                    self.release,
+                )
+            ):
+                raise ValueError(
+                    "Paired contact targets cannot include rigid placement settings."
+                )
+            return
         validate_pose_goal(
             self.placing_object_target_pose,
             "placing_object_target_pose",
@@ -253,6 +295,69 @@ class CoordinatedPlacement(
             ),
         )
 
+    def _plan_contact_pair(self, request, context, resources):
+        """Resolve both contact arcs from one observation, keeping both jaws closed."""
+        goal = request.goal.contact
+        assert goal is not None
+        if (
+            request.motion_policy.strategy != "ik_interp"
+            or request.motion_policy.dynamic_collision_mode != "off"
+        ):
+            raise ValueError("Contact placement requires the native contact IK policy.")
+        if (
+            request.recovery_policy.max_replans
+            or request.recovery_policy.max_skill_retries
+        ):
+            raise ValueError("Contact transport cannot replay a partial fold.")
+        source = self.planning_services.contact_source(goal.source)
+        valid = (
+            context.planning_mask.clone()
+            if context.planning_mask is not None
+            else torch.ones(self.num_envs, device=self.device, dtype=torch.bool)
+        )
+        paths = []
+        for name, arm, key in (
+            (goal.placing, resources.placing_arm, resources.placing_task_state_key),
+            (goal.support, resources.support_arm, resources.support_task_state_key),
+        ):
+            valid &= ~context.task.held_object_mask(key)
+            resolved = source.resolve(
+                ContactPhase("pose", name), request, context, valid
+            )
+            valid &= resolved.valid
+            success, path = plan_named_arm_trajectory(
+                self.motion_generator,
+                arm.control_part,
+                context.robot.qpos[:, list(arm.joint_ids)],
+                resolved.values,
+                resolved.values.shape[1] + 1,
+                request.motion_policy,
+                context.require_control_dt(),
+                active_mask=valid,
+                cartesian_linear=True,
+            )
+            valid &= success
+            paths.append(path)
+        count = max(path.shape[1] for path in paths)
+        full = self._assemble_segment(
+            context.last_qpos,
+            _stretch_contact_path(paths[0], count),
+            _stretch_contact_path(paths[1], count),
+            self._repeat_qpos(resources.placing_hand_close_qpos, count),
+            self._repeat_qpos(resources.support_hand_close_qpos, count),
+            resources=resources,
+        )
+        return self.build_plan(
+            request,
+            context,
+            success=valid,
+            trajectory=TimedTrajectory.from_uniform_step(
+                full, env_ids=context.env_ids, step_dt=context.require_control_dt()
+            ),
+            expected_effects=StateDelta(),
+            segment_lengths={"approach": count},
+        )
+
     def _plan(
         self,
         request: ResolvedSkillRequest[
@@ -264,6 +369,8 @@ class CoordinatedPlacement(
         target = request.goal
         options = request.skill_options
         resources = self._resolve_resources(request)
+        if target.contact is not None:
+            return self._plan_contact_pair(request, context, resources)
         # Each segment plans one explicitly named arm. The task layer merges
         # their trajectories; this does not require a coupled dual-arm solver.
         state = context

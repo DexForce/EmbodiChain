@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from copy import deepcopy
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from enum import Enum
 from itertools import product
 from types import MappingProxyType
@@ -948,6 +948,54 @@ class WorkflowRecoveryPolicy:
         )
 
 
+_TimingMap = Mapping[str, Mapping[str, Mapping[str, object]]]
+_TIMING_FIELDS = frozenset(
+    {
+        "sample_count",
+        "interpolation_mode",
+        "velocity_limit",
+        "acceleration_limit",
+        "interpolate_position_step",
+    }
+)
+
+
+def _own_timing(
+    value: _TimingMap, motion: MotionPolicy, options: Mapping[str, SkillOptions]
+) -> _TimingMap:
+    """Validate bounded timing adjustments without accepting poses or control samples."""
+    if not isinstance(value, Mapping) or not set(value) <= {"by_call", "by_resource"}:
+        raise ValueError("timing must select by_call or by_resource.")
+    owned = {}
+    for scope, entries in value.items():
+        if not isinstance(entries, Mapping):
+            raise TypeError(f"timing.{scope} must be a mapping.")
+        group = {}
+        for key, fields in entries.items():
+            _validate_identifier(key, field_name=f"timing.{scope} key")
+            if scope == "by_call" and key not in options:
+                raise ValueError(f"Unknown semantic call in timing.by_call: {key!r}.")
+            if (
+                not isinstance(fields, Mapping)
+                or not fields
+                or not set(fields) <= _TIMING_FIELDS
+            ):
+                raise ValueError(f"Invalid timing fields for {scope}.{key}.")
+            if "interpolation_mode" in fields and fields["interpolation_mode"] not in (
+                "adaptive",
+                "trapezoidal",
+            ):
+                raise ValueError("Timing overrides require limit-aware interpolation.")
+            if "sample_count" in fields and type(fields["sample_count"]) is not int:
+                raise TypeError("Timing sample_count must be an integer.")
+            if any(v is None for v in fields.values()):
+                raise ValueError("Timing overrides cannot remove motion limits.")
+            replace(motion, **fields)
+            group[key] = MappingProxyType(dict(fields))
+        owned[scope] = MappingProxyType(group)
+    return MappingProxyType(owned)
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class SkillPolicyPreset:
     """Policies and typed semantic-call option templates."""
@@ -957,6 +1005,7 @@ class SkillPolicyPreset:
     """Optional planner backend required by this preset."""
     effect_assurance: EffectAssurance
     _motion_policy: MotionPolicy
+    _timing: _TimingMap
     _tracking_policy: TrackingPolicy
     _recovery_policy: RecoveryPolicy
     _workflow_recovery_policy: WorkflowRecoveryPolicy
@@ -972,6 +1021,7 @@ class SkillPolicyPreset:
         effect_assurance: EffectAssurance,
         effect_monitors: Mapping[str, EffectMonitorRef] = _EMPTY_EFFECT_MONITORS,
         motion_policy: MotionPolicy | None = None,
+        timing: _TimingMap | None = None,
         tracking_policy: TrackingPolicy | None = None,
         recovery_policy: RecoveryPolicy | None = None,
         workflow_recovery_policy: WorkflowRecoveryPolicy | None = None,
@@ -1047,6 +1097,15 @@ class SkillPolicyPreset:
         object.__setattr__(self, "required_planner", required_planner)
         object.__setattr__(self, "effect_assurance", effect_assurance)
         object.__setattr__(self, "_motion_policy", deepcopy(selected_motion))
+        object.__setattr__(
+            self,
+            "_timing",
+            _own_timing(
+                {} if timing is None else timing,
+                selected_motion,
+                normalized_skill_option_templates,
+            ),
+        )
         object.__setattr__(self, "_tracking_policy", deepcopy(selected_tracking))
         object.__setattr__(self, "_recovery_policy", deepcopy(selected_recovery))
         object.__setattr__(
@@ -1134,12 +1193,22 @@ class SkillPolicyPreset:
             ) from exc
         return _snapshot_skill_options(template)
 
+    def _timed_motion(
+        self, semantic_id: str, primary: str | None
+    ) -> MotionPolicy | None:
+        """Use call timing first. A primary robot may have more specific limits."""
+        patch = dict(self._timing.get("by_call", {}).get(semantic_id, {}))
+        if primary is not None:
+            patch.update(self._timing.get("by_resource", {}).get(primary, {}))
+        return replace(self.motion_policy, **patch) if patch else None
+
     def snapshot(self) -> SkillPolicyPreset:
         """Return an independently owned preset value."""
         return SkillPolicyPreset(
             preset_id=self.preset_id,
             effect_assurance=self.effect_assurance,
             motion_policy=self.motion_policy,
+            timing=self._timing,
             tracking_policy=self.tracking_policy,
             recovery_policy=self.recovery_policy,
             workflow_recovery_policy=self.workflow_recovery_policy,
@@ -1518,6 +1587,12 @@ class RobotSkillProfile:
         )
         object.__setattr__(self, "defaults", _normalize_defaults(self.defaults))
         presets = _normalize_presets(self.presets)
+        for preset in presets.values():
+            unknown = set(preset._timing.get("by_resource", {})).difference(resources)
+            if unknown:
+                raise ValueError(
+                    f"Unknown robot resources in timing.by_resource: {sorted(unknown)}."
+                )
         object.__setattr__(self, "presets", presets)
         if self.default_preset is not None:
             _validate_identifier(

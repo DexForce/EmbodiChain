@@ -255,6 +255,9 @@ class PickUpOptions(SkillOptions):
     grasp_frame_to_eef: torch.Tensor = torch.eye(4, dtype=torch.float32)
     """Canonical grasp-frame to robot end-effector SE(3) calibration."""
 
+    approach_open_fraction: float = field(default=1.0, kw_only=True)
+    """Fraction of available finger travel before closing on the object."""
+
     fixed_object_to_eef: torch.Tensor | None = None
     """Optional object-frame to end-effector SE(3) grasp calibration.
 
@@ -279,10 +282,13 @@ class PickUpOptions(SkillOptions):
     """Compatibility flag. The pre-grasp offset always follows the final TCP +Z."""
 
     cartesian_lift: bool = False
-    """Preserve a straight world-Z lift with IK interpolation and native limits.
+    """Preserve a straight Cartesian lift with IK interpolation and native limits.
 
     Mutually exclusive with explicit ``MotionPolicy.phase_paths``.
     """
+
+    lift_retract_fraction: float = field(default=0.0, kw_only=True)
+    """Fraction of horizontal reach to retract toward the active arm base while lifting."""
 
     initial_lift_height: float = field(default=0.0, kw_only=True)
     """Initial world-Z clearance (m) from the current TCP pose before approach."""
@@ -358,6 +364,12 @@ class PickUpOptions(SkillOptions):
             )
         if not isinstance(self.pick_object_part, str) or not self.pick_object_part:
             raise ValueError("pick_object_part must be a non-empty string.")
+        if (
+            isinstance(self.lift_retract_fraction, bool)
+            or not isinstance(self.lift_retract_fraction, (int, float))
+            or not 0.0 <= self.lift_retract_fraction <= 1.0
+        ):
+            raise ValueError("lift_retract_fraction must be in [0, 1].")
         if self.lift_height < 0.0:
             raise ValueError("lift_height must be non-negative.")
         if self.pre_grasp_distance < 0.0:
@@ -397,6 +409,12 @@ class PickUpOptions(SkillOptions):
         _validate_single_se3(self.grasp_frame_to_eef, "grasp_frame_to_eef")
         if type(self.cartesian_lift) is not bool:
             raise TypeError("cartesian_lift must be boolean.")
+        if (
+            isinstance(self.approach_open_fraction, bool)
+            or not isinstance(self.approach_open_fraction, (int, float))
+            or not 0.0 < self.approach_open_fraction <= 1.0
+        ):
+            raise ValueError("approach_open_fraction must be in (0, 1].")
         if type(self.approach_along_grasp_axis) is not bool:
             raise TypeError("approach_along_grasp_axis must be boolean.")
         if self.fixed_object_to_eef is not None:
@@ -501,6 +519,34 @@ class PickUp(
         if entity_id is not None and request.goal.object_pose is None:
             dependencies.add(entity_id)
         return tuple(sorted(dependencies))
+
+    def _lift_pose(
+        self, grasp: torch.Tensor, part: str, options: PickUpOptions
+    ) -> torch.Tensor:
+        """Resolve identical lift targets for candidate batches and the selected grasp."""
+        lift = grasp.clone()
+        lift[..., 2, 3] += options.lift_height
+        if options.lift_retract_fraction:
+            # A dual-arm robot can have a shared articulation root. Resolve
+            # the active chain's base exactly as HandOver does.
+            config = getattr(getattr(self.robot, "cfg", None), "solver_cfg", None)
+            root = getattr(config.get(part), "root_link_name", None) if config else None
+            if not root:
+                raise ValueError(
+                    f"Lift retraction requires a solver root link for {part!r}."
+                )
+            base = self.robot.get_link_pose(
+                link_name=root, env_ids=self.planning_services.env_ids, to_matrix=True
+            )
+            xy = (
+                base[:, :2, 3]
+                .to(lift)
+                .reshape(len(grasp), *([1] * (grasp.ndim - 3)), 2)
+            )
+            lift[..., :2, 3] = torch.lerp(
+                grasp[..., :2, 3], xy, options.lift_retract_fraction
+            )
+        return lift
 
     def _get_full_pickup_trajectory(
         self,
@@ -624,9 +670,7 @@ class PickUp(
             lift_start_qpos = last_qpos.clone()
             lift_start_qpos[:, list(manipulator.joint_ids)] = approach_arm[:, -1]
             lift_start_qpos[:, list(end_effector.joint_ids)] = hand_grasp_qpos
-            lift_xpos = translate_pose_world(
-                grasp_xpos, grasp_xpos.new_tensor([0, 0, options.lift_height])
-            )
+            lift_xpos = self._lift_pose(grasp_xpos, manipulator.control_part, options)
             lift_samples = max(
                 2,
                 math.ceil(options.lift_height / motion_policy.interpolate_position_step)
@@ -650,10 +694,7 @@ class PickUp(
                 third_segment_name="lift",
             )
 
-            lift_xpos = translate_pose_world(
-                grasp_xpos,
-                torch.tensor([0, 0, 1], device=self.device) * options.lift_height,
-            )
+            lift_xpos = self._lift_pose(grasp_xpos, manipulator.control_part, options)
             motion_options = motion_policy.to_motion_gen_options(
                 start_qpos=start_arm_qpos,
                 control_part=manipulator.control_part,
@@ -693,7 +734,7 @@ class PickUp(
             if options.cartesian_lift:
                 if motion_policy.strategy != "ik_interp":
                     raise ValueError("cartesian_lift requires strategy='ik_interp'.")
-                if motion_policy.interpolation_mode == "adaptive":
+                if motion_policy.interpolation_mode != "fixed_grid":
                     n_approach = max(n_approach, len(waypoints))
                 approach_success, approach_arm = plan_named_arm_trajectory(
                     self.motion_generator,
@@ -711,7 +752,11 @@ class PickUp(
                 lift_targets = axis_translation_keyframes(
                     grasp_xpos,
                     lift_xpos,
-                    grasp_xpos.new_tensor([0.0, 0.0, 1.0]),
+                    (
+                        lift_xpos[:, :3, 3] - grasp_xpos[:, :3, 3]
+                        if options.lift_retract_fraction
+                        else grasp_xpos.new_tensor([0.0, 0.0, 1.0])
+                    ),
                     n_waypoints=n_lift - 1,
                 )
                 if bool(approach_success.any()):
@@ -874,6 +919,10 @@ class PickUp(
             device=self.device,
             dtype=context.robot.qpos.dtype,
         )
+        if options.approach_open_fraction != 1.0:
+            hand_open_qpos = torch.lerp(
+                hand_grasp_qpos, hand_open_qpos, options.approach_open_fraction
+            )
         state = context
         start_arm_qpos = arm_qpos_from_state(state, list(manipulator.joint_ids))
 
@@ -1269,9 +1318,8 @@ class PickUp(
         self._validate_nominal_anchor(
             motion.trajectory, index=grasp_index, endpoint=endpoint, target=grasp_xpos
         )
-        lift_xpos = translate_pose_world(
-            grasp_xpos,
-            grasp_xpos.new_tensor([0, 0, request.skill_options.lift_height]),
+        lift_xpos = self._lift_pose(
+            grasp_xpos, endpoint.control_part, request.skill_options
         )
         self._validate_nominal_anchor(
             motion.trajectory,
@@ -1863,11 +1911,8 @@ class PickUp(
                 grasp_variants.shape[:3], dtype=torch.bool, device=grasp_variants.device
             )
         pre_grasp_variants = pre_grasp_pose(grasp_variants, options.pre_grasp_distance)
-        lift_variants = grasp_variants.clone()
-        lift_variants[..., :3, 3] += torch.tensor(
-            [0.0, 0.0, options.lift_height],
-            dtype=grasp_variants.dtype,
-            device=self.device,
+        lift_variants = self._lift_pose(
+            grasp_variants, manipulator.control_part, options
         )
 
         origin = (

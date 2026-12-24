@@ -38,7 +38,9 @@ _EMBODIMENT_OVERRIDE_FIELDS = frozenset(
 _EMBODIMENT_CALIBRATION_FIELDS = frozenset(
     {"joint_drive_props", "link_attrs", "grippers", "root_props", "urdf_attachments"}
 )
-_DRIVE_GAIN_OVERRIDE_FIELDS = frozenset({"stiffness", "damping"})
+_DRIVE_GAIN_OVERRIDE_FIELDS = frozenset(
+    {"stiffness", "damping", "max_velocity", "max_effort"}
+)
 _DRIVE_RULE_OVERRIDE_FIELDS = frozenset({"target_mode", "passive_damping"})
 _GRIPPER_COMMAND_OVERRIDE_NAMES = frozenset({"open", "grasp"})
 _ENVIRONMENT_COMPONENT_FIELDS = frozenset(
@@ -372,6 +374,7 @@ def _override_drive_properties(simulation: dict[str, object], value: object) -> 
                 or not isinstance(gain, (int, float))
                 or not math.isfinite(gain)
                 or gain < 0
+                or (field_name in {"max_velocity", "max_effort"} and gain == 0)
             ):
                 raise ValueError(f"{path}.{name} must be finite and nonnegative.")
             existing[name] = float(gain)
@@ -406,6 +409,42 @@ def _override_gripper_commands(grippers: object, value: object) -> dict[str, obj
     return declarations
 
 
+def _bind_initial_park(
+    simulation: Mapping[str, object], profile: dict[str, object]
+) -> None:
+    """Resolve named home commands in control-part order after deployment overrides."""
+    for preset in profile.get("command_presets", ()):
+        if not isinstance(preset, dict):
+            continue
+        commands = preset.get("commands")
+        if not isinstance(commands, dict) or commands.get("park") != "init_qpos":
+            continue
+        names = simulation.get("init_qpos_joint_names")
+        values = simulation.get("init_qpos")
+        if (
+            not isinstance(names, (list, tuple))
+            or not isinstance(values, (list, tuple))
+            or not names
+            or len(set(names)) != len(names)
+            or len(names) != len(values)
+        ):
+            raise ValueError(
+                "A home preset requires unique init_qpos_joint_names matched to init_qpos."
+            )
+        qpos = dict(zip(names, values, strict=True))
+        part = preset.get("control_part")
+        joints = simulation.get("control_parts", {}).get(part)
+        if (
+            not isinstance(joints, (list, tuple))
+            or not joints
+            or any(name not in qpos for name in joints)
+        ):
+            raise ValueError(
+                f"Home preset needs named initial positions for control part {part!r}."
+            )
+        preset["commands"] = {**commands, "park": [qpos[name] for name in joints]}
+
+
 def _resolve_embodiment_component(
     value: object,
     *,
@@ -417,7 +456,7 @@ def _resolve_embodiment_component(
         value,
         path="embodiment",
         required=frozenset({"component"}),
-        optional=frozenset({"overrides", "camera_overrides"}),
+        optional=frozenset({"variant", "overrides", "camera_overrides"}),
     )
     component_path = _component_path(
         declaration["component"],
@@ -431,9 +470,32 @@ def _resolve_embodiment_component(
         ),
         path="embodiment component",
         required=frozenset({"embodiment_id", "simulation", "sensor"}),
-        optional=frozenset({"skill_profile", "grippers"}),
+        optional=frozenset({"skill_profile", "grippers", "variants"}),
     )
     _identifier(component["embodiment_id"], path="embodiment component.embodiment_id")
+    if "variants" in component or "variant" in declaration:
+        variants = _owned_mapping(
+            component.get("variants", {}), path="embodiment component.variants"
+        )
+        for name, sections in variants.items():
+            _identifier(name, path="embodiment variant name")
+            path = f"embodiment component.variants.{name}"
+            checked = _mapping(
+                sections,
+                path=path,
+                required=frozenset(),
+                optional=frozenset({"simulation", "skill_profile"}),
+            )
+            if not checked or not all(
+                isinstance(v, Mapping) and v for v in checked.values()
+            ):
+                raise ValueError(f"{path} must specify non-empty section overrides.")
+        if "variant" in declaration:
+            selected = _identifier(declaration["variant"], path="embodiment.variant")
+            if selected not in variants:
+                raise ValueError(f"Unknown embodiment variant {selected!r}.")
+            # Replace whole component-owned sections before bounded deployment overrides.
+            component = {**component, **variants[selected]}
     simulation = _owned_mapping(
         component["simulation"],
         path="embodiment component.simulation",
@@ -513,6 +575,7 @@ def _resolve_embodiment_component(
             component["skill_profile"],
             path="embodiment component.skill_profile",
         )
+        _bind_initial_park(simulation, skill_profile)
     # Presence, not value, selects expansion, so an explicit null is rejected.
     if "grippers" in component:
         from embodichain.lab.gym.utils._gripper_composition import _expand_grippers

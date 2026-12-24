@@ -39,6 +39,7 @@ from embodichain.lab.sim.motion.planners import (
 )
 from embodichain.lab.sim.motion.planners.base_planner import planner_robot
 from embodichain.compute.trajectory import (
+    interpolate_minimum_jerk,
     interpolate_with_distance,
     interpolate_with_nums,
     resample_in_time,
@@ -46,7 +47,9 @@ from embodichain.compute.trajectory import (
 )
 from embodichain.compute.trajectory.interpolation import (
     _minimum_jerk_progress,
-    interpolate_minimum_jerk,
+    _interpolate_joint_segments,
+    _trapezoid_progress,
+    _trapezoid_timing,
 )
 from embodichain.compute.trajectory.limits import joint_velocity_validity
 from embodichain.utils import logger, configclass
@@ -179,15 +182,15 @@ class MotionGenOptions:
     interpolate_angle_step: float = np.pi / 90
     """Orientation step in radians for Cartesian pre-interpolation."""
 
-    interpolation_mode: Literal["adaptive", "fixed_grid"] = field(
+    interpolation_mode: Literal["adaptive", "trapezoidal", "fixed_grid"] = field(
         default="adaptive", kw_only=True
     )
-    """Keep adaptive timing, or preserve the requested sample count and interval.
+    """Select adaptive quintic or trapezoidal timing, or preserve the requested grid.
 
     ``fixed_grid`` rejects overspeed rows without retiming. It uses the stricter
     intersection of runtime and authored URDF speed limits and accepts no scalar
-    velocity/acceleration override. Neither mode certifies acceleration unless
-    that budget is explicitly supplied to adaptive interpolation.
+    velocity/acceleration override. An explicit acceleration
+    budget applies to adaptive and trapezoidal interpolation.
     """
 
     ik_seed_mode: Literal["batched", "sequential"] = field(
@@ -262,8 +265,10 @@ class MotionGenOptions:
             raise ValueError(
                 "Cartesian segment recovery requires unsampled linear keyframes."
             )
-        if self.interpolation_mode not in {"adaptive", "fixed_grid"}:
-            raise ValueError("interpolation_mode must be adaptive or fixed_grid.")
+        if self.interpolation_mode not in {"adaptive", "trapezoidal", "fixed_grid"}:
+            raise ValueError(
+                "interpolation_mode must be adaptive, trapezoidal or fixed_grid."
+            )
         if self.ik_seed_mode not in {"batched", "sequential"}:
             raise ValueError("ik_seed_mode must be batched or sequential.")
         if self.strategy != "ik_interp" and (
@@ -1555,12 +1560,18 @@ class MotionGenerator:
             torch.ones_like(velocity_limits),
             velocity_limits,
         )
-        duration = torch.maximum(
-            (1.875 * variation / safe_velocity_limits).amax(dim=1),
-            torch.sqrt((10.0 / math.sqrt(3.0)) * variation / acceleration_limits).amax(
-                dim=1
-            ),
-        )
+        ramp = None
+        if options.interpolation_mode == "trapezoidal":
+            duration, ramp = _trapezoid_timing(
+                variation, safe_velocity_limits, acceleration_limits
+            )
+        else:
+            duration = torch.maximum(
+                (1.875 * variation / safe_velocity_limits).amax(dim=1),
+                torch.sqrt(
+                    (10.0 / math.sqrt(3.0)) * variation / acceleration_limits
+                ).amax(dim=1),
+            )
         interval_count = max(
             options.sample_count - 1,
             int(torch.ceil(duration.max() / options.interpolation_dt).item()),
@@ -1588,6 +1599,7 @@ class MotionGenerator:
                 interval_count + 1,
                 options.control_part,
                 path_sampler=options.cartesian_path_sampler,
+                ramp=ramp,
             )
             iteration_success, solved = self._solve_waypoints_for_options(
                 sampled_poses[:, 1:],
@@ -1650,6 +1662,7 @@ class MotionGenerator:
         sample_count: int,
         control_part: str,
         *,
+        ramp: torch.Tensor | None = None,
         path_sampler: Callable[[torch.Tensor], torch.Tensor] | None = None,
     ) -> torch.Tensor:
         """Sample an exact path or Cartesian polyline with minimum-jerk progress."""
@@ -1669,10 +1682,14 @@ class MotionGenerator:
         segment_lengths = solved_keyframes.diff(dim=1).abs().amax(dim=-1)
         cumulative = torch.cumsum(segment_lengths, dim=1)
         total = cumulative[:, -1:]
-        progress = _minimum_jerk_progress(
-            sample_count,
-            device=target_poses.device,
-            dtype=target_poses.dtype,
+        progress = (
+            _trapezoid_progress(sample_count, ramp, dtype=target_poses.dtype)
+            if ramp is not None
+            else _minimum_jerk_progress(
+                sample_count,
+                device=target_poses.device,
+                dtype=target_poses.dtype,
+            )
         )
         if path_sampler is not None:
             result = path_sampler(progress)
@@ -1816,6 +1833,19 @@ class MotionGenerator:
                 .item()
             ):
                 return fixed_grid
+        if options.interpolation_mode == "trapezoidal":
+            return _interpolate_joint_segments(
+                keyframes,
+                options.sample_count,
+                options.interpolation_dt,
+                velocity_limits,
+                (
+                    0.5
+                    if options.acceleration_limit is None
+                    else options.acceleration_limit
+                ),
+                trapezoidal=True,
+            )
         return interpolate_minimum_jerk(
             keyframes,
             minimum_sample_count=options.sample_count,

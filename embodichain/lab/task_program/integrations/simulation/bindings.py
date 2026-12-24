@@ -367,6 +367,40 @@ class SimulationArticulationLinkBinding:
         _optional_identifier(self.semantic_type, field_name="semantic_type")
 
 
+def _validate_grasp_calibration(
+    binding: (
+        AntipodalGraspAffordanceBinding | RigidizedArticulationAntipodalGraspBinding
+    ),
+) -> None:
+    """Own rigid transforms on a scene grasp declaration."""
+    if binding.pick_open_fraction is not None:
+        fraction = _finite(binding.pick_open_fraction, field_name="pick_open_fraction")
+        if binding.pick_object_to_eef is None or not 0.0 < fraction <= 1.0:
+            raise ValueError(
+                "pick_open_fraction requires a calibrated pickup and a value in (0, 1]."
+            )
+    for name in ("pick_object_to_eef", "receive_object_to_eef"):
+        value = getattr(binding, name)
+        if value is not None:
+            object.__setattr__(binding, name, _pose_tuple(value, field_name=name))
+
+
+def _grasp_calibration(
+    binding: (
+        AntipodalGraspAffordanceBinding | RigidizedArticulationAntipodalGraspBinding
+    ),
+) -> dict[str, torch.Tensor | float]:
+    """Create the explicitly configured end-effector transforms."""
+    values: dict[str, torch.Tensor | float] = {
+        name: _pose_tensor(value)
+        for name in ("pick_object_to_eef", "receive_object_to_eef")
+        if (value := getattr(binding, name)) is not None
+    }
+    if binding.pick_open_fraction is not None:
+        values["pick_open_fraction"] = binding.pick_open_fraction
+    return values
+
+
 @dataclass(frozen=True, slots=True)
 class AntipodalGraspAffordanceBinding:
     """Build one antipodal grasp affordance from a selected rigid-object mesh.
@@ -385,6 +419,15 @@ class AntipodalGraspAffordanceBinding:
     relative_pose: tuple[float, ...] = _IDENTITY_POSE
     mesh_env_id: int = 0
     internal_axis: tuple[float, float, float] | None = None
+    pick_open_fraction: float | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
+    pick_object_to_eef: tuple[float, ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+    receive_object_to_eef: tuple[float, ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
 
     def __post_init__(self) -> None:
         for field_name in ("entity_id", "object_id", "native_name", "revision"):
@@ -405,6 +448,7 @@ class AntipodalGraspAffordanceBinding:
             or self.mesh_env_id < 0
         ):
             raise ValueError("mesh_env_id must be a non-negative integer.")
+        _validate_grasp_calibration(self)
         if self.internal_axis is not None:
             axis = tuple(
                 _finite(value, field_name=f"internal_axis[{index}]")
@@ -438,6 +482,15 @@ class RigidizedArticulationAntipodalGraspBinding:
     revision: str
     aliases: tuple[str, ...] = ()
     relative_pose: tuple[float, ...] = _IDENTITY_POSE
+    pick_open_fraction: float | None = field(
+        default=None, kw_only=True, metadata={"omit_none_from_provenance": True}
+    )
+    pick_object_to_eef: tuple[float, ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+    receive_object_to_eef: tuple[float, ...] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -458,10 +511,17 @@ class RigidizedArticulationAntipodalGraspBinding:
             "relative_pose",
             _pose_tuple(self.relative_pose, field_name="relative_pose"),
         )
+        _validate_grasp_calibration(self)
 
 
 def _validate_placement_binding(value: object) -> None:
     """Validate fields shared by built-in placement-frame declarations."""
+    clearance = getattr(value, "approach_clearance")
+    if clearance is not None:
+        height = _finite(clearance, field_name="approach_clearance")
+        if height < 0.0:
+            raise ValueError("approach_clearance must be non-negative.")
+        object.__setattr__(value, "approach_clearance", height)
     for field_name in ("entity_id", "parent_id", "native_name"):
         _identifier(getattr(value, field_name), field_name=field_name)
     object.__setattr__(
@@ -504,6 +564,8 @@ class SupportSurfaceAffordanceBinding:
             ``world_axes`` adds its translation to the parent position while
             keeping the declared orientation and offset in world axes.
         minimum_confidence: Minimum parent/affordance observation confidence.
+        approach_object_axis: Signed local axis pointing out along the support.
+        approach_clearance: Optional vertical approach distance in metres.
         is_default: Whether this is the parent's default ``Place(on=...)`` frame.
     """
 
@@ -515,9 +577,19 @@ class SupportSurfaceAffordanceBinding:
     minimum_confidence: float = 0.0
     is_default: bool = False
     object_target_frame: str = "parent"
+    approach_clearance: float | None = None
+    approach_object_axis: str | None = None
 
     def __post_init__(self) -> None:
         _validate_placement_binding(self)
+        if self.approach_object_axis is not None:
+            if (
+                self.approach_object_axis not in ("x", "-x", "y", "-y", "z", "-z")
+                or self.approach_clearance is None
+            ):
+                raise ValueError(
+                    "approach_object_axis requires an object axis and approach_clearance."
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -533,6 +605,7 @@ class ContainerAffordanceBinding:
         object_target_frame: ``parent`` composes the parent transform;
             ``world_axes`` uses its position with world-oriented target axes.
         minimum_confidence: Minimum parent/affordance observation confidence.
+        approach_clearance: Optional vertical approach distance in metres.
         release_clearance: Non-negative local-z release offset in metres. The
             declared object target remains the final semantic target.
         is_default: Whether this is the parent's default ``Place(inside=...)`` frame.
@@ -547,6 +620,7 @@ class ContainerAffordanceBinding:
     release_clearance: float = field(default=0.0, kw_only=True)
     is_default: bool = False
     object_target_frame: str = "parent"
+    approach_clearance: float | None = None
 
     def __post_init__(self) -> None:
         _validate_placement_binding(self)
@@ -800,6 +874,7 @@ def _antipodal_affordance(
             **kwargs.get("validation_attrs", {}),
             "collision": collision,
         }
+    kwargs.update(_grasp_calibration(binding))
     if binding.internal_axis is None:
         return AntipodalAffordance(**kwargs)
     return AxisAlignAffordance(
@@ -1289,16 +1364,19 @@ class SimulationSceneBinding:
                     aliases=binding.aliases,
                     parent=SceneObjectRef(binding.object_id),
                     native_name=binding.native_name,
-                    affordance=create_rigidized_articulation_antipodal_affordance(
-                        articulation,
-                        grasp_link=binding.grasp_link,
-                        locked_qpos=object_binding.locked_qpos,
-                        joint_position_tolerance=(
-                            object_binding.joint_position_tolerance
+                    affordance=replace(
+                        create_rigidized_articulation_antipodal_affordance(
+                            articulation,
+                            grasp_link=binding.grasp_link,
+                            locked_qpos=object_binding.locked_qpos,
+                            joint_position_tolerance=(
+                                object_binding.joint_position_tolerance
+                            ),
+                            link_transform_tolerance=(
+                                object_binding.link_transform_tolerance
+                            ),
                         ),
-                        link_transform_tolerance=(
-                            object_binding.link_transform_tolerance
-                        ),
+                        **_grasp_calibration(binding),
                     ),
                     affordance_capabilities=frozenset({GRASP_AFFORDANCE_CAPABILITY}),
                     affordance_revision=binding.revision,
@@ -1344,10 +1422,13 @@ class SimulationSceneBinding:
                             ContainerAffordance(
                                 minimum_confidence=binding.minimum_confidence,
                                 release_clearance=binding.release_clearance,
+                                approach_clearance=binding.approach_clearance,
                             )
                             if type(binding) is ContainerAffordanceBinding
                             else SupportSurfaceAffordance(
                                 minimum_confidence=binding.minimum_confidence,
+                                approach_clearance=binding.approach_clearance,
+                                approach_object_axis=binding.approach_object_axis,
                             )
                         ),
                         affordance_capabilities=frozenset({capability}),

@@ -118,6 +118,28 @@ left off they are omitted from the integration identity. Slide's `push_approach_
 at a world XYZ offset from pre-grasp for pushes. These offsets are in metres
 and belong in the deployment integration.
 
+A held-object route may set `cartesian_linear` for a straight tool stroke
+with `ik_interp`. The planner derives samples from the current end effector
+and the held object's target using the observed grasp transform.
+
+Registered controls can bind Press to a link or rigid object and Twist to
+a rigid object using local contact points and axes. Fabric regions bind
+observed particle indices to the contact goals of PickUp and Place. Their
+lowerers resolve landmarks from live material state. For a two-handed fold,
+`simulation.fold_fabric` binds two distinct carry regions to CoordinatedPlacement.
+Both arms plan from one observation. The shorter timed path stretches to the
+longer path's duration so that the carries finish together.
+The horizontal span of each carry sets
+the height of its arc, and the target region sets its release clearance.
+Both hands stay closed until release, which starts at the observed jaw gap.
+A fabric `retract` region can supply `edge_clearance` in metres to slide the
+open gripper out while lifting. The direction follows the pad faces toward
+the selected edge, using live nodes relative to the material centroid to
+choose the side. If the projected pad direction is ambiguous, the gripper
+moves radially outward. Omitting the setting retains tool-axis withdrawal.
+Use `simulation.park`
+with a named home command when the deployment owns the rest posture.
+
 `runtime_services.settle_presets` is the closed serialized route to this same
 registration-owned table. Omission retains the existing dynamic presets; an
 explicit table owns its complete named selection. Components may contribute
@@ -260,10 +282,11 @@ options changes effect or task-acceptance thresholds.
 
 `task_program.execution_policy` accepts a string path or a closed
 `{component, overrides}` selector. `_resolve_execution_policy()` in
-`integrations/_configured_composition.py` applies allowlisted motion/recovery
-overrides to an owned copy, then validates the resolved values with the
-normal policy decoders. Contracts, planner selection, tracking and effect
-assurance remain component-owned. Paths in either form resolve from the runnable
+`integrations/_configured_composition.py` applies allowlisted motion,
+timing, recovery and tracking overrides to an owned copy. The normal policy decoders
+validate the result. A deployment may tune retry and replan counts, joint
+position tolerances and consecutive violations. The component owns the
+contract, planner selection, tracking kind and effect assurance. Paths in either form resolve from the runnable
 deployment. Reuse the base policy and declare tuning in the selector instead of
 copying a policy for each robot or sampling rate; the supported fields and
 example are in the [task package usage](../../../extensions/src/embodichain/extensions/tasks/README.md).
@@ -283,6 +306,15 @@ check includes the step from the observed posture to the first command and every
 subsequent step. Each row must satisfy the effective per-joint limits.
 Registration fingerprints include shared skill goal types and declared motion
 policies, even when a deployment uses their defaults.
+
+Use `overrides.timing.by_call` to tune a semantic call by its catalog ID.
+`overrides.timing.by_resource` applies after the call patch for the bound
+`primary` resource. Calls with no primary slot use only the call patch.
+Each patch may set `sample_count`, `velocity_limit`, `acceleration_limit`,
+`interpolate_position_step` and `interpolation_mode` (`adaptive` or
+`trapezoidal`). The effective policy travels with the bound invocation.
+For example, `by_call: {pick: {velocity_limit: 1.2}}` limits pickup speed
+while preserving the deployment's defaults for other skills.
 
 Configured motion also accepts explicit `interpolation_mode` and `ik_seed_mode`.
 `fixed_grid` requires `acceleration_limit: null` and no scalar speed override;
@@ -534,12 +566,49 @@ configured decoder derives those relations and normalizes the authoring
 hierarchy into the flat `SimulationSceneBinding` / `SceneRegistry` index.
 Scene-level affordance collections are not accepted.
 
+A configured `antipodal_grasp` can select a calibrated end-effector pose.
+`pick_object_to_eef` controls pickup and axis alignment, and
+`receive_object_to_eef` controls the receiving arm of a handover. Both
+transforms are relative to the rigid object's frame, or to the articulation
+root for a rigidized articulation. Use a 16-value row-major rigid transform,
+or a position in metres with an XYZW quaternion or rotation matrix.
+An optional `pick_open_fraction` in (0, 1] scales the pre-grasp opening from
+the grasp command toward the open command. It requires `pick_object_to_eef`
+and affects only the selected pickup. The full release command and the
+physical evidence thresholds stay unchanged. The existing trajectory planner and live
+physical acquire, hold, and release verification still apply. Asset materialization
+rejects inherited grasp calibration for a replaced object's affordance. With
+bound arms and a calibrated receiving grasp, a free-object handover prepares
+sampled grasp labels only for the pickup arm. Nearest-arm selection can still
+sample a pickup grasp for either arm.
+
+For a position-controlled gripper that needs preload against the grasped object,
+set `maintain_source_grasp_command: true` in the `hand_over` skill options
+to retain the configured grasp command until the receiver acquires the object.
+If a hold already records a width-qualified command, that command takes
+precedence. The option controls only rows without a recorded command, which
+otherwise use the observed gripper position.
+For a joint move scoped to an arm, set
+`preserve_uncontrolled_joint_commands: true` in its `move_joints` options
+to keep the preceding position command of joints outside the motion resource.
+This keeps a gripper loaded while the arm moves. The arm still plans from its
+measured joints. If the observation has no preceding command, the uncontrolled
+joints hold their measured positions.
+
 Placement affordances default to composing `object_target_pose` in their parent's
 frame. Select `object_target_frame: world_axes` when a target should follow the
 parent's measured position while its offset and orientation stay in world axes.
 This distinction matters for left/right sorting after reference-object rotation.
 World-axis targets fingerprint both their frame and declared pose; static
 manifests and live registries retain the same identity.
+
+For a container or support surface with a specific approach height, use the optional
+`approach_clearance` in metres. It overrides `PlaceOptions.approach_lift_height`
+only for that destination. The release pose and the profile's retreat settings
+stay unchanged. Omit it to use the shared profile. For axial insertion over a
+peg, pair the clearance with `approach_object_axis` (a signed local axis such
+as `y` or `-y`). The compiler converts this outward normal through the measured
+grip. Place resolves it in the live target frame and respects the height cap.
 
 `object_relative_position` validators default to `reference_frame: world_axes`,
 so reference rotation does not rotate their offset or per-axis tolerances.
@@ -697,6 +766,14 @@ persistence. The snapshot reports the configured rule's status and witness
 separately from the raw measurement-validity flag. With trajectory recording
 disabled, segment and process checks acquire only their active fields.
 Final-only fields are sampled at final queries and sealing.
+
+A binding of the form `fluids/<fluid UID>/<receiver UID>/received_volume`
+uses the unique configured `get_fluid_volume_in_region` observation for
+that pair. Use a separate observation for each bowl or bottle whose volume
+contributes to acceptance. The observation supplies the region geometry and
+radial profile used by the named rule. Set `radial_center_xy` to the local
+axis of an off-centre bottle. Profile heights and both bounding corners
+remain relative to the rigid body origin.
 
 ## Asset role requirements
 

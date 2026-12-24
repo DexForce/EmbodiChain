@@ -1324,17 +1324,22 @@ class BoundSemanticIntegration:
                     str(exc),
                 )
             ) from exc
+        motion = preset._timed_motion(
+            linked.descriptor.call_id, binding.resource_ids.get("primary")
+        )
         if (
             linked.preset_id == "safe"
             and self._scene_registry.dynamic_collision_entity_ids
         ):
+            motion = replace(
+                motion or preset.motion_policy,
+                dynamic_collision_mode=DynamicCollisionMode.REQUIRED,
+            )
+        if motion is not None:
             preset = SkillPolicyPreset(
                 preset_id=preset.preset_id,
                 effect_assurance=preset.effect_assurance,
-                motion_policy=replace(
-                    preset.motion_policy,
-                    dynamic_collision_mode=DynamicCollisionMode.REQUIRED,
-                ),
+                motion_policy=motion,
                 tracking_policy=preset.tracking_policy,
                 recovery_policy=preset.recovery_policy,
                 workflow_recovery_policy=preset.workflow_recovery_policy,

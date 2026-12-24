@@ -230,6 +230,50 @@ def test_resource_changes_preserve_semantics_but_record_new_execution(tmp_path):
     assert preflight_expansion_job(cfg)["semantic_id"] != a["semantic_id"]
 
 
+@pytest.mark.parametrize("variant", ["custom", "simulation_only"])
+def test_grasp_expansion_updates_the_deployed_profile(
+    tmp_path: Path, variant: str
+) -> None:
+    from embodichain.lab.expansion.task_program_jobs import (
+        derive_grasp_expansion_deployment,
+    )
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+    (tmp_path / "arm.yaml").write_text("""embodiment_id: arm
+simulation: {uid: arm}
+sensor: []
+skill_profile: &profile
+  runtime_services: {grasp_pose_generators: {hand: {kind: grasp, count: 1}}}
+variants:
+  custom: {skill_profile: *profile}
+  simulation_only: {simulation: {uid: other}}
+""")
+    (tmp_path / "integration.yaml").write_text("profile: {}")
+    deployment = tmp_path / "task.yaml"
+    deployment.write_text(f"""id: Test-v1
+embodiment: {{component: arm.yaml, variant: {variant}}}
+task_program: {{integration: integration.yaml}}
+""")
+    output = derive_grasp_expansion_deployment(
+        deployment,
+        tmp_path / "derived",
+        {"action_options": {}, "grasp_generators": {"hand": {"count": 2}}},
+    )
+    selector = json.loads(output.read_text())["embodiment"]
+
+    def count(selection):
+        resolved = resolve_gym_components(
+            {"embodiment": selection}, base_dir=output.parent
+        )
+        return resolved.embodiment_skill_profile["runtime_services"][
+            "grasp_pose_generators"
+        ]["hand"]["count"]
+
+    assert count(selector) == 2
+    other = "simulation_only" if variant == "custom" else "custom"
+    assert count({**selector, "variant": other}) == 1
+
+
 @pytest.mark.parametrize("owner", ["environment", "scene"])
 def test_deployment_snapshot_preserves_component_relative_assets(tmp_path, owner):
     import json

@@ -361,8 +361,20 @@ def derive_grasp_expansion_deployment(
             snapshot["embodiment"]["component"], base_dir=deployment.parent
         )
         embodiment = load_mapping(embodiment_path)
+        # Patch the section that composition will actually install. A
+        # simulation-only variant inherits the component's base skill profile.
+        owner = embodiment
+        if "variant" in snapshot["embodiment"]:
+            name = snapshot["embodiment"]["variant"]
+            variants = embodiment.get("variants", {})
+            if name not in variants:
+                raise ValueError(f"Unknown embodiment variant {name!r}.")
+            if "skill_profile" in variants[name]:
+                owner = variants[name]
+        # YAML anchors can share a generator with an unselected profile.
+        owner["skill_profile"] = deepcopy(owner["skill_profile"])
         generators = (
-            embodiment["skill_profile"]
+            owner["skill_profile"]
             .setdefault("runtime_services", {})
             .setdefault("grasp_pose_generators", {})
         )

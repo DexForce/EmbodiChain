@@ -1496,6 +1496,7 @@ class _PourTargetBinding:
     receiver_mouth_pose: tuple[float, ...]
     receiver_radius: float
     mouth_radius: float
+    stream_offset: float | None = None
 
     def __post_init__(self) -> None:
         _identifier(self.receiver_id, field_name="receiver_id")
@@ -1511,6 +1512,7 @@ class _PourTargetBinding:
             source_mouth_pose=torch.tensor(self.source_mouth_pose).reshape(4, 4),
             receiver_radius=self.receiver_radius,
             mouth_radius=self.mouth_radius,
+            stream_offset=self.stream_offset,
         )
 
 
@@ -1650,7 +1652,7 @@ class _PourLowerer(RegisteredSemanticLowerer):
         return SemanticLowering(
             goal=PourGoal(
                 target=None if self._target is None else self._target.make_target()
-            )
+            ),
         )
 
     def pick_lookahead_targets(
@@ -2099,4 +2101,83 @@ class _JointPositionConstraintEvidenceProviderFactory(
                 open_qpos=self.open_qpos,
                 minimum_displacement=self.minimum_displacement,
             ),
+        )
+
+
+class _RoutedPourLowerer(RegisteredSemanticLowerer):
+    """Use the same source selector in pickup analysis and live pouring."""
+
+    call_id: ClassVar[str] = _POUR_CALL_ID
+    target_descriptor: ClassVar[SkillDescriptor] = Pour.descriptor()
+
+    def __init__(self, sources: dict[str, RegisteredSemanticLowerer]) -> None:
+        self._sources = sources
+
+    def _route(self, call: RegisteredSemanticCall) -> RegisteredSemanticLowerer:
+        source = call.arguments.get("object")
+        if not isinstance(source, str) or source not in self._sources:
+            raise ValueError(f"No Pour route for source {source!r}.")
+        return self._sources[source]
+
+    def lower(
+        self,
+        call: RegisteredSemanticCall,
+        *,
+        context: PlanningContext,
+        bound: BoundSemanticCall,
+        option_template: SkillOptions,
+    ) -> SemanticLowering:
+        return self._route(call).lower(
+            call, context=context, bound=bound, option_template=option_template
+        )
+
+    def pick_lookahead_targets(
+        self,
+        call: RegisteredSemanticCall,
+        *,
+        picked_object: SceneObjectRef,
+        bound: BoundSemanticCall,
+        previous_target: SemanticObjectTarget | None,
+    ) -> tuple[SemanticObjectTarget, ...] | None:
+        return self._route(call).pick_lookahead_targets(
+            call,
+            picked_object=picked_object,
+            bound=bound,
+            previous_target=previous_target,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _RoutedPourFactory(RegisteredSemanticLowererFactory):
+    """Bind multiple source/receiver pairs to one registered Pour skill."""
+
+    routes: tuple[_PourLowererFactory, ...]
+    call_id: ClassVar[str] = _POUR_CALL_ID
+    target_descriptor: ClassVar[SkillDescriptor] = Pour.descriptor()
+    revision: ClassVar[str] = "1"
+
+    def __post_init__(self) -> None:
+        if not self.routes or len({r.object_id for r in self.routes}) != len(
+            self.routes
+        ):
+            raise ValueError("Pour routes require unique, nonempty source IDs.")
+
+    def create(
+        self,
+        *,
+        simulation: object,
+        robot: object,
+        scene_registry: SceneRegistry,
+        engine: AtomicSkillEngine,
+    ) -> RegisteredSemanticLowerer:
+        return _RoutedPourLowerer(
+            {
+                r.object_id: r.create(
+                    simulation=simulation,
+                    robot=robot,
+                    scene_registry=scene_registry,
+                    engine=engine,
+                )
+                for r in self.routes
+            }
         )

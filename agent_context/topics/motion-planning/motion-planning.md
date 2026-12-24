@@ -67,8 +67,10 @@ exclusive with `phase_paths`; conflicting declarations reject before trajectory
 generation.
 
 `motion_gen` delegates timing to its backend. `ik_interp` needs explicit
-start/count/dt, rejects backend-specific options and uses minimum-jerk segments
-when limits apply. Adaptive timing and batched IK remain defaults. Explicit
+start/count/dt, rejects backend-specific options and defaults to adaptive
+minimum-jerk timing and batched IK. With motion limits, opt-in `trapezoidal`
+timing uses a shared acceleration ramp, cruise and deceleration for each
+rest-to-rest joint segment. Short moves use a triangular speed profile. Explicit
 `fixed_grid` preserves count/intervals and rejects overspeed rows against runtime
 and authored joint caps; `sequential` retains previous-valid-posture seeds and
 callback/RNG order. Neither mode is a generic option for other strategies.
