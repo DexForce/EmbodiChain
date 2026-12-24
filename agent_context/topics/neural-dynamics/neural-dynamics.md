@@ -144,13 +144,16 @@ works without corrupting recurrent history; `close()` deterministically clears
 `SolverNeRD._work` CUDA graph caches on teardown.
 
 `examples/learning/newton_neural/` owns reference Cartpole/Ant recording,
-training (`LossOneStep` + `CosineAnnealingLR`), auditing, and the isolated
+training (`LossOneStep` + `CosineAnnealingLR`), auditing, the isolated
 `ANYmalCFlatNeuralBench-v1` throughput benchmark (using an analytic plane
-ground-contact kernel without modifying `ANYmalCFlatRL-v1`). The
+ground-contact kernel without modifying `ANYmalCFlatRL-v1`), and the ANYmal-C
+`ContactInputProbes` dynamics-collection, teacher-playback gate, and from-scratch
+neural PPO to DexUni zero-shot transfer workflow (`_anymal_transfer.py`). The
 [Newton Neural guide](../../../docs/source/resources/models/neural_dynamics/newton_neural.md)
 and [benchmark results](../../../examples/learning/newton_neural/RESULTS.md)
-record verified RTX 5090 throughput, VRAM, contact parity, and the remaining
-Phase 3 policy-transfer boundary.
+record verified RTX 5090 throughput, Phase 3.5 `auto_reset` / locomotion hot-path
+optimizations, VRAM, contact parity, teacher-gate parity, and zero-shot DexUni
+policy transfer metrics.
 
 ## Resource and physical identity
 

@@ -1,6 +1,6 @@
-# Newton Neural Evaluation Results (Phase 1 & Phase 2)
+# Newton Neural Evaluation Results (Phase 1, 2, 3.5 & 3)
 
-This record summarizes verified Phase 1 (provider admission, lifecycle, and outer CUDA Graph parity) and Phase 2 (4,096-env ANYmal-C PPO throughput, memory, and analytic ground-contact validation) results against EmbodiChain `0.4.0` and upstream `newton-neural==0.1.0`.
+This record summarizes verified Phase 1 (provider admission, lifecycle, and outer CUDA Graph parity), Phase 2 (4,096-env ANYmal-C PPO throughput, memory, and analytic ground-contact validation), Phase 3.5 (general `auto_reset` and locomotion hot-path optimizations), and Phase 3 (broad-coverage `ContactInputProbes` dynamics training, closed-loop teacher playback gate, and from-scratch neural PPO zero-shot transfer to official DexUni `ANYmalCFlatRL-v1`) against EmbodiChain `0.4.0` and upstream `newton-neural==0.1.0`.
 
 ## Software & Hardware Environment
 
@@ -71,18 +71,77 @@ Because `step.auto_reset` costs `3.2–4.8 ms` whenever any environment terminat
 
 *(In the reset-matched run, Repeat 0 of DexUni experienced brief host contention (`228.7k` SPS); the two clean pairs gave `1.32×` and `1.43×` for `fp16` and `1.30×` and `1.41×` for `tf32`, confirming `~1.35–1.45×` true end-to-end PPO speedup under heavy early-training resets—up from the initial `1.034×` measured before Phase 2.)*
 
-### Remaining Non-Physics Bottlenecks (Amdahl's Law)
+### Remaining Non-Physics Bottlenecks (Amdahl's Law) & Phase 3.5 Optimizations
 
-With `step.sim_update` reduced to **`0.69 ms`**, physics is no longer the dominant cost of a 4,096-env PPO update:
-- Under heavy resets (`~20/24` frames resetting), **`step.auto_reset`** (`~3.6 ms/call`: `initialize_episode` ~`2.0 ms`, `robot.set_state(clear_dynamics=True)` ~`0.9 ms`, `auto_reset.get_obs` ~`0.75 ms`) accounts for `~45–50%` of rollout wall time, and PPO optimization (`update_ms ≈ 38 ms`) accounts for `~20%` of total update time.
-- Under low resets (steady walking policies, `0–2` resetting frames per rollout), DexUni non-reset step time (`~7.6 ms`) vs Newton Neural `fp16` non-reset step time (`~2.6 ms`) gives an unconfounded steady-state PPO ceiling of **`~2.1–2.2×`** (`~100 ms` vs `~218 ms` per 98,304-sample update).
+With `step.sim_update` reduced to **`0.69 ms`**, physics was no longer the dominant cost of a 4,096-env PPO update: under heavy early-training resets (`~20/24` frames resetting), **`step.auto_reset`** (`3.60–4.47 ms/call`) accounted for `~45–50%` of rollout time.
 
-## Phase 3 Roadmap (Deferred): Full Zero-Shot ANYmal-C PPO Transfer
+**Phase 3.5** eliminated four general bottlenecks benefiting both DexUni and Newton Neural without altering public APIs or autograd contracts:
+1. **Fused Newton reset under `@torch.no_grad()`** (`embodichain/lab/sim/objects/backends/scene.py`): enter `torch.inference_mode()` around `batch.apply_state(..., clear_dynamics=True)` on Newton when `not torch.is_grad_enabled()` and no input requires grad, unlocking DexSim's fused `_apply_complete_newton_reset()` during PPO rollouts.
+2. **Eliminate synchronous CUDA stream sync in `_resample_commands()`** (`_embodichain.py`): guard `single_axis_fraction > 0.0` (avoiding `env_ids[single_axis_mask]` device-to-host sync on every reset) and `forward_fraction > 0.0`.
+3. **Unlock Warp `update_heading_commands` under `@torch.no_grad()`** (`_embodichain.py`): relax the `torch.is_inference_mode_enabled()` guard to `not torch.is_grad_enabled() and not self.command.requires_grad`, cache the Warp import, and reuse `_step_root_pose`.
+4. **Reuse `_step_robot_state`, cache constant tensors, and fast-return empty sensor obs** (`_embodichain.py`, `_anymal_bench.py`, `base_env.py`): avoid redundant `fetch_state()` in `_common_state()`, cache `_gravity_vector()` and version-guarded `_soft_joint_limits()`, and skip sensor rendering overhead in `BaseEnv._get_sensor_obs()` when `sensors` and `_camera_group_ids` are empty.
 
-This PR covers **Phase 1 (provider & lifecycle)** and **Phase 2 (throughput, memory, and analytic ground contacts)**. Full zero-shot ANYmal-C PPO transfer (training a walking policy purely inside `SolverNeRD` and deploying it on DexUni) remains **deferred to Phase 3**:
+#### Phase 3.5 Verified Speedup (Reset-Matched Early Training, 4,096 Envs × 24 Steps, `3 × 50` Alternating Repeats, RTX 5090)
 
-- Earlier exploratory runs (archived in the repository's Git LFS snapshot at commit `d02a572a6feaabdc92d1acc2dd15f9efe3b17de3`) observed `0/768` zero-shot transfer when training on a narrow on-policy dataset (`140k` steps, `16` worlds) with `ContactInputSet` (`recomputable=False`).
-- Phase 3 will leverage the Phase 2 `ContactInputProbes` pipeline (`recomputable=True`, exact analytic ground probes, `7.2–7.4×` faster stepping) to:
-  1. record broad-coverage ANYmal-C dynamics data (randomized standing, falling, recovery, and multi-checkpoint teacher trajectories with `CommandHeld` / `SamplerFloatingBase`-style state diversity);
-  2. train with upstream `LossOneStep(noise=0.1)` + optional short `LossMultiStep` (`recomputable=True` unlocks multi-step rollout loss with `ContactInputProbes`);
-  3. qualify both open-loop rollout error and zero-shot PPO transfer to DexUni `ANYmalCFlatRL-v1`.
+| Metric | Phase 2 Baseline | Phase 3.5 Optimized | Delta |
+| --- | ---: | ---: | ---: |
+| Official DexUni Median PPO SPS (`24.0/24` resets) | `370.4k` (`231.5 ms` rollout) | **`413.6k`** (`204.2 ms` rollout) | **`+11.7%`** |
+| Neural `probes + fp16 + outer graph` Median PPO SPS (`19.9/24` resets) | `506.4k` (`156.0 ms` rollout) | **`652.3k`** (`116.3 ms` rollout, `845k` rollout SPS) | **`+28.8%`** |
+| **Median Paired PPO Speedup (Neural vs DexUni)** | `1.43×` | **`1.59×`** *(pairs: `1.62×`, `1.59×`, `1.56×`)* | **`+0.16×`** *(**`1.76×`** vs Phase 2 DexUni)* |
+| `step.auto_reset.initialize_episode` (DexUni / Neural) | `1.94 ms` / `1.98 ms` | **`1.18 ms`** / **`1.27 ms`** | **`-39%` / `-36%`** |
+| `step.auto_reset` per call (DexUni / Neural) | `4.47 ms` / `3.60 ms` | **`3.44 ms`** / **`2.81 ms`** | **`-23%` / `-22%`** |
+| `step.get_obs` (DexUni / Neural) | `0.90 ms` / `0.76 ms` | **`0.63 ms`** / **`0.58 ms`** | **`-30%` / `-24%`** |
+| `step.update_sim_state` (DexUni / Neural) | `0.53 ms` / `0.69 ms` | **`0.32 ms`** / **`0.45 ms`** | **`-40%` / `-35%`** |
+
+## Phase 3: ANYmal-C `ContactInputProbes` Dynamics & Zero-Shot DexUni PPO Transfer
+
+Earlier exploratory runs (archived in the repository's Git LFS snapshot at commit `d02a572a6feaabdc92d1acc2dd15f9efe3b17de3`) observed **`0/768` (`0.0%`)** zero-shot transfer when training on a narrow on-policy dataset (`140k` steps, `16` worlds) with `ContactInputSet` (`recomputable=False`).
+
+Phase 3 replaces that pipeline with a stratified 4-regime `ContactInputProbes` (`bodies="*_FOOT"`) dataset and full end-to-end training/verification (`examples/learning/newton_neural/_anymal_transfer.py`):
+
+### Step 3.0 & 3A: Teacher Baseline & Broad-Coverage Dataset
+
+- **Official DexUni Teacher (`anymal-teacher`)**: `500` PPO updates (`4,096` envs, `49.15M` env steps) trained in **`117.0 s`** on RTX 5090; checkpoints saved at updates `100`, `250`, and `500`.
+- **Stratified 4-Regime Dataset (`anymal-collect`)**: `1,024` worlds × `2,048` frames (`2,097,152` total frames, **`2,072,818` valid = `98.84%`**) collected in **`17.12 s`** with worlds interleaved by `world % 4` so train (`70%`), validation (`15%`), and test (`15%`) splits carry identical regime coverage:
+  - Regime 0 (`25%`): randomized standing/tilted/airborne drops + OU smooth, held (`5–30` steps), and near-state joint target commands (periodic re-drops every `128` steps);
+  - Regime 1 (`25%`): pure Gaussian PPO actions (`std ∈ {0.35, 0.75, 1.5, 2.5}`);
+  - Regime 2 (`25%`): early/mid DexUni teachers (updates `100` & `250`) with exploration noise;
+  - Regime 3 (`25%`): converged DexUni teacher (update `500`) with action perturbations (`std ∈ {0.0, 0.15, 0.35, 0.7}`).
+
+### Step 3B: `FlashNeRD` Dynamics Accuracy & Closed-Loop Teacher Playback Gate
+
+Trained `FlashNeRD(ContactInputProbes)` for `10,000` updates (`batch_size=512`, `window_length=16`, `LossOneStep(noise=0.1)`, `OptimizerMuon`, `lr=2e-3`, `CosineAnnealingLR`, compiled) in **`130.7 s`** (`1.35M` train windows, `168k` val windows, `119k` test windows):
+
+| Held-Out Test Open-Loop Horizon | NRMSE | Mean `joint_q` Error (rad) | Mean `joint_qd` Error (rad/s) |
+| --- | ---: | ---: | ---: |
+| `H = 1` (20 ms) | **`0.0729`** | `0.00096` | `0.0430` |
+| `H = 16` (0.32 s) | **`0.2346`** | `0.00750` | `0.0873` |
+| `H = 64` (1.28 s) | **`1.3607`** | `0.04544` | `0.2222` |
+
+**Closed-Loop Teacher Playback Gate (`anymal-teacher-gate`, 256 balanced 1,000-step / 20 s episodes, `seed=123`)** — running the frozen DexUni teacher policy (`teacher_update_0500.pt`) inside `SolverNeRD` with outer DexSim CUDA Graph capture:
+
+| Rollout Backend | Survived Full 20 s Horizon | Mean Episode Length | Mean Return | Mean Root Height |
+| --- | ---: | ---: | ---: | ---: |
+| Official DexUni Reference (`4 × 5 ms`) | `244/256` (`95.3%`) | `973.9` | `17.07` | `0.491 m` |
+| **`SolverNeRD(tf32 + outer graph)`** | **`243/256` (`94.9%`)** | **`976.3`** | **`17.87`** | **`0.490 m`** |
+| **`SolverNeRD(fp16 + outer graph)`** | **`244/256` (`95.3%`)** | **`973.4`** | **`17.83`** | **`0.490 m`** |
+
+`fp16` with outer DexSim CUDA Graph matches both `tf32` and official DexUni (`244/256 = 95.3%`) across 20-second closed-loop rollouts.
+
+### Step 3C: From-Scratch Neural PPO → Zero-Shot Official DexUni Transfer
+
+Trained three fresh ANYmal-C PPO policies completely from scratch (`500` updates, `4,096` envs, `49.15M` steps, zero real physics steps during RL) inside `ANYmalCFlatNeuralBench-v1` (`SolverNeRD` + `ContactInputProbes` + outer CUDA Graph) and evaluated **zero-shot** in official DexUni `ANYmalCFlatRL-v1` (256 balanced 1,000-step / 20 s episodes):
+
+| Policy (`500` updates, `4,096` envs) | Training Wall Time (Speedup vs DexUni) | In-Model Survival (`20 s`) & Return | **DexUni Zero-Shot Survival** (`per-run seed` / `fixed seed=123`) | **DexUni Mean Return** (`seed=123`) | **Episode-Mean Lin Vel Error** (`cmd = 0.760 m/s`) | **Episode-Mean Yaw Error** | `track_lin` / `track_yaw` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Official DexUni Teacher (`seed=42`) | `117.0 s` (`1.00×`) | — | `246/256` (`96.1%`) / `239/256` (`93.4%`) | `16.99` | `0.425 m/s` (`vel=0.446`) | `0.176 rad/s` | `0.574` / `0.881` |
+| **Neural PPO `fp16` (`seed=42`)** | **`84.7 s` (`1.38×`)** | `254/256` (`99.2%`), `26.97` | **`241/256` (`94.1%`) / `252/256` (`98.4%`)** | **`24.64`** | **`0.103 m/s`** (`vel=0.737`) | **`0.062 rad/s`** | **`0.950` / `0.975`** |
+| **Neural PPO `fp16` (`seed=43`)** | **`83.6 s` (`1.40×`)** | `255/256` (`99.6%`), `27.52` | **`254/256` (`99.2%`) / `253/256` (`98.8%`)** | **`25.74`** | **`0.092 m/s`** (`vel=0.756`) | **`0.059 rad/s`** | **`0.957` / `0.978`** |
+| **Neural PPO `tf32` (`seed=42`)** | **`86.7 s` (`1.35×`)** | `252/256` (`98.4%`), `26.76` | **`247/256` (`96.5%`) / `248/256` (`96.9%`)** | **`24.52`** | **`0.116 m/s`** (`vel=0.752`) | **`0.067 rad/s`** | **`0.938` / `0.973`** |
+
+*(Episode-mean velocity tracking errors are averaged across all active steps before terminal reset, avoiding the step-1,000 command-resampling artifact on `resampling_time_range=[20.0, 20.0]`.)*
+
+Key conclusions:
+- **Zero-shot sim-to-sim transfer**: All three from-scratch `SolverNeRD` policies (`fp16` × 2 seeds and `tf32`) achieve **`94.1%–99.2%`** full 20-second survival and **`0.092–0.116 m/s`** episode-mean linear velocity tracking error (`track_lin_vel_xy_exp = 0.938–0.957`, `track_ang_vel_z_exp = 0.973–0.978`) when deployed zero-shot into official DexUni `ANYmalCFlatRL-v1` — up from `0/768` (`0.0%`) in the pre-Phase 3 exploratory snapshot.
+- **End-to-end RL wall-clock speedup**: Full 500-update (`49.15M`-step) PPO training finishes in **`83.6–86.7 s`** (`1.35×–1.40×` faster wall clock than DexUni's `117.0 s` on the same optimized codebase, or **`~1.55×`** vs pre-Phase 3.5 DexUni) using **`5.0×` less GPU VRAM** (`1,462 MiB` vs `7,336 MiB`).
+- **One-time dynamics amortization**: Dataset collection (`17.1 s`) + `FlashNeRD` dynamics training (`130.7 s`) costs `~148 s` once, after which each reusable neural PPO run saves `~30–33 s` and `~5.9 GiB` VRAM per 500-update training run (breaking even after ~4–5 policy training/tuning runs).

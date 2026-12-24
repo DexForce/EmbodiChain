@@ -62,9 +62,9 @@ During `register_custom_attributes()` and `create()`, `NewtonNeuralProvider` enf
 4. **Dynamic-body ownership**: all `BodyFlags.DYNAMIC` bodies must belong to the bound articulation.
 5. **Contact-buffer contract**: `ContactInputSet` (`reads_contacts=True`) requires `contacts.rigid_contact_max > 0` and `contacts.rigid_contact_body_pair_reduced == False`.
 
-## Examples and Verified Throughput
+## Examples, Verified Throughput & Zero-Shot PPO Transfer
 
-The [Newton Neural example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/newton_neural) provides Cartpole/Ant reference workflows and an isolated ANYmal-C flat-ground PPO benchmark (`ANYmalCFlatNeuralBench-v1` with an exact Warp analytic plane contact kernel):
+The [Newton Neural example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/newton_neural) provides Cartpole/Ant reference workflows, an isolated ANYmal-C flat-ground PPO benchmark (`ANYmalCFlatNeuralBench-v1` with an exact Warp analytic plane contact kernel), and an end-to-end ANYmal-C `ContactInputProbes` dynamics training and zero-shot DexUni PPO transfer pipeline:
 
 ```bash
 # Cartpole record -> train -> audit (fp16 + compile + outer DexSim CUDA Graph)
@@ -77,14 +77,31 @@ embodichain run-example learning/newton_neural anymal-bench \
   --envs 4096 --steps 24 --warmup 3 --updates 50 --repeats 3 \
   --contact-mode probes --precision fp16 --train-updates 300 \
   --output outputs/newton_neural/anymal_bench
+
+# ANYmal-C ContactInputProbes dynamics training, teacher gate, and zero-shot DexUni PPO transfer
+embodichain run-example learning/newton_neural anymal-teacher --iterations 500 --envs 4096 --output outputs/newton_neural/phase3/teacher
+embodichain run-example learning/newton_neural anymal-collect --teacher-dir outputs/newton_neural/phase3/teacher --worlds 1024 --frames 2048 --output outputs/newton_neural/phase3/dynamics
+embodichain run-example learning/newton_neural anymal-train-dynamics --updates 10000 --batch-size 512 --output outputs/newton_neural/phase3/dynamics
+embodichain run-example learning/newton_neural anymal-teacher-gate --dynamics-checkpoint outputs/newton_neural/phase3/dynamics/model.pt --teacher-checkpoint outputs/newton_neural/phase3/teacher/teacher_update_0500.pt --output outputs/newton_neural/phase3/teacher_gate
+embodichain run-example learning/newton_neural anymal-transfer --dynamics-checkpoint outputs/newton_neural/phase3/dynamics/model.pt --precision fp16 --iterations 500 --envs 4096 --output outputs/newton_neural/phase3/transfer_fp16
 ```
 
-Measured on an **NVIDIA GeForce RTX 5090** (4,096 envs × 24 steps, EmbodiChain `0.4.0`, `newton-neural==0.1.0`):
+Measured on an **NVIDIA GeForce RTX 5090** (4,096 envs × 24 steps, EmbodiChain `0.4.0`, `newton-neural==0.1.0`, after Phase 3.5 `auto_reset` / locomotion hot-path optimizations):
 
 | Configuration | `step.sim_update` | Peak VRAM | Reset-Matched PPO SPS | Paired Speedup vs DexUni |
 | --- | ---: | ---: | ---: | ---: |
-| Official DexUni (`4 × 5 ms`) | `4.99–5.28 ms` | `7,336 MiB` | `370.4k` (`24.0/24` resets) | `1.00×` |
-| `ContactInputProbes + tf32 + outer graph` | `1.10–1.11 ms` (`4.6×` faster) | `1,494 MiB` (`4.9×` less) | `492.7k` (`19.8/24` resets) | `1.41×` |
-| `ContactInputProbes + fp16 + outer graph` | `0.685–0.696 ms` (`7.2–7.4×` faster) | `1,462 MiB` (`5.0×` less) | `506.4k` (`19.9/24` resets) | `1.43×` |
+| Official DexUni (`4 × 5 ms`) | `4.81 ms` | `7,336 MiB` | `413.6k` (`24.0/24` resets) | `1.00×` |
+| `ContactInputProbes + fp16 + outer graph` | `0.685 ms` (`7.0×` faster) | `1,462 MiB` (`5.0×` less) | `652.3k` (`19.9/24` resets) | **`1.59×`** |
 
-Under low termination rates (steady walking policies), non-reset per-step cost (`~2.6 ms` vs DexUni `~7.6 ms`) yields a steady-state PPO throughput ceiling of `~2.1–2.2×` (`793k` SPS measured on a low-reset normalized checkpoint). Full zero-shot ANYmal-C PPO transfer to DexUni requires broad-coverage dynamics training data and remains a separate follow-up milestone; see [RESULTS.md](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/newton_neural/RESULTS.md) and the {doc}`official model API </api_reference/model_catalogs>`.
+### Verified Zero-Shot ANYmal-C Transfer to Official DexUni (`ANYmalCFlatRL-v1`)
+
+Using a broad-coverage stratified 4-regime `ContactInputProbes` dataset (`1,024 worlds × 2,048 frames = 2.07M` valid frames collected in `17.1 s`, trained `10,000` updates in `130.7 s`), frozen teacher playback matches DexUni (`244/256 = 95.3%` 20 s survival in `fp16` vs `244/256` in DexUni), and fresh 500-update (`49.15M`-step) PPO policies trained purely inside `SolverNeRD` transfer zero-shot to official DexUni `ANYmalCFlatRL-v1`:
+
+| Policy (`500` updates, `4,096` envs) | Train Time | DexUni 20 s Survival (fixed `seed=123`) | DexUni Mean Return | Episode-Mean Lin Vel Error (`cmd=0.76 m/s`) | Episode-Mean Yaw Error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Official DexUni Teacher (`seed=42`) | `117.0 s` | `239/256` (`93.4%`) | `16.99` | `0.425 m/s` | `0.176 rad/s` |
+| `SolverNeRD(fp16)` (`seed=42`) | **`84.7 s` (`1.38×`)** | **`252/256` (`98.4%`)** | **`24.64`** | **`0.103 m/s`** | **`0.062 rad/s`** |
+| `SolverNeRD(fp16)` (`seed=43`) | **`83.6 s` (`1.40×`)** | **`253/256` (`98.8%`)** | **`25.74`** | **`0.092 m/s`** | **`0.059 rad/s`** |
+| `SolverNeRD(tf32)` (`seed=42`) | **`86.7 s` (`1.35×`)** | **`248/256` (`96.9%`)** | **`24.52`** | **`0.116 m/s`** | **`0.067 rad/s`** |
+
+See [RESULTS.md](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/newton_neural/RESULTS.md) for the complete profiler breakdown, dataset/training configuration, and per-run seed metrics, and the {doc}`official model API </api_reference/model_catalogs>`.
