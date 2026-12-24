@@ -1,0 +1,85 @@
+--- a/embodichain/learning/models/mlp.py
++++ b/embodichain/learning/models/mlp.py
+@@ -182,6 +182,30 @@
+         nn.init.orthogonal_(layers[-1].weight, gain=0.01)
+
+     def forward(self, x: torch.Tensor) -> torch.Tensor:
++        if x.shape[-1] == 4:
++            from torch.utils.checkpoint import checkpoint
++
++            assert self.image_offset == 4 and self.image_shape == (6, 96, 96)
++
++            def from_pixels(block: torch.Tensor) -> torch.Tensor:
++                return self._encoded(self._pixels(block))
++
++            chunks = []
++            for block in x.reshape(-1, 4).split(1024):
++                if torch.is_grad_enabled():
++                    value = checkpoint(
++                        from_pixels,
++                        block,
++                        use_reentrant=False,
++                        preserve_rng_state=False,
++                    )
++                else:
++                    value = from_pixels(block)
++                chunks.append(value)
++            return torch.cat(chunks, dim=0).reshape(*x.shape[:-1], -1)
++        return self._encoded(x)
++
++    def _encoded(self, x: torch.Tensor) -> torch.Tensor:
+         image = x[..., self.image_offset : self.image_offset + self.image_size]
+         out = self.head(self.encoder(image.reshape(-1, *self.image_shape)))
+         return out.reshape(*x.shape[:-1], -1)
+--- a/extensions/src/embodichain/extensions/tasks/classic_control/diff_cartpole_camera.py
++++ b/extensions/src/embodichain/extensions/tasks/classic_control/diff_cartpole_camera.py
+@@ -70,13 +70,16 @@
+         self.single_observation_space = gym.spaces.Box(
+             low=-np.inf,
+             high=np.inf,
+-            shape=(self.STATE_DIM + math.prod(self.IMAGE_SHAPE),),
++            shape=(self.STATE_DIM,),
+             dtype=np.float32,
+         )
+         return robot
+
+     def _setup_differentiation(self) -> None:
+         super()._setup_differentiation()
++        from embodichain.learning.models.mlp import ImageMLP
++
++        ImageMLP._pixels = staticmethod(self._pixel_observation)
+         size = self.IMAGE_SHAPE[1]
+         pixel = self.VIEW_WIDTH / size
+         centers = (
+@@ -137,21 +140,16 @@
+         self, state: FunctionalSolverState, task: dict[str, torch.Tensor]
+     ) -> torch.Tensor:
+         physical = super()._observe(state, task)
+-        if self._reads_cameras:
+-            view = self.dynamics_view
+-            qpos, qvel = view.qpos(state).detach(), view.qvel(state).detach()
+-            earlier = self._functional_state_from_mujoco(
+-                torch.cat((qpos - self._frame_dt * qvel, qvel), dim=-1)
+-            )
+-            frames = torch.cat(
+-                (self._camera_frame(earlier), self._camera_frame(state)), dim=1
+-            )
+-        else:
+-            x, angle, speed, omega = physical.unbind(-1)
+-            earlier = self._frame(
+-                x - self._frame_dt * speed, angle - self._frame_dt * omega
+-            )
+-            frames = torch.cat((earlier, self._frame(x, angle)), dim=1)
++        assert not self._reads_cameras
++        return physical
++
++    def _pixel_observation(self, physical: torch.Tensor) -> torch.Tensor:
++        assert not self._reads_cameras
++        x, angle, speed, omega = physical.unbind(-1)
++        earlier = self._frame(
++            x - self._frame_dt * speed, angle - self._frame_dt * omega
++        )
++        frames = torch.cat((earlier, self._frame(x, angle)), dim=1)
+         # Isaac Lab subtracts the per-image channel mean from RGB observations.
+         frames = frames - frames.mean((2, 3), keepdim=True)
+         return torch.cat((physical, frames.flatten(1)), dim=-1)

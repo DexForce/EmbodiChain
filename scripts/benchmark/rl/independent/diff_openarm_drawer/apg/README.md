@@ -8,12 +8,20 @@ Training in EC also changes how substep joint speeds are handled, so the
 two training trajectories can diverge. The withdrawn controller-assisted
 run at 221,184 steps was a separate experiment.
 
+The archived evaluations on seed 777 scored 0, 215 and 0 successes out of
+256 at updates 5,760, 11,520 and 17,280. The last checkpoint lost the
+grasp. We verified the middle checkpoint against its recorded SHA-256
+`c9bb9464d1e47669aa0c6a5a56ed7a0a5609123b300f16136984efbbb4d8acd1`.
+Replaying that actor with its observation statistics on EC at `f46109adb`
+reproduced 256/256. All episodes ran for 480 steps and finished with an
+average drawer opening of 24.91 cm.
+
 ## Training scale
 
 The [scale change](https://github.com/DexForce/EmbodiChain/commit/c2c95e1d1b4fa4ad8c8bc58ac491c71e5b1c45a3)
 kept the 16-step horizon and transition budget. The optimizer now takes
 one sixteenth as many steps for a given number of transitions. The historical
-run first passed on its second evaluation, about 47.2 million transitions.
+run first passed at its second evaluation, at 47,185,920 transitions.
 At 4,096 environments even the full budget gives fewer updates than that.
 
 | Training quantity | Original | [EC preset](../../../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/diff_openarm_drawer/agents/apg.clamp.yaml) |
@@ -47,7 +55,7 @@ original clamp reward, a 16-step horizon and 3,600 updates. Give each
 run its own experiment name and save every 60 updates. Set
 `policy.initial_action_std` to 0.30 and 0.05 respectively. Start each
 actor from scratch and keep the cosine schedule uninterrupted. Compare
-grip, opening and hold at matched updates. These are planned controls.
+grip, opening and hold at matched updates. Both runs started from random initialization.
 
 Use deterministic actions and the checkpoint's observation statistics.
 Select the first checkpoint with at least 205 of 256 successful first

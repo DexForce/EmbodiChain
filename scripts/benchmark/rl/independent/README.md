@@ -1,21 +1,22 @@
 # Independent reinforcement learning runs
 
-**27 of 57 pairs pass with 4,096 parallel training environments** as of
-24 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
+**28 of 57 pairs pass with 4,096 parallel training environments** as of
+25 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
 The original-reward PPO column is a separate reference. The same 256-world
 evaluation applies at every training size.
 
 | Training environments | State | Vision | Total |
 | --- | ---: | ---: | ---: |
-| 4,096 | 27/42 | 0/15 | 27/57 |
+| 4,096 | 27/42 | 1/15 | 28/57 |
 | All recorded sizes | 27/42 | 4/15 | 31/57 |
 
-Four results need confirmation at 4,096. The numbers below refer to the
-first passing checkpoints of the smaller runs.
+[Camera CartPole PPO](diff_cartpole_camera/README.md) now passes at 4,096.
+Its validation and benchmark scores are 218/256 and 220/256 at 1,638,400
+transitions. This replaces the 512-environment result in the count.
+Three visual results still need confirmation at 4,096.
 
 | Task | Method | Training environments | Transitions | Successful first episodes |
 | --- | --- | ---: | ---: | ---: |
-| Camera CartPole | PPO | 512 | 1,638,400 | 253/256 |
 | Camera CartPole | APG | 256 | 3,276,800 | 243/256 |
 | Camera CartPole | SHAC (eager) | 256 | 2,621,440 | 239/256 |
 | [Navigation](#navigation-ppo-with-direct-rotor-commands) | PPO | 1,024 | 17,203,200 | 212/256 |
