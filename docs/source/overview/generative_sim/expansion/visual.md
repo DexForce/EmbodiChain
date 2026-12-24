@@ -43,7 +43,7 @@ physical episode count.
 
 ## Compare results
 
-In the [expansion showcase](../../../examples/expansion.rst), select the
+In the [expansion showcase example](https://github.com/DexForce/EmbodiChain/blob/main/examples/expansion/engine/showcase/README.md), select the
 same task phase for the baseline and combined case. Compare the tool
 path first, then the RGB and depth panels. Inspect the saved calibration
 if the image shifts while the physical poses are unchanged.

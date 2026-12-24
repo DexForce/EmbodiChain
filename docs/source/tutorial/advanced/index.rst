@@ -48,9 +48,6 @@ The Panda exercises use Newton with DexUni on CPU for both collection
 and evaluation. They need no camera or training dataset.
 Use a new output directory for each experiment.
 
-Short on time? :doc:`Explore the recorded run </examples/streaming>`
-without installing anything.
-
 Learning with physical models
 -----------------------------
 

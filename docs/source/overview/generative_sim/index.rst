@@ -49,8 +49,8 @@ Choose a workflow
 **Try it.** :doc:`Generate a scene and plan from one photograph </tutorial/generative_sim>`.
 To inspect a complete run without live model calls, follow the
 :doc:`scripted deployment </guides/gensim_scripted_deployment>`.
-To compare variations of one demonstration, open the
-:doc:`expansion showcase </examples/expansion>`.
+To compare variations of one demonstration, see
+:doc:`expansion_engine`.
 
 Architecture
 ------------

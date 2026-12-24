@@ -16,7 +16,7 @@ CUDA capture.
 
 *Physical Franka FR3 pick-and-place rendered from a fixed third-person camera
 and a wrist-mounted camera inside a registered 3DGS office scan
-({doc}`/examples/gaussian`).*
+([gaussian_pick_place](https://github.com/DexForce/EmbodiChain/blob/main/examples/gym/gaussian_pick_place/README.md)).*
 
 ## Architecture overview
 
@@ -376,8 +376,7 @@ python examples/sim/gaussian_scenes.py --scene garden
   [Gaussian composition configuration](../overview/sim/sim_manager/rendering/configuration.md#gaussian-composition),
   [Visual Object Gaussian appearance](../overview/sim/sim_visual_object.md#usd-and-gaussian-appearance),
   and [Camera Gaussian & render pipeline controls](../overview/sim/sensors/camera.md#gaussian--render-pipeline-controls).
-- **Demos & examples**: {doc}`/examples/gaussian`,
-  [Gaussian pick-and-place guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/gym/gaussian_pick_place/README.md),
+- **Demos & examples**: [Gaussian pick-and-place guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/gym/gaussian_pick_place/README.md),
   `examples/sim/gaussian_rendering_showcase.py`,
   `examples/sim/gaussian_visuals.py`, and
   `examples/sim/gaussian_scenes.py`.

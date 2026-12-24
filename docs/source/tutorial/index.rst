@@ -67,7 +67,7 @@ Choose a project
       Explore deformable bodies, write a custom solver or stream expert corrections to a learner.
 
 For simulator concepts, see :doc:`/overview/sim/index`. For runnable demos,
-browse the :doc:`example gallery </examples/index>`.
+browse the `examples directory <https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md>`__.
 
 .. toctree::
    :hidden:

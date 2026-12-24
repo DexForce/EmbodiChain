@@ -17,8 +17,8 @@ flowchart LR
 ```
 
 For an interactive demonstration of differentiating through joint-path
-duration without launching a simulator, open the
-{doc}`differentiable trajectory retiming demo </examples/retiming>`. On
+duration without launching a simulator, see the
+[differentiable trajectory retiming example](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/differentiable_toppra/README.md). On
 CUDA differentiable rigid-body physics tasks (`ForceSlide-v1`,
 `DiffQuadrupedTrack-v1`, `DifferentiableHover-v0`),
 `TruncatedBPTTStrategy(use_cuda_graph=True)` delivers ~2.4x–2.5x training
@@ -96,8 +96,8 @@ Check `train/adv_dr/steps_taken` and episode return in TensorBoard
   {doc}`/overview/learning/differentiable_kinematics`,
   {doc}`/overview/rl/model_based`, {doc}`/overview/rl/adversarial_dr`, and
   [Newton differentiable qualification](../overview/sim/sim_manager/physics/newton/runtime_qualification.md#differentiable-route).
-- **Examples**: {doc}`/examples/retiming`, plus
-  `examples/learning/differentiable_fk/`, `examples/learning/differentiable_ik/`,
-  and `examples/learning/differentiable_toppra/`.
+- **Examples**: `examples/learning/differentiable_fk/`,
+  `examples/learning/differentiable_ik/`, and
+  `examples/learning/differentiable_toppra/`.
 - **API Reference**: {doc}`/api_reference/embodichain/embodichain.learning`
   and {doc}`/api_reference/embodichain/embodichain.compute`.

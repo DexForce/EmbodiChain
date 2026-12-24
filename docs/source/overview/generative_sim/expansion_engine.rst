@@ -21,7 +21,7 @@ the write.
    :alt: Comparison of task variants in the expansion showcase.
    :width: 100%
 
-:doc:`Compare the recorded results </examples/expansion>` or
+Explore the `expansion showcase example <https://github.com/DexForce/EmbodiChain/blob/main/examples/expansion/engine/showcase/README.md>`__ or
 :doc:`run the UR5 exercise </tutorial/data/expansion>`.
 
 Choose what to vary

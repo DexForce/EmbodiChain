@@ -35,7 +35,7 @@ From the repository root, inspect the resolved job.
 embodichain expansion preflight --job examples/expansion/engine/job.motion.yaml
 ```
 
-In the [showcase](../../../examples/expansion.rst), compare measured joints
+In the [expansion showcase example](https://github.com/DexForce/EmbodiChain/blob/main/examples/expansion/engine/showcase/README.md), compare measured joints
 and tool positions at the same task phase. A small joint change can shift the
 gripper enough to miss a contact. Check the measured lift and release before
 counting the episode.

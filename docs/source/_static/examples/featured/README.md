@@ -2,7 +2,7 @@
 
 Captured on 2026-12-17 from the checkout based on `5d1bf1765` with the
 gallery changes and Python 3.12. Reproduce each case with the
-commands in [the gallery](../../../examples/index.rst). These are illustrative
+commands in [examples/README.md](../../../../examples/README.md). These are illustrative
 frames, not cross-hardware accuracy or performance targets.
 
 | File | Source |

@@ -255,9 +255,6 @@ jobs:
           python -m pip --isolated install --index-url https://pypi.org/simple \
             -r docs/requirements.txt
           python3 docs/scripts/sync_readme.py
-          if [[ -f docs/scripts/sync_examples.py ]]; then
-            python3 docs/scripts/sync_examples.py --check
-          fi
           cd ${GITHUB_WORKSPACE}/docs
           pip uninstall pymeshlab -y
           python -m pip --isolated install --index-url https://pypi.org/simple \

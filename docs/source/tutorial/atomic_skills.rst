@@ -64,8 +64,9 @@ The fixture supplies the grasp depth and jaw commands. The object
 goal and the order of skills stay the same.
 
 Compare measured lift, placement error and drift after release. Can the
-planner succeed while the object slips during transport? Check the
-:doc:`recorded runs </examples/embodiments>` for other tools.
+planner succeed while the object slips during transport? See
+`examples/sim/atomic_skill <https://github.com/DexForce/EmbodiChain/blob/main/examples/sim/atomic_skill/README.md>`__
+for multi-embodiment runs with other robots and tools.
 
 .. dropdown:: Complete walkthrough
 

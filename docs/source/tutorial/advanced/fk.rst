@@ -39,8 +39,8 @@ Halve the allowed joint correction in the expression for ``q``. Do all
 targets remain reachable? Explain why matching a tool position need not
 recover the original seven angles.
 
-Continue with :doc:`dynamics` or compare the
-:doc:`differentiable retiming demo </examples/retiming>`.
+Continue with :doc:`dynamics` or explore the
+`differentiable retiming example <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/differentiable_toppra/README.md>`__.
 
 .. dropdown:: Complete lesson
 

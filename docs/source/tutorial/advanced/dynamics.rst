@@ -47,7 +47,7 @@ Try it yourself
 
 Clamp predicted height to the resting height and zero the downward speed
 on impact. Where does the model still disagree with the simulation?
-Compare with :ref:`the RigidFormer rollout <demo-prediction>` for a
+See :doc:`/resources/models/neural_dynamics/rigidformer` for a
 learned model with more complex geometry.
 
 .. dropdown:: Complete lesson

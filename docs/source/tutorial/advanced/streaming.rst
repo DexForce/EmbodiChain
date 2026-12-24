@@ -53,7 +53,7 @@ frame contribute to a gradient?
    pending group after the last optimizer step. Check the printed drain
    count and compare it with the total of 192 labels.
 
-The :doc:`Streaming DAgger dashboard </examples/streaming>` extends this
+The `Streaming DAgger example <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/dagger/streaming/README.md>`__ extends this
 idea to a three-joint reach with eight arenas and measured flange paths.
 Next, :doc:`train through FK <fk>`.
 

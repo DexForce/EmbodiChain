@@ -126,7 +126,7 @@ html_sidebars = {
 html_theme = "sphinx_book_theme"
 html_logo = "../../assets/imgs/embodichain-mark.svg"
 html_favicon = "_static/favicon.ico"
-html_static_path = ["_static", "../../examples/learning/dagger/streaming/_static"]
+html_static_path = ["_static"]
 html_css_files = ["sidebar.css", "tutorials/recordings.css"]
 html_extra_path = ["labs"]
 # Don't include version-redirect.js automatically - we add it manually to root

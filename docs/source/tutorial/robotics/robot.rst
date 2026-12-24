@@ -61,4 +61,4 @@ Print the joint positions before and after advancing 20 steps. Compare the first
    .. literalinclude:: ../../../../scripts/tutorials/robotics/robot.py
       :language: python
 
-Continue with :doc:`control` to command joint targets, or :doc:`../robot` to assemble a separate arm and hand. See the :doc:`example gallery </examples/index>` for applications.
+Continue with :doc:`control` to command joint targets, or :doc:`../robot` to assemble a separate arm and hand.

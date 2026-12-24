@@ -28,7 +28,7 @@ the policy and refresh snapshots.*
 | Goal | Path | Start here |
 | --- | --- | --- |
 | Stream expert demonstrations while training | `OnlineDataEngine` + `OnlineDataSource` + `SequenceDataset` | {doc}`/tutorial/advanced/ods` |
-| Run online Streaming DAgger with snapshot refresh & archive replay | Grouped `OnlineDataEngine` + `TensorShardStore` + `TensorCache` (LRU) | {doc}`/examples/streaming`, {doc}`/tutorial/advanced/dagger` |
+| Run online Streaming DAgger with snapshot refresh & archive replay | Grouped `OnlineDataEngine` + `TensorShardStore` + `TensorCache` (LRU) | {doc}`/tutorial/advanced/streaming`, {doc}`/tutorial/advanced/dagger` |
 | Sample resident CPU tensors or numeric LeRobot data under the same schema | `TensorDataSource` / `LeRobotDataSource` + `SequenceDataset` | [Shared context sources](#shared-online-and-offline-context-sources) |
 | Plan bounded reuse, buffer size, and host-side pacing | `configure_ods()` + `ODSFlowController` | {doc}`Throughput configuration <ods/configuration>` |
 | Collect a fixed, audited offline dataset | Offline expert data expansion | {doc}`/overview/generative_sim/expansion_engine` |
@@ -176,7 +176,7 @@ full signatures and options.
 
 - **Online BC lab**: {doc}`/tutorial/advanced/ods` — four Panda arenas streaming
   twelve episodes through an eight-slot ring buffer.
-- **Streaming DAgger**: {doc}`/examples/streaming` and
+- **Streaming DAgger**: {doc}`/tutorial/advanced/streaming` and
   {doc}`/tutorial/advanced/dagger` — policy snapshot refresh and durable archive
   replay.
 - **Generic chunk sampling** (item mode, batch mode, dynamic chunk sizes):

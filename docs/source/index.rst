@@ -11,7 +11,6 @@
    quick_start/install
    quick_start/first_run
    tutorial/index
-   examples/index
 
 .. toctree::
    :hidden:

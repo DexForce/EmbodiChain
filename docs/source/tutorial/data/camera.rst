@@ -64,5 +64,5 @@ Move the eye sideways and capture another frame in a fresh directory. Compare th
       :language: python
 
 Next, :doc:`mount the camera on a robot <../sensor>` or
-:doc:`record a complete episode <record>`. For another camera comparison,
-see :ref:`the Gaussian scene <demo-gaussian>`.
+:doc:`record a complete episode <record>`. For multi-camera rendering in 3D
+Gaussian scenes, see :doc:`/features/gaussian_splatting`.

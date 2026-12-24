@@ -120,6 +120,6 @@ The gel has a side length of 110 mm. Double Young's modulus from 12,000 to
       python -m docs.scripts.record_fundamentals cha --output recordings
 
 Explore :doc:`cloth meshes <../create_cloth>` and
-:doc:`volume meshes <../create_softbody>`, or
-:doc:`see a more complex scene with sewn panels </examples/cloth>`.
+:doc:`volume meshes <../create_softbody>`, or inspect the
+`DexUniCHA sewn-panel example <https://github.com/DexForce/EmbodiChain/blob/main/examples/sim/dexunicha/README.md>`__.
 For a different path, :doc:`choose your next project <../index>`.

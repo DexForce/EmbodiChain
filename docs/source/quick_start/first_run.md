@@ -19,8 +19,9 @@ python -m scripts.tutorials.basics.scene
 
 The cube centre should settle near **0.425 m**. Continue with
 {doc}`/tutorial/basics/objects` to compare friction and shape, or start
-{doc}`/tutorial/robotics/index` to add a Panda arm. The
-{doc}`gallery </examples/index>` has demos for an installed SDK.
+{doc}`/tutorial/robotics/index` to add a Panda arm. Browse
+[runnable examples](https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md)
+for demos with an installed SDK.
 
 ### Record a scene with mesh assets
 

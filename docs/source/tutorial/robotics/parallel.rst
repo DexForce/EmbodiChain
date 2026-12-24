@@ -80,5 +80,5 @@ Then compute the largest error across the four rows.
 
 Continue to :doc:`robot manipulation <../manipulation/index>` or
 :doc:`explore the arm workspace <../robot_workspace>`.
-The :doc:`Streaming DAgger demo </examples/streaming>` also evaluates
+The :doc:`Streaming DAgger lesson <../advanced/streaming>` also evaluates
 multiple goals in parallel.
